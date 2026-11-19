@@ -307,7 +307,7 @@
       },
       "AccountingRead": {
         "additionalProperties": false,
-        "description": "Where every row of the file went; a workbook's sheet facts beside them.\n\n``unread_row_numbers`` are the one-based rows ``unread_rows`` leaves unread, in file order.\n``unread_sample`` holds the first 100 of them with their cells, as an inspection's\nsample shows a row.",
+        "description": "Where every row of the file went; a workbook's sheet facts beside them.\n\n``unread_row_numbers`` are the one-based rows ``unread_rows`` leaves unread, in file order.\n``unread_sample`` holds the first of them with their cells, as an inspection's sample\nshows a row, within the bounds ``layout-profiles.md`` states.",
         "properties": {
           "blank_rows": {
             "title": "Blank Rows",

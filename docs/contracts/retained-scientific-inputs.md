@@ -397,7 +397,7 @@ it), record count, earliest and latest readings (row, hours on the file's own
 axis, instant when the file has one, value and text as written, before any unit
 conversion), its binding (metric, method, confidence, candidates, unit resolution and
 unit) and `withheld`, and the accounting (`layout-profiles.md`, "Executor"), which lists
-every row `unread_rows` leaves unread and holds the cells of the first 100, so a review
+every row `unread_rows` leaves unread and holds the cells of the first ones, so a review
 can show one past the inspection's sample. `withheld` is the reason
 `measurement_ineligibility_reason` gives the channel's rows after the ingestion, or null
 when run data would admit them or the channel binds no metric, or `layout_unit_conflict`

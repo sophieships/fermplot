@@ -4,18 +4,26 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 
-from app.core.layout_profile.grammar import UNREAD_TEXTS, UnreadRows
-from app.core.layout_profile.refusal import LAYOUT_UNREAD_TEXT_ABSENT, LayoutRefusal, echo
+from app.core.layout_profile.grammar import MAX_COLUMNS, UNREAD_TEXTS, UnreadRows
+from app.core.layout_profile.refusal import (
+    ECHO_CHARS,
+    LAYOUT_UNREAD_TEXT_ABSENT,
+    LayoutRefusal,
+    echo,
+)
 from app.core.layout_profile.workbook_cells import Cell, cell_text
 
 SHOWN_ROWS = UNREAD_TEXTS
+SHOWN_ROOM = MAX_COLUMNS * (ECHO_CHARS + 1)
 
 
 class Unread:
     """The one-based rows left unread so far, and the listed texts that labelled them.
 
     ``shown`` holds the first ``SHOWN_ROWS`` with their cells as ``show`` gives them, each
-    cut as an inspection's sample cuts it.
+    cut as an inspection's sample cuts it, and stops at the first row whose cells, at one
+    more character each, would take them past ``SHOWN_ROOM``: one full row of the widest
+    table always fits.
     """
 
     def __init__(
@@ -29,6 +37,7 @@ class Unread:
         self.show = show
         self.rows: list[int] = []
         self.shown: list[dict[str, object]] = []
+        self.room = SHOWN_ROOM
         self.found: set[str] = set()
 
     def holds(self, index: int, cells: Sequence[Cell]) -> bool:
@@ -39,9 +48,11 @@ class Unread:
         if not self.rule.holds(text):
             return False
         self.rows.append(index + 1)
-        if len(self.shown) < SHOWN_ROWS:
+        if len(self.shown) < SHOWN_ROWS and self.room >= 0:
             cut = [echo(cell) for cell in self.show(index, cells)]
-            self.shown.append({"row": index + 1, "cells": cut})
+            self.room -= sum(len(cell) + 1 for cell in cut)
+            if self.room >= 0:
+                self.shown.append({"row": index + 1, "cells": cut})
         self.found.add(text)
         return True
 

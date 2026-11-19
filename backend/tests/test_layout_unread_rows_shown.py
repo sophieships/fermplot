@@ -2,7 +2,6 @@
 
 import pytest
 
-from app.core.layout_profile.unread_rows import SHOWN_ROWS
 from tests.layout_profile_fixtures import HOURS, profile, value
 from tests.upload_fixtures import _previewed, _staged, previewing as previewing
 from tests.workbook_fixtures import one_sheet, sheet_profile
@@ -13,6 +12,8 @@ COLUMNS = [TEXT, TEXT, HOURS, value(2), value(2)]
 FEED = {"column": 1, "texts": ["BC12_Feed"]}
 FEED_ROW = [None, "  BC12_Feed ", None, 410.5, 0]
 PAST_THE_SAMPLE = 28
+SHOWN_ROWS = 100
+ONE_WIDEST_ROW = 4_096 * (200 + 1)
 SHOWN = {
     "csv": ["", "  BC12_Feed ", "", "410.5", "0"],
     "xlsx": ["", "BC12_Feed", "", "410.5", "0"],
@@ -74,3 +75,35 @@ def test_a_text_that_labels_more_rows_than_are_shown_shows_only_the_first(previe
     shown = accounting["unread_sample"]
     assert [line["row"] for line in shown] == accounting["unread_row_numbers"][:SHOWN_ROWS]
     assert all(line["cells"] == SHOWN["csv"] for line in shown)
+
+
+def _room(line: dict) -> int:
+    return sum(len(cell) + 1 for cell in line["cells"])
+
+
+@pytest.mark.integration
+def test_the_shown_rows_stop_before_their_cells_outgrow_one_row_of_the_widest_table(
+    previewing, client
+):
+    notes = [f"note {n:02d} " + "x" * 200 for n in range(45)]
+    find = [*FIND, *(f"Note {n}" for n in range(len(notes)))]
+    columns = [*COLUMNS, *[TEXT] * len(notes)]
+    timed = [[*row, *[""] * len(notes)] for row in _timed(0, 4)]
+    feeds = [[*FEED_ROW, *notes] for _ in range(SHOWN_ROWS)]
+    lines = [
+        ",".join("" if cell is None else str(cell) for cell in row)
+        for row in [*timed[:2], *feeds, *timed[2:]]
+    ]
+    data = "\n".join([",".join(find), *lines, ""]).encode()
+    staged_id = _staged(client, previewing, "notes.csv", data)
+
+    preview = _previewed(
+        client, previewing, staged_id, profile(find, columns, unread_rows=FEED), "UTC"
+    )
+
+    accounting = preview["accounting"]
+    shown = accounting["unread_sample"]
+    assert 0 < len(shown) < SHOWN_ROWS
+    assert [line["row"] for line in shown] == accounting["unread_row_numbers"][: len(shown)]
+    used = sum(_room(line) for line in shown)
+    assert used <= ONE_WIDEST_ROW < used + _room(shown[0])

@@ -287,8 +287,8 @@ class AccountingRead(Closed):
     """Where every row of the file went; a workbook's sheet facts beside them.
 
     ``unread_row_numbers`` are the one-based rows ``unread_rows`` leaves unread, in file order.
-    ``unread_sample`` holds the first 100 of them with their cells, as an inspection's
-    sample shows a row.
+    ``unread_sample`` holds the first of them with their cells, as an inspection's sample
+    shows a row, within the bounds ``layout-profiles.md`` states.
     """
 
     total_rows: int
