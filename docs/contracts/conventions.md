@@ -105,9 +105,10 @@ JSON are a `422` validation error (`json_invalid`), not this `400`.
 Every operation with a request body declares this `400` in the OpenAPI document, whatever
 its content type, with the `BodyParseError` schema. `_openapi` in `backend/app/main.py`
 adds it; a route never declares it itself. When a route declares its own `400`,
-`BodyParseError` is added to it as one more branch. Starlette refuses some multipart
-bodies itself, such as one without a boundary, with its own `400` detail; this
-declaration does not cover that detail.
+`BodyParseError` is added to it as one more branch. Starlette refuses a multipart body it
+cannot split, such as one without a boundary, with its own `400` detail that names the
+problem, so a multipart operation declares `MultipartParseError` instead: a `detail`
+that is any text.
 
 ## Vocabulary (2026-09-11)
 

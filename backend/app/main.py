@@ -141,16 +141,24 @@ def _declare_nul_refusal(schemas: dict) -> None:
 
 
 def _declare_body_parse_refusal(document: dict) -> None:
-    """Declare FastAPI's 400 for a request body that does not parse on every operation with one."""
-    detail = {"type": "string", "const": "There was an error parsing the body"}
-    document["components"]["schemas"]["BodyParseError"] = {
-        "type": "object", "required": ["detail"], "properties": {"detail": detail},
-    }
-    reference = {"$ref": "#/components/schemas/BodyParseError"}
+    """Declare the 400 for a request body that does not parse on every operation with one.
+
+    FastAPI answers one fixed detail. Starlette's multipart parser refuses a body it cannot
+    split with its own detail, so a multipart operation declares any text.
+    """
+    schemas = document["components"]["schemas"]
+    for name, detail in (
+        ("BodyParseError", {"type": "string", "const": "There was an error parsing the body"}),
+        ("MultipartParseError", {"type": "string"}),
+    ):
+        schemas[name] = {"type": "object", "required": ["detail"], "properties": {"detail": detail}}
     for path_item in document["paths"].values():
         for operation in path_item.values():
             if "requestBody" not in operation:
                 continue
+            multipart = "multipart/form-data" in operation["requestBody"]["content"]
+            name = "MultipartParseError" if multipart else "BodyParseError"
+            reference = {"$ref": f"#/components/schemas/{name}"}
             responses = operation["responses"]
             if "400" not in responses:
                 responses["400"] = {

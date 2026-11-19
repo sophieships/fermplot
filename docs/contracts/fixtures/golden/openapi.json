@@ -13178,6 +13178,17 @@
         "title": "MoveResultRead",
         "type": "object"
       },
+      "MultipartParseError": {
+        "properties": {
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "type": "object"
+      },
       "OptionRead": {
         "additionalProperties": false,
         "description": "One answer to a question and the profile fields, by path, it sets.\n\nA ``table`` option that sets nothing is another table: the file is inspected again\nwith its ``sheet`` and ``header_row``.",
@@ -50916,7 +50927,7 @@
                       "type": "object"
                     },
                     {
-                      "$ref": "#/components/schemas/BodyParseError"
+                      "$ref": "#/components/schemas/MultipartParseError"
                     }
                   ]
                 }
@@ -56528,7 +56539,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BodyParseError"
+                  "$ref": "#/components/schemas/MultipartParseError"
                 }
               }
             },
@@ -56730,7 +56741,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BodyParseError"
+                  "$ref": "#/components/schemas/MultipartParseError"
                 }
               }
             },
