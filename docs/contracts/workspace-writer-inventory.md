@@ -53,7 +53,8 @@ only after the file is streamed onto the retained volume under a reservation. So
 `POST /api/source-files` (`source_files.stage`) look up their receipt before they reserve
 or stream (`replay_retry`, `app/services/command_receipts.py`). When the key is taken,
 they hash the file as it was received and, if the request matches, replay it as step 5
-does, after steps 2 and 4, with no reservation and nothing streamed. A retry therefore
+does, after steps 2 to 4 and under the command budget, with no reservation and nothing
+streamed. A retry therefore
 replays while the volume is full. A new key, or a key committed for another request,
 reserves and streams as before: a full volume refuses it `409 retained_capacity_exhausted`
 and writes nothing, and otherwise the command answers it.
