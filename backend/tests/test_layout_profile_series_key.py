@@ -17,9 +17,9 @@ PLATE = [
 ]
 
 
-def _layout(series=None):
+def _layout(series=None, **fields):
     columns = [HOURS, SERIES_KEY, TAG, value()]
-    return sheet_profile(FIND, columns, shape="long", units="none", series=series)
+    return sheet_profile(FIND, columns, shape="long", units="none", series=series, **fields)
 
 
 def test_a_cell_in_a_row_of_another_series_is_never_read():
@@ -57,3 +57,29 @@ def test_a_reading_that_selects_no_series_checks_every_cell():
     code, context = refusal(one_sheet(PLATE), _layout())
 
     assert (code, context["cell"]) == ("layout_cell_error", "'Vessel 1'!D3")
+
+
+def test_an_error_unread_rows_lists_leaves_a_row_of_another_series_unread():
+    find = [*FIND, "Note"]
+    columns = [HOURS, SERIES_KEY, TAG, value(), {"role": "unread", "reason": "comment"}]
+    marked = [1, "B", "OD", 0.2, Cell("#N/A", error=True)]
+    data = one_sheet([find, PLATE[1], marked, PLATE[3]])
+    rule = {"column": 4, "texts": ["#N/A"]}
+    layout = sheet_profile(find, columns, shape="long", units="none", series="A", unread_rows=rule)
+
+    result = read_ok(data, layout)
+
+    assert [(r["row_index"], r["value_numeric"]) for r in result["raw_records"]] == [
+        (1, 0.1),
+        (3, 0.3),
+    ]
+    assert result["metadata"]["accounting"]["unread_row_numbers"] == [3]
+
+
+@pytest.mark.parametrize("series", ["A", "B"])
+def test_a_key_the_profile_declares_missing_refuses_at_its_key_cell(series):
+    data = one_sheet([*PLATE[:3]])
+
+    code, context = refusal(data, _layout(series, missing=("B",)))
+
+    assert (code, context["cell"]) == ("layout_series_key_missing", "'Vessel 1'!B3")

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 
-from app.core.layout_profile.cells import trailing_unit
+from app.core.layout_profile.cells import is_missing, trailing_unit
 from app.core.layout_profile.grammar import (
     Column,
     Elapsed,
@@ -104,6 +104,7 @@ class SheetTable:
         self.width = max(offset + max((len(row) for row in grid), default=0), right + 1)
         self.total_rows = max(len(grid), last_row + 1)
         self.find = profile.header.find
+        self.missing = frozenset(marker.casefold() for marker in profile.number.missing)
         check_area(self.sheet, self.total_rows, max(self.width, len(self.find)))
         self.header_rows = container.header_rows
         self.merges = sorted(merges)
@@ -324,7 +325,8 @@ class SheetTable:
 
         A row ``unread_rows`` names yields its cells' text, unchecked, and so does every row
         at the positions ``unselected`` leaves unread in it, which under a series key depend
-        on the row's key cell, checked first. A row holding an error value or a formula with
+        on the row's key cell, checked first; a key that is a missing marker reads as another
+        series' key. A row holding an error value or a formula with
         no cached value is not blank, read or not.
 
         Raises:
@@ -344,7 +346,8 @@ class SheetTable:
                 unread = unselected.unread
                 if unselected.key is not None:
                     key = self._checked(row, unselected.key, "series_key")
-                    unread = unselected.outside(key.strip())
+                    missing = is_missing(key, self.missing)
+                    unread = unselected.elsewhere if missing else unselected.outside(key.strip())
                 cells = [self._cell(row, position, unread) for position in range(width)]
             blank = row not in self.flagged_cells and all(
                 isinstance(cell, str) and not cell.strip() for cell in cells

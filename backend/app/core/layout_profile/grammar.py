@@ -268,8 +268,8 @@ class Selection:
             columns of the series left out.
         key: The series key's position, when the reading picks its rows by their key.
         series: The series keys whose rows are read.
-        elsewhere: The positions unread in a row of any other key: all but its key and
-            identifier cells, which every row's reading checks.
+        elsewhere: The positions unread in a row of any other key: all but its key,
+            identifier and ``unread_rows`` cells, which every row's reading checks.
     """
 
     unread: frozenset[int] = frozenset()
@@ -325,12 +325,14 @@ class LayoutProfile(_Closed):
 
         Under value column labels, these are the value columns of other series and the time
         columns none of their value columns reads. Under a series key, they are the cells of
-        the rows of other series, but their key and identifier cells. Any other profile reads
-        every cell.
+        the rows of other series, but their key, identifier and ``unread_rows`` cells. Any
+        other profile reads every cell.
         """
         key = next(iter(self.positions("series_key")), None)
         if key is not None:
             checked = {key, *self.positions("identifier")}
+            if self.unread_rows is not None:
+                checked.add(self.unread_rows.column)
             elsewhere = frozenset(range(len(self.columns))) - checked
             return Selection(key=key, series=frozenset(series), elsewhere=elsewhere)
         labels = self.labels()
