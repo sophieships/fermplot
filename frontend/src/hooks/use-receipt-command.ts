@@ -3,7 +3,7 @@
 import { useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { useState } from 'react';
 import { isUnsentRequest } from '@/lib/api/errors';
-import { useCommandReplay } from './use-command-replay';
+import { type CommandHold, useCommandReplay } from './use-command-replay';
 
 /** A failure the server (or the client, before sending) is known not to have applied. */
 export type CommandRefusal = {
@@ -25,17 +25,22 @@ const IDLE = { busy: false, error: null, conflict: false, receipt: null };
 /**
  * Runs receipt-returning commands one at a time. A lost-response retry reuses the key
  * only for the same signature; a refusal clears that key unless it asks to retain it.
- * `refusal` returns null when the failure may have committed.
+ * `refusal` returns null when the failure may have committed. With a `hold` that outlives
+ * the component, an answer that arrives after unmount still settles its key.
  */
 export function useReceiptCommand<R>({
   invalidate,
   refusal,
+  hold,
+  onReceipt,
 }: {
   invalidate: QueryKey[];
   refusal: (failure: unknown) => CommandRefusal | null;
+  hold?: CommandHold;
+  onReceipt?: (receipt: R) => void;
 }) {
   const client = useQueryClient();
-  const replay = useCommandReplay();
+  const replay = useCommandReplay(hold);
   const [state, setState] = useState<CommandState<R>>(IDLE);
 
   async function refetch() {
@@ -52,14 +57,17 @@ export function useReceiptCommand<R>({
     try {
       const receipt = await send(attempt.key);
       replay.confirm(attempt);
-      if (replay.isMounted()) setState({ ...IDLE, receipt });
+      if (replay.isMounted()) {
+        setState({ ...IDLE, receipt });
+        onReceipt?.(receipt);
+      }
       await refetch();
       return receipt;
     } catch (failure) {
-      if (!replay.isMounted()) return null;
       const refused = refusal(failure);
       if (refused === null || refused.retain) replay.retain(attempt);
       else replay.confirm(attempt);
+      if (!replay.isMounted()) return null;
       setState({
         ...IDLE,
         conflict: refused?.conflict ?? false,

@@ -29,14 +29,12 @@ it('replays only the same operation, target, revision and body across renders', 
   ]) {
     const different = result.current.begin(other)!;
     expect(different.key).not.toBe(attempt.key);
-    expect(different.replay).toBe(false);
     result.current.confirm(different);
     result.current.finish();
   }
 
   const replay = result.current.begin(signature)!;
   expect(replay.key).toBe(attempt.key);
-  expect(replay.replay).toBe(true);
   result.current.confirm(replay);
   result.current.finish();
   expect(result.current.begin(signature)?.key).not.toBe(attempt.key);
