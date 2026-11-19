@@ -128,6 +128,22 @@ describe('AuthProvider sessions', () => {
     expect([...tab.keys()]).toEqual([own, 'other-tab-state']);
   });
 
+  it('removes every signed-in entry from the tab when the identity load finds no session', async () => {
+    const tab = new Map([
+      ['fermplot.signed-in.alice:ws-1.command.things.make.t1', '{"key":"b"}'],
+      ['other-tab-state', '1'],
+    ]);
+    vi.mocked(authAPI.me).mockRejectedValue(new APIError(401, 'Unauthorized'));
+    navigation.pathname = '/login';
+
+    await withTabStorage(tab, async () => {
+      renderProvider();
+      expect(await screen.findByText('anonymous')).toBeInTheDocument();
+    });
+
+    expect([...tab.keys()]).toEqual(['other-tab-state']);
+  });
+
   const demoWorkspace = {
     id: '00000000-0000-0000-0000-000000000101',
     slug: 'examples',

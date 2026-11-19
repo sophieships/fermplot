@@ -1,6 +1,7 @@
 // Under `NEXT_PUBLIC_AUTH_MODE=jwt` a 401 usually means the access cookie expired: the
 // client refreshes once and retries, and goes to /login only when the refresh is refused.
 
+import { removeSignedInStorage } from '@/lib/storage';
 import { NetworkError, TimeoutError } from './errors';
 
 const AUTH_ROUTE_PREFIXES = [
@@ -125,6 +126,7 @@ export function redirectToLogin(): void {
   if (!sessionAuthEnabled() || typeof window === 'undefined') return;
   const { pathname, search } = window.location;
   if (isAuthRoute(pathname)) return;
+  removeSignedInStorage();
   window.location.assign(loginHref(`${pathname}${search}`));
 }
 

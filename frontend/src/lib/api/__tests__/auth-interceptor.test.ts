@@ -79,6 +79,20 @@ describe('refresh-once-on-401', () => {
     expect(assign).toHaveBeenCalledWith('/login?next=%2Fruns%2Fabc%3Ftab%3Ddata');
   });
 
+  it('removes the signed-in entries of a session whose refresh was refused', async () => {
+    const tab = new Map([
+      ['fermplot.signed-in.alice:ws-1.command.source_files.split.s1', '{"key":"k"}'],
+      ['other-tab-state', '1'],
+    ]);
+    fetchMock
+      .mockResolvedValueOnce(unauthorized())
+      .mockResolvedValueOnce(json({ detail: { code: 'invalid_refresh_token' } }, 401));
+
+    await withTabStorage(tab, () => expect(apiClient.get('/runs')).rejects.toThrow());
+
+    expect([...tab.keys()]).toEqual(['other-tab-state']);
+  });
+
   it('stays signed in and reports a network error when the refresh cannot be sent', async () => {
     fetchMock
       .mockResolvedValueOnce(unauthorized())

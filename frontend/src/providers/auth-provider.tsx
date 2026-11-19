@@ -299,6 +299,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (isAPIError(loadError) && loadError.status === 401) {
           // Under cookie sessions a 401 here is "not signed in". The API client usually
           // redirects first after a refused refresh; this covers the case where it did not.
+          removeSignedInStorage();
           const route = currentRouteRef.current;
           if (sessionAuthEnabled() && !isAuthRoute(route.pathname)) {
             routerRef.current.replace(loginHref(route.href));
