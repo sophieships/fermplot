@@ -13,8 +13,9 @@ adapter"). A `samples` profile on an assay upload is read by `app.core.profiled_
 instead (`source-interpretation.md`, "Profiled samples adapter"). The executor reads
 every cell of every declared column, or refuses the whole file with a code that names
 the rule and a context that names the cell; it infers nothing. Under series labels it
-reads only the selected series' columns ("Series labels"), and it leaves the rows
-`unread_rows` names unread ("Unread rows"). No model is called. The package imports nothing
+reads only the selected series' columns ("Series labels"), under a series key only the
+selected series' rows ("Rows"), and it leaves the rows `unread_rows` names unread
+("Unread rows"). No model is called. The package imports nothing
 from `app.api`, `app.models`, `app.db` or `app.services` (`backend/.importlinter`).
 
 ## Grammar version 1
@@ -328,7 +329,11 @@ The rules below hold for both containers.
   aside; a second value refuses with `layout_identifier_changed`.
 - A row with a missing series key refuses with `layout_series_key_missing`. With
   `select`, a row of another series is excluded: counted, not read; when no row is
-  selected, the result has no records. Without `select`, a second key refuses with
+  selected, the result has no records. Only the series key and `identifier` cells of an
+  excluded row, or of a row with a missing key, are read: a workbook's error value, formula
+  with no cached value or scaled number in its other cells refuses only a reading that
+  selects its series, and a missing key refuses whatever the row's other cells hold.
+  Without `select`, every cell of every row is read, and a second key refuses with
   `layout_several_series`.
 - Every read row of a long table has a tag, or refuses with `layout_tag_missing`.
 - Every time cell of a read row is read, whether or not its values are missing; under
@@ -351,10 +356,10 @@ in which any of its value columns holds content, an error value included, so eve
 label is listed, with a count of 0 when its columns are empty. It runs the executor's container rules and its identifier and series key checks
 over every row, so it refuses as the executor would, with the same code and context, and
 parses no time or value cell. A workbook's error value, formula with no cached value or
-scaled number refuses in any cell of a row that is not unread; under series labels, though,
-not in the time and value columns no label in `read` reads, as an execution selecting a
-label leaves those of the other labels unchecked. The series listing route names no label;
-a split names the labels its rows name.
+scaled number refuses only in a cell an execution selecting a series in `read` would read:
+under series labels, not in the time and value columns no label in `read` reads; under a
+series key, not in a row whose key is not in `read`, its key and identifier cells aside.
+The series listing route names no series; a split names the series its rows name.
 
 ### Records
 
