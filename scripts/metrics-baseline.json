@@ -1,11 +1,11 @@
 {
- "commit": "de1e4ddcd91bc7da026408a4a3190294e94c4034",
+ "commit": "e8592539da26bf238cb7b08002c6b71ae4e6bd9a",
  "measured": "2026-10-24",
  "metrics": {
   "backend.import_cycles": 4,
   "backend.modules_in_cycles": 12,
   "frontend.import_cycles": 3,
-  "backend.vulture_findings": 384,
+  "backend.vulture_findings": 381,
   "frontend.knip_findings": 140,
   "repo.over_cap_files": 128,
   "backend.type_errors": 385.0
@@ -17,7 +17,7 @@
   "vulture_whitelist": 0,
   "knip_ignores": 1,
   "importlinter_ignores": 41,
-  "session_commit_allowlist": 50,
+  "session_commit_allowlist": 43,
   "depcruise_ignores": 9
  }
 }
