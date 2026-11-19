@@ -9,6 +9,7 @@ import pytest
 from app.core.ambr import lines as ambr_lines
 from app.core.ambr import producer as ambr_producer
 from app.core.ambr.options import plan_interpretation
+from app.core.digests import sha256_hex
 from app.core.record_producer_registry import is_current, record_producer
 
 PH_MEMBER = "01/pH (pH) 2622D5774C5568A15FF2F5CFC4E07FD0D67ED78D.all.csv"
@@ -349,3 +350,21 @@ def test_a_stored_interval_without_string_bounds_is_refused(ambr_station_zip, in
     result = record_producer(None, broken, None, None).parse_to_raw(str(path))
 
     assert result["error_code"] == "ambr_options_invalid"
+
+
+def test_a_zip_that_is_not_the_uploaded_zip_is_refused_with_both_digests(ambr_station_zip):
+    path = ambr_station_zip()
+    interpretation = plan_interpretation(path, "UTC", ["pH (pH)"])
+    actual = sha256_hex(path.read_bytes())
+    producer = record_producer(None, interpretation, None, None)
+
+    read = producer.parse_to_raw(str(path), expected_checksum=actual)
+    refused = producer.parse_to_raw(str(path), expected_checksum=sha256_hex(b"uploaded"))
+
+    assert read["success"]
+    assert refused["raw_records"] == []
+    assert refused["error_code"] == "source_checksum_mismatch"
+    assert refused["error_context"] == {
+        "expected_checksum": sha256_hex(b"uploaded"),
+        "actual_checksum": actual,
+    }

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import datetime
-from pathlib import Path
 from typing import Self
 
 from sqlalchemy.orm import Session
@@ -19,6 +18,7 @@ from app.core.record_producers import (
     implements,
     unsupported_interpretation_result,
 )
+from app.core.source_file import SourceFileError, read_source_bytes
 from app.core.source_interpretation import SourceInterpretation
 
 PARSER_VERSION = "fermplot_table_v1"
@@ -42,7 +42,7 @@ def profiled_interpretation(profile: LayoutProfile, timezone: str | None) -> Sou
     )
 
 
-def _failure(refusal: LayoutRefusal) -> ParseResult:
+def _failure(refusal: LayoutRefusal | SourceFileError) -> ParseResult:
     return {
         "success": False,
         "error": str(refusal),
@@ -152,7 +152,9 @@ class ProfiledTableProducer:
         """Build the producer for one stored layout interpretation and run origin."""
         return cls(db, interpretation, origin_ts_utc, origin_kind)
 
-    def parse_to_raw(self, file_path: str) -> ParseResult:
+    def parse_to_raw(
+        self, file_path: str, *, expected_checksum: str | None = None
+    ) -> ParseResult:
         """Read the stored file under the stored profile into raw records.
 
         Returns:
@@ -165,8 +167,12 @@ class ProfiledTableProducer:
             profile = parse_profile(self.interpretation.options or "")
         except LayoutRefusal:
             return unsupported_interpretation_result(self.interpretation)
+        try:
+            data, _ = read_source_bytes(file_path, expected_checksum)
+        except SourceFileError as refusal:
+            return _failure(refusal)
         result = execute(
-            Path(file_path).read_bytes(),
+            data,
             profile,
             timezone=self.interpretation.timezone,
             origin_ts_utc=self.origin_ts_utc,

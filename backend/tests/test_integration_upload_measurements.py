@@ -230,7 +230,7 @@ def test_upload_does_not_parse_in_request_and_worker_failure_preserves_file(
     monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
     tmp_path.mkdir(exist_ok=True)
 
-    def fail_parse(self, file_path: str):
+    def fail_parse(self, file_path: str, **reading):
         raise AssertionError("request handler parsed the upload")
 
     monkeypatch.setattr(CSVProcessor, "parse_to_raw", fail_parse)

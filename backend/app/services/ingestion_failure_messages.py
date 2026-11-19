@@ -40,12 +40,8 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
         "assay_csv_invalid": "The assay file could not be processed.",
         "assay_header_duplicate": "The assay file repeats a column heading.",
         "assay_header_empty": "The assay file has a blank column heading.",
-        "assay_source_checksum_mismatch": (
-            "The retained source file no longer matches the uploaded file."
-        ),
         "assay_duplicate_result": "The file repeats a result for one sample and analyte.",
         "assay_sample_metadata_conflict": "A sample conflicts with existing source metadata.",
-        "assay_source_read_failed": "The retained source file could not be read.",
         "attempt_lease_expired": "The worker running this ingestion stopped.",
         "scientific_catalogue_changed": (
             "Metric or unit definitions changed during ingestion. The attempt can be retried."
@@ -117,7 +113,11 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
         "remap_metric_reprocess_failed": (
             "Reprocessing after the metric change could not be completed."
         ),
+        "source_checksum_mismatch": (
+            "The retained source file no longer matches the uploaded file."
+        ),
         "source_file_missing": "The retained source file is unavailable.",
+        "source_read_failed": "The retained source file could not be read.",
         "source_profile_rules_stale": (
             "A channel rule names a metric or unit that changed after the source profile "
             "was reviewed; review the profile again."

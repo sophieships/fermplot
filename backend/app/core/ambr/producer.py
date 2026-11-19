@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import logging
 from datetime import datetime
@@ -30,6 +31,7 @@ from app.core.record_producers import (
     stated_unit,
     unsupported_interpretation_result,
 )
+from app.core.source_file import SourceFileError, read_source_bytes
 from app.core.source_interpretation import SourceInterpretation
 from app.core.strict_timestamp import (
     TIMESTAMP_FORMAT_INVALID,
@@ -159,7 +161,9 @@ class Ambr250Producer:
             )
         return plan
 
-    def parse_to_raw(self, file_path: str) -> ParseResult:
+    def parse_to_raw(
+        self, file_path: str, *, expected_checksum: str | None = None
+    ) -> ParseResult:
         """Parse the stored station ZIP into raw records, one channel per selected member.
 
         Returns:
@@ -176,9 +180,12 @@ class Ambr250Producer:
                 {},
             )
         try:
-            with StationPackage(file_path) as package:
+            data, _ = read_source_bytes(file_path, expected_checksum)
+            with StationPackage(io.BytesIO(data)) as package:
                 plan = self._replan(package)
                 return self._parse(package, plan, timezone)
+        except SourceFileError as e:
+            return _failure(e.code, str(e), e.context)
         except AmbrRefusal as e:
             logger.error("ambr250 parse refused the station ZIP: %s", e)
             return _failure(e.code, e.message, e.context)

@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
 
+from app.core.digests import sha256_hex
 from app.db.database import SessionLocal
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import AuditLog, CurationAction, DataSource, IngestionJob
@@ -78,7 +79,9 @@ def test_a_new_job_starts_and_completes_on_the_database_clock(ingestion):
     engine, csv_path, *_ = ingestion
     source_id = _seed_source(engine)
     with Session(engine) as db:
-        run_id = db.get_one(DataSource, source_id).run_id
+        source = db.get_one(DataSource, source_id)
+        source.checksum = sha256_hex(csv_path.read_bytes())
+        run_id = source.run_id
         before = _now(db)
         job = _run(IngestionPipeline(db), "run", csv_path, run_id, source_id)
         db.commit()

@@ -46,7 +46,7 @@ def test_server_side_names_never_reach_the_envelope(private_key: str):
     job = _job(
         error_detail={
             "step": "assay_ingest",
-            "code": "assay_source_checksum_mismatch",
+            "code": "source_checksum_mismatch",
             private_key: "/srv/uploads/kept.csv",
             "actual_checksum": "abc123",
         }
@@ -139,7 +139,7 @@ def test_a_context_cannot_overwrite_the_envelopes_own_keys():
             code="source_file_missing",
             message="m",
             step="intake",
-            context={"code": "assay_source_read_failed"},
+            context={"code": "source_read_failed"},
             job_id="j",
             data_source_id="d",
             attempt=1,
@@ -156,7 +156,7 @@ def test_a_coded_exceptions_context_cannot_replace_the_code_it_named():
         AssayRowResolutionError(
             "Row 3: unknown unit symbol 'furlongs'",
             code="unknown_unit",
-            context={"code": "assay_source_read_failed", "step": "parse", "row": 3},
+            context={"code": "source_read_failed", "step": "parse", "row": 3},
         ),
         attempt=1,
     )
@@ -181,7 +181,7 @@ def test_the_captured_context_is_not_the_callers_mutable_mapping():
         error_type="ValueError",
         internal_message="m",
     )
-    context["code"] = "assay_source_read_failed"
+    context["code"] = "source_read_failed"
 
     assert envelope.as_error_detail()["code"] == "unknown_unit"
     assert dict(envelope.context) == {"row": 3}

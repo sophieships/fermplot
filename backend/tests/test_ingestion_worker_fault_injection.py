@@ -202,7 +202,7 @@ def _enqueue_timeseries_job(
                     source_kind=kind,
                     source_name=file_path.name,
                     checksum=(hashlib.sha256(file_path.read_bytes()).hexdigest()
-                              if kind == "assay" else f"fi-{uuid4()}"),
+                              if file_path.exists() else f"fi-{uuid4()}"),
                 )
             )
             db.commit()
@@ -552,6 +552,11 @@ def test_kill_during_empty_reprocess_leaves_the_prior_generation_canonical(
         # The replacement file matches no metric in the catalog, so the attempt
         # normalizes nothing and stops short of the replacement barrier.
         csv_path.write_text("Time (h),Zzyzx Flux (zz)\n0,1.0\n2,2.0\n")
+        with Session(engine) as db:
+            db.get(DataSource, source_id).checksum = hashlib.sha256(
+                csv_path.read_bytes()
+            ).hexdigest()
+            db.commit()
         process, control = _start_barrier_process(
             _run_worker_at_pipeline_barrier,
             (

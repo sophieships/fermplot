@@ -33,7 +33,10 @@ def test_malformed_input_is_never_retried(code: str):
     assert policy.operator_retry is False
 
 
-@pytest.mark.parametrize("code", ["unknown_analyte", "unknown_unit", "source_file_missing"])
+@pytest.mark.parametrize(
+    "code",
+    ["unknown_analyte", "unknown_unit", "source_file_missing", "source_checksum_mismatch"],
+)
 def test_catalog_and_storage_identity_waits_for_an_operator(code: str):
     policy = policy_for(code)
     assert policy.automatic_retry is False
@@ -41,7 +44,7 @@ def test_catalog_and_storage_identity_waits_for_an_operator(code: str):
 
 
 def test_storage_unavailability_is_separate_from_a_missing_file():
-    assert policy_for("assay_source_read_failed").automatic_retry is True
+    assert policy_for("source_read_failed").automatic_retry is True
     assert policy_for("source_file_missing").automatic_retry is False
 
 

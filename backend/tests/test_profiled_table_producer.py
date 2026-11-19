@@ -2,6 +2,7 @@
 
 import pytest
 
+from app.core.digests import sha256_hex
 from app.core.layout_profile.container import MAX_COLUMNS
 from app.core.layout_profile.executor import execute
 from app.core.profiled_table import PARSER_VERSION, TIMESTAMP_POLICY, profiled_interpretation
@@ -267,3 +268,21 @@ def test_a_layout_refusal_tells_the_job_which_cell_or_row_to_fix(data, layout, m
     result = execute(data, layout, timezone=None)
 
     assert safe_failure_message(result["error_code"], result["error_context"]) == message
+
+
+def test_a_file_that_is_not_the_uploaded_file_is_refused_with_both_digests(tmp_path):
+    data = b"Time (h),T\n0,30\n1,31\n"
+    path = tmp_path / "export.csv"
+    path.write_bytes(data)
+    producer = record_producer(None, profiled_interpretation(TIDY, None), None, None)
+
+    read = producer.parse_to_raw(str(path), expected_checksum=sha256_hex(data))
+    refused = producer.parse_to_raw(str(path), expected_checksum=sha256_hex(b"uploaded"))
+
+    assert read["success"]
+    assert refused["raw_records"] == []
+    assert refused["error_code"] == "source_checksum_mismatch"
+    assert refused["error_context"] == {
+        "expected_checksum": sha256_hex(b"uploaded"),
+        "actual_checksum": sha256_hex(data),
+    }

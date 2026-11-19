@@ -7,7 +7,6 @@ from uuid import uuid4
 
 import pytest
 
-from app.api.endpoints import upload as upload_endpoint
 from app.db.database import SessionLocal
 from app.models.domain import AuditLog, CurationAction, IngestionJob
 from app.services.correction_service import CorrectionService
@@ -19,6 +18,7 @@ from tests.test_curation_reprocess import (
     _mark_first_glucose_invalid,
     _measurement_for_source_cell,
     _remap_column,
+    _replace_stored_source,
     _run_reprocess,
     _upload_and_ingest,
 )
@@ -47,7 +47,7 @@ def _reprocess_with(
     content: str,
     filename: str = "curation-reprocess.csv",
 ) -> None:
-    upload_endpoint.resolve_upload_path(f"{source_id}/{filename}").write_text(content)
+    _replace_stored_source(source_id, content, filename)
     job_id = _enqueue_reprocess(source_id)
     completed = _run_reprocess()
     assert (completed.id, completed.status) == (job_id, "completed")

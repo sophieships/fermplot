@@ -263,7 +263,7 @@ def test_a_previous_attempts_code_does_not_decide_this_attempt():
     # A transient predecessor. The claim clears it, so this attempt cannot fail
     # before its first step and be auto-retried under that code's policy (#661).
     job.error_detail = {
-        "code": "assay_source_read_failed",
+        "code": "source_read_failed",
         "step": "intake",
         "message": "The retained source file could not be read.",
     }

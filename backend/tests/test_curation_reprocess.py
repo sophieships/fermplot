@@ -21,6 +21,7 @@ from app.models.domain import (
     AcquisitionSourceSegment,
     AuditLog,
     CurationAction,
+    DataSource,
     IngestionJob,
     MeasurementChannel,
     MeasurementPointOverride,
@@ -175,6 +176,21 @@ def _run_reprocess(
         assert stored is not None
         db.expunge(stored)
         return stored
+
+
+def _stored_path(source_id: str | UUID, filename: str = "curation-reprocess.csv") -> Path:
+    return upload_endpoint.resolve_upload_path(f"{source_id}/{filename}")
+
+
+def _replace_stored_source(
+    source_id: str | UUID, content: str, filename: str = "curation-reprocess.csv"
+) -> None:
+    """Store ``content`` as the source's file and record its checksum, as a new upload would."""
+    _stored_path(source_id, filename).write_text(content)
+    with SessionLocal() as db:
+        source = db.get(DataSource, UUID(str(source_id)))
+        source.checksum = hashlib.sha256(content.encode()).hexdigest()
+        db.commit()
 
 
 def _run_failing_reprocess() -> None:
@@ -333,6 +349,69 @@ def test_reprocess_replays_then_reverses_current_rows(
 
 
 @pytest.mark.integration
+def test_reprocess_refuses_a_stored_file_that_is_not_the_uploaded_file(
+    requires_postgres,
+    client,
+    monkeypatch,
+    tmp_path: Path,
+):
+    payload = _upload_and_ingest(client, monkeypatch, tmp_path)
+    source_id = UUID(payload["data_source_id"])
+    initial_job_id = UUID(payload["job_id"])
+    run_id = UUID(payload["run_id"])
+    with SessionLocal() as db:
+        rows_before = _generation_rows(db, initial_job_id)
+        revision_before = db.get(Run, run_id).data_revision
+        assert len(rows_before) == 3
+
+    changed = SOURCE_CSV.replace("13.0", "31.0")
+    _stored_path(source_id).write_text(changed)
+    replacement_job_id = _enqueue_reprocess(source_id)
+    _run_failing_reprocess()
+
+    with SessionLocal() as db:
+        replacement = db.get(IngestionJob, replacement_job_id)
+        assert replacement.status == "dead_letter"
+        assert replacement.failure_kind == "permanent"
+        assert replacement.error_detail["step"] == "parse"
+        assert replacement.error_detail["code"] == "source_checksum_mismatch"
+        assert replacement.error_detail["data_source_id"] == str(source_id)
+        assert (
+            replacement.error_detail["expected_checksum"]
+            == hashlib.sha256(SOURCE_CSV.encode()).hexdigest()
+        )
+        assert (
+            replacement.error_detail["actual_checksum"]
+            == hashlib.sha256(changed.encode()).hexdigest()
+        )
+        assert _generation_rows(db, replacement_job_id) == []
+        assert db.get(IngestionJob, initial_job_id).status == "completed"
+        assert _generation_rows(db, initial_job_id) == rows_before
+        assert db.get(Run, run_id).data_revision == revision_before
+
+
+@pytest.mark.integration
+def test_reprocess_reads_a_stored_file_that_is_the_uploaded_file(
+    requires_postgres,
+    client,
+    monkeypatch,
+    tmp_path: Path,
+):
+    payload = _upload_and_ingest(client, monkeypatch, tmp_path)
+    source_id = UUID(payload["data_source_id"])
+    with SessionLocal() as db:
+        assert db.get(IngestionJob, UUID(payload["job_id"])).status == "completed"
+
+    replacement_job_id = _enqueue_reprocess(source_id)
+    completed = _run_reprocess()
+
+    assert completed.id == replacement_job_id
+    assert completed.status == "completed"
+    with SessionLocal() as db:
+        assert len(_generation_rows(db, replacement_job_id)) == 3
+
+
+@pytest.mark.integration
 def test_removed_target_column_completes_with_orphan_warning_and_audit(
     requires_postgres,
     client,
@@ -345,10 +424,7 @@ def test_removed_target_column_completes_with_orphan_warning_and_audit(
         action_id = str(action.id)
         db.commit()
 
-    stored_path = upload_endpoint.resolve_upload_path(
-        f"{payload['data_source_id']}/curation-reprocess.csv"
-    )
-    stored_path.write_text("Time (h),OD 600,pH\n0,0.10,7.0\n2,0.25,6.8\n")
+    _replace_stored_source(payload["data_source_id"], "Time (h),OD 600,pH\n0,0.10,7.0\n2,0.25,6.8\n")
     replacement_job_id = _enqueue_reprocess(payload["data_source_id"])
     completed = _run_reprocess()
     assert completed.id == replacement_job_id
@@ -440,10 +516,7 @@ def test_empty_reprocess_rolls_back_and_leaves_the_prior_generation_intact(
         revision_before = run_before.data_revision
         assert len(rows_before) == 3
 
-    stored_path = upload_endpoint.resolve_upload_path(
-        f"{payload['data_source_id']}/curation-reprocess.csv"
-    )
-    stored_path.write_text(replacement_csv)
+    _replace_stored_source(payload["data_source_id"], replacement_csv)
     replacement_job_id = _enqueue_reprocess(source_id)
     _run_failing_reprocess()
 
@@ -505,7 +578,7 @@ def test_empty_reprocess_rolls_back_and_leaves_the_prior_generation_intact(
 
     # The source is still fully operable: a surviving column can still be remapped,
     # which the lost mapping lineage would have refused.
-    stored_path.write_text(SOURCE_CSV)
+    _replace_stored_source(payload["data_source_id"], SOURCE_CSV)
     remap_action = _remap_column(source_id, "The fourth column is a temperature probe")
     remap_job_id = UUID(remap_action.after_state["reprocess_job"]["id"])
 

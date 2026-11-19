@@ -37,6 +37,7 @@ from app.core.record_producer_registry import (
     record_producer_type,
 )
 from app.core.record_producers import unsupported_interpretation_result
+from app.core.source_file import SOURCE_CHECKSUM_MISMATCH, SourceFileError
 from app.core.source_interpretation import (
     SourceInterpretation,
     current_interpretation,
@@ -139,6 +140,15 @@ def job_raw_measurements_query(db: Session, job_id: UUID) -> Query[MeasurementRa
     exact statement without a session.
     """
     return db.query(MeasurementRaw).filter(MeasurementRaw.job_id == job_id)
+
+
+def _naming_source(
+    code: str | None, context: dict[str, Any] | None, data_source_id: str
+) -> dict[str, Any] | None:
+    """Return a failure's context, naming the data source when its retained file changed."""
+    if code != SOURCE_CHECKSUM_MISMATCH:
+        return context
+    return {"data_source_id": str(data_source_id), **(context or {})}
 
 
 class CodedIngestionInputError(CodedError, ValueError):
@@ -897,22 +907,25 @@ class IngestionPipeline:
         profile = interpretation or current_interpretation("timeseries", None)
         if is_current(profile):
             producer = record_producer(self._db, profile, run.origin_ts_utc, run.origin_kind)
-            result = producer.parse_to_raw(file_path)
+            result = producer.parse_to_raw(file_path, expected_checksum=data_source.checksum)
         else:
             result = unsupported_interpretation_result(profile)
 
         if not result["success"]:
+            context = _naming_source(
+                result.get("error_code"), result.get("error_context"), data_source_id
+            )
             self._fail_step(
                 job,
                 step,
                 result.get("error", "Parse failed"),
                 code=result.get("error_code"),
-                context=result.get("error_context"),
+                context=context,
             )
             raise CodedIngestionInputError(
                 f"CSV parse failed: {result.get('error')}",
                 code=result.get("error_code") or "csv_parse_invalid",
-                context=result.get("error_context"),
+                context=context,
             )
 
         raw_records = result["raw_records"]
@@ -1521,12 +1534,13 @@ class IngestionPipeline:
                 profile,
                 expected_checksum=expected_checksum,
             )
-        except AssayCSVError as exc:
-            self._fail_step(job, step, str(exc), code=exc.code, context=exc.context)
+        except (AssayCSVError, SourceFileError) as exc:
+            context = _naming_source(exc.code, exc.context, data_source_id)
+            self._fail_step(job, step, str(exc), code=exc.code, context=context)
             raise CodedIngestionInputError(
                 f"Assay CSV parse failed: {exc}",
                 code=exc.code,
-                context=exc.context,
+                context=context,
             ) from exc
         rows = parsed.rows
         summary = summarize_assay_csv(parsed)

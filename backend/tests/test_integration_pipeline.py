@@ -1,12 +1,14 @@
 """Integration tests for the staged ingestion pipeline on mocked DB sessions."""
 
 from datetime import datetime, timezone
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pandas as pd
 import pytest
 
+from app.core.digests import sha256_hex
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import (
     DataSource,
@@ -57,6 +59,7 @@ class TestFullPipelineFlow:
 
         df = pd.DataFrame({"Time (h)": [0.0, 1.0], "OD 600": [0.1, 0.5]})
         file_path = write_csv(df)
+        ds.checksum = sha256_hex(Path(file_path).read_bytes())
 
         pipeline = IngestionPipeline(db)
 
