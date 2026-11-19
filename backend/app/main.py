@@ -124,22 +124,51 @@ app = FastAPI(
 )
 
 
+def _declare_nul_refusal(schemas: dict) -> None:
+    """Add the nul_character refusal any route can answer to FastAPI's validation detail."""
+    validation = schemas["HTTPValidationError"]["properties"]
+    validation["detail"] = {"anyOf": [validation["detail"], {
+        "type": "object",
+        "required": ["code", "location"],
+        "properties": {
+            "code": {"type": "string", "const": "nul_character"},
+            "location": {"type": "array", "items": {
+                "anyOf": [{"type": "string"}, {"type": "integer"}],
+            }},
+        },
+        "additionalProperties": False,
+    }]}
+
+
+def _declare_body_parse_refusal(document: dict) -> None:
+    """Declare FastAPI's 400 for a request body that does not parse on every operation with one."""
+    detail = {"type": "string", "const": "There was an error parsing the body"}
+    document["components"]["schemas"]["BodyParseError"] = {
+        "type": "object", "required": ["detail"], "properties": {"detail": detail},
+    }
+    reference = {"$ref": "#/components/schemas/BodyParseError"}
+    for path_item in document["paths"].values():
+        for operation in path_item.values():
+            if "requestBody" not in operation:
+                continue
+            responses = operation["responses"]
+            if "400" not in responses:
+                responses["400"] = {
+                    "description": "The request body cannot be parsed",
+                    "content": {"application/json": {"schema": reference}},
+                }
+                continue
+            media = responses["400"]["content"]["application/json"]
+            branches = media["schema"].get("anyOf", [media["schema"]])
+            media["schema"] = {"anyOf": [*branches, reference]}
+
+
 def _openapi() -> dict:
-    """Declare the nul_character refusal any route can answer beside FastAPI's validation detail."""
+    """Declare the request-boundary refusals any route can answer beside FastAPI's own."""
     if app.openapi_schema is None:
-        schemas = FastAPI.openapi(app)["components"]["schemas"]
-        validation = schemas["HTTPValidationError"]["properties"]
-        validation["detail"] = {"anyOf": [validation["detail"], {
-            "type": "object",
-            "required": ["code", "location"],
-            "properties": {
-                "code": {"type": "string", "const": "nul_character"},
-                "location": {"type": "array", "items": {
-                    "anyOf": [{"type": "string"}, {"type": "integer"}],
-                }},
-            },
-            "additionalProperties": False,
-        }]}
+        document = FastAPI.openapi(app)
+        _declare_nul_refusal(document["components"]["schemas"])
+        _declare_body_parse_refusal(document)
     return app.openapi_schema
 
 
