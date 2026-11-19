@@ -106,6 +106,7 @@ failed="${database}_failed_$(date -u +%Y%m%d_%H%M%S)"
 if [ -z "${FERMPLOT_DETACHED:-}" ]; then
     echo "$copy holds $database at $from, as $tag ran it."
     echo "The undo stops the writers, keeps $database (at ${stamp:-no revision}, with every write since the copy) as ${database}_failed_<time>, puts $copy in its place and starts $tag."
+    echo "Results computed after the copy lose their retained inputs; the kept migrated database is for reading rows, not for replay."
 fi
 [ "${1:-}" = "--yes" ] || die "pass --yes to do it; nothing was changed"
 if [ -z "${FERMPLOT_DETACHED:-}" ]; then
