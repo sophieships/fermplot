@@ -116,8 +116,9 @@ body outlived its lease in another worker, publishes nothing. The pointer advanc
 for the latest version, the current plan, a matching run/catalogue generation and current
 membership, and the database refuses moving it to an older version, run revision or epoch,
 or to an earlier admission with the same dependency digest. A job admitted earlier with
-other dependencies replaces it, as after a plan is switched away and back while the job
-runs. A valid older computation stays history with a succeeded job.
+other dependencies replaces it only while that job runs or has succeeded and the pointer
+names the active plan, as after a plan is switched away and back while the job runs. A
+valid older computation stays history with a succeeded job.
 
 Every audit row a job writes, the RUN and RESPONSE_JOB rows of its publication and the row
 of each settled attempt, carries `request_id` `worker:<job id>` and the job's
