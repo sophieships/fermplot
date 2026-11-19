@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { sessionStore } from '@/__tests__/session-storage';
+import { blockSessionStorage, fakeStorage, sessionStore } from '@/__tests__/session-storage';
 import {
   readSessionJson,
   readStored,
+  removeSession,
   readStoredJson,
   removeSignedInStorage,
   signedInStorageKey,
@@ -49,8 +50,8 @@ describe('browser storage', () => {
     expect(readStoredJson('runs_columns')).toBeNull();
   });
 
-  it('drops a tab value it cannot replace, so the old one is never read back', () => {
-    sessionStore();
+  it('never reads back, on this page or the next, a tab value the tab refused to replace', () => {
+    const tab = sessionStore();
     writeSessionJson('held', { key: 'old' });
     expect(readSessionJson('held')).toEqual({ key: 'old' });
 
@@ -58,21 +59,27 @@ describe('browser storage', () => {
       throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
     });
     writeSessionJson('held', { key: 'new' });
-    expect(readSessionJson('held')).toBeNull();
+    expect(readSessionJson('held')).toEqual({ key: 'new' });
+    expect(tab.has('held')).toBe(false);
+  });
+
+  it('keeps for the rest of the page what this tab refuses to store or remove', () => {
+    const tab = sessionStore();
+    const held = signedInStorageKey('alice:ws-1', 'command.things.make.t1');
+    writeSessionJson(held, { key: 'old' });
+
+    blockSessionStorage();
+    writeSessionJson(held, { key: 'new' });
+    expect(readSessionJson(held)).toEqual({ key: 'new' });
+    removeSession(held);
+    expect(readSessionJson(held)).toBeNull();
+    writeSessionJson(held, { key: 'newer' });
+    expect(tab.get(held)).toBe('{"key":"old"}');
+
+    removeSignedInStorage();
+    expect(readSessionJson(held)).toBeNull();
   });
 });
-
-function fakeStorage(store: Map<string, string>) {
-  return {
-    get length() {
-      return store.size;
-    },
-    key: (index: number) => [...store.keys()][index] ?? null,
-    getItem: (key: string) => store.get(key) ?? null,
-    setItem: (key: string, value: string) => void store.set(key, value),
-    removeItem: (key: string) => void store.delete(key),
-  };
-}
 
 describe('signed-in history', () => {
   it('keeps one list per principal and workspace, and sign-out removes every one of them', () => {

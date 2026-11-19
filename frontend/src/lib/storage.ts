@@ -38,25 +38,42 @@ export function writeStoredJson(key: string, value: unknown): void {
   writeStored(key, JSON.stringify(value));
 }
 
+// What this tab's session storage refused to store or remove, for the rest of the page: an
+// older stored value must never be read in place of it.
+const refusedSession = new Map<string, string | null>();
+
 /** The JSON this tab stored, or null when the key is unset or holds something unparseable. */
 export function readSessionJson(key: string): unknown {
   return tolerating('readSessionJson', null, () => {
-    const raw = window.sessionStorage.getItem(key);
+    const raw = refusedSession.has(key)
+      ? refusedSession.get(key)
+      : window.sessionStorage.getItem(key);
     return raw ? JSON.parse(raw) : null;
   });
 }
 
-/** Store JSON for this tab; a value that cannot be stored removes the one it would replace. */
-export function writeSessionJson(key: string, value: unknown): void {
-  const stored = tolerating('writeSessionJson', false, () => {
-    window.sessionStorage.setItem(key, JSON.stringify(value));
+function settleSession(operation: string, key: string, raw: string | null, change: () => void) {
+  if (typeof window === 'undefined') return;
+  const settled = tolerating(operation, false, () => {
+    change();
     return true;
   });
-  if (!stored) removeSession(key);
+  if (settled) refusedSession.delete(key);
+  else refusedSession.set(key, raw);
+}
+
+/** Store JSON for this tab, or for the rest of the page when the tab's storage refuses it. */
+export function writeSessionJson(key: string, value: unknown): void {
+  const raw = JSON.stringify(value);
+  settleSession('writeSessionJson', key, raw, () => {
+    // A value the tab refuses, as when it is full, must not leave an older one for the next page.
+    window.sessionStorage.removeItem(key);
+    window.sessionStorage.setItem(key, raw);
+  });
 }
 
 export function removeSession(key: string): void {
-  tolerating<void>('removeSession', undefined, () => window.sessionStorage.removeItem(key));
+  settleSession('removeSession', key, null, () => window.sessionStorage.removeItem(key));
 }
 
 const SIGNED_IN_PREFIX = 'fermplot.signed-in.';
@@ -78,8 +95,11 @@ function removeSignedIn(storage: Storage): void {
   for (const key of keys) storage.removeItem(key);
 }
 
-/** Remove every `signedInStorageKey` entry on this browser and tab; called on sign-out. */
+/** Remove every `signedInStorageKey` entry on this browser and tab; called when a session ends. */
 export function removeSignedInStorage(): void {
+  for (const key of [...refusedSession.keys()]) {
+    if (key.startsWith(SIGNED_IN_PREFIX)) refusedSession.delete(key);
+  }
   tolerating<void>('removeSignedInStorage', undefined, () => removeSignedIn(window.localStorage));
   tolerating<void>('removeSignedInStorage', undefined, () =>
     removeSignedIn(window.sessionStorage)

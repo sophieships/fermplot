@@ -26,3 +26,31 @@ export function blockSessionStorage(): void {
   setItem.mockImplementation(blocked);
   removeItem.mockImplementation(blocked);
 }
+
+/** A whole `Storage` over `store`, for code that walks every key. */
+export function fakeStorage(store: Map<string, string>) {
+  return {
+    get length() {
+      return store.size;
+    },
+    key: (index: number) => [...store.keys()][index] ?? null,
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => void store.set(key, value),
+    removeItem: (key: string) => void store.delete(key),
+    clear: () => store.clear(),
+  };
+}
+
+/** Runs `body` with this tab's `sessionStorage` replaced by a whole one over `tab`. */
+export async function withTabStorage<T>(
+  tab: Map<string, string>,
+  body: () => Promise<T> | T
+): Promise<T> {
+  const original = Object.getOwnPropertyDescriptor(window, 'sessionStorage');
+  Object.defineProperty(window, 'sessionStorage', { value: fakeStorage(tab), configurable: true });
+  try {
+    return await body();
+  } finally {
+    if (original) Object.defineProperty(window, 'sessionStorage', original);
+  }
+}
