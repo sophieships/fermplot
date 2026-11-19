@@ -135,7 +135,9 @@ under a share lock on its profile, so a retirement or a catalogue change that co
 first refuses the upload. The upload response names the profile and the revision it is
 read under (`source_profile`: the profile's `id` and `name`, the revision's `id` and
 `revision_number`), null for a source read under no profile. Each source that
-`GET /api/runs/{run_id}/data-sources` lists names it the same way.
+`GET /api/runs/{run_id}/data-sources` lists names it the same way. A split takes the
+revision in place of its inline layout, with the same refusals, and records it on each
+series' source (`retained-scientific-inputs.md`, "Splitting a staged file into runs").
 
 The source's rules pin (`data_sources.channel_rules_revision_id`) starts at the same
 revision. Normalisation reads the rules from the pinned revision and nowhere else, so a
@@ -209,12 +211,12 @@ more were left out. Exact matches come first, then partial ones, each by profile
   is an ordinary proposal, previewed and approved as any other.
 - **None.** Nothing is listed.
 
-When two profiles match exactly, both are listed and a person chooses. A client applies
-an exact match by naming its revision in `source_profile_revision_id` on the upload, the
-only way a match reaches ingestion. Ingestion still reads every cell under the revision,
-so a matched file that fails one of the executor's checks fails its job with the cell, as
-any upload does. A revision with a stale rule is still listed; the upload refuses it with
-`409 source_profile_rules_stale`.
+When two profiles match exactly, both are listed and a person chooses. A client applies an
+exact match by naming its revision in `source_profile_revision_id` on an upload, a batch
+or a split, the only ways a match reaches ingestion. Ingestion still reads every cell
+under the revision, so a matched file that fails one of the executor's checks fails its
+job with the cell, as any upload does. A revision with a stale rule is still listed; the
+upload refuses it with `409 source_profile_rules_stale`.
 
 ## Library
 

@@ -128,6 +128,19 @@ def visible_revision(
     return row
 
 
+def workspace_revision(db: Session, workspace_id: UUID, revision_id: UUID) -> SourceProfileRevision:
+    """Return a revision of the workspace in any state, or refuse it as hidden."""
+    row = db.scalar(
+        select(SourceProfileRevision).where(
+            SourceProfileRevision.id == revision_id,
+            SourceProfileRevision.workspace_id == workspace_id,
+        )
+    )
+    if row is None:
+        raise NotVisible()
+    return row
+
+
 def approved_revision(
     db: Session, workspace_id: UUID, revision_id: UUID, *, hold: bool = False
 ) -> SourceProfileRevision:

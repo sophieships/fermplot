@@ -424,12 +424,25 @@ Decided for #2049. One instrument file often holds several vessels, as a `series
 column of wells or as series labels. `POST /api/source-files/{source_file_id}/split` reads
 such a file into one run per series. It runs the command `source_files.split` with the
 staged routes' role and visibility, and it and the split read are denied to delegated
-credentials. It takes the profile the series listing takes, a `timezone`, `rows` and
-`experiment_etags`. A row names one series and exactly one of `run_id`, `destination` (a
-planned unit, as an upload names one) and `new_run_name`. It takes at most 96 rows; more is
-`422 source_file_split_rows_exceeded` with the `limit` and the number `found`. The route
-admits the staged name and bytes as a promotion does and lists the series under the
-preview's byte bound, so a file past it is `413 preview_bound_exceeded`.
+credentials. It takes exactly one of `layout_profile`, the profile the series listing
+takes, and `source_profile_revision_id`, and a `timezone`, `rows` and `experiment_etags`.
+Naming both is `422 upload_layout_conflict`, and neither `422
+invalid_source_file_split_request`. A row names one series and exactly one of `run_id`,
+`destination` (a planned unit, as an upload names one) and `new_run_name`. It takes at most
+96 rows; more is `422 source_file_split_rows_exceeded` with the `limit` and the number
+`found`. The route admits the staged name and bytes as a promotion does and lists the
+series under the preview's byte bound, so a file past it is `413 preview_bound_exceeded`.
+
+A revision is refused as an upload under it is (`source-profiles.md`, "Uploads"): `409
+source_profile_revision_not_approved` with its state, `409 source_profile_retired`, `409
+source_profile_rules_stale`, or a generic `404` for a revision in another workspace. A
+staged file whose stored fingerprint is not the revision's is `422 layout_not_matched`, as
+a batch row is, checked before the file is read. The split reads the revision's layout
+with its `series.select` dropped: a revision is approved on one series of its example, and
+each row selects its own. A layout that then targets samples or names no series is `422
+layout_profile_invalid`, as an inline one is. The command checks the revision again under
+a share lock on its profile. A retry of a split that committed replays its receipt even once
+the revision can no longer be read under.
 
 Before it writes anything the command checks every row, and any failure refuses the whole
 split with `422 source_file_split_invalid`, whose `errors` hold one `{pointer, code,
@@ -445,15 +458,16 @@ is `412`. Series the rows leave out are not read.
 Otherwise one transaction under one receipt consumes the staged file as a promotion does
 and inserts one upload, whose id is the staged file's id, and for each row one data source
 of that upload and one ingestion job. A source's interpretation is the profile with
-`series.select` set to its row's label. A new run takes `new_run_name`, and a unit row's
-new run `<file stem> <label>`. A unit row's job carries a destination intent as an upload
-to a planned unit does. The split creates no planned unit and declares no replicate. Each
-binding a worker publishes advances its study's revision by one, so an intent expects its
-study at the receipt's revision plus the bindings of its own split already published.
-`source_file_split_series` records each row's position, label, run, source and job under
-the receipt. A row never changes, and the database requires its receipt to be a
-`source_files.split` receipt of its workspace, and a split's intent to name a job its
-split recorded.
+`series.select` set to its row's label. A split under a revision records it on every
+source, and pins every source's channel rules to it, as an upload under it does. A new run
+takes `new_run_name`, and a unit row's new run `<file stem> <label>`. A unit row's job
+carries a destination intent as an upload to a planned unit does. The split creates no
+planned unit and declares no replicate. Each binding a worker publishes advances its
+study's revision by one, so an intent expects its study at the receipt's revision plus the
+bindings of its own split already published. `source_file_split_series` records each row's
+position, label, run, source and job under the receipt. A row never changes, and the
+database requires its receipt to be a `source_files.split` receipt of its workspace, and a
+split's intent to name a job its split recorded.
 
 Each job then runs, publishes and fails alone. Its sources share the upload, so the
 upload's status and metadata are the last job's; a duplicate upload of one series answers

@@ -59,6 +59,7 @@ from app.services.experiments import (
     experiment_state_refusal,
     visible_experiment,
 )
+from app.services.source_profiles import approved_revision
 from app.services.staged_source_files import claim_staged_file
 from app.services.upload_destination import check_destination_visibility
 
@@ -242,7 +243,8 @@ def queue_split(
     """Create one source and job per row of a split in one command, or refuse every row.
 
     Every row is checked before anything is written; a refusal names each failing row's
-    pointer, code and label, and nothing is created.
+    pointer, code and label, and nothing is created. A split read under a revision checks
+    it again under a share lock on its profile, and records it on every source.
     """
     workspace_id = active_workspace(actor).id
     stored: list[Path] = []
@@ -271,6 +273,8 @@ def queue_split(
 
     def handler(context: CommandContext) -> CommandResult:
         claimed = claim_staged_file(db, workspace_id, staged.staged_file_id)
+        if staged.source_profile_revision_id is not None:
+            approved_revision(db, workspace_id, staged.source_profile_revision_id, hold=True)
         locked = lock_places(db, workspace_id, plan.rows, plan.etags)
         problems = _problems(db, workspace_id, plan, locked, staged.checksum)
         if problems:
@@ -289,7 +293,7 @@ def queue_split(
                 "workspace_id": workspace_id,
                 "source_kind": staged.source_kind,
                 "source_id": uuid.uuid4(),
-                "source_profile_revision_id": None,
+                "source_profile_revision_id": staged.source_profile_revision_id,
             }
             if row.run_id is not None:
                 run = locked.runs[row.run_id]

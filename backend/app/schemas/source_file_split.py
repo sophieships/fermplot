@@ -35,12 +35,16 @@ class SplitRow(Closed):
 
 
 class SourceFileSplitRequest(Closed):
-    """The profile without a selection, the zone of naive times, and where each series goes.
+    """The layout, the zone of naive times, and where each series goes.
 
-    ``experiment_etags`` holds the current ETag of every study a row's planned unit is in.
+    The layout is exactly one of ``layout_profile``, a profile that selects no series, and
+    ``source_profile_revision_id``, an approved revision whose layout is read with its own
+    series selection dropped. ``experiment_etags`` holds the current ETag of every study a
+    row's planned unit is in.
     """
 
-    layout_profile: dict[str, Any]
+    layout_profile: dict[str, Any] | None = None
+    source_profile_revision_id: UUID | None = None
     timezone: str | None = Field(default=None, min_length=1, max_length=TIMEZONE_CHARS)
     rows: list[SplitRow] = Field(min_length=1)
     experiment_etags: dict[UUID, str] = Field(default_factory=dict)

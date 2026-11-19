@@ -5,6 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, Response, UploadFile
 from pydantic import ValidationError
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api import upload_options
@@ -30,6 +31,7 @@ from app.core.rate_limit import DATA_LIMIT, UPLOAD_LIMIT, limiter
 from app.core.source_interpretation import SourceInterpretation
 from app.db.database import get_db
 from app.kernel.refusals import Refusal, RefusalKind
+from app.models.domain import StagedSourceFile
 from app.schemas.auth import Principal
 from app.schemas.source_file_split import (
     SPLIT_BODY_BYTES,
@@ -40,14 +42,21 @@ from app.schemas.source_file_split import (
 )
 from app.services.source_file_preview import PREVIEW_BOUND_EXCEEDED, staged_series
 from app.services.source_file_splits import split_outcome
-from app.services.staged_source_files import StagedBytes, staged_bytes
+from app.services.source_profiles import approved_revision, revision_layout, workspace_revision
+from app.services.staged_source_files import (
+    LAYOUT_NOT_MATCHED,
+    StagedBytes,
+    matches_revision,
+    staged_bytes,
+)
 
 ROWS_EXCEEDED = "source_file_split_rows_exceeded"
 TOO_LARGE_CODE = "source_file_split_too_large"
+INVALID_REQUEST = "invalid_source_file_split_request"
 
 router = APIRouter(
     route_class=no_store_route(
-        "invalid_source_file_split_request", max_body=BodyLimit(SPLIT_BODY_BYTES, TOO_LARGE_CODE)
+        INVALID_REQUEST, max_body=BodyLimit(SPLIT_BODY_BYTES, TOO_LARGE_CODE)
     )
 )
 
@@ -60,6 +69,46 @@ _ROW_ERROR: dict[str, object] = {
     "required": ["pointer", "code", "series"],
     "properties": {"pointer": _TEXT, "code": _TEXT, "series": _TEXT},
 }
+
+
+def _split_layout(
+    db: Session, workspace_id: UUID, staged_id: UUID, body: SourceFileSplitRequest
+) -> tuple[LayoutProfile, UUID | None]:
+    """Return the layout a split reads, and the approved revision it is read under, if any.
+
+    A revision is approved on one series of its example, so its selection is dropped and
+    each row selects its own. A revision named for a staged file already consumed is
+    neither compared nor checked: its command replays the receipt or refuses the file as
+    consumed before it reads the revision.
+
+    Raises:
+        Refusal: ``422 invalid_source_file_split_request`` when the request names no
+            layout, ``422 upload_layout_conflict`` when it names both, ``422
+            layout_not_matched`` when the staged file's stored fingerprint is not the
+            revision's, or the ``409`` of a revision that is not approved, whose profile is
+            retired or whose rules are stale.
+        HTTPException: ``422 layout_profile_invalid`` for an inline profile not grammar 1.
+        NotVisible: No revision in the active workspace has this id.
+    """
+    revision_id = body.source_profile_revision_id
+    if revision_id is None:
+        if body.layout_profile is None:
+            raise Refusal(RefusalKind.INVALID, INVALID_REQUEST)
+        return upload_options.parse_layout_document(body.layout_profile), None
+    if body.layout_profile is not None:
+        raise Refusal(RefusalKind.INVALID, upload_options.LAYOUT_CONFLICT)
+    staged = db.scalar(
+        select(StagedSourceFile).where(
+            StagedSourceFile.id == staged_id, StagedSourceFile.workspace_id == workspace_id
+        )
+    )
+    if staged is None:
+        revision = workspace_revision(db, workspace_id, revision_id)
+    else:
+        revision = approved_revision(db, workspace_id, revision_id)
+        if not matches_revision(staged, revision):
+            raise Refusal(RefusalKind.INVALID, LAYOUT_NOT_MATCHED)
+    return revision_layout(revision).model_copy(update={"series": None}), revision_id
 
 
 def _interpretations(
@@ -89,7 +138,8 @@ def _interpretations(
         **_NOT_FOUND,
         **refusal_responses(
             409,
-            "The staged file was consumed, the volume cannot hold it, or the key was reused",
+            "The staged file was consumed, the volume cannot hold it, the revision cannot be "
+            "read under now, or the key was reused",
             _CODED,
         ),
         **refusal_responses(
@@ -105,7 +155,9 @@ def _interpretations(
             428, "A row's study has no ETag", coded_refusal("precondition_required")
         ),
         **validation_responses(
-            coded_refusal("invalid_source_file_split_request"),
+            coded_refusal(INVALID_REQUEST),
+            coded_refusal(upload_options.LAYOUT_CONFLICT),
+            coded_refusal(LAYOUT_NOT_MATCHED),
             coded_refusal(LAYOUT_PROFILE_INVALID, message=_TEXT),
             coded_refusal(ROWS_EXCEEDED, limit=_INTEGER, found=_INTEGER),
             coded_refusal(
@@ -129,10 +181,12 @@ def split_source_file(
 ):
     """Promote a staged file into one source and ingestion job per row, in one command.
 
-    Each row reads one series of the file, the ``select`` its profile adds, into an
-    existing run, a planned unit or a new run. Every row is checked before anything is
-    written, and a refusal names each failing row; once queued, each series ingests and
-    fails alone. Series the rows leave out are not read.
+    The file is read under an inline profile or an approved revision the file matches
+    exactly; each source read under a revision records it. Each row reads one series of
+    the file, the ``select`` its profile adds, into an existing run, a planned unit or a
+    new run. Every row is checked before anything is written, and a refusal names each
+    failing row; once queued, each series ingests and fails alone. Series the rows leave
+    out are not read.
     """
     if len(body.rows) > SPLIT_ROWS_MAX:
         raise Refusal(
@@ -140,7 +194,7 @@ def split_source_file(
         )
     workspace_id = active_workspace(actor).id
     staged_source = staged_bytes(db, workspace_id, source_file_id)
-    profile = upload_options.parse_layout_document(body.layout_profile)
+    profile, revision_id = _split_layout(db, workspace_id, staged_source.id, body)
     with open_staged_source(upload_endpoint.UPLOAD_STORAGE_DIR, staged_source) as file:
         try:
             require_splittable(profile)
@@ -172,6 +226,7 @@ def split_source_file(
                 storage_root=upload_endpoint.UPLOAD_STORAGE_DIR,
                 created_paths=streamed.created_paths,
                 staged_file_id=staged_source.id,
+                source_profile_revision_id=revision_id,
             )
             return queue_split(
                 request=request,
@@ -202,7 +257,7 @@ def split_source_file(
     operation_id="get_source_file_split",
     responses={
         **_NOT_FOUND,
-        **validation_responses(coded_refusal("invalid_source_file_split_request")),
+        **validation_responses(coded_refusal(INVALID_REQUEST)),
     },
     dependencies=[Depends(require_workspace_technician)],
 )
