@@ -1,6 +1,7 @@
 """Tests for backfill_temporal_boundaries script helpers."""
 
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 from uuid import uuid4
 
@@ -20,6 +21,9 @@ def test_backfill_temporal_boundaries_is_idempotent():
     run.origin_kind = "derived"
 
     session = MagicMock()
+    session.execute.return_value.all.return_value = [
+        SimpleNamespace(id=uuid4(), last_time_hours=3.0, time_source="export", stamped=True)
+    ]
     session.execute.return_value.scalar_one.return_value = datetime(
         2025, 1, 1, 10, 0, tzinfo=timezone.utc
     )
@@ -37,7 +41,6 @@ def test_backfill_temporal_boundaries_is_idempotent():
     updated_again = backfill_run_temporal_boundaries(session, run, dry_run=False)
 
     assert updated_again is False
-    session.execute.assert_called_once()
     session.flush.assert_not_called()
 
 

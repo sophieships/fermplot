@@ -234,6 +234,33 @@ def test_channel_times_follow_every_change_of_run_origin(client, api_key):
         )
 
 
+def test_a_rebase_restates_the_summary_of_a_channel_out_of_time_order(client, api_key):
+    run_id = create_run("unordered channel origin")
+    start = datetime(2025, 1, 2, 8, tzinfo=UTC)
+    rows = [(3, "0.7"), (0, "0.1"), (2, "0.5")]
+    late = ingest(
+        client, api_key, "unordered.csv",
+        "Timestamp,OD 600\n" + "".join(
+            f"{(start + timedelta(hours=hours)).isoformat()},{cell}\n" for hours, cell in rows
+        ),
+        run_id,
+    )
+    assert late["status"] == "completed", late
+
+    with SessionLocal() as db:
+        declare_run_origin(db, db.get(Run, UUID(run_id)), start - timedelta(hours=10))
+        db.commit()
+
+    [channel] = _channels(late["data_source_id"])
+    assert channel.time_hours == [13.0, 10.0, 12.0]
+    assert (channel.first_time_hours, channel.last_time_hours, channel.last_value) == (
+        10.0, 13.0, 0.7
+    )
+    with SessionLocal() as db:
+        run = db.get(Run, UUID(run_id))
+        assert (run.run_end_ts_utc, run.duration_hours) == (start + timedelta(hours=3), 13.0)
+
+
 def test_a_channel_above_the_chunk_size_is_split_between_source_rows(
     client, api_key, monkeypatch
 ):
@@ -267,4 +294,3 @@ def test_a_value_no_conversion_is_defined_on_does_not_split_its_channel(client, 
     with SessionLocal() as db:
         assert db.get(Unit, channel.unit_id).symbol == "g/L"
     assert channel.value[0] == 1.0
-

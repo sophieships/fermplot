@@ -1,17 +1,17 @@
 """Persist one run origin and keep every timestamp-shaped measurement in its frame."""
 
 import logging
+import math
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
-import numpy as np
-from sqlalchemy import and_, bindparam, case, func, or_, select, text, update
+from sqlalchemy import Text, and_, bindparam, case, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import TIMESTAMP
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Session
 
-from app.core.elapsed import elapsed_hours, elapsed_hours_sql
+from app.core.elapsed import elapsed_hours, elapsed_hours_sql, project_instant
 from app.core.quality import DEFAULT_QUALITY_FILTER
 from app.db.results import affected_rows
 from app.models.domain import (
@@ -23,7 +23,6 @@ from app.models.domain import (
     RunOriginKind,
     Sample,
 )
-from app.services.channel_fetch import fetch_stored_channels
 
 logger = logging.getLogger(__name__)
 
@@ -33,9 +32,10 @@ PROJECTED_TIME_SOURCE = "projected"
 
 _SOURCES = bindparam("sources", type_=ARRAY(PG_UUID(as_uuid=True)))
 _ORIGIN = bindparam("origin", type_=TIMESTAMP(timezone=True))
-_DEFAULT_QUALITY_CODES = [
-    code for code, name in enumerate(CHANNEL_QUALITY_CODES) if name in DEFAULT_QUALITY_FILTER
-]
+_MICROSECOND = timedelta(microseconds=1)
+_CHANNEL = bindparam("channel_id", type_=PG_UUID(as_uuid=True))
+# A rebase leaves a point whose hours are within this of its instant where it is.
+_FRAME_TOLERANCE_HOURS = 1e-9
 
 # A point moves on the rule a phase or sample moves on (_out_of_frame). The divisor is
 # float8 because elapsed_hours_sql binds 3600.0 as one; dividing the numeric epoch by a
@@ -79,18 +79,56 @@ _PROJECT_CHANNELS = text(
     """
 ).bindparams(_SOURCES)
 
+# A settled channel holds only good points and no person changed one, so its latest
+# default-quality hour is its last hour and no array is opened for it.
+_CHANNEL_ENDS = text(
+    """
+    SELECT c.id, c.last_time_hours, c.time_source, c.ts_utc IS NOT NULL AS stamped,
+           c.quality IS NULL AND NOT EXISTS (
+               SELECT FROM measurement_point_overrides AS o
+               WHERE o.data_source_id = c.data_source_id AND o.column_name = c.column_name
+           ) AS settled
+    FROM measurement_channels AS c
+    WHERE c.run_id = :run_id
+    ORDER BY c.last_time_hours DESC
+    """
+).bindparams(bindparam("run_id", type_=PG_UUID(as_uuid=True)))
+
 _LATEST_INSTANT = text(
     """
-    SELECT greatest(
-        (SELECT max(u.ts)
-         FROM measurement_channels AS c CROSS JOIN LATERAL unnest(c.ts_utc) AS u(ts)
-         WHERE c.run_id = :run_id),
-        (SELECT :origin + max(c.last_time_hours) * INTERVAL '1 hour'
-         FROM measurement_channels AS c
-         WHERE c.run_id = :run_id AND c.time_source = :projected)
-    )
+    SELECT max(u.ts)
+    FROM measurement_channels AS c CROSS JOIN LATERAL unnest(c.ts_utc) AS u(ts)
+    WHERE c.id = :channel_id
     """
-).bindparams(bindparam("run_id", type_=PG_UUID(as_uuid=True)), _ORIGIN)
+).bindparams(_CHANNEL)
+
+# The quality of a point is the one the latest applied action that set it left
+# (docs/contracts/measurement-rw.md, "Point overrides").
+_LATEST_DEFAULT_QUALITY_HOURS = text(
+    """
+    SELECT max(p.hours)
+    FROM measurement_channels AS c
+    CROSS JOIN LATERAL unnest(c.time_hours, c.row_index, c.quality)
+        AS p(hours, row_index, quality)
+    LEFT JOIN LATERAL (
+        SELECT o.quality
+        FROM measurement_point_overrides AS o
+        JOIN curation_actions AS a ON a.id = o.curation_action_id
+        WHERE o.workspace_id = c.workspace_id AND o.data_source_id = c.data_source_id
+          AND o.column_name = c.column_name AND o.row_index = p.row_index
+          AND o.quality IS NOT NULL AND a.status = 'applied'
+        ORDER BY a.created_at DESC, a.id DESC
+        LIMIT 1
+    ) AS o ON true
+    WHERE c.id = :channel_id AND p.hours <> 'NaN'
+      AND coalesce(CAST(o.quality AS text), (:codes)[coalesce(p.quality, 0) + 1])
+          = ANY(:kept)
+    """
+).bindparams(
+    _CHANNEL,
+    bindparam("codes", list(CHANNEL_QUALITY_CODES), type_=ARRAY(Text)),
+    bindparam("kept", list(DEFAULT_QUALITY_FILTER), type_=ARRAY(Text)),
+)
 
 
 @dataclass(frozen=True)
@@ -295,6 +333,68 @@ def project_relative_frame_timestamps(session: Session, run: Run) -> int:
     return sum(points)
 
 
+def _latest_default_quality_hours(session: Session, run: Run) -> float | None:
+    """Return the run's largest good or suspect hour after point overrides.
+
+    No point of a channel is later than the channel's last hour, so a channel is opened
+    only while its last hour is above the best answer found so far.
+    """
+    session.flush()
+    ends = session.execute(_CHANNEL_ENDS, {"run_id": run.id}).all()
+    best = max(
+        (end.last_time_hours for end in ends if _is_settled(end)),
+        default=None,
+    )
+    for end in ends:
+        if _is_settled(end):
+            continue
+        if best is not None and end.last_time_hours <= best:
+            break
+        found = session.execute(
+            _LATEST_DEFAULT_QUALITY_HOURS, {"channel_id": end.id}
+        ).scalar_one()
+        if found is not None and (best is None or found > best):
+            best = found
+    return best
+
+
+def _is_settled(end) -> bool:
+    return end.settled and not math.isnan(end.last_time_hours)
+
+
+def _latest_instant(session: Session, run: Run, origin: datetime) -> datetime | None:
+    """Return the run's latest instant of any quality, stored or projected.
+
+    A stored instant is at most the frame tolerance after ``origin`` plus the point's
+    hours, so a channel's instants are opened only while that bound on its last hour is
+    after the best answer found so far. The bound adds a microsecond because an instant
+    is rounded to one.
+    """
+    ends = session.execute(_CHANNEL_ENDS, {"run_id": run.id}).all()
+    projected = [
+        end.last_time_hours
+        for end in ends
+        if not end.stamped
+        and end.time_source == PROJECTED_TIME_SOURCE
+        and not math.isnan(end.last_time_hours)
+    ]
+    best = project_instant(max(projected), origin) if projected else None
+    for end in ends:
+        if not end.stamped:
+            continue
+        last = end.last_time_hours
+        if (
+            best is not None
+            and not math.isnan(last)
+            and project_instant(last + _FRAME_TOLERANCE_HOURS, origin) + _MICROSECOND <= best
+        ):
+            break
+        found = _as_utc(session.execute(_LATEST_INSTANT, {"channel_id": end.id}).scalar_one())
+        if found is not None and (best is None or found > best):
+            best = found
+    return best
+
+
 def refresh_run_temporal_boundaries(
     session: Session,
     run: Run,
@@ -316,21 +416,9 @@ def refresh_run_temporal_boundaries(
             run.id,
         )
         result = TemporalBoundaryResult(None, None)
-        hours = [
-            stored.time_hours[np.isin(stored.quality, _DEFAULT_QUALITY_CODES)]
-            for stored in fetch_stored_channels(session, run.workspace_id, run_ids=[run.id])
-        ]
-        duration_hours = max(
-            (float(np.nanmax(kept)) for kept in hours if not np.isnan(kept).all()),
-            default=None,
-        )
+        duration_hours = _latest_default_quality_hours(session, run)
     else:
-        max_ts_utc = _as_utc(
-            session.execute(
-                _LATEST_INSTANT,
-                {"run_id": run.id, "origin": origin, "projected": PROJECTED_TIME_SOURCE},
-            ).scalar_one()
-        )
+        max_ts_utc = _latest_instant(session, run, origin)
         result = TemporalBoundaryResult(origin, max_ts_utc or origin)
         duration_hours = None if max_ts_utc is None else elapsed_hours(max_ts_utc, origin)
     if not dry_run:

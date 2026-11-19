@@ -170,3 +170,50 @@ def test_a_run_whose_points_all_precede_0_h_has_no_duration(
 
     assert _duration(client, headers, relative_run) is None
     assert _duration(client, headers, timed_run) is None
+
+
+def _mark_invalid(client, headers, run_id: str, hour: float) -> None:
+    response = client.post(
+        "/api/curation/measurements/mark-invalid",
+        json={"measurement_ids": [_measurement_ids_by_hour(run_id)[hour]], "reason": "Drift"},
+        headers=keyed(headers),
+    )
+    assert response.status_code == 200, response.text
+
+
+def test_the_duration_comes_from_another_channel_when_the_longest_ends_invalid(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    api_key = prepare_ingest_env(monkeypatch, tmp_path)
+    headers = {"X-Api-Key": api_key}
+    run_id = create_run("Longest channel ends invalid")
+    ingest(client, api_key, "relative.csv", RELATIVE_CSV, run_id)
+    ingest(client, api_key, "shorter.csv", "Time (h),Glucose (g/L)\n7,1.5\n50,2.5\n", run_id)
+    assert _duration(client, headers, run_id) == 60.0
+
+    _mark_invalid(client, headers, run_id, 60.0)
+    assert _duration(client, headers, run_id) == 50.0
+
+    _mark_invalid(client, headers, run_id, 50.0)
+    assert _duration(client, headers, run_id) == 48.0
+
+
+def test_a_run_with_an_origin_ends_at_its_latest_instant_among_channels(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    api_key = prepare_ingest_env(monkeypatch, tmp_path)
+    headers = {"X-Api-Key": api_key}
+    run_id = create_run("Latest instant among channels")
+    ingest(client, api_key, "three-days.csv", _timestamp_csv("2025-01-04T00:00:00Z"), run_id)
+    ingest(client, api_key, "day.csv", _timestamp_csv("2025-01-02T00:00:00Z"), run_id)
+
+    _mark_invalid(client, headers, run_id, 72.0)
+    assert _duration(client, headers, run_id) == 72.0
+
+    _declare_origin(client, headers, run_id, "2024-12-31T00:00:00+00:00")
+    assert _duration(client, headers, run_id) == 96.0
+
+    ingest(client, api_key, "relative.csv", "Time (h),Glucose (g/L)\n5,1.0\n100,2.0\n", run_id)
+    assert _duration(client, headers, run_id) == 100.0
+    with SessionLocal() as db:
+        assert db.get(Run, run_id).run_end_ts_utc.isoformat() == "2025-01-04T04:00:00+00:00"
