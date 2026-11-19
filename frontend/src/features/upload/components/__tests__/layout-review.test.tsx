@@ -373,3 +373,60 @@ it('reads the sampled elapsed column as a run length under each unit', async () 
   expect(within(question).getByRole('radio', { name: 'min 60 min' })).toBeVisible();
   expect(within(question).getByRole('radio', { name: 'h 2.5 d' })).toBeVisible();
 });
+
+const FEED_ROWS = { column: 0, texts: ['BC12_Feed'] };
+const fed = {
+  ...delimited,
+  header_row: 1,
+  sample: [
+    { row: 1, cells: ['Sample', 'Time (h)', 'Glucose (g/L)'] },
+    { row: 2, cells: ['S1', '0', '40.1'] },
+    { row: 3, cells: ['S2', '24', '30.5'] },
+    { row: 4, cells: ['BC12_Feed', '', '400'] },
+    { row: 5, cells: ['S3', '48', '35'] },
+  ],
+  proposal: {
+    fields: {
+      ...semicolon.proposal.fields,
+      'header.find': ['Sample', 'Time (h)', 'Glucose (g/L)'],
+      'number.decimal': '.',
+      'columns.0': { role: 'unread', reason: 'text' },
+      'columns.1': { role: 'time', time: { kind: 'elapsed', unit: 'h' } },
+      'columns.2': { role: 'value', time_column: 1 },
+    },
+    questions: [
+      {
+        id: 'q1',
+        kind: 'unread_rows',
+        columns: [0],
+        per_column: false,
+        evidence: [{ row: 4, column: 0, text: 'BC12_Feed' }],
+        options: [
+          {
+            id: 'unread',
+            label: 'Leave out rows labelled BC12_Feed',
+            sets: { unread_rows: FEED_ROWS },
+            explains: null,
+          },
+          { id: 'read', label: 'Read rows labelled BC12_Feed', sets: {}, explains: null },
+        ],
+      },
+    ],
+  },
+  refusal: null,
+};
+
+it('leaves out the rows with no time when asked, and has no layout that reads them', async () => {
+  openReview(fed);
+  const question = await screen.findByRole('group', { name: 'Rows with no time' });
+
+  fireEvent.click(within(question).getByRole('radio', { name: 'Read rows labelled BC12_Feed' }));
+  expect(screen.getByRole('button', { name: 'Approve' })).toHaveAccessibleDescription(
+    'No layout reads the file as “Read rows labelled BC12_Feed”.'
+  );
+  expect(api.preview).not.toHaveBeenCalled();
+  fireEvent.click(within(question).getByRole('radio', { name: /^Leave out rows/ }));
+
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled());
+  expect(api.preview.mock.calls[0][1].layout_profile.unread_rows).toEqual(FEED_ROWS);
+});

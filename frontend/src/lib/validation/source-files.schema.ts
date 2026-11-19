@@ -36,6 +36,7 @@ const QuestionSchema = z.object({
     'identifier',
     'series',
     'shape',
+    'unread_rows',
   ]),
   columns: z.array(CountSchema),
   options: z.array(
