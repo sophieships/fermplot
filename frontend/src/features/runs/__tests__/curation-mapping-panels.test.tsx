@@ -315,6 +315,7 @@ describe('CurationPanel', () => {
         readsBefore
       )
     );
+    expect(within(dialog).getByLabelText('Numeric value')).toHaveValue(null);
     expect(onRunDataChanged).not.toHaveBeenCalled();
   });
 

@@ -333,6 +333,8 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
       value_numeric: numericValue,
     });
     if (!result) {
+      // The typed number was in the unit the refused read showed; it must not carry over.
+      setEditValue('');
       await Promise.all([refetchMetrics(), refetchRows()]);
       return;
     }
