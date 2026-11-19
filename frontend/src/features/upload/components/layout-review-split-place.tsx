@@ -126,8 +126,17 @@ function RunChoice({ onChoose }: { onChoose: (place: SplitPlace) => void }) {
   );
 }
 
-function UnitChoice({ onChoose }: { onChoose: (place: SplitPlace) => void }) {
-  const [selection, setSelection] = useState<DestinationSelection>(NO_SELECTION);
+function UnitChoice({
+  study,
+  onChoose,
+}: {
+  study: string | null;
+  onChoose: (place: SplitPlace) => void;
+}) {
+  const [selection, setSelection] = useState<DestinationSelection>({
+    experimentId: study,
+    unitId: null,
+  });
   const { experimentId, unitId } = selection;
   const context = useDestinationContext(experimentId, unitId, true);
   const read = context.data;
@@ -168,13 +177,15 @@ function UnitChoice({ onChoose }: { onChoose: (place: SplitPlace) => void }) {
   );
 }
 
-/** Picks the existing run, or the planned unit, one series of a split is read into. */
+/** Picks the existing run, or the planned unit (from `study` first), a series is read into. */
 export function SplitPlaceDialog({
   picking,
+  study = null,
   onClose,
   onChoose,
 }: {
   picking: SplitPicking | null;
+  study?: string | null;
   onClose: () => void;
   onChoose: (label: string, place: SplitPlace) => void;
 }) {
@@ -194,7 +205,7 @@ export function SplitPlaceDialog({
           <RunChoice onChoose={(place) => onChoose(picking.label, place)} />
         )}
         {picking?.kind === 'unit' && (
-          <UnitChoice onChoose={(place) => onChoose(picking.label, place)} />
+          <UnitChoice study={study} onChoose={(place) => onChoose(picking.label, place)} />
         )}
       </DialogContent>
     </Dialog>

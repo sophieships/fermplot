@@ -3,11 +3,13 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { downloadBlob } from '@/features/runs/lib/export';
 import { CommandError } from '@/features/upload/components/layout-review-approve';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { humanizeCode } from '@/lib/status';
 import type { BatchFile, BatchReason } from '@/lib/validation/source-file-batches.schema';
 import { useBatchIngest } from '../hooks/use-batch-ingest';
+import { failuresCsv } from '../lib/batch-failures';
 import { BATCH_ROW_MESSAGES } from '../lib/batch-rows';
 
 const STATUSES = ['ingested', 'failed', 'skipped', 'ingesting', 'pending'] as const;
@@ -34,7 +36,7 @@ function ReasonLine({ reason, files }: { reason: BatchReason; files: readonly Ba
               {why?.message && <span className="text-muted-foreground block">{why.message}</span>}
             </li>
           ))}
-          {files.length > FILES_SHOWN && <li>{files.length - FILES_SHOWN} more</li>}
+          {files.length > FILES_SHOWN && <li>{files.length - FILES_SHOWN} more in the CSV</li>}
         </ul>
       )}
     </li>
@@ -55,6 +57,11 @@ export function BatchOutcome({ batchId }: { batchId: string }) {
   if (!batch) return failure ? <CommandError error={failure} /> : <Skeleton className="h-40" />;
   const total = STATUSES.reduce((sum, status) => sum + batch[status], 0);
   const reasons = [...batch.reasons].sort((a, b) => b.count - a.count);
+  const download = () =>
+    downloadBlob(
+      new Blob([failuresCsv(batch.files)], { type: 'text/csv;charset=utf-8' }),
+      `batch-${batchId}-failures.csv`
+    );
   return (
     <div className="flex flex-col gap-4">
       <progress
@@ -75,7 +82,12 @@ export function BatchOutcome({ batchId }: { batchId: string }) {
       {resume}
       {reasons.length > 0 && (
         <section className="space-y-2">
-          <h2 className="text-lg font-semibold">Reasons</h2>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-lg font-semibold">Reasons</h2>
+            <Button type="button" variant="outline" size="sm" onClick={download}>
+              Download CSV
+            </Button>
+          </div>
           <ul aria-label="Reasons" className="divide-y rounded-md border">
             {reasons.map((reason) => (
               <ReasonLine

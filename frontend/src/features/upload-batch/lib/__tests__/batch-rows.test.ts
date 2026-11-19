@@ -21,9 +21,14 @@ const UNIT = {
   etag: '"experiment:5:3"',
 };
 
-function row(index: number, place: SplitPlace, duplicate: StagedSourceFile['duplicate'] = null) {
+function row(
+  index: number,
+  place: SplitPlace,
+  duplicate: StagedSourceFile['duplicate'] = null,
+  zone: string | null = null
+) {
   const id = `11111111-1111-4111-8111-${String(index).padStart(12, '0')}`;
-  return { file: { id, original_name: `f${index}.csv`, duplicate }, place } satisfies BatchRow;
+  return { file: { id, original_name: `f${index}.csv`, duplicate }, place, zone } satisfies BatchRow;
 }
 
 describe('placeForRun', () => {
@@ -65,9 +70,9 @@ describe('batch rows', () => {
     );
   });
 
-  it('sends every file in order with the zone and the tag of each study a unit is in', () => {
+  it('sends every file in order with its zone and the tag of each study a unit is in', () => {
     const rows = [
-      row(1, { kind: 'new', name: ' F7 ' }),
+      row(1, { kind: 'new', name: ' F7 ' }, null, 'Asia/Tokyo'),
       row(2, { kind: 'run', run: RUN }),
       row(3, { kind: 'unit', unit: UNIT }),
       row(4, { kind: 'none' }, 'staged'),
@@ -76,7 +81,7 @@ describe('batch rows', () => {
     expect(batchRequest(REVISION, rows, 'Europe/Berlin')).toEqual({
       source_profile_revision_id: REVISION,
       rows: [
-        { source_file_id: rows[0].file.id, timezone: 'Europe/Berlin', new_run_name: 'F7' },
+        { source_file_id: rows[0].file.id, timezone: 'Asia/Tokyo', new_run_name: 'F7' },
         { source_file_id: rows[1].file.id, timezone: 'Europe/Berlin', run_id: RUN.id },
         {
           source_file_id: rows[2].file.id,
