@@ -69,6 +69,15 @@ GLUCOSE = "Glucose (g/L)"
 UNREAD_ROWS = {"csv": [4, 7], "xlsx": [5, 8]}
 READ_ROW_INDICES = {"csv": {1, 2, 4, 5}, "xlsx": {2, 3, 5, 6}}
 FEED_CELL = {"csv": {"row": 4}, "xlsx": {"row": 5, "cell": "'Vessel 1'!C5"}}
+TWO_CLOCKS = [
+    "Sample,Time (h),Time (min),Glucose (g/L),Ethanol (g/L)",
+    "BC12_1,0,0,40.1,0",
+    "BC12_2,24,1440,30.5,4.2",
+    "BC12_Feed,,,400,0",
+    "BC12_3,48,2880,35,8.1",
+    "BC12_4,72,4320,20.2,12.5",
+    "BC12_Feed,,,400,0",
+]
 
 
 def _csv(rows=CSV_ROWS) -> bytes:
@@ -374,6 +383,24 @@ def test_a_note_past_the_workbook_table_that_repeats_the_label_still_lets_it_be_
 
     assert _unread_question(proposal) is not None
     assert result["metadata"]["accounting"]["unread_row_numbers"] == [4, 8]
+
+
+@pytest.mark.parametrize("clock", ["1", "2"])
+def test_rows_blank_in_every_clock_an_open_question_offers_are_asked_about(clock):
+    data = "\n".join([*TWO_CLOCKS, ""]).encode()
+    proposal = propose(data)
+    chosen = {"time_column": clock, "unread_rows": "unread"}
+
+    answers = {question.id: chosen[question.kind] for question in proposal.questions}
+    result = execute(data, answer(proposal, answers), timezone=None)
+
+    assert [question.kind for question in proposal.questions] == ["time_column", "unread_rows"]
+    assert proposal.questions[1].options[0].sets == {
+        "unread_rows": {"column": 0, "texts": ["BC12_Feed"]}
+    }
+    assert result["success"], result.get("error")
+    assert {record["row_index"] for record in result["raw_records"]} == READ_ROW_INDICES["csv"]
+    assert result["metadata"]["accounting"]["unread_row_numbers"] == UNREAD_ROWS["csv"]
 
 
 @pytest.mark.integration

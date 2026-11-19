@@ -442,3 +442,20 @@ def test_clock_groups_mixing_timestamps_and_hours_offer_each_frame_of_clocks() -
         "2026-11-01T00:00:00+00:00",
         "2026-11-01T00:30:00+00:00",
     ]
+
+
+def test_a_clock_that_times_another_row_keeps_the_question_about_an_untimed_one():
+    lines = [
+        "Sample,Vessel,Time (h),Time (min),pH,Elapsed (h),Temperature (C)",
+        "S1,Run1,0,0,7.1,0,21.1",
+        "S2,Run1,1,60,7.2,1,21.2",
+        "Feed,Run1,,,,,99.9",
+        "OtherFeed,Run2,,,8.3,4,21.4",
+        "S3,Run1,2,120,7.4,2,21.5",
+        "S4,Run2,5,300,7.5,5,21.6",
+    ]
+    proposal = propose("\n".join([*lines, ""]).encode())
+
+    unread = [q.options[0].sets for q in proposal.questions if q.kind == "unread_rows"]
+
+    assert unread == [{"unread_rows": {"column": 0, "texts": ["Feed"]}}]
