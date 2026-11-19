@@ -536,13 +536,14 @@ optional units row, and at least four rows of readings below unless the sheet en
 first, the first and three of the first four reading as data. Its columns are the
 header's, widened to every cell of its rows of readings; the readings end at a row that
 reads as a header, or that holds cells beside the columns and no readings within them.
-A row of names over a second row of names that is not a units row gives both a two-row
-and a one-row candidate. A sheet's main table is its candidate with times and the most
-rows of readings, else its first. Sheets whose main tables share one header and units
-row form a group, one layout whose profile names one sheet. The draft is from the main
-table of the first likely sheet with times, else of the first likely sheet; `sheet` and
-`header_row` choose another. Typed numbers never decide the decimal separator, and a
-column of typed durations reads as `elapsed_hms`.
+The executor still reads the rows below that end; of the draft, only the `unread_rows`
+question looks at them. A row of names over a second row of names that is not a units
+row gives both a two-row and a one-row candidate. A sheet's main table is its candidate
+with times and the most rows of readings, else its first. Sheets whose main tables share
+one header and units row form a group, one layout whose profile names one sheet. The
+draft is from the main table of the first likely sheet with times, else of the first
+likely sheet; `sheet` and `header_row` choose another. Typed numbers never decide the
+decimal separator, and a column of typed durations reads as `elapsed_hms`.
 
 Each question has an `id` (`q1`, `q2`, … in the order below), a `kind`, its `columns`,
 its `options` and the `evidence` cells. Columns that raise the same kind share one
@@ -559,7 +560,7 @@ question.
 | `identifier` | A column holds one value in every row and neither a long table nor a shape question places it |
 | `series` | A clock restarts, a column would split its repeated times into series, or a text column's few values change, whatever its header |
 | `shape` | A column named like a tag, or any text beside one value column, does not settle a long table |
-| `unread_rows` | A row holds a reading in a value column no question leaves open while its time cell is blank, or, when no such row is labelled, in a column every answer to an open `time_column` question reads as a value while each time column those answers give it is blank; and one column labels every such row |
+| `unread_rows` | A row holds a reading in a value column no question leaves open while its time cell is blank, or, when no such row is labelled, in a column every answer to an open `time_column` question reads as a value while each time column those answers give it is blank; and one column labels every such row, or every such row of the drafted table |
 
 An option's `sets` are the fields its answer writes. An option with no `sets` names a
 reading grammar 1 has no profile for: a date order no format writes, a time of day, a
@@ -579,15 +580,26 @@ question, it is asked when a row holds a reading in a column that every answer t
 `time_column` question reads as a value column, while each time column those answers give
 it is blank in that row, as when a row is blank under both of two candidate clocks. The
 draft then refuses the file with `time_missing` unless another answer keeps the row from
-being read. Its
-`columns` holds the label column: the first whose cell in every such row is a text that
-reads as no number or time, and that holds none of those texts in a row with a time in any
-time column or in a row a workbook holds past the drafted table with a cell outside that
-column and the unread columns, so leaving the rows unread drops no reading the draft sees.
-Its `unread` option sets `unread_rows` to that column and those texts; its `read` option
-keeps the rows and has no `sets`. Its evidence is the label cells of the first five such
-rows. When no column labels them so, no question is asked and the file refuses with
-`time_missing`. Such a row is never drafted as an untimed sample.
+being read. A row a workbook holds past the drafted table is such a row only when it has
+no time in any time column, each of its cells in those value columns is blank or a number,
+and a later row past the table holds a time. Rows past the table are asked about only when
+no row past the table holds a cell outside the table's columns, which the executor refuses
+first, or an error or a formula with no cached value, and no other row past the table
+holds a reading with a blank time. Its `columns` holds the label column: the first whose
+cell in every such row is a text that reads as no number or time and is the text the
+executor compares (a typed workbook cell, such as a duration, is compared by its stored
+text, not as it is shown, and an error cell by its error text), and that holds none of
+those texts, compared the same way, in a row of the table with a time in any time column,
+in another row past the drafted table with a cell outside that column and the unread
+columns, or, when rows past the table are labelled, in a row above the drafted header,
+which the executor reads when it finds the header earlier. Leaving the rows unread so
+drops no reading the draft sees. When no column labels the rows past the table with the
+table's own, the label column is sought for the table's own alone, and a row past the
+table still refuses. Its `unread` option sets
+`unread_rows` to that column and those texts; its `read` option keeps the rows and has no
+`sets`. Its evidence is the label cells of the first five such rows. When no column labels
+them so, no question is asked and the file refuses with `time_missing`. Such a row is
+never drafted as an untimed sample.
 
 `answer(proposal, answers)` returns the profile once every question is answered. An
 answer is an option id; a `per_column` question also takes a mapping from each of its

@@ -5,7 +5,7 @@ from __future__ import annotations
 import codecs
 import re
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
 from app.core.layout_profile.cells import bare_unit
@@ -64,6 +64,14 @@ class Sheet:
         groups: A two-row header's group label over each position.
         trailing: Each filled row a workbook holds past the table's end, which the
             executor still reads, with its cells' text.
+        stray: The rows past the table with a cell outside the table's columns, which the
+            executor refuses, or with an error or an uncached formula, whose text the
+            proposer does not see.
+        label: The text the executor compares with an ``unread_rows`` text in a workbook
+            row and position: a typed cell's stored text, an error cell's error text; None
+            where it is the cell's text.
+        leading: Each filled row a workbook holds above the header, with its cells' text,
+            which the executor reads when it finds the header in an earlier row.
     """
 
     container: DelimitedContainer | WorkbookContainer
@@ -75,10 +83,17 @@ class Sheet:
     times: Mapping[int, TimeEncoding] = field(default_factory=dict)
     groups: tuple[str, ...] | None = None
     trailing: tuple[tuple[int, list[str]], ...] = ()
+    stray: frozenset[int] = frozenset()
+    label: Callable[[int, int], str] | None = None
+    leading: tuple[tuple[int, list[str]], ...] = ()
 
     def cells(self, position: int) -> list[tuple[int, str]]:
         """Return one column's line and text in every data row."""
         return [(index, cells[position]) for index, cells in self.rows]
+
+    def matched(self, index: int, cells: list[str], position: int) -> str:
+        """Return the text the executor compares with an ``unread_rows`` text in one cell."""
+        return self.label(index, position) if self.label else cells[position].strip()
 
 
 def _not_tabular(message: str, reason: str) -> LayoutRefusal:
