@@ -10,6 +10,7 @@ import type { Principal } from '@/lib/validation/auth.schema';
 import { AuthProvider, useCurrentUser } from '../auth-provider';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
+import { withTabStorage } from '@/__tests__/session-storage';
 import { toast } from '@/__tests__/toast-mock';
 
 vi.mock('@/lib/api/endpoints/auth', () => ({
@@ -108,6 +109,23 @@ describe('AuthProvider sessions', () => {
     expect(await screen.findByText('signed in as Ada')).toBeInTheDocument();
     expect(authAPI.me).not.toHaveBeenCalled();
     expect(apiClient.getActiveWorkspace()).toBe(workspace.id);
+  });
+
+  it('keeps its own entries and removes another sign-in’s when a session loads', async () => {
+    const own = `fermplot.signed-in.${principal().id}:${workspace.id}.command.things.make.t1`;
+    const tab = new Map([
+      [own, '{"key":"a"}'],
+      ['fermplot.signed-in.alice:ws-1.command.things.make.t1', '{"key":"b"}'],
+      ['other-tab-state', '1'],
+    ]);
+    vi.mocked(authAPI.me).mockResolvedValue(principal());
+
+    await withTabStorage(tab, async () => {
+      renderProvider();
+      expect(await screen.findByText('signed in as Ada')).toBeInTheDocument();
+    });
+
+    expect([...tab.keys()]).toEqual([own, 'other-tab-state']);
   });
 
   const demoWorkspace = {

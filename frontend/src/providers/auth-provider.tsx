@@ -33,7 +33,7 @@ import {
   forgetLastPrincipal,
   forgetRememberedWorkspace,
   readRememberedSession,
-  rememberValidatedWorkspace,
+  rememberPrincipal,
 } from './remembered-workspace';
 
 interface CurrentUser {
@@ -157,7 +157,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         ? { ...resolvedPrincipal, active_workspace: ownWorkspace, context_required: false }
         : resolvedPrincipal;
     apiClient.setActiveWorkspace(nextPrincipal.active_workspace?.id ?? null);
-    rememberValidatedWorkspace(nextPrincipal);
+    rememberPrincipal(nextPrincipal);
     setPrincipal(nextPrincipal);
   }, []);
 

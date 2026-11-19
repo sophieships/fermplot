@@ -1,4 +1,4 @@
-import { readStored, removeStored, writeStored } from '@/lib/storage';
+import { readStored, removeSignedInStorage, removeStored, writeStored } from '@/lib/storage';
 import type { Principal } from '@/lib/validation/auth.schema';
 
 function workspaceStorageKey(principalId: string): string {
@@ -19,7 +19,9 @@ export function readRememberedSession(): RememberedSession | null {
   return workspaceId ? { principalId, workspaceId } : null;
 }
 
-export function rememberValidatedWorkspace(principal: Principal): void {
+/** Called with each principal the server confirms; another sign-in's entries leave the tab. */
+export function rememberPrincipal(principal: Principal): void {
+  removeSignedInStorage(principal.id);
   if (!principal.active_workspace) return;
   writeStored(workspaceStorageKey(principal.id), principal.active_workspace.id);
   writeStored(LAST_PRINCIPAL_STORAGE_KEY, principal.id);

@@ -82,7 +82,7 @@ describe('browser storage', () => {
 });
 
 describe('signed-in history', () => {
-  it('keeps one list per principal and workspace, and sign-out removes every one of them', () => {
+  it('keeps one list per principal and workspace; a sign-in removes the others, sign-out every one', () => {
     const store = new Map<string, string>([
       ['fermplot.signed-in.alice:ws-1.palette.recent', '[{"label":"Run A","href":"/runs/a"}]'],
       ['fermplot.signed-in.bob:ws-2.compare.recent-cohorts', '[]'],
@@ -101,6 +101,13 @@ describe('signed-in history', () => {
         'fermplot.signed-in.alice:ws-1.palette.recent'
       );
       expect(readStoredJson(signedInStorageKey('carol:ws-1', 'palette.recent'))).toBeNull();
+
+      removeSignedInStorage('alice');
+      expect([...store.keys()]).toEqual([
+        'fermplot.signed-in.alice:ws-1.palette.recent',
+        'runs_density',
+      ]);
+      expect(tab.size).toBe(2);
 
       removeSignedInStorage();
 

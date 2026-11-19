@@ -86,22 +86,31 @@ export function signedInStorageKey(scopeKey: string, name: string): string {
   return `${SIGNED_IN_PREFIX}${scopeKey}.${name}`;
 }
 
-function removeSignedIn(storage: Storage): void {
+function removeSignedIn(storage: Storage, stale: (key: string) => boolean): void {
   const keys: string[] = [];
   for (let index = 0; index < storage.length; index += 1) {
     const key = storage.key(index);
-    if (key?.startsWith(SIGNED_IN_PREFIX)) keys.push(key);
+    if (key && stale(key)) keys.push(key);
   }
   for (const key of keys) storage.removeItem(key);
 }
 
-/** Remove every `signedInStorageKey` entry on this browser and tab; called when a session ends. */
-export function removeSignedInStorage(): void {
+/**
+ * Remove the `signedInStorageKey` entries on this browser and tab: all of them when a session
+ * ends, or all but `principalId`'s when that principal signs in. A `scopeKey` starts with the
+ * principal's id and a colon.
+ */
+export function removeSignedInStorage(principalId?: string): void {
+  const own = principalId === undefined ? null : `${SIGNED_IN_PREFIX}${principalId}:`;
+  const stale = (key: string) =>
+    key.startsWith(SIGNED_IN_PREFIX) && !(own !== null && key.startsWith(own));
   for (const key of [...refusedSession.keys()]) {
-    if (key.startsWith(SIGNED_IN_PREFIX)) refusedSession.delete(key);
+    if (stale(key)) refusedSession.delete(key);
   }
-  tolerating<void>('removeSignedInStorage', undefined, () => removeSignedIn(window.localStorage));
   tolerating<void>('removeSignedInStorage', undefined, () =>
-    removeSignedIn(window.sessionStorage)
+    removeSignedIn(window.localStorage, stale)
+  );
+  tolerating<void>('removeSignedInStorage', undefined, () =>
+    removeSignedIn(window.sessionStorage, stale)
   );
 }
