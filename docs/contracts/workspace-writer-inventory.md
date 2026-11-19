@@ -73,13 +73,14 @@ revocation.
 and remap reversal queue their work through it; the ingestion worker applies that work.
 
 Staging and deleting a source file (`app/api/endpoints/source_files.py`) run through the
-runner as `source_files.stage` and `source_files.delete`. A promotion into one run has no
-command of its own: `POST /api/upload` with `staged_file_id` locks the staged row first in
-the upload's command (`claim_staged_file`, `app/services/staged_source_files.py`) and
-deletes it where the command inserts the upload. A split into one run per series is the
-command `source_files.split` (`app/api/source_file_split_commands.py`), which claims the
-staged row the same way and writes every series' run, source, job and intent under its
-one receipt.
+runner as `source_files.stage` and `source_files.delete`; staging writes the tables the file
+holds (`staged_source_file_layouts`) under the same receipt, and they go with the file. A
+promotion into one run has no command of its own: `POST /api/upload` with `staged_file_id`
+locks the staged row first in the upload's command (`claim_staged_file`,
+`app/services/staged_source_files.py`) and deletes it where the command inserts the
+upload. A split into one run per series is the command `source_files.split`
+(`app/api/source_file_split_commands.py`), which claims the staged row the same way and
+writes every series' run, source, job and intent under its one receipt.
 A batch is the command `source_files.batch` (`app/api/source_file_batch_commands.py`),
 which writes only its rows, and each of its files is then its own `uploads.create` command
 (`app/api/source_file_batch_ingest.py`) that claims the staged row, writes the run, source,

@@ -332,9 +332,19 @@ person can stage hundreds of files for one batch.
 
 Staging records the file's layout fingerprint as its inspection reports it
 (`layout_fingerprint`, null for bytes over the preview bound or a name no profile reads).
-`GET /api/source-files` with `source_profile_revision_id` lists only the staged files
-whose stored fingerprint is that approved revision's, without reading them again; a
-revision in another workspace is the generic `404`, and one with no fingerprint lists
+It also records each table the file holds (`staged_source_file_layouts`), by the sheet it
+stands on (none in a delimited file) and its fingerprint: the table each reviewed layout
+reads exactly, each table the survey of a workbook's sheets finds, and a delimited file's
+drafted table. A sheet whose name a layout cannot name (empty, or over 31 characters)
+holds none. A batch or a split takes a staged file under a revision when the file held,
+when it was staged, the table the revision reads: the sheet the revision's layout names,
+with the revision's fingerprint. A revision with no fingerprint takes none. A batch checks
+this when it is planned and again as each file is placed for ingestion. The read under
+the revision then decides: a split whose read refuses the file is refused with the read's
+code, and a batch lists the file as failed under it (`source-profiles.md`, "Matching a
+file to a profile"). `GET /api/source-files` with `source_profile_revision_id` lists only
+the staged files a batch takes under that approved revision, without reading them again;
+a revision in another workspace is the generic `404`, and one with no fingerprint lists
 nothing. `GET /api/source-files/count` requires `source_profile_revision_id` and answers
 `{"count"}`, how many files that listing holds, with the same `404`. Each listed or read
 file carries `duplicate`: `ingested` when a data source of the workspace holds its bytes,
@@ -468,13 +478,15 @@ refuses the whole split with `422`, the refusal's code and its cell.
 A revision is refused as an upload under it is (`source-profiles.md`, "Uploads"): `409
 source_profile_revision_not_approved` with its state, `409 source_profile_retired`, `409
 source_profile_rules_stale`, or a generic `404` for a revision in another workspace. A
-staged file whose stored fingerprint is not the revision's is `422 layout_not_matched`, as
-a batch row is, checked before the file is read. The split reads the revision's layout
-with its `series.select` dropped: a revision is approved on one series of its example, and
-each row selects its own. A layout that then targets samples or names no series is `422
-layout_profile_invalid`, as an inline one is. The command checks the revision again under
-a share lock on its profile. A retry of a split that committed replays its receipt even once
-the revision can no longer be read under.
+staged file that did not hold the revision's table when it was staged ("Staged source
+files") is `422 layout_not_matched`, as a batch row is, checked before the file is read.
+The split reads the revision's layout with its `series.select` dropped: a revision is
+approved on one series of its example, and each row selects its own. A layout that then
+targets samples or names no series is `422 layout_profile_invalid`, as an inline one is. A
+read that refuses the file is `422` with the read's code (`layout_cell_error`, for one), as
+an inline profile's is. The command checks the revision again under a share lock on its
+profile. A retry of a split that committed replays its receipt even once the revision can
+no longer be read under.
 
 Before it writes anything the command checks every row, and any failure refuses the whole
 split with `422 source_file_split_invalid`, whose `errors` hold one `{pointer, code,
@@ -523,7 +535,7 @@ place from a file name. It takes at most 1,000 rows; more is
 Before it writes anything the command checks every row, and any failure refuses the whole
 batch with `422 source_file_batch_invalid`, whose `errors` hold one `{pointer, code,
 source_file_id}` per failing row, its first failing check: `source_file_repeated`,
-`layout_not_matched` (the file's stored fingerprint is not the revision's),
+`layout_not_matched` (the file did not hold the revision's table when it was staged),
 `destination_required`, `unit_repeated`, `run_name_invalid`, `run_name_repeated`,
 `run_name_taken`, and a unit row's `unit_retired`, `unit_bound`, `experiment_not_editable`,
 `experiment_legacy_unclassified` and `experiment_capacity_exceeded`. A staged file, run,
@@ -546,7 +558,8 @@ its own ingestion job. That command first repeats the plan's duplicate check: a 
 bytes a data source in the workspace now holds is recorded as skipped with
 `duplicate_ingested`. It then checks the row's place again; a refusal records the row as
 refused with the refusal's code (`not_found` when its run or unit is gone,
-`staged_file_missing` when the staged bytes are gone) and the next row runs. A unit row's
+`staged_file_missing` when the staged bytes are gone, `layout_not_matched` when the staged
+file holds no table the revision reads) and the next row runs. A unit row's
 job carries a destination intent under the batch's receipt, so an intent expects its study
 at the revision the batch saw plus the bindings of its own batch already published, as a
 split's do. The client calls the route again while rows are pending.

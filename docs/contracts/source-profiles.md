@@ -214,10 +214,15 @@ more were left out. Exact matches come first, then partial ones, each by profile
 
 When two profiles match exactly, both are listed and a person chooses. A client applies an
 exact match by naming its revision in `source_profile_revision_id` on an upload, a batch
-or a split, the only ways a match reaches ingestion. Ingestion still reads every cell
-under the revision, so a matched file that fails one of the executor's checks fails its
-job with the cell, as any upload does. A revision with a stale rule is still listed; the
-upload refuses it with `409 source_profile_rules_stale`.
+or a split, the only ways a match reaches ingestion. A batch or a split takes a staged file
+under a revision when the file held, when it was staged, the table that revision reads: the
+sheet its layout names, with the revision's fingerprint (`retained-scientific-inputs.md`,
+"Staged source files"). A workbook whose two sheets match two revisions is taken under
+either, and one in which only another sheet matches is not. The read under the revision
+then decides. Ingestion still reads every cell under the revision, so a taken file that
+fails one of the executor's checks fails its job with the cell, as any upload does, and a
+batch lists it under that code. A revision with a stale rule is still listed; the upload
+refuses it with `409 source_profile_rules_stale`.
 
 ## Library
 
