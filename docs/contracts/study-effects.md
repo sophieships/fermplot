@@ -216,9 +216,12 @@ the model's refusals.
 
 **Inputs digest.** Each response carries the canonical digest (`ARTIFACT_V1`) of the
 model version, the scale, each active factor's id and latest version, and, for each unit
-in id order, its id, block, levels by factor id and each run's retained result id. A
-recomputed result, a changed level or factor version or a new model version changes it;
-the order of runs does not. It is null only when a replicate group forms no unit.
+in id order, its id, block, whether its replicate structure is declared, levels by factor
+id and, for each run, its cell's retained result id, freshness and sorted freshness
+reasons as the results matrix reports them. A recomputed result, a changed level, factor
+version or replicate declaration, a cell that goes stale or a new model version changes
+it; the order of runs and a unit's label do not. It is null only when a replicate group
+forms no unit.
 
 **Names.** Each response carries its `output_unit` as the summary reports it: the output
 unit of its first eligible value, null when the output has no unit or no value is eligible.

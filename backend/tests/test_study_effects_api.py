@@ -95,7 +95,8 @@ def study(scalar_fixture, monkeypatch, api_client, request):
         return entry
 
     return SimpleNamespace(client=client, engine=fixture.engine, root=root, run_ids=run_ids,
-                           reference_id=reference_id, refresh=refresh, effects=effects)
+                           reference_id=reference_id, write=write, refresh=refresh,
+                           effects=effects)
 
 
 def test_a_fit_reads_only_current_values_and_its_digest_names_their_results(study):
@@ -133,6 +134,37 @@ def test_a_fit_reads_only_current_values_and_its_digest_names_their_results(stud
 
     assert refitted["outcome"] == "fitted"
     assert refitted["inputs_digest"] != fitted["inputs_digest"]
+
+
+def test_the_digest_follows_replicate_declarations_and_run_revisions_but_not_labels(study):
+    study.refresh(study.run_ids)
+    fitted = study.effects()
+    unit_id = study.client.get(study.root + "/design-units").json()["units"][0]["id"]
+
+    def edit_unit(**fields):
+        study.write("PUT", "/design-units", {"units": [{"id": unit_id, **fields}]})
+        return study.effects()
+
+    relabelled = edit_unit(label="Renamed flask")
+    undeclared = edit_unit(replicate_kind="unspecified")
+    redeclared = edit_unit(replicate_kind="biological")
+
+    assert (fitted["outcome"], relabelled["outcome"]) == ("fitted", "fitted")
+    assert relabelled["inputs_digest"] == fitted["inputs_digest"]
+    assert undeclared["refusal"]["reason"] == "undeclared_replicates"
+    assert undeclared["inputs_digest"] != fitted["inputs_digest"]
+    assert redeclared["inputs_digest"] == fitted["inputs_digest"]
+
+    sampled = study.client.post(
+        f"/api/runs/{study.run_ids[0]}/samples",
+        json={"sample_code": "S-1", "sample_time_hours": 8},
+        headers={"Idempotency-Key": str(uuid4())},
+    )
+    assert sampled.status_code == 201, sampled.text
+    advanced = study.effects()
+
+    assert advanced["withheld"] == "responses_not_current"
+    assert advanced["inputs_digest"] != fitted["inputs_digest"]
 
 
 def test_effects_are_a_private_read_for_workspace_viewers_only(
