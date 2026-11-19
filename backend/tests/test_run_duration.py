@@ -135,13 +135,8 @@ def test_a_declared_origin_counts_the_points_of_every_quality(
     api_key = prepare_ingest_env(monkeypatch, tmp_path)
     headers = {"X-Api-Key": api_key}
     run_id = create_run("Declared after an invalid point")
-    ingest(client, api_key, "relative.csv", RELATIVE_CSV, run_id)
-    response = client.post(
-        "/api/curation/measurements/mark-invalid",
-        json={"measurement_ids": [_measurement_ids_by_hour(run_id)[60.0]], "reason": "Drift"},
-        headers=keyed(headers),
-    )
-    assert response.status_code == 200, response.text
+    source = ingest(client, api_key, "relative.csv", RELATIVE_CSV, run_id)["data_source_id"]
+    _mark_invalid(client, headers, source, 3)
     assert _duration(client, headers, run_id) == 48.0
 
     _declare_origin(client, headers, run_id, "2025-01-01T00:00:00+00:00")
@@ -168,10 +163,11 @@ def test_a_run_whose_points_all_precede_0_h_has_no_duration(
     assert _duration(client, headers, timed_run) is None
 
 
-def _mark_invalid(client, headers, run_id: str, hour: float) -> None:
+def _mark_invalid(client, headers, source_id: str, row_index: int) -> None:
+    point = {"data_source_id": source_id, "column_name": "Glucose (g/L)", "row_index": row_index}
     response = client.post(
         "/api/curation/measurements/mark-invalid",
-        json={"measurement_ids": [_measurement_ids_by_hour(run_id)[hour]], "reason": "Drift"},
+        json={"points": [point], "reason": "Drift"},
         headers=keyed(headers),
     )
     assert response.status_code == 200, response.text
@@ -183,14 +179,16 @@ def test_the_duration_comes_from_another_channel_when_the_longest_ends_invalid(
     api_key = prepare_ingest_env(monkeypatch, tmp_path)
     headers = {"X-Api-Key": api_key}
     run_id = create_run("Longest channel ends invalid")
-    ingest(client, api_key, "relative.csv", RELATIVE_CSV, run_id)
-    ingest(client, api_key, "shorter.csv", "Time (h),Glucose (g/L)\n7,1.5\n50,2.5\n", run_id)
+    longest = ingest(client, api_key, "relative.csv", RELATIVE_CSV, run_id)["data_source_id"]
+    shorter = ingest(
+        client, api_key, "shorter.csv", "Time (h),Glucose (g/L)\n7,1.5\n50,2.5\n", run_id
+    )["data_source_id"]
     assert _duration(client, headers, run_id) == 60.0
 
-    _mark_invalid(client, headers, run_id, 60.0)
+    _mark_invalid(client, headers, longest, 3)
     assert _duration(client, headers, run_id) == 50.0
 
-    _mark_invalid(client, headers, run_id, 50.0)
+    _mark_invalid(client, headers, shorter, 1)
     assert _duration(client, headers, run_id) == 48.0
 
 
@@ -200,10 +198,12 @@ def test_a_run_with_an_origin_ends_at_its_latest_instant_among_channels(
     api_key = prepare_ingest_env(monkeypatch, tmp_path)
     headers = {"X-Api-Key": api_key}
     run_id = create_run("Latest instant among channels")
-    ingest(client, api_key, "three-days.csv", _timestamp_csv("2025-01-04T00:00:00Z"), run_id)
+    three_days = ingest(
+        client, api_key, "three-days.csv", _timestamp_csv("2025-01-04T00:00:00Z"), run_id
+    )["data_source_id"]
     ingest(client, api_key, "day.csv", _timestamp_csv("2025-01-02T00:00:00Z"), run_id)
 
-    _mark_invalid(client, headers, run_id, 72.0)
+    _mark_invalid(client, headers, three_days, 1)
     assert _duration(client, headers, run_id) == 72.0
 
     _declare_origin(client, headers, run_id, "2024-12-31T00:00:00+00:00")
