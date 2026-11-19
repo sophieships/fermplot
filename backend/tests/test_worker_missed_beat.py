@@ -75,4 +75,3 @@ def test_heartbeat_blocked_by_a_held_job_row_is_a_missed_beat(responses, tmp_pat
             finish.set()
         assert running.result(timeout=30) is True
     assert _job(client, job_id) == ("failed", "storage_refused", 1)
-

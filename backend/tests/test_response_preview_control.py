@@ -124,7 +124,7 @@ def test_a_disconnect_whose_cancel_times_out_answers_the_cancel_refusal(previewa
     assert (job.state, job.cancel_requested_at) == ("queued", None)
 
 
-def test_disconnect_after_the_job_succeeded_keeps_the_payload_until_the_sweep(
+def test_disconnect_after_the_job_succeeded_clears_the_payload_it_never_received(
     previewable, monkeypatch, tmp_path, backdate_row
 ):
     _disconnect_when(monkeypatch, first=lambda: _consume(previewable, tmp_path))
@@ -133,7 +133,7 @@ def test_disconnect_after_the_job_succeeded_keeps_the_payload_until_the_sweep(
     assert response.json()["detail"] == {"code": "preview_cancelled"}
     job = preview_job(previewable.engine)
     assert (job.state, job.cancel_requested_at) == ("succeeded", None)
-    assert _only_preview(previewable.engine).payload is not None
+    assert _only_preview(previewable.engine).payload is None
     backdate_row("response_previews", job.id, timedelta(minutes=10), "deadline_at")
     with Session(previewable.engine) as db:
         _age_admissions(db)

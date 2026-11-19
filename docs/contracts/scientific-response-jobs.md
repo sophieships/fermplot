@@ -331,7 +331,8 @@ code: `cancelled` is `preview_cancelled`, `deadline_exceeded` is
 the body gave the job is the preview's code.
 
 On a caller disconnect, a busy poll or the deadline the route requests the job's
-cancellation, which outranks every other outcome. Release clears the payload whether or
+cancellation, which outranks every other outcome, and clears a payload already
+published, since that caller never receives it. Release clears the payload whether or
 not it is handed over, and withholds it while the job has a backend registered, so a
 revoked, expired, replanned or unproven request can never receive private scientific
 output. Release also rechecks the capability, the caller's live authority, that the
@@ -571,8 +572,9 @@ registered, or when the reaper proves that backend absent. The admission expires
 preview's deadline, and an unfinished admission is counted for 5 s more; after those 5 s
 only a job with a registered backend still holds it.
 
-The reaper's sweep deletes an ended preview job, with its subject row, a minute after
-its caller's deadline, and never one with a backend registered. It deletes an expired
+The reaper's sweep deletes an ended preview job, or one still queued because its caller
+went away, with its subject row, a minute after its caller's deadline, and never one
+with a backend registered. It deletes an expired
 admission a minute after its expiry unless a job with a registered backend holds it.
 
 ## Deferred work lives with its session (2026-11-07)

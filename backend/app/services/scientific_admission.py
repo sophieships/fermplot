@@ -187,13 +187,14 @@ def finish_preparation(db: Session, token: UUID) -> bool:
 
 
 def expire_preparations(db: Session) -> int:
-    """Delete ended preview jobs with their admissions, then other long-expired admissions.
+    """Delete ended or abandoned preview jobs with their admissions, then other expired ones.
 
-    An ended preview job goes, with its subject row and its admission, a minute after its
-    caller's deadline. A job with a backend registered keeps its row and its admission
-    until that backend is proven absent, so cleanup can never erase an unconfirmed backend.
-    Jobs go first, as finishing and cancelling lock a job before its admission. The count
-    returned is of the other admissions only.
+    A preview job that ended, or that is still queued because its caller went away, goes
+    with its subject row and its admission a minute after its caller's deadline. A job
+    with a backend registered keeps its row and its admission until that backend is proven
+    absent, so cleanup can never erase an unconfirmed backend. Jobs go first, as finishing
+    and cancelling lock a job before its admission. The count returned is of the other
+    admissions only.
     """
     horizon = statement_time() - EXPIRY_SWEEP_AGE
     awaited = select(PreviewJob.id).where(
@@ -202,7 +203,7 @@ def expire_preparations(db: Session) -> int:
     db.execute(
         delete(Job).where(
             Job.kind == PREVIEW_JOB_KIND,
-            Job.finished_at.is_not(None),
+            or_(Job.finished_at.is_not(None), Job.state == JobState.QUEUED),
             Job.backend_pid.is_(None),
             ~awaited.exists(),
         )

@@ -111,6 +111,7 @@ def _resolve(control: Engine, claim: JobClaim):
         remaining = (preview.deadline_at - database_now(db)).total_seconds()
         if remaining <= 0:
             raise JobRefused("preview_deadline_exceeded")
+        deadline = monotonic() + remaining
         actor = initiating_actor(db, job)
         assert_live_workspace_authority(db, actor, "scientist")
         require_capability_enabled("responses")
@@ -125,7 +126,6 @@ def _resolve(control: Engine, claim: JobClaim):
         study = _study(db, preview)
         spec_digest = preview.spec_digest
         db.rollback()
-    deadline = monotonic() + remaining
     return actor, request, catalogue_plan, registration_id, study, spec_digest, deadline
 
 
@@ -137,6 +137,8 @@ def publish_preview(db: Session, claim: JobClaim, preview: ResponsePreview) -> N
             was requested or the subject row is gone. The caller rolls back, so nothing
             is stored.
     """
+    payload = preview.model_dump(mode="json")
+    payload_bytes = len(preview.model_dump_json().encode())
     job_queue.publishable(db, claim)
     subject = db.execute(
         select(PreviewJob).where(PreviewJob.id == claim.job_id).with_for_update()
@@ -145,8 +147,8 @@ def publish_preview(db: Session, claim: JobClaim, preview: ResponsePreview) -> N
         raise JobRefused("preview_context_changed")
     if subject.deadline_at <= database_now(db):
         raise JobRefused("preview_deadline_exceeded")
-    subject.payload = preview.model_dump(mode="json")
-    subject.payload_bytes = len(preview.model_dump_json().encode())
+    subject.payload = payload
+    subject.payload_bytes = payload_bytes
     db.flush()
     if job_queue.finish(db, claim, JobState.SUCCEEDED) is None:
         raise JobRefused(JobRefusal.LEASE_LOST)

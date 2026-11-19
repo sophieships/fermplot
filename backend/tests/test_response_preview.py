@@ -446,6 +446,17 @@ def test_the_sweep_deletes_ended_previews_and_keeps_one_with_a_backend(
     assert _job_ids(engine) == []
 
 
+@pytest.mark.integration
+def test_the_sweep_deletes_a_preview_its_caller_left_queued(previewable, backdate_row):
+    engine = previewable.engine
+    (job_id,) = _admit(previewable)
+    backdate_row("response_previews", job_id, HOUR, "deadline_at")
+    transact(engine, expire_preparations)
+    assert _job_ids(engine) == []
+    assert _rows(engine, PreviewJob) == 0
+    assert _admissions(engine) == []
+
+
 def _job_ids(engine) -> list:
     with Session(engine) as db:
         return list(db.scalars(select(Job.id).order_by(Job.enqueue_order)).all())

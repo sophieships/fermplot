@@ -4,7 +4,7 @@ import json
 from uuid import UUID
 
 from pydantic import ValidationError
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
 
 from app.core.attempt_policies import FAMILY_POLICIES
@@ -200,7 +200,8 @@ def cancel_preview(db: Session, workspace_id: UUID, job_id: UUID) -> None:
     """Request the preview job's cancellation, so its body stops and publishes nothing.
 
     A job no loop claimed started nothing, so its admission finishes here; a claimed one
-    keeps it until its loop frees the job's slot.
+    keeps it until its loop frees the job's slot. A payload already published is cleared:
+    the caller that cancels never receives it.
 
     Raises:
         NotVisible: The workspace has no such job.
@@ -208,6 +209,12 @@ def cancel_preview(db: Session, workspace_id: UUID, job_id: UUID) -> None:
     job = request_cancel(db, workspace_id, job_id)
     if job.state == JobState.CANCELLED and job.attempt_count == 0:
         release_job(db, job)
+    db.execute(
+        update(PreviewJob)
+        .where(PreviewJob.id == job.id, PreviewJob.payload.is_not(None))
+        .values(payload=None, payload_bytes=None)
+        .execution_options(synchronize_session=False)
+    )
 
 
 def preview_outcome(db: Session, workspace_id: UUID, job_id: UUID) -> str | None:
