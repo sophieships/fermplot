@@ -38,7 +38,7 @@ from app.schemas.catalogue_readiness import PilotCataloguePlan, PilotMetricAppro
 from app.schemas.scientific_readiness import ObservationReadiness, ReadinessBatch
 from app.services.scientific_rate_units import load_rate_units
 from app.services.catalogue_readiness import validate_pilot_catalogue
-from app.services.audit import log_event
+from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
 from app.services.channel_cells import point_reviews
 from app.services.channel_fetch import StoredChannel, fetch_stored_channels
@@ -849,7 +849,7 @@ def apply_readiness_batch(
         "repaired_observations": 0,
         "data_revision": str(revision.data_revision),
     }
-    if not log_event(
+    stage_required_audit(
         db,
         ctx=ctx,
         action=AuditAction.UPDATE,
@@ -858,7 +858,6 @@ def apply_readiness_batch(
         workspace_id=batch.workspace_id,
         before={"data_revision": batch.expected_data_revision},
         after={"operation": "scientific_unit_readiness", "reason": reason.strip(), **report},
-    ):
-        raise RuntimeError("Scientific unit review audit was not staged")
+    )
     inventory.check_budget()
     return report

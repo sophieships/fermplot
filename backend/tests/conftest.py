@@ -155,6 +155,35 @@ def backdate_row(guarded_database):
 
 
 @pytest.fixture
+def rejecting_audit(guarded_database):
+    """Make every audit insert raise ``forced audit failure`` until the test ends.
+
+    Request it after any fixture that writes audit rows while setting up.
+    """
+    owner = create_engine(guarded_database.migration_database_url)
+    with owner.begin() as connection:
+        connection.execute(
+            text("""
+            CREATE FUNCTION reject_audit_insert() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN RAISE EXCEPTION 'forced audit failure'; END $$;
+            CREATE TRIGGER reject_audit_insert BEFORE INSERT ON audit_logs
+            FOR EACH ROW EXECUTE FUNCTION reject_audit_insert();
+        """)
+        )
+    try:
+        yield
+    finally:
+        with owner.begin() as connection:
+            connection.execute(
+                text(
+                    "DROP TRIGGER reject_audit_insert ON audit_logs; "
+                    "DROP FUNCTION reject_audit_insert()"
+                )
+            )
+        owner.dispose()
+
+
+@pytest.fixture
 def development_db(guarded_database, monkeypatch):
     """Yield a session on the disposable database after the development seed, with auth off."""
     from sqlalchemy.orm import Session
