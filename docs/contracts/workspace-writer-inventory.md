@@ -47,6 +47,17 @@ offset therefore replays. A partial body, whose handler reads which fields were 
 keeps only those fields, so an explicit `null` is a different request from an omitted
 field.
 
+An upload's request includes the checksum of its file, which the command otherwise knows
+only after the file is streamed onto the retained volume under a reservation. So
+`POST /api/upload` (`uploads.create` and `experiments.upload_destination`) and
+`POST /api/source-files` (`source_files.stage`) look up their receipt before they reserve
+or stream (`replay_retry`, `app/services/command_receipts.py`). When the key is taken,
+they hash the file as it was received and, if the request matches, replay it as step 5
+does, after steps 2 and 4, with no reservation and nothing streamed. A retry therefore
+replays while the volume is full. A new key, or a key committed for another request,
+reserves and streams as before: a full volume refuses it `409 retained_capacity_exhausted`
+and writes nothing, and otherwise the command answers it.
+
 The receipt is a command's only replay record, so its audit row carries no idempotency
 key. The audit key table is global and a reserved key writes no second row, so an audit
 key names one logical worker event, such as an ingestion attempt's
