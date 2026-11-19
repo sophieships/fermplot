@@ -26,6 +26,7 @@ GATE_DEFINITION = (
 # Root scripts and script directories whose tests are backend unit tests.
 BACKEND_SCRIPTS = (
     "scripts/check-worker-compose.py",
+    "scripts/check_scientific_versions.py",
     "scripts/check_session_commits.py",
     "scripts/check_type_baseline.py",
     "scripts/layout_skeleton/",
@@ -73,15 +74,10 @@ DEPENDENCY_FILES = (
     "backend/pyproject.toml",
     "backend/uv.lock",
 )
-SCIENTIFIC_INPUTS = (
-    "backend/app/core/exact_ratio.py",
+# What a scientific-regression case reads besides application code; the code that can
+# change a result is derived from imports (`scientific_modules` in scripts/test_sets.py).
+SCIENTIFIC_CASE_INPUTS = (
     "backend/app/db/corpus/",
-    "backend/app/schemas/scientific_specs.py",
-    "backend/app/services/growth_window.py",
-    "backend/app/services/scientific_",
-    "backend/app/services/retained_execution.py",
-    "backend/app/services/unit_conversion.py",
-    "backend/app/services/unit_resolution.py",
     "backend/tests/fixtures/scientific_regression/",
     "backend/tests/scientific_regression/",
     "sample-data/",
@@ -159,7 +155,7 @@ def classify_paths(paths: list[str]) -> tuple[LaneSelection, list[str]]:
         if not path or path == ".":
             continue
         # Backend integration runs the scientific profile and verifies it complete.
-        if path.startswith(SCIENTIFIC_INPUTS):
+        if path.startswith(SCIENTIFIC_CASE_INPUTS):
             lanes.enable("backend")
         if path.startswith(GATE_DEFINITION):
             lanes = LaneSelection.all()

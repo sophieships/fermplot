@@ -182,6 +182,7 @@ def gate_plan(
         "ci-compose",
         "ci-conflict-markers",
         "lint-session-commits",
+        "ci-scientific-versions",
         "ci-backend-docstyle",
         "ci-backend-docs-validate",
     ]
@@ -204,7 +205,7 @@ def gate_plan(
         notes.append(note)
     selected = sorted({
         *selected,
-        *scientific_regression_tests(paths),
+        *scientific_regression_tests(paths, backend),
         *analysis_scoring_tests(paths, backend),
         *conformance,
     })

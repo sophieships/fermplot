@@ -1,4 +1,4 @@
-.PHONY: test-contract-conformance ci-performance test-synth analysis-scoring intake-public-set proposer-score test-integration test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide layout-skeleton ci ci-serial ci-changed test-changed ci-fast ci-scale ci-scientific ci-scientific-case ci-scientific-unit ci-scientific-candidate-verify ci-fault-injection backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-types types-baseline ci-backend-docs-validate ci-compose ci-conflict-markers ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune audit-contention-benchmark publish-images ci-retained-restore
+.PHONY: test-contract-conformance ci-performance test-synth analysis-scoring intake-public-set proposer-score test-integration test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide layout-skeleton ci ci-serial ci-changed test-changed ci-fast ci-scale ci-scientific ci-scientific-case ci-scientific-unit ci-scientific-versions ci-scientific-candidate-verify ci-fault-injection backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-types types-baseline ci-backend-docs-validate ci-compose ci-conflict-markers ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune audit-contention-benchmark publish-images ci-retained-restore
 
 help:
 	@echo "Local CI targets:"
@@ -38,6 +38,8 @@ help:
 	@echo "  make scientific-readiness  Inventory historical units or apply one reviewed workspace batch"
 	@echo "  make ci-scientific         Run scientific corpus and independent scalar/unit goldens"
 	@echo "  make ci-scientific-candidate-verify  Check complete candidates for an explicit invocation"
+	@echo "  make ci-scientific-versions BASE_REF=origin/main  Fail when a regression response changed"
+	@echo "                             and neither EVALUATOR_VERSION nor RESOLVER_VERSION moved"
 	@echo "  make ci-performance        Run isolated wall-clock budgets on an idle machine"
 	@echo "  make test-synth            Run the synthetic-data generator tests (marker: synth);"
 	@echo "                             not part of ci, run nightly and by a pull request that changes them"
@@ -304,6 +306,9 @@ SCIENTIFIC_PYTEST_ARGS ?=
 ci-scientific-unit:
 	$(BACKEND_SYNC)
 	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 uv run pytest -n $(CI_UNIT_WORKERS) --dist=worksteal tests/test_scientific_methods.py tests/test_rate_uncertainty.py tests/test_scientific_specs.py tests/test_unit_conversion.py tests/test_scientific_regression_contract.py -m "not integration and not performance"
+
+ci-scientific-versions:
+	python3 scripts/check_scientific_versions.py --base-ref "$(BASE_REF)"
 
 ci-scientific-candidate-verify:
 	$(BACKEND_SYNC)

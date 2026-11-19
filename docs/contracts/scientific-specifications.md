@@ -235,7 +235,9 @@ of `resolver:<RESOLVER_VERSION>` (`services/retained_execution.py`). Neither rea
 files or installed dependency versions, so a comment edit or a dependency upgrade keeps
 stored results fresh and queued jobs runnable. A version is bumped by hand when
 evaluation or input-resolution semantics change; a changed scientific-regression
-baseline is the signal. `RESOLVER_VERSION` is 7, the version that reads observations
+baseline is the signal, and `make ci-scientific-versions` fails a pull request that
+changes a response an existing baseline records without moving either version.
+`RESOLVER_VERSION` is 7, the version that reads observations
 from channel rows (`retained-scientific-inputs.md`, "Retained observations (2026-11-16)"). An evaluator bump also widens the accepted `evaluator_version`
 in `schemas/retained_inputs.py` and `frontend/src/lib/validation/prepared-study.schema.ts`.
 

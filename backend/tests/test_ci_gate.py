@@ -33,6 +33,7 @@ def test_the_full_gate_runs_every_lane_main_validates_after_its_environment():
         "ci-backend-docstyle", "ci-backend-docs-validate", "ci-backend-unit", "ci-integration",
         "ci-docs", "ci-frontend-static",
         "ci-frontend-test", "ci-frontend-build", "lint-imports", "lint-session-commits",
+        "ci-scientific-versions",
     }
     assert order.index("backend-env") < order.index("ci-backend-docstyle")
     assert order.index("frontend-env") < order.index("ci-frontend-static") < order.index("ci-frontend-build")

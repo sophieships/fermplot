@@ -1,0 +1,171 @@
+"""Tests for the scientific version gate (scripts/check_scientific_versions.py)."""
+
+import importlib.util
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SCRIPT_PATH = REPO_ROOT / "scripts" / "check_scientific_versions.py"
+SPEC = importlib.util.spec_from_file_location("check_scientific_versions", SCRIPT_PATH)
+assert SPEC is not None and SPEC.loader is not None
+check_scientific_versions = importlib.util.module_from_spec(SPEC)
+sys.modules[SPEC.name] = check_scientific_versions
+SPEC.loader.exec_module(check_scientific_versions)
+
+EVALUATOR = "backend/app/services/scientific_methods.py"
+RESOLVER = "backend/app/services/retained_execution.py"
+CASE = "backend/tests/fixtures/scientific_regression/rate-contracts.json"
+
+
+def _case(
+    value="0x1p+0", *, digest="aa", ingested=3, extra_response=False, source="cc", fit="linear"
+):
+    responses = {
+        "linear-rate": {
+            "spec": {"fit": fit},
+            "prepared_input_digest": digest,
+            "result": {"value": value},
+        },
+    }
+    if extra_response:
+        responses["log-rate"] = {"prepared_input_digest": "bb", "result": {"value": "0x1p+1"}}
+    return json.dumps({
+        "case": "rate-contracts",
+        "sources": [{"sha256": source}],
+        "ingestion": {"measurements": ingested},
+        "catalogue": {"seed": ingested},
+        "responses": responses,
+        "reads": {"responses": {"linear-rate": ingested}},
+    })
+
+
+class Repository:
+    def __init__(self, root: Path):
+        self.root = root
+        self.git("init", "-q", "-b", "main")
+        self.git("config", "user.email", "ci@example.test")
+        self.git("config", "user.name", "ci")
+        self.commit({
+            EVALUATOR: '"""Evaluator."""\nEVALUATOR_VERSION = 2\n',
+            RESOLVER: '"""Resolver."""\nRESOLVER_VERSION: int = 7\n',
+            CASE: _case(),
+            "backend/tests/fixtures/scientific_regression/profile.json": '{"cases": []}',
+        })
+        self.git("checkout", "-q", "-b", "feature")
+
+    def git(self, *arguments: str) -> str:
+        return subprocess.run(
+            ["git", *arguments], cwd=self.root, check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+    def write(self, files: dict[str, str]) -> None:
+        for relative, text in files.items():
+            path = self.root / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+
+    def commit(self, files: dict[str, str]) -> str:
+        self.write(files)
+        self.git("add", ".")
+        self.git("commit", "-q", "-m", "change")
+        return self.git("rev-parse", "HEAD")
+
+    def check(self) -> int:
+        return check_scientific_versions.main(["--root", str(self.root), "--base-ref", "main"])
+
+
+@pytest.fixture
+def repository(tmp_path, monkeypatch):
+    for name in ("EVENT_NAME", "PR_BASE_SHA", "PR_HEAD_SHA"):
+        monkeypatch.delenv(name, raising=False)
+    return Repository(tmp_path)
+
+
+def test_a_changed_result_with_the_same_versions_fails_and_names_the_evaluator(repository, capsys):
+    repository.commit({CASE: _case("0x1p+2")})
+
+    assert repository.check() == 1
+    error = capsys.readouterr().err
+    assert "rate-contracts/linear-rate" in error
+    assert f"bump EVALUATOR_VERSION ({EVALUATOR})" in error
+
+
+def test_a_changed_resolved_input_names_the_resolver(repository, capsys):
+    repository.commit({CASE: _case("0x1p+2", digest="dd")})
+
+    assert repository.check() == 1
+    assert f"bump RESOLVER_VERSION ({RESOLVER})" in capsys.readouterr().err
+
+
+def test_an_uncommitted_change_fails_too(repository):
+    repository.write({CASE: _case("0x1p+2")})
+
+    assert repository.check() == 1
+
+
+@pytest.mark.parametrize(
+    "bump",
+    [
+        {EVALUATOR: '"""Evaluator."""\nEVALUATOR_VERSION = 3\n'},
+        {RESOLVER: '"""Resolver."""\nRESOLVER_VERSION: int = 8\n'},
+    ],
+    ids=["evaluator", "resolver"],
+)
+def test_a_changed_result_with_a_bumped_version_passes(repository, bump):
+    repository.commit({CASE: _case("0x1p+2"), **bump})
+
+    assert repository.check() == 0
+
+
+def test_a_new_case_and_a_new_response_pass(repository):
+    repository.commit({
+        CASE: _case(extra_response=True),
+        "backend/tests/fixtures/scientific_regression/edge-contracts.json": _case("0x1p+5"),
+    })
+
+    assert repository.check() == 0
+
+
+@pytest.mark.parametrize(
+    "inputs", [{"source": "ee"}, {"fit": "log"}], ids=["source", "response-spec"]
+)
+def test_a_response_whose_inputs_changed_is_skipped_like_a_new_one(repository, inputs):
+    repository.commit({CASE: _case("0x1p+2", digest="dd", **inputs)})
+
+    assert repository.check() == 0
+
+
+def test_the_sections_no_version_describes_may_change(repository):
+    repository.commit({CASE: _case(ingested=4)})
+
+    assert repository.check() == 0
+
+
+def test_an_unchanged_branch_passes(repository):
+    repository.commit({"README.md": "prose\n"})
+
+    assert repository.check() == 0
+
+
+def test_a_version_the_check_cannot_read_fails(repository, capsys):
+    repository.commit({EVALUATOR: '"""Evaluator."""\nEVALUATOR_VERSION = current()\n'})
+
+    assert repository.check() == 1
+    assert "cannot read EVALUATOR_VERSION" in capsys.readouterr().err
+
+
+def test_a_hosted_run_does_not_count_a_bump_main_made(repository, monkeypatch, capsys):
+    head = repository.commit({CASE: _case("0x1p+2")})
+    repository.git("checkout", "-q", "main")
+    base = repository.commit({EVALUATOR: '"""Evaluator."""\nEVALUATOR_VERSION = 3\n'})
+    repository.git("merge", "-q", "--no-ff", "-m", "merge", "feature")
+    monkeypatch.setenv("EVENT_NAME", "pull_request")
+    monkeypatch.setenv("PR_BASE_SHA", base)
+    monkeypatch.setenv("PR_HEAD_SHA", head)
+
+    assert repository.check() == 1
+    assert "rate-contracts/linear-rate" in capsys.readouterr().err
