@@ -75,7 +75,12 @@ corpus CSV's time-series channels. An assay column with no unit (the foam proxy)
 upload, because the assay path refuses a result without a unit; it stays a time-series channel.
 A run loaded before assays were an upload of their own is adopted with a warning and keeps its
 assays where the older loader wrote them; replacing the corpus reloads them.
-Re-running the same corpus is idempotent; changed bytes under a stable key are rejected.
+Re-running the same corpus is idempotent. An existing run under a stable key is adopted only
+when its entry matches the one that loaded it: the same artifact bytes, events, phases,
+`run_start_day` and every other run field. Only the corpus-level fields may differ: corpus
+name, campaign, fingerprints, run and measurement counts, generator revision and artifact
+paths. Any other difference fails that entry with `changed <fields> under corpus key <key>`,
+and the ledger does not complete.
 Loads of one workspace hold its session-scoped advisory lock for the whole load, so a load that
 finds the ledger still `running` was left by a loader whose connection is gone (a crash, or an
 earlier `--limit` load); it takes the ledger over and says so in a warning. Each attempt at an
