@@ -4,6 +4,7 @@ import pytest
 from sqlalchemy import text
 
 from tests.migration_fixtures import _alembic
+from tests.migration_fixtures import migrated_engine as migrated_engine
 from tests.response_fixtures import (
     _activate_plan,
     _recompute,
@@ -28,7 +29,7 @@ def _state(engine):
 
 @pytest.mark.parametrize("skipped", [False, True])
 def test_downgrade_refuses_only_while_a_recompute_batch_skipped_a_pair(
-    responses, guarded_database, skipped,
+    responses, guarded_database, migrated_engine, skipped,
 ):
     client, engine, _, catalogue = responses
     _activate_plan(engine, catalogue)
@@ -37,6 +38,10 @@ def test_downgrade_refuses_only_while_a_recompute_batch_skipped_a_pair(
         assert _recompute(client, experiment_id, selection).status_code == 202
     head, batches = _state(engine)
     assert batches == ([("recompute", 2), ("recompute", 0)] if skipped else [("recompute", 2)])
+    # The response job kind revision refuses to downgrade while any response job exists.
+    with migrated_engine.begin() as connection:
+        connection.execute(text("DELETE FROM response_jobs"))
+        connection.execute(text("DELETE FROM jobs WHERE kind = 'response'"))
     downgraded = _alembic(guarded_database, "downgrade", PREVIOUS_REVISION)
     if skipped:
         assert downgraded.returncode != 0
