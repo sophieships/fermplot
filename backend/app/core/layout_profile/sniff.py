@@ -68,7 +68,8 @@ class Sheet:
             executor refuses, or with an error or an uncached formula, whose text the
             proposer does not see.
         label: The text the executor compares with an ``unread_rows`` text in a workbook
-            row and position, a typed cell's stored text; None where it is the cell's text.
+            row and position: a typed cell's stored text, an error cell's error text; None
+            where it is the cell's text.
         leading: Each filled row a workbook holds above the header, with its cells' text,
             which the executor reads when it finds the header in an earlier row.
     """

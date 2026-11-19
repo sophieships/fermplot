@@ -377,3 +377,21 @@ def test_a_label_a_row_above_the_header_holds_is_not_offered_for_a_row_past_the_
         "unread_rows": {"column": 4, "texts": ["fed 50 mL"]}
     }
     assert _read_rows(execute(data, layout, timezone="UTC")) == [2, 4, 5, 6]
+
+
+@pytest.mark.parametrize("clock", ["2", "3"])
+def test_a_label_an_error_cell_holds_in_a_timed_row_is_not_offered_for_a_row_past_the_table(
+    clock,
+):
+    head = ["Sample", "Vessel", "Time (h)", "Time (min)", "pH", "Comment", "Note"]
+    body = [[f"S{i + 1}", f"Run{i // 3 + 1}", i % 3, i % 3 * 60, 7.1 + i / 10] for i in range(6)]
+    body[0].append(Cell("#DIV/0!", error=True))
+    feed = [None, "Run2", None, None, 8.4, "#DIV/0!", "manual"]
+    data = one_sheet([head, *body, feed, ["S7", "Run2", 3, 180, 7.7]])
+    proposal = _draft(data)
+    chosen = {"time_column": clock, "series": "1:Run1", "unread_rows": "unread"}
+    layout = answer(proposal, {q.id: chosen[q.kind] for q in proposal.questions})
+
+    asked = next(q for q in proposal.questions if q.kind == "unread_rows")
+    assert asked.options[0].sets == {"unread_rows": {"column": 6, "texts": ["manual"]}}
+    assert _read_rows(execute(data, layout, timezone="UTC")) == [2, 3, 4]
