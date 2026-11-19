@@ -463,7 +463,7 @@ describe('DataTab panel footnotes', () => {
       runData({
         assay_results: [],
         assay_result_total: 0,
-        assay_censored_results: [{ ...assayResult, quality: 'good', censoring: 'left' }],
+        assay_censored_results: [{ ...assayResult, quality: 'suspect', censoring: 'left' }],
         assay_censored_total: 1,
       }) as never
     );

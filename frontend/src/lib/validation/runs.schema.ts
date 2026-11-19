@@ -663,7 +663,13 @@ export const RunDataResponseSchema = z
     catalog_fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
     samples: z.array(SampleReadSchema),
     assay_results: z.array(RunAssayResultSchema.extend({ censoring: z.null().optional() })),
-    assay_censored_results: z.array(RunAssayResultSchema.extend({ censoring: CensoringSchema })),
+    assay_censored_results: z.array(
+      RunAssayResultSchema.extend({
+        censoring: CensoringSchema,
+        value_numeric: z.number(),
+        measurement_id: z.null().optional(),
+      })
+    ),
     sample_total: CountSchema,
     assay_result_total: CountSchema,
     assay_censored_total: CountSchema,

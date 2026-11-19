@@ -266,6 +266,18 @@ describe('RunDataResponseSchema', () => {
       }).assay_censored_results[0].censoring
     ).toBe('left');
     expect(() => RunDataResponseSchema.parse({ ...response, assay_results: [censored] })).toThrow();
+    for (const malformed of [
+      { ...censored, value_numeric: null },
+      { ...censored, measurement_id: '00000000-0000-4000-8000-000000000001' },
+    ]) {
+      expect(() =>
+        RunDataResponseSchema.parse({
+          ...response,
+          assay_censored_results: [malformed],
+          assay_censored_total: 1,
+        })
+      ).toThrow();
+    }
     expect(() =>
       RunDataResponseSchema.parse({
         ...response,
