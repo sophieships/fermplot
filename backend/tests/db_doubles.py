@@ -218,6 +218,7 @@ class FakeRemapSession(DatabaseClockDouble):
         self.jobs = {}
         self.added = []
         self.flush_count = 0
+        self.commit_count = 0
         self.rollback_count = 0
 
     def get(self, model, value):
@@ -232,6 +233,8 @@ class FakeRemapSession(DatabaseClockDouble):
             return self.data_source
         if model is CurationAction:
             return self.actions.get(key)
+        if model is IngestionJob:
+            return self.jobs.get(key)
         return None
 
     def query(self, model, *columns):
@@ -265,6 +268,9 @@ class FakeRemapSession(DatabaseClockDouble):
 
     def flush(self):
         self.flush_count += 1
+
+    def commit(self):
+        self.commit_count += 1
 
     def rollback(self):
         self.rollback_count += 1

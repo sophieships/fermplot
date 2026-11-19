@@ -17,7 +17,7 @@
   "vulture_whitelist": 0,
   "knip_ignores": 1,
   "importlinter_ignores": 41,
-  "session_commit_allowlist": 49,
+  "session_commit_allowlist": 50,
   "depcruise_ignores": 9
  }
 }

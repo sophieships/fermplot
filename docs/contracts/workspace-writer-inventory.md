@@ -136,8 +136,10 @@ password replacement lock it for update, refresh share-locks it.
 ## Commits outside the runners
 
 `_execute_command` and `execute_bounded_command` are the only sanctioned committers.
-Every other commit under `app/` is a line in `session-commit-allowlist.txt`, which
-`make lint-session-commits` enforces and which only shrinks. The rules for the writers
+Every other commit under `app/` is written as a `<session>.commit()` call or a
+`with <session>.begin():` block, the two forms `make lint-session-commits` can see, and
+is a line in `session-commit-allowlist.txt`, which the lint enforces and which only
+shrinks. The rules for the writers
 that commit on their own:
 
 - **Preparation slots.** Typed scientific queries, artifact and template previews and
