@@ -105,4 +105,36 @@ describe('canonical value provenance', () => {
 
     expect(screen.queryByRole('columnheader', { name: 'Reported' })).not.toBeInTheDocument();
   });
+
+  it('signs a censored bound in the hover card and the table sheet', () => {
+    render(
+      <MetricHoverCard
+        hours={6}
+        clockOriginMs={null}
+        rows={[{ ...converted, value: 10.04, censoring: 'left', reported: undefined }]}
+        slotColor={() => '#000'}
+        anchor={{ x: 0, y: 0 }}
+      />
+    );
+    render(
+      <MetricTableSheet
+        panel={panel([
+          {
+            hours: 6,
+            value: 10.04,
+            unit: 'g/L',
+            quality: 'good',
+            censoring: 'left',
+            reported: { value: 10040, unit: 'mg/L' },
+          },
+        ])}
+        clockOriginMs={null}
+        onOpenChange={() => undefined}
+      />
+    );
+
+    expect(screen.getByTestId('hover-row-value-glucose')).toHaveTextContent(/^< 10\.04 g\/L$/);
+    expect(screen.getByRole('cell', { name: '< 10.04' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: '< 10040 mg/L' })).toBeInTheDocument();
+  });
 });

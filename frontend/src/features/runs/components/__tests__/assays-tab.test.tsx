@@ -314,6 +314,36 @@ describe('AssaysTab', () => {
     expect(screen.getByRole('columnheader', { name: 'Reported' })).toBeInTheDocument();
   });
 
+  it('shows a censored result as its bound behind the sign, reported value too', async () => {
+    vi.mocked(assayResultsAPI.listAllRun).mockResolvedValue({
+      items: [
+        {
+          ...results[0],
+          value_numeric: 10040,
+          unit_symbol: 'mg/L',
+          censoring: 'left',
+          canonical_value_numeric: 10.04,
+          canonical_unit_symbol: 'g/L',
+          canonical_status: 'converted',
+        },
+        { ...results[1], value_numeric: 0.264, censoring: 'right' },
+      ],
+      total: 2,
+      truncated: false,
+    } as never);
+
+    renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
+
+    await waitFor(() => expect(screen.getByText('Glucose')).toBeInTheDocument());
+    const [lactate, glucose] = screen
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => Array.from(row.querySelectorAll('td')).map((cell) => cell.textContent));
+    expect(lactate[3]).toBe('> 0.264');
+    expect(glucose[3]).toBe('< 10.04');
+    expect(glucose[5]).toBe('< 10040 mg/L');
+  });
+
   it('keeps the pagination controls on as many lines as they need', async () => {
     renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
 
@@ -675,6 +705,20 @@ describe('AssaysTab', () => {
       );
       expect(within(item).getByText('HPLC')).toBeInTheDocument();
       expect(within(item).getByText('20')).toBeInTheDocument();
+    });
+
+    it('leads a censored result with its bound behind the sign', async () => {
+      vi.mocked(assayResultsAPI.listAllRun).mockResolvedValue({
+        items: [{ ...results[0], value_numeric: 10.04, censoring: 'left' }],
+        total: 1,
+        truncated: false,
+      } as never);
+
+      renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
+
+      const list = await screen.findByRole('list', { name: 'Assay results' });
+      const [item] = within(list).getAllByRole('listitem');
+      expect(item).toHaveTextContent(/^Glucose< 10\.04 g\/L/);
     });
 
     it('reverses the list from the sort direction button', async () => {

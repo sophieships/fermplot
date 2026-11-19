@@ -1,7 +1,7 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { z } from 'zod';
 import {
   DEFAULT_RUN_DATA_MAX_POINTS,
@@ -54,6 +54,10 @@ const NO_OVERLAY: RunOverlayState = {
   resultsTruncated: false,
   samplesTruncated: false,
 };
+
+function plottedAssays(dataset: RunDataResponse): AssayResultRead[] {
+  return [...dataset.assay_results, ...dataset.assay_censored_results];
+}
 
 export function overlayIsIncomplete(overlay: RunOverlayState): boolean {
   return overlay.resultsTruncated || overlay.samplesTruncated;
@@ -120,14 +124,19 @@ export function useRunData(
   });
   const dataset = pair?.dataset;
   const error = query.error ?? manifest.error;
+  const snapshot = pair?.manifest;
+  const results = useMemo(() => (dataset ? plottedAssays(dataset) : []), [dataset]);
+  const availableAssays = useMemo(() => (snapshot ? plottedAssays(snapshot) : []), [snapshot]);
   const overlay: RunOverlayState = dataset
     ? {
         ...NO_OVERLAY,
-        results: dataset.assay_results,
+        results,
         samples: dataset.samples,
-        resultTotal: dataset.assay_result_total,
+        resultTotal: dataset.assay_result_total + dataset.assay_censored_total,
         sampleTotal: dataset.sample_total,
-        resultsTruncated: dataset.assay_results.length < dataset.assay_result_total,
+        resultsTruncated:
+          dataset.assay_results.length < dataset.assay_result_total ||
+          dataset.assay_censored_results.length < dataset.assay_censored_total,
         samplesTruncated: dataset.samples.length < dataset.sample_total,
       }
     : NO_OVERLAY;
@@ -137,7 +146,7 @@ export function useRunData(
     availableVariables: pair?.manifest.variables ?? [],
     availableExclusions: pair?.manifest.eligibility_exclusions ?? [],
     availableAssayExclusions: pair?.manifest.assay_eligibility_exclusions ?? [],
-    availableAssays: pair?.manifest.assay_results ?? [],
+    availableAssays,
     overlay,
     loading: dataset === undefined && error === null,
     refreshing: (query.isFetching || manifest.isFetching) && dataset !== undefined,

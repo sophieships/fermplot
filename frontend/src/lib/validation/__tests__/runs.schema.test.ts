@@ -34,6 +34,8 @@ const baseRunData = {
   assay_results: [],
   sample_total: 0,
   assay_result_total: 0,
+  assay_censored_results: [],
+  assay_censored_total: 0,
   events: [],
   phases: [],
   metric_definitions: [],
@@ -255,6 +257,23 @@ describe('RunDataResponseSchema', () => {
         ],
       })
     ).toThrow(/Run assay snapshots require a run-relative view/);
+    const censored = { ...assay, censoring: 'left' };
+    expect(
+      RunDataResponseSchema.parse({
+        ...response,
+        assay_censored_results: [censored],
+        assay_censored_total: 1,
+      }).assay_censored_results[0].censoring
+    ).toBe('left');
+    expect(() => RunDataResponseSchema.parse({ ...response, assay_results: [censored] })).toThrow();
+    expect(() =>
+      RunDataResponseSchema.parse({
+        ...response,
+        assay_censored_results: [
+          { ...censored, descriptor: { ...descriptor, catalog_fingerprint: 'b'.repeat(64) } },
+        ],
+      })
+    ).toThrow(/An assay descriptor must belong/);
   });
 
   it('accepts sparse variable series on the unified run timeline', () => {

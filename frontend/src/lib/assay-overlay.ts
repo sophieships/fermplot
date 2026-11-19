@@ -111,6 +111,7 @@ export function assaySeriesForSnapshot(
       value,
       unit: group.unit,
       quality: result.quality,
+      ...(result.censoring ? { censoring: result.censoring } : {}),
       ...(result.value_numeric == null
         ? {}
         : { reported: { value: result.value_numeric, unit: result.unit_symbol ?? null } }),

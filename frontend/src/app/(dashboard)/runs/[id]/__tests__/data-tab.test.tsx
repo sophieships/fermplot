@@ -222,6 +222,8 @@ function runData(
     assay_results: [assayResult],
     sample_total: 1,
     assay_result_total: 1,
+    assay_censored_results: [],
+    assay_censored_total: 0,
     events: [],
     phases: [
       { id: 'p1', run_id: RUN_ID, phase_type: 'batch', start_time_hours: 0, end_time_hours: 4 },
@@ -454,6 +456,24 @@ describe('DataTab panel footnotes', () => {
     const notice = screen.getByTestId('unit-resolution-notice');
     expect(notice).toHaveTextContent('od_600 (RPM)');
     expect(notice).toHaveTextContent('1 results');
+  });
+
+  it('draws a censored result on the panel of its metric, apart from the flagged ones', async () => {
+    vi.mocked(runsAPI.getData).mockResolvedValue(
+      runData({
+        assay_results: [],
+        assay_result_total: 0,
+        assay_censored_results: [{ ...assayResult, quality: 'good', censoring: 'left' }],
+        assay_censored_total: 1,
+      }) as never
+    );
+    renderTab();
+
+    const panel = await screen.findByTestId('metric-panel');
+    expect(panel).toHaveAttribute('data-metric', 'Optical Density (600nm)');
+    expect(panel).toHaveAttribute('data-assays', '1');
+    expect(screen.getByTestId('censored-marker-note')).toBeInTheDocument();
+    expect(screen.queryByTestId('flag-marker-note')).not.toBeInTheDocument();
   });
 
   it('plots an assay independently in its own reported unit', async () => {

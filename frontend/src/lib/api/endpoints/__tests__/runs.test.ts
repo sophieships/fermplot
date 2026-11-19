@@ -124,6 +124,8 @@ const runDataResponse = {
   assay_results: [],
   sample_total: 0,
   assay_result_total: 0,
+  assay_censored_results: [],
+  assay_censored_total: 0,
   events: [],
   phases: [],
   metric_definitions: [],

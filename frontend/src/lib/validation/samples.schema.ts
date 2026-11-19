@@ -51,6 +51,9 @@ export const SampleListResponseSchema = z.object({
   next_cursor: UuidSchema.nullable().optional(),
 });
 
+/** `left` when the true value is below the stated bound (`< 10.04`), `right` when above it. */
+export const CensoringSchema = z.enum(['left', 'right']);
+
 export const AssayResultReadSchema = z.object({
   id: UuidSchema,
   sample_id: UuidSchema,
@@ -71,6 +74,7 @@ export const AssayResultReadSchema = z.object({
   observation_origin: ObservationOriginSchema.nullable(),
   descriptor: SeriesDescriptorSchema.nullable(),
   value_numeric: z.number().nullable().optional(),
+  censoring: CensoringSchema.nullable().optional(),
   canonical_value_numeric: z.number().nullable().optional(),
   value_text: z.string().nullable().optional(),
   value_json: ValueJsonSchema.nullable().optional(),
@@ -134,6 +138,7 @@ export const SampleReceiptSchema = commandReceiptSchema(
   ['sample', 'assay_result']
 );
 
+export type Censoring = z.infer<typeof CensoringSchema>;
 export type SampleRead = z.infer<typeof SampleReadSchema>;
 export type SampleReceipt = z.infer<typeof SampleReceiptSchema>;
 export type SampleCreateRequest = z.input<typeof SampleCreateRequestSchema>;

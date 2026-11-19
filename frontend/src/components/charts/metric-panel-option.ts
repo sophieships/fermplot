@@ -25,6 +25,7 @@ import { niceExtent, numericExtent } from '@/lib/numeric-extent';
 import { nearestTemporalObservation } from '@/lib/temporal-nearest';
 import { formatUnitSymbol } from '@/lib/units';
 import type { Quality } from '@/lib/validation/common.schema';
+import type { Censoring } from '@/lib/validation/samples.schema';
 import {
   EVENT_LABEL_STRIP_PX,
   PANEL_LABEL_SIZE_PX,
@@ -33,6 +34,7 @@ import {
 } from './event-label-placement';
 import {
   ASSAY_GOOD_MARKER_PX,
+  censoredAssaySeries,
   type FlaggedPoint,
   flaggedAssaySeries,
   flaggedPointSeries,
@@ -78,6 +80,8 @@ export interface MetricPanelAssayPoint {
   hours: number;
   value: number;
   quality: Quality;
+  /** Set when `value` is a censored result's bound, not a measured value. */
+  censoring?: Censoring;
   /** Set when `value` is the analyte's canonical value: the unit it is in, and as reported. */
   unit?: string | null;
   reported?: { value: number; unit: string | null };
@@ -359,8 +363,9 @@ export function assaySeries(
   const points = entry.assayPoints ?? [];
   if (points.length === 0) return [];
   const color = panelSlotColor(entry.slot, theme);
-  const good = points.filter((point) => point.quality === 'good');
-  const flagged = points.filter((point) => point.quality !== 'good');
+  const measured = points.filter((point) => !point.censoring);
+  const good = measured.filter((point) => point.quality === 'good');
+  const flagged = measured.filter((point) => point.quality !== 'good');
 
   const series: ScatterSeriesOption[] = [];
   if (good.length > 0) {
@@ -374,6 +379,7 @@ export function assaySeries(
     });
   }
   series.push(...flaggedAssaySeries(`${entry.name} (assay)`, flagged, color));
+  series.push(...censoredAssaySeries(`${entry.name} (assay)`, points, color));
   return series;
 }
 

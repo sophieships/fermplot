@@ -9,19 +9,21 @@ import {
   panelTableFeatures,
 } from '@/components/charts/panel-table-sheet';
 import type { MetricPanelSpec } from '@/features/runs/components/metric-panel-grid';
-import { formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
+import { formatAssayValue, NO_VALUE } from '@/lib/format-measurement';
 import { formatCount } from '@/lib/format-number';
 import { observationOriginLabel } from '@/lib/series-identity';
 import type { ObservationOrigin } from '@/lib/validation/series.schema';
 import { QUALITY_META } from '@/lib/status';
 import { formatUnitSymbol } from '@/lib/units';
 import type { Quality } from '@/lib/validation/common.schema';
+import type { Censoring } from '@/lib/validation/samples.schema';
 
 interface MetricTableRow {
   observationOrigin: ObservationOrigin;
   hours: number;
   value: number | null;
   quality?: Quality;
+  censoring?: Censoring;
   reported?: { value: number; unit: string | null };
 }
 
@@ -47,6 +49,7 @@ function tableRows(panel: MetricPanelSpec): MetricTableRow[] {
     hours: point.hours,
     value: point.value,
     quality: point.quality,
+    censoring: point.censoring,
     reported: point.reported,
   }));
 }
@@ -87,18 +90,18 @@ export function MetricTableSheet({ panel, clockOriginMs, onOpenChange }: MetricT
               {unit && <span className="ml-1 font-mono font-normal">{unit}</span>}
             </>
           ),
-          cell: ({ getValue }) => formatMeasurementValue(getValue()),
+          cell: ({ getValue, row }) => formatAssayValue(getValue(), row.original.censoring),
         }),
         ...(showReported
           ? [
               helper.accessor('reported', {
                 id: 'reported',
                 header: 'Reported',
-                cell: ({ getValue }) => {
+                cell: ({ getValue, row }) => {
                   const reported = getValue();
                   if (!reported) return NO_VALUE;
                   const reportedUnit = formatUnitSymbol(reported.unit);
-                  return `${formatMeasurementValue(reported.value)}${
+                  return `${formatAssayValue(reported.value, row.original.censoring)}${
                     reportedUnit ? ` ${reportedUnit}` : ''
                   }`;
                 },

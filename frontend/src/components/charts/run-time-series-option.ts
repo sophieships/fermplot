@@ -23,7 +23,11 @@ import type { ChartTheme } from '@/lib/chart-theme';
 import { formatElapsedHours, formatMeasurement } from '@/lib/format-measurement';
 import type { AxisId, PlotLayout } from '@/lib/validation/plot-layout.schema';
 import type { RunDataResponse, RunEventSummary } from '@/lib/validation/runs.schema';
-import { FLAGGED_MARKER_SYMBOLS, flaggedMarkerSeriesId } from './flagged-markers';
+import {
+  CENSORED_MARKER_SYMBOLS,
+  FLAGGED_MARKER_SYMBOLS,
+  flaggedMarkerSeriesId,
+} from './flagged-markers';
 import { plottedTimeExtent, runEventAnnotationSeries, runEventMarkers } from './run-event-markers';
 import { EVENT_LABEL_STRIP_PX } from './event-label-placement';
 import { axisLayout, axisTitle, drawnAxes, UNMEASURED_WIDTH_PX } from './run-time-series-layout';
@@ -116,10 +120,11 @@ export function formatRunTooltip(
     const assay =
       entry.dataIndex === undefined ? undefined : assaysBySeriesId.get(id)?.[entry.dataIndex];
     const reported = assay?.reported;
+    const censoring = assay?.censoring;
     const sample = assay?.observation ? ` · ${assay.observation}` : '';
     const provenance =
       reported && (reported.value !== value || reported.unit !== unit)
-        ? ` (reported ${formatMeasurement(reported.value, reported.unit)})`
+        ? ` (reported ${formatMeasurement(reported.value, reported.unit, censoring)})`
         : '';
     // A null the log axis made: the reading exists, so printing the no-value dash would
     // report a gap the record does not have.
@@ -129,8 +134,8 @@ export function formatRunTooltip(
         : undefined;
     const text =
       omitted === undefined
-        ? formatMeasurement(value, unit)
-        : `${formatMeasurement(omitted, unit)} · not drawn on log axis`;
+        ? formatMeasurement(value, unit, censoring)
+        : `${formatMeasurement(omitted, unit, censoring)} · not drawn on log axis`;
     return `${marker}${escapeHtml(name + sample)}: ${escapeHtml(text)}${escapeHtml(provenance)}`;
   });
   return [header, ...rows].join('<br/>');
@@ -284,11 +289,16 @@ export function buildRunTimeSeriesOption(
   // observation even when two points of one marker group share a time and value.
   const assaysBySeriesId = new Map<string, readonly MetricPanelAssayPoint[]>();
   for (const group of assayGroups) {
+    const measured = group.points.filter((point) => !point.censoring);
     const drawn: [string, MetricPanelAssayPoint[]][] = [
-      [group.key, group.points.filter((point) => point.quality === 'good')],
+      [group.key, measured.filter((point) => point.quality === 'good')],
       ...FLAGGED_MARKER_SYMBOLS.map(({ quality, label }): [string, MetricPanelAssayPoint[]] => [
         flaggedMarkerSeriesId(group.key, label),
-        group.points.filter((point) => point.quality === quality),
+        measured.filter((point) => point.quality === quality),
+      ]),
+      ...CENSORED_MARKER_SYMBOLS.map(({ censoring, label }): [string, MetricPanelAssayPoint[]] => [
+        flaggedMarkerSeriesId(group.key, label),
+        group.points.filter((point) => point.censoring === censoring),
       ]),
     ];
     for (const [id, points] of drawn) {

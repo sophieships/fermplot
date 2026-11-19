@@ -1,6 +1,7 @@
 import type { ScatterSeriesOption } from 'echarts/charts';
 import { CHART_ANIMATION } from '@/lib/chart-rules';
 import type { Quality } from '@/lib/validation/common.schema';
+import type { Censoring } from '@/lib/validation/samples.schema';
 
 /** A plotted point whose stored quality is not `good`. */
 export interface FlaggedPoint {
@@ -34,6 +35,18 @@ export type FlaggedMarkerSeries = ScatterSeriesOption & { id: string; name: stri
 /** The marker series id for one quality label of the series `seriesId`. */
 export function flaggedMarkerSeriesId(seriesId: string, label: string): string {
   return `${FLAGGED_MARKER_SERIES_ID}${seriesId} (${label})`;
+}
+
+/** A censored result's open triangle points the way its true value lies from the bound. */
+export const CENSORED_MARKER_SYMBOLS = [
+  { censoring: 'left', symbolRotate: 180, label: 'below bound' },
+  { censoring: 'right', symbolRotate: 0, label: 'above bound' },
+] as const satisfies readonly { censoring: Censoring; symbolRotate: number; label: string }[];
+
+export interface CensoredPoint {
+  hours: number;
+  value: number;
+  censoring?: Censoring;
 }
 
 function flaggedMarkers(
@@ -91,4 +104,30 @@ export function flaggedAssaySeries(
     ...entry,
     symbolSize: ASSAY_FLAGGED_MARKER_PX,
   }));
+}
+
+/** Open triangles for the censored points among `points`, one series per direction. */
+export function censoredAssaySeries(
+  name: string,
+  points: readonly CensoredPoint[],
+  color: string,
+  seriesId: string = name
+): FlaggedMarkerSeries[] {
+  return CENSORED_MARKER_SYMBOLS.flatMap(({ censoring, symbolRotate, label }) => {
+    const matching = points.filter((point) => point.censoring === censoring);
+    if (matching.length === 0) return [];
+    return [
+      {
+        ...flaggedMarkers(
+          flaggedMarkerSeriesId(seriesId, label),
+          `${name} (${label})`,
+          matching.map((point) => [point.hours, point.value] as const),
+          color,
+          'triangle'
+        ),
+        symbolRotate,
+        symbolSize: ASSAY_FLAGGED_MARKER_PX,
+      },
+    ];
+  });
 }
