@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 
 from tests.migration_fixtures import _alembic
 from tests.migration_fixtures import migrated_engine as migrated_engine
+from tests.migration_fixtures import version_1_chunks as version_1_chunks
 from tests.response_fixtures import _activate_plan, _titer_selection
 from tests.response_fixtures import responses as responses
 from tests.retained_execution_fixtures import prepare, publish
@@ -56,7 +57,7 @@ def _stored(engine):
 
 
 def test_upgrade_drops_derived_metrics_and_legacy_runs_and_keeps_scalar_results(
-    scalar_fixture, guarded_database
+    scalar_fixture, guarded_database, version_1_chunks
 ):
     published = publish(scalar_fixture, *prepare(scalar_fixture))
     downgraded = _alembic(guarded_database, "downgrade", PREVIOUS_REVISION)

@@ -14,6 +14,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.db.seeds.workspaces import DEVELOPER_USER_ID
 from app.db.test_database import reset_test_database
+from app.services import retained_input_files
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 
@@ -288,6 +289,12 @@ def migrated_engine(guarded_database):
         yield engine
     finally:
         engine.dispose()
+
+
+@pytest.fixture
+def version_1_chunks(monkeypatch):
+    """Write chunks as format 1 records, as releases before compressed_chunks_20261119_01 did."""
+    monkeypatch.setattr(retained_input_files, "encode_chunk", lambda records: (1, records))
 
 
 _PINS = text(
