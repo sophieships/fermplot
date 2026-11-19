@@ -257,11 +257,13 @@ class ChannelBindingRead(Closed):
 class SeriesRead(Closed):
     """One channel as the file reads it, and what normalisation binds it to.
 
-    ``binding`` is absent for a channel normalisation skips. ``first`` and ``last`` are
-    its earliest and latest readings. ``withheld`` is the reason
+    ``binding`` is absent for a channel normalisation skips. ``unit_symbol`` is absent when
+    the file states no unit, or one long enough for the reader's cut to have changed it.
+    ``first`` and ``last`` are its earliest and latest readings. ``withheld`` is the reason
     ``measurement_ineligibility_reason`` gives the channel's rows once ingested, absent when
-    run data would admit them or the channel binds no metric. ``ignore_reason`` is the
-    reason a channel rule ignores the channel, which then has no binding.
+    run data would admit them or the channel binds no metric, or ``layout_unit_conflict``
+    for a channel stating a unit its rule contradicts. ``ignore_reason`` is the reason a
+    channel rule ignores the channel, which then has no binding.
     """
 
     channel: str

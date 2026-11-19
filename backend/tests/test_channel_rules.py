@@ -17,6 +17,7 @@ from app.models.domain import (
     MeasurementChannel,
     MeasurementType,
     Unit,
+    UnitAlias,
 )
 from tests.channel_rules_fixtures import (
     GLUCOSE,
@@ -68,8 +69,8 @@ def _celsius_rules() -> dict[str, dict]:
     return {TEMP: metric_rule("temperature", "C")}
 
 
-def _celsius_revision(client, headers) -> str:
-    """Add kelvin to the catalogue, then approve a revision binding the temperature to °C."""
+def _celsius_revision(client, headers) -> tuple[str, str]:
+    """Add kelvin to the catalogue, then approve a profile binding the temperature to °C."""
     with Session(engine) as db:
         celsius = db.scalars(select(Unit).where(Unit.symbol == "C")).one()
         kelvin = Unit(symbol="K", name="kelvin", unit_type="temperature", base_unit_id=celsius.id)
@@ -78,10 +79,7 @@ def _celsius_revision(client, headers) -> str:
         db.add(kelvin)
         db.commit()
     staged_id = _staged(client, headers, "reactor.csv", _temperatures("C", 37))
-    _, revision_id = _approved_revision(
-        client, headers, staged_id, TEMP_LAYOUT, channels=_celsius_rules()
-    )
-    return revision_id
+    return _approved_revision(client, headers, staged_id, TEMP_LAYOUT, channels=_celsius_rules())
 
 
 def test_a_file_under_approved_rules_binds_every_channel_by_its_rule_and_ignores_the_setpoint(
@@ -241,19 +239,32 @@ UNKNOWN = "is not in the unit catalog, so it cannot be matched to 'C'"
 CUT = "C" + " " * 49
 
 
+def _bound(preview: dict) -> list[tuple[str, str | None, str, str, str | None]]:
+    return [
+        (
+            row["channel"],
+            row["unit_symbol"],
+            row["binding"]["metric"]["code"],
+            row["binding"]["unit"]["symbol"],
+            row["withheld"],
+        )
+        for row in preview["series"]
+    ]
+
+
 @pytest.mark.parametrize(
-    ("unit", "shown", "rule"),
+    ("unit", "shown", "listed", "rule"),
     [
-        ("K", "K", "differs from 'C'"),
-        ("degK", "degK", UNKNOWN),
-        (f"{CUT}K", CUT, UNKNOWN),
+        ("K", "K", "K", "differs from 'C'"),
+        ("degK", "degK", "degK", UNKNOWN),
+        (f"{CUT}K", CUT, None, UNKNOWN),
     ],
 )
 def test_a_file_stating_a_unit_other_than_its_rules_is_refused_and_stores_nothing(
-    profiling, client, unit, shown, rule
+    profiling, client, unit, shown, listed, rule
 ):
     headers = profiling.session()
-    revision_id = _celsius_revision(client, headers)
+    _, revision_id = _celsius_revision(client, headers)
     kelvin = _temperatures(unit, 310.15)
     staged_id = _staged(client, headers, "kelvin.csv", kelvin)
 
@@ -273,8 +284,8 @@ def test_a_file_stating_a_unit_other_than_its_rules_is_refused_and_stores_nothin
             .select_from(MeasurementChannel)
             .where(MeasurementChannel.data_source_id == source["source_id"])
         )
-    assert (preview["series"], preview["refusal"]["code"], preview["refusal"]["message"]) == (
-        [],
+    assert (_bound(preview), preview["refusal"]["code"], preview["refusal"]["message"]) == (
+        [(TEMP, listed, "temperature", "C", "layout_unit_conflict")],
         "layout_unit_conflict",
         message,
     )
@@ -292,7 +303,7 @@ def test_a_file_stating_a_unit_other_than_its_rules_is_refused_and_stores_nothin
 @pytest.mark.parametrize("unit", ["°C", ""])
 def test_a_file_stating_its_rules_unit_or_no_unit_is_read_by_the_rule(profiling, client, unit):
     headers = profiling.session()
-    revision_id = _celsius_revision(client, headers)
+    _, revision_id = _celsius_revision(client, headers)
 
     job_id = uploaded(client, headers, revision_id, _temperatures(unit, 37))
     _ingest()
@@ -301,3 +312,50 @@ def test_a_file_stating_its_rules_unit_or_no_unit_is_read_by_the_rule(profiling,
     assert source["job"] == ("completed", None, None)
     assert source["mappings"] == {TEMP: ("profile", "temperature", "C", False, None)}
     assert source["rows"]["curated"] == Counter({TEMP: 2})
+
+
+def test_a_next_revision_rebinds_a_channel_whose_unit_its_profile_rule_contradicts(
+    profiling, client
+):
+    headers = profiling.session()
+    profile_id, _ = _celsius_revision(client, headers)
+    kelvin = _temperatures("K", 310.15)
+    staged_id = _staged(client, headers, "kelvin.csv", kelvin)
+
+    _, revision_id = _approved_revision(
+        client,
+        headers,
+        staged_id,
+        TEMP_LAYOUT,
+        profile_id=profile_id,
+        channels={TEMP: metric_rule("temperature", "K")},
+    )
+    job_id = uploaded(client, headers, revision_id, kelvin)
+    _ingest()
+
+    source = source_state(job_id)
+    assert source["job"] == ("completed", None, None)
+    assert source["mappings"] == {TEMP: ("profile", "temperature", "K", False, None)}
+
+
+def test_a_refused_preview_never_approves_once_the_catalogue_admits_the_unit(profiling, client):
+    headers = profiling.session()
+    staged_id = _staged(client, headers, "reactor.csv", _temperatures("centigrade", 37))
+    created = _propose(client, headers, staged_id, TEMP_LAYOUT, channels=_celsius_rules())
+    assert created.status_code == 201, created.text
+    profile_id = created.json()["result"]["id"]
+    revision = _profile(client, headers, profile_id)["revisions"][0]
+    with Session(engine) as db:
+        celsius = db.scalars(select(Unit).where(Unit.symbol == "C")).one()
+        db.add(UnitAlias(unit_id=celsius.id, alias="centigrade"))
+        db.commit()
+
+    approved = _decide(
+        client, headers, profile_id, revision["id"],
+        preview_digest=revision["preview_digest"], source_file_id=staged_id,
+    )
+
+    assert (approved.status_code, approved.json()["detail"]["code"]) == (
+        409,
+        "preview_digest_mismatch",
+    )

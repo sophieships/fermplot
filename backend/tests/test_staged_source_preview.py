@@ -216,7 +216,9 @@ def test_a_file_ingestion_reads_or_normalises_nothing_of_is_refused_by_the_previ
         code,
     )
     del detail["message"], detail["worker_failure"]
-    assert (job["error_code"], preview["series"]) == (code, [])
+    unbound = [series["binding"]["metric"] for series in preview["series"]]
+    assert (job["error_code"], unbound) == (code, [None] * len(unbound))
+    assert bool(unbound) == (code == "no_columns_matched_metric_catalog")
     assert preview["refusal"] == {
         "code": code,
         "message": job["safe_error_message"],

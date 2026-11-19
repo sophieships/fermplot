@@ -37,9 +37,10 @@ A metric rule binds only a channel whose file states no unit, or a unit whose sy
 alias the catalogue resolves to the rule's unit. A channel stating any other unit, a
 symbol the catalogue does not hold, or one as long as the stored unit's 50-character
 limit, refuses the read with `layout_unit_conflict`, naming the `column`, the file's unit
-(`value`) and the rule's (`declared_unit`): the preview carries the refusal, and the job
-fails and stores nothing. The check runs on the channels the read takes readings from; a
-column with no readings binds nothing and stores nothing.
+(`value`) and the rule's (`declared_unit`): the preview carries the refusal with every
+channel listed (`retained-scientific-inputs.md`), and the job fails and stores nothing.
+The check runs on the channels the read takes readings from; a column with no readings
+binds nothing and stores nothing.
 
 A preview or proposal may send a metric rule without its fingerprints; the server pins
 each missing one to the catalogue as it stands, and keeps one the client sent, so a rule

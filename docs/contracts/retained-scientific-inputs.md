@@ -361,13 +361,18 @@ bound through `bind_channel`, the function normalisation calls before it writes 
 mapping: by its rule when it has one, else by `resolve_column`. A channel its rule
 ignores has no binding and `ignore_reason` names the reason. Rules with a stale pin bind
 nothing: the preview carries the `source_profile_rules_stale` refusal and its `rules`,
-with no series. The response lists each channel, sorted by name, with its column,
-unit symbol, record count, earliest and latest readings (row, hours on the file's own
+with no series. A channel stating a unit its metric rule contradicts is bound as the
+rule declares and withheld as `layout_unit_conflict`; the preview carries the refusal of
+the first such channel by name and still lists every channel, so a review can change the
+rule. The response lists each channel, sorted by name, with its column,
+unit symbol (null when it reaches the reader's 50-character cut, which may have changed
+it), record count, earliest and latest readings (row, hours on the file's own
 axis, instant when the file has one, value and text as written, before any unit
 conversion), its binding (metric, method, confidence, candidates, unit resolution and
 unit) and `withheld`, and the accounting. `withheld` is the reason
 `measurement_ineligibility_reason` gives the channel's rows after the ingestion, or null
-when run data would admit them or the channel binds no metric. Rows whose unit did not
+when run data would admit them or the channel binds no metric, or `layout_unit_conflict`
+as above. Rows whose unit did not
 resolve, or is of another dimension, are never curated, so run data omits them rather
 than listing them as withheld. `channel_ineligibility_reason`
 (`services/scientific_eligibility.py`) derives the reason from the binding, the metric's
@@ -375,9 +380,9 @@ canonical unit and the active plan, and `tests/test_staged_source_withheld.py` p
 to the run read. A file the producer refuses is still a `200`, with the code, the message
 the ingestion job would show, and the context naming the row, column and cell. A file it
 reads that yields no record, or no record of a channel bound to a metric, is refused the
-same way, with no series, the accounting, and the code and context the ingestion job
-records (`no_rows_parsed` or `no_columns_matched_metric_catalog`, both built in
-`services/empty_ingestion.py`). The ingestion that follows a promotion executes the file
+same way, with every channel it reads, the accounting, and the code and context the
+ingestion job records (`no_rows_parsed` or `no_columns_matched_metric_catalog`, both
+built in `services/empty_ingestion.py`). The ingestion that follows a promotion executes the file
 again; the preview skips no check.
 
 Both reads run in the API process, so they admit less than the upload route: at most

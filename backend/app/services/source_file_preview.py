@@ -10,9 +10,11 @@ from sqlalchemy.orm import Session
 
 from app.core.digests import ARTIFACT_V1, canonical_digest
 from app.core.layout_profile.admission import admit_name
+from app.core.layout_profile.executor import UNIT_RAW_LIMIT
 from app.core.layout_profile.series_listing import list_series
 from app.core.layout_profile.grammar import LayoutProfile, profile_digest
 from app.core.layout_profile.refusal import (
+    LAYOUT_UNIT_CONFLICT,
     LAYOUT_BOUND_EXCEEDED,
     LAYOUT_PROFILE_INVALID,
     LayoutRefusal,
@@ -154,6 +156,11 @@ def _binding(
     )
 
 
+def _stated(unit_raw: str | None) -> str | None:
+    """Return the unit a channel states, or None when the reader's cut may have changed it."""
+    return None if unit_raw is not None and len(unit_raw) >= UNIT_RAW_LIMIT else unit_raw
+
+
 def _withheld(
     bound: ColumnResolution | None, units: UnitResolver, fingerprints: UnitFingerprints
 ) -> str | None:
@@ -257,6 +264,32 @@ def _empty_refusal(
     return refusal_read(code, safe_failure_message(code, context), context)
 
 
+def _bind(
+    db: Session,
+    rules: Rules,
+    producer: ProfiledTableProducer,
+    units: UnitResolver,
+    gathered: Mapping[str, _Channel],
+) -> tuple[dict[str, ColumnResolution | None], dict[str, LayoutRefusal]]:
+    """Return every channel's binding, sorted by name, and the unit conflict of each channel.
+
+    A channel stating a unit its rule contradicts is bound as its rule declares, as a
+    channel stating no unit is, so the review shows the rule the refusal names.
+    """
+    metrics = MetricResolver(db)
+    bindings: dict[str, ColumnResolution | None] = {}
+    conflicts: dict[str, LayoutRefusal] = {}
+    for name in sorted(gathered):
+        try:
+            bindings[name] = bind_channel(
+                db, rules, producer, metrics, units, name, gathered[name].unit_raw
+            )
+        except LayoutRefusal as exc:
+            conflicts[name] = exc
+            bindings[name] = bind_channel(db, rules, producer, metrics, units, name, None)
+    return bindings, conflicts
+
+
 def _read_preview(
     db: Session,
     row: StagedSourceFile,
@@ -287,19 +320,23 @@ def _read_preview(
         if channel is None:
             channel = gathered[record["column_name"]] = _Channel(record)
         channel.add(record)
-    metrics, units = MetricResolver(db), load_unit_resolver(db)
-    try:
-        bindings = {
-            name: bind_channel(db, rules, producer, metrics, units, name, gathered[name].unit_raw)
-            for name in sorted(gathered)
-        }
-    except LayoutRefusal as exc:
-        return refused(exc.code, exc.context)
+    units = load_unit_resolver(db)
+    bindings, conflicts = _bind(db, rules, producer, units, gathered)
     fingerprints = unit_evidence_fingerprints(db)
-    withheld = {name: _withheld(bound, units, fingerprints) for name, bound in bindings.items()}
+    withheld = {
+        name: LAYOUT_UNIT_CONFLICT if name in conflicts else _withheld(bound, units, fingerprints)
+        for name, bound in bindings.items()
+    }
     catalogue = {unit.id: unit for unit in db.scalars(select(Unit))}
     metadata = result["metadata"]
-    refusal = _empty_refusal(db, producer, metadata, gathered, bindings)
+    conflict = next(iter(conflicts.values()), None)
+    refusal = (
+        _empty_refusal(db, producer, metadata, gathered, bindings)
+        if conflict is None
+        else refusal_read(
+            conflict.code, safe_failure_message(conflict.code, conflict.context), conflict.context
+        )
+    )
     return SourceFilePreview(
         id=row.id,
         sha256=row.sha256,
@@ -307,11 +344,11 @@ def _read_preview(
         preview_digest=_preview_digest(
             db, row.sha256, profile, timezone, bindings, withheld, rules
         ),
-        series=[] if refusal is not None else [
+        series=[
             SeriesRead(
                 channel=name,
                 column_position=gathered[name].position,
-                unit_symbol=gathered[name].unit_raw,
+                unit_symbol=_stated(gathered[name].unit_raw),
                 record_count=gathered[name].count,
                 first=_reading(gathered[name].first),
                 last=_reading(gathered[name].last),
@@ -387,8 +424,10 @@ def read_staged_file(
     """Read a staged file in full under a profile, and bind its channels as normalisation would.
 
     A channel with a rule binds by it; the others go to the resolver. Rules with a stale
-    pin, or a channel stating a unit other than its rule's, bind nothing: the preview
-    carries the refusal ingestion would record.
+    pin, or a read that fails, bind nothing: the preview carries the refusal ingestion
+    would record and no series. A refusal of a read that succeeds still lists every
+    channel. A channel stating a unit other than its rule's is bound as its rule declares
+    and withheld as ``layout_unit_conflict``.
 
     The producer that ingestion runs reads every row, so a refusal anywhere in the file
     comes back with the code, message and cell the ingestion job would record. Readings
