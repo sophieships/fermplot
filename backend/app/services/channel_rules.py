@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.digests import UTF8_COMPACT, canonical_digest
+from app.core.layout_profile.executor import UNIT_RAW_LIMIT
 from app.core.layout_profile.refusal import LAYOUT_UNIT_CONFLICT, LayoutRefusal, echo
 from app.core.record_producers import RecordProducer
 from app.kernel.refusals import Refusal, RefusalKind
@@ -158,10 +159,12 @@ def bind_channel(
         )
     metric = db.get_one(MeasurementType, rule.metric_id)
     stated = units.resolve(unit_symbol)
+    # A stored unit is cut at UNIT_RAW_LIMIT, so a symbol that long may hide another unit.
+    known = stated.unit if len(unit_symbol or "") < UNIT_RAW_LIMIT else None
     if stated.state is not UnitResolutionState.ABSENT and (
-        stated.unit is None or stated.unit.id != rule.unit_id
+        known is None or known.id != rule.unit_id
     ):
-        raise _unit_conflict(column_name, stated, metric, db.get_one(Unit, rule.unit_id))
+        raise _unit_conflict(column_name, stated, known, metric, db.get_one(Unit, rule.unit_id))
     return ColumnResolution(
         metric=metric,
         method=PROFILE_METHOD,
@@ -173,11 +176,15 @@ def bind_channel(
 
 
 def _unit_conflict(
-    column_name: str, stated: UnitResolution, metric: MeasurementType, declared: Unit
+    column_name: str,
+    stated: UnitResolution,
+    known: Unit | None,
+    metric: MeasurementType,
+    declared: Unit,
 ) -> LayoutRefusal:
     found = (
         "differs from"
-        if stated.unit is not None
+        if known is not None
         else "is not in the unit catalog, so it cannot be matched to"
     )
     rule = f"{found} {declared.symbol!r}, the unit its channel rule declares for {metric.code}"

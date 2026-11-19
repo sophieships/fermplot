@@ -237,15 +237,20 @@ def test_a_stale_pin_stops_the_upload_preview_approval_and_job_and_names_the_rul
     assert source["rows"]["normalized"] == Counter()
 
 
+UNKNOWN = "is not in the unit catalog, so it cannot be matched to 'C'"
+CUT = "C" + " " * 49
+
+
 @pytest.mark.parametrize(
-    ("unit", "rule"),
+    ("unit", "shown", "rule"),
     [
-        ("K", "differs from 'C'"),
-        ("degK", "is not in the unit catalog, so it cannot be matched to 'C'"),
+        ("K", "K", "differs from 'C'"),
+        ("degK", "degK", UNKNOWN),
+        (f"{CUT}K", CUT, UNKNOWN),
     ],
 )
 def test_a_file_stating_a_unit_other_than_its_rules_is_refused_and_stores_nothing(
-    profiling, client, unit, rule
+    profiling, client, unit, shown, rule
 ):
     headers = profiling.session()
     revision_id = _celsius_revision(client, headers)
@@ -257,7 +262,7 @@ def test_a_file_stating_a_unit_other_than_its_rules_is_refused_and_stores_nothin
     _ingest(refusal="the unit its channel rule declares for temperature")
 
     message = (
-        f"Column 'Temp': unit '{unit}' {rule}, the unit its channel rule declares for temperature."
+        f"Column 'Temp': unit '{shown}' {rule}, the unit its channel rule declares for temperature."
     )
     job = client.get(f"/api/ingestions/{job_id}", headers=headers).json()
     source = source_state(job_id)
@@ -278,7 +283,7 @@ def test_a_file_stating_a_unit_other_than_its_rules_is_refused_and_stores_nothin
         "layout_unit_conflict",
         message,
     )
-    assert (detail["column"], detail["value"], detail["declared_unit"]) == (TEMP, unit, "C")
+    assert (detail["column"], detail["value"], detail["declared_unit"]) == (TEMP, shown, "C")
     assert source["mappings"] == {}
     assert source["rows"] == {layer: Counter() for layer in ("raw", "normalized", "curated")}
     assert channels == 0
