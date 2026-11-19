@@ -191,6 +191,17 @@ def test_an_upload_that_is_not_a_zip_is_refused(tmp_path):
     assert _refusal(path).code == "ambr_zip_invalid"
 
 
+def test_a_member_name_flagged_utf8_that_does_not_decode_is_refused(ambr_station_zip):
+    path = ambr_station_zip()
+    data = bytearray(path.read_bytes())
+    entry = data.index(b"PK\x01\x02")
+    data[entry + 9] |= 0x08
+    data[entry + 46] = 0xFF
+    path.write_bytes(bytes(data))
+
+    assert _refusal(path).code == "ambr_zip_invalid"
+
+
 def test_members_other_than_catalog_experiment_and_histories_are_ignored(ambr_station_zip):
     plain = plan_interpretation(ambr_station_zip(), "UTC")
     extra = plan_interpretation(
