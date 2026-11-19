@@ -13,7 +13,7 @@ from tests.retained_replay import replay_retained_scalar
 
 pytestmark = pytest.mark.integration
 
-PREVIOUS_REVISION = "assay_censoring_20261118_01"
+PREVIOUS_REVISION = "pointer_order_20261119_01"
 _FORMATS = text(
     "SELECT b.format_version FROM scientific_blobs AS b"
     " JOIN scientific_manifest_chunks AS c ON c.blob_id = b.id"

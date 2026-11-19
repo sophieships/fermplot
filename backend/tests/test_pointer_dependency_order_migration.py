@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 
 from tests.migration_fixtures import _alembic, alembic_config
 from tests.migration_fixtures import migrated_engine as migrated_engine
+from tests.migration_fixtures import version_1_chunks as version_1_chunks
 from tests.response_fixtures import (
     _activate_plan,
     _recompute,
@@ -64,7 +65,7 @@ def _cancel(study, job_id) -> None:
 
 
 def test_an_earlier_admission_takes_the_pointer_only_while_it_runs_under_the_active_plan(
-    retained_study, guarded_database, migrated_engine
+    retained_study, guarded_database, migrated_engine, version_1_chunks
 ):
     study = retained_study
     revision, previous = _revisions(guarded_database)
