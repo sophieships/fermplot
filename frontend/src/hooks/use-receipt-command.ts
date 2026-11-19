@@ -26,7 +26,8 @@ const IDLE = { busy: false, error: null, conflict: false, receipt: null };
  * Runs receipt-returning commands one at a time. A lost-response retry reuses the key
  * only for the same signature; a refusal clears that key unless it asks to retain it.
  * `refusal` returns null when the failure may have committed. With a `hold` that outlives
- * the component, an answer that arrives after unmount still settles its key.
+ * the component, a refusal that arrives after unmount still settles its key, and a receipt
+ * stays held until a mount is there to show it.
  */
 export function useReceiptCommand<R>({
   invalidate,
@@ -56,8 +57,8 @@ export function useReceiptCommand<R>({
     setState({ ...IDLE, busy: true });
     try {
       const receipt = await send(attempt.key);
-      replay.confirm(attempt);
       if (replay.isMounted()) {
+        replay.confirm(attempt);
         setState({ ...IDLE, receipt });
         onReceipt?.(receipt);
       }

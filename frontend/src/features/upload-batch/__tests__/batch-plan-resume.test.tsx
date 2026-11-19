@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
@@ -107,6 +107,28 @@ it('sends a lost plan once more under its key when the screen returns, and shows
   expect(navigation.replace).toHaveBeenCalledWith(
     `/data-library/source-profiles/${PROFILE}/batch?revision=${REVISION}&batch=${BATCH}`
   );
+});
+
+it('starts the batch whose plan was answered after the screen left', async () => {
+  let answer!: (receipt: typeof RECEIPT) => void;
+  files.planBatch.mockReturnValueOnce(
+    new Promise((resolve) => {
+      answer = resolve;
+    })
+  );
+  files.planBatch.mockResolvedValueOnce(RECEIPT);
+  const first = open(['F1_a.csv']);
+  await fillTemplate('{run}_{skip}.csv');
+  await waitFor(() => expect(ingestButton()).toBeEnabled());
+  fireEvent.click(ingestButton());
+  await waitFor(() => expect(files.planBatch).toHaveBeenCalledTimes(1));
+  first.unmount();
+  await act(async () => answer(RECEIPT));
+
+  open(['F1_a.csv']);
+  await waitFor(() => expect(files.ingestBatch).toHaveBeenCalled());
+  const [[body, key], ...again] = files.planBatch.mock.calls;
+  expect(again).toEqual([[body, key]]);
 });
 
 it.each([

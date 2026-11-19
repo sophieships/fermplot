@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { newIdempotencyKey } from '@/lib/api/idempotency';
 
-export type RetainedCommand = { signature: string; key: string };
+type RetainedCommand = { signature: string; key: string };
 
 /** Where the key of an unsettled command is kept between attempts. */
 export interface CommandHold {
@@ -66,7 +66,9 @@ export function useCommandReplay(durable?: CommandHold) {
         if (hold.read()?.key === attempt.key) hold.clear();
       },
       retain(attempt: RetainedCommand) {
-        hold.write({ signature: attempt.signature, key: attempt.key });
+        // A durable hold took the attempt when it began; if it is gone, a later command or
+        // answer removed it, and writing it back would send it again.
+        if (!newestOnly) hold.write({ signature: attempt.signature, key: attempt.key });
       },
       finish() {
         running.current = false;

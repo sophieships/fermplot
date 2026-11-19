@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
+import { sessionStore } from '@/__tests__/session-storage';
 import { APIError, NetworkError } from '@/lib/api/errors';
 import type { BatchFile } from '@/lib/validation/source-file-batches.schema';
 import type { LayoutFields } from '@/lib/validation/source-files.schema';
@@ -99,6 +100,7 @@ const destination = (name: string) =>
 const runName = (name: string) => screen.getByRole('textbox', { name: `Run name of ${name}` });
 
 beforeEach(() => {
+  sessionStore();
   vi.clearAllMocks();
   profiles.get.mockResolvedValue(profileRead());
   runs.list.mockResolvedValue({

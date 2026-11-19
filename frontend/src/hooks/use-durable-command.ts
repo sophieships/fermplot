@@ -1,7 +1,7 @@
 'use client';
 
 import type { QueryKey } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { z } from 'zod';
 import { logError } from '@/lib/error-utils';
 import {
@@ -11,30 +11,21 @@ import {
   writeSessionJson,
 } from '@/lib/storage';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { type CommandHold, commandSignature, type RetainedCommand } from './use-command-replay';
+import { type CommandHold, commandSignature } from './use-command-replay';
 import { type CommandRefusal, useReceiptCommand } from './use-receipt-command';
 
 const HeldSchema = z.object({ signature: z.string(), key: z.string().min(1) });
 
-type Memory = Map<string, RetainedCommand | null>;
-
-// The memory copy answers first, so a value session storage could not take, or could not
-// drop, never shadows what this mount last decided.
-function sessionHold(slot: string, memory: Memory): CommandHold {
+function sessionHold(slot: string): CommandHold {
   return {
     read() {
-      if (memory.has(slot)) return memory.get(slot) ?? null;
       const held = HeldSchema.safeParse(readSessionJson(slot));
-      return held.success ? held.data : null;
-    },
-    write(command) {
-      memory.set(slot, command);
-      writeSessionJson(slot, command);
-    },
-    clear() {
-      memory.set(slot, null);
+      if (held.success) return held.data;
       removeSession(slot);
+      return null;
     },
+    write: (command) => writeSessionJson(slot, command),
+    clear: () => removeSession(slot),
   };
 }
 
@@ -51,7 +42,8 @@ function parseSignature(signature: string): unknown {
  * Runs one command on `target` under a key that outlives the screen. An unsettled attempt
  * stays in this tab's session storage, one per signed-in scope, operation and target, and
  * the next mount on that target sends it once more under the same key, so the server
- * replays its receipt. The stored signature is the exact request the server compares a
+ * replays its receipt. It is sent at most once per mount and target, never while another
+ * command is running. The stored signature is the exact request the server compares a
  * repeated key against, so it is what the repeat resends. A receipt or a refusal clears it,
  * and so does sending another command on the target: the replaced one is never sent again.
  * `resumes` says whether a held body still belongs to this screen.
@@ -77,14 +69,13 @@ export function useDurableCommand<B, R>({
 }) {
   const { scopeKey } = useCurrentUser();
   const slot = signedInStorageKey(scopeKey, `command.${operation}.${target}`);
-  const [memory] = useState<Memory>(() => new Map());
-  const hold = useMemo(() => sessionHold(slot, memory), [slot, memory]);
+  const hold = useMemo(() => sessionHold(slot), [slot]);
   const command = useReceiptCommand<R>({ invalidate, refusal, hold, onReceipt });
-  const resumed = useRef<string | null>(null);
+  const resumed = useRef(new Set<string>());
 
   useEffect(() => {
-    if (resumed.current === slot) return;
-    resumed.current = slot;
+    if (command.busy || resumed.current.has(slot)) return;
+    resumed.current.add(slot);
     const held = hold.read();
     if (held === null) return;
     const request = z
