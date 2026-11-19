@@ -319,6 +319,24 @@ it('keeps a lost command for the next mount on the page while session storage is
   expect(send.mock.calls[1]).toEqual(send.mock.calls[0]);
 });
 
+it('sends a command again on the next mount when every answer to it arrived after its page left', async () => {
+  const original = later();
+  const replayed = later();
+  const first = mount();
+  sendA(first);
+  first.unmount();
+  const second = mount();
+  await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+  await act(async () => original.reject(new APIError(422, 'Unprocessable', {})));
+  second.unmount();
+  await act(async () => replayed.resolve({ id: 'made' }));
+
+  send.mockResolvedValueOnce({ id: 'made' });
+  const third = mount();
+  await waitFor(() => expect(third.result.current.receipt).toEqual({ id: 'made' }));
+  expect(send.mock.calls[2]).toEqual(send.mock.calls[0]);
+});
+
 it('sends a held command for the new target once the answered one has refreshed its queries', async () => {
   send.mockRejectedValueOnce(new NetworkError('Response lost'));
   const before = mount('target-2');
