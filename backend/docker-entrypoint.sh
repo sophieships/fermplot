@@ -88,6 +88,13 @@ python -m app.db.workspace_readiness
 # its first administrator from an explicit operator command that must never run
 # unattended: python -m app.db.bootstrap_admin
 if [ "${ENV:-production}" = "development" ]; then
+  # --fill: a plan refuses to run in full on a catalogue that a later plan or a migration
+  # has already changed.
+  for plan in ${DEV_CANONICAL_UNIT_PLANS:-}; do
+    echo "Ensuring the canonical units of $plan..."
+    python -m app.db.adopt_canonical_units --plan "$plan" --actor "Dev" --apply --fill
+  done
+
   echo "Ensuring deterministic development personas..."
   python -m app.db.seeds.runner development
 
