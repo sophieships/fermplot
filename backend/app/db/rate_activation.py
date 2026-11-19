@@ -33,7 +33,7 @@ from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
 from app.services.catalogue_readiness import catalogue_snapshot, load_bounded_catalogue
 from app.services.pilot_catalogue_plans import current_schema, register_pilot_plan
-from app.services.scientific_catalog import stale_normalized_count, unit_evidence_fingerprints
+from app.services.scientific_catalog import stale_observation_count, unit_evidence_fingerprints
 from app.services.scientific_rate_units import (
     load_rate_units, lock_rate_catalogue_write, set_rate_unit,
 )
@@ -141,7 +141,7 @@ def activate_rates(db: Session, *, actor: str, reviewer: str,
     previous, plan = _active_plan(db)
     lock_rate_catalogue_write(db)
     fingerprints_before = unit_evidence_fingerprints(db)
-    stale_before = stale_normalized_count(db)
+    stale_before = stale_observation_count(db)
     concentration = _root_unit(db, CONCENTRATION)
     volumetric = _root_unit(db, VOLUMETRIC_RATE)
     inverse_hour, created = _inverse_hour(db, actor)
@@ -162,7 +162,7 @@ def activate_rates(db: Session, *, actor: str, reviewer: str,
                      if fingerprints_after.get(metric_id) != digest)
     if changed:
         raise RateActivationError(f"Unit evidence would go stale for metrics {changed}")
-    stale_after = stale_normalized_count(db)
+    stale_after = stale_observation_count(db)
 
     metrics, units, aliases = load_bounded_catalogue(db)
     codes = {metric.id: metric.code for metric in metrics}
@@ -200,8 +200,8 @@ def activate_rates(db: Session, *, actor: str, reviewer: str,
         "catalogue_digest": report["catalogue_digest"],
         "plan_digest": report["plan_digest"],
         "approved_metric_count": len(report["approved_metric_ids"]),
-        "stale_normalized_before": stale_before,
-        "stale_normalized_after": stale_after,
+        "stale_observations_before": stale_before,
+        "stale_observations_after": stale_after,
     }
 
 

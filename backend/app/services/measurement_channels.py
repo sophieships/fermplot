@@ -6,9 +6,6 @@ from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from uuid import UUID, uuid4
 
-from sqlalchemy import bindparam, select, text, tuple_, update
-from sqlalchemy.dialects.postgresql import ARRAY
-from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Session
 
 from app.db.bulk import insert_models_in_batches
@@ -174,54 +171,6 @@ def write_generation_channels(
     return len(channels)
 
 
-_AGREED_EVIDENCE = text(
-    """
-    UPDATE measurement_channels AS c SET unit_evidence = agreed.evidence
-    FROM (
-        SELECT n.job_id, n.acquisition_source_segment_id,
-               (array_agg(n.norm_metadata -> :key))[1] AS evidence
-        FROM measurements_normalized AS n
-        JOIN measurements AS m ON m.normalized_measurement_id = n.id
-        JOIN unnest(:jobs, :segments) AS touched(job_id, segment_id)
-            ON touched.job_id = n.job_id
-           AND touched.segment_id = n.acquisition_source_segment_id
-        GROUP BY n.job_id, n.acquisition_source_segment_id
-        HAVING count(DISTINCT n.norm_metadata -> :key) = 1
-           AND count(*) = count(n.norm_metadata -> :key)
-    ) AS agreed
-    WHERE c.ingestion_job_id = agreed.job_id
-      AND c.acquisition_source_segment_id = agreed.acquisition_source_segment_id
-      AND c.unit_evidence IS DISTINCT FROM agreed.evidence
-    """
-).bindparams(
-    bindparam("jobs", type_=ARRAY(PG_UUID(as_uuid=True))),
-    bindparam("segments", type_=ARRAY(PG_UUID(as_uuid=True))),
-)
-
-
-def follow_restamped_evidence(db: Session, channels: Iterable[tuple[UUID, UUID]]) -> int:
-    """Copy restamped unit evidence onto channel rows whose curated points all agree on it.
-
-    ``channels`` names (ingestion job, acquisition source segment) pairs. A channel whose
-    points still disagree, because a restamp has reached only some of them, keeps the
-    evidence it has until the last of them is restamped.
-
-    Returns:
-        The number of channel rows updated.
-    """
-    pairs = sorted(set(channels))
-    if not pairs:
-        return 0
-    return db.execute(
-        _AGREED_EVIDENCE,
-        {
-            "key": EVIDENCE_KEY,
-            "jobs": [job for job, _ in pairs],
-            "segments": [segment for _, segment in pairs],
-        },
-    ).rowcount
-
-
 _POINT_ONLY = ("schema_version", "normalized_id", "manifest_digest")
 _GROUP_ONLY = ("manifest_digests", "rows")
 
@@ -297,56 +246,3 @@ def with_point_reviews(
     if not kept:
         return None
     return {"schema_version": 2, "groups": sorted(kept, key=lambda group: group["rows"][0])}
-
-
-def record_point_reviews(db: Session, points: Iterable[Measurement]) -> None:
-    """Add the unit review each curated point holds to the channel row that stores the point.
-
-    Points the call does not name keep the reviews they have, and a point no channel row
-    stores is skipped.
-    """
-    reviewed: dict[tuple[UUID, UUID], dict[int, dict]] = defaultdict(dict)
-    for point in points:
-        row_index = (point.observation_origin or {}).get("row_index")
-        review = (point.measurement_metadata or {}).get(REVIEW_KEY)
-        if (
-            point.ingestion_job_id is not None
-            and point.acquisition_source_segment_id is not None
-            and row_index is not None
-            and review
-        ):
-            reviewed[(point.ingestion_job_id, point.acquisition_source_segment_id)][
-                row_index
-            ] = review
-    if not reviewed:
-        return
-    channels = db.execute(
-        select(
-            MeasurementChannel.id,
-            MeasurementChannel.ingestion_job_id,
-            MeasurementChannel.acquisition_source_segment_id,
-            MeasurementChannel.row_index,
-            MeasurementChannel.unit_review,
-        )
-        .where(
-            tuple_(
-                MeasurementChannel.ingestion_job_id,
-                MeasurementChannel.acquisition_source_segment_id,
-            ).in_(sorted(reviewed))
-        )
-        .order_by(MeasurementChannel.id)
-        .with_for_update()
-    ).all()
-    for channel_id, job_id, segment_id, row_index, stored in channels:
-        held = sorted(row_index)
-        covered = {
-            row: review
-            for row, review in reviewed[(job_id, segment_id)].items()
-            if held[bisect_left(held, row):bisect_left(held, row) + 1] == [row]
-        }
-        if covered:
-            db.execute(
-                update(MeasurementChannel)
-                .where(MeasurementChannel.id == channel_id)
-                .values(unit_review=with_point_reviews(stored, covered, held))
-            )

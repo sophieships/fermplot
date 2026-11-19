@@ -14,7 +14,7 @@ from app.models.domain import (
     Unit,
 )
 from app.services.scientific_catalog import unit_evidence_fingerprints
-from app.services.scientific_eligibility import measurement_ineligibility_reason
+from tests.channel_eligibility_fixtures import measurement_ineligibility_reason
 from app.workers.ingestion import IngestionWorker
 from tests.unit_resolution_support import (
     GREEK_MU,

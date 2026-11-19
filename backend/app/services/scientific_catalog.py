@@ -1,21 +1,19 @@
 """Stable identity for mutable catalog inputs to scientific representations."""
 
 from collections import defaultdict
-from itertools import pairwise
 from uuid import UUID
 
-from sqlalchemy import and_, func, or_, select, type_coerce
-from sqlalchemy.dialects.postgresql import JSON
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, attributes
 
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (
-    ActivePilotCataloguePlan, DataSource, Measurement, MeasurementNormalized, MeasurementType,
-    PilotCatalogueRegistration, ScientificCatalogEpoch, Unit, Workspace,
+    ActivePilotCataloguePlan, MeasurementChannel, MeasurementType, PilotCatalogueRegistration,
+    ScientificCatalogEpoch, Unit, Workspace,
 )
 from app.core.digests import ASCII_COMPACT_STR, canonical_digest
 from app.schemas.catalogue_readiness import PLAN_SCHEMA_VERSION
-from app.services.scientific_eligibility import EVIDENCE_KEY, UnitFingerprints
+from app.services.scientific_eligibility import UnitFingerprints
 from app.services.unit_conversion import conversion_root
 
 _METRIC_FIELDS = (
@@ -27,11 +25,7 @@ _UNIT_FIELDS = (
     "conversion_offset_numerator", "conversion_offset_denominator", "base_unit_id",
 )
 
-# Read as JSON so the key renders as `->`: the fingerprint indexes are built on the arrow
-# form, and the planner does not match the JSONB subscript form to them.
-_FINGERPRINT = type_coerce(MeasurementNormalized.norm_metadata, JSON)[EVIDENCE_KEY][
-    "catalogue_fingerprint"
-].astext
+_FINGERPRINT = MeasurementChannel.unit_evidence["catalogue_fingerprint"].astext
 
 
 class CatalogueEpochChanged(Refusal, RuntimeError):
@@ -160,68 +154,31 @@ def unit_evidence_fingerprints(db: Session) -> UnitFingerprints:
     }, adopt_canonical=_adopting_metrics(db))
 
 
-def stale_normalized_condition(unit_fingerprints: dict[str, str]):
-    """Use open index ranges for the complement of the current fingerprint set."""
-    fingerprints = sorted(set(unit_fingerprints.values()))
-    if not fingerprints:
-        return _FINGERPRINT.is_not(None)
-    return or_(
-        _FINGERPRINT < fingerprints[0],
-        *(and_(_FINGERPRINT > left, _FINGERPRINT < right)
-          for left, right in pairwise(fingerprints)),
-        _FINGERPRINT > fingerprints[-1],
-    )
+def stale_evidence_condition(unit_fingerprints: dict[str, str]):
+    """Match channel rows whose unit evidence records a fingerprint no metric has now."""
+    return _FINGERPRINT.is_not(None) & _FINGERPRINT.not_in(sorted(set(unit_fingerprints.values())))
 
 
-def stale_normalized_count(db: Session) -> int:
-    """Count stale normalized rows outside archived workspaces, which no principal can open."""
+def stale_observation_count(db: Session) -> int:
+    """Count stored points with stale unit evidence in workspaces that are not archived."""
     return db.execute(
-        select(func.count()).select_from(MeasurementNormalized)
-        .join(DataSource, DataSource.id == MeasurementNormalized.data_source_id)
-        .join(Workspace, Workspace.id == DataSource.workspace_id)
+        select(func.coalesce(func.sum(MeasurementChannel.point_count), 0))
+        .join(Workspace, Workspace.id == MeasurementChannel.workspace_id)
         .where(
-            stale_normalized_condition(unit_evidence_fingerprints(db)),
+            stale_evidence_condition(unit_evidence_fingerprints(db)),
             Workspace.status != "archived",
         ),
     ).scalar_one()
 
 
-def _next_fingerprint(source_id, after=None):
-    """Read the smallest recorded fingerprint of one data source above ``after``."""
-    query = select(_FINGERPRINT).where(
-        MeasurementNormalized.data_source_id == source_id, _FINGERPRINT.is_not(None),
-    )
-    if after is not None:
-        query = query.where(_FINGERPRINT > after)
-    return query.order_by(_FINGERPRINT).limit(1).scalar_subquery()
-
-
 def workspace_has_stale_catalogue(db: Session, workspace_id: UUID) -> bool:
-    """Report whether a workspace has curated measurements with stale evidence.
-
-    Walks each of the workspace's data sources through its distinct fingerprints, one
-    probe of idx_norm_source_catalogue_fingerprint per value, so the cost follows sources
-    times metrics. A range filter over all rows lets the planner bet on an early stale hit
-    and scan the table when the workspace has none.
-    """
-    walk = select(
-        DataSource.id.label("source_id"), _next_fingerprint(DataSource.id).label("fingerprint"),
-    ).where(DataSource.workspace_id == workspace_id).cte("fingerprint_walk", recursive=True)
-    walk = walk.union_all(
-        select(walk.c.source_id, _next_fingerprint(walk.c.source_id, walk.c.fingerprint))
-        .where(walk.c.fingerprint.is_not(None))
-    )
-    curated = select(MeasurementNormalized.id).join(
-        Measurement, Measurement.normalized_measurement_id == MeasurementNormalized.id,
-    ).where(
-        MeasurementNormalized.data_source_id == walk.c.source_id,
-        _FINGERPRINT == walk.c.fingerprint,
-        Measurement.workspace_id == workspace_id,
-    ).exists()
-    current = sorted(set(unit_evidence_fingerprints(db).values()))
+    """Report whether a workspace stores a channel with stale unit evidence."""
     return db.execute(select(
-        select(walk.c.source_id)
-        .where(walk.c.fingerprint.not_in(current), curated)
+        select(MeasurementChannel.id)
+        .where(
+            MeasurementChannel.workspace_id == workspace_id,
+            stale_evidence_condition(unit_evidence_fingerprints(db)),
+        )
         .exists()
     )).scalar_one()
 

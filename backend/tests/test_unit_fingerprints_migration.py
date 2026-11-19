@@ -9,8 +9,9 @@ from sqlalchemy.orm import Session, defer
 from app.core.digests import ASCII_COMPACT_STR, canonical_digest
 from app.models.domain import AssayResult, Measurement, MeasurementNormalized, MeasurementType, MetricMapping, Run, Sample, Unit, Workspace
 from app.services.acquisitions import create_manual_acquisition
-from app.services.scientific_catalog import stale_normalized_count, unit_evidence_fingerprints, workspace_has_stale_catalogue
-from app.services.scientific_eligibility import EVIDENCE_KEY, REVIEW_KEY, assay_ineligibility_reason, measurement_ineligibility_reason, record_assay_unit_evidence, record_normalization_unit_evidence
+from app.services.scientific_catalog import unit_evidence_fingerprints
+from app.services.scientific_eligibility import EVIDENCE_KEY, REVIEW_KEY, assay_ineligibility_reason, record_assay_unit_evidence, record_normalization_unit_evidence
+from tests.channel_eligibility_fixtures import measurement_ineligibility_reason
 from app.services.unit_resolution import UnitResolver
 from tests.migration_fixtures import _alembic, prepared_target
 from tests.scientific_read_fixtures import establish_scientific_read_fixture
@@ -116,8 +117,6 @@ def test_current_evidence_and_reviews_migrate_and_downgrade(guarded_database):
             assert db.scalars(select(assay_reason).where(AssayResult.run_id == run_id)
                               .order_by(AssayResult.method)).all() == [
                                   None, "unit_evidence_unreviewed", None, "unit_evidence_unreviewed"]
-            assert stale_normalized_count(db) == 1
-            assert workspace_has_stale_catalogue(db, workspace_id)
             db.execute(insert(MeasurementType).values(code="added_after_upgrade", name="New metric"))
             db.commit()
 

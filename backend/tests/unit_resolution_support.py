@@ -2,6 +2,7 @@
 
 import hashlib
 import io
+import json
 from datetime import datetime, timezone
 from fractions import Fraction
 from uuid import UUID, uuid4
@@ -353,3 +354,21 @@ def run_data_admission(client, api_key, run_id):
         for row in data["eligibility_exclusions"]
     ]
     return values, exclusions
+
+
+def glucose_plan(db) -> PilotCataloguePlan:
+    """Return a plan over the current catalogue that approves glucose reported in mg/L."""
+    metrics = db.scalars(select(MeasurementType)).all()
+    units = db.scalars(select(Unit)).all()
+    metric = next(row for row in metrics if row.code == "glucose")
+    source = next(row for row in units if row.symbol == "mg/L")
+    return PilotCataloguePlan.model_validate_json(json.dumps({
+        "schema_version": 2,
+        "expected_catalogue_digest": catalogue_snapshot(
+            metrics, units, db.scalars(select(UnitAlias)).all(),
+        )["catalogue_digest"],
+        "reviewer": "Synthetic test fixture", "reviewed_at": datetime.now(timezone.utc).isoformat(),
+        "metrics": [{"metric_id": str(metric.id), "canonical_unit_id": str(metric.default_unit_id),
+                     "absent_unit": "withhold", "source_unit_ids": [str(source.id)],
+                     "rationale": "Synthetic conversion oracle", "conversions": []}],
+    }))

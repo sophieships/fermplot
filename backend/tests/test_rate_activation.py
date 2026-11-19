@@ -126,7 +126,7 @@ def test_activation_pins_rates_and_extends_the_active_plan(engine):
     assert report["not_in_active_plan"] == [
         "dry_cell_weight", "glycerol_conc", "lactose_conc", "methanol_conc",
         "penicillin_conc", "product_concentration", "viable_cell_density"]
-    assert (report["stale_normalized_before"], report["stale_normalized_after"]) == (0, 0)
+    assert (report["stale_observations_before"], report["stale_observations_after"]) == (0, 0)
 
 
 def test_a_second_activation_refuses_and_changes_nothing(engine):

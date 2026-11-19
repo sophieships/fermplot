@@ -893,14 +893,6 @@
         "lineCount": 1
       }
     ],
-    "app/db/scientific_readiness.py": [
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 48,
-        "endColumn": 59,
-        "lineCount": 1
-      }
-    ],
     "app/db/stuck_states.py": [
       {
         "rule": "not-iterable",
@@ -1831,12 +1823,6 @@
         "startColumn": 20,
         "endColumn": 25,
         "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 11,
-        "endColumn": 14,
-        "lineCount": 8
       }
     ],
     "app/services/prepared_study.py": [
@@ -2148,62 +2134,14 @@
     "app/services/run_temporal_boundaries.py": [
       {
         "rule": "invalid-argument-type",
-        "startColumn": 34,
-        "endColumn": 55,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 41,
-        "endColumn": 69,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 38,
-        "endColumn": 56,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
         "startColumn": 37,
         "endColumn": 57,
         "lineCount": 1
       },
       {
         "rule": "invalid-argument-type",
-        "startColumn": 33,
-        "endColumn": 58,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 40,
-        "endColumn": 72,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 37,
-        "endColumn": 59,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 37,
-        "endColumn": 59,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
         "startColumn": 56,
         "endColumn": 76,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 56,
-        "endColumn": 82,
         "lineCount": 1
       }
     ],
@@ -2489,18 +2427,6 @@
         "startColumn": 31,
         "endColumn": 44,
         "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 78,
-        "endColumn": 84,
-        "lineCount": 1
-      },
-      {
-        "rule": "no-matching-overload",
-        "startColumn": 13,
-        "endColumn": 12,
-        "lineCount": 3
       }
     ],
     "app/services/series_queries.py": [

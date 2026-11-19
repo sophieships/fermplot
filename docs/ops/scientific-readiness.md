@@ -18,18 +18,20 @@ read-only repeatable-read snapshot. A private directory appears
 only after the complete scan succeeds. `inventory.json` identifies the schema,
 catalogue and pilot plan and lists each content-addressed manifest. Counts partition
 measurements and assays separately; `assay_projection` counts are aliases and must
-not be added as independent observations. Owner-scoped curated rows without a run
-are included as unresolved. No observation values or source paths appear in manifests.
+not be added as independent observations. A measurement is one stored point, named by
+its source, column, row index and ingestion job. No observation values or source paths
+appear in manifests.
 Each manifest contains at most 1,000 observations from one run and pins its data
 revision. The inventory requires a new output directory and does not overwrite one.
 
-- `safe`: actual creation evidence matches, or retained raw/reported unit evidence
-  proves the approved conversion. A curated value correction is preserved.
+- `safe`: actual creation evidence matches, or the retained reported unit and values
+  prove the approved conversion for the whole channel. A curated value correction is
+  preserved.
 - `repairable`: old evidence is insufficient, retained source bytes match their
   checksum, and an explicit approved source mapping supports queued reprocessing.
 - `withheld`: evidence does not support admission. Rows outside the approved pilot
   and projection aliases are reported with `preserve`; other unsafe rows are contained.
-- `unresolved`: required run lineage or retained source bytes are unavailable.
+- `unresolved`: retained source bytes are unavailable.
   Known-safe unit evidence can still be safe when the original source is unavailable;
   the independent `source_state` reports that retention limitation.
 
@@ -53,8 +55,8 @@ Apply rereads the selected evidence under source and run locks and checks the
 catalogue, plan, manifest, current run revision and every record's evidence digest.
 A changed assumption fails the whole batch. Admission or containment, the run revision
 and required audit commit together. The operation does not rewrite values, quality,
-operator-confirmed mappings or source files. Orphan batches are inventory-only because
-they have no run revision to protect a scoped apply.
+operator-confirmed mappings or source files. A measurement's review is stored on its
+channel row.
 
 Add `--enqueue-repair` to queue the existing source reprocess workflow for eligible
 sources. The receipt reports queued job IDs and **zero repaired observations**.
@@ -66,7 +68,8 @@ Each changed batch advances its run revision. Before applying another batch for 
 same run, produce and review a fresh inventory; manifests from its earlier revision
 are intentionally rejected. A batch of already admitted records makes no data change.
 
-SQL pages are limited to 1,000 records. Inventory has a 60-second operation budget;
+Assay pages are limited to 1,000 records, and channel rows are read 50 acquisitions of
+one run at a time. Inventory has a 60-second operation budget;
 apply has 10 seconds, with 5-second SQL statements and 250-millisecond lock waits.
 Source checksum reads are capped at 256 MiB per file and check the operation deadline
 between chunks. Inventory manifests are capped at 256 MiB in total; review documents
@@ -88,7 +91,7 @@ Inventory manifests still pin the full catalogue for apply validation.
 
 ## Superseded evidence restamp
 
-Normalized evidence recorded under a superseded fingerprint (a global catalogue digest
+Channel evidence recorded under a superseded fingerprint (a global catalogue digest
 from before the per-metric fingerprint, or a metric's earlier digest) is stale even
 when its unit meaning still holds. Count it, then restamp it, per workspace:
 
@@ -97,20 +100,24 @@ make scientific-readiness READINESS_ARGS='--workspace WORKSPACE_UUID --plan /pri
 make scientific-readiness READINESS_ARGS='--workspace WORKSPACE_UUID --plan /private/pilot.json --restamp-apply --actor "Operator name" --reason "Superseded catalogue digest"'
 ```
 
-A row is restamped with its metric's current fingerprint only when its metric is in
-the approved plan, its recorded evidence (metric and version, source, effective and
-canonical unit, resolution) matches the row and the metric's current default unit, and
-its retained raw value re-resolves through current aliases and re-converts to the
-stored value under the current units. A row whose source reported no unit (resolution
-`absent`, no source, effective or assumed unit, an empty raw unit) is restamped even
-when its metric's default unit changed: it is withheld under every canonical target. Every other row keeps its
-fingerprint, stays stale, and is counted under `still_stale` by reason; stale rows without a run
-(`run_lineage_missing`) or without a curated measurement (`uncurated`) are counted
-there too. Both modes walk the workspace's stale rows one run at a time, at most 1,000
-rows per page, one transaction each with the apply budget above; apply locks the page's
-sources and run, refuses a page with active ingestion, advances the run's revision and
-audits it. Values, quality, reviews and mappings are not
-changed. Rows that stay stale need the reviewed apply and repair path above.
+A channel is restamped with its metric's current fingerprint only when its metric is in
+the approved plan, the recorded evidence of each stale row (metric and version, source,
+effective and canonical unit, resolution) matches the row and the metric's current
+default unit, its header unit re-resolves through current aliases, and every point's
+reported value re-converts to its stored value under the current units. A channel stored
+in another unit than its source must also hold one finite, non-zero value: zero converts
+under any factor and proves nothing. A channel whose source reported no unit (resolution
+`absent`, no source or effective unit, an empty header unit) is restamped even when its
+metric's default unit changed: it is withheld under every canonical target. Every other
+channel keeps its fingerprint and stays stale, and the points of its stale rows are
+counted under `still_stale` by reason. One row that fails keeps its whole channel stale.
+`examined` and `restamped` count points. Both modes walk the workspace's stale channels
+one run at a time. A page takes whole channels while they fit in 100 channel rows and
+100,000 points, and always takes the first. Each page is one transaction with the apply
+budget above; apply locks the page's sources and run, refuses a page with active
+ingestion, advances the run's revision and audits it. Values, quality, reviews and
+mappings are not changed. Channels that stay stale need the reviewed apply and repair path
+above.
 
 Print the total across workspaces after a deploy, once the backend is healthy (`dcp` is
 the compose alias from `deploy-production.md`):
@@ -119,7 +126,6 @@ the compose alias from `deploy-production.md`):
 dcp exec -T backend python -m app.db.seeds.runner stale-count
 ```
 
-It reads every normalized row (about two minutes on alpha), so container startup does
-not run it. The total leaves out archived workspaces: no principal can open them, so
-their stale rows withhold nothing anyone can read. Restoring an archived workspace
-brings its rows back into the total.
+It counts the points of stale channel rows. The total leaves out archived workspaces:
+no principal can open them, so their stale points withhold nothing anyone can read.
+Restoring an archived workspace brings its points back into the total.

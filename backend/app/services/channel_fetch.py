@@ -37,6 +37,7 @@ _CONSTANTS = (
     MeasurementChannel.data_source_id,
     MeasurementChannel.ingestion_job_id,
     MeasurementChannel.acquisition_id,
+    MeasurementChannel.acquisition_source_segment_id,
     MeasurementChannel.column_name,
     MeasurementChannel.time_source,
     MeasurementChannel.measurement_type_id,
@@ -191,6 +192,7 @@ def stored_channel_statement(
     run_ids: Sequence[str | UUID],
     metric_codes: Sequence[str] | None = None,
     acquisition_ids: Sequence[UUID] | None = None,
+    channel_ids: Sequence[UUID] | None = None,
     start_hours: float | None = None,
     end_hours: float | None = None,
 ):
@@ -205,6 +207,8 @@ def stored_channel_statement(
     ]
     if acquisition_ids is not None:
         filters.append(MeasurementChannel.acquisition_id.in_(acquisition_ids))
+    if channel_ids is not None:
+        filters.append(MeasurementChannel.id.in_(channel_ids))
     if metric_codes is not None:
         filters.append(
             MeasurementType.code.in_([code for code in metric_codes if "\x00" not in code])
@@ -250,6 +254,7 @@ def fetch_stored_channels(
     run_ids: Sequence[str | UUID],
     metric_codes: Sequence[str] | None = None,
     acquisition_ids: Sequence[UUID] | None = None,
+    channel_ids: Sequence[UUID] | None = None,
     start_hours: float | None = None,
     end_hours: float | None = None,
 ) -> list[StoredChannel]:
@@ -269,6 +274,7 @@ def fetch_stored_channels(
         run_ids: Runs to read.
         metric_codes: Metric codes to keep; None keeps every metric.
         acquisition_ids: Acquisitions to keep; None keeps every acquisition.
+        channel_ids: Channel rows to keep; None keeps every row.
         start_hours: Earliest elapsed hour the selection can hold.
         end_hours: Latest elapsed hour the selection can hold.
     """
@@ -278,6 +284,7 @@ def fetch_stored_channels(
             run_ids=run_ids,
             metric_codes=metric_codes,
             acquisition_ids=acquisition_ids,
+            channel_ids=channel_ids,
             start_hours=start_hours,
             end_hours=end_hours,
         )

@@ -31,7 +31,6 @@ backend/app/db/retained_restore.py::restore_bundle
 backend/app/db/retained_storage.py::main
 backend/app/db/scientific_readiness.py::main
 backend/app/db/scientific_readiness.py::restamp_workspace
-backend/app/db/scientific_readiness.py::restamp_workspace
 backend/app/db/scientific_readiness.py::write_inventory
 backend/app/db/seeds/runner.py::seed_development
 backend/app/db/seeds/runner.py::seed_metrics

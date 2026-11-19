@@ -22,9 +22,8 @@ from app.services.scientific_readiness import (
     apply_readiness_batch,
     readiness_counts,
     readiness_digest,
-    restamp_superseded_evidence,
-    stale_rows_outside_runs,
 )
+from app.services.unit_evidence_restamp import restamp_superseded_evidence
 
 DOCUMENT_BYTE_LIMIT = 4 * 1024 * 1024
 INVENTORY_BYTE_LIMIT = 256 * 1024 * 1024
@@ -67,7 +66,7 @@ def write_inventory(
 
         counts = readiness_counts(write_batches())
         report = {
-            "schema_version": 1,
+            "schema_version": 2,
             "completed": True,
             "workspace_id": str(workspace_id),
             "database_revision": schema_revision,
@@ -118,15 +117,6 @@ def restamp_workspace(
         restamped += page["restamped"]
         totals.update(page["reasons"])
         after = tuple(UUID(value) for value in page["last_key"])
-    with engine.connect() as connection:
-        connection = connection.execution_options(postgresql_readonly=True)
-        with Session(bind=connection, autoflush=False) as db:
-            with transaction_budget(
-                db.connection(), timeout_ms=60_000, statement_timeout_ms=30_000,
-                lock_timeout_ms=250,
-            ):
-                totals.update(stale_rows_outside_runs(db, workspace_id))
-                db.commit()
     return {
         "applied": ctx is not None,
         "workspace_id": str(workspace_id),
@@ -147,7 +137,7 @@ def main() -> int:
     mode.add_argument("--apply", type=Path, help="One reviewed manifest, at most 1000 observations")
     mode.add_argument(
         "--restamp-dry-run", action="store_true",
-        help="Count stale normalized evidence that still holds under the current catalog",
+        help="Count stale unit evidence that still holds under the current catalog",
     )
     mode.add_argument(
         "--restamp-apply", action="store_true",
