@@ -3,11 +3,12 @@
 from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy import select
 
 from app.db.database import SessionLocal
 from app.kernel.wire import RECEIPT_ID_HEADER, REPLAYED_HEADER
 from app.models.domain import AuditLog, CommandReceipt, Run, Workspace
-from tests.unit_resolution_support import authorize_ingest_api_key, create_run
+from tests.unit_resolution_support import authorize_ingest_api_key, create_run, ingest_principal
 
 pytestmark = [pytest.mark.core, pytest.mark.integration]
 
@@ -311,6 +312,26 @@ def test_an_update_whose_audit_payload_is_over_the_cap_commits_with_a_truncated_
     assert audit.after_json["_truncated"] is True
     assert audit.after_json["original_length"] > 20_000
     assert audit.before_json["description"] is None
+
+
+def test_each_audit_row_of_a_command_names_its_receipt_and_the_caller(
+    requires_postgres, client, monkeypatch
+):
+    authorize_ingest_api_key(monkeypatch, API_KEY)
+    run_id = _run("attributed")
+
+    renamed = client.patch(
+        f"/api/runs/{run_id}", json={"name": "attributed rename"}, headers=_headers(str(uuid4()))
+    )
+
+    assert renamed.status_code == 200, renamed.text
+    with SessionLocal() as db:
+        rows = db.execute(
+            select(AuditLog.target_id, AuditLog.action, AuditLog.principal_id).where(
+                AuditLog.receipt_id == UUID(renamed.json()["receipt_id"])
+            )
+        ).all()
+    assert rows == [(str(run_id), "update", ingest_principal(API_KEY, "admin").id)]
 
 
 def test_a_rename_that_changes_nothing_is_accepted_and_not_audited(

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
@@ -411,11 +411,12 @@ def _execute_command(
             db.rollback()
             return CommandOutcome(receipt=existing, replayed=True, experiments=references)
 
+        receipt_id = uuid4()
         context = CommandContext(
-            receipt_id=uuid4(),
+            receipt_id=receipt_id,
             workspace_id=workspace.id,
             actor=actor,
-            audit=audit,
+            audit=replace(audit, principal_id=actor.id, receipt_id=receipt_id),
             request=request,
             deadline=deadline,
         )

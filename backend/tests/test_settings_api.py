@@ -49,12 +49,15 @@ def test_update_setting_returns_the_stored_value_and_description(admin_client):
         assert db.query(CommandReceipt).count() == 0
 
 
-def test_update_setting_records_the_admin_and_previous_value(admin_client):
-    response = admin_client.put(_TIMEZONE, json={"value": "Europe/Berlin"})
+def test_update_setting_records_the_admin_and_previous_value(requires_postgres, api_client):
+    admin = commit_platform_admin("Platform Admin")
+
+    response = api_client(principal=admin).put(_TIMEZONE, json={"value": "Europe/Berlin"})
 
     assert response.status_code == 200, response.text
     (row,) = _setting_audit_rows()
     assert row.actor == "Platform Admin"
+    assert (row.principal_id, row.receipt_id) == (admin.id, None)
     assert row.action == "update"
     assert row.target_id == "default_timezone"
     assert row.workspace_id is None

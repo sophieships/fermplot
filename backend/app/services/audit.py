@@ -236,6 +236,8 @@ def _stage_audit_row(
         "user_agent": ctx.user_agent,
         "workspace_id": workspace_id,
         "idempotency_key": idempotency_key,
+        "principal_id": ctx.principal_id,
+        "receipt_id": ctx.receipt_id,
     }
 
     try:

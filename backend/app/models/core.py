@@ -1223,10 +1223,20 @@ class AuditLog(Base):
         user_agent: Client user agent string.
         workspace_id: Nullable workspace owner; null identifies a global event.
         idempotency_key: Deterministic identity for a replayable worker event.
+        principal_id: Authenticated identity the write ran for; null when none did.
+        receipt_id: Command receipt the write committed with or whose job wrote it. No
+            foreign key: the row is staged before its receipt and outlives it.
     """
 
     __tablename__ = "audit_logs"
-    __table_args__ = (Index("idx_audit_logs_idempotency_key", "idempotency_key"),)
+    __table_args__ = (
+        Index("idx_audit_logs_idempotency_key", "idempotency_key"),
+        Index(
+            "idx_audit_logs_receipt",
+            "receipt_id",
+            postgresql_where=text("receipt_id IS NOT NULL"),
+        ),
+    )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     event_time: Mapped[datetime] = mapped_column(
@@ -1249,6 +1259,8 @@ class AuditLog(Base):
         nullable=True,
     )
     idempotency_key: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    principal_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    receipt_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
 
 
 class AuditIdempotencyKey(Base):

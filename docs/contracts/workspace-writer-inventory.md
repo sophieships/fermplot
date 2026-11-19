@@ -52,6 +52,12 @@ key. The audit key table is global and a reserved key writes no second row, so a
 key names one logical worker event, such as an ingestion attempt's
 `<job>:<attempt>:<event>`, and is never a client's `Idempotency-Key`.
 
+The runner draws the receipt id before the handler runs. Every audit row the handler
+stages carries it as `receipt_id` and the caller's principal as `principal_id`, so a
+receipt joins to its audit rows on `receipt_id`. `receipt_id` has no foreign key: the
+audit row is staged before the receipt row, and the ledger outlives the rows it names
+(ADR-0009).
+
 The budget is `COMMAND_STATEMENT_TIMEOUT_MS` (default 15 s) and `COMMAND_LOCK_TIMEOUT_MS`
 (default 5 s). A lock or statement timeout, a deadlock or an exhausted budget rolls back
 and answers `409 command_busy` with `Retry-After: 1`.
@@ -110,7 +116,8 @@ transaction under the same command budget it:
 - runs the handler, which stages the change and one global audit row with `strict=True`,
   then flushes, checks the credential is still current and commits once.
 
-It writes no receipt. A delegated, revoked, expired or deactivated credential answers
+It writes no receipt, so its audit row carries the caller's `principal_id` and a null
+`receipt_id`. A delegated, revoked, expired or deactivated credential answers
 `401 credential_revoked`, a missing grant `403 platform_admin_required`, and contention
 `409 command_busy` with `Retry-After: 1`. A platform refusal is never a `404`.
 
