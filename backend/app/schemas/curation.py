@@ -61,9 +61,15 @@ class DeviationNoteRequest(BaseModel):
 
 
 class EditValueRequest(BaseModel):
-    """Request body for editing the value of one stored point."""
+    """Request body for editing the value of one stored point.
+
+    ``measurement_type_id`` and ``unit`` are the ones the listing gave for the point, so
+    the edit is refused when the point's column has since been given another metric or unit.
+    """
 
     point: PointAddress
+    measurement_type_id: UUID
+    unit: str | None
     reason: str = Field(..., min_length=1)
     value_numeric: Annotated[float, Field(allow_inf_nan=False)]
 

@@ -20,6 +20,7 @@ def test_measurement_state_round_trips_through_json():
         run_id=uuid4(),
         measurement_type_id=measurement_type_id,
         measurement_type_version=7,
+        unit="AU",
         quality="suspect",
         value=1.25,
     )

@@ -52,7 +52,7 @@ from tests.test_unavailable_observations import (
     _ingest,
     nan_producer,  # noqa: F401 - pytest fixture
 )
-from tests.unit_resolution_support import keyed
+from tests.unit_resolution_support import keyed, seen_channel
 
 
 @pytest.fixture(autouse=True)
@@ -438,7 +438,12 @@ def test_timeseries_carries_curated_and_unavailable_points(client, monkeypatch):
     assert invalid.status_code == 200, invalid.text
     edited = client.post(
         "/api/curation/measurements/edit-value",
-        json={"point": points[3], "value_numeric": 0.45, "reason": "Transcription"},
+        json={
+            "point": points[3],
+            **seen_channel(accepted["data_source_id"], "Glucose (g/L)"),
+            "value_numeric": 0.45,
+            "reason": "Transcription",
+        },
         headers=keyed({"X-Api-Key": API_KEY}),
     )
     assert edited.status_code == 200, edited.text

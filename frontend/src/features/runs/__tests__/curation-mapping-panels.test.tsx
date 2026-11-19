@@ -268,10 +268,54 @@ describe('CurationPanel', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Confirm edit' }));
 
     expect(curationAPI.editValue).toHaveBeenCalledWith(
-      { point: latePoint, reason: 'Calibration correction', value_numeric: 42.5 },
+      {
+        point: latePoint,
+        measurement_type_id: odTypeId,
+        unit: 'AU',
+        reason: 'Calibration correction',
+        value_numeric: 42.5,
+      },
       expect.any(String)
     );
     await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('7'));
+  });
+
+  it('says why an edit of a remapped measurement was refused and reads the measurements again', async () => {
+    const user = userEvent.setup();
+    const onRunDataChanged = vi.fn();
+    const message =
+      'The metric or unit of this measurement changed after it was loaded. Review the measurement again before editing its value.';
+    vi.mocked(curationAPI.editValue).mockRejectedValueOnce(
+      new APIError(409, 'Conflict', {
+        detail: {
+          code: 'point_channel_changed',
+          message,
+          measurement_type_id: '99999999-9999-9999-9999-999999999992',
+          unit: null,
+        },
+      })
+    );
+    render(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
+
+    await waitFor(() =>
+      expect(screen.getByText('No curation actions recorded for this run.')).toBeInTheDocument()
+    );
+    await choose(user, 'Metric', 'OD 600 (AU)');
+    await user.click(screen.getByRole('button', { name: 'Edit value' }));
+    const dialog = screen.getByRole('dialog', { name: 'Confirm value edit' });
+    await choose(user, 'Measurement', '5.0 h · 2 AU · good');
+    await user.type(within(dialog).getByLabelText('Numeric value'), '42.5');
+    await pasteInto(user, within(dialog).getByLabelText('Reason'), 'Calibration correction');
+    const readsBefore = vi.mocked(curationAPI.listMetricMeasurements).mock.calls.length;
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm edit' }));
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(vi.mocked(curationAPI.listMetricMeasurements).mock.calls.length).toBeGreaterThan(
+        readsBefore
+      )
+    );
+    expect(onRunDataChanged).not.toHaveBeenCalled();
   });
 
   it('rejects empty numeric value edits before calling the API', async () => {

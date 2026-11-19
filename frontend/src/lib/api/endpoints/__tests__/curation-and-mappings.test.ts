@@ -167,23 +167,36 @@ describe('curation and metric mapping API clients', () => {
   it('posts a value edit of one point', async () => {
     mockFetch.mockResolvedValueOnce(jsonResponse({ ...actionResponse, action_type: 'edit_value' }));
 
-    await curationAPI.editValue(
-      { point, reason: 'Transcription error', value_numeric: 1.5 },
-      'ui-edit-key'
-    );
+    const edit = {
+      point,
+      measurement_type_id: '99999999-9999-9999-9999-999999999991',
+      unit: null,
+      reason: 'Transcription error',
+      value_numeric: 1.5,
+    };
+    await curationAPI.editValue(edit, 'ui-edit-key');
 
     expect(mockFetch).toHaveBeenCalledWith(
       'http://localhost:3100/api/curation/measurements/edit-value',
       expect.objectContaining({
         method: 'POST',
-        body: JSON.stringify({ point, reason: 'Transcription error', value_numeric: 1.5 }),
+        body: JSON.stringify(edit),
       })
     );
   });
 
   it('rejects invalid edit-value requests before sending', async () => {
     expect(() =>
-      curationAPI.editValue({ point, reason: 'Bad payload', value_numeric: Number.NaN }, 'ui-edit-key')
+      curationAPI.editValue(
+        {
+          point,
+          measurement_type_id: '99999999-9999-9999-9999-999999999991',
+          unit: 'AU',
+          reason: 'Bad payload',
+          value_numeric: Number.NaN,
+        },
+        'ui-edit-key'
+      )
     ).toThrow(ValidationError);
     expect(mockFetch).not.toHaveBeenCalled();
   });

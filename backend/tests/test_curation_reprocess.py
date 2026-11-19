@@ -243,6 +243,8 @@ def test_reprocess_replays_then_reverses_current_rows(
             ctx=_ctx(),
             reason="Corrected OD transcription",
             value_numeric=0.5,
+            measurement_type_id=edit_target.measurement_type_id,
+            unit=edit_target.unit,
         )
         action_ids = [invalid_action_id, str(edit_action.id)]
         db.commit()
@@ -541,6 +543,8 @@ def test_replay_twice_after_partial_flush_is_idempotent(
             ctx=_ctx(),
             reason="Corrected OD transcription",
             value_numeric=0.5,
+            measurement_type_id=target.measurement_type_id,
+            unit=target.unit,
         )
         action_id = str(action.id)
         db.commit()

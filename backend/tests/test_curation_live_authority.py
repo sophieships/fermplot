@@ -70,7 +70,13 @@ def test_curation_write_is_refused_when_membership_is_removed_before_commit(
         ),
         "edit-value": (
             "/api/curation/measurements/edit-value",
-            {"point": point, "reason": "Transcription error", "value_numeric": 14.5},
+            {
+                "point": point,
+                "measurement_type_id": stored["measurement_type_id"],
+                "unit": stored["unit"],
+                "reason": "Transcription error",
+                "value_numeric": 14.5,
+            },
         ),
         "remap": remap,
     }

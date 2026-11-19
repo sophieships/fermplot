@@ -6757,8 +6757,13 @@
         "type": "object"
       },
       "EditValueRequest": {
-        "description": "Request body for editing the value of one stored point.",
+        "description": "Request body for editing the value of one stored point.\n\n``measurement_type_id`` and ``unit`` are the ones the listing gave for the point, so\nthe edit is refused when the point's column has since been given another metric or unit.",
         "properties": {
+          "measurement_type_id": {
+            "format": "uuid",
+            "title": "Measurement Type Id",
+            "type": "string"
+          },
           "point": {
             "$ref": "#/components/schemas/PointAddress"
           },
@@ -6767,6 +6772,17 @@
             "title": "Reason",
             "type": "string"
           },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
           "value_numeric": {
             "title": "Value Numeric",
             "type": "number"
@@ -6774,6 +6790,8 @@
         },
         "required": [
           "point",
+          "measurement_type_id",
+          "unit",
           "reason",
           "value_numeric"
         ],
@@ -34773,6 +34791,73 @@
               }
             },
             "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "point_channel_changed",
+                              "type": "string"
+                            },
+                            "measurement_type_id": {
+                              "format": "uuid",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "unit": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "measurement_type_id",
+                            "unit"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "idempotency_key_mismatch",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The point's metric or unit is not the one the request names, or the key was reused"
           },
           "422": {
             "content": {

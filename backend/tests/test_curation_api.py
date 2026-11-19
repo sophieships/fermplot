@@ -193,6 +193,8 @@ def test_edit_value_endpoint_requires_a_numeric_value(curation_client):
         "/api/curation/measurements/edit-value",
         json={
             "point": {"data_source_id": str(uuid4()), "column_name": "OD 600", "row_index": 0},
+            "measurement_type_id": str(uuid4()),
+            "unit": None,
             "reason": "Ambiguous correction",
             "value_text": "one",
         },
@@ -309,6 +311,8 @@ def test_edit_value_request_rejects_non_finite_value(bad):
     with pytest.raises(ValidationError, match="finite"):
         EditValueRequest(
             point=PointAddress(data_source_id=uuid4(), column_name="OD 600", row_index=0),
+            measurement_type_id=uuid4(),
+            unit=None,
             reason="calibration drift",
             value_numeric=bad,
         )

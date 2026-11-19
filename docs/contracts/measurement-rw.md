@@ -132,8 +132,9 @@ this section is the spec those commits must satisfy.
 ### Stable correction identity
 
 - A point is addressed by its source cell, `(data_source_id, column_name, row_index)`.
-  The curation requests take it as `points` (or `point` for a value edit), and the
-  quality review listing returns it on every point. A cell that names no stored point
+  The curation requests take it as `points` (or `point` for a value edit, with the
+  point's metric and unit, "Value edit guard"), and the quality review listing returns
+  it on every point. A cell that names no stored point
   of the caller's workspace is a `404`.
 - Every `CurationAction` on points records the cell of each as `target_identity`,
   `{"kind": "measurement", "primary": {data_source_id, row_index, column_name}}`.
@@ -152,7 +153,8 @@ this section is the spec those commits must satisfy.
   through `target_identity`. A replayed action writes its point overrides again
   from its after-state.
 - A correction that waited behind a reprocess of the same data source applies to
-  the new generation when the cell is still there.
+  the new generation when the cell is still there. A value edit also needs the cell's
+  metric and unit to be the ones it names ("Value edit guard").
 - Each replayed action appends one `curation_replayed` audit event. The audit key
   is `<job>:<attempt>:<event>`, so a retried attempt does not duplicate events.
 - `remap_metric` triggers this replay like any other reprocess and reports the
@@ -312,6 +314,26 @@ Decided 2026-10-28 for #1660. A value edit, `POST /api/curation/measurements/edi
 takes one finite `value_numeric`, and a stored point is numeric. An edit of an unavailable
 point is refused before mutation with `422 {"detail": {"code": "value_kind_change"}}`.
 An edit of an available point uses the existing correction journal and reversal path.
+
+## Value edit guard (2026-11-18)
+
+Decided 2026-11-18 for #2205. A source cell names no metric and no unit, and a remap
+gives the cell's column another metric or unit without changing the cell. So a value edit
+also sends `measurement_type_id` and `unit`, exactly as the quality review listing gave
+them for the point (`unit` may be null). The edit reads the point after it holds the data
+source. If the point's metric or unit is not the one sent, the edit is refused before
+mutation with
+
+`409 {"detail": {"code": "point_channel_changed", "message": ..., "measurement_type_id": ..., "unit": ...}}`
+
+where `measurement_type_id` and `unit` are the point's current ones. It records no action
+and writes no override. This covers an edit sent from a listing read before a remap, and
+an edit that waited behind the remap's reprocess. The status is `409` because the request
+is well formed and the stored state it was made against has changed, as for the other
+changed-state refusals; `412` is kept for an `If-Match` precondition.
+
+A quality mark, a restore and a deviation note carry no guard: they mean the same on the
+cell whatever its metric or unit.
 
 ## Single reversal amendment (2026-11-07)
 

@@ -327,10 +327,15 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
     setError(null);
     const result = await command.editValue({
       point: pointAddress(editPoint),
+      measurement_type_id: editPoint.measurement_type_id,
+      unit: editPoint.unit ?? null,
       reason: editReason.trim(),
       value_numeric: numericValue,
     });
-    if (!result) return;
+    if (!result) {
+      await Promise.all([refetchMetrics(), refetchRows()]);
+      return;
+    }
     setEditOpen(false);
     setEditPointKey('');
     setEditReason('');

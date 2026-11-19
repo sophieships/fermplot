@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy import select
 
 from app.db.database import SessionLocal
-from app.models.domain import MeasurementPointOverride
+from app.models.domain import CurationAction, MeasurementPointOverride
 from tests.test_curation_orphan_replay import WITHOUT_GLUCOSE_CSV, _reprocess_with
 from tests.test_curation_reprocess import (
     SOURCE_CSV,
@@ -18,10 +18,11 @@ from tests.test_curation_reprocess import (
     _remap_column,
     _upload_and_ingest,
 )
-from tests.unit_resolution_support import authorize_ingest_api_key, keyed
+from tests.unit_resolution_support import authorize_ingest_api_key, keyed, seen_channel
 
 GLUCOSE = "Glucose (g/L)"
 OD = "OD 600"
+PH = "pH"
 FIRST_ROW_ONLY_CSV = "Time (h),Glucose (g/L),OD 600,pH\n0,13.0,0.10,7.0\n"
 SHIFTED_VALUES_CSV = "Time (h),Glucose (g/L),OD 600,pH\n0,20.0,0.30,7.1\n2,21.0,0.40,6.9\n"
 
@@ -49,8 +50,17 @@ class Curation:
         return self.post(
             "measurements/edit-value",
             point=point,
+            **seen_channel(point["data_source_id"], point["column_name"]),
             reason="Transcription fix",
             value_numeric=value,
+        )
+
+    def edit_as_read(self, point: dict, value: float, seen: dict):
+        """Send a value edit that names the metric and unit the caller read earlier."""
+        return self._client.post(
+            "/api/curation/measurements/edit-value",
+            json={"point": point, **seen, "reason": "Transcription fix", "value_numeric": value},
+            headers=keyed(self._headers),
         )
 
     def reverse(self, action_id: str) -> str:
@@ -111,6 +121,55 @@ def test_edit_overrides_the_value_and_leaves_the_quality_alone(ingested):
 
     assert _overrides(action_id) == [(source_id, OD, 1, None, 0.5)]
     assert _curated(source_id, OD, 1) == ("suspect", 0.5)
+
+
+def _written() -> tuple[int, int]:
+    """Count the value edits recorded and the overrides held."""
+    with SessionLocal() as db:
+        return (
+            db.query(CurationAction).filter(CurationAction.action_type == "edit_value").count(),
+            db.query(MeasurementPointOverride).count(),
+        )
+
+
+@pytest.mark.integration
+def test_edit_of_a_column_remapped_after_it_was_read_is_refused_and_writes_nothing(ingested):
+    payload, curation = ingested
+    source_id = payload["data_source_id"]
+    read_before_remap = seen_channel(source_id, PH)
+    _remap_column(source_id, "The third column is a temperature probe")
+    current = seen_channel(source_id, PH)
+    before = _curated(source_id, PH, 0)
+
+    refused = curation.edit_as_read(_point(source_id, PH, 0), 7.4, read_before_remap)
+
+    assert refused.status_code == 409, refused.text
+    detail = refused.json()["detail"]
+    assert current["measurement_type_id"] != read_before_remap["measurement_type_id"]
+    assert (detail["code"], detail["measurement_type_id"], detail["unit"]) == (
+        "point_channel_changed",
+        current["measurement_type_id"],
+        current["unit"],
+    )
+    assert _written() == (0, 0)
+    assert _curated(source_id, PH, 0) == before
+
+
+@pytest.mark.integration
+def test_edit_that_names_another_unit_than_the_point_has_is_refused(ingested):
+    payload, curation = ingested
+    source_id = payload["data_source_id"]
+    seen = seen_channel(source_id, GLUCOSE)
+
+    refused = curation.edit_as_read(
+        _point(source_id, GLUCOSE, 0), 14.0, {**seen, "unit": "mg/L"}
+    )
+
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["code"] == "point_channel_changed"
+    assert refused.json()["detail"]["unit"] == seen["unit"]
+    assert _written() == (0, 0)
+    assert _curated(source_id, GLUCOSE, 0) == ("good", 13.0)
 
 
 @pytest.mark.integration

@@ -13,6 +13,7 @@ from app.models.domain import (
     MeasurementPointOverride,
     MeasurementType,
     MetricMapping,
+    Unit,
 )
 from tests.artifact_fixtures import build_study
 from tests.contract_conformance._harness import (
@@ -48,6 +49,11 @@ def curation_world(series_study, authed_client, tmp_path):
             "column_name": channel.column_name,
             "row_index": channel.row_index[0],
         }
+        seen = {
+            "measurement_type_id": str(channel.measurement_type_id),
+            "unit": db.scalar(select(Unit.symbol).where(Unit.id == channel.unit_id))
+            or channel.unit_symbol,
+        }
         db.add(MetricMapping(
             id=uuid4(), data_source_id=source_id, column_name="fixture_probe",
             measurement_type_id=target.catalogue["metric_id"],
@@ -65,7 +71,7 @@ def curation_world(series_study, authed_client, tmp_path):
     )
     assert action.status_code == 200, action.text
     return target, client, dict(
-        point=point, data_source_id=source_id,
+        point=point, seen=seen, data_source_id=source_id,
         mapping_id=mapping.id, action_id=action.json()["id"],
     )
 
@@ -92,6 +98,7 @@ def test_curation(operation, curation_world, ids):
             case.body["points"] = [resources["point"]]
         if isinstance(case.body, dict) and "point" in case.body:
             case.body["point"] = resources["point"]
+            case.body.update(resources["seen"])
         check_case(case, client, prepare=prepare, known=known)
 
     @settings
@@ -197,7 +204,8 @@ def test_pin_missing_resource(operation, curation_world):
             if "columns" in operation.path:
                 body["column_name"] = "fixture_probe"
         elif "edit-value" in operation.path:
-            body = {"point": _missing_point(), "reason": "0", "value_numeric": 1}
+            body = {"point": _missing_point(), "measurement_type_id": str(uuid4()),
+                    "unit": None, "reason": "0", "value_numeric": 1}
         else:
             body = {"points": [_missing_point()], "reason": "0", "note": "0"}
     arguments = dict(path_parameters=path, headers=keyed(authorized_headers(study.actor)))
@@ -250,7 +258,7 @@ def test_pin_storage_nul(path, curation_world):
     elif "metric-mappings" in path:
         body = {"reason": "0"}
     elif "edit-value" in path:
-        body = {"point": resources["point"], "value_numeric": 1}
+        body = {"point": resources["point"], **resources["seen"], "value_numeric": 1}
     else:
         body = {"points": [resources["point"]]}
     body[NUL_PATHS[path]] = "\0"
@@ -263,8 +271,8 @@ def test_pin_point_column_nul(curation_world):
     study, client, resources = curation_world
     operation = _operation("/api/curation/measurements/edit-value")
     response = check_case(operation.Case(
-        body={"point": {**resources["point"], "column_name": "\0"}, "reason": "0",
-              "value_numeric": 1},
+        body={"point": {**resources["point"], "column_name": "\0"}, **resources["seen"],
+              "reason": "0", "value_numeric": 1},
         media_type="application/json", headers=keyed(authorized_headers(study.actor)),
     ), client)
     assert_nul_refused(response, "body", "point", "column_name")
@@ -274,7 +282,8 @@ def test_numeric_edit_overrides_the_value(curation_world):
     study, client, resources = curation_world
     operation = _operation("/api/curation/measurements/edit-value")
     response = check_case(operation.Case(
-        body={"point": resources["point"], "reason": "Transcription error", "value_numeric": 7.25},
+        body={"point": resources["point"], **resources["seen"],
+              "reason": "Transcription error", "value_numeric": 7.25},
         media_type="application/json", headers=keyed(authorized_headers(study.actor)),
     ), client)
     assert response.status_code == 200
@@ -282,6 +291,25 @@ def test_numeric_edit_overrides_the_value(curation_world):
     with Session(study.engine) as db:
         override = db.scalars(select(MeasurementPointOverride)).one()
         assert (override.quality, override.value) == (None, 7.25)
+
+
+def test_pin_edit_of_a_point_on_another_metric(curation_world):
+    study, client, resources = curation_world
+    operation = _operation("/api/curation/measurements/edit-value")
+    response = check_case(operation.Case(
+        body={"point": resources["point"], **resources["seen"],
+              "measurement_type_id": str(uuid4()), "reason": "Stale", "value_numeric": 7.25},
+        media_type="application/json", headers=keyed(authorized_headers(study.actor)),
+    ), client)
+    assert response.status_code == 409
+    detail = response.json()["detail"]
+    assert {key: detail[key] for key in ("code", *resources["seen"])} == {
+        "code": "point_channel_changed", **resources["seen"],
+    }
+    with Session(study.engine) as db:
+        assert db.scalars(select(MeasurementPointOverride).where(
+            MeasurementPointOverride.data_source_id == resources["data_source_id"]
+        )).all() == []
 
 
 def test_pin_oversized_offset(curation_world):

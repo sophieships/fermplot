@@ -30,6 +30,7 @@ class CurationPoint:
         run_id: Run that owns the point's channel.
         measurement_type_id: Metric of the point's channel.
         measurement_type_version: Metric definition version of the channel's generation.
+        unit: Symbol of the unit the channel's values are in, as the listing gives it.
         quality: Quality of the point.
         value: Value in the channel's canonical unit; None where the source reported no
             finite value.
@@ -39,6 +40,7 @@ class CurationPoint:
     run_id: UUID
     measurement_type_id: UUID
     measurement_type_version: int | None
+    unit: str | None
     quality: str
     value: float | None
 
@@ -98,6 +100,7 @@ def read_points(
                 run_id=channel.run_id,
                 measurement_type_id=channel.measurement_type_id,
                 measurement_type_version=channel.measurement_type_version,
+                unit=stored.unit,
                 quality=CHANNEL_QUALITY_CODES[stored.quality[position]],
                 value=None if stored.unavailable[position] else float(stored.value[position]),
             )

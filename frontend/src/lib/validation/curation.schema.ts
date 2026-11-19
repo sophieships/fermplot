@@ -107,6 +107,8 @@ export const DeviationNoteRequestSchema = MeasurementSelectionRequestSchema.exte
 
 export const EditValueRequestSchema = z.object({
   point: PointAddressSchema,
+  measurement_type_id: UuidSchema,
+  unit: z.string().nullable(),
   reason: z.string().trim().min(1),
   value_numeric: z.number().finite(),
 });

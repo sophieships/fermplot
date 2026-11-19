@@ -42,6 +42,19 @@ def _state(db, cell: SourceCell) -> tuple[str, float | None]:
     return point.quality, point.value
 
 
+def _edit(db, cell: SourceCell, value: float, reason: str = "Transcription fix") -> CurationAction:
+    """Edit the point's value as a caller who has just read its metric and unit."""
+    point = read_points(db, INGEST_WORKSPACE_ID, [cell])[cell]
+    return _service(db).edit_value(
+        cell,
+        ctx=_ctx(),
+        reason=reason,
+        value_numeric=value,
+        measurement_type_id=point.measurement_type_id,
+        unit=point.unit,
+    )
+
+
 def _override_count(db) -> int:
     return db.query(MeasurementPointOverride).count()
 
@@ -132,9 +145,7 @@ def test_edit_value_preserves_before_state_and_reverse_restores(source):
     with SessionLocal() as db:
         service = _service(db)
 
-        edit_action = service.edit_value(
-            cell, ctx=_ctx(), reason="Manual dilution correction", value_numeric=2.5
-        )
+        edit_action = _edit(db, cell, 2.5, "Manual dilution correction")
 
         assert _state(db, cell) == ("good", 2.5)
         assert edit_action.before_state["measurements"][0]["value_numeric"] == 13.0
@@ -162,13 +173,9 @@ def test_the_edit_applied_last_wins_whichever_transaction_began_first(source):
     cell = _glucose(source)
     with SessionLocal() as began_first, SessionLocal() as began_second:
         transaction_now(began_first)
-        _service(began_second).edit_value(
-            cell, ctx=_ctx(), reason="Applied first", value_numeric=7.0
-        )
+        _edit(began_second, cell, 7.0, "Applied first")
         began_second.commit()
-        _service(began_first).edit_value(
-            cell, ctx=_ctx(), reason="Applied second", value_numeric=9.0
-        )
+        _edit(began_first, cell, 9.0, "Applied second")
         began_first.commit()
 
     with SessionLocal() as db:
@@ -193,7 +200,7 @@ def test_a_failed_audit_write_leaves_the_point_unchanged(source, monkeypatch):
     )
     with SessionLocal() as db:
         with pytest.raises(RuntimeError, match="audit log write failed"):
-            _service(db).edit_value(cell, ctx=_ctx(), reason="Audit failure", value_numeric=2.0)
+            _edit(db, cell, 2.0, "Audit failure")
 
         assert _state(db, cell) == ("good", 13.0)
         assert _override_count(db) == 0

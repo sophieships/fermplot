@@ -22,6 +22,7 @@ from tests.unit_resolution_support import (
     keyed,
     prepare_catalog,
     register_ingest_principal,
+    seen_channel,
 )
 
 pytestmark = pytest.mark.integration
@@ -189,6 +190,7 @@ def test_unavailable_value_breaks_the_line_whatever_its_quality(client, monkeypa
         "/api/curation/measurements/edit-value",
         json={
             "point": {**finite[0], "row_index": 1},
+            **seen_channel(accepted["data_source_id"], "Glucose (g/L)"),
             "reason": "Fill the missing reading",
             "value_numeric": 0.2,
         },

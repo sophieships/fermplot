@@ -21,7 +21,7 @@ from tests.growth_suggestion_support import (
     suggestion,
 )
 from tests.test_curation_reprocess import _point
-from tests.unit_resolution_support import keyed
+from tests.unit_resolution_support import keyed, seen_channel
 
 pytestmark = pytest.mark.integration
 
@@ -143,7 +143,14 @@ def test_a_point_override_changes_the_suggestion(client, api_key):
     run_id = seed_run(client, api_key, csv(**{DCW: GROWING}))
     source = source_id(run_id)
 
-    _curate(client, api_key, "edit-value", point=_point(source, DCW, 0), value_numeric=0.0)
+    _curate(
+        client,
+        api_key,
+        "edit-value",
+        point=_point(source, DCW, 0),
+        **seen_channel(source, DCW),
+        value_numeric=0.0,
+    )
     edited = _suggested(client, api_key, run_id)
     _curate(client, api_key, "mark-invalid", points=[_point(source, DCW, 3)])
     marked = _suggested(client, api_key, run_id)

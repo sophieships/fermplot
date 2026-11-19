@@ -8,7 +8,7 @@ from fractions import Fraction
 from uuid import UUID, uuid4
 
 from fastapi import Depends
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.api.endpoints import upload as upload_endpoint
 from app.core.authorization import require_workspace_role
@@ -18,6 +18,7 @@ from app.models.domain import (
     DataSource,
     IngestionJob,
     Measurement,
+    MeasurementChannel,
     MeasurementNormalized,
     MeasurementRaw,
     MeasurementType,
@@ -229,6 +230,26 @@ def ingest(client, api_key, filename, csv_content, run_id, *, file_kind=None) ->
     )
     assert detail.status_code == 200, detail.text
     return detail.json()
+
+
+def seen_channel(data_source_id: str | UUID, column_name: str) -> dict[str, str | None]:
+    """Return the metric and unit the quality listing gives a column's points.
+
+    A value edit sends both back.
+    """
+    with SessionLocal() as db:
+        metric_id, unit = db.execute(
+            select(
+                MeasurementChannel.measurement_type_id,
+                func.coalesce(Unit.symbol, MeasurementChannel.unit_symbol),
+            )
+            .outerjoin(Unit, Unit.id == MeasurementChannel.unit_id)
+            .where(
+                MeasurementChannel.data_source_id == UUID(str(data_source_id)),
+                MeasurementChannel.column_name == column_name,
+            )
+        ).first()
+    return {"measurement_type_id": str(metric_id), "unit": unit}
 
 
 def mapping_for(run_id: str, column_name: str) -> MetricMapping:

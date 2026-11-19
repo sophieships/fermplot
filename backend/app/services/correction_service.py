@@ -135,9 +135,36 @@ class CorrectionService:
         ctx: AuditContext,
         reason: str,
         value_numeric: float,
+        measurement_type_id: UUID,
+        unit: str | None,
     ) -> CurationAction:
-        """Set the value of one point that holds a number."""
+        """Set the value of one point that holds a number.
+
+        Args:
+            cell: Source cell of the point.
+            ctx: Who makes the edit.
+            reason: Why the value is edited.
+            value_numeric: The new value, in the unit the caller read for the point.
+            measurement_type_id: Metric the caller read for the point.
+            unit: Unit symbol the caller read for the point.
+
+        Raises:
+            CurationConflictError: ``point_channel_changed`` if the point is now on another
+                metric or in another unit, with the current ones.
+            CurationValidationError: ``value_kind_change`` if the point holds no number.
+        """
         point = self._load_points([cell])[0]
+        if (point.measurement_type_id, point.unit) != (measurement_type_id, unit):
+            raise CurationConflictError(
+                "The point's metric or unit changed after it was read",
+                "point_channel_changed",
+                message=(
+                    "The metric or unit of this measurement changed after it was loaded. "
+                    "Review the measurement again before editing its value."
+                ),
+                measurement_type_id=str(point.measurement_type_id),
+                unit=point.unit,
+            )
         if point.value is None:
             raise CurationValidationError(
                 "An edit cannot change the measurement's value kind", "value_kind_change"

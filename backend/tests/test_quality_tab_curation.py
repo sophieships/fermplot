@@ -20,6 +20,17 @@ def _point(row: dict) -> dict:
     return {key: row[key] for key in ("data_source_id", "column_name", "row_index")}
 
 
+def _edit(row: dict, value: float) -> dict:
+    """Return the value edit of a listed row, with the metric and unit the listing gave."""
+    return {
+        "point": _point(row),
+        "measurement_type_id": row["measurement_type_id"],
+        "unit": row["unit"],
+        "reason": "Transcription error",
+        "value_numeric": value,
+    }
+
+
 @pytest.mark.integration
 def test_quality_tab_rows_are_accepted_as_curation_targets(
     requires_postgres, client, monkeypatch, tmp_path
@@ -57,7 +68,7 @@ def test_quality_tab_rows_are_accepted_as_curation_targets(
     assert suspect.status_code == 200, suspect.text
     edit = client.post(
         "/api/curation/measurements/edit-value",
-        json={"point": _point(glucose[1]), "reason": "Transcription error", "value_numeric": 14.5},
+        json=_edit(glucose[1], 14.5),
         headers=keyed(headers),
     )
     assert edit.status_code == 200, edit.text
@@ -112,7 +123,7 @@ def test_quality_tab_rows_show_the_curated_value_and_quality_after_an_edit(
     assert suspect.status_code == 200, suspect.text
     edit = client.post(
         "/api/curation/measurements/edit-value",
-        json={"point": edited, "reason": "Transcription error", "value_numeric": 12.5},
+        json=_edit(glucose_before[0], 12.5),
         headers=keyed(headers),
     )
     assert edit.status_code == 200, edit.text
