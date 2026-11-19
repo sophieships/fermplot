@@ -13,6 +13,8 @@ from fractions import Fraction
 from typing import Optional
 from uuid import UUID
 
+from app.core.parse_refusal_codes import NON_FINITE_VALUE
+from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import Unit
 
 
@@ -28,6 +30,28 @@ class NonFiniteValueError(ValueError):
     reading" marker, so a caller can degrade the one row, while a cyclic chain or a unit
     with no usable factor is a catalog defect that no row can be written around.
     """
+
+
+class ConversionOverflowError(Refusal, OverflowError):
+    """A finite value whose value in the target unit is too large for a binary64 float.
+
+    Attributes:
+        from_symbol: The symbol of the unit the value is in.
+        to_symbol: The symbol of the unit the conversion targets.
+    """
+
+    def __init__(self, value: float, from_unit: Unit, to_unit: Unit) -> None:
+        message = f"{value!r} {from_unit.symbol} is too large to convert to {to_unit.symbol}"
+        super().__init__(
+            RefusalKind.INVALID,
+            NON_FINITE_VALUE,
+            text=message,
+            message=message,
+            unit=from_unit.symbol,
+            canonical_unit=to_unit.symbol,
+        )
+        self.from_symbol = from_unit.symbol
+        self.to_symbol = to_unit.symbol
 
 
 def _as_float(value: float | int | None) -> float | None:
@@ -129,7 +153,10 @@ def _convert_value(value: float, from_unit: Unit, to_unit: Unit) -> float:
         raise ValueError(f"Unit '{from_unit.symbol}' is not convertible to '{to_unit.symbol}'")
 
     root_value = _to_root(Fraction(value), from_unit)
-    return float(_from_root(root_value, to_unit))
+    try:
+        return float(_from_root(root_value, to_unit))
+    except OverflowError as exc:
+        raise ConversionOverflowError(value, from_unit, to_unit) from exc
 
 
 def normalize_value(
@@ -137,7 +164,12 @@ def normalize_value(
     from_unit: Unit | None,
     to_unit: Unit | None,
 ) -> float | None:
-    """Convert a value from the source unit into the target normalized unit."""
+    """Convert a value from the source unit into the target normalized unit.
+
+    Raises:
+        NonFiniteValueError: the value is NaN or an infinity.
+        ConversionOverflowError: the converted value is too large for a float.
+    """
     numeric_value = _as_float(value)
     if numeric_value is None:
         return None

@@ -192,6 +192,8 @@ def _named_refusal_message(code: str, detail: Mapping[str, object]) -> str | Non
             f"Column {_quoted(detail.get('column'))}: unit {_quoted(detail.get('value'))} "
             f"{detail['rule']}."
         )
+    if code == "non_finite_value" and detail.get("canonical_unit") is not None:
+        return _unconvertible_message(detail)
     whole = (
         _whole_file_message(code, detail)
         or workbook_message(code, detail, _quoted)
@@ -223,6 +225,24 @@ def _named_refusal_message(code: str, detail: Mapping[str, object]) -> str | Non
             f"{_quoted(detail.get('previous_value'))} in row {detail['previous_row']}."
         )
     return _layout_cell_message(code, where, detail)
+
+
+def _unconvertible_message(detail: Mapping[str, object]) -> str:
+    """Name the cell, or the channel and time, whose value its canonical unit cannot hold.
+
+    A time-series reading has no row to name: its stored row index counts rows differently
+    for each reader, and a long table's channel is a tag, not a column.
+    """
+    if detail.get("row") is not None:
+        where = f"Row {detail['row']}, column {_quoted(detail.get('column'))}"
+    else:
+        time = detail.get("time")
+        at = "" if time is None else f" at time {_quoted(time)}"
+        where = f"Channel {_quoted(detail.get('channel'))}{at}"
+    return (
+        f"{where}: {_quoted(detail.get('value'))} {detail.get('unit')} is too large to "
+        f"convert to {detail['canonical_unit']}."
+    )
 
 
 def _whole_file_message(code: str, detail: Mapping[str, object]) -> str | None:

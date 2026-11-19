@@ -511,7 +511,8 @@ five-attempt ceiling.
 | `unknown_unit` | no | yes | Adding the unit or an alias makes the same bytes ingest. |
 | `source_interpretation_unsupported` | no | yes | A deployment carrying the stored parser profile makes the same job succeed. |
 | `assay_csv_invalid`, `assay_csv_encoding_invalid`, `assay_header_empty`, `assay_header_duplicate` | no | no | The assay file is wrong; only a new upload changes it. |
-| `csv_parse_invalid`, `no_rows_parsed`, `non_finite_value`, `duplicate_timestamp` | no | no | The time-series file is wrong; only a new upload changes it. |
+| `csv_parse_invalid`, `no_rows_parsed`, `duplicate_timestamp` | no | no | The time-series file is wrong; only a new upload changes it. |
+| `non_finite_value` | no | no | A value cell is not finite, or is too large for a float in its canonical unit; the same bytes fail on every attempt. |
 | `assay_unit_incompatible` | no | no | A row reports a unit outside its analyte's dimension. |
 | `timestamp_format_invalid`, `timestamp_locale_ambiguous`, `timestamp_timezone_required`, `timestamp_nonexistent_local_time`, `timestamp_ambiguous_local_time` | no | no | The file's timestamps do not satisfy the strict policy the job was queued under. |
 | `layout_bound_exceeded`, `layout_elapsed_hms_invalid`, `layout_header_cell_unnamed`, `layout_header_not_found`, `layout_header_repeated`, `layout_identifier_changed`, `layout_series_key_missing`, `layout_several_series`, `layout_tag_missing`, `layout_unit_changed`, `layout_unread_text_absent` | no | no | The file does not match the layout profile it was queued under; only a new upload changes it. |
@@ -959,6 +960,18 @@ cell that is not a number, and a blank optional cell is still absent; the refusa
 context names the `row`, `field`, `value` and `reason` (`missing`, `non_finite` or
 `not_numeric`). The ambr250 adapter keeps the value grammar of
 `source-interpretation.md` and shares only its decimal grammar.
+
+A finite value that is too large for a binary64 float once converted into its metric's
+or analyte's canonical unit, such as `1e308 g/L` for a metric whose canonical unit is
+`mg/L`, fails the job with `non_finite_value` on its first attempt and stores nothing.
+This holds for a time-series channel from every producer and for an assay result from
+every assay reader. The context names an assay cell by `row`, `column` and the value
+read. It names a time-series reading by its `channel` (a wide table's header, a long
+table's tag), the text of its `time` cell and its `value`, and keeps the stored
+`row_index`, which counts rows differently for each reader and so is not shown as a row.
+Both carry `field`, `unit` and `canonical_unit`.
+`POST /api/samples/{sample_id}/assay-results` refuses the same value with `422` and a
+detail of `code` `non_finite_value`, `message`, `unit` and `canonical_unit`.
 
 ## File data read removed (2026-11-08)
 

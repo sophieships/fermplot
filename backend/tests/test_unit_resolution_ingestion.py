@@ -7,18 +7,22 @@ from sqlalchemy import select
 
 from app.db.database import SessionLocal
 from app.models.domain import (
+    IngestionJob,
     Measurement,
     MeasurementNormalized,
+    MeasurementRaw,
     MeasurementType,
     MetricMapping,
     Unit,
 )
+from app.services.ingestion_pipeline import CodedIngestionInputError
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from tests.channel_eligibility_fixtures import measurement_ineligibility_reason
 from app.workers.ingestion import IngestionWorker
 from tests.unit_resolution_support import (
     GREEK_MU,
     MICRO_SIGN,
+    adopt_default_units,
     create_run,
     curated_codes,
     ingest,
@@ -26,6 +30,7 @@ from tests.unit_resolution_support import (
     prepare_ingest_env,
     mapping_for,
     normalized_rows,
+    upload,
 )
 
 
@@ -306,6 +311,31 @@ def test_a_converted_row_records_the_rule_that_converted_it(ingest_env, client):
     with SessionLocal() as db:
         assert db.get(Unit, row.original_unit_id).symbol == "mg/L"
         assert db.get(Unit, row.unit_id).symbol == "g/L"
+
+
+@pytest.mark.integration
+def test_a_reading_too_large_for_the_metric_unit_fails_the_job_naming_the_cell(ingest_env, client):
+    adopt_default_units({"glucose": "mg/L"})
+    run_id = create_run("overflowing-unit-run")
+    csv = "Time (h),Glucose (g/L)\n0,1\n1,1e308\n"
+    response = upload(client, ingest_env, "overflow.csv", csv, run_id)
+    with SessionLocal() as db, pytest.raises(CodedIngestionInputError, match="to convert to mg/L"):
+        IngestionWorker(db, heartbeat_session_factory=None).run_once()
+
+    job_id = response.json()["job_id"]
+    detail = client.get(f"/api/ingestions/{job_id}", headers={"X-Api-Key": ingest_env}).json()
+    assert (detail["status"], detail["job_attempt"], detail["error_code"]) == (
+        "dead_letter",
+        1,
+        "non_finite_value",
+    )
+    assert detail["safe_error_message"] == (
+        "Channel 'Glucose (g/L)' at time '1': '1e308' g/L is too large to convert to mg/L."
+    )
+    with SessionLocal() as db:
+        assert db.get(IngestionJob, job_id).error_detail["row_index"] == 1
+        assert db.query(MeasurementRaw).filter(MeasurementRaw.job_id == job_id).count() == 0
+    assert curated_codes(run_id) == set()
 
 
 @pytest.mark.integration
