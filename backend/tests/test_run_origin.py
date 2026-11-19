@@ -11,7 +11,8 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import DataError, IntegrityError
 
-from app.db.database import SessionLocal
+from app.core.elapsed import elapsed_hours
+from app.db.database import SessionLocal, engine
 from app.models.domain import (
     CHANNEL_QUALITY_CODES,
     DataSource,
@@ -24,8 +25,16 @@ from app.models.domain import (
     Sample,
 )
 from app.services.ingestion_pipeline import IngestionPipeline
+from app.services.run_temporal_boundaries import declare_run_origin
+from app.services.run_time_frame_publication import RunOriginChanged, publish_run_time_frame
 from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
-from tests.unit_resolution_support import INGEST_WORKSPACE_ID, keyed, register_ingest_principal
+from tests.unit_resolution_support import (
+    INGEST_WORKSPACE_ID,
+    keyed,
+    prepare_catalog,
+    register_ingest_principal,
+)
+from tests.upload_fixtures import backdate_ingestion_job
 
 API_KEY = "run-origin-integration"
 T0 = datetime(2025, 1, 1, 8, tzinfo=UTC)
@@ -392,6 +401,117 @@ def _run_time_frame(db, run_id: UUID) -> tuple:
     )
 
 
+def _glucose_csv(day: int) -> str:
+    return f"Timestamp,Glucose (g/L)\n2025-01-0{day}T08:00:00Z,1.0\n2025-01-0{day}T09:30:00Z,2.0\n"
+
+
+def _after_parsing(monkeypatch, change) -> None:
+    """Run ``change`` once, after the next parse read the run's origin and before it publishes."""
+    from app.core.csv_processor import CSVProcessor
+
+    parse = CSVProcessor.parse_to_raw
+    pending = [change]
+
+    def parse_then_change(self, *args, **kwargs):
+        result = parse(self, *args, **kwargs)
+        while pending:
+            pending.pop()()
+        return result
+
+    monkeypatch.setattr(CSVProcessor, "parse_to_raw", parse_then_change)
+
+
+def _retry_after_the_origin_moved(client, job_id: str) -> IngestionJob:
+    """Run an attempt that meets a moved origin, check it waits to retry, and run the retry."""
+    with SessionLocal() as db:
+        with pytest.raises(RunOriginChanged):
+            IngestionWorker(db, heartbeat_session_factory=None).run_once()
+    waiting = client.get(f"/api/ingestions/{job_id}", headers={"X-Api-Key": API_KEY}).json()
+    assert (waiting["status"], waiting["error_code"]) == ("pending", "run_origin_changed")
+    backdate_ingestion_job(engine, job_id, "available_at")
+    return _run_next_job()
+
+
+def _published_frame(client, run_id: UUID) -> tuple[datetime, str, list[float], list[float]]:
+    """Return the run's origin, its kind, each point's hours and each point's instant less it."""
+    run = client.get(f"/api/runs/{run_id}", headers={"X-Api-Key": API_KEY}).json()
+    origin = datetime.fromisoformat(run["origin_ts_utc"])
+    points = sorted(
+        (hours, datetime.fromisoformat(stamp))
+        for series in _glucose_series(client, run_id)
+        for hours, stamp in zip(series["times"], series["timestamps"], strict=True)
+    )
+    return (
+        origin,
+        run["origin_kind"],
+        [hours for hours, _ in points],
+        [elapsed_hours(instant, origin) for _, instant in points],
+    )
+
+
+@pytest.mark.integration
+def test_an_origin_declared_while_parsing_is_the_origin_of_the_published_hours(
+    requires_postgres, client, monkeypatch
+):
+    _authorize(monkeypatch)
+    prepare_catalog()
+    run_id = _create_run("origin declared while parsing")
+    _declare_origin(client, run_id, T0)
+    payload = _upload(
+        client, run_id=run_id, filename="declared-while-parsing.csv", content=_glucose_csv(2)
+    )
+    declared = T0 + timedelta(hours=6)
+    _after_parsing(monkeypatch, lambda: _declare_origin(client, run_id, declared))
+
+    job = _retry_after_the_origin_moved(client, payload["job_id"])
+
+    origin, kind, hours, from_origin = _published_frame(client, run_id)
+    assert (origin, kind) == (declared, "declared")
+    assert hours == from_origin == [18.0, 19.5]
+    assert job.step_details["parse"]["origin_ts_utc"] == declared.isoformat()
+
+
+@pytest.mark.integration
+def test_a_derived_origin_moved_while_parsing_is_the_origin_of_the_published_hours(
+    requires_postgres, client, monkeypatch
+):
+    _authorize(monkeypatch)
+    prepare_catalog()
+    run_id = _create_run("derived origin moved while parsing")
+    _upload(client, run_id=run_id, filename="day-two.csv", content=_glucose_csv(2))
+    _run_next_job()
+    payload = _upload(client, run_id=run_id, filename="day-three.csv", content=_glucose_csv(3))
+
+    def publish_an_earlier_source():
+        _upload(client, run_id=run_id, filename="day-one.csv", content=_glucose_csv(1))
+        _run_next_job()
+
+    _after_parsing(monkeypatch, publish_an_earlier_source)
+
+    job = _retry_after_the_origin_moved(client, payload["job_id"])
+
+    origin, kind, hours, from_origin = _published_frame(client, run_id)
+    assert (origin, kind) == (T0, "derived")
+    assert hours == from_origin == [0.0, 1.5, 24.0, 25.5, 48.0, 49.5]
+    assert job.step_details["parse"]["origin_ts_utc"] == T0.isoformat()
+
+
+@pytest.mark.integration
+def test_publication_compares_the_locked_origin_not_the_one_its_session_holds(
+    requires_postgres, monkeypatch
+):
+    _authorize(monkeypatch)
+    run_id = _create_run("origin held by the publishing session")
+    with SessionLocal() as publisher:
+        held = publisher.get(Run, run_id)
+        with SessionLocal() as declarer:
+            declare_run_origin(declarer, declarer.get(Run, run_id), T0)
+            declarer.commit()
+
+        with pytest.raises(RunOriginChanged):
+            publish_run_time_frame(publisher, run_id, None, (held.origin_ts_utc, held.origin_kind))
+
+
 @pytest.mark.integration
 @pytest.mark.parametrize("origin_kind", ["derived", "declared"])
 def test_first_origin_projects_existing_timestamp_only_sample(
@@ -430,7 +550,7 @@ def test_first_origin_projects_existing_timestamp_only_sample(
 PROJECTED_HOURS = [-9961.823156372362, -0.0000000001388888888888889, 3776.1851204543054]
 
 
-def _glucose_instants(client, run_id: UUID) -> list[datetime | None]:
+def _glucose_series(client, run_id: UUID) -> list[dict]:
     with SessionLocal() as db:
         metric_id = db.query(MeasurementType.id).filter(MeasurementType.code == "glucose").scalar()
     response = client.post(
@@ -444,7 +564,11 @@ def _glucose_instants(client, run_id: UUID) -> list[datetime | None]:
         headers={"X-Api-Key": API_KEY},
     )
     assert response.status_code == 200, response.text
-    [series] = response.json()["series"]
+    return response.json()["series"]
+
+
+def _glucose_instants(client, run_id: UUID) -> list[datetime | None]:
+    [series] = _glucose_series(client, run_id)
     assert series["times"] == PROJECTED_HOURS
     return [
         None if stamp is None else datetime.fromisoformat(stamp) for stamp in series["timestamps"]
@@ -466,8 +590,6 @@ def _sql_projection(origin: datetime) -> list[datetime]:
 def test_relative_projection_matches_sql_before_and_after_origin_declaration(
     requires_postgres, client, monkeypatch, predeclared
 ):
-    from tests.unit_resolution_support import prepare_catalog
-
     _authorize(monkeypatch)
     prepare_catalog()
     run_id = _create_run("relative projection precision")
@@ -632,7 +754,7 @@ def test_a_database_error_during_ingestion_is_recorded_as_itself(
     requires_postgres, client, monkeypatch
 ):
     """The failure audit must not run in the aborted transaction and mask the cause."""
-    def divide_by_zero(self, job, data_source):
+    def divide_by_zero(self, job, data_source, parsed_origin):
         self._db.execute(text("SELECT 1 / 0"))
 
     monkeypatch.setattr(IngestionPipeline, "_publish_run_time_axis", divide_by_zero)

@@ -71,7 +71,7 @@ class TestFullPipelineFlow:
             # The time frame reads measurements this double does not hold.
             patch(
                 "app.services.ingestion_pipeline.publish_run_time_frame",
-                return_value=RunTimeFramePublication(None, False, 0, 0),
+                return_value=RunTimeFramePublication(False, 0, 0),
             ),
         ):
             job = pipeline.run(

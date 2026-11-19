@@ -58,6 +58,7 @@ _CODE_SOURCES = (
     "services/curation_errors.py",
     "services/empty_ingestion.py",
     "services/ingestion_pipeline.py",
+    "services/run_time_frame_publication.py",
     "services/source_kinds.py",
     "services/unit_resolution.py",
     "workers/ingestion.py",

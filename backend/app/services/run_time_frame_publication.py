@@ -2,11 +2,12 @@
 
 import logging
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.kernel.refusals import CodedError
 from app.models.domain import Run, RunOriginKind
 from app.services.run_temporal_boundaries import (
     project_relative_frame_timestamps,
@@ -25,24 +26,41 @@ class RunTimeFramePublication:
     points.
     """
 
-    origin_ts_utc: datetime | None
     origin_changed: bool
     rows_rebased: int
     rows_projected: int
+
+
+class RunOriginChanged(CodedError, RuntimeError):
+    """The run's origin is no longer the one a generation's parse measured its hours from."""
+
+    code = "run_origin_changed"
 
 
 def publish_run_time_frame(
     session: Session,
     run_id,
     candidate_ts_utc: datetime | None,
+    parsed_origin: tuple[datetime | None, str | None],
 ) -> RunTimeFramePublication:
     """Move one run's persisted time frame onto a generation that already succeeded.
 
     Ingestion parses against the origin it read but writes none of it, so this is
     the only place a failed attempt could otherwise have left the run rebased
-    against rows it never published.
+    against rows it never published. ``parsed_origin`` is the run's origin instant
+    and kind as the generation's parse read them.
+
+    Raises:
+        RunOriginChanged: The run's origin moved after the parse read it.
     """
-    run = session.execute(select(Run).where(Run.id == run_id).with_for_update()).scalar_one()
+    run = session.execute(
+        select(Run)
+        .where(Run.id == run_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).scalar_one()
+    if (run.origin_ts_utc, run.origin_kind) != parsed_origin:
+        raise RunOriginChanged(f"Run {run.id}'s origin changed after the source was parsed")
     origin_result = (
         synchronize_derived_run_origin(session, run, candidate_ts_utc)
         if candidate_ts_utc is not None
@@ -56,7 +74,6 @@ def publish_run_time_frame(
     refresh_run_temporal_boundaries(session, run, log=logger)
     session.flush()
     return RunTimeFramePublication(
-        origin_ts_utc=run.origin_ts_utc.astimezone(UTC) if run.origin_ts_utc is not None else None,
         origin_changed=origin_result.changed if origin_result else False,
         rows_rebased=origin_result.rows_rebased if origin_result else 0,
         rows_projected=rows_projected,

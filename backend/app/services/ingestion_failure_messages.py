@@ -50,6 +50,9 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
         "scientific_catalogue_changed": (
             "Metric or unit definitions changed during ingestion. The attempt can be retried."
         ),
+        "run_origin_changed": (
+            "The run's time origin changed during ingestion. The attempt can be retried."
+        ),
         "clock_restart": "The file has a time that is earlier than the time above it.",
         "csv_column_before_time": (
             "The file has a column with readings before its first time column."
