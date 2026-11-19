@@ -42,6 +42,7 @@ ResolverReason = Literal[
     "acquisition_not_selected",
     "context_unconsumed",
     "observation_origin_unresolved",
+    "result_censored",
 ]
 
 

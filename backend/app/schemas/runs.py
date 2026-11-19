@@ -430,7 +430,7 @@ class RunQualityExclusion(BaseModel):
 
 
 class RunEligibilityExclusion(BaseModel):
-    """Rows withheld before quality/reduction because their scientific identity is unresolved."""
+    """Rows withheld before quality/reduction for an unresolved identity or a censored value."""
 
     run_id: UUID
     acquisition_id: UUID | None
@@ -453,6 +453,7 @@ class RunEligibilityExclusion(BaseModel):
         "canonical_unit_missing",
         "source_unit_assumed",
         "unit_evidence_unreviewed",
+        "result_censored",
     ]
     count: int = Field(gt=0)
 

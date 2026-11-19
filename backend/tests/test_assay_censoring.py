@@ -1,0 +1,313 @@
+"""A censored assay result is stored and listed, and no computation reads it as a number (#2096)."""
+
+import csv
+import hashlib
+import io
+import zipfile
+from functools import partial
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.db.database import SessionLocal
+from app.models.domain import (
+    AssayResult,
+    DataSource,
+    Measurement,
+    MeasurementNormalized,
+    MeasurementType,
+    Run,
+    Sample,
+    Unit,
+    UploadedFile,
+)
+from app.schemas.scientific_specs import ScientificSpecV1
+from app.services.acquisitions import ensure_source_segment
+from app.services.audit_context import AuditContext
+from app.services.sample_writes import create_assay_result, create_sample
+from app.services.scientific_catalog import unit_evidence_fingerprints
+from app.services.scientific_eligibility import record_assay_unit_evidence
+from app.services.unit_resolution import load_unit_resolver
+from tests.retained_execution_fixtures import prepare, scalar_fixture as scalar_fixture
+from tests.unit_resolution_support import create_run, ingest, keyed, prepare_ingest_env
+
+pytestmark = pytest.mark.integration
+
+
+@pytest.fixture
+def ingest_env(requires_postgres, monkeypatch, tmp_path):
+    return prepare_ingest_env(monkeypatch, tmp_path)
+
+
+def _censor(result_id, censoring: str, *, session=SessionLocal) -> None:
+    with session() as db:
+        db.execute(
+            update(AssayResult).where(AssayResult.id == result_id).values(censoring=censoring)
+        )
+        db.commit()
+
+
+def _manual_result(client, headers, sample_id, **value) -> str:
+    written = client.post(
+        f"/api/samples/{sample_id}/assay-results",
+        json=value,
+        headers=keyed(headers),
+    )
+    assert written.status_code == 201, written.text
+    return written.json()["result"]["id"]
+
+
+def _manual_sample(client, headers, run_id) -> str:
+    sample = client.post(
+        f"/api/runs/{run_id}/samples",
+        json={"sample_code": "S-manual", "sample_time_hours": 12},
+        headers=keyed(headers),
+    )
+    assert sample.status_code == 201, sample.text
+    return sample.json()["result"]["id"]
+
+
+def test_censoring_is_stored_only_as_left_or_right_beside_a_numeric_value(ingest_env, client):
+    headers = {"X-Api-Key": ingest_env}
+    sample_id = _manual_sample(client, headers, create_run("censoring-check"))
+    numeric = _manual_result(
+        client,
+        headers,
+        sample_id,
+        measurement_type_code="glucose",
+        unit_symbol="g/L",
+        value_numeric=10.04,
+    )
+    text = _manual_result(
+        client,
+        headers,
+        sample_id,
+        measurement_type_code="glucose",
+        unit_symbol="g/L",
+        value_text="pending",
+    )
+
+    for censoring in ("left", "right"):
+        _censor(numeric, censoring)
+        with SessionLocal() as db:
+            assert db.scalar(select(AssayResult.censoring).where(AssayResult.id == numeric)) == (
+                censoring
+            )
+    for result_id, censoring in ((text, "left"), (numeric, "below")):
+        with pytest.raises(IntegrityError) as refused:
+            _censor(result_id, censoring)
+        assert refused.value.orig.diag.constraint_name == "chk_assay_results_censoring"
+
+
+def test_run_reads_list_a_censored_result_and_withhold_it_as_result_censored(ingest_env, client):
+    headers = {"X-Api-Key": ingest_env}
+    run_id = create_run("censored-run-reads")
+    ingestion = ingest(
+        client,
+        ingest_env,
+        "censored-assays.csv",
+        "sample_code,sample_time_hours,analyte,value,unit\n"
+        "S-1,8,glucose,2,g/L\n"
+        "S-2,10,glucose,10.04,g/L\n",
+        run_id,
+        file_kind="assay",
+    )
+    assert ingestion["status"] == "completed", ingestion
+    unitless = _manual_result(
+        client,
+        headers,
+        _manual_sample(client, headers, run_id),
+        measurement_type_code="od_600",
+        unit_symbol="1",
+        value_numeric=0.264,
+    )
+    with SessionLocal() as db:
+        bound = db.scalar(
+            select(AssayResult.id).where(
+                AssayResult.run_id == run_id, AssayResult.value_numeric == 10.04
+            )
+        )
+    _censor(bound, "left")
+    _censor(unitless, "right")
+
+    listed = client.get(f"/api/runs/{run_id}/assay-results", headers=headers)
+    assert listed.status_code == 200, listed.text
+    assert sorted(
+        (row["metric_code"], row["value_numeric"], row["censoring"])
+        for row in listed.json()["assay_results"]
+    ) == [("glucose", 2.0, None), ("glucose", 10.04, "left"), ("od_600", 0.264, "right")]
+
+    data = client.get(
+        f"/api/runs/{run_id}/data",
+        params={"series_representation": "acquisition-v1", "metrics": ["glucose", "od_600"]},
+        headers=headers,
+    )
+    assert data.status_code == 200, data.text
+    science = data.json()
+    assert [
+        (row["metric_code"], row["canonical_value_numeric"]) for row in science["assay_results"]
+    ] == [("glucose", 2.0)]
+    assert science["assay_result_total"] == 1
+    assert sorted(
+        (row["variable_name"], row["ineligibility_reason"], row["count"])
+        for row in science["assay_eligibility_exclusions"]
+    ) == [("glucose", "result_censored", 1), ("od_600", "canonical_unit_missing", 1)]
+
+    exported = client.get(f"/api/runs/{run_id}/export?include=assays", headers=headers)
+    assert exported.status_code == 200, exported.text
+    archive = zipfile.ZipFile(io.BytesIO(exported.content))
+    rows = csv.DictReader(io.StringIO(archive.read("assays.csv").decode()))
+    assert sorted(
+        (row["metric_code"], row["value"], row["reported_value"], row["ineligibility_reason"])
+        for row in rows
+    ) == [
+        ("glucose", "", "10.04", "result_censored"),
+        ("glucose", "2.0", "2.0", ""),
+        ("od_600", "", "0.264", "canonical_unit_missing"),
+    ]
+
+
+def _assay_source(db: Session, run: Run, root):
+    source = DataSource(
+        id=uuid4(),
+        workspace_id=run.workspace_id,
+        run_id=run.id,
+        source_kind="assay",
+        source_type="csv_upload",
+    )
+    path = root / str(source.id) / "assays.csv"
+    path.parent.mkdir()
+    path.write_bytes(b"synthetic analyser export: 2, < 10\n")
+    uploaded = UploadedFile(
+        id=uuid4(),
+        workspace_id=run.workspace_id,
+        filename="assays.csv",
+        file_path=f"{source.id}/assays.csv",
+        file_size=path.stat().st_size,
+    )
+    db.add(uploaded)
+    db.flush()
+    source.uploaded_file_id = uploaded.id
+    source.checksum = hashlib.sha256(path.read_bytes()).hexdigest()
+    db.add(source)
+    db.flush()
+    segment = ensure_source_segment(
+        db,
+        source,
+        channel_key="assay_results",
+        channel_kind="assay_results",
+        coordinate_frame="sample_collection",
+    )
+    return source, segment
+
+
+def _analyser_results(fixture, values, *, source=True) -> list:
+    context = AuditContext(actor_name="Censoring test", source="test")
+    with Session(fixture.engine) as db:
+        run = db.get(Run, fixture.run_id)
+        metric = db.get(MeasurementType, fixture.spec.input.metric_id)
+        imported = _assay_source(db, run, fixture.root) if source else (None, None)
+        written = []
+        for hours, value in values:
+            sample = create_sample(
+                db,
+                ctx=context,
+                workspace_id=run.workspace_id,
+                run_id=run.id,
+                sample_code=f"analyser-{uuid4()}",
+                sample_time_hours=hours,
+            )
+            written.append(
+                create_assay_result(
+                    db,
+                    ctx=context,
+                    workspace_id=run.workspace_id,
+                    sample=sample,
+                    metric=metric,
+                    unit=db.get(Unit, metric.default_unit_id),
+                    resolver=load_unit_resolver(db),
+                    catalogue_fingerprint=unit_evidence_fingerprints(db)[str(metric.id)],
+                    value_numeric=value,
+                    method="analyser",
+                    data_source_id=imported[0].id if source else None,
+                    acquisition_source_segment=imported[1],
+                ).id
+            )
+        db.commit()
+    return written
+
+
+def test_a_censored_result_never_enters_the_mean_or_decides_the_acquisition(scalar_fixture):
+    fixture = scalar_fixture
+    payload = fixture.spec.model_dump(mode="json")
+    payload["input"] = {
+        "metric_id": str(fixture.spec.input.metric_id),
+        "source_kind": "assay_results",
+        "assay_method": "analyser",
+    }
+    fixture.spec = ScientificSpecV1.model_validate(payload)
+    in_fixture = partial(Session, fixture.engine)
+    _, bound = _analyser_results(fixture, [(1.0, 2.0), (2.0, 10.0)])
+    _censor(bound, "left", session=in_fixture)
+
+    prepared, _ = prepare(fixture)
+
+    assert prepared.context.selected_count == 2
+    assert prepared.context.resolver_exclusions == {"result_censored": 1}
+    assert prepared.context.result.accounting.included == 1
+    assert prepared.context.result.value == 2.0
+
+    (manual,) = _analyser_results(fixture, [(3.0, 0.5)], source=False)
+    _censor(manual, "right", session=in_fixture)
+
+    prepared, _ = prepare(fixture)
+
+    assert prepared.context.result.value is None
+    assert prepared.context.result.reason == "acquisition_ambiguous"
+
+
+def test_a_projection_of_a_curated_measurement_is_never_censored(scalar_fixture):
+    fixture = scalar_fixture
+    with Session(fixture.engine) as db:
+        run = db.get(Run, fixture.run_id)
+        metric = db.get(MeasurementType, fixture.spec.input.metric_id)
+        unit = db.get(Unit, metric.default_unit_id)
+        measurement = db.scalar(
+            select(Measurement).where(Measurement.run_id == run.id).order_by(Measurement.time_hours)
+        )
+        normalized = db.get(MeasurementNormalized, measurement.normalized_measurement_id)
+        sample = Sample(id=uuid4(), run_id=run.id, sample_code="projection", sample_time_hours=0)
+        db.add(sample)
+        db.flush()
+        projection = AssayResult(
+            id=uuid4(),
+            run_id=run.id,
+            sample_id=sample.id,
+            data_source_id=normalized.data_source_id,
+            acquisition_id=measurement.acquisition_id,
+            acquisition_source_segment_id=measurement.acquisition_source_segment_id,
+            observation_origin=measurement.observation_origin,
+            measurement_id=measurement.id,
+            measurement_type_id=metric.id,
+            measurement_type_version=metric.current_version,
+            unit_id=unit.id,
+            canonical_unit_id=unit.id,
+            value_numeric=measurement.value_numeric,
+            canonical_value_numeric=measurement.value_numeric,
+            method="projection",
+            quality="good",
+        )
+        fingerprint = unit_evidence_fingerprints(db)[str(metric.id)]
+        record_assay_unit_evidence(
+            projection, metric, unit, unit, catalogue_fingerprint=fingerprint
+        )
+        db.add(projection)
+        db.commit()
+        projection_id = projection.id
+
+    with pytest.raises(IntegrityError) as refused:
+        _censor(projection_id, "left", session=partial(Session, fixture.engine))
+    assert refused.value.orig.diag.constraint_name == "chk_assay_results_censoring"

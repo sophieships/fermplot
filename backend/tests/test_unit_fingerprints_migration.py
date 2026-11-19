@@ -32,6 +32,17 @@ def _whole_catalogue_digest(db: Session) -> str:
     return canonical_digest(catalog, ASCII_COMPACT_STR)
 
 
+def _insert_as_stored(db: Session, result: AssayResult) -> None:
+    stored = {column["name"] for column in inspect(db.connection()).get_columns("assay_results")}
+    state = inspect(result)
+    values = {
+        attribute.columns[0].name: state.dict[attribute.key]
+        for attribute in state.mapper.column_attrs
+        if attribute.key in state.dict and attribute.columns[0].name in stored
+    }
+    db.execute(insert(AssayResult.__table__).values(values))
+
+
 def test_current_evidence_and_reviews_migrate_and_downgrade(guarded_database):
     target = prepared_target(guarded_database, "unit_fingerprints", PREVIOUS)
     engine = create_engine(target.migration_database_url)
@@ -98,7 +109,7 @@ def test_current_evidence_and_reviews_migrate_and_downgrade(guarded_database):
                     review = {**result.result_metadata[EVIDENCE_KEY], "decision": "safe",
                               "manifest_digest": "a" * 64, "declared_canonical_unit_id": str(unit.id)}
                     result.result_metadata = {REVIEW_KEY: review}
-                db.add(result)
+                _insert_as_stored(db, result)
             db.commit()
 
         upgraded = _alembic(target, "upgrade", REVISION)

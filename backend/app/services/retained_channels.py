@@ -210,6 +210,7 @@ class _Prepared:
             value=float(stored.value[position]),
             native=float(stored.time_hours[position]),
             timestamp=None if instant == NO_INSTANT else EPOCH + instant * MICROSECOND,
+            censored=False,
             reported_value=RetainedNumber.encode(
                 None if math.isnan(reported_value) else reported_value
             ),

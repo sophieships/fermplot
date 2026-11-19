@@ -73,6 +73,7 @@ export const ResolverReasonSchema = z.enum([
   'context_unconsumed',
   'log_unit_incompatible',
   'observation_origin_unresolved',
+  'result_censored',
 ]);
 
 

@@ -2,7 +2,7 @@
 
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from collections.abc import Iterable
 from enum import StrEnum
@@ -2323,6 +2323,8 @@ class AssayResult(Base):
         canonical_unit_id: The analyte's canonical unit, set whenever a canonical value is.
         measurement_id: Optional curated measurement materialization.
         value_numeric: Numeric assay value, as reported.
+        censoring: ``left`` when the true value is below ``value_numeric``, ``right`` when
+            above it, NULL for a measured value or a curated measurement's projection.
         canonical_value_numeric: The value in the analyte's canonical unit, or NULL when
             no conversion is defined.
         value_text: Text assay value.
@@ -2347,6 +2349,11 @@ class AssayResult(Base):
         CheckConstraint(
             "(canonical_value_numeric IS NULL) = (canonical_unit_id IS NULL)",
             name="chk_assay_results_canonical_pair",
+        ),
+        CheckConstraint(
+            "censoring IS NULL OR (censoring IN ('left', 'right') AND value_numeric IS NOT NULL "
+            "AND measurement_id IS NULL)",
+            name="chk_assay_results_censoring",
         ),
         CheckConstraint(
             "fermplot_validation_flags_are_valid(validation_flags)",
@@ -2419,6 +2426,7 @@ class AssayResult(Base):
         UUID(as_uuid=True), ForeignKey("measurements.id", ondelete="SET NULL"), nullable=True
     )
     value_numeric: Mapped[float | None] = mapped_column(Float, nullable=True)
+    censoring: Mapped[Literal["left", "right"] | None] = mapped_column(Text, nullable=True)
     canonical_value_numeric: Mapped[float | None] = mapped_column(Float, nullable=True)
     value_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     value_json: Mapped[Any | None] = mapped_column(JSONB, nullable=True)

@@ -405,6 +405,7 @@ const RunEligibilityExclusionSchema = z.object({
     'canonical_unit_missing',
     'source_unit_assumed',
     'unit_evidence_unreviewed',
+    'result_censored',
   ]),
   count: z.number().int().positive(),
 });

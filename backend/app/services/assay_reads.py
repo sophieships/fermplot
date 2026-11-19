@@ -79,6 +79,7 @@ def assay_result_read(
         acquisition_source_segment_id=result.acquisition_source_segment_id,
         observation_origin=result.observation_origin,
         value_numeric=result.value_numeric,
+        censoring=result.censoring,
         canonical_value_numeric=result.canonical_value_numeric,
         value_text=result.value_text,
         value_json=result.value_json,
