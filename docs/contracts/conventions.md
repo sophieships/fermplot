@@ -95,6 +95,20 @@ a JSON document, such as an upload's inline layout profile, holds an escaped `\u
 only as text, so its parser refuses the NUL (`layout_profile_invalid` for a layout
 profile).
 
+## Request bodies that do not parse (2026-11-19)
+
+FastAPI reads the request body before any dependency or route code runs. A body its
+parser cannot read, such as JSON bytes that are not valid UTF-8, answers
+`400 {"detail": "There was an error parsing the body"}`. Bytes that decode but are not
+JSON are a `422` validation error (`json_invalid`), not this `400`.
+
+Every operation with a request body declares this `400` in the OpenAPI document, whatever
+its content type, with the `BodyParseError` schema. `_openapi` in `backend/app/main.py`
+adds it; a route never declares it itself. When a route declares its own `400`,
+`BodyParseError` is added to it as one more branch. Starlette refuses some multipart
+bodies itself, such as one without a boundary, with its own `400` detail; this
+declaration does not cover that detail.
+
 ## Vocabulary (2026-09-11)
 
 **Study** and **experiment** name the same thing: one `experiments` row
