@@ -11,6 +11,7 @@ from app.core.layout_profile.grammar import (
     ElapsedHms,
     LayoutProfile,
     MeasuredColumn,
+    Selection,
     TimeColumn,
     WorkbookContainer,
 )
@@ -318,19 +319,18 @@ class SheetTable:
             )
         return typed(value)
 
-    def rows(
-        self, width: int, unselected: frozenset[int]
-    ) -> Iterator[tuple[int, list[Cell] | None]]:
+    def rows(self, width: int, unselected: Selection) -> Iterator[tuple[int, list[Cell] | None]]:
         """Yield each data row's sheet index with its cells, or None for a blank row.
 
         A row ``unread_rows`` names yields its cells' text, unchecked, and so does every row
-        at the ``unselected`` positions, the columns the reading leaves unread. A row holding
-        an error value or a formula with no cached value is not blank, read or not.
+        at the positions ``unselected`` leaves unread in it, which under a series key depend
+        on the row's key cell, checked first. A row holding an error value or a formula with
+        no cached value is not blank, read or not.
 
         Raises:
             LayoutRefusal: At the first row with content outside the profile's columns, or
                 a read row with a formula with no cached value, an error value in a read
-                column, or a typed number Excel shows other than as the stored number.
+                cell, or a typed number Excel shows other than as the stored number.
         """
         for row in range(self.data_start, self.total_rows):
             self._refuse_stray(row)
@@ -341,7 +341,11 @@ class SheetTable:
                     self._text(row, self.left + position) for position in range(width)
                 ]
             else:
-                cells = [self._cell(row, position, unselected) for position in range(width)]
+                unread = unselected.unread
+                if unselected.key is not None:
+                    key = self._checked(row, unselected.key, "series_key")
+                    unread = unselected.outside(key.strip())
+                cells = [self._cell(row, position, unread) for position in range(width)]
             blank = row not in self.flagged_cells and all(
                 isinstance(cell, str) and not cell.strip() for cell in cells
             )

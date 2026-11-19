@@ -459,8 +459,8 @@ def staged_series(
 ) -> list[tuple[str, int]]:
     """Return the series a staged file holds under a profile that selects none, in file order.
 
-    Under series labels, a workbook's time and value cells are checked only in the columns of
-    the series in ``read``, as :func:`list_series` checks them.
+    A workbook's cells are checked only where a reading of a series in ``read`` reads them,
+    as :func:`list_series` checks them.
 
     Raises:
         Refusal: ``preview_bound_exceeded`` when the file is over the preview's byte bound

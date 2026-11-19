@@ -17,10 +17,12 @@ def list_series(
 
     The container's rules, the unread rows, the identifier columns and the series key are
     checked over every row, as the executor checks them, and no time or value is parsed. A
-    workbook's cell checks cover every column, but under series labels not the time and value
-    columns of the series outside ``read``, as a reading that selects one series leaves those
-    of the others unchecked. A series key counts the rows that name it; a label counts the rows
-    in which any of its value columns holds content, an error value counting as content.
+    workbook's cell checks cover the cells a reading of a series in ``read`` reads, as a
+    reading that selects one series leaves those of the others unchecked: under series labels
+    not the time and value columns of the other series, under a series key not the other
+    series' rows but their key and identifier cells. A series key counts the rows that name
+    it; a label counts the rows in which any of its value columns holds content, an error
+    value counting as content.
 
     Raises:
         LayoutRefusal: When the file, an unread text, a row's identifier or series key, or a

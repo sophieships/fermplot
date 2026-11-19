@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Collection
+from dataclasses import dataclass
 from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
@@ -258,6 +259,29 @@ class UnreadRows(_Closed):
         return text.strip() in self.texts
 
 
+@dataclass(frozen=True)
+class Selection:
+    """The cells a reading of some series leaves unread, so that no cell rule applies to them.
+
+    Attributes:
+        unread: The positions unread in every row: under series labels, the time and value
+            columns of the series left out.
+        key: The series key's position, when the reading picks its rows by their key.
+        series: The series keys whose rows are read.
+        elsewhere: The positions unread in a row of any other key: all but its key and
+            identifier cells, which every row's reading checks.
+    """
+
+    unread: frozenset[int] = frozenset()
+    key: int | None = None
+    series: frozenset[str] = frozenset()
+    elsewhere: frozenset[int] = frozenset()
+
+    def outside(self, key: str) -> frozenset[int]:
+        """Return the positions unread in a row whose trimmed series key is ``key``."""
+        return self.unread if key in self.series else self.elsewhere
+
+
 class LayoutProfile(_Closed):
     """A closed, frozen description of one export's layout.
 
@@ -289,28 +313,35 @@ class LayoutProfile(_Closed):
             if isinstance(column, ValueColumn) and column.series is not None
         }
 
-    def outside_selection(self) -> frozenset[int]:
-        """Return the positions of the time and value columns the selected series does not read.
+    def outside_selection(self) -> Selection:
+        """Return the cells the selected series does not read.
 
-        A profile that selects no series reads every column.
+        A profile that selects no series reads every cell.
         """
-        return frozenset() if self.series is None else self.outside_series({self.series.select})
+        return Selection() if self.series is None else self.outside_series({self.series.select})
 
-    def outside_series(self, series: Collection[str]) -> frozenset[int]:
-        """Return the positions of the time and value columns no series in ``series`` reads.
+    def outside_series(self, series: Collection[str]) -> Selection:
+        """Return the cells no series in ``series`` reads.
 
         Under value column labels, these are the value columns of other series and the time
-        columns none of their value columns reads; any other profile reads every column.
+        columns none of their value columns reads. Under a series key, they are the cells of
+        the rows of other series, but their key and identifier cells. Any other profile reads
+        every cell.
         """
+        key = next(iter(self.positions("series_key")), None)
+        if key is not None:
+            checked = {key, *self.positions("identifier")}
+            elsewhere = frozenset(range(len(self.columns))) - checked
+            return Selection(key=key, series=frozenset(series), elsewhere=elsewhere)
         labels = self.labels()
         if not labels:
-            return frozenset()
+            return Selection()
         read: set[int] = set()
         for index, column in enumerate(self.columns):
             if isinstance(column, ValueColumn) and column.series in series:
                 read.update((index, column.time_column))
         measured = (*self.positions("time"), *labels)
-        return frozenset(index for index in measured if index not in read)
+        return Selection(unread=frozenset(index for index in measured if index not in read))
 
     @model_validator(mode="after")
     def _roles_fit(self) -> Self:

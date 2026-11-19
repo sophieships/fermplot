@@ -69,10 +69,9 @@ class _Execution:
         self.missing = frozenset(marker.casefold() for marker in profile.number.missing)
         self.long = profile.shape == "long"
         self.unselected = profile.outside_selection()
-        self.times = [index for index in profile.positions("time") if index not in self.unselected]
-        self.values = [
-            index for index in profile.positions("value") if index not in self.unselected
-        ]
+        unread = self.unselected.unread
+        self.times = [index for index in profile.positions("time") if index not in unread]
+        self.values = [index for index in profile.positions("value") if index not in unread]
         self.identifier_positions = profile.positions("identifier")
         self.key_position = next(iter(profile.positions("series_key")), None)
         self.tag_position = next(iter(profile.positions("tag")), None)

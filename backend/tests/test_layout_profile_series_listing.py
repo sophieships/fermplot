@@ -73,6 +73,24 @@ def test_a_workbook_cell_is_checked_only_in_the_columns_of_a_series_the_listing_
     )
 
 
+def test_a_workbook_cell_is_checked_only_in_the_rows_of_a_series_the_listing_reads():
+    error = Cell("#DIV/0!", formula="1/0", error=True)
+    rows = [LONG, [0, "A", "OD", 0.1], [0, "B", "OD", error], [1, "A", "OD", 0.3]]
+    layout = sheet_profile(LONG, LONG_COLUMNS, shape="long", units="none")
+    data = one_sheet(rows)
+
+    unread = list_series(data, layout)
+    one = list_series(data, layout, {"A"})
+    with pytest.raises(LayoutRefusal) as caught:
+        list_series(data, layout, {"A", "B"})
+
+    assert unread == one == [("A", 2), ("B", 1)]
+    assert (caught.value.code, caught.value.context["cell"]) == (
+        "layout_cell_error",
+        "'Vessel 1'!D3",
+    )
+
+
 def test_labels_without_a_selection_refuse_execution_as_several_series():
     find = ["Time (h)", "pH R1", "pH R2"]
     layout = _profile(find, [HOURS, labelled("R1"), labelled("R2")], units="none")
