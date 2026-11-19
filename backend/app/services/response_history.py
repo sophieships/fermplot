@@ -106,7 +106,7 @@ def _query(workspace_id, experiment_id, response_id, run_id):
             job.id.label("job_id"), job.spec_version_id, job.analysis_run_id,
             job.analysis_result_id, job.plan_registration_id, job.plan_digest,
             job.implementation_digest, job.method,
-            execution.input_manifest_id, execution.created_at,
+            execution.input_manifest_id, execution.created_at, execution.release,
             result.scalar_outputs, manifest.context, version.spec,
             chunks.label("input_chunks"), sources.label("input_sources"),
         )
@@ -218,6 +218,7 @@ def _entry(row, *, workspace_id, run_id, published):
         metadata=ResponseHistoryMetadata(
             runtime_python=context.runtime_python,
             runtime_implementation=context.runtime_implementation,
+            release=row.release,
         ),
     )
 

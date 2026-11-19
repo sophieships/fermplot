@@ -18305,6 +18305,17 @@
         "additionalProperties": false,
         "description": "Runtime evidence that cannot alone establish a scientific result change.",
         "properties": {
+          "release": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release"
+          },
           "runtime_implementation": {
             "title": "Runtime Implementation",
             "type": "string"
@@ -18316,7 +18327,8 @@
         },
         "required": [
           "runtime_python",
-          "runtime_implementation"
+          "runtime_implementation",
+          "release"
         ],
         "title": "ResponseHistoryMetadata",
         "type": "object"

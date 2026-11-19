@@ -65,7 +65,9 @@ def _entry():
             "evaluator_implementation_digest": stored.pointer.implementation_digest,
             "resolver_implementation_digest": stored.manifest_resolver,
         },
-        "metadata": {"runtime_python": "3.13.7", "runtime_implementation": "CPython"},
+        "metadata": {
+            "runtime_python": "3.13.7", "runtime_implementation": "CPython", "release": None,
+        },
     }))
 
 
@@ -86,13 +88,15 @@ def test_history_comparison_keeps_implementation_and_runtime_changes_non_scienti
             "evaluator_implementation_digest": "0" * 64,
             "resolver_implementation_digest": "1" * 64,
         }),
-        "metadata": before.metadata.model_copy(update={"runtime_python": "3.13.8"}),
+        "metadata": before.metadata.model_copy(
+            update={"runtime_python": "3.13.8", "release": "sha-test"},
+        ),
     })
     diff = _compare(before, after)
     assert not diff.scientific_changed and not diff.scientific_changes
     assert {change.path for change in diff.metadata_changes} == {
         "/dependencies/evaluator_implementation_digest", "/dependencies/resolver_implementation_digest",
-        "/metadata/runtime_python",
+        "/metadata/runtime_python", "/metadata/release",
     }
 
 
@@ -253,6 +257,31 @@ def test_the_published_entry_is_stale_for_the_reasons_the_matrix_gives(history_f
                 "to_execution_id": newer["analysis_run_id"]},
     ).json()
     assert compared["before"] == older and compared["after"] == newer
+
+
+@pytest.mark.integration
+def test_history_names_the_release_that_computed_each_execution(history_fixture, monkeypatch):
+    fixture = history_fixture
+    monkeypatch.delenv("IMAGE_TAG", raising=False)
+    _admit(fixture)
+    assert _execute(fixture)[0] is None
+    monkeypatch.setenv("IMAGE_TAG", "sha-test")
+    _admit(fixture, manual=True)
+    assert _execute(fixture)[0] is None
+    newer, older = _history(fixture).json()["entries"]
+    assert (newer["metadata"]["release"], older["metadata"]["release"]) == ("sha-test", None)
+    compared = fixture.client.get(
+        f"/api/experiments/{fixture.experiment_id}/responses/{fixture.response_id}/diff",
+        params={"run_id": str(fixture.run_id), "from_execution_id": older["analysis_run_id"],
+                "to_execution_id": newer["analysis_run_id"]},
+    ).json()
+    assert not compared["scientific_changed"]
+    assert [item["path"] for item in compared["metadata_changes"]] == ["/metadata/release"]
+    monkeypatch.setenv("IMAGE_TAG", "sha-later")
+    matrix = fixture.client.get(f"/api/experiments/{fixture.experiment_id}/matrix").json()
+    assert matrix["rows"][0]["cells"][0]["freshness_reasons"] == []
+    with Session(fixture.engine) as db:
+        assert db.get(AnalysisRun, UUID(newer["analysis_run_id"])).release == "sha-test"
 
 
 @pytest.mark.integration

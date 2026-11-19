@@ -269,7 +269,7 @@ export function historyEntry(overrides: Partial<ResponseHistoryEntry> = {}): Res
       evaluator_implementation_digest: digest('c'),
       resolver_implementation_digest: digest('d'),
     },
-    metadata: { runtime_python: '3.12', runtime_implementation: 'CPython' },
+    metadata: { runtime_python: '3.12', runtime_implementation: 'CPython', release: null },
     ...overrides,
   };
 }

@@ -68,6 +68,7 @@ class ResponseHistoryMetadata(ClosedStrict):
 
     runtime_python: str
     runtime_implementation: str
+    release: str | None
 
 
 class ResponsePublication(ClosedStrict):
