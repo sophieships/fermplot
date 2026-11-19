@@ -10,7 +10,7 @@ Alpha needs no corpus reload. Downgrade deletes every preview job with its subje
 and restores the old table empty.
 
 Revision ID: preview_job_kind_20261119_01
-Revises: response_job_kind_20261118_01
+Revises: drop_affected_ids_20261116_01
 Create Date: 2026-11-19
 """
 
@@ -19,7 +19,7 @@ from alembic import op
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 
 revision = "preview_job_kind_20261119_01"
-down_revision = "response_job_kind_20261118_01"
+down_revision = "drop_affected_ids_20261116_01"
 branch_labels = None
 depends_on = None
 

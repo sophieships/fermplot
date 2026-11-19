@@ -14,7 +14,7 @@ from tests.response_fixtures import responses as responses
 
 pytestmark = pytest.mark.integration
 
-PREVIOUS_REVISION = "response_job_kind_20261118_01"
+PREVIOUS_REVISION = "drop_affected_ids_20261116_01"
 
 _ADMISSION = text(
     "INSERT INTO scientific_preparation_admissions (id, workspace_id, principal_id, token,"
