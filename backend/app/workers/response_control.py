@@ -471,7 +471,7 @@ def configured_policy() -> FamilyPolicy:
     return replace(
         policy,
         lease_seconds=env_int(
-            "RESPONSE_ATTEMPT_LEASE_SECONDS", default=lease, minimum=0, blank="default"
+            "RESPONSE_JOB_LEASE_SECONDS", default=lease, minimum=0, blank="default"
         ),
         heartbeat_seconds=env_float(
             "RESPONSE_HEARTBEAT_SECONDS", default=heartbeat, minimum=0, blank="default"
@@ -497,7 +497,7 @@ def require_lease_outlasts_publication() -> None:
     publication = PUBLICATION_BUDGET_MS / 1000
     if not lease > publication + heartbeat:
         raise RuntimeError(
-            f"RESPONSE_ATTEMPT_LEASE_SECONDS {lease} must be longer than the"
+            f"RESPONSE_JOB_LEASE_SECONDS {lease} must be longer than the"
             f" {publication:g} s publication lock bound plus RESPONSE_HEARTBEAT_SECONDS"
             f" {heartbeat:g}"
         )
@@ -551,7 +551,7 @@ RESPONSE_KIND = register_kind(
         retryable=RESPONSE_TRANSIENT_FAILURES,
         slots_per_workspace=ACTIVE_LIMIT_PER_WORKSPACE,
         settled=_settled,
-        poll_setting="RESPONSE_SUPERVISOR_POLL_SECONDS",
+        poll_setting="RESPONSE_JOB_POLL_SECONDS",
         enabled=_enabled,
         configure=_configure,
     )

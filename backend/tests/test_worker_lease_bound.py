@@ -23,7 +23,7 @@ def start(monkeypatch):
     monkeypatch.setattr(workers, "create_worker_engine", engine)
 
     def start(lease_seconds: int) -> None:
-        monkeypatch.setenv("RESPONSE_ATTEMPT_LEASE_SECONDS", str(lease_seconds))
+        monkeypatch.setenv("RESPONSE_JOB_LEASE_SECONDS", str(lease_seconds))
         monkeypatch.setenv("RESPONSE_HEARTBEAT_SECONDS", str(HEARTBEAT_SECONDS))
         workers.main()
 
@@ -35,7 +35,7 @@ def start(monkeypatch):
 def test_a_lease_no_longer_than_a_publication_and_a_heartbeat_refuses_to_start(start, lease_seconds):
     with pytest.raises(RuntimeError) as refused:
         start(lease_seconds)
-    assert f"RESPONSE_ATTEMPT_LEASE_SECONDS {lease_seconds}" in str(refused.value)
+    assert f"RESPONSE_JOB_LEASE_SECONDS {lease_seconds}" in str(refused.value)
     assert f"{PUBLICATION_BUDGET_MS // 1000} s" in str(refused.value)
     assert f"RESPONSE_HEARTBEAT_SECONDS {HEARTBEAT_SECONDS}" in str(refused.value)
     assert not start.engine.called

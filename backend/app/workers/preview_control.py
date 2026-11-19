@@ -268,7 +268,7 @@ PREVIEW_KIND = register_kind(
         policy=FAMILY_POLICIES["preview"],
         release=release_job,
         poll_seconds=0.2,
-        poll_setting="RESPONSE_PREVIEW_POLL_SECONDS",
+        poll_setting="PREVIEW_JOB_POLL_SECONDS",
         enabled=_enabled,
         finishes_on_stop=True,
     )

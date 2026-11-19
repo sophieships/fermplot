@@ -319,6 +319,6 @@ ARTIFACT_KIND = register_kind(
         release=release_job,
         settled=_settled,
         poll_seconds=2.0,
-        poll_setting="ARTIFACT_SUPERVISOR_POLL_SECONDS",
+        poll_setting="ARTIFACT_JOB_POLL_SECONDS",
     )
 )
