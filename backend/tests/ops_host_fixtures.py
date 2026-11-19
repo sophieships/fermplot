@@ -79,6 +79,10 @@ case "$command" in
                 prefix="$(sed "s/.*starts_with(datname, '\([^']*\)').*/\1/" <<< "$statement")"
                 grep "^$prefix" "$state/databases" | sort || true ;;
             *pg_terminate_backend*) ;;
+            app.core.data_generation)
+                if [ -e "$state/generation" ]; then cat "$state/generation"; exit 0; fi
+                echo "/app/.venv/bin/python: No module named app.core.data_generation" >&2
+                exit 1 ;;
             *"CREATE DATABASE"*)
                 if [ -e "$state/crash-copy" ]; then exit 1; fi
                 name="$(awk '{ print $3 }' <<< "$statement")"

@@ -264,11 +264,13 @@ moves the newest `failed/` directory back into `next/`, then `up` and `swap`.
 Once the new release has served long enough to trust:
 
 ```bash
-./scripts/ops/alpha-slot.sh finish --yes
+./scripts/ops/alpha-slot.sh finish --yes --backup <snapshot-id>
 ```
 
-It refuses unless the live root holds a database and its `data-generation` matches the
-running backend's. It then checks the live stack's health and deletes the newest
-`prev/` directory and `.env.next`. Delete an old `failed/` directory by its literal path.
+It refuses, deleting nothing, without `--backup` naming the backup taken before it. It
+makes no call to AWS, so it does not check that the backup exists. It refuses unless the
+live root holds a database and its `data-generation` matches the running backend's. It
+then checks the live stack's health, appends the backup id to `~/alpha-slot.log`, and
+deletes the newest `prev/` directory and `.env.next`. Delete an old `failed/` directory by its literal path.
 `./scripts/ops/alpha-slot.sh status` shows both stacks, the generations, what `prev/`
 and `failed/` hold, and free disk.

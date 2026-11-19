@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Build a second stack (the slot) beside the live one, check it, swap it in, and undo the
 # swap (docs/ops/empty-database-bootstrap.md). Run on the box from the deploy directory:
-#   alpha-slot.sh prepare <image-tag> | up | swap | rollback | retry | finish --yes | status
+#   alpha-slot.sh prepare <image-tag> | up | swap | rollback | retry
+#                 | finish --yes --backup <snapshot-id> | status
 # swap and rollback detach from the terminal and log to ~/alpha-slot-<command>-<time>.log,
 # so a dropped ssh session does not stop them halfway. They hold the deploy lock
 # (deploy-lock.sh) from before live stops until they end.
@@ -17,6 +18,7 @@ SCRIPT="$(readlink -f "$0")"
 DEPLOY_DIR="${FERMPLOT_DEPLOY_DIR:-/srv/fermplot/deploy}"
 NEXT_PORT="${FERMPLOT_NEXT_PORT:-8081}"
 SUDO="${FERMPLOT_SUDO-sudo}"
+SLOT_LOG="$HOME/alpha-slot.log"
 NEXT_PROJECT=fermplot-next
 MARKER=data-generation
 ENTRIES=(pgdata storage backend-data corpus "$MARKER")
@@ -319,17 +321,28 @@ retry() {
 }
 
 finish() {
-    local name marker running
-    [ "${1:-}" = "--yes" ] || die "finish deletes the newest previous data; pass --yes"
+    local name marker running yes="" backup=""
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --yes) yes=1 ;;
+            --backup) [ "$#" -gt 1 ] || break; backup="$2"; shift ;;
+            *) die "usage: alpha-slot.sh finish --yes --backup <snapshot-id>" ;;
+        esac
+        shift
+    done
+    [ -n "$yes" ] || die "finish deletes the newest previous data; pass --yes"
+    [[ "$backup" =~ ^[A-Za-z0-9._:/-]+$ ]] \
+        || die "finish deletes the newest previous data; pass --backup <snapshot-id>"
     name="$(newest_in "$PREV_ROOT")"
     holds_database "$LIVE_ROOT" || die "$LIVE_ROOT holds no database"
     marker="$($SUDO cat "$LIVE_ROOT/$MARKER" 2>/dev/null || echo missing)"
     running="$(running_generation)"
     [ "$marker" = "$running" ] || die "$LIVE_ROOT/$MARKER says $marker, but the running backend reads generation $running"
     health "$LIVE_PORT"
+    echo "$(timestamp) finish: deleting $PREV_ROOT/$name; backup $backup" >> "$SLOT_LOG"
     $SUDO rm -rf -- "${PREV_ROOT:?}/${name:?}"
     rm -f -- .env.next
-    echo "Deleted $PREV_ROOT/$name and .env.next."
+    echo "Deleted $PREV_ROOT/$name and .env.next; backup $backup is recorded in $SLOT_LOG."
 }
 
 status() {
@@ -371,5 +384,5 @@ case "$command" in
     retry) retry ;;
     finish) finish "$@" ;;
     status) status ;;
-    *) die "usage: alpha-slot.sh prepare <image-tag> | up | swap | rollback | retry | finish --yes | status" ;;
+    *) die "usage: alpha-slot.sh prepare <image-tag> | up | swap | rollback | retry | finish --yes --backup <snapshot-id> | status" ;;
 esac
