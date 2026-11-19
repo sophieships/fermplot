@@ -807,6 +807,56 @@ def test_reprocess_replays_reversal_in_ledger_order(
 
 
 @pytest.mark.integration
+def test_reversing_a_mark_after_a_later_edit_keeps_the_edit_through_a_reprocess(
+    requires_postgres,
+    client,
+    monkeypatch,
+    tmp_path: Path,
+):
+    payload = _upload_and_ingest(client, monkeypatch, tmp_path)
+    with SessionLocal() as db:
+        target = _measurement_for_source_cell(
+            db,
+            source_id=payload["data_source_id"],
+            column_name="Glucose (g/L)",
+            row_index=0,
+        )
+        service = CorrectionService(db, workspace_id=INGEST_WORKSPACE_ID)
+        invalid = service.mark_invalid([target.cell], ctx=_ctx(), reason="Probe fault")
+        db.commit()
+        service.edit_value(
+            target.cell,
+            ctx=_ctx(),
+            reason="Corrected transcription",
+            value_numeric=14.5,
+            measurement_type_id=target.measurement_type_id,
+            unit=target.unit,
+        )
+        db.commit()
+        service.reverse_action(invalid.id, ctx=_ctx(), reason="No probe fault")
+        db.commit()
+        before = _measurement_for_source_cell(
+            db,
+            source_id=payload["data_source_id"],
+            column_name="Glucose (g/L)",
+            row_index=0,
+        )
+        assert (before.quality, before.value) == ("good", 14.5)
+
+    _enqueue_reprocess(payload["data_source_id"])
+    _run_reprocess()
+
+    with SessionLocal() as db:
+        replayed = _measurement_for_source_cell(
+            db,
+            source_id=payload["data_source_id"],
+            column_name="Glucose (g/L)",
+            row_index=0,
+        )
+        assert (replayed.quality, replayed.value) == ("good", 14.5)
+
+
+@pytest.mark.integration
 def test_correction_committed_before_replay_lock_is_replayed(
     guarded_database,
     client,
