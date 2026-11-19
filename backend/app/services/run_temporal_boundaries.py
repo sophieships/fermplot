@@ -1,24 +1,23 @@
 """Persist one run origin and keep every timestamp-shaped measurement in its frame."""
 
 import logging
+import math
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import and_, bindparam, case, func, or_, select, text, update
+from sqlalchemy import Text, and_, bindparam, case, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import TIMESTAMP
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Session
 
-from app.core.elapsed import elapsed_hours, elapsed_hours_sql, project_instant_sql
-from app.core.quality import DEFAULT_QUALITY_FILTER, missing_reading_sql
+from app.core.elapsed import elapsed_hours, elapsed_hours_sql, project_instant
+from app.core.quality import DEFAULT_QUALITY_FILTER
 from app.db.results import affected_rows
 from app.models.domain import (
+    CHANNEL_QUALITY_CODES,
     DataSource,
     DataSourceOriginProvenance,
-    Measurement,
-    MeasurementNormalized,
-    MeasurementRaw,
     ProcessPhase,
     Run,
     RunOriginKind,
@@ -32,10 +31,15 @@ logger = logging.getLogger(__name__)
 PROJECTED_TIME_SOURCE = "projected"
 
 _SOURCES = bindparam("sources", type_=ARRAY(PG_UUID(as_uuid=True)))
+_ORIGIN = bindparam("origin", type_=TIMESTAMP(timezone=True))
+_MICROSECOND = timedelta(microseconds=1)
+_CHANNEL = bindparam("channel_id", type_=PG_UUID(as_uuid=True))
+# A rebase leaves a point whose hours are within this of its instant where it is.
+_FRAME_TOLERANCE_HOURS = 1e-9
 
-# A point moves exactly when its curated row does (_out_of_frame). The divisor is float8
-# because elapsed_hours_sql binds 3600.0 as one; dividing the numeric epoch by a numeric
-# 3600 rounds differently from the curated rows.
+# A point moves on the rule a phase or sample moves on (_out_of_frame). The divisor is
+# float8 because elapsed_hours_sql binds 3600.0 as one; dividing the numeric epoch by a
+# numeric 3600 rounds differently from the phases and samples.
 _REBASE_CHANNELS = text(
     """
     UPDATE measurement_channels AS c
@@ -45,32 +49,86 @@ _REBASE_CHANNELS = text(
         SELECT c.id, array_agg(p.hours ORDER BY p.n) AS hours,
                min(p.hours) AS first_hours, max(p.hours) AS last_hours,
                (array_agg(p.value ORDER BY p.hours DESC, p.row_index DESC)
-                   FILTER (WHERE coalesce(p.condition, 0) = 0))[1] AS last_value
+                   FILTER (WHERE coalesce(p.condition, 0) = 0))[1] AS last_value,
+               count(*) FILTER (WHERE p.moved) AS points
         FROM measurement_channels AS c
         CROSS JOIN LATERAL (
-            SELECT u.n, u.value, u.row_index, u.condition,
-                   CASE WHEN abs(u.hours - f.hours) > 1e-9 THEN f.hours ELSE u.hours
-                   END AS hours
+            SELECT u.n, u.value, u.row_index, u.condition, m.moved,
+                   CASE WHEN m.moved THEN f.hours ELSE u.hours END AS hours
             FROM unnest(c.ts_utc, c.time_hours, c.value, c.row_index, c.value_condition)
                 WITH ORDINALITY AS u(ts, hours, value, row_index, condition, n)
             CROSS JOIN LATERAL (
                 SELECT extract(epoch FROM u.ts - :origin) / CAST(3600.0 AS float8) AS hours
             ) AS f
+            CROSS JOIN LATERAL (SELECT abs(u.hours - f.hours) > 1e-9 AS moved) AS m
         ) AS p
         WHERE c.data_source_id = ANY(:sources) AND c.ts_utc IS NOT NULL
         GROUP BY c.id
     ) AS moved
     WHERE c.id = moved.id AND c.time_hours IS DISTINCT FROM moved.hours
+    RETURNING moved.points
     """
-).bindparams(_SOURCES, bindparam("origin", type_=TIMESTAMP(timezone=True)))
+).bindparams(_SOURCES, _ORIGIN)
 
 _PROJECT_CHANNELS = text(
     """
     UPDATE measurement_channels SET ts_utc = NULL, time_source = :projected
     WHERE data_source_id = ANY(:sources)
       AND (ts_utc IS NOT NULL OR time_source IS DISTINCT FROM :projected)
+    RETURNING point_count
     """
 ).bindparams(_SOURCES)
+
+# A settled channel holds only good points and no person changed one, so its latest
+# default-quality hour is its last hour and no array is opened for it.
+_CHANNEL_ENDS = text(
+    """
+    SELECT c.id, c.last_time_hours, c.time_source, c.ts_utc IS NOT NULL AS stamped,
+           c.quality IS NULL AND NOT EXISTS (
+               SELECT FROM measurement_point_overrides AS o
+               WHERE o.data_source_id = c.data_source_id AND o.column_name = c.column_name
+           ) AS settled
+    FROM measurement_channels AS c
+    WHERE c.run_id = :run_id
+    ORDER BY c.last_time_hours DESC
+    """
+).bindparams(bindparam("run_id", type_=PG_UUID(as_uuid=True)))
+
+_LATEST_INSTANT = text(
+    """
+    SELECT max(u.ts)
+    FROM measurement_channels AS c CROSS JOIN LATERAL unnest(c.ts_utc) AS u(ts)
+    WHERE c.id = :channel_id
+    """
+).bindparams(_CHANNEL)
+
+# The quality of a point is the one the latest applied action that set it left
+# (docs/contracts/measurement-rw.md, "Point overrides").
+_LATEST_DEFAULT_QUALITY_HOURS = text(
+    """
+    SELECT max(p.hours)
+    FROM measurement_channels AS c
+    CROSS JOIN LATERAL unnest(c.time_hours, c.row_index, c.quality)
+        AS p(hours, row_index, quality)
+    LEFT JOIN LATERAL (
+        SELECT o.quality
+        FROM measurement_point_overrides AS o
+        JOIN curation_actions AS a ON a.id = o.curation_action_id
+        WHERE o.workspace_id = c.workspace_id AND o.data_source_id = c.data_source_id
+          AND o.column_name = c.column_name AND o.row_index = p.row_index
+          AND o.quality IS NOT NULL AND a.status = 'applied'
+        ORDER BY a.created_at DESC, a.id DESC
+        LIMIT 1
+    ) AS o ON true
+    WHERE c.id = :channel_id AND p.hours <> 'NaN'
+      AND coalesce(CAST(o.quality AS text), (:codes)[coalesce(p.quality, 0) + 1])
+          = ANY(:kept)
+    """
+).bindparams(
+    _CHANNEL,
+    bindparam("codes", list(CHANNEL_QUALITY_CODES), type_=ARRAY(Text)),
+    bindparam("kept", list(DEFAULT_QUALITY_FILTER), type_=ARRAY(Text)),
+)
 
 
 @dataclass(frozen=True)
@@ -88,7 +146,10 @@ class TemporalBoundaryResult:
 
 @dataclass(frozen=True)
 class RunOriginResult:
-    """Outcome of moving one run onto an origin: the origin, and what it cost in rows."""
+    """Outcome of moving one run onto an origin: the origin, and what it restated.
+
+    ``rows_rebased`` counts points, process phases and samples.
+    """
 
     origin_ts_utc: datetime
     changed: bool
@@ -97,7 +158,11 @@ class RunOriginResult:
 
 @dataclass(frozen=True)
 class RunTimeFramePublication:
-    """What publishing one successful generation did to the run's persisted time frame."""
+    """What publishing one successful generation did to the run's persisted time frame.
+
+    ``rows_rebased`` counts points, process phases and samples; ``rows_projected`` counts
+    points.
+    """
 
     origin_ts_utc: datetime | None
     origin_changed: bool
@@ -184,18 +249,6 @@ def _run_sources(session: Session, run_id) -> _RunSources:
     return _RunSources(absolute=absolute, relative=relative)
 
 
-def _has_relative_lineage(source_ids: list):
-    """Correlate a curated row to its normalized parent by primary key, not by an id set."""
-    return (
-        select(1)
-        .where(
-            MeasurementNormalized.id == Measurement.normalized_measurement_id,
-            MeasurementNormalized.data_source_id.in_(source_ids),
-        )
-        .exists()
-    )
-
-
 def _execute_all(session: Session, statements) -> int:
     """Run set-based statements in order and total the rows they touched."""
     return sum(
@@ -209,16 +262,12 @@ def rebase_timestamp_measurements(
     run: Run,
     origin_ts_utc: datetime,
 ) -> int:
-    """Restate elapsed hours from the absolute instant every affected row already carries.
+    """Restate elapsed hours from the absolute instant every affected point already carries.
 
-    Covers all three measurement layers plus process phases and samples, because
-    the frontend reads the relative value in preference to the absolute one and
-    would otherwise plot a phase or a sample in the pre-rebase frame.
+    Covers channel rows plus process phases and samples, because the frontend reads the
+    relative value in preference to the absolute one and would otherwise plot a phase or
+    a sample in the pre-rebase frame.
     """
-    sources = _run_sources(session, run.id)
-    raw_hours = elapsed_hours_sql(MeasurementRaw.ts_utc, origin_ts_utc)
-    normalized_hours = elapsed_hours_sql(MeasurementNormalized.ts_utc, origin_ts_utc)
-    curated_hours = elapsed_hours_sql(Measurement.ts_utc, origin_ts_utc)
     phase_start_hours = _phase_bound_hours(
         ProcessPhase.start_ts_utc,
         ProcessPhase.start_time_hours,
@@ -234,33 +283,13 @@ def rebase_timestamp_measurements(
         origin_ts_utc,
     )
     sample_hours = elapsed_hours_sql(Sample.sample_ts_utc, origin_ts_utc)
-    session.execute(_REBASE_CHANNELS, {"sources": sources.absolute, "origin": origin_ts_utc})
-    return _execute_all(
+    points = session.execute(
+        _REBASE_CHANNELS,
+        {"sources": _run_sources(session, run.id).absolute, "origin": origin_ts_utc},
+    ).scalars()
+    return sum(points) + _execute_all(
         session,
         (
-            update(MeasurementRaw)
-            .where(
-                MeasurementRaw.data_source_id.in_(sources.absolute),
-                MeasurementRaw.ts_utc.is_not(None),
-                _out_of_frame(MeasurementRaw.time_hours, raw_hours),
-            )
-            .values(time_hours=raw_hours),
-            update(MeasurementNormalized)
-            .where(
-                MeasurementNormalized.data_source_id.in_(sources.absolute),
-                MeasurementNormalized.ts_utc.is_not(None),
-                _out_of_frame(MeasurementNormalized.time_hours, normalized_hours),
-            )
-            .values(time_hours=normalized_hours),
-            update(Measurement)
-            .where(
-                Measurement.run_id == run.id,
-                Measurement.ts_utc.is_not(None),
-                Measurement.normalized_measurement_id.is_not(None),
-                ~_has_relative_lineage(sources.relative),
-                _out_of_frame(Measurement.time_hours, curated_hours),
-            )
-            .values(time_hours=curated_hours),
             update(ProcessPhase)
             .where(
                 ProcessPhase.run_id == run.id,
@@ -288,65 +317,82 @@ def rebase_timestamp_measurements(
     )
 
 
-def project_relative_frame_timestamps(
-    session: Session,
-    run: Run,
-    origin_ts_utc: datetime,
-) -> int:
-    """Give relative-frame rows the absolute instants a declared origin implies.
+def project_relative_frame_timestamps(session: Session, run: Run) -> int:
+    """Mark the channel rows of relative-frame sources as projected onto a declared origin.
 
-    A declared origin is the physical anchor the run-time-origin contract
-    section allows, so ``origin + time_hours`` is the instant of a row whose file
-    never supplied one, recorded with ``time_source = 'projected'``. Elapsed
-    hours stay authoritative and are never rewritten here, which is why
-    re-running this after a reprocess reproduces the same ``ts_utc``.
-
-    ``measurements_raw`` has no ``time_source`` column, so only the normalized
-    and curated layers carry the marker.
+    A declared origin is the physical anchor the run-time-origin contract section
+    allows, so ``origin + time_hours`` is the instant of a point whose file never
+    supplied one. A projected channel row stores no instants: the readers derive each
+    one from the run origin, so a later origin needs no rewrite. Elapsed hours stay
+    authoritative and are never rewritten here.
     """
-    relative_sources = _run_sources(session, run.id).relative
-    raw_ts = project_instant_sql(MeasurementRaw.time_hours, origin_ts_utc)
-    normalized_ts = project_instant_sql(MeasurementNormalized.time_hours, origin_ts_utc)
-    curated_ts = project_instant_sql(Measurement.time_hours, origin_ts_utc)
-    session.execute(
-        _PROJECT_CHANNELS, {"sources": relative_sources, "projected": PROJECTED_TIME_SOURCE}
+    points = session.execute(
+        _PROJECT_CHANNELS,
+        {"sources": _run_sources(session, run.id).relative, "projected": PROJECTED_TIME_SOURCE},
+    ).scalars()
+    return sum(points)
+
+
+def _latest_default_quality_hours(session: Session, run: Run) -> float | None:
+    """Return the run's largest good or suspect hour after point overrides.
+
+    No point of a channel is later than the channel's last hour, so a channel is opened
+    only while its last hour is above the best answer found so far.
+    """
+    session.flush()
+    ends = session.execute(_CHANNEL_ENDS, {"run_id": run.id}).all()
+    best = max(
+        (end.last_time_hours for end in ends if _is_settled(end)),
+        default=None,
     )
-    return _execute_all(
-        session,
-        (
-            update(MeasurementRaw)
-            .where(
-                MeasurementRaw.data_source_id.in_(relative_sources),
-                MeasurementRaw.time_hours.is_not(None),
-                MeasurementRaw.ts_utc.is_distinct_from(raw_ts),
-            )
-            .values(ts_utc=raw_ts),
-            update(MeasurementNormalized)
-            .where(
-                MeasurementNormalized.data_source_id.in_(relative_sources),
-                MeasurementNormalized.time_hours.is_not(None),
-                or_(
-                    MeasurementNormalized.ts_utc.is_distinct_from(normalized_ts),
-                    MeasurementNormalized.time_source.is_distinct_from(PROJECTED_TIME_SOURCE),
-                ),
-            )
-            .values(ts_utc=normalized_ts, time_source=PROJECTED_TIME_SOURCE),
-            # Selected through lineage, never by a NULL normalized_measurement_id:
-            # that foreign key is ON DELETE SET NULL, so NULL means the lineage
-            # was cut, not that the row stands in a relative frame. A row with no
-            # lineage is touched by neither the projection nor the rebase.
-            update(Measurement)
-            .where(
-                Measurement.run_id == run.id,
-                _has_relative_lineage(relative_sources),
-                or_(
-                    Measurement.ts_utc.is_distinct_from(curated_ts),
-                    Measurement.time_source.is_distinct_from(PROJECTED_TIME_SOURCE),
-                ),
-            )
-            .values(ts_utc=curated_ts, time_source=PROJECTED_TIME_SOURCE),
-        ),
-    )
+    for end in ends:
+        if _is_settled(end):
+            continue
+        if best is not None and end.last_time_hours <= best:
+            break
+        found = session.execute(
+            _LATEST_DEFAULT_QUALITY_HOURS, {"channel_id": end.id}
+        ).scalar_one()
+        if found is not None and (best is None or found > best):
+            best = found
+    return best
+
+
+def _is_settled(end) -> bool:
+    return end.settled and not math.isnan(end.last_time_hours)
+
+
+def _latest_instant(session: Session, run: Run, origin: datetime) -> datetime | None:
+    """Return the run's latest instant of any quality, stored or projected.
+
+    A stored instant is at most the frame tolerance after ``origin`` plus the point's
+    hours, so a channel's instants are opened only while that bound on its last hour is
+    after the best answer found so far. The bound adds a microsecond because an instant
+    is rounded to one.
+    """
+    ends = session.execute(_CHANNEL_ENDS, {"run_id": run.id}).all()
+    projected = [
+        end.last_time_hours
+        for end in ends
+        if not end.stamped
+        and end.time_source == PROJECTED_TIME_SOURCE
+        and not math.isnan(end.last_time_hours)
+    ]
+    best = project_instant(max(projected), origin) if projected else None
+    for end in ends:
+        if not end.stamped:
+            continue
+        last = end.last_time_hours
+        if (
+            best is not None
+            and not math.isnan(last)
+            and project_instant(last + _FRAME_TOLERANCE_HOURS, origin) + _MICROSECOND <= best
+        ):
+            break
+        found = _as_utc(session.execute(_LATEST_INSTANT, {"channel_id": end.id}).scalar_one())
+        if found is not None and (best is None or found > best):
+            best = found
+    return best
 
 
 def refresh_run_temporal_boundaries(
@@ -359,9 +405,9 @@ def refresh_run_temporal_boundaries(
     """Restate a run's boundaries as its origin and its latest absolute measurement.
 
     The duration is measured from 0 h: from the origin to the latest timestamped
-    measurement of any quality for a run with an origin, and the latest finite good or
-    suspect ``time_hours`` for a run without one. A negative duration means the inputs
-    disagree and is stored as NULL.
+    point of any quality for a run with an origin, and the latest good or suspect
+    ``time_hours`` for a run without one, after point overrides. A negative duration
+    means the inputs disagree and is stored as NULL.
     """
     origin = _as_utc(run.origin_ts_utc)
     if origin is None:
@@ -370,19 +416,9 @@ def refresh_run_temporal_boundaries(
             run.id,
         )
         result = TemporalBoundaryResult(None, None)
-        duration_hours = session.execute(
-            select(func.max(Measurement.time_hours)).where(
-                Measurement.run_id == run.id,
-                Measurement.quality.in_(DEFAULT_QUALITY_FILTER),
-                ~missing_reading_sql(Measurement.time_hours),
-            )
-        ).scalar_one()
+        duration_hours = _latest_default_quality_hours(session, run)
     else:
-        max_ts_utc = _as_utc(
-            session.execute(
-                select(func.max(Measurement.ts_utc)).where(Measurement.run_id == run.id)
-            ).scalar_one()
-        )
+        max_ts_utc = _latest_instant(session, run, origin)
         result = TemporalBoundaryResult(origin, max_ts_utc or origin)
         duration_hours = None if max_ts_utc is None else elapsed_hours(max_ts_utc, origin)
     if not dry_run:
@@ -454,7 +490,7 @@ def declare_run_origin(
     run.origin_ts_utc = origin
     run.origin_kind = RunOriginKind.DECLARED
     rows_rebased = rebase_timestamp_measurements(session, run, origin)
-    rows_rebased += project_relative_frame_timestamps(session, run, origin)
+    rows_rebased += project_relative_frame_timestamps(session, run)
     refresh_run_temporal_boundaries(session, run)
     return RunOriginResult(origin, changed, rows_rebased)
 
@@ -477,7 +513,7 @@ def publish_run_time_frame(
         else None
     )
     rows_projected = (
-        project_relative_frame_timestamps(session, run, _as_utc(run.origin_ts_utc))
+        project_relative_frame_timestamps(session, run)
         if run.origin_kind == RunOriginKind.DECLARED
         else 0
     )

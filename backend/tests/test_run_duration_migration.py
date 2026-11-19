@@ -1,13 +1,10 @@
-"""Revision run_duration_20261022_01 backfills the duration a boundary refresh writes."""
+"""Revision run_duration_20261022_01 backfills the stored run duration."""
 
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import create_engine, text
-from sqlalchemy.orm import Session
 
-from app.models.domain import Run
-from app.services.run_temporal_boundaries import refresh_run_temporal_boundaries
 from tests.migration_fixtures import _alembic, prepared_target
 
 pytestmark = pytest.mark.integration
@@ -107,18 +104,7 @@ def _durations(engine, ids) -> dict[str, float | None]:
     return {name: rows[run_id] for name, run_id in ids.items()}
 
 
-def _refreshed_durations(engine, ids) -> dict[str, float | None]:
-    with Session(engine) as db:
-        refreshed = {}
-        for name, run_id in ids.items():
-            run = db.get(Run, run_id)
-            refresh_run_temporal_boundaries(db, run)
-            refreshed[name] = run.duration_hours
-        db.rollback()
-    return refreshed
-
-
-def test_backfill_writes_what_a_boundary_refresh_writes(guarded_database):
+def test_backfill_writes_each_run_duration(guarded_database):
     target = prepared_target(guarded_database, "run_duration", PREVIOUS_REVISION)
     engine = create_engine(target.migration_database_url)
     try:
@@ -127,7 +113,6 @@ def test_backfill_writes_what_a_boundary_refresh_writes(guarded_database):
         upgrade = _alembic(target, "upgrade", DURATION_REVISION)
         assert upgrade.returncode == 0, upgrade.stderr
         assert _durations(engine, ids) == EXPECTED
-        assert _refreshed_durations(engine, ids) == EXPECTED
 
         downgrade = _alembic(target, "downgrade", PREVIOUS_REVISION)
         assert downgrade.returncode == 0, downgrade.stderr

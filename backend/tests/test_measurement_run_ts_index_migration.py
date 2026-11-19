@@ -4,12 +4,11 @@ from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import create_engine, event, text
+from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models.domain import Run, Workspace
-from app.services.run_temporal_boundaries import refresh_run_temporal_boundaries
+from app.models.domain import Workspace
 from tests.migration_fixtures import _alembic, prepared_target
 
 pytestmark = pytest.mark.integration
@@ -169,44 +168,3 @@ def test_refused_downgrade_below_the_revision_keeps_its_index_and_stamp(guarded_
         assert _index_state(engine) == [(oid, True)]
     finally:
         engine.dispose()
-
-
-def test_run_end_timestamp_is_read_through_the_run_ts_index(guarded_database):
-    """An older run's maximum must not walk down the newer runs' timestamps."""
-    engine = create_engine(guarded_database.migration_database_url)
-    try:
-        older_run_id = _seed_two_runs(engine, minutes=2000)
-        with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as connection:
-            connection.exec_driver_sql("ANALYZE measurements")
-
-        statements: list[tuple[str, object]] = []
-
-        def capture(conn, cursor, statement, parameters, context, executemany):
-            if "max(measurements.ts_utc)" in statement:
-                statements.append((statement, parameters))
-
-        event.listen(engine, "before_cursor_execute", capture)
-        with Session(engine) as session:
-            result = refresh_run_temporal_boundaries(
-                session, session.get(Run, older_run_id), dry_run=True
-            )
-        event.remove(engine, "before_cursor_execute", capture)
-
-        # Minute 1999 after 2025-01-01 00:00 is 2025-01-02 09:19.
-        assert result.end_ts_utc == datetime(2025, 1, 2, 9, 19, tzinfo=timezone.utc)
-        [(statement, parameters)] = statements
-        with engine.connect() as connection:
-            document = connection.exec_driver_sql(
-                f"EXPLAIN (FORMAT JSON) {statement}", parameters
-            ).scalar_one()
-    finally:
-        engine.dispose()
-
-    scans = []
-    nodes = [document[0]["Plan"]]
-    while nodes:
-        node = nodes.pop()
-        if "Index Name" in node:
-            scans.append(node["Index Name"])
-        nodes.extend(node.get("Plans", []))
-    assert scans == ["idx_measurements_run_id_ts_utc"], document

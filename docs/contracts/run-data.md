@@ -182,8 +182,8 @@ statement fetches the channel rows of the selection with their point arrays in
 PostgreSQL's binary array form; it applies resolved-workspace ownership, run, metric
 and acquisition, and leaves out a row that lies wholly outside the requested hour
 window. A channel whose time is projected stores no instants; the reader gives
-each point the run origin plus its elapsed hours, the instant its curated row
-holds (`source-interpretation.md`, "Projected instant amendment"). The reader then
+each point the run origin plus its elapsed hours
+(`source-interpretation.md`, "Projected instant amendment"). The reader then
 lays the applied point overrides over the stored points
 (`measurement-rw.md`, "Point overrides") and applies quality, the hour window, the
 comparison phase, eligibility, the counts and the reduction above to the arrays.
@@ -963,7 +963,8 @@ finite good or suspect `time_hours`, the default quality set above; it is null w
 the run has no such row. A negative value is stored as null.
 
 A run with an origin counts measurements of every quality, as its boundaries do. A run
-without one counts good and suspect rows only. Declaring an origin on a relative run can
+without one counts good and suspect rows only. Both read the channel rows, the second
+after point overrides. Declaring an origin on a relative run can
 therefore change its duration: a run with rows at 20 h (good) and 60 h (invalid) stores
 20 h before the origin is declared and 60 h after.
 

@@ -810,10 +810,10 @@ def test_run_list_default_science_excludes_bad_extrema(guarded_database, monkeyp
                 value_numeric=1_000_000.0,
             )
         )
-        refresh_run_temporal_boundaries(db, db.get(Run, UUID(run_id)))
         establish_scientific_read_fixture(
             db, run_ids=db.scalars(select(Measurement.run_id).distinct()).all()
         )
+        refresh_run_temporal_boundaries(db, db.get(Run, UUID(run_id)))
         db.commit()
     with TestClient(app) as client:
         summary = client.get(

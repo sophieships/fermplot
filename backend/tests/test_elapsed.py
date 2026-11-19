@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 from hypothesis import HealthCheck, example, given, settings, strategies as st
-from sqlalchemy import Float, create_engine, literal, select
+from sqlalchemy import Float, create_engine, literal, select, text
 from sqlalchemy.dialects.postgresql import TIMESTAMP
 
 from app.core.elapsed import (
@@ -15,7 +15,6 @@ from app.core.elapsed import (
     elapsed_origin,
     parse_day_bound,
     project_instant,
-    project_instant_sql,
     validate_hour_window,
 )
 from app.kernel.refusals import Refusal
@@ -145,7 +144,12 @@ _property_settings = settings(
 @example(hours=1 / 7, origin=datetime(2024, 3, 9, 23, 59, 59, 999999, tzinfo=UTC))
 @_property_settings
 def test_project_instant_matches_postgresql_to_the_microsecond(postgres, hours, origin):
-    in_postgres = postgres.scalar(select(project_instant_sql(literal(hours, Float), origin)))
+    in_postgres = postgres.scalar(
+        select(
+            literal(origin, TIMESTAMP(timezone=True))
+            + literal(hours, Float) * text("INTERVAL '1 hour'")
+        )
+    )
 
     assert project_instant(hours, origin) == in_postgres
 

@@ -30,11 +30,11 @@ Keep three layers. The curated row carries everything a reader needs to interpre
 value.
 
 - Raw and normalized rows are written by the generation that owns them and are not
-  immutable. Two writers update them in place: a new run origin restates `time_hours` and
-  fills a projected `ts_utc` on all three layers (`rebase_timestamp_measurements` and
-  `project_relative_frame_timestamps` in `services/run_temporal_boundaries.py`), and
-  unit-evidence restamping rewrites `norm_metadata` on normalized rows
-  (`restamp_superseded_evidence` in `services/scientific_readiness.py`).
+  immutable. One writer updates them in place: unit-evidence restamping rewrites
+  `norm_metadata` on normalized rows (`restamp_superseded_evidence` in
+  `services/scientific_readiness.py`). A new run origin restates the channel rows only
+  (`services/run_temporal_boundaries.py`), so the `time_hours` of a raw, normalized or
+  curated row is the one its generation wrote.
 
 - `measurements.value_condition` is copied from the normalized row when the curated row
   is written, under the corrected CHECK

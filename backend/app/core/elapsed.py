@@ -4,8 +4,7 @@ import math
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import ColumnElement, func, literal, text
-from sqlalchemy.dialects.postgresql import TIMESTAMP
+from sqlalchemy import ColumnElement, func
 
 from app.kernel.refusals import Refusal, RefusalKind
 
@@ -25,11 +24,6 @@ def project_instant(hours: float, origin: datetime) -> datetime:
     # PostgreSQL rounds the interval microseconds after binary64 multiplication;
     # timedelta(hours=...) rounds differently at some fractional microseconds.
     return origin.astimezone(UTC) + timedelta(microseconds=round(hours * 3_600_000_000))
-
-
-def project_instant_sql(hours: ColumnElement[float], origin: datetime) -> ColumnElement[datetime]:
-    """Build the PostgreSQL expression placing elapsed hours on ``origin``."""
-    return literal(origin, TIMESTAMP(timezone=True)) + hours * text("INTERVAL '1 hour'")
 
 
 def elapsed_origin(

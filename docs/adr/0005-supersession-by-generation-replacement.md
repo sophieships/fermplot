@@ -38,8 +38,9 @@ Three writers change a generation's rows in place, and only these:
   reversal. It changes `quality` and metadata, and `edit_value`
   (`services/correction_service.py`) replaces the curated value itself. Curation never
   changes a raw, normalized or channel row.
-- A new run origin restates `time_hours` and fills a projected `ts_utc` on all three
-  layers, and restates the channel rows to match (`services/run_temporal_boundaries.py`).
+- A new run origin restates `time_hours` on the channel rows, and marks the channel rows
+  of a relative source as projected (`services/run_temporal_boundaries.py`). It changes no
+  raw, normalized or curated row.
 - Unit-evidence restamping rewrites `norm_metadata` on normalized rows
   (`restamp_superseded_evidence`, `services/scientific_readiness.py`) and copies the
   evidence onto a channel row once every point of the channel carries it.
