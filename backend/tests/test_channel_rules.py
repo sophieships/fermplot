@@ -2,16 +2,21 @@
 
 import json
 from collections import Counter
+from fractions import Fraction
+from uuid import UUID
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.api import upload_options
 from app.core.layout_profile.grammar import parse_profile
 from app.db.database import engine
 from app.models.domain import (
+    IngestionJob,
+    MeasurementChannel,
     MeasurementType,
+    Unit,
 )
 from tests.channel_rules_fixtures import (
     GLUCOSE,
@@ -26,6 +31,7 @@ from tests.channel_rules_fixtures import (
     source_state,
     uploaded,
 )
+from tests.layout_profile_fixtures import HOURS, document, value
 from tests.unit_resolution_support import keyed, run_data_admission
 from tests.upload_fixtures import (
     _approved_revision,
@@ -42,13 +48,40 @@ from tests.upload_fixtures import (
 
 pytestmark = pytest.mark.integration
 
+TEMP = "Temp"
+TEMP_LAYOUT = document(["Time (h)", TEMP], [HOURS, value()], units="row_below_header")
 
-def _preview(client, headers, staged_id, channels):
+
+def _preview(client, headers, staged_id, channels, layout=LAYOUT):
     return client.post(
         f"/api/source-files/{staged_id}/preview",
-        json={"layout_profile": LAYOUT, "timezone": "UTC", "channels": channels},
+        json={"layout_profile": layout, "timezone": "UTC", "channels": channels},
         headers=headers,
     )
+
+
+def _temperatures(unit: str, reading: float) -> bytes:
+    return f"Time (h),{TEMP}\nh,{unit}\n0,{reading}\n1,{reading}\n".encode()
+
+
+def _celsius_rules() -> dict[str, dict]:
+    return {TEMP: metric_rule("temperature", "C")}
+
+
+def _celsius_revision(client, headers) -> str:
+    """Add kelvin to the catalogue, then approve a revision binding the temperature to °C."""
+    with Session(engine) as db:
+        celsius = db.scalars(select(Unit).where(Unit.symbol == "C")).one()
+        kelvin = Unit(symbol="K", name="kelvin", unit_type="temperature", base_unit_id=celsius.id)
+        kelvin.set_conversion_factor(Fraction(1))
+        kelvin.set_conversion_offset(Fraction(-27315, 100))
+        db.add(kelvin)
+        db.commit()
+    staged_id = _staged(client, headers, "reactor.csv", _temperatures("C", 37))
+    _, revision_id = _approved_revision(
+        client, headers, staged_id, TEMP_LAYOUT, channels=_celsius_rules()
+    )
+    return revision_id
 
 
 def test_a_file_under_approved_rules_binds_every_channel_by_its_rule_and_ignores_the_setpoint(
@@ -202,3 +235,64 @@ def test_a_stale_pin_stops_the_upload_preview_approval_and_job_and_names_the_rul
     source = source_state(admitted)
     assert source["job"] == ("dead_letter", STALE, named)
     assert source["rows"]["normalized"] == Counter()
+
+
+@pytest.mark.parametrize(
+    ("unit", "rule"),
+    [
+        ("K", "differs from 'C'"),
+        ("degK", "is not in the unit catalog, so it cannot be matched to 'C'"),
+    ],
+)
+def test_a_file_stating_a_unit_other_than_its_rules_is_refused_and_stores_nothing(
+    profiling, client, unit, rule
+):
+    headers = profiling.session()
+    revision_id = _celsius_revision(client, headers)
+    kelvin = _temperatures(unit, 310.15)
+    staged_id = _staged(client, headers, "kelvin.csv", kelvin)
+
+    preview = _preview(client, headers, staged_id, _celsius_rules(), TEMP_LAYOUT).json()
+    job_id = uploaded(client, headers, revision_id, kelvin)
+    _ingest(refusal="the unit its channel rule declares for temperature")
+
+    message = (
+        f"Column 'Temp': unit '{unit}' {rule}, the unit its channel rule declares for temperature."
+    )
+    job = client.get(f"/api/ingestions/{job_id}", headers=headers).json()
+    source = source_state(job_id)
+    with Session(engine) as db:
+        detail = db.get_one(IngestionJob, UUID(job_id)).error_detail
+        channels = db.scalar(
+            select(func.count())
+            .select_from(MeasurementChannel)
+            .where(MeasurementChannel.data_source_id == source["source_id"])
+        )
+    assert (preview["series"], preview["refusal"]["code"], preview["refusal"]["message"]) == (
+        [],
+        "layout_unit_conflict",
+        message,
+    )
+    assert (job["status"], job["error_code"], job["safe_error_message"]) == (
+        "dead_letter",
+        "layout_unit_conflict",
+        message,
+    )
+    assert (detail["column"], detail["value"], detail["declared_unit"]) == (TEMP, unit, "C")
+    assert source["mappings"] == {}
+    assert source["rows"] == {layer: Counter() for layer in ("raw", "normalized", "curated")}
+    assert channels == 0
+
+
+@pytest.mark.parametrize("unit", ["°C", ""])
+def test_a_file_stating_its_rules_unit_or_no_unit_is_read_by_the_rule(profiling, client, unit):
+    headers = profiling.session()
+    revision_id = _celsius_revision(client, headers)
+
+    job_id = uploaded(client, headers, revision_id, _temperatures(unit, 37))
+    _ingest()
+
+    source = source_state(job_id)
+    assert source["job"] == ("completed", None, None)
+    assert source["mappings"] == {TEMP: ("profile", "temperature", "C", False, None)}
+    assert source["rows"]["curated"] == Counter({TEMP: 2})

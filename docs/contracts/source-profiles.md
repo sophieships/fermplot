@@ -33,6 +33,12 @@ goes to the metric resolver. A rule is one of:
 - `{"action": "ignore", "reason"}`, with `reason` one of `setpoint`, `controller_output`
   and `not_wanted`: the channel keeps its raw rows and normalises to nothing.
 
+A metric rule binds only a channel whose file states no unit, or a unit whose symbol or
+alias the catalogue resolves to the rule's unit. A channel stating any other unit, or a
+symbol the catalogue does not hold, refuses the read with `layout_unit_conflict`, naming
+the `column`, the file's unit (`value`) and the rule's (`declared_unit`): the preview
+carries the refusal, and the job fails and stores nothing.
+
 A preview or proposal may send a metric rule without its fingerprints; the server pins
 each missing one to the catalogue as it stands, and keeps one the client sent, so a rule
 copied from a revision keeps the pin it was reviewed against. A rule naming a metric that

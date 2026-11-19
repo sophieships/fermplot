@@ -266,10 +266,7 @@ def _read_preview(
     producer: ProfiledTableProducer,
     result: ParseResult,
 ) -> SourceFilePreview:
-    stale = stale_rules(db, rules)
-    if not result["success"] or stale:
-        code = RULES_STALE if stale else result["error_code"]
-        context = {"rules": stale} if stale else result.get("error_context") or {}
+    def refused(code: str, context: Mapping[str, Any]) -> SourceFilePreview:
         return SourceFilePreview(
             id=row.id,
             sha256=row.sha256,
@@ -279,6 +276,11 @@ def _read_preview(
             accounting=None,
             refusal=refusal_read(code, safe_failure_message(code, context), context),
         )
+
+    stale = stale_rules(db, rules)
+    if not result["success"] or stale:
+        code = RULES_STALE if stale else result["error_code"]
+        return refused(code, {"rules": stale} if stale else result.get("error_context") or {})
     gathered: dict[str, _Channel] = {}
     for record in result["raw_records"]:
         channel = gathered.get(record["column_name"])
@@ -286,10 +288,13 @@ def _read_preview(
             channel = gathered[record["column_name"]] = _Channel(record)
         channel.add(record)
     metrics, units = MetricResolver(db), load_unit_resolver(db)
-    bindings = {
-        name: bind_channel(db, rules, producer, metrics, units, name, gathered[name].unit_raw)
-        for name in sorted(gathered)
-    }
+    try:
+        bindings = {
+            name: bind_channel(db, rules, producer, metrics, units, name, gathered[name].unit_raw)
+            for name in sorted(gathered)
+        }
+    except LayoutRefusal as exc:
+        return refused(exc.code, exc.context)
     fingerprints = unit_evidence_fingerprints(db)
     withheld = {name: _withheld(bound, units, fingerprints) for name, bound in bindings.items()}
     catalogue = {unit.id: unit for unit in db.scalars(select(Unit))}
@@ -382,7 +387,8 @@ def read_staged_file(
     """Read a staged file in full under a profile, and bind its channels as normalisation would.
 
     A channel with a rule binds by it; the others go to the resolver. Rules with a stale
-    pin bind nothing: the preview carries the refusal ingestion would record.
+    pin, or a channel stating a unit other than its rule's, bind nothing: the preview
+    carries the refusal ingestion would record.
 
     The producer that ingestion runs reads every row, so a refusal anywhere in the file
     comes back with the code, message and cell the ingestion job would record. Readings

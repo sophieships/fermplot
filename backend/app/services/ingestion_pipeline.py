@@ -27,6 +27,7 @@ from app.core.ingestion_status import (
     IngestionJobStatus,
 )
 from app.core.layout_profile.fingerprint import fingerprint
+from app.core.layout_profile.refusal import LayoutRefusal
 from app.core.parse_refusal_codes import DUPLICATE_TIMESTAMP_CODE
 from app.core.performance import performance_timing_enabled, process_memory_bytes
 from app.core.quality import build_validation_flag
@@ -1038,9 +1039,15 @@ class IngestionPipeline:
                 continue
 
             unit_raw = column_units[col_name]
-            resolved = bind_channel(
-                self._db, rules, producer, resolver, unit_resolver, col_name, unit_raw
-            )
+            try:
+                resolved = bind_channel(
+                    self._db, rules, producer, resolver, unit_resolver, col_name, unit_raw
+                )
+            except LayoutRefusal as exc:
+                self._fail_step(job, step, str(exc), code=exc.code, context=exc.context)
+                raise CodedIngestionInputError(
+                    str(exc), code=exc.code, context=exc.context
+                ) from exc
             if resolved is None:
                 continue
             mapping = MetricMapping(

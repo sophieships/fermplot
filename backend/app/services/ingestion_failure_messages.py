@@ -93,7 +93,7 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
         "layout_tag_missing": "The file has a row with no channel tag.",
         "layout_unit_changed": "A channel's unit changes partway through the file.",
         "layout_unit_conflict": (
-            "An analyte column's unit in the file differs from the layout profile's."
+            "A column's unit in the file differs from the unit its profile declares."
         ),
         "layout_unit_missing": (
             "An analyte column has no unit in the file or in the layout profile."
@@ -176,6 +176,11 @@ def _named_refusal_message(code: str, detail: Mapping[str, object]) -> str | Non
         return (
             f"Column {_quoted(detail['column'])} comes before the first 'Time (h)' or "
             "'Timestamp' column, so its readings have no time."
+        )
+    if code == "layout_unit_conflict" and detail.get("row") is None and "rule" in detail:
+        return (
+            f"Column {_quoted(detail.get('column'))}: unit {_quoted(detail.get('value'))} "
+            f"{detail['rule']}."
         )
     whole = (
         _whole_file_message(code, detail)
