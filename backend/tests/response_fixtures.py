@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from threading import Event, Thread
 from functools import partial
 from time import monotonic, sleep
+from types import SimpleNamespace
 from unittest import mock
 from uuid import UUID, uuid4
 
@@ -35,6 +36,7 @@ from app.workers.job_kinds import JobKind
 from app.workers.job_loop import KindLoop
 from app.workers.job_queue import JobClaim, JobRefused, transact
 from app.workers.response_control import RESPONSE_KIND, ResponseGuard, run_attempt
+from tests.retained_execution_fixtures import attach_retained_source, retained_run
 
 
 IN_PROCESS_WALL_SECONDS = 600
@@ -217,6 +219,67 @@ def _queued_jobs(client, engine, catalogue, *, runs):
     admitted = _recompute(client, experiment_id, selection)
     assert admitted.status_code == 202, admitted.text
     return experiment_id
+
+
+@pytest.fixture
+def retained_study(responses, guarded_database, tmp_path):
+    """Admit one response job over a run with a retained source, so it can really publish."""
+    client, engine, actor, catalogue = responses
+    created = client.post(
+        "/api/experiments",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"name": "Retained study", "experiment_type": "optimization"},
+    )
+    experiment_id = UUID(created.json()["result"]["id"])
+    with Session(engine) as db:
+        metric = db.get(MeasurementType, catalogue["metric_id"])
+        run = retained_run(
+            db,
+            metric,
+            name="Retained run",
+            experiment_id=experiment_id,
+            unit_id=catalogue["unit_id"],
+        )
+        attach_retained_source(db, run, tmp_path)
+        db.commit()
+        run_id = run.id
+    plan = {"source_unit_ids": [catalogue["unit_id"]]}
+    registration_id = _activate_plan(engine, catalogue, **plan)
+    written = _put_responses(
+        client,
+        experiment_id,
+        {"responses": [{
+            "label": "Mean", "position": 1, "is_primary": True,
+            "spec": _spec(catalogue, "sample_mean:v1"),
+        }]},
+    )
+    assert written.status_code == 200, written.text
+    definition = _versions(client, experiment_id)["Mean"]
+    selection = {"run_ids": [str(run_id)], "spec_version_ids": [definition["active_spec"]["id"]]}
+    admitted = _recompute(client, experiment_id, selection)
+    assert admitted.status_code == 202, admitted.text
+    return SimpleNamespace(
+        client=client, engine=engine, root=tmp_path, database_url=guarded_database.database_url,
+        experiment_id=experiment_id, run_id=run_id, response_id=definition["id"],
+        selection=selection, catalogue=catalogue, plan=plan,
+        registration_id=registration_id, job_id=response_job(engine)[1].id,
+        principal_id=actor.id, receipt_id=UUID(admitted.headers["Command-Receipt-ID"]),
+    )
+
+
+def publish_under_second_plan(study) -> UUID:
+    """Activate a second plan, then admit, claim and publish the study's cell under it.
+
+    Returns the second plan's registration id.
+    """
+    second = _activate_plan(
+        study.engine, study.catalogue, **study.plan, rationale="A second reviewed plan"
+    )
+    admitted = _recompute(study.client, study.experiment_id, study.selection)
+    assert admitted.status_code == 202, admitted.text
+    claim = claim_response(study.engine, owner="second-plan")
+    assert run_claimed(claim, database_url=study.database_url, storage_root=study.root) is None
+    return second
 
 
 def response_kind(**policy) -> JobKind:
