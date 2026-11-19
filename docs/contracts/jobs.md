@@ -74,7 +74,9 @@ and `finish` and `release` return nothing.
 A claim also fixes the job's SQL and wall deadlines from the kind's policy. They are never
 renewed. `finish` refuses `succeeded` once the lease or the wall deadline has run out,
 and the kind publishes its result in the same transaction as `finish`, so a result is
-never published under a lost lease.
+never published under a lost lease. `finish` reads the database clock when it runs and the
+job row stays locked until the commit, so `reap` cannot end the job in between; the commit
+lands after the wall deadline only by the time the transaction takes after `finish`.
 
 ## Slots
 

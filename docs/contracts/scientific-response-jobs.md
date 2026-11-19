@@ -719,10 +719,12 @@ database's deadline when no worker claims the preview.
 SIGTERM or SIGINT to the worker sets its stopping event. The response job thread's watch
 then sets its body's stop event, the body's guard refuses with `worker_stopped` at its
 next checkpoint, and the thread terminates the registered backend by identity and
-releases the claim as `worker_stopped`. An unconfirmed backend keeps the job `running` for
-the reaper. A `worker_stopped` job requeues within the same three attempts; a job with a
-cancellation request becomes `cancelled`, and a job that had already published keeps
-`succeeded`. A running preview is left to finish within its ten seconds.
+releases the claim as `worker_stopped`. A `worker_stopped` job requeues within the same
+three attempts; a job with a cancellation request becomes `cancelled`, and a job that had
+already published keeps `succeeded`. While attempts remain, an unconfirmed backend keeps
+the job `running` for the reaper. On the last attempt the job ends `failed` with
+`worker_stopped` and keeps the backend registered, and with it the slot, until the reaper
+confirms the backend gone. A running preview is left to finish within its ten seconds.
 
 The worker's compose `stop_grace_period`, 75 s, outlasts a publication's 60 s lock bound
 and the release after it, so a redeploy releases a running job as `worker_stopped` instead

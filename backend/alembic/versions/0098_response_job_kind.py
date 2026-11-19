@@ -9,7 +9,9 @@ its batch's. The attempt table and its guard go.
   because the worker that ran it stops for the deploy. A ``running`` job whose
   cancellation was requested ends ``cancelled``, and one already at its attempt limit
   ends ``failed`` with ``lease_expired``. A job whose state changes here advances its
-  control revision by one, so an ETag read before the deploy no longer matches it.
+  control revision by one, so an ETag read before the deploy no longer matches it. No
+  attempt's registered backend is carried over: the deploy ends every session on the
+  database before it migrates.
 - A terminal job keeps its state, finish time, cancel request, failure code and detail.
   The retired code ``supervisor_lost`` becomes ``lease_expired``, and
   ``child_identity_mismatch`` and ``child_start_failed`` become ``internal_error``.
