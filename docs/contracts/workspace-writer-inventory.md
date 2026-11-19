@@ -84,9 +84,11 @@ an approval read their example's preview before the command, after `replay_comma
 replay never previews again; the handler locks the profile and re-checks its state. An upload or a split that names `source_profile_revision_id`
 share-locks the revision's profile in its command (`approved_revision`,
 `app/services/source_profiles.py`) and records the revision on each data source it
-inserts (`docs/contracts/source-profiles.md`). `data_source.channel_rules.apply`
-(`app/api/channel_rules_commands.py`) share-locks the revision's profile the same way,
-moves the source's rules pin and queues a reprocess through `run_queue_command`.
+inserts (`docs/contracts/source-profiles.md`). Its state is checked after step 5, so a
+retry of a committed upload or split replays once the profile is retired or its rules
+are stale. `data_source.channel_rules.apply` (`app/api/channel_rules_commands.py`)
+share-locks the revision's profile the same way, moves the source's rules pin and queues
+a reprocess through `run_queue_command`.
 
 ## Platform commands
 

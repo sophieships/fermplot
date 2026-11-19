@@ -122,22 +122,23 @@ and keeps its name and its history.
 
 ## Uploads
 
-`POST /api/upload` takes `source_profile_revision_id` in place of `layout_profile`;
-naming both is `422 upload_layout_conflict`. The revision must be approved, in the
-caller's workspace, on a live profile, with no stale rule: otherwise `409
-source_profile_revision_not_approved` with its state, `409 source_profile_retired`, `409
-source_profile_rules_stale`, or a generic `404` for a revision in another workspace. The
-server reads the layout from the revision, freezes it into the source's interpretation
-exactly as an inline layout would, and records the revision on the data source
-(`data_sources.source_profile_revision_id`, a same-workspace composite foreign key frozen
-with the other interpretation columns). The upload's command checks the revision again
-under a share lock on its profile, so a retirement or a catalogue change that commits
-first refuses the upload. The upload response names the profile and the revision it is
-read under (`source_profile`: the profile's `id` and `name`, the revision's `id` and
-`revision_number`), null for a source read under no profile. Each source that
-`GET /api/runs/{run_id}/data-sources` lists names it the same way. A split takes the
-revision in place of its inline layout, with the same refusals, and records it on each
-series' source (`retained-scientific-inputs.md`, "Splitting a staged file into runs").
+`POST /api/upload` takes `source_profile_revision_id` in place of `layout_profile`; naming
+both is `422 upload_layout_conflict`, and a revision in another workspace is a generic
+`404`. The server reads the layout from the revision, freezes it into the source's
+interpretation exactly as an inline layout would, and records the revision on the data
+source (`data_sources.source_profile_revision_id`, a same-workspace composite foreign key
+frozen with the other interpretation columns). The upload's command checks the revision
+under a share lock on its profile, after its replay step (`workspace-writer-inventory.md`,
+step 5): it must be approved, on a live profile, with no stale rule, otherwise `409
+source_profile_revision_not_approved` with its state, `409 source_profile_retired` or `409
+source_profile_rules_stale`. A retirement or a catalogue change that commits first refuses
+a new upload, and a retry of a committed upload replays its receipt. The upload response
+names the profile and the revision it is read under (`source_profile`: the profile's `id`
+and `name`, the revision's `id` and `revision_number`), null for a source read under no
+profile. Each source that `GET /api/runs/{run_id}/data-sources` lists names it the same
+way. A split takes the revision in place of its inline layout, with the same refusals, and
+records it on each series' source (`retained-scientific-inputs.md`, "Splitting a staged
+file into runs").
 
 The source's rules pin (`data_sources.channel_rules_revision_id`) starts at the same
 revision. Normalisation reads the rules from the pinned revision and nowhere else, so a
