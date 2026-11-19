@@ -201,12 +201,13 @@ def cancel_preview(db: Session, workspace_id: UUID, job_id: UUID) -> None:
 
     A job no loop claimed started nothing, so its admission finishes here; a claimed one
     keeps it until its loop frees the job's slot. A payload already published is cleared:
-    the caller that cancels never receives it.
-
-    Raises:
-        NotVisible: The workspace has no such job.
+    the caller that cancels never receives it. A job the sweep already removed needs
+    nothing.
     """
-    job = request_cancel(db, workspace_id, job_id)
+    try:
+        job = request_cancel(db, workspace_id, job_id)
+    except NotVisible:
+        return
     if job.state == JobState.CANCELLED and job.attempt_count == 0:
         release_job(db, job)
     db.execute(
@@ -221,16 +222,16 @@ def preview_outcome(db: Session, workspace_id: UUID, job_id: UUID) -> str | None
     """Return ``prepared`` or the closed reason the preview job ended with, or None while live.
 
     A failure code the queue or the loop gave the job maps onto its preview code; a
-    preview code the body gave it passes through.
+    preview code the body gave it passes through. A job already swept also gives None:
+    the sweep waits a minute past the caller's deadline, so the route's own deadline
+    answers.
     """
     job = db.execute(
         select(Job.state, Job.error_code).where(
             Job.id == job_id, Job.workspace_id == workspace_id, Job.kind == PREVIEW_JOB_KIND
         )
     ).one_or_none()
-    if job is None:
-        return "preview_internal_error"
-    if job.state in (JobState.QUEUED, JobState.RUNNING):
+    if job is None or job.state in (JobState.QUEUED, JobState.RUNNING):
         return None
     reason = job.error_code if job.state == JobState.FAILED else job.state
     if reason.startswith("preview_"):

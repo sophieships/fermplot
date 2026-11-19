@@ -51,6 +51,7 @@ from tests.preview_fixtures import (
     _claim_with_backend,
     _consume,
     _consume_on_first_poll,
+    _on_first_poll,
     _only_preview,
     _post,
     _rows,
@@ -444,6 +445,22 @@ def test_the_sweep_deletes_ended_previews_and_keeps_one_with_a_backend(
     JobReaper(engine, []).run_once()
     JobReaper(engine, []).run_once()
     assert _job_ids(engine) == []
+
+
+@pytest.mark.integration
+def test_a_caller_whose_queued_preview_was_swept_gets_the_unanswered_refusal(
+    previewable, unanswered_budget, monkeypatch, backdate_row
+):
+    def sweep_the_queued_preview():
+        job = preview_job(previewable.engine)
+        backdate_row("response_previews", job.id, HOUR, "deadline_at")
+        transact(previewable.engine, expire_preparations)
+
+    _on_first_poll(monkeypatch, sweep_the_queued_preview)
+    response = _post(previewable)
+    assert response.status_code == 503, response.text
+    assert response.json()["detail"] == {"code": "preview_runtime_unavailable"}
+    assert _job_ids(previewable.engine) == []
 
 
 @pytest.mark.integration
