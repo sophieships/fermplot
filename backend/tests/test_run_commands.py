@@ -233,6 +233,29 @@ def test_a_rename_trims_the_name_and_audits_the_whole_patchable_row(
     assert {"name", "description", "status"} <= set(audit.before_json) <= set(audit.after_json)
 
 
+def test_an_update_whose_audit_payload_is_over_the_cap_commits_with_a_truncated_audit_row(
+    requires_postgres, client, monkeypatch
+):
+    authorize_ingest_api_key(monkeypatch, API_KEY)
+    run_id = _run("long description")
+    description = "x" * 20_000
+
+    response = client.patch(
+        f"/api/runs/{run_id}",
+        json={"description": description},
+        headers=_headers(f"long-{uuid4()}"),
+    )
+
+    assert response.status_code == 200, response.text
+    assert client.get(f"/api/runs/{run_id}", headers=_headers()).json()["description"] == (
+        description
+    )
+    (audit,) = _audit_entries(run_id, "update")
+    assert audit.after_json["_truncated"] is True
+    assert audit.after_json["original_length"] > 20_000
+    assert audit.before_json["description"] is None
+
+
 def test_a_rename_that_changes_nothing_is_accepted_and_not_audited(
     requires_postgres, client, monkeypatch
 ):

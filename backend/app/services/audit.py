@@ -7,7 +7,7 @@ import logging
 from collections.abc import Mapping
 from contextlib import nullcontext
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from sqlalchemy import insert, select
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
@@ -105,8 +105,13 @@ def savepoint(db: Session):
     return db.begin_nested() if hasattr(db, "begin_nested") else nullcontext()
 
 
-def _add_audit_log_row(db: Session, values: dict[str, Any]) -> bool:
-    """Stage an audit insert, reserving its idempotency key first when it has one."""
+def _add_audit_log_row(db: Session, values: dict[str, Any]) -> Any:
+    """Stage an audit insert, reserving its idempotency key first when it has one.
+
+    Returns:
+        ``False`` when ``db`` cannot stage inserts; otherwise the statement result
+        whose scalar is the new row's id, or the id of the row already holding the key.
+    """
     execute = getattr(db, "execute", None)
     if callable(execute):
         idempotency_key = values.get("idempotency_key")
@@ -122,9 +127,13 @@ def _add_audit_log_row(db: Session, values: dict[str, Any]) -> bool:
             result = execute(reservation)
             scalar_one_or_none = getattr(result, "scalar_one_or_none", None)
             if callable(scalar_one_or_none) and scalar_one_or_none() is None:
-                return True
-        execute(insert(AuditLog).values(**values))
-        return True
+                return execute(
+                    select(AuditLog.id)
+                    .where(AuditLog.idempotency_key == idempotency_key)
+                    .order_by(AuditLog.id)
+                    .limit(1)
+                )
+        return execute(insert(AuditLog).values(**values).returning(AuditLog.id))
 
     logger.warning(
         "Skipping audit log write because db object %s cannot stage inserts",
@@ -183,7 +192,37 @@ def log_event(
         non-strict mode. ``strict`` overrides the environment for callers whose
         publication requires an audit row. Every other failure propagates.
     """
-    strict_mode = _is_strict() if strict is None else strict
+    return (
+        _stage_audit_row(
+            db,
+            ctx=ctx,
+            action=action,
+            target_type=target_type,
+            target_id=target_id,
+            before=before,
+            after=after,
+            workspace_id=workspace_id,
+            idempotency_key=idempotency_key,
+            strict_mode=_is_strict() if strict is None else strict,
+        )
+        is not False
+    )
+
+
+def _stage_audit_row(
+    db: Session,
+    *,
+    ctx: AuditContext,
+    action: AuditAction,
+    target_type: TargetType,
+    target_id: str | None,
+    before: dict[str, Any] | None,
+    after: dict[str, Any] | None,
+    workspace_id: UUID | None,
+    idempotency_key: str | None,
+    strict_mode: bool,
+) -> Any:
+    """Stage one audit row; return ``_add_audit_log_row``'s result, or ``False`` when dropped."""
     target = TargetType(target_type)
     values = {
         "actor": ctx.actor_name,
@@ -201,7 +240,8 @@ def log_event(
 
     try:
         with savepoint(db):
-            if not _add_audit_log_row(db, values):
+            staged = _add_audit_log_row(db, values)
+            if staged is False:
                 if strict_mode:
                     raise RuntimeError(
                         f"Audit log write rejected: unsupported db object {type(db).__name__}"
@@ -222,7 +262,7 @@ def log_event(
             raise
         return False
 
-    return True
+    return staged
 
 
 def stage_required_audit(
@@ -235,36 +275,29 @@ def stage_required_audit(
     before: dict[str, Any] | None = None,
     after: dict[str, Any] | None = None,
     workspace_id: UUID | None = None,
+    idempotency_key: str | None = None,
 ) -> int:
     """Stage one strict audit row and return its identifier for a compact reference.
 
+    A repeated ``idempotency_key`` stages nothing and returns the id of the row
+    that already holds the key.
+
     Raises:
-        RuntimeError: The row was not staged; the caller's publication must abort.
+        RuntimeError: No row holds the event; the caller's publication must abort.
     """
-    marker = str(uuid4())
-    payload = {**(after or {}), "audit_event_id": marker}
-    if (
-        log_event(
-            db,
-            ctx=ctx,
-            action=action,
-            target_type=target_type,
-            target_id=target_id,
-            before=before,
-            after=payload,
-            workspace_id=workspace_id,
-            strict=True,
-        )
-        is not True
-    ):
-        raise RuntimeError("Required audit event was not staged")
-    audit_id = db.execute(
-        select(AuditLog.id).where(
-            AuditLog.target_type == TargetType(target_type).value,
-            AuditLog.target_id == target_id,
-            AuditLog.after_json["audit_event_id"].astext == marker,
-        )
-    ).scalar_one_or_none()
+    staged = _stage_audit_row(
+        db,
+        ctx=ctx,
+        action=action,
+        target_type=target_type,
+        target_id=target_id,
+        before=before,
+        after=after,
+        workspace_id=workspace_id,
+        idempotency_key=idempotency_key,
+        strict_mode=True,
+    )
+    audit_id = staged.scalar_one_or_none()
     if audit_id is None:
         raise RuntimeError("Required audit reference is missing")
     return audit_id
