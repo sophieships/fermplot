@@ -582,6 +582,8 @@ def _prepare_kpi(
         contributors=[
             KpiContributor(
                 run_id=row.id,
+                sample_role=row.unit.sample_role if row.unit is not None else None,
+                block_label=row.unit.block_label if row.unit is not None else None,
                 value=cell.scalar.value,
                 analysis_run_id=cell.analysis_run_id,
                 analysis_result_id=cell.analysis_result_id,
