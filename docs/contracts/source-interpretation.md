@@ -46,6 +46,12 @@ Decided 2026-08-30, adopting the 2026-08-29 external audit recommendation.
 - The timezone provenance persisted with the run and its measurements reflects
   the zone actually used for the conversion. A stored zone that disagrees with
   the interpretation applied is a defect, not a cosmetic mismatch.
+- One column may hold naive and offset-aware timestamps together. Every point
+  keeps its own UTC instant, and that instant is what every reader uses. The
+  channel's `timezone` is the zone its naive timestamps were placed in. A point
+  with its own offset does not change it, and a channel whose timestamps all
+  carry an offset has no `timezone`. The offset as written stays in the kept
+  source file; the channel does not store it.
 
 ## Run time origin
 

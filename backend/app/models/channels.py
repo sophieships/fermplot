@@ -89,7 +89,8 @@ class MeasurementChannel(Base):
         metric_mapping_id: Column mapping of the same source the generation was normalized by;
             the mapping cannot be deleted while a committed channel row names it.
         time_source: Where the time basis came from; ``projected`` leaves ``ts_utc`` NULL.
-        timezone: IANA timezone of the source timestamps.
+        timezone: IANA timezone the naive source timestamps were placed in; NULL when every
+            timestamp carried its own offset.
         time_hours: Elapsed hours of every point.
         value: Value of every point in the canonical unit; NaN or NULL when not finite.
         source_value: Value of every point as the source reported it, in ``source_unit_id``,

@@ -24,7 +24,9 @@ CHUNK_POINTS = 100_000
 _FINITE = CHANNEL_VALUE_CONDITION_CODES.index(ValueCondition.FINITE)
 
 
-def _channel_constants(point: Measurement, normalized: MeasurementNormalized) -> dict:
+def _channel_constants(
+    point: Measurement, normalized: MeasurementNormalized, zone: str | None
+) -> dict:
     metadata = point.measurement_metadata or {}
     return {
         "workspace_id": str(point.workspace_id),
@@ -43,7 +45,7 @@ def _channel_constants(point: Measurement, normalized: MeasurementNormalized) ->
         "unit_evidence": (normalized.norm_metadata or {}).get(EVIDENCE_KEY),
         "metric_mapping_id": normalized.metric_mapping_id,
         "time_source": point.time_source,
-        "timezone": point.timezone,
+        "timezone": point.timezone or zone,
     }
 
 
@@ -134,7 +136,9 @@ def write_generation_channels(
     Every curated row must name the normalized row it was built from. A chunk holds
     ``CHUNK_POINTS`` points, extended so a source row never straddles two chunks. A channel
     whose source unit differs from its canonical unit also holds the value each normalized
-    row kept from before normalization.
+    row kept from before normalization. The channel's ``timezone`` is the zone its naive
+    timestamps were placed in; a point whose timestamp carried its own offset names no zone
+    and takes the channel's.
 
     Returns:
         The number of channel rows written.
@@ -151,11 +155,12 @@ def write_generation_channels(
     channels = []
     for segment_id, points in segments.items():
         points.sort(key=_row)
-        constants = _channel_constants(*points[0])
+        zone = next((point.timezone for point, _ in points if point.timezone), None)
+        constants = _channel_constants(*points[0], zone)
         for point in points[1:]:
             varying = [
                 f"{key} ({constants[key]!r} and {value!r})"
-                for key, value in sorted(_channel_constants(*point).items())
+                for key, value in sorted(_channel_constants(*point, zone).items())
                 if value != constants[key]
             ]
             if varying:
