@@ -22,8 +22,11 @@ from sqlalchemy.orm import Session
 
 from pydantic import BaseModel, Field, ValidationError, WithJsonSchema
 
-from app.api.upload_commands import queue_plain_upload
-from app.api.upload_destination_commands import queue_destination_upload
+from app.api.upload_commands import PlainUploadResponse, queue_plain_upload, replay_plain_upload
+from app.api.upload_destination_commands import (
+    queue_destination_upload,
+    replay_destination_upload,
+)
 from app.api.upload_options import (
     LAYOUT_CONFLICT,
     LAYOUT_PROFILE_MAX_BYTES,
@@ -37,8 +40,10 @@ from app.api.upload_options import (
 from app.api.upload_files import (
     StagedUpload,
     StreamedUpload,
+    UploadRequest,
     open_staged_source,
     promote_upload,
+    upload_checksum,
     validate_mime_type,
     validate_zip_upload,
 )
@@ -361,25 +366,62 @@ def upload_file(
         ) from exc
     workspace_id = active_workspace(actor).id
     file_id = str(uuid.uuid4() if staged_source is None else staged_source.id)
+    staged_file_id = None if staged_source is None else staged_source.id
     existing_run = get_run_or_404(db, run_id) if run_id else None
     if existing_run is not None and existing_run.workspace_id != workspace_id:
         raise workspace_not_found()
+    target_run_id = None if existing_run is None else existing_run.id
+    effective_timezone = _resolve_effective_timezone(db, timezone, existing_run)
+    if ambr_request is not None:
+        interpretation = ambr_interpretation(file.file, effective_timezone, ambr_request)
+    elif profile is not None and profile.target == "samples":
+        interpretation = samples_interpretation(profile, effective_timezone)
+    elif profile is not None:
+        interpretation = profiled_interpretation(profile, effective_timezone)
+    elif reader is not None:
+        interpretation = reader.interpretation(effective_timezone)
+    else:
+        interpretation = current_interpretation(file_kind, effective_timezone)
+
+    def sent() -> UploadRequest:
+        return UploadRequest(
+            safe_name=safe_name,
+            checksum=upload_checksum(file),
+            interpretation=interpretation,
+            file_kind=file_kind,
+            staged_file_id=staged_file_id,
+            source_profile_revision_id=layout.revision_id,
+        )
+
+    replayed: UploadDestinationAccepted | PlainUploadResponse | None
+    if destination is not None:
+        replayed = replay_destination_upload(
+            response=response,
+            db=db,
+            actor=actor,
+            destination=destination,
+            idempotency_key=key,
+            if_match=if_match,
+            upload=sent,
+        )
+    else:
+        replayed = replay_plain_upload(
+            response=response,
+            db=db,
+            actor=actor,
+            actor_name=actor_name,
+            idempotency_key=key,
+            run_id=target_run_id,
+            force_reprocess=force_reprocess,
+            upload=sent,
+        )
+    if replayed is not None:
+        return replayed
     # The worker module reaches this endpoint through the pipeline; handing the queue
     # functions to the command modules keeps them out of that import cycle.
     enqueue = enqueue_assay_ingestion_job if source_kind == "assay" else enqueue_ingestion_job
 
     def queue(streamed: StreamedUpload):
-        effective_timezone = _resolve_effective_timezone(db, timezone, existing_run)
-        if ambr_request is not None:
-            interpretation = ambr_interpretation(streamed.path, effective_timezone, ambr_request)
-        elif profile is not None and profile.target == "samples":
-            interpretation = samples_interpretation(profile, effective_timezone)
-        elif profile is not None:
-            interpretation = profiled_interpretation(profile, effective_timezone)
-        elif reader is not None:
-            interpretation = reader.interpretation(effective_timezone)
-        else:
-            interpretation = current_interpretation(file_kind, effective_timezone)
         staged = StagedUpload(
             file_id=file_id,
             safe_name=safe_name,
@@ -390,7 +432,7 @@ def upload_file(
             source_kind=source_kind,
             storage_root=UPLOAD_STORAGE_DIR,
             created_paths=streamed.created_paths,
-            staged_file_id=None if staged_source is None else staged_source.id,
+            staged_file_id=staged_file_id,
             source_profile_revision_id=layout.revision_id,
         )
         if destination is not None:
@@ -412,7 +454,7 @@ def upload_file(
             actor=actor,
             actor_name=actor_name,
             idempotency_key=key,
-            run_id=existing_run.id if existing_run is not None else None,
+            run_id=target_run_id,
             staged=staged,
             timezone=effective_timezone,
             force_reprocess=force_reprocess,

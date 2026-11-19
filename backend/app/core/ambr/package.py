@@ -94,7 +94,7 @@ class StationPackage:
     def __init__(self, zip_path: str | PathLike[str] | IO[bytes]) -> None:
         try:
             self._archive = zipfile.ZipFile(zip_path)
-        except (zipfile.BadZipFile, OSError) as exc:
+        except (zipfile.BadZipFile, OSError, UnicodeDecodeError) as exc:
             raise _invalid_zip(
                 f"The upload is not a readable ZIP archive: {echo(str(exc))}"
             ) from exc

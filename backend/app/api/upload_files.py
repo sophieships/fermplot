@@ -40,26 +40,18 @@ ZIP_LOCAL_HEADER = b"PK\x03\x04"
 STREAM_CHUNK_SIZE = 1024 * 1024
 
 
-@dataclass(frozen=True)
-class StagedUpload:
-    """A streamed, hashed upload waiting under its storage root to be published.
+@dataclass(frozen=True, kw_only=True)
+class UploadRequest:
+    """What an upload's receipt compares: its bytes, name and reading, and the rows it names.
 
-    ``file_id`` names the reservation, the uploaded file, the data source and the owner
-    directory at once. ``created_paths`` collects every path written for the upload so
-    an abandoned reservation can name what was cleaned up. ``staged_file_id`` is the staged
-    source file a promotion consumes in the upload's command, and
-    ``source_profile_revision_id`` the approved revision whose layout it is read under.
+    ``staged_file_id`` is the staged source file a promotion consumes in the upload's
+    command, and ``source_profile_revision_id`` the revision whose layout it is read under.
     """
 
-    file_id: str
     safe_name: str
-    path: Path
     checksum: str
     interpretation: SourceInterpretation
     file_kind: str
-    source_kind: str
-    storage_root: Path
-    created_paths: list[Path] = field(default_factory=list)
     staged_file_id: uuid.UUID | None = None
     source_profile_revision_id: uuid.UUID | None = None
 
@@ -70,6 +62,22 @@ class StagedUpload:
             "source_profile_revision_id": self.source_profile_revision_id,
         }
         return {key: str(value) for key, value in named.items() if value is not None}
+
+
+@dataclass(frozen=True, kw_only=True)
+class StagedUpload(UploadRequest):
+    """A streamed, hashed upload waiting under its storage root to be published.
+
+    ``file_id`` names the reservation, the uploaded file, the data source and the owner
+    directory at once. ``created_paths`` collects every path written for the upload so
+    an abandoned reservation can name what was cleaned up.
+    """
+
+    file_id: str
+    path: Path
+    source_kind: str
+    storage_root: Path
+    created_paths: list[Path] = field(default_factory=list)
 
 
 def sync_staged_upload(staged: Path) -> None:
@@ -235,6 +243,16 @@ class _HashingWriter:
 
     def flush(self) -> None:
         self._destination.flush()
+
+
+def upload_checksum(file: UploadFile) -> str:
+    """Return the SHA-256 of an upload's bytes as they were received, storing nothing."""
+    hasher = Sha256Stream()
+    file.file.seek(0)
+    while chunk := file.file.read(STREAM_CHUNK_SIZE):
+        hasher.update(chunk)
+    file.file.seek(0)
+    return hasher.hexdigest()
 
 
 def stream_upload_to_disk(file: UploadFile, destination: IO[bytes], *, max_bytes: int) -> str:

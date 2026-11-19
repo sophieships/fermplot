@@ -14,8 +14,10 @@ retains the operator's measurement digest, and reserves a minimum free-space flo
 bytes. No rows are seeded. Existing sources, database/WAL, backup/restore and operating
 headroom must be included in the operator's capacity measurement.
 
-An upload reserves its maximum bytes before opening a writer. An upload request UUID
-is a single admission, never permission for multiple writers to share a reservation.
+An upload reserves its maximum bytes before opening a writer. A retry of a committed
+upload or stage replays its receipt before it reserves (`workspace-writer-inventory.md`,
+"Workspace commands"). An upload request UUID is a single admission, never permission
+for multiple writers to share a reservation.
 Available physical space, less the measured floor and outstanding unwritten reserves,
 must cover the new reservation. All writers on the retained volume must participate
 before responses can be activated. Legacy upload admission is permitted only when no

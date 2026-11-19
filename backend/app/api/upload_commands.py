@@ -3,6 +3,7 @@
 import logging
 import uuid
 from collections.abc import Callable
+from functools import cache
 from pathlib import Path
 
 from fastapi import HTTPException, Request, Response, status
@@ -12,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.api.command_routes import run_scoped_command
 from app.api.upload_files import (
     StagedUpload,
+    UploadRequest,
     cleanup_upload_file,
     new_uploaded_file,
     publish_uploaded_file,
@@ -36,7 +38,12 @@ from app.core.commands import apply_receipt_headers
 from app.models.domain import CommandReceipt, DataSource, IngestionJob, Run
 from app.schemas.auth import Principal
 from app.schemas.bioprocess import FileUploadAcceptedResponse, FileUploadResponse
-from app.services.command_receipts import CommandContext, CommandRequest, CommandResult
+from app.services.command_receipts import (
+    CommandContext,
+    CommandRequest,
+    CommandResult,
+    replay_retry,
+)
 from app.services.source_profiles import approved_layout
 from app.services.staged_source_files import claim_staged_file
 
@@ -49,6 +56,68 @@ _SOURCE_KIND_CONFLICT = {
 }
 _DUPLICATE_JOB = "duplicate_ingestion_job"
 _DUPLICATE_SOURCE = "data_source"
+_OPERATION = "uploads.create"
+
+
+def _plain_request(
+    upload: UploadRequest,
+    *,
+    idempotency_key: str,
+    run_id: uuid.UUID | None,
+    force_reprocess: bool,
+) -> CommandRequest:
+    return CommandRequest(
+        operation=_OPERATION,
+        idempotency_key=idempotency_key,
+        path={"run_id": str(run_id)} if run_id is not None else {},
+        body={
+            "checksum": upload.checksum,
+            "filename": upload.safe_name,
+            "interpretation": upload.interpretation.as_dict(),
+            "file_kind": upload.file_kind,
+            "force_reprocess": force_reprocess,
+            **upload.references(),
+        },
+    )
+
+
+def _check_run_visible(db: Session, workspace_id: uuid.UUID, run_id: uuid.UUID | None) -> None:
+    if run_id is not None and get_run_or_404(db, str(run_id)).workspace_id != workspace_id:
+        raise workspace_not_found()
+
+
+def replay_plain_upload(
+    *,
+    response: Response,
+    db: Session,
+    actor: Principal,
+    actor_name: str,
+    idempotency_key: str,
+    run_id: uuid.UUID | None,
+    force_reprocess: bool,
+    upload: Callable[[], UploadRequest],
+) -> PlainUploadResponse | None:
+    """Answer a retry of a committed plain upload from its receipt, before its bytes are stored."""
+    sent = cache(upload)
+    outcome = replay_retry(
+        db,
+        actor=actor,
+        minimum_role="technician",
+        capability=None,
+        operation=_OPERATION,
+        idempotency_key=idempotency_key,
+        request=lambda: _plain_request(
+            sent(),
+            idempotency_key=idempotency_key,
+            run_id=run_id,
+            force_reprocess=force_reprocess,
+        ),
+        check_visibility=lambda: _check_run_visible(db, active_workspace(actor).id, run_id),
+    )
+    if outcome is None:
+        return None
+    apply_receipt_headers(response, outcome.receipt, replayed=True)
+    return _replayed_answer(db, active_workspace(actor).id, outcome.receipt, sent(), actor_name)
 
 
 def queue_plain_upload(
@@ -71,23 +140,9 @@ def queue_plain_upload(
     safe_name, checksum, interpretation = staged.safe_name, staged.checksum, staged.interpretation
     answers: list[PlainUploadResponse] = []
     published: list[Path] = []
-    command = CommandRequest(
-        operation="uploads.create",
-        idempotency_key=idempotency_key,
-        path={"run_id": str(run_id)} if run_id is not None else {},
-        body={
-            "checksum": checksum,
-            "filename": safe_name,
-            "interpretation": interpretation.as_dict(),
-            "file_kind": staged.file_kind,
-            "force_reprocess": force_reprocess,
-            **staged.references(),
-        },
+    command = _plain_request(
+        staged, idempotency_key=idempotency_key, run_id=run_id, force_reprocess=force_reprocess
     )
-
-    def check_visibility() -> None:
-        if run_id is not None and get_run_or_404(db, str(run_id)).workspace_id != workspace_id:
-            raise workspace_not_found()
 
     def completed_duplicate(source: DataSource, run: Run, log_message: str) -> CommandResult:
         answers.append(
@@ -272,7 +327,7 @@ def queue_plain_upload(
             actor,
             command,
             handler=handler,
-            check_visibility=check_visibility,
+            check_visibility=lambda: _check_run_visible(db, workspace_id, run_id),
             minimum_role="technician",
             capability=None,
         )
@@ -303,7 +358,7 @@ def _replayed_answer(
     db: Session,
     workspace_id: uuid.UUID,
     receipt: CommandReceipt,
-    staged: StagedUpload,
+    upload: UploadRequest,
     actor_name: str,
 ) -> PlainUploadResponse:
     """Rebuild a committed upload's answer from the rows its receipt names, as they now stand."""
@@ -321,9 +376,9 @@ def _replayed_answer(
             db=db,
             data_source=source,
             run=run,
-            checksum=staged.checksum,
+            checksum=upload.checksum,
             actor=actor_name,
-            fallback_filename=staged.safe_name,
+            fallback_filename=upload.safe_name,
             log_message="Replaying duplicate upload for run %s; "
             "data source %s for checksum %s (actor=%s)",
         )
@@ -333,6 +388,6 @@ def _replayed_answer(
         run=run,
         uploaded_file=uploaded_file_for_source(db, source),
         job=job,
-        fallback_filename=staged.safe_name,
+        fallback_filename=upload.safe_name,
         is_duplicate=receipt.result_kind == _DUPLICATE_JOB,
     )

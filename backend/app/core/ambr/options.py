@@ -6,6 +6,7 @@ from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from os import PathLike
+from typing import IO
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.core.ambr.catalog import Catalog, check_catalog_size, parse_catalog
@@ -243,7 +244,7 @@ def plan_station(
 
 
 def plan_interpretation(
-    zip_path: str | PathLike[str],
+    zip_path: str | PathLike[str] | IO[bytes],
     timezone: str | None,
     channels: Sequence[str] | None = None,
     interval: tuple[str, str] | None = None,
@@ -251,7 +252,7 @@ def plan_interpretation(
     """Build the source interpretation for importing one ambr250 station ZIP.
 
     Args:
-        zip_path: The uploaded station ZIP on disk.
+        zip_path: The uploaded station ZIP, on disk or open.
         timezone: The IANA zone of the station's naive clock.
         channels: VariableKeys to import; None selects the eligible core channels present.
         interval: Half-open ``(start, end)`` naive times in the declared clock, or None.

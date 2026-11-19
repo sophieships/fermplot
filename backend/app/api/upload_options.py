@@ -1,7 +1,6 @@
 """The upload route's option form fields, parsed and refused before a file is stored."""
 
-from pathlib import Path
-from typing import Annotated, Any, NamedTuple
+from typing import IO, Annotated, Any, NamedTuple
 from uuid import UUID
 
 from fastapi import Depends, Form, HTTPException, status
@@ -203,7 +202,7 @@ def parse_assay_reader(
 
 
 def ambr_interpretation(
-    path: Path, timezone: str | None, options: AmbrUploadOptions
+    package: IO[bytes], timezone: str | None, options: AmbrUploadOptions
 ) -> SourceInterpretation:
     """Return the interpretation of a station ZIP under the requested channels and interval.
 
@@ -212,7 +211,7 @@ def ambr_interpretation(
     """
     try:
         return plan_interpretation(
-            path,
+            package,
             timezone,
             options.channels,
             None if options.interval is None else (options.interval.start, options.interval.end),
