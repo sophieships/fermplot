@@ -401,6 +401,40 @@ def test_a_text_report_has_no_header():
     assert (code, context["rows_searched"]) == ("layout_header_not_found", 3)
 
 
+@pytest.mark.parametrize(
+    ("rows", "repeated"),
+    [
+        ([["Time (h)", "pH"], [0, 7.0], [], ["Time (h)", "pH"], [0, 7.1]], [1, 4]),
+        ([["Time (h)", "pH"], [0, 7.0], [None, "Time (h)", "pH"], [None, 0, 7.1]], [1, 3]),
+        (
+            [["Time (h)", "pH"], [0, 7.0], ["Time (h)", "pH", "x"], ["Time (h)", "pH"], [1, 7.1]],
+            [1, 4],
+        ),
+    ],
+    ids=["twice", "a_column_over", "beside_a_stray_cell"],
+)
+def test_a_header_at_more_than_one_row_refuses_naming_the_rows(rows, repeated):
+    code, context = refusal(one_sheet(rows), ELAPSED)
+
+    assert (code, context["sheet"], context["rows"], context["row_count"]) == (
+        "layout_header_repeated",
+        "Vessel 1",
+        repeated,
+        len(repeated),
+    )
+
+
+def test_a_grouped_header_whose_units_row_repeats_a_label_is_read_once():
+    rows = [[None, "pH"], ["Time (h)", None], [None, "pH"], [0, 7.0], [1, 7.1]]
+    layout = sheet_profile(
+        ["Time (h)", "pH"], [HOURS, value()], header_rows=2, units="row_below_header"
+    )
+
+    result = read_ok(one_sheet(rows), layout)
+
+    assert [(r[0], r[5]) for r in readings(result)] == [(3, 7.0), (4, 7.1)]
+
+
 def test_a_sheet_the_workbook_does_not_hold_refuses():
     data = workbook({"Vessel 2": Sheet([["Time (h)", "pH"]]), "Notes": Sheet([[]])})
 

@@ -19,6 +19,7 @@ from app.core.layout_profile.refusal import (
     LayoutRefusal,
     bound_refusal,
     echo,
+    repeated_header,
 )
 from app.core.parse_refusal_codes import CSV_PARSE_INVALID
 
@@ -189,6 +190,18 @@ def _find_header(lines: list[str], find: tuple[str, ...], delimiter: str) -> int
     )
 
 
+def _refuse_repeated(
+    lines: list[str], header: int, data_start: int, find: tuple[str, ...], delimiter: str
+) -> None:
+    repeats = [
+        index
+        for index in range(data_start, len(lines))
+        if _is_header(loose_cells(lines[index], delimiter), find)
+    ]
+    if repeats:
+        raise repeated_header([header, *repeats])
+
+
 def _unnamed_cell(index: int, cells: list[str], width: int) -> LayoutRefusal:
     return LayoutRefusal(
         LAYOUT_HEADER_CELL_UNNAMED,
@@ -214,7 +227,7 @@ def read_table(data: bytes, profile: LayoutProfile, container: DelimitedContaine
 
     Raises:
         LayoutRefusal: When the file exceeds a bound, does not decode, holds a NUL character,
-            or has no header that tokenizes strictly.
+            has no header that tokenizes strictly, or holds the header at more than one row.
     """
     delimiter = DELIMITERS[container.delimiter]
     width = len(profile.header.find)
@@ -234,6 +247,7 @@ def read_table(data: bytes, profile: LayoutProfile, container: DelimitedContaine
         if units is None:
             units = [""] * width
         start += 1
+    _refuse_repeated(lines, header_index, start, profile.header.find, delimiter)
     return Table(
         lines=lines, delimiter=delimiter, header_index=header_index, units=units, data_start=start
     )

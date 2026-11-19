@@ -26,6 +26,7 @@ from app.core.layout_profile.refusal import (
     LayoutRefusal,
     cell_refusal,
     echo,
+    repeated_header,
 )
 from app.core.layout_profile.workbook_cells import Cell, raw_text, typed
 from app.core.layout_profile.xlsx_bounds import check, check_area
@@ -119,6 +120,7 @@ class SheetTable:
         self.flagged: dict[int, set[int]] = {}
         for row, column in [*self.facts.errors, *self.facts.uncached]:
             self.flagged.setdefault(row, set()).add(column)
+        self.unit_rows = int(profile.units == "row_below_header")
         self.header_index, self.left, self.groups = self._find_header()
         for row in range(self.header_index, self.header_index + self.header_rows):
             for position in range(len(self.find)):
@@ -170,6 +172,8 @@ class SheetTable:
 
     def _find_header(self) -> tuple[int, int, list[str] | None]:
         near: tuple[int, int] | None = None
+        found: tuple[int, int, list[str] | None] | None = None
+        matched: list[int] = []
         width = len(self.find)
         for row in range(self.total_rows - self.header_rows + 1):
             cells, groups = self._header_cells(row)
@@ -185,8 +189,17 @@ class SheetTable:
                 None,
             )
             if stray is None:
-                return row, left, groups
-            near = near or stray
+                matched.append(row)
+                found = found or (row, left, groups)
+            else:
+                near = near or stray
+        if matched:
+            data_start = matched[0] + self.header_rows + self.unit_rows
+            repeats = [row for row in matched[1:] if row >= data_start]
+            if repeats:
+                raise repeated_header([matched[0], *repeats], self.sheet)
+        if found is not None:
+            return found
         if near is not None:
             row, column = near
             cell = reference(self.sheet, row, column)
@@ -368,8 +381,8 @@ def read_sheet(data: bytes, profile: LayoutProfile, container: WorkbookContainer
     """Read the declared sheet and find its header.
 
     Raises:
-        LayoutRefusal: The refusals of :func:`read_grid`, or when the sheet holds no
-            header the profile declares.
+        LayoutRefusal: The refusals of :func:`read_grid`, or when the sheet holds the
+            header the profile declares at no row, or at more than one.
     """
     parts, grid = read_grid(data, container.sheet)
     return SheetTable(profile, container, parts, grid.rows, grid.offset, grid.merges)

@@ -11,6 +11,7 @@ from __future__ import annotations
 from types import MappingProxyType
 from typing import Mapping
 
+from app.core.layout_profile.refusal import listed_rows
 from app.services.ambr_failure_messages import AMBR_FAILURE_MESSAGES
 from app.services.bio_ht_failure_messages import bio_ht_message
 from app.services.report_failure_messages import REPORT_FAILURE_MESSAGES, report_message
@@ -84,6 +85,9 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
             "The file's header row has a cell the layout profile does not name."
         ),
         "layout_header_not_found": "No row of the file matches the layout profile's header.",
+        "layout_header_repeated": (
+            "More than one row of the file holds the layout profile's header."
+        ),
         "layout_identifier_changed": "An identifier column holds more than one value.",
         "layout_merged_data_cell": "The sheet has merged cells among its readings.",
         "layout_sample_code_missing": "The file has a row with no sample code.",
@@ -259,6 +263,10 @@ def _whole_file_message(code: str, detail: Mapping[str, object]) -> str | None:
             f"No row of the file matches the layout profile's header of "
             f"{detail.get('header_count')} cells, starting {_quoted(header[0])}."
         )
+    rows, count = detail.get("rows"), detail.get("row_count")
+    if code == "layout_header_repeated" and isinstance(rows, list) and len(rows) > 1:
+        total = count if isinstance(count, int) else len(rows)
+        return f"Rows {listed_rows(rows, total)} hold the layout profile's header."
     if code == "layout_header_cell_unnamed" and row is not None and isinstance(position, int):
         return (
             f"Row {row} has the layout profile's header, then cell {position + 1} "

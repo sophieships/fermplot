@@ -7,6 +7,7 @@ import pytest
 from app.core.layout_profile.container import MAX_BYTES, MAX_LINE_CHARS
 from app.core.layout_profile.executor import execute
 from app.core.layout_profile.grammar import MAX_COLUMNS
+from app.services.ingestion_failure_messages import safe_failure_message
 from tests.layout_profile_fixtures import (
     HOURS,
     SERIES_KEY,
@@ -254,6 +255,43 @@ def test_a_header_cell_the_profile_does_not_name_refuses_the_file():
         5,
         "pH.Value",
     )
+
+
+@pytest.mark.parametrize(
+    ("data", "rows"),
+    [
+        (b"Time (h),T\n0,1\n\nTime (h),T\n0,2\n", [1, 4]),
+        (b"Time (h),T\n0,1\nTime (h),T,note\n0,2\n Time (h) , T \n0,3\n", [1, 5]),
+    ],
+    ids=["twice", "beside_a_wider_header"],
+)
+def test_a_header_at_more_than_one_row_refuses_naming_the_rows(data, rows):
+    code, context = _refusal(data, TIDY)
+
+    assert (code, context["rows"], context["row_count"]) == (
+        "layout_header_repeated",
+        rows,
+        len(rows),
+    )
+
+
+def test_a_units_row_that_repeats_the_header_is_read_as_the_units_row():
+    layout = profile(["h", "pH"], [HOURS, value()], units="row_below_header")
+
+    result = execute(b"h,pH\nh,pH\n0,7\n1,7.1\n", layout, timezone=None)
+
+    assert [(r[0], r[5]) for r in readings(result)] == [(2, 7.0), (3, 7.1)]
+
+
+def test_a_header_on_many_rows_names_the_first_rows_and_counts_them_all():
+    code, context = _refusal(b"Time (h),T\n0,1\n" * 21, TIDY)
+
+    assert (code, context["rows"], context["row_count"]) == (
+        "layout_header_repeated",
+        list(range(1, 41, 2)),
+        21,
+    )
+    assert "39 and 1 more" in safe_failure_message(code, context)
 
 
 @pytest.mark.parametrize(
