@@ -153,11 +153,15 @@ records. The same bytes, profile and arguments give the same result.
   header text. A UTF-16 file's NUL bytes are not NUL characters.
 - Lines split at `\r\n`, `\r` and `\n`. A line over 131,072 characters refuses, and so
   does any row of more than 4,096 fields, preamble rows included.
-- The header is the first row whose trimmed cells equal `header.find`, so a preamble
-  that grows still matches. Rows above it are the preamble: counted, never read. When no
-  row matches but one starts with those cells and has more, `layout_header_cell_unnamed`
-  names the first extra cell; otherwise `layout_header_not_found`. The header row then
-  tokenizes like a data row, or refuses as one.
+- The header is the one row whose trimmed cells equal `header.find`, so a preamble
+  that grows still matches. Rows above it are the preamble: counted, never read. When
+  a row below the header and its units row matches too, one header cannot tell the
+  file's tables apart, and
+  `layout_header_repeated` names the rows: `rows`, the first 20, one-based, and
+  `row_count`. A row that starts with those cells and has more does not match. When no
+  row matches but one does that, `layout_header_cell_unnamed` names its first extra cell;
+  otherwise `layout_header_not_found`. The header row then tokenizes like a data row, or
+  refuses as one.
 - With `row_below_header`, the row after the header is the units row.
 - A data row that does not tokenize refuses with `csv_parse_invalid` (`tokenize`). A
   quoted field that spans lines refuses (`line_break_in_field`), so a row is one line.
@@ -232,16 +236,21 @@ after its ZIP signature is checked. A `delimited` profile reads only `.csv`, `.t
   refuse (`structure`), and a number format without a code leaves its built-in one.
 - The 1904 epoch is set by a `workbookPr` that carries `date1904`; one without it, such
   as Excel's later extension, leaves the epoch as it was.
-- The header is found by its text, never by a fixed range: the first sheet row whose
-  trimmed cells, from any column, equal `header.find`. Rows above it are the preamble.
+- The header is found by its text, never by a fixed range: the one sheet row whose
+  trimmed cells, from any column, equal `header.find`, with no other cell of the row
+  holding content. Rows above it are the preamble.
   With `header_rows` 2, that row holds group labels and the row below holds names. Each
   header cell is the group label and the name joined by ` / ` (space, slash, space), or
   whichever of the two is present. A merged group label covers every column of its merge
   span. `header.find` lists the combined cells, and every one is checked.
-- When no row holds the header alone but one holds it beside other cells,
-  `layout_header_cell_unnamed` names the first of them. When no row holds it but a
-  column holds it downward, the sheet is transposed and refuses with
-  `layout_sheet_transposed`; otherwise, as for a text report, `layout_header_not_found`.
+- When a row below the header rows and the units row holds the header alone too, from
+  the same columns or not, `layout_header_repeated` names the rows as for a text report,
+  with the `sheet`; a row that
+  holds it beside other cells does not count. When no row holds the header alone but one
+  holds it beside other cells, `layout_header_cell_unnamed` names the first of them. When
+  no row holds it but a column holds it downward, the sheet is transposed and refuses
+  with `layout_sheet_transposed`; otherwise, as for a text report,
+  `layout_header_not_found`.
 - With `in_header`, a unit is the combined cell's trailing bracket, else the group
   label's.
 - A merged range that reaches a data row within the table's columns refuses with
@@ -438,7 +447,7 @@ refusal's context holds `bound`, `limit` and `found`.
 | `timestamp_*` | `strict_timestamp`'s codes for a timestamp cell |
 | `layout_profile_invalid` | The profile is not grammar 1 |
 | `layout_bound_exceeded` | `bound` `bytes`, `line_chars`, `columns`, `records` or `sample_code_chars`, or a workbook bound in the table under "Workbook container" |
-| `layout_header_not_found`, `layout_header_cell_unnamed` | The header row |
+| `layout_header_not_found`, `layout_header_cell_unnamed`, `layout_header_repeated` | The header row |
 | `layout_workbook_invalid` | The file is not an xlsx workbook that can be read |
 | `layout_container_mismatch`, `layout_workbook_profile_required`, `layout_workbook_format_unsupported` | The upload's name, refused before anything is stored |
 | `layout_sheet_not_found`, `layout_sheet_transposed` | The declared sheet |
