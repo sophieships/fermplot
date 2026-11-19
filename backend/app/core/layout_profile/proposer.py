@@ -6,6 +6,7 @@ import re
 from dataclasses import replace
 from typing import Any, get_args
 
+from app.core.layout_profile.adaptation import settled_columns
 from app.core.layout_profile.cells import is_missing, trailing_unit
 from app.core.layout_profile.grammar import Timestamp
 from app.core.layout_profile.proposal import Cell, Option, Proposal, Question, QuestionKind
@@ -19,6 +20,7 @@ from app.core.layout_profile.time_typing import (
     time_role,
     type_time,
 )
+from app.core.layout_profile.unread_question import unread_question
 
 _NO_MARKERS: frozenset[str] = frozenset()
 _VALUE_NAME = re.compile(
@@ -365,6 +367,10 @@ class _Draft:
         question = series_question(rows, clocks, self.decimal, tag, candidates, self.find, labels)
         if question is not None:
             self.questions.append(question)
+        drafted = Proposal(self.fields, tuple(self.questions), self.evidence)
+        unread = unread_question(self.sheet.rows, settled_columns(drafted), clocks)
+        if unread is not None:
+            self.questions.append(unread)
         self._units(long)
         ordered = sorted(self.questions, key=lambda question: _ORDER.index(question.kind))
         numbered = tuple(replace(q, id=f"q{n}") for n, q in enumerate(ordered, start=1))

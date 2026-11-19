@@ -521,6 +521,7 @@ question.
 | `identifier` | A column holds one value in every row and neither a long table nor a shape question places it |
 | `series` | A clock restarts, a column would split its repeated times into series, or a text column's few values change, whatever its header |
 | `shape` | A column named like a tag, or any text beside one value column, does not settle a long table |
+| `unread_rows` | A row holds a reading in a value column no question leaves open while that column's time cell is blank, and one column labels every such row |
 
 An option's `sets` are the fields its answer writes. An option with no `sets` names a
 reading grammar 1 has no profile for: a date order no format writes, a time of day, a
@@ -533,6 +534,15 @@ for. A series question offers each value of every column that removes all breaks
 none does, it offers the pairs that do and each column alone, with the breaks each
 explains. Its `none` reads the file as one series when no clock restarts, and has no
 `sets` when one does. A replicate kind is never inferred.
+
+An `unread_rows` question is asked only where every answer would refuse the file with
+`time_missing`. Its `columns` holds the label column: the first whose cell in every such
+row is a text that reads as no number or time, and that holds none of those texts in a
+row with a time in any time column, so leaving the rows unread drops no reading. Its
+`unread` option sets `unread_rows` to that column and those texts; its `read` option keeps
+the rows and has no `sets`. Its evidence is the label cells of the first five such rows.
+When no column labels them so, no question is asked and the file refuses with
+`time_missing`. Such a row is never drafted as an untimed sample.
 
 `answer(proposal, answers)` returns the profile once every question is answered. An
 answer is an option id; a `per_column` question also takes a mapping from each of its

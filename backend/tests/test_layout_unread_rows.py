@@ -9,9 +9,13 @@ from sqlalchemy.orm import Session
 from app.core.layout_profile.adaptation import adapt
 from app.core.layout_profile.executor import execute
 from app.core.layout_profile.grammar import canonical_json, parse_profile
+from app.core.layout_profile.proposal import Proposal, Question, answer
+from app.core.layout_profile.proposer import propose
 from app.core.layout_profile.refusal import LayoutRefusal
 from app.core.layout_profile.samples import read_samples
 from app.core.layout_profile.series_listing import list_series
+from app.core.layout_profile.workbook_proposer import propose_workbook
+from app.core.layout_profile.workbook_survey import survey_workbook
 from app.db.database import engine
 from app.models.domain import IngestionJob, MeasurementRaw
 from app.services.ingestion_failure_messages import safe_failure_message
@@ -257,6 +261,103 @@ def test_unread_texts_have_one_canonical_order():
 
     assert canonical_json(first) == canonical_json(second)
     assert parse_profile(canonical_json(first)) == first
+
+
+def _drafted(kind, data) -> Proposal:
+    if kind == "csv":
+        return propose(data)
+    return propose_workbook(data, survey_workbook(data)).proposal
+
+
+def _unread_question(proposal: Proposal) -> Question | None:
+    return next((q for q in proposal.questions if q.kind == "unread_rows"), None)
+
+
+def _answered(proposal: Proposal, unread: str):
+    answers = {q.id: unread if q.kind == "unread_rows" else "unread" for q in proposal.questions}
+    return answer(proposal, answers)
+
+
+@pytest.mark.parametrize("kind", ["csv", "xlsx"])
+def test_a_draft_asks_to_leave_out_the_rows_with_readings_and_no_time(kind):
+    data = _file(kind)
+    proposal = _drafted(kind, data)
+    question = _unread_question(proposal)
+
+    drafted = _answered(proposal, "unread")
+    with pytest.raises(LayoutRefusal) as kept:
+        _answered(proposal, "read")
+    result = execute(data, drafted, timezone=None)
+
+    assert question is not None and question.columns == (1,)
+    assert [option.label for option in question.options] == [
+        "Leave out rows labelled BC12_Feed",
+        "Read rows labelled BC12_Feed",
+    ]
+    assert [(cell.row, cell.text) for cell in question.evidence] == [
+        (row, "BC12_Feed") for row in UNREAD_ROWS[kind]
+    ]
+    assert drafted == _layout(kind, unread_rows=FEED)
+    assert result["metadata"]["accounting"]["unread_row_numbers"] == UNREAD_ROWS[kind]
+    assert kept.value.code == "layout_answer_unreadable"
+
+
+@pytest.mark.parametrize(
+    ("rows", "refusal"),
+    [
+        ([*CSV_ROWS[:2], ",BC12_Feed,,,", *CSV_ROWS[3:5]], None),
+        ([*CSV_ROWS, "BC12,BC12_Feed,96,10,15"], "time_missing"),
+        ([*CSV_ROWS[:5], ",,,400,0"], "time_missing"),
+        ([*CSV_ROWS[:5], ",99,,400,0"], "time_missing"),
+    ],
+    ids=["no reading without a time", "text of a timed row", "unlabelled", "numeric label"],
+)
+def test_no_rows_are_offered_unread_unless_one_text_column_labels_only_them(rows, refusal):
+    data = _csv(rows)
+    proposal = propose(data)
+
+    result = execute(data, _answered(proposal, "unread"), timezone=None)
+
+    assert [question.kind for question in proposal.questions] == ["identifier"]
+    assert result.get("error_code") == refusal
+
+
+def test_the_label_column_is_the_first_with_a_text_in_each_untimed_row_and_no_timed_row():
+    lines = [
+        "Note,Strain,Sample,Time (h),Glucose (g/L),Comment",
+        ",BC12,BC12_1,0,40.1,",
+        ",BC12,BC12_2,24,30.5,",
+        ",BC12,BC12_3,48,35,",
+        "feed,BC12,BC12_Feed,,400,fed",
+        ",BC12,BC12_4,72,20.2,",
+        ",BC12,BC13_Feed,,410,fed",
+    ]
+
+    question = _unread_question(propose("\n".join([*lines, ""]).encode()))
+
+    assert question is not None and question.columns == (2,)
+    assert question.options[0].sets == {
+        "unread_rows": {"column": 2, "texts": ["BC12_Feed", "BC13_Feed"]}
+    }
+    assert [(cell.row, cell.text) for cell in question.evidence] == [
+        (5, "BC12_Feed"),
+        (7, "BC13_Feed"),
+    ]
+
+
+@pytest.mark.integration
+def test_an_inspection_asks_to_leave_out_the_feed_rows_it_shows(previewing, client):
+    staged_id = _staged(client, previewing, "fedbatch.xlsx", _xlsx())
+
+    response = client.get(f"/api/source-files/{staged_id}/inspection", headers=previewing)
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    questions = body["proposal"]["questions"]
+    (question,) = [question for question in questions if question["kind"] == "unread_rows"]
+    assert question["options"][0]["sets"] == {"unread_rows": FEED}
+    assert [cell["row"] for cell in question["evidence"]] == UNREAD_ROWS["xlsx"]
+    assert {line["row"] for line in body["sample"]} >= set(UNREAD_ROWS["xlsx"])
 
 
 @pytest.mark.integration
