@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import TypedDict, cast
+from typing import NamedTuple, TypedDict, cast
+from uuid import UUID
 
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
@@ -15,13 +16,21 @@ from app.models.domain import (
     IngestionJob,
     MeasurementChannel,
     TargetType,
+    Unit,
 )
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 from app.services.audit_snapshots import MeasurementSnapshot
+from app.services.channel_fetch import CHANNEL_UNIT_SYMBOL
+from app.services.curation.points import channel_changed
 from app.services.curation_errors import CurationValidationError
 from app.services.curation_target_identity import SourceCell, TargetIdentity, identity_cell
-from app.services.point_overrides import clear_source_overrides, write_point_overrides
+from app.services.point_overrides import (
+    applied_action_type,
+    clear_source_overrides,
+    sets_value,
+    write_point_overrides,
+)
 
 REPLAYABLE_ACTIONS = frozenset(
     {
@@ -38,6 +47,13 @@ _TARGET_MISSING = "target_missing"
 _IDENTITY_REJECTED = "identity_rejected"
 _AFTER_STATE_NAMES_NO_CELL = "after_state_names_no_cell"
 _AFTER_STATE_INCOMPLETE = "after_state_incomplete"
+_CHANNEL_CHANGED = "channel_changed"
+
+
+class _GenerationColumn(NamedTuple):
+    rows: frozenset[int]
+    measurement_type_id: UUID
+    unit: str | None
 
 
 class CurationReplaySummary(TypedDict):
@@ -85,13 +101,14 @@ def replay_curation_actions(
     """Keep each correction's overrides on the cells the replacement generation holds.
 
     An action whose target cells of this source all hold a point in the generation is
-    replayed: its overrides of those cells are written again from its after-state. Any
-    other action is an orphan and holds no override on this source. Each outcome is
-    audited, an orphan with the reason it could not be replayed.
+    replayed: its overrides of those cells are written again from its after-state. An
+    action that sets a value also needs each cell's column to be on the metric and unit its
+    after-state names. Any other action is an orphan and holds no override on this source.
+    Each outcome is audited, an orphan with the reason it could not be replayed.
     """
     if not actions:
         return {"replayed_action_ids": [], "orphaned_action_ids": []}
-    generation = _generation_rows(db, job)
+    generation = _generation_columns(db, job)
     replayed_action_ids = []
     orphaned_action_ids = []
 
@@ -113,10 +130,24 @@ def replay_curation_actions(
                 rejected_identity = str(exc)
                 orphan_reason = _IDENTITY_REJECTED
             else:
-                if all(cell.row_index in generation.get(cell.column_name, ()) for cell in cells):
+                if all(
+                    cell.column_name in generation
+                    and cell.row_index in generation[cell.column_name].rows
+                    for cell in cells
+                ):
                     snapshots = _after_snapshots(action, cells)
                     if snapshots is None:
                         orphan_reason = _after_state_fault(action)
+                    elif sets_value(applied_action_type(db, action)) and any(
+                        channel_changed(
+                            snapshot,
+                            generation[snapshot["column_name"]].measurement_type_id,
+                            generation[snapshot["column_name"]].unit,
+                        )
+                        for snapshot in snapshots
+                    ):
+                        snapshots = None
+                        orphan_reason = _CHANNEL_CHANGED
                 else:
                     orphan_reason = _TARGET_MISSING
             clear_source_overrides(db, action=action, data_source_id=data_source.id)
@@ -154,16 +185,23 @@ def replay_curation_actions(
     }
 
 
-def _generation_rows(db: Session, job: IngestionJob) -> dict[str, frozenset[int]]:
-    """Return the source rows each column of the job's generation holds a point for."""
-    rows: dict[str, frozenset[int]] = {}
-    for column_name, row_index in db.execute(
-        select(MeasurementChannel.column_name, MeasurementChannel.row_index).where(
-            MeasurementChannel.ingestion_job_id == job.id
+def _generation_columns(db: Session, job: IngestionJob) -> dict[str, _GenerationColumn]:
+    """Return the source rows, metric and unit of each column of the job's generation."""
+    columns: dict[str, _GenerationColumn] = {}
+    for column_name, row_index, measurement_type_id, unit in db.execute(
+        select(
+            MeasurementChannel.column_name,
+            MeasurementChannel.row_index,
+            MeasurementChannel.measurement_type_id,
+            CHANNEL_UNIT_SYMBOL,
         )
+        .outerjoin(Unit, Unit.id == MeasurementChannel.unit_id)
+        .where(MeasurementChannel.ingestion_job_id == job.id)
     ):
-        rows[column_name] = rows.get(column_name, frozenset()) | frozenset(row_index)
-    return rows
+        held = columns.get(column_name)
+        rows = frozenset(row_index) | (held.rows if held else frozenset())
+        columns[column_name] = _GenerationColumn(rows, measurement_type_id, unit)
+    return columns
 
 
 def _source_targets(
@@ -225,7 +263,7 @@ def _after_state_fault(action: CurationAction) -> str:
 def _column_target_exists(
     identities: Sequence[TargetIdentity],
     data_source_id: str,
-    generation: Mapping[str, frozenset[int]],
+    generation: Mapping[str, _GenerationColumn],
 ) -> bool:
     if len(identities) != 1:
         return False

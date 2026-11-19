@@ -36,6 +36,7 @@ def test_measurement_state_round_trips_through_json():
         "value_numeric": 1.25,
         "measurement_type_id": str(measurement_type_id),
         "measurement_type_version": 7,
+        "unit": "AU",
     }
 
 

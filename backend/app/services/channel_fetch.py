@@ -31,6 +31,7 @@ EPOCH = datetime(2000, 1, 1, tzinfo=timezone.utc)
 MICROSECOND = timedelta(microseconds=1)
 _MICROSECONDS_PER_HOUR = 3_600_000_000
 _FINITE = CHANNEL_VALUE_CONDITION_CODES.index(ValueCondition.FINITE)
+CHANNEL_UNIT_SYMBOL = func.coalesce(Unit.symbol, MeasurementChannel.unit_symbol)
 _CONSTANTS = (
     MeasurementChannel.id,
     MeasurementChannel.run_id,
@@ -227,7 +228,7 @@ def stored_channel_statement(
             MeasurementType.name,
             MeasurementType.method,
             MeasurementType.basis,
-            func.coalesce(Unit.symbol, MeasurementChannel.unit_symbol),
+            CHANNEL_UNIT_SYMBOL,
             *(
                 func.array_send(getattr(MeasurementChannel, name), type_=LargeBinary)
                 for name in _ARRAYS

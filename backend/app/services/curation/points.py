@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
 import numpy as np
-from sqlalchemy import select, tuple_
+from sqlalchemy import select, text, tuple_
 from sqlalchemy.orm import Session
 
 from app.models.domain import (
@@ -18,7 +18,11 @@ from app.models.domain import (
 )
 from app.services.audit_snapshots import MeasurementSnapshot
 from app.services.channel_fetch import fetch_stored_channels
+from app.services.command_receipts import advisory_lock_key
+from app.services.curation_errors import CurationConflictError
 from app.services.curation_target_identity import SourceCell
+
+_CORRECTION_LOCK = "curation-source-correction"
 
 
 @dataclass(frozen=True)
@@ -54,7 +58,41 @@ class CurationPoint:
             "value_numeric": self.value,
             "measurement_type_id": str(self.measurement_type_id),
             "measurement_type_version": self.measurement_type_version,
+            "unit": self.unit,
         }
+
+
+def channel_changed(
+    seen: Mapping[str, object], measurement_type_id: UUID, unit: str | None
+) -> bool:
+    """Return whether a point on this metric and unit is on other ones than ``seen`` names.
+
+    ``seen`` is the metric and unit a caller read for the point, or an action's snapshot of
+    it. A snapshot recorded before snapshots held the unit names only the metric.
+    """
+    if seen.get("measurement_type_id") != str(measurement_type_id):
+        return True
+    return "unit" in seen and seen["unit"] != unit
+
+
+def refuse_changed_channel(point: CurationPoint, seen: Mapping[str, object]) -> None:
+    """Refuse a value write made against another metric or unit than the point's.
+
+    Raises:
+        CurationConflictError: ``point_channel_changed``, with the point's current metric
+            and unit.
+    """
+    if channel_changed(seen, point.measurement_type_id, point.unit):
+        raise CurationConflictError(
+            "The point's metric or unit changed after it was read",
+            "point_channel_changed",
+            message=(
+                "The metric or unit of this measurement changed after it was loaded. "
+                "Review the measurement again before editing its value."
+            ),
+            measurement_type_id=str(point.measurement_type_id),
+            unit=point.unit,
+        )
 
 
 def read_points(
@@ -108,8 +146,8 @@ def read_points(
 
 
 def lock_cell_sources(db: Session, workspace_id: UUID, cells: Sequence[SourceCell]) -> None:
-    """Hold the cells' data sources against a reprocess until the transaction ends."""
-    db.execute(
+    """Hold the cells' data sources against reprocesses and other corrections until commit."""
+    source_ids = db.scalars(
         select(DataSource.id)
         .where(
             DataSource.id.in_({cell.data_source_id for cell in cells}),
@@ -118,3 +156,11 @@ def lock_cell_sources(db: Session, workspace_id: UUID, cells: Sequence[SourceCel
         .order_by(DataSource.id)
         .with_for_update(read=True, of=DataSource)
     ).all()
+    # Corrections wait for each other on an advisory lock, not a stronger row lock: the
+    # measurements lineage trigger takes the source FOR SHARE, so a reprocess writing its
+    # generation would wait for every correction, and each correction for the whole reprocess.
+    for source_id in source_ids:
+        db.execute(
+            text("SELECT pg_advisory_xact_lock(:key)"),
+            {"key": advisory_lock_key(_CORRECTION_LOCK, source_id)},
+        )

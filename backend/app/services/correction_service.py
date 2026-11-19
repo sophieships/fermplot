@@ -18,7 +18,12 @@ from app.services.audit_snapshots import (
     coerce_uuid,
 )
 from app.services.curation.actions import record_curation_action
-from app.services.curation.points import CurationPoint, lock_cell_sources, read_points
+from app.services.curation.points import (
+    CurationPoint,
+    lock_cell_sources,
+    read_points,
+    refuse_changed_channel,
+)
 from app.services.curation.remap_handler import RemapHandler, RemapTarget
 from app.services.curation.reversal_targets import reversal_targets
 from app.services.curation_target_identity import SourceCell
@@ -154,17 +159,9 @@ class CorrectionService:
             CurationValidationError: ``value_kind_change`` if the point holds no number.
         """
         point = self._load_points([cell])[0]
-        if (point.measurement_type_id, point.unit) != (measurement_type_id, unit):
-            raise CurationConflictError(
-                "The point's metric or unit changed after it was read",
-                "point_channel_changed",
-                message=(
-                    "The metric or unit of this measurement changed after it was loaded. "
-                    "Review the measurement again before editing its value."
-                ),
-                measurement_type_id=str(point.measurement_type_id),
-                unit=point.unit,
-            )
+        refuse_changed_channel(
+            point, {"measurement_type_id": str(measurement_type_id), "unit": unit}
+        )
         if point.value is None:
             raise CurationValidationError(
                 "An edit cannot change the measurement's value kind", "value_kind_change"
@@ -244,6 +241,7 @@ class CorrectionService:
             self._db,
             action,
             restores_measurements=restores_quality or restores_value,
+            restores_value=restores_value,
         )
         restored: list[MeasurementSnapshot] = []
         for point, snapshot in zip(points, snapshots, strict=True):
