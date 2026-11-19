@@ -44,11 +44,10 @@ from app.core.parse_refusal_codes import (
     TIME_MISSING,
     TIME_NOT_NUMERIC,
 )
-from app.core.record_producers import OriginKind, ParseResult, RawRecord
+from app.core.record_producers import UNIT_RAW_LIMIT, OriginKind, ParseResult, RawRecord
 from app.core.strict_timestamp import ParsedTimestamp
 
 MAX_RECORDS = 2_000_000
-UNIT_RAW_LIMIT = 50
 FINITE_CONDITION = "finite"
 
 

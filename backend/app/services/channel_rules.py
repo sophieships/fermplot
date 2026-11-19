@@ -10,9 +10,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.digests import UTF8_COMPACT, canonical_digest
-from app.core.layout_profile.executor import UNIT_RAW_LIMIT
 from app.core.layout_profile.refusal import LAYOUT_UNIT_CONFLICT, LayoutRefusal, echo
-from app.core.record_producers import RecordProducer
+from app.core.record_producers import UNIT_RAW_LIMIT, RecordProducer
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (
     MeasurementType,

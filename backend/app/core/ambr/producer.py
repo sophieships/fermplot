@@ -23,6 +23,7 @@ from app.core.csv_processor import CSVProcessor
 from app.core.duplicate_timestamps import DuplicateTimestampError
 from app.core.elapsed import elapsed_hours, elapsed_origin
 from app.core.record_producers import (
+    UNIT_RAW_LIMIT,
     OriginKind,
     ParseResult,
     RawRecord,
@@ -38,7 +39,6 @@ from app.core.strict_timestamp import (
 
 logger = logging.getLogger(__name__)
 
-UNIT_RAW_LIMIT = 50
 MAX_RECORDS = 2_000_000
 
 

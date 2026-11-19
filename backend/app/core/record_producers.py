@@ -13,6 +13,8 @@ from app.core.strict_timestamp import SOURCE_INTERPRETATION_UNSUPPORTED
 
 OriginKind = Literal["declared", "derived"]
 
+UNIT_RAW_LIMIT = 50
+
 
 class RawRecord(TypedDict):
     """One source observation, persisted as one ``measurements_raw`` row."""

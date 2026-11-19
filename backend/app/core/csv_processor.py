@@ -25,6 +25,7 @@ from app.core.parse_refusal_codes import (
     VALUE_NOT_NUMERIC,
 )
 from app.core.record_producers import (
+    UNIT_RAW_LIMIT,
     OriginKind,
     ParseResult,
     implements,
@@ -523,7 +524,7 @@ class CSVProcessor:
         one is longer than every alias, so it resolves to nothing either way.
         """
         match = HEADER_UNIT.search(column_name)
-        return (match.group(1) or match.group(2))[:50] if match else None
+        return (match.group(1) or match.group(2))[:UNIT_RAW_LIMIT] if match else None
 
     def _standardize_name(self, column_name: str) -> str:
         """Convert column name to snake_case identifier, stripping units."""
