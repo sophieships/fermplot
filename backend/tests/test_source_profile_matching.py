@@ -1,5 +1,6 @@
 """A staged file matched to the workspace's reviewed layouts, and an upload under the match (#2041)."""
 
+from datetime import timedelta
 from uuid import UUID
 
 import pytest
@@ -286,3 +287,48 @@ def test_the_staged_files_a_revision_reads_exactly_are_listed_with_their_duplica
     assert expected is not None
     assert stored[later] == expected
     assert stored[renamed] not in {None, expected}
+
+
+def _count(client, headers, revision_id):
+    return client.get(
+        "/api/source-files/count",
+        params={"source_profile_revision_id": revision_id},
+        headers=headers,
+    )
+
+
+def test_a_revision_counts_the_live_staged_files_of_its_workspace_it_reads_exactly(
+    profiling, client, monkeypatch, backdate_row
+):
+    headers = profiling.session()
+    example = _staged(client, headers, "reader.csv", EXAMPLE)
+    _, revision_id = _approved_revision(client, headers, example, LAYOUT)
+    later = _staged(client, headers, "later.csv", LATER)
+    _staged(client, headers, "renamed.csv", RENAMED)
+    expired = _staged(client, headers, "expired.csv", LATER)
+    backdate_row(
+        "staged_source_files", UUID(expired), timedelta(days=8), "created_at", "expires_at"
+    )
+    fingerprint = client.get(f"/api/source-files/{later}", headers=headers).json()[
+        "layout_fingerprint"
+    ]
+
+    other_workspace()
+    monkeypatch.setenv("AUTH_MODE", "api_key")
+    monkeypatch.setenv("API_KEY_HASH", sha256_hex(OTHER_KEY.encode()))
+    stranger = {"X-Api-Key": OTHER_KEY}
+    foreign = _staged(client, stranger, "reader.csv", EXAMPLE)
+    foreign_fingerprint = client.get(f"/api/source-files/{foreign}", headers=stranger).json()[
+        "layout_fingerprint"
+    ]
+
+    headers = profiling.session()
+    counted = _count(client, headers, revision_id)
+    upload = _upload(client, headers, later, revision_id)
+    assert upload.status_code == 202, upload.text
+    consumed = _count(client, headers, revision_id)
+
+    assert foreign_fingerprint == fingerprint
+    assert counted.status_code == 200, counted.text
+    assert counted.json() == {"count": 2}
+    assert consumed.json() == {"count": 1}

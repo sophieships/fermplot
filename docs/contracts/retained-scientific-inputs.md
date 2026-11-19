@@ -310,8 +310,10 @@ Staging records the file's layout fingerprint as its inspection reports it
 `GET /api/source-files` with `source_profile_revision_id` lists only the staged files
 whose stored fingerprint is that approved revision's, without reading them again; a
 revision in another workspace is the generic `404`, and one with no fingerprint lists
-nothing. Each listed or read file carries `duplicate`: `ingested` when a data source of
-the workspace holds its bytes, `staged` when an earlier staged file does, else null.
+nothing. `GET /api/source-files/count` requires `source_profile_revision_id` and answers
+`{"count"}`, how many files that listing holds, with the same `404`. Each listed or read
+file carries `duplicate`: `ingested` when a data source of the workspace holds its bytes,
+`staged` when an earlier staged file does, else null.
 
 ### Inspecting and previewing a staged file
 

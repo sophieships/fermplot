@@ -227,6 +227,7 @@ DENIED_OPERATIONS: frozenset[str] = frozenset(
         "GET /api/settings/{key}",
         "PUT /api/settings/{key}",
         "GET /api/source-files",
+        "GET /api/source-files/count",
         "POST /api/source-files",
         "GET /api/source-files/{source_file_id}",
         "DELETE /api/source-files/{source_file_id}",

@@ -34,6 +34,7 @@ from app.models.domain import AuditAction, CommandReceipt, StagedSourceFile, Tar
 from app.schemas.auth import Principal
 from app.schemas.source_files import (
     SOURCE_FILE_PAGE_MAX,
+    SourceFileCount,
     SourceFilePage,
     SourceFileRead,
     SourceFileReceiptRead,
@@ -49,6 +50,7 @@ from app.services.retained_storage import (
 from app.services.source_file_inspection import staged_fingerprint
 from app.services.staged_source_files import (
     STAGED_FILE_LIFETIME,
+    count_staged_files,
     read_staged_files,
     release_staged_file,
     staged_duplicates,
@@ -305,6 +307,29 @@ def list_source_files(
         db, workspace_id, limit=limit, cursor=cursor, revision_id=source_profile_revision_id
     )
     return SourceFilePage(items=_reads(db, workspace_id, rows), next_cursor=next_cursor)
+
+
+@router.get(
+    "/source-files/count",
+    response_model=SourceFileCount,
+    operation_id="count_source_files",
+    responses={**_REVISION_NOT_FOUND, **validation_responses(_INVALID)},
+    dependencies=[Depends(require_workspace_technician)],
+)
+@limiter.limit(DATA_LIMIT)
+def count_source_files(
+    request: Request,
+    source_profile_revision_id: UUID = Query(...),
+    actor: Principal = Depends(require_workspace_technician),
+    db: Session = Depends(get_db),
+):
+    """Count the staged source files the listing holds for ``source_profile_revision_id``.
+
+    These are this workspace's unexpired staged files whose layout fingerprint, stored
+    when each was staged, is that revision's.
+    """
+    workspace_id = active_workspace(actor).id
+    return SourceFileCount(count=count_staged_files(db, workspace_id, source_profile_revision_id))
 
 
 @router.get(

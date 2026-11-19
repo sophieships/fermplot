@@ -96,7 +96,7 @@ def _refused(statement: str, constraint: str, **parameters) -> None:
     assert raised.value.orig.diag.constraint_name == constraint
 
 
-def test_another_workspaces_revision_and_batch_are_not_found_to_list_plan_or_ingest(
+def test_another_workspaces_revision_and_batch_are_not_found_to_list_count_plan_or_ingest(
     profiling, client, monkeypatch
 ):
     owner = profiling.session()
@@ -125,6 +125,11 @@ def test_another_workspaces_revision_and_batch_are_not_found_to_list_plan_or_ing
     hidden = [
         client.get(
             "/api/source-files", params={"source_profile_revision_id": revision}, headers=stranger
+        ),
+        client.get(
+            "/api/source-files/count",
+            params={"source_profile_revision_id": revision},
+            headers=stranger,
         ),
         plan(stranger, own),
         client.get(f"/api/source-file-batches/{batch_id}", headers=stranger),
