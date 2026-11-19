@@ -32,6 +32,15 @@ TimestampFormat = Literal[
 class _Closed(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
+    @field_validator("*")
+    @classmethod
+    def _no_nul(cls, value: object) -> object:
+        """Refuse a NUL character in any text, which no stored JSON or text column holds."""
+        texts = value if isinstance(value, tuple) else (value,)
+        if any(isinstance(text, str) and "\x00" in text for text in texts):
+            raise ValueError("must not contain a NUL character")
+        return value
+
 
 class DelimitedContainer(_Closed):
     """How the bytes become rows: a delimited text file in one declared encoding."""

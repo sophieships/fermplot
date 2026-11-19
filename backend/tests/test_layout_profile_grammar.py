@@ -17,7 +17,9 @@ from app.core.layout_profile.refusal import LayoutRefusal
 from tests.layout_profile_fixtures import (
     HOURS,
     SERIES_KEY,
+    SAMPLE_CODE,
     TAG,
+    analyte,
     document,
     labelled,
     timestamp,
@@ -50,6 +52,29 @@ def _refused(changed):
 
 def _with(**fields):
     return {**TIDY, **fields}
+
+
+@pytest.mark.parametrize(
+    ("changed", "loc"),
+    [
+        (_with(header={"find": ["Time (h)", "Temperature\x00"]}), "header.find"),
+        (_with(number={"decimal": ".", "missing": ["n/a\x00"]}), "number.missing"),
+        (
+            document(
+                ["Time (h)", "Sample", "Glucose"],
+                [HOURS, SAMPLE_CODE, analyte("glucose\x00", "g/L")],
+                target="samples",
+                units="none",
+            ),
+            "columns.2.analyte.metric",
+        ),
+    ],
+    ids=["header", "missing", "analyte"],
+)
+def test_a_nul_character_in_any_text_refuses_and_names_its_field(changed, loc):
+    (problem,) = _refused(changed)["problems"]
+
+    assert problem == {"loc": loc, "message": "Value error, must not contain a NUL character"}
 
 
 @pytest.mark.parametrize(
