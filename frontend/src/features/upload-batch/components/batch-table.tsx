@@ -160,17 +160,13 @@ export function BatchTable({
   revision: SourceProfileRevision;
   onPlanned: (batchId: string) => void;
 }) {
-  const plan = useBatchPlan(revision);
+  const plan = useBatchPlan(revision, onPlanned);
   const [picking, setPicking] = useState<Picking | null>(null);
   const { listing, rows, problems, refused, planning } = plan;
   if (listing.isPending) return <Skeleton className="h-40" />;
   if (listing.isError) return <CommandError error={getApiErrorMessage(listing.error)} />;
   const asked = plan.zone !== null;
   const sent = rows.filter((row) => row.file.duplicate === null).length;
-  const submit = async () => {
-    const receipt = await plan.submit();
-    if (receipt) onPlanned(receipt.result.id);
-  };
   return (
     <div className="flex flex-col gap-4">
       <BatchControls plan={plan} profileId={profileId} disabled={planning} />
@@ -215,7 +211,7 @@ export function BatchTable({
         label={planning ? 'Planning…' : `Ingest ${sent} file${sent === 1 ? '' : 's'}`}
         busy={planning}
         reason={plan.held}
-        onClick={() => void submit()}
+        onClick={() => void plan.submit()}
       />
       <SplitPlaceDialog
         picking={picking}

@@ -1,6 +1,7 @@
 // Under `NEXT_PUBLIC_AUTH_MODE=jwt` a 401 usually means the access cookie expired: the
 // client refreshes once and retries, and goes to /login only when the refresh is refused.
 
+import { removeSignedInStorage } from '@/lib/storage';
 import { NetworkError, TimeoutError } from './errors';
 
 const AUTH_ROUTE_PREFIXES = [
@@ -91,7 +92,7 @@ function refreshTransportFailure(error: unknown): Error {
  * Rotate the session cookies once however many callers ask: parallel 401s share one
  * promise. Raw `fetch`, because `apiClient` would re-enter the 401 handling this serves.
  * `true` refreshed, `false` the server refused, and it throws when the server was never
- * reached or answered 503 — neither is a reason to send a signed-in person to /login.
+ * reached or answered 503 or 429: none of them says the session ended.
  */
 export function refreshSession(): Promise<boolean> {
   if (inflightRefresh) return inflightRefresh;
@@ -109,7 +110,9 @@ export function refreshSession(): Promise<boolean> {
     } finally {
       inflightRefresh = null;
     }
-    if (response.status === 503) throw new NetworkError('Session refresh is unavailable');
+    if (response.status === 503 || response.status === 429) {
+      throw new NetworkError('Session refresh is unavailable');
+    }
     return response.ok;
   })();
   return inflightRefresh;
@@ -123,6 +126,7 @@ export function redirectToLogin(): void {
   if (!sessionAuthEnabled() || typeof window === 'undefined') return;
   const { pathname, search } = window.location;
   if (isAuthRoute(pathname)) return;
+  removeSignedInStorage();
   window.location.assign(loginHref(`${pathname}${search}`));
 }
 

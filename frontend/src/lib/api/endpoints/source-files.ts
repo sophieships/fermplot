@@ -1,5 +1,6 @@
 import {
   type SourceFileBatch,
+  type SourceFileBatchBody,
   type SourceFileBatchReceipt,
   SourceFileBatchReceiptSchema,
   SourceFileBatchSchema,
@@ -10,6 +11,7 @@ import {
 } from '@/lib/validation/source-file-batches.schema';
 import {
   type SourceFileSplit,
+  type SourceFileSplitBody,
   type SourceFileSplitReceipt,
   SourceFileSplitReceiptSchema,
   SourceFileSplitSchema,
@@ -26,7 +28,6 @@ import {
   StagedSourceFileReceiptSchema,
 } from '@/lib/validation/source-files.schema';
 import type { ChannelRules } from '@/lib/validation/source-profiles.schema';
-import type { UploadDestination } from '@/lib/validation/upload-destination.schema';
 import { apiClient } from '../client';
 import type { RequestConfig } from '../types';
 
@@ -34,35 +35,6 @@ import type { RequestConfig } from '../types';
 export interface TableChoice {
   sheet: string | null;
   headerRow: number | null;
-}
-
-/** One series and exactly one place it is read into. */
-export type SplitRowBody = { series: string } & (
-  | { run_id: string }
-  | { destination: UploadDestination }
-  | { new_run_name: string }
-);
-
-export interface SourceFileSplitBody {
-  layout_profile: LayoutFields;
-  timezone: string | null;
-  rows: SplitRowBody[];
-  experiment_etags: Record<string, string>;
-}
-
-/** One staged file, the zone of its naive times, and at most one place it is read into. */
-export interface BatchRowBody {
-  source_file_id: string;
-  timezone: string | null;
-  run_id?: string;
-  destination?: UploadDestination;
-  new_run_name?: string;
-}
-
-export interface SourceFileBatchBody {
-  source_profile_revision_id: string;
-  rows: BatchRowBody[];
-  experiment_etags: Record<string, string>;
 }
 
 function batchPath(batchId: string, ...rest: string[]): string {

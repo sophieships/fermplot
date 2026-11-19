@@ -4,8 +4,8 @@ import { useQuery } from '@tanstack/react-query';
 import { useCallback, useState } from 'react';
 import { uploadRefusal } from '@/features/upload/hooks/use-plain-upload';
 import type { SplitPlace } from '@/features/upload/lib/layout-split';
-import { commandSignature } from '@/hooks/use-command-replay';
-import { type CommandRefusal, useReceiptCommand } from '@/hooks/use-receipt-command';
+import { useDurableCommand } from '@/hooks/use-durable-command';
+import type { CommandRefusal } from '@/hooks/use-receipt-command';
 import { sourceFilesAPI } from '@/lib/api/endpoints/source-files';
 import { isAPIError } from '@/lib/api/errors';
 import { problemDetail } from '@/lib/api/problem';
@@ -14,6 +14,8 @@ import { retryUnlessRefused } from '@/lib/query-client';
 import { humanizeCode } from '@/lib/status';
 import {
   BatchRowsRefusalSchema,
+  type SourceFileBatchBody,
+  SourceFileBatchBodySchema,
   type SourceFileBatchReceipt,
   type StagedSourceFile,
 } from '@/lib/validation/source-file-batches.schema';
@@ -76,7 +78,10 @@ function batchRefusal(
 }
 
 /** Lists the staged files a revision reads, gives each a destination, and plans them. */
-export function useBatchPlan(revision: SourceProfileRevision) {
+export function useBatchPlan(
+  revision: SourceProfileRevision,
+  onPlanned: (batchId: string) => void
+) {
   const { scopeKey } = useCurrentUser();
   const listing = useQuery({
     queryKey: ['source-file-batch-files', scopeKey, revision.id],
@@ -92,9 +97,13 @@ export function useBatchPlan(revision: SourceProfileRevision) {
   const [refused, setRefused] = useState<ById<string>>({});
   const [filling, setFilling] = useState(false);
   const [fillError, setFillError] = useState<string | null>(null);
-  const command = useReceiptCommand<SourceFileBatchReceipt>({
-    invalidate: [],
+  const command = useDurableCommand<SourceFileBatchBody, SourceFileBatchReceipt>({
+    operation: 'source_files.batch',
+    target: revision.id,
+    input: SourceFileBatchBodySchema,
+    send: (body, key) => sourceFilesAPI.planBatch(body, key),
     refusal: (failure) => batchRefusal(failure, setRefused),
+    onReceipt: (receipt) => onPlanned(receipt.result.id),
   });
 
   const rows: BatchRow[] = (listing.data?.files ?? []).map((file) => ({
@@ -157,9 +166,7 @@ export function useBatchPlan(revision: SourceProfileRevision) {
   const submit = () => {
     const body = batchRequest(revision.id, rows, zone);
     setRefused({});
-    return command.run(commandSignature('source_files.batch', [body]), (key) =>
-      sourceFilesAPI.planBatch(body, key)
-    );
+    return command.run(body);
   };
 
   const held =

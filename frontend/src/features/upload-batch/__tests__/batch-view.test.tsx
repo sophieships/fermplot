@@ -4,10 +4,27 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
+import { sessionStore } from '@/__tests__/session-storage';
 import { APIError, NetworkError } from '@/lib/api/errors';
-import type { BatchFile, SourceFileBatch } from '@/lib/validation/source-file-batches.schema';
+import type { BatchFile } from '@/lib/validation/source-file-batches.schema';
 import type { LayoutFields } from '@/lib/validation/source-files.schema';
 import BatchView from '../batch-view';
+import {
+  approvedRevision,
+  BATCH,
+  batchRead,
+  ELAPSED,
+  fileId,
+  fillTemplate,
+  ingestButton,
+  PROFILE,
+  profileRead,
+  RECEIPT,
+  REVISION,
+  RUN,
+  run,
+  staged,
+} from './batch-fixtures';
 
 const files = vi.hoisted(() => ({
   list: vi.fn(),
@@ -61,66 +78,15 @@ vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'user:workspace', principal: null, isSwitching: false }),
 }));
 
-const PROFILE = '22222222-2222-4222-8222-222222222222';
-const REVISION = '33333333-3333-4333-8333-333333333333';
-const BATCH = '99999999-9999-4999-8999-999999999999';
-const AT = '2026-11-14T09:00:00Z';
-const RUN = '44444444-4444-4444-8444-444444444444';
 const STUDY = '55555555-5555-4555-8555-555555555555';
 const UNIT = '66666666-6666-4666-8666-666666666666';
 const STUDY_TAG = `"experiment:${STUDY}:3"`;
-const RECEIPT = {
-  receipt_id: BATCH,
-  operation: 'source_files.batch',
-  idempotency_key: 'k',
-  status_code: 201,
-  committed_at: AT,
-  result: { kind: 'source_file_batch', id: BATCH },
-};
-const ELAPSED: LayoutFields = { columns: [{ role: 'time', time: { kind: 'elapsed', unit: 'h' } }] };
 const CLOCK: LayoutFields = {
   columns: [{ role: 'time', time: { kind: 'timestamp', format: 'iso8601' } }],
 };
 
-const fileId = (index: number) => `11111111-1111-4111-8111-${String(index).padStart(12, '0')}`;
-const staged = (names: string[], duplicate: string[] = []) => ({
-  items: names.map((original_name, index) => ({
-    id: fileId(index),
-    original_name,
-    duplicate: duplicate.includes(original_name) ? 'ingested' : null,
-  })),
-  next_cursor: null,
-});
-const run = (id: string, name: string) => ({ id, name, experiment_name: null });
-
-function batchRead(over: Partial<SourceFileBatch> = {}): SourceFileBatch {
-  return {
-    id: BATCH,
-    pending: 0,
-    ingesting: 0,
-    ingested: 0,
-    failed: 0,
-    skipped: 0,
-    reasons: [],
-    files: [],
-    ...over,
-  };
-}
-
 function open(names: string[], { layout = ELAPSED, batchId = null as string | null } = {}) {
-  profiles.revision.mockResolvedValue({
-    id: REVISION,
-    profile_id: PROFILE,
-    revision_number: 2,
-    state: 'approved',
-    example_timezone: 'Europe/Berlin',
-    proposed_by: 'Ada',
-    proposed_at: AT,
-    decided_by: 'Ada',
-    decided_at: AT,
-    layout,
-    channels: {},
-  });
+  profiles.revision.mockResolvedValue(approvedRevision(layout));
   files.list.mockResolvedValue(staged(names, ['done.csv']));
   render(
     <QueryClientProvider client={createTestQueryClient()}>
@@ -132,27 +98,11 @@ function open(names: string[], { layout = ELAPSED, batchId = null as string | nu
 const destination = (name: string) =>
   screen.getByRole('combobox', { name: `Destination of ${name}` });
 const runName = (name: string) => screen.getByRole('textbox', { name: `Run name of ${name}` });
-const ingestButton = () => screen.getByRole('button', { name: /^Ingest \d+ files?$/ });
-
-async function fillTemplate(template: string) {
-  fireEvent.change(await screen.findByRole('textbox', { name: 'File-name template' }), {
-    target: { value: template },
-  });
-  fireEvent.click(screen.getByRole('button', { name: 'Fill' }));
-}
 
 beforeEach(() => {
+  sessionStore();
   vi.clearAllMocks();
-  profiles.get.mockResolvedValue({
-    id: PROFILE,
-    name: 'Bioreactor export',
-    record_revision: 3,
-    created_by: 'Ada',
-    created_at: AT,
-    retired_at: null,
-    latest_approved_revision_id: REVISION,
-    revisions: [],
-  });
+  profiles.get.mockResolvedValue(profileRead());
   runs.list.mockResolvedValue({
     runs: [run(RUN, 'F1'), run(fileId(90), 'F3'), run(fileId(91), 'F3')],
     total: 3,

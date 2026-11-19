@@ -1,4 +1,7 @@
-import type { SourceFileSplitBody, SplitRowBody } from '@/lib/api/endpoints/source-files';
+import type {
+  SourceFileSplitBody,
+  SplitRowBody,
+} from '@/lib/validation/source-file-splits.schema';
 import type { LayoutFields } from '@/lib/validation/source-files.schema';
 import { REJECTION_MESSAGES } from './upload-destination';
 

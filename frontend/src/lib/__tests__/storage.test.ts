@@ -1,10 +1,14 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { blockSessionStorage, fakeStorage, sessionStore } from '@/__tests__/session-storage';
 import {
+  readSessionJson,
   readStored,
+  removeSession,
   readStoredJson,
   removeSignedInStorage,
   signedInStorageKey,
+  writeSessionJson,
   writeStored,
   writeStoredJson,
 } from '../storage';
@@ -45,37 +49,73 @@ describe('browser storage', () => {
     storage.getItem.mockReturnValue('{not json');
     expect(readStoredJson('runs_columns')).toBeNull();
   });
+
+  it('never reads back, on this page or the next, a tab value the tab refused to replace', () => {
+    const tab = sessionStore();
+    writeSessionJson('held', { key: 'old' });
+    expect(readSessionJson('held')).toEqual({ key: 'old' });
+
+    vi.mocked(sessionStorage.setItem).mockImplementation(() => {
+      throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+    });
+    writeSessionJson('held', { key: 'new' });
+    expect(readSessionJson('held')).toEqual({ key: 'new' });
+    expect(tab.has('held')).toBe(false);
+  });
+
+  it('keeps for the rest of the page what this tab refuses to store or remove', () => {
+    const tab = sessionStore();
+    const held = signedInStorageKey('alice:ws-1', 'command.things.make.t1');
+    writeSessionJson(held, { key: 'old' });
+
+    blockSessionStorage();
+    writeSessionJson(held, { key: 'new' });
+    expect(readSessionJson(held)).toEqual({ key: 'new' });
+    removeSession(held);
+    expect(readSessionJson(held)).toBeNull();
+    writeSessionJson(held, { key: 'newer' });
+    expect(tab.get(held)).toBe('{"key":"old"}');
+
+    removeSignedInStorage();
+    expect(readSessionJson(held)).toBeNull();
+  });
 });
 
 describe('signed-in history', () => {
-  it('keeps one list per principal and workspace, and sign-out removes every one of them', () => {
+  it('keeps one list per principal and workspace; a sign-in removes the others, sign-out every one', () => {
     const store = new Map<string, string>([
       ['fermplot.signed-in.alice:ws-1.palette.recent', '[{"label":"Run A","href":"/runs/a"}]'],
       ['fermplot.signed-in.bob:ws-2.compare.recent-cohorts', '[]'],
       ['runs_density', 'compact'],
     ]);
-    const fake = {
-      get length() {
-        return store.size;
-      },
-      key: (index: number) => [...store.keys()][index] ?? null,
-      getItem: (key: string) => store.get(key) ?? null,
-      setItem: (key: string, value: string) => void store.set(key, value),
-      removeItem: (key: string) => void store.delete(key),
-    };
+    const tab = new Map<string, string>([
+      ['fermplot.signed-in.alice:ws-1.command.source_files.batch.r1', '{"key":"k"}'],
+      ['other-tab-state', '1'],
+    ]);
     const original = Object.getOwnPropertyDescriptor(window, 'localStorage');
-    Object.defineProperty(window, 'localStorage', { value: fake, configurable: true });
+    const originalTab = Object.getOwnPropertyDescriptor(window, 'sessionStorage');
+    Object.defineProperty(window, 'localStorage', { value: fakeStorage(store), configurable: true });
+    Object.defineProperty(window, 'sessionStorage', { value: fakeStorage(tab), configurable: true });
     try {
       expect(signedInStorageKey('alice:ws-1', 'palette.recent')).toBe(
         'fermplot.signed-in.alice:ws-1.palette.recent'
       );
       expect(readStoredJson(signedInStorageKey('carol:ws-1', 'palette.recent'))).toBeNull();
 
+      removeSignedInStorage('alice');
+      expect([...store.keys()]).toEqual([
+        'fermplot.signed-in.alice:ws-1.palette.recent',
+        'runs_density',
+      ]);
+      expect(tab.size).toBe(2);
+
       removeSignedInStorage();
 
       expect([...store.keys()]).toEqual(['runs_density']);
+      expect([...tab.keys()]).toEqual(['other-tab-state']);
     } finally {
       if (original) Object.defineProperty(window, 'localStorage', original);
+      if (originalTab) Object.defineProperty(window, 'sessionStorage', originalTab);
     }
   });
 });

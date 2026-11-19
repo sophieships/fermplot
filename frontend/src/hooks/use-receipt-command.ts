@@ -3,7 +3,7 @@
 import { useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { useState } from 'react';
 import { isUnsentRequest } from '@/lib/api/errors';
-import { useCommandReplay } from './use-command-replay';
+import { type CommandHold, useCommandReplay } from './use-command-replay';
 
 /** A failure the server (or the client, before sending) is known not to have applied. */
 export type CommandRefusal = {
@@ -23,19 +23,26 @@ type CommandState<R> = {
 const IDLE = { busy: false, error: null, conflict: false, receipt: null };
 
 /**
- * Runs receipt-returning commands one at a time. A lost-response retry reuses the key
+ * Runs receipt-returning commands one at a time, and stays `busy` until an answered command's
+ * queries are refreshed, since no other runs before then. A lost-response retry reuses the key
  * only for the same signature; a refusal clears that key unless it asks to retain it.
- * `refusal` returns null when the failure may have committed.
+ * `refusal` returns null when the failure may have committed. With a `hold` that outlives
+ * the component, an answer that arrives after unmount leaves the key held, so the next mount
+ * sends the command once more and shows the server's answer.
  */
 export function useReceiptCommand<R>({
   invalidate,
   refusal,
+  hold,
+  onReceipt,
 }: {
   invalidate: QueryKey[];
   refusal: (failure: unknown) => CommandRefusal | null;
+  hold?: CommandHold;
+  onReceipt?: (receipt: R) => void;
 }) {
   const client = useQueryClient();
-  const replay = useCommandReplay();
+  const replay = useCommandReplay(hold);
   const [state, setState] = useState<CommandState<R>>(IDLE);
 
   async function refetch() {
@@ -51,17 +58,21 @@ export function useReceiptCommand<R>({
     setState({ ...IDLE, busy: true });
     try {
       const receipt = await send(attempt.key);
-      replay.confirm(attempt);
-      if (replay.isMounted()) setState({ ...IDLE, receipt });
+      if (replay.isMounted()) {
+        replay.confirm(attempt);
+        setState({ ...IDLE, busy: true, receipt });
+        onReceipt?.(receipt);
+      }
       await refetch();
       return receipt;
     } catch (failure) {
-      if (!replay.isMounted()) return null;
       const refused = refusal(failure);
+      if (!replay.isMounted()) return null;
       if (refused === null || refused.retain) replay.retain(attempt);
       else replay.confirm(attempt);
       setState({
         ...IDLE,
+        busy: true,
         conflict: refused?.conflict ?? false,
         error:
           refused?.error ??
@@ -71,6 +82,7 @@ export function useReceiptCommand<R>({
       return null;
     } finally {
       replay.finish();
+      if (replay.isMounted()) setState((current) => ({ ...current, busy: false }));
     }
   }
 
