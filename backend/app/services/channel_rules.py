@@ -10,14 +10,16 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.digests import UTF8_COMPACT, canonical_digest
+from app.core.layout_profile.executor import UNIT_RAW_LIMIT
+from app.core.layout_profile.refusal import LAYOUT_UNIT_CONFLICT, LayoutRefusal, echo
 from app.core.record_producers import RecordProducer
 from app.kernel.refusals import Refusal, RefusalKind
-from app.models.domain import MeasurementType, SourceProfileRevision, UnitResolutionState
+from app.models.domain import MeasurementType, SourceProfileRevision, Unit, UnitResolutionState
 from app.schemas.channel_rules import ChannelRules, IgnoreRule, MetricRule
 from app.services.column_resolution import PROFILE_METHOD, ColumnResolution, resolve_column
 from app.services.metric_resolver import MetricResolver
 from app.services.scientific_catalog import metric_row_fingerprints, unit_tree_fingerprints
-from app.services.unit_resolution import UnitResolver
+from app.services.unit_resolution import UnitResolution, UnitResolver
 
 RULES_STALE = "source_profile_rules_stale"
 RULE_INVALID = "channel_rule_invalid"
@@ -137,6 +139,10 @@ def bind_channel(
     """Return the binding the channel's rule gives it, else the resolver's.
 
     The caller has refused stale rules, so every rule's metric and unit are in the catalogue.
+
+    Raises:
+        LayoutRefusal: ``layout_unit_conflict`` for a metric rule whose channel states a unit
+            that does not resolve to the rule's unit.
     """
     rule = rules.get(column_name)
     if rule is None:
@@ -151,11 +157,47 @@ def bind_channel(
             unit_state=UnitResolutionState.ABSENT,
             ignore_reason=rule.reason,
         )
+    metric = db.get_one(MeasurementType, rule.metric_id)
+    stated = units.resolve(unit_symbol)
+    # A stored unit is cut at UNIT_RAW_LIMIT, so a symbol that long may hide another unit.
+    known = stated.unit if len(unit_symbol or "") < UNIT_RAW_LIMIT else None
+    if stated.state is not UnitResolutionState.ABSENT and (
+        known is None or known.id != rule.unit_id
+    ):
+        raise _unit_conflict(column_name, stated, known, metric, db.get_one(Unit, rule.unit_id))
     return ColumnResolution(
-        metric=db.get(MeasurementType, rule.metric_id),
+        metric=metric,
         method=PROFILE_METHOD,
         confidence=100.0,
         candidates=None,
         unit_id=rule.unit_id,
         unit_state=UnitResolutionState.RESOLVED,
+    )
+
+
+def _unit_conflict(
+    column_name: str,
+    stated: UnitResolution,
+    known: Unit | None,
+    metric: MeasurementType,
+    declared: Unit,
+) -> LayoutRefusal:
+    found = (
+        "differs from"
+        if known is not None
+        else "is not in the unit catalog, so it cannot be matched to"
+    )
+    rule = f"{found} {declared.symbol!r}, the unit its channel rule declares for {metric.code}"
+    symbol = echo(str(stated.supplied_symbol))
+    return LayoutRefusal(
+        LAYOUT_UNIT_CONFLICT,
+        f"Column {echo(column_name)!r}: unit {symbol!r} {rule}",
+        {
+            "column": echo(column_name),
+            "field": "unit",
+            "value": symbol,
+            "rule": rule,
+            "metric": metric.code,
+            "declared_unit": declared.symbol,
+        },
     )

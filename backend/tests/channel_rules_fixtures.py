@@ -49,19 +49,19 @@ def revision_channels(client, headers, profile_id, revision_id) -> dict:
     return response.json()["channels"]
 
 
-def rules_upload(client, headers, revision_id: str):
-    """Upload the rules file under a revision, on a new run."""
+def rules_upload(client, headers, revision_id: str, content: bytes = CSV):
+    """Upload the rules file, or ``content``, under a revision, on a new run."""
     return client.post(
         "/api/upload",
         data={"timezone": "UTC", "source_profile_revision_id": revision_id},
-        files={"file": ("reader.csv", CSV, "text/csv")},
+        files={"file": ("reader.csv", content, "text/csv")},
         headers=keyed(headers),
     )
 
 
-def uploaded(client, headers, revision_id: str) -> str:
-    """Upload the rules file under a revision and return its job id."""
-    response = rules_upload(client, headers, revision_id)
+def uploaded(client, headers, revision_id: str, content: bytes = CSV) -> str:
+    """Upload the rules file, or ``content``, under a revision and return its job id."""
+    response = rules_upload(client, headers, revision_id, content)
     assert response.status_code == 202, response.text
     return response.json()["job_id"]
 

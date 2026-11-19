@@ -421,7 +421,7 @@ refusal's context holds `bound`, `limit` and `found`.
 | `layout_series_key_missing`, `layout_several_series` | The series key |
 | `layout_tag_missing` | A long table |
 | `layout_sample_code_missing` | A samples row with no sample code |
-| `layout_unit_missing`, `layout_unit_conflict` | A samples analyte column's unit |
+| `layout_unit_missing`, `layout_unit_conflict` | A samples analyte column's unit; `layout_unit_conflict` also a channel's unit against its channel rule (`source-profiles.md`) |
 
 Where the plain CSV parser keeps the same rule, it uses the same code. In a file with no
 preamble or blank lines both count the header's line as row 1. The plain parser numbers

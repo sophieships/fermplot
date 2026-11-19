@@ -220,9 +220,8 @@ def test_an_apply_that_read_the_pin_before_a_newer_apply_committed_refuses_as_no
 ):
     headers = profiling.session()
     staged_id, profile_id, first, source_id = ingested_under_rules(client, headers)
-    later = {GLUCOSE: metric_rule("glucose", "g/L"), SETPOINT: IGNORE}
     _, second = _approved_revision(
-        client, headers, staged_id, LAYOUT, profile_id=profile_id, channels=later
+        client, headers, staged_id, LAYOUT, profile_id=profile_id, channels={SETPOINT: IGNORE}
     )
     _, third = _approved_revision(
         client, headers, staged_id, LAYOUT, profile_id=profile_id, channels=glucose_rules()
