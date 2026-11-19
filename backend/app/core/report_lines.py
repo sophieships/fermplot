@@ -9,8 +9,8 @@ from typing import ClassVar
 from pydantic import Field, field_validator
 
 from app.core.assay_reader_options import MetricCode, ReaderOptions, stored_options
-from app.core.assay_rows import AssayRead, ParsedAssayRow
-from app.core.layout_profile.cells import CellRejected, read_value
+from app.core.assay_rows import AssayRead, Censoring, ParsedAssayRow
+from app.core.layout_profile.cells import CellRejected, read_result, read_value
 from app.core.layout_profile.container import NUL, decode, nul_refusal, split_lines
 from app.core.layout_profile.refusal import (
     LAYOUT_SAMPLE_CODE_MISSING,
@@ -171,6 +171,13 @@ def number(line: Line) -> float:
         raise report_refusal(exc.code, exc.rule, line) from exc
 
 
+def _result(line: Line, *, censored: bool) -> tuple[float, Censoring | None]:
+    try:
+        return read_result(line.value, ".", censored=censored)
+    except CellRejected as exc:
+        raise report_refusal(exc.code, exc.rule, line) from exc
+
+
 def checked_number(line: Line) -> None:
     """Refuse a value that is not a finite number.
 
@@ -199,11 +206,12 @@ def _text_lines(data: bytes) -> list[str]:
 class _Read:
     """One pass over a report's key and value lines under one analyte map."""
 
-    def __init__(self, options: ReportOptions) -> None:
+    def __init__(self, options: ReportOptions, *, censored: bool) -> None:
         self.spec = options.spec
         self.analytes = options.analytes
+        self.censored = censored
         self.seen: dict[str, Line] = {}
-        self.results: list[tuple[Line, str, float, str]] = []
+        self.results: list[tuple[Line, str, str, tuple[float, Censoring | None]]] = []
 
     def line(self, line: Line) -> None:
         spec = self.spec
@@ -247,7 +255,7 @@ class _Read:
                 line,
                 at_key=True,
             )
-        self.results.append((line, metric, number(line), unit))
+        self.results.append((line, metric, unit, _result(line, censored=self.censored)))
 
     def rows(self, zone: str | None) -> list[ParsedAssayRow]:
         spec = self.spec
@@ -267,11 +275,12 @@ class _Read:
                 analyte=metric,
                 value=value,
                 unit=unit,
+                censoring=censoring,
                 dilution_factor=factor,
                 source_field=line.key,
                 measured_at=when.utc,
             )
-            for line, metric, value, unit in self.results
+            for line, metric, unit, (value, censoring) in self.results
         ]
 
 
@@ -319,13 +328,19 @@ def _dilution(line: Line) -> float:
 
 
 def read_report(
-    data: bytes, interpretation: SourceInterpretation, options: type[ReportOptions]
+    data: bytes,
+    interpretation: SourceInterpretation,
+    options: type[ReportOptions],
+    *,
+    censored: bool,
 ) -> AssayRead:
     """Read a report under the analyte map its interpretation holds.
 
     Every line is accounted for: the format markers are checked before any value is read,
     a known metadata key is checked or read, a result key must be in the analyte map, and
-    any other key refuses the file.
+    any other key refuses the file. With ``censored``, a read result written as a sign and
+    a number, such as ``<8``, is that reporting bound with its censoring; a metadata
+    number never is.
 
     Raises:
         LayoutRefusal: ``source_interpretation_unsupported`` when the stored
@@ -336,7 +351,7 @@ def read_report(
     stored = stored_options(options, interpretation)
     lines = stored.spec.lines(_text_lines(data))
     _markers(lines, stored.spec)
-    read = _Read(stored)
+    read = _Read(stored, censored=censored)
     for line in lines:
         read.line(line)
     return AssayRead(

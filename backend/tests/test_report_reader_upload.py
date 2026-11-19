@@ -155,7 +155,7 @@ READS = {
             ),
         ],
         VI_CELL_MEASURED,
-        "fermplot_vicell_xr_v1",
+        "fermplot_vicell_xr_v2",
     ),
     "nucleoview": (
         NUCLEOVIEW,
@@ -196,7 +196,7 @@ READS = {
             ),
         ],
         NUCLEOVIEW_MEASURED,
-        "fermplot_nucleoview_v1",
+        "fermplot_nucleoview_v2",
     ),
 }
 
@@ -248,11 +248,81 @@ def test_a_nucleoview_report_places_its_time_by_its_own_offset_with_no_declared_
     assert {row[-1] for row in rows} == {NUCLEOVIEW_MEASURED}
 
 
-def _density_as_percent() -> bytes:
-    data = (ANALYSERS / VI_CELL).read_bytes()
-    return data.replace(
-        b"Total viable cells / ml (x 10^6) : 87.4", b"Total viable cells / ml (x 10^6) : 10.00%"
+def _edited(name: str, edits: dict[str, str]) -> bytes:
+    data = (ANALYSERS / name).read_bytes()
+    for old, new in edits.items():
+        assert data.count(old.encode()) == 1
+        data = data.replace(old.encode(), new.encode())
+    return data
+
+
+NUCLEOVIEW_CENSORED = "chemometec_nucleoview_example05.csv"
+CENSORED = {
+    "vi_cell_xr": (
+        VI_CELL,
+        _edited(
+            VI_CELL,
+            {
+                "Viability (%) : 97.0": "Viability (%) : ≥ 99.5",
+                "Total viable cells / ml (x 10^6) : 87.4": "Total viable cells / ml (x 10^6) : < 0.5",
+            },
+        ),
+        [
+            (19, "viability_percent", 99.5, 99.5, "right"),
+            (21, "viable_cell_density", 0.5, 0.5, "left"),
+            (22, "cell_diameter", 17.3, 17.3, None),
+        ],
+    ),
+    "nucleoview": (
+        NUCLEOVIEW_CENSORED,
+        None,
+        [
+            (4, "viability_percent", 68.2, 68.2, None),
+            (5, "viable_cell_density", 2_450_000.0, 2.45, None),
+            (9, "cell_diameter", 8.0, 8.0, "left"),
+        ],
+    ),
+}
+
+
+@pytest.mark.parametrize("reader", list(CENSORED))
+def test_a_censored_result_is_stored_as_its_bound_and_withheld_from_run_reads(
+    ingest_env, client, reader
+):
+    name, payload, results = CENSORED[reader]
+    run_id = create_run(f"{reader}-censored")
+
+    detail = _ingest(client, ingest_env, run_id, name, reader, payload=payload)
+
+    assert detail["status"] == "completed", detail
+    headers = {"X-Api-Key": ingest_env}
+    listed = client.get(f"/api/runs/{run_id}/assay-results", headers=headers).json()
+    assert (
+        sorted(
+            (
+                result["metadata"]["source_row_number"],
+                result["metric_code"],
+                result["value_numeric"],
+                result["canonical_value_numeric"],
+                result["censoring"],
+            )
+            for result in listed["assay_results"]
+        )
+        == results
     )
+    data = client.get(
+        f"/api/runs/{run_id}/data",
+        params={
+            "series_representation": "acquisition-v1",
+            "metrics": ["viability_percent", "viable_cell_density", "cell_diameter"],
+        },
+        headers=headers,
+    )
+    assert data.status_code == 200, data.text
+    assert sorted(
+        (row["variable_name"], row["ineligibility_reason"], row["count"])
+        for row in data.json()["assay_eligibility_exclusions"]
+    ) == [(metric, "result_censored", 1) for _, metric, _, _, censoring in results if censoring]
 
 
 @pytest.mark.parametrize(
@@ -261,7 +331,14 @@ def _density_as_percent() -> bytes:
         (
             VI_CELL,
             "vi_cell_xr",
-            _density_as_percent(),
+            _edited(
+                VI_CELL,
+                {
+                    "Total viable cells / ml (x 10^6) : 87.4": (
+                        "Total viable cells / ml (x 10^6) : 10.00%"
+                    )
+                },
+            ),
             {},
             "is not a number",
             "value_not_numeric",
@@ -280,13 +357,13 @@ def _density_as_percent() -> bytes:
             ),
         ),
         (
-            "chemometec_nucleoview_example05.csv",
+            NUCLEOVIEW_CENSORED,
             "nucleoview",
-            None,
+            _edited(NUCLEOVIEW_CENSORED, {";<8;": ";<<8;"}),
             {},
             "is not a number",
             "value_not_numeric",
-            "Row 9, column 'Estimated cell diameter [um]': '<8' is not a number.",
+            "Row 9, column 'Estimated cell diameter [um]': '<<8' is not a number.",
         ),
         (
             "chemometec_nucleoview_example08.csv",
@@ -301,7 +378,7 @@ def _density_as_percent() -> bytes:
             ),
         ),
     ],
-    ids=["density_as_percent", "vi_cell_no_zone", "nucleoview_censored", "nc_202"],
+    ids=["density_as_percent", "vi_cell_no_zone", "nucleoview_not_a_bound", "nc_202"],
 )
 def test_a_report_the_run_cannot_take_fails_the_job_naming_the_line(
     ingest_env, client, name, reader, payload, form, refusal, code, message

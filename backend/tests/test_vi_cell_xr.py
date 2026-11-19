@@ -251,6 +251,45 @@ def test_a_report_that_breaks_a_rule_is_refused_naming_the_line(data, code, cont
 
 
 @pytest.mark.parametrize(
+    ("line", "text", "value", "censoring"),
+    [
+        (19, "Viability (%) : > 99.5", 99.5, "right"),
+        (20, "Total cells / ml (x 10^6) : ≥1.2E2", 120.0, "right"),
+        (21, "Total viable cells / ml (x 10^6) : <0.05", 0.05, "left"),
+        (22, "Average diameter (microns) :   ≤  6 ", 6.0, "left"),
+    ],
+)
+def test_a_leading_sign_makes_the_result_a_bound(line, text, value, censoring):
+    read = _read(_edited(line, text))
+
+    assert [(row.row_number, row.value, row.censoring) for row in read.rows if row.censoring] == [
+        (line, value, censoring)
+    ]
+    assert len(read.rows) == 4
+
+
+@pytest.mark.parametrize(
+    ("line", "text", "code"),
+    [
+        (21, "Total viable cells / ml (x 10^6) : <abc", "value_not_numeric"),
+        (21, "Total viable cells / ml (x 10^6) : <<1", "value_not_numeric"),
+        (21, "Total viable cells / ml (x 10^6) : <=5", "value_not_numeric"),
+        (21, "Total viable cells / ml (x 10^6) : ~5", "value_not_numeric"),
+        (21, "Total viable cells / ml (x 10^6) : <", "value_not_numeric"),
+        (21, "Total viable cells / ml (x 10^6) : > inf", "non_finite_value"),
+        (38, "Dilution : <20.00", "value_not_numeric"),
+        (45, "Microns/pixel ratio : >0.6889", "value_not_numeric"),
+    ],
+)
+def test_a_sign_before_anything_but_a_number_or_on_a_setting_refuses_at_its_line(line, text, code):
+    key, value = text.split(" : ")
+
+    refused, detail = _refusal(_edited(line, text))
+
+    assert (refused, detail["row"], detail["column"], detail["value"]) == (code, line, key, value)
+
+
+@pytest.mark.parametrize(
     ("analytes", "code", "row"),
     [
         (

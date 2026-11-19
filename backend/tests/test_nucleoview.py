@@ -97,7 +97,6 @@ def test_no_row_states_a_sample_time_and_each_keeps_its_date_time_at_the_report_
             "Estimated cell diameter [um]",
             "Not determined",
         ),
-        (5, ANALYTES, "value_not_numeric", 9, "Estimated cell diameter [um]", "<8"),
         (6, ANALYTES, "value_not_numeric", 9, "Estimated cell diameter (um)", "13.2 (Uncertain"),
         (
             6,
@@ -120,7 +119,6 @@ def test_no_row_states_a_sample_time_and_each_keeps_its_date_time_at_the_report_
     ids=[
         "out_of_range",
         "not_determined",
-        "censored",
         "uncertain",
         "uncertain_set_aside",
         "comma_ends",
@@ -133,6 +131,59 @@ def test_an_example_the_reader_does_not_take_refuses_at_its_line(
     refused, detail = _refusal(_example(n), analytes)
 
     assert (refused, detail["row"], detail["column"], detail["value"]) == (code, row, column, value)
+
+
+def test_an_example_s_censored_diameter_reads_as_its_bound():
+    read = _read(_example(5))
+
+    assert [(row.row_number, row.analyte, row.value, row.censoring) for row in read.rows] == [
+        (4, "viability_percent", 68.2, None),
+        (5, "viable_cell_density", 2_450_000.0, None),
+        (6, "dead_cell_density", 1_140_000.0, None),
+        (7, "total_cell_density", 3_580_000.0, None),
+        (9, "cell_diameter", 8.0, "left"),
+        (10, "cell_diameter_sd", 6.9, None),
+        (11, "aggregated_percent", 3.0, None),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("line", "text", "value", "censoring"),
+    [
+        (4, "Viability (%);≥99;", 99.0, "right"),
+        (5, "Live (cells/ml);< 1.0E5;", 100_000.0, "left"),
+        (7, "Total (cells/ml);  >  1E7 ;", 10_000_000.0, "right"),
+        (11, "(%) of cells in aggregates with five or more cells;≤1;", 1.0, "left"),
+    ],
+)
+def test_a_leading_sign_makes_the_result_a_bound(line, text, value, censoring):
+    read = _read(_edited(line, text))
+
+    assert [(row.row_number, row.value, row.censoring) for row in read.rows if row.censoring] == [
+        (line, value, censoring)
+    ]
+    assert len(read.rows) == 7
+
+
+@pytest.mark.parametrize(
+    ("line", "text", "code"),
+    [
+        (5, "Live (cells/ml);<abc;", "value_not_numeric"),
+        (5, "Live (cells/ml);<<1E5;", "value_not_numeric"),
+        (5, "Live (cells/ml);<=1E5;", "value_not_numeric"),
+        (5, "Live (cells/ml);~1E5;", "value_not_numeric"),
+        (5, "Live (cells/ml);<;", "value_not_numeric"),
+        (5, "Live (cells/ml);> inf;", "non_finite_value"),
+        (12, "Sample Volume (ul);<200.0;", "value_not_numeric"),
+        (14, "Multiplication factor;>1.000;", "value_not_numeric"),
+    ],
+)
+def test_a_sign_before_anything_but_a_number_or_on_a_setting_refuses_at_its_line(line, text, code):
+    key, value, _ = text.split(";")
+
+    refused, detail = _refusal(_edited(line, text))
+
+    assert (refused, detail["row"], detail["column"], detail["value"]) == (code, line, key, value)
 
 
 NOT_UTF8 = _example(1).replace(b"DrScientist", b"Dr\xe9", 1)
