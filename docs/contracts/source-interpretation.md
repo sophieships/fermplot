@@ -232,11 +232,19 @@ concrete persistence and transition rules.
   written to the run. The origin advances, and existing rows are rebased, only in
   the publication step, after the new generation is canonical and only on the
   success path, so an attempt that ends up failed leaves the origin, every
-  `time_hours` and `data_revision` exactly as it found them. The job audit
-  snapshot records the origin used and whether this attempt moved it. Its
-  `origin_rows_rebased` is the number of points, process phases and samples the
-  rebase restated, and its `relative_rows_projected` is the number of points
-  whose channel row the publication marked as projected.
+  `time_hours` and `data_revision` exactly as it found them. Parsing holds no
+  lock on the run, so publication takes the run row lock and compares the origin
+  the parse read, its instant and its kind, with the run's origin. When they
+  differ, because an operator declared an origin or another source's publication
+  moved a derived one during the parse, the attempt fails with
+  `run_origin_changed`. An ingestion job retries it and the next attempt parses
+  against the current origin; a remap or reprocess that meets it fails and is
+  started again. In the job's parse step, `origin_ts_utc` is the
+  origin the generation's hours are measured from, and publication does not
+  overwrite it; `origin_rebased` records whether this attempt moved the run's
+  origin, `origin_rows_rebased` is the number of points, process phases and
+  samples the rebase restated, and `relative_rows_projected` is the number of
+  points whose channel row the publication marked as projected.
   Publication remains the transaction owner and increments the run revision
   exactly once for the whole scientific mutation.
 - The `0011_run_origin` revision performs the one-time transition. Runs whose

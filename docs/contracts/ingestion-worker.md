@@ -516,6 +516,7 @@ five-attempt ceiling.
 | `layout_bound_exceeded`, `layout_elapsed_hms_invalid`, `layout_header_cell_unnamed`, `layout_header_not_found`, `layout_identifier_changed`, `layout_series_key_missing`, `layout_several_series`, `layout_tag_missing`, `layout_unit_changed`, `layout_unread_text_absent` | no | no | The file does not match the layout profile it was queued under; only a new upload changes it. |
 | `invalid_worker_payload`, `curation_failed` | no | no | The queued work is one this worker refuses on every attempt. |
 | `attempt_lease_expired` | yes | yes | The worker running the attempt stopped; another can run it. |
+| `run_origin_changed` | yes | yes | The run's origin moved while the file was parsed; the next attempt parses against the current origin. |
 | `remap_metric_reprocess_failed` | yes | yes | A remap's own reprocess failed, and the cause underneath may be transient. |
 
 Storage being temporarily unavailable is separated from the file being gone, and

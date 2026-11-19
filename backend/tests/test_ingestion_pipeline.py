@@ -28,7 +28,7 @@ from app.models.domain import (
     UploadedFile,
 )
 from app.services.ingestion_pipeline import CodedIngestionInputError, IngestionPipeline
-from app.services.run_temporal_boundaries import RunTimeFramePublication
+from app.services.run_time_frame_publication import RunTimeFramePublication
 from app.services.unit_resolution import UnitResolver
 from app.services.audit_context import AuditContext
 
@@ -974,7 +974,7 @@ class TestReprocess:
         # The time frame reads measurements this double does not hold.
         with patch(
             "app.services.ingestion_pipeline.publish_run_time_frame",
-            return_value=RunTimeFramePublication(None, False, 0, 0),
+            return_value=RunTimeFramePublication(False, 0, 0),
         ):
             job = pipeline.reprocess(
                 str(data_source_id), actor="test-user", workspace_id=LEGACY_QUARANTINE_ID

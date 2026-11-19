@@ -4,7 +4,7 @@ import logging
 import time
 from collections import Counter
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, NoReturn
 from uuid import UUID, uuid4
 
@@ -105,7 +105,7 @@ from app.services.ingestion_artifacts import (
 from app.services.measurement_channels import write_generation_channels
 from app.services.metric_resolver import MetricResolver
 from app.services.quality_rules import RuleEngine, RulePoints
-from app.services.run_temporal_boundaries import publish_run_time_frame
+from app.services.run_time_frame_publication import RunOriginChanged, publish_run_time_frame
 from app.services.sample_writes import create_assay_result, create_sample, project_sample_hours
 from app.services.source_kinds import is_assay_source
 from app.services.unit_conversion import (
@@ -236,7 +236,7 @@ class IngestionPipeline:
         try:
             self._step_intake(job, file_path, data_source)
             self._reset_generation(job)
-            self._step_parse(job, file_path, data_source_id, interpretation)
+            parsed_origin = self._step_parse(job, file_path, data_source_id, interpretation)
             self._step_normalize(job, data_source_id, timezone, interpretation)
             self._step_validate(job)
             self._step_curate(
@@ -247,7 +247,7 @@ class IngestionPipeline:
                 resolved_workspace_id,
             )
             if self._empty_ingestion_failure(job) is None:
-                self._publish_run_time_axis(job, data_source)
+                self._publish_run_time_axis(job, data_source, parsed_origin)
             self._complete_job(job, ctx, running_snapshot)
         except Exception as exc:
             self._handle_pipeline_failure(job, ctx, running_snapshot, exc)
@@ -880,8 +880,12 @@ class IngestionPipeline:
         file_path: str,
         data_source_id: str,
         interpretation: SourceInterpretation | None = None,
-    ) -> None:
-        """Parse the source with its interpretation's record producer into MeasurementRaw rows."""
+    ) -> tuple[datetime | None, str | None]:
+        """Parse the source into MeasurementRaw rows and return the run origin it read.
+
+        Returns:
+            The run's origin instant and kind as they were before parsing.
+        """
         step = "parse"
         t0 = time.monotonic()
         self._enter_step(job, step)
@@ -889,6 +893,7 @@ class IngestionPipeline:
         self._parsed_catalogue_epoch = read_catalog_epoch(self._db)
 
         data_source, run = self._source_and_run(data_source_id)
+        parsed_origin = (run.origin_ts_utc, run.origin_kind)
         profile = interpretation or current_interpretation("timeseries", None)
         if is_current(profile):
             producer = record_producer(self._db, profile, run.origin_ts_utc, run.origin_kind)
@@ -971,7 +976,7 @@ class IngestionPipeline:
                 "variables": variables,
                 "origin_provenance": provenance,
                 "origin_ts_utc": (
-                    result["metadata"]["origin_ts_utc"].isoformat()
+                    result["metadata"]["origin_ts_utc"].astimezone(UTC).isoformat()
                     if result["metadata"].get("origin_ts_utc") is not None
                     else None
                 ),
@@ -983,6 +988,7 @@ class IngestionPipeline:
                 "origin_rebased": False,
             },
         )
+        return parsed_origin
 
     def _source_and_run(self, data_source_id: str) -> tuple[DataSource, Run]:
         """Return a data source and the run it belongs to."""
@@ -1832,7 +1838,7 @@ class IngestionPipeline:
 
             self._db.flush()
 
-            self._step_parse(job, file_path, data_source_id, interpretation)
+            parsed_origin = self._step_parse(job, file_path, data_source_id, interpretation)
             self._step_normalize(job, data_source_id, timezone, interpretation)
             self._step_validate(job)
             self._step_curate(
@@ -1858,7 +1864,7 @@ class IngestionPipeline:
                 replay_actions,
                 ctx,
             )
-            self._publish_run_time_axis(job, data_source)
+            self._publish_run_time_axis(job, data_source, parsed_origin)
             self._complete_job(job, ctx, running_snapshot)
         except Exception as exc:
             self._handle_pipeline_failure(job, ctx, running_snapshot, exc)
@@ -2018,6 +2024,7 @@ class IngestionPipeline:
         self,
         job: IngestionJob,
         data_source: DataSource,
+        parsed_origin: tuple[datetime | None, str | None],
     ) -> None:
         """Move the run's time frame onto this generation, which has already succeeded.
 
@@ -2028,18 +2035,18 @@ class IngestionPipeline:
         details = dict(job.step_details or {})
         parse = dict(details.get("parse") or {})
         candidate_value = parse.get("origin_candidate_ts_utc")
-        published = publish_run_time_frame(
-            self._db,
-            data_source.run_id,
-            datetime.fromisoformat(candidate_value)
-            if isinstance(candidate_value, str)
-            else None,
-        )
-        parse["origin_ts_utc"] = (
-            published.origin_ts_utc.isoformat()
-            if published.origin_ts_utc is not None
-            else None
-        )
+        try:
+            published = publish_run_time_frame(
+                self._db,
+                data_source.run_id,
+                datetime.fromisoformat(candidate_value)
+                if isinstance(candidate_value, str)
+                else None,
+                parsed_origin,
+            )
+        except RunOriginChanged as exc:
+            self._fail_step(job, "parse", str(exc), code=exc.code)
+            raise
         parse["origin_rebased"] = published.origin_changed
         parse["origin_rows_rebased"] = published.rows_rebased
         parse["relative_rows_projected"] = published.rows_projected
