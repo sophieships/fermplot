@@ -10,6 +10,11 @@ from app.main import app
 pytestmark = pytest.mark.core
 
 SCHEMA = schemathesis.openapi.from_dict(app.openapi())
+CHECKS = [
+    checks.status_code_conformance,
+    checks.content_type_conformance,
+    checks.response_schema_conformance,
+]
 CONTENT_TYPES = {
     "application/json": "application/json",
     "multipart/form-data": "multipart/form-data; boundary=fermplot",
@@ -41,11 +46,7 @@ def test_an_unparseable_body_answers_the_declared_400(operation, media_type):
     case, response = _answer(operation, media_type, CONTENT_TYPES[media_type])
 
     assert response.status_code == 400, response.text
-    case.validate_response(response, checks=[
-        checks.status_code_conformance,
-        checks.content_type_conformance,
-        checks.response_schema_conformance,
-    ])
+    case.validate_response(response, checks=CHECKS)
 
 
 @pytest.mark.parametrize("operation,media_type", [
@@ -57,4 +58,4 @@ def test_a_multipart_body_without_a_boundary_answers_the_declared_400(operation,
     case, response = _answer(operation, media_type, "multipart/form-data")
 
     assert response.status_code == 400, response.text
-    case.validate_response(response, checks=[checks.response_schema_conformance])
+    case.validate_response(response, checks=CHECKS)
