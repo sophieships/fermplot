@@ -27,11 +27,8 @@ from app.services.curation_errors import (
     CurationNotFoundError,
     CurationValidationError,
 )
-from app.services.point_overrides import write_point_overrides
+from app.services.point_overrides import sets_quality, sets_value, write_point_overrides
 from app.workers.ingestion import enqueue_remap_metric_job, enqueue_reverse_remap_job
-
-_MUTATING_ACTIONS = frozenset({"mark_invalid", "mark_suspect", "restore_quality", "edit_value"})
-
 
 class CorrectionService:
     """Apply and journal user-facing corrections to stored points."""
@@ -214,19 +211,21 @@ class CorrectionService:
                 workspace_id=self._workspace_id,
             )
 
+        restores_quality = sets_quality(action.action_type)
+        restores_value = sets_value(action.action_type)
         points, snapshots = reversal_targets(
             self._db,
             action,
-            restores_measurements=action.action_type in _MUTATING_ACTIONS,
+            restores_measurements=restores_quality or restores_value,
         )
-        restored: list[MeasurementSnapshot] = [
-            {
-                **point.snapshot(),
-                "quality": snapshot["quality"],
-                "value_numeric": snapshot.get("value_numeric"),
-            }
-            for point, snapshot in zip(points, snapshots, strict=True)
-        ]
+        restored: list[MeasurementSnapshot] = []
+        for point, snapshot in zip(points, snapshots, strict=True):
+            after = point.snapshot()
+            if restores_quality:
+                after["quality"] = snapshot["quality"]
+            if restores_value:
+                after["value_numeric"] = snapshot.get("value_numeric")
+            restored.append(after)
         reversal = self._record_change(
             "reverse_action",
             points,

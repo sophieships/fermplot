@@ -6,13 +6,24 @@ import math
 from collections.abc import Sequence
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.domain import CurationAction, MeasurementPointOverride
 from app.services.audit_snapshots import MeasurementSnapshot
 
-_SETS_QUALITY = frozenset({"mark_invalid", "mark_suspect", "restore_quality", "reverse_action"})
-_SETS_VALUE = frozenset({"edit_value", "reverse_action"})
+_SETS_QUALITY = frozenset({"mark_invalid", "mark_suspect", "restore_quality"})
+_SETS_VALUE = frozenset({"edit_value"})
+
+
+def sets_quality(action_type: str | None) -> bool:
+    """Return whether an action of this type sets the quality of its points."""
+    return action_type in _SETS_QUALITY
+
+
+def sets_value(action_type: str | None) -> bool:
+    """Return whether an action of this type sets the value of its points."""
+    return action_type in _SETS_VALUE
 
 
 def write_point_overrides(
@@ -23,18 +34,27 @@ def write_point_overrides(
 ) -> None:
     """Insert the action's override of every target point.
 
+    A reversal overrides the fields the action it reversed set, and no other.
+
     Args:
         db: Session of the transaction that applies or replays the action.
         action: Flushed action that holds none of these rows yet.
         snapshots: After-state of each target point, which names its source cell.
     """
-    sets_quality = action.action_type in _SETS_QUALITY
-    sets_value = action.action_type in _SETS_VALUE
-    if not (sets_quality or sets_value):
+    action_type: str | None = action.action_type
+    if action_type == "reverse_action":
+        action_type = db.scalar(
+            select(CurationAction.action_type).where(
+                CurationAction.id == action.reversed_action_id
+            )
+        )
+    quality_set = sets_quality(action_type)
+    value_set = sets_value(action_type)
+    if not (quality_set or value_set):
         return
     for snapshot in snapshots:
-        quality = snapshot.get("quality") if sets_quality else None
-        value = _finite(snapshot.get("value_numeric")) if sets_value else None
+        quality = snapshot.get("quality") if quality_set else None
+        value = _finite(snapshot.get("value_numeric")) if value_set else None
         if quality is None and value is None:
             continue
         db.add(

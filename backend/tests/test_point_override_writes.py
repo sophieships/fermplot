@@ -144,7 +144,21 @@ def test_latest_applied_action_wins_each_field(ingested):
 
 
 @pytest.mark.integration
-def test_reversal_overrides_both_fields_with_what_it_restored(ingested):
+def test_reversing_a_quality_mark_leaves_a_later_value_edit(ingested):
+    payload, curation = ingested
+    source_id = payload["data_source_id"]
+    target = _point(source_id, GLUCOSE, 0)
+    mark_id = curation.mark("mark-invalid", target)
+    curation.edit(target, 14.0)
+
+    reversal_id = curation.reverse(mark_id)
+
+    assert _overrides(reversal_id) == [(source_id, GLUCOSE, 0, "good", None)]
+    assert _curated(source_id, GLUCOSE, 0) == ("good", 14.0)
+
+
+@pytest.mark.integration
+def test_reversing_a_value_edit_leaves_a_later_quality_mark(ingested):
     payload, curation = ingested
     source_id = payload["data_source_id"]
     target = _point(source_id, GLUCOSE, 0)
@@ -154,8 +168,8 @@ def test_reversal_overrides_both_fields_with_what_it_restored(ingested):
 
     reversal_id = curation.reverse(edit_id)
 
-    assert _overrides(reversal_id) == [(source_id, GLUCOSE, 0, "bad", 13.0)]
-    assert _curated(source_id, GLUCOSE, 0) == ("bad", 13.0)
+    assert _overrides(reversal_id) == [(source_id, GLUCOSE, 0, None, 13.0)]
+    assert _curated(source_id, GLUCOSE, 0) == ("suspect", 13.0)
 
 
 @pytest.mark.integration
@@ -170,7 +184,7 @@ def test_reprocess_keeps_the_rows_of_a_replayed_action(ingested):
 
     assert _overrides(mark_id) == [(source_id, GLUCOSE, 0, "bad", None)]
     assert _overrides(edit_id) == [(source_id, OD, 1, None, 0.5)]
-    assert _overrides(reversal_id) == [(source_id, GLUCOSE, 1, "good", 15.0)]
+    assert _overrides(reversal_id) == [(source_id, GLUCOSE, 1, None, 15.0)]
     assert _curated(source_id, GLUCOSE, 0) == ("bad", 20.0)
 
 

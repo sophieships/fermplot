@@ -371,12 +371,14 @@ Curation changes two fields of a point, and the row has one nullable column for 
 
 | Column | Set by | Meaning of NULL |
 | --- | --- | --- |
-| `quality` | `mark_invalid` (`bad`), `mark_suspect` (`suspect`), `restore_quality`, `reverse_action` | the action left the quality alone |
-| `value` | `edit_value`, `reverse_action` | the action left the value alone |
+| `quality` | `mark_invalid` (`bad`), `mark_suspect` (`suspect`), `restore_quality`, and the `reverse_action` of one of them | the action left the quality alone |
+| `value` | `edit_value`, and the `reverse_action` of one | the action left the value alone |
 
-A row sets at least one of them. `value` is finite and in the channel's canonical unit.
-`reverse_action` sets both, from its after-state, because it restores both; it sets
-`value` only where the restored value is finite.
+A row sets one of them. `value` is finite and in the channel's canonical unit.
+A `reverse_action` sets the field the action it reversed set, to that action's
+before-state, and leaves the other field as later actions left it: the reversal of a
+quality mark does not undo a later value edit, and the reversal of a value edit does not
+undo a later quality mark. Its after-state records the point as the reversal left it.
 
 Nothing else is stored, because curation changes nothing else:
 
@@ -397,7 +399,7 @@ replace what came before. So each field of a point is the one the latest applied
 that set it left, and the channel's own where none did.
 
 A `reversed` action's rows are not read; the `reverse_action` that retired it holds the
-restored fields. An orphan ("Orphans") replays none of its targets, so it holds no rows
+restored field. An orphan ("Orphans") replays none of its targets, so it holds no rows
 until a reprocess replays it again.
 
 ### Lineage
