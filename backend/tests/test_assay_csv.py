@@ -6,14 +6,20 @@ from pathlib import Path
 
 import pytest
 
+from app.core import nucleoview, vi_cell_xr
 from app.core.cedex_bio_ht import CedexBioHtOptions
+from app.core.nucleoview import NucleoViewOptions
 from app.core.profiled_samples import samples_interpretation
 from app.core.source_interpretation import current_interpretation
+from app.core.vi_cell_xr import ViCellXrOptions
 from app.services import assay_csv
 from app.services.assay_csv import AssayCSVError, parse_assay_csv, summarize_assay_csv
 from tests.layout_profile_fixtures import HOURS, SAMPLE_CODE, analyte, profile
 
-BIO_HT_V7 = Path(__file__).parent / "fixtures" / "analysers" / "roche_cedex_bioht_v7_example_01.txt"
+ANALYSERS = Path(__file__).parent / "fixtures" / "analysers"
+BIO_HT_V7 = ANALYSERS / "roche_cedex_bioht_v7_example_01.txt"
+VI_CELL_XR = ANALYSERS / "Beckman_Vi-Cell-XR_example07_instrumentOutput.txt"
+NUCLEOVIEW = ANALYSERS / "chemometec_nucleoview_example05.csv"
 
 
 def test_parse_assay_csv_localizes_naive_timestamp_in_declared_zone(write_csv):
@@ -490,8 +496,38 @@ def test_plain_assay_csv_under_an_unavailable_profile_refuses_before_any_row(
             [(5.0, None), (0.1, "left")],
             (3, "Glucose (g/L)", "<0.1"),
         ),
+        (
+            ViCellXrOptions(
+                reader="vi_cell_xr",
+                analytes=dict.fromkeys(vi_cell_xr.SPEC.results)
+                | {
+                    "Viability (%)": "viability_percent",
+                    "Total cells / ml (x 10^6)": "total_cell_density",
+                },
+            ).interpretation("UTC"),
+            "fermplot_vicell_xr_v1",
+            VI_CELL_XR.read_bytes().replace(
+                b"Total cells / ml (x 10^6) : 90.2", b"Total cells / ml (x 10^6) : > 50"
+            ),
+            [(97.0, None), (50.0, "right")],
+            (20, "Total cells / ml (x 10^6)", "> 50"),
+        ),
+        (
+            NucleoViewOptions(
+                reader="nucleoview",
+                analytes=dict.fromkeys(nucleoview.SPEC.results)
+                | {
+                    "Viability (%)": "viability_percent",
+                    "Estimated cell diameter [um]": "cell_diameter",
+                },
+            ).interpretation(None),
+            "fermplot_nucleoview_v1",
+            NUCLEOVIEW.read_bytes(),
+            [(68.2, None), (8.0, "left")],
+            (9, "Estimated cell diameter [um]", "<8"),
+        ),
     ],
-    ids=["cedex_bio_ht", "samples"],
+    ids=["cedex_bio_ht", "samples", "vi_cell_xr", "nucleoview"],
 )
 def test_a_source_stored_before_its_reader_read_bounds_still_refuses_one(
     current, stored_version, data, values, cell, tmp_path
