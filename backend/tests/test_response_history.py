@@ -21,7 +21,7 @@ from app.models.domain import (
     ScientificStorageBudget,
 )
 from app.schemas.response_history import ResponseHistoryEntry
-from app.services import prepared_study, response_history, response_jobs, retained_execution
+from app.services import response_history, response_jobs, retained_execution
 from app.services.pilot_catalogue_plans import register_pilot_plan
 from app.services.retained_storage import RetainedStorageError
 from app.workers import response_control
@@ -261,7 +261,7 @@ def test_resolver_only_refresh_preserves_science_and_history_is_bounded_and_read
     _admit(fixture)
     assert _execute(fixture)[0] is None
     before = _history(fixture).json()["entries"][0]
-    for module in (retained_execution, response_control, prepared_study):
+    for module in (retained_execution, response_control):
         monkeypatch.setattr(module, "RESOLVER_IMPLEMENTATION_DIGEST", "1" * 64)
     matrix = fixture.client.get(f"/api/experiments/{fixture.experiment_id}/matrix").json()
     assert matrix["rows"][0]["cells"][0]["freshness_reasons"] == ["resolver_changed"]

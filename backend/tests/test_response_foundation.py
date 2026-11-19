@@ -212,7 +212,8 @@ def _prepared_fixture():
     from app.models.domain import ExperimentResponseResult, ResponseObjective
     from app.schemas.prepared_study import PreparedResponse, PreparedSpec
     from app.schemas.scientific_specs import ScientificSpecV1
-    from app.services.prepared_study import RetainedProjection, RESOLVER_IMPLEMENTATION_DIGEST
+    from app.services.prepared_study import RetainedProjection
+    from app.services.retained_execution import RESOLVER_IMPLEMENTATION_DIGEST
     from app.services.scientific_methods import IMPLEMENTATION_DIGEST
 
     response_id, version_id, run_id, plan_id = (uuid4() for _ in range(4))
@@ -1011,12 +1012,10 @@ def test_a_version_bump_invalidates_dependencies_and_freshness(monkeypatch, comp
     assert fresh.freshness_reasons == []
     if component == "evaluator":
         bumped = scientific_methods.version_digest("evaluator", scientific_methods.EVALUATOR_VERSION + 1)
-        for module in (scientific_methods, prepared_study):
-            monkeypatch.setattr(module, "IMPLEMENTATION_DIGEST", bumped)
+        monkeypatch.setattr(scientific_methods, "IMPLEMENTATION_DIGEST", bumped)
     else:
         bumped = scientific_methods.version_digest("resolver", retained_execution.RESOLVER_VERSION + 1)
-        for module in (retained_execution, prepared_study):
-            monkeypatch.setattr(module, "RESOLVER_IMPLEMENTATION_DIGEST", bumped)
+        monkeypatch.setattr(retained_execution, "RESOLVER_IMPLEMENTATION_DIGEST", bumped)
     assert current_response_dependencies(**arguments).digest != before.digest
     cell = prepared_study.prepared_cell(
         response, spec, spec, 7, 3, stored.pointer.plan_registration_id,
