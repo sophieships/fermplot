@@ -4,12 +4,13 @@ import json
 from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
-from app.api import upload_options
 from app.core.layout_profile.grammar import canonical_json, parse_profile
 from app.db.database import engine
-from app.models.domain import DataSource, IngestionJob, MeasurementRaw
+from app.models.domain import DataSource, IngestionJob, MeasurementRaw, MeasurementType
+from tests.channel_rules_fixtures import CSV, LAYOUT, STALE, glucose_rules
 from tests.unit_resolution_support import keyed
 from tests.upload_fixtures import (
     PLAIN_CSV,
@@ -19,6 +20,7 @@ from tests.upload_fixtures import (
     _ingest,
     _profile,
     _propose,
+    _receipts,
     _row_counts,
     _staged,
     previewing as previewing,
@@ -28,12 +30,12 @@ from tests.upload_fixtures import (
 pytestmark = pytest.mark.integration
 
 
-def _upload(client, headers, **form):
+def _upload(client, headers, *, key=None, content=PLAIN_CSV, **form):
     return client.post(
         "/api/upload",
         data={"timezone": "UTC", **form},
-        files={"file": ("reader.csv", PLAIN_CSV, "text/csv")},
-        headers=keyed(headers),
+        files={"file": ("reader.csv", content, "text/csv")},
+        headers=keyed(headers, key),
     )
 
 
@@ -162,23 +164,51 @@ def test_an_upload_refuses_a_revision_it_cannot_read_under(profiling, client):
     assert _row_counts(engine) == before
 
 
-def test_a_profile_retired_after_admission_refuses_the_upload_in_its_command(
-    profiling, client, monkeypatch
+def _retire(client, headers, profile_id) -> None:
+    retired = client.post(f"/api/source-profiles/{profile_id}/retire", headers=keyed(headers))
+    assert retired.status_code == 200, retired.text
+
+
+def _restate_glucose(*_) -> None:
+    with Session(engine) as db:
+        db.execute(
+            update(MeasurementType)
+            .where(MeasurementType.code == "glucose")
+            .values(description="Glucose as the analyser reports it")
+        )
+        db.commit()
+
+
+@pytest.mark.parametrize(
+    ("unreadable", "code"),
+    [(_retire, "source_profile_retired"), (_restate_glucose, STALE)],
+    ids=["retired", "stale"],
+)
+def test_a_retry_under_a_revision_since_made_unreadable_replays_and_a_new_key_is_refused(
+    profiling, client, unreadable, code
 ):
     headers = profiling.session()
     profile_id, revision_id = _approved_revision(
-        client, headers, _staged(client, headers, "reader.csv", PLAIN_CSV)
+        client,
+        headers,
+        _staged(client, headers, "reader.csv", CSV),
+        LAYOUT,
+        channels=glucose_rules(),
     )
-    layout = parse_profile(json.dumps(PROFILE_LAYOUT))
-    assert client.post(
-        f"/api/source-profiles/{profile_id}/retire", headers=keyed(headers)
-    ).status_code == 200
-    before = _row_counts(engine)
-    monkeypatch.setattr(upload_options, "approved_layout", lambda *_, **__: layout)
-
-    refused = _upload(client, headers, source_profile_revision_id=revision_id)
-
-    assert (refused.status_code, refused.json()["detail"]) == (
-        409, {"code": "source_profile_retired"}
+    first = _upload(
+        client, headers, key="retried-upload", content=CSV, source_profile_revision_id=revision_id
     )
-    assert _row_counts(engine) == before
+    unreadable(client, headers, profile_id)
+    before = (_row_counts(engine), _receipts(engine))
+
+    retry = _upload(
+        client, headers, key="retried-upload", content=CSV, source_profile_revision_id=revision_id
+    )
+    fresh = _upload(client, headers, content=CSV, source_profile_revision_id=revision_id)
+
+    assert first.status_code == 202, first.text
+    assert (retry.status_code, retry.headers.get("Command-Replayed")) == (202, "true"), retry.text
+    assert retry.headers["Command-Receipt-ID"] == first.headers["Command-Receipt-ID"]
+    assert retry.json()["job_id"] == first.json()["job_id"]
+    assert (fresh.status_code, fresh.json()["detail"]["code"]) == (409, code)
+    assert (_row_counts(engine), _receipts(engine)) == before

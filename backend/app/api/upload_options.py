@@ -22,7 +22,7 @@ from app.core.vi_cell_xr import ViCellXrOptions
 from app.db.database import get_db
 from app.kernel.refusals import CodedError, Refusal, RefusalKind
 from app.schemas.auth import Principal
-from app.services.source_profiles import approved_layout
+from app.services.source_profiles import revision_layout, workspace_revision
 
 AMBR_OPTIONS_MAX_BYTES = 64 * 1024
 LAYOUT_PROFILE_MAX_BYTES = 512 * 1024
@@ -130,7 +130,7 @@ def parse_layout_document(document: dict[str, Any]) -> LayoutProfile:
 
 
 class UploadLayout(NamedTuple):
-    """The layout an upload reads its file under, and the approved revision it came from."""
+    """The layout an upload reads its file under, and the revision it came from."""
 
     profile: LayoutProfile | None
     revision_id: UUID | None
@@ -142,11 +142,13 @@ def upload_layout(
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
 ) -> UploadLayout:
-    """Return the inline layout, or the layout of the approved revision the upload names.
+    """Return the inline layout, or the layout of the revision the upload names.
+
+    The revision is read in any state: the upload's command checks it after replaying a
+    committed receipt, so a retry replays even once the revision cannot be read under.
 
     Raises:
-        Refusal: ``422 upload_layout_conflict`` when the upload names both, or the ``409``
-            of a revision that is not approved or whose profile is retired.
+        Refusal: ``422 upload_layout_conflict`` when the upload names both.
         HTTPException: ``422 layout_profile_invalid`` for an inline profile not grammar 1.
         NotVisible: No revision in the active workspace has this id.
     """
@@ -157,7 +159,7 @@ def upload_layout(
         raise Refusal(RefusalKind.INVALID, LAYOUT_CONFLICT)
     workspace_id = active_workspace(actor).id
     return UploadLayout(
-        approved_layout(db, workspace_id, source_profile_revision_id),
+        revision_layout(workspace_revision(db, workspace_id, source_profile_revision_id)),
         source_profile_revision_id,
     )
 
