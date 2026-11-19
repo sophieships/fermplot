@@ -2,20 +2,33 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
-from app.core.layout_profile.grammar import UnreadRows
+from app.core.layout_profile.grammar import UNREAD_TEXTS, UnreadRows
 from app.core.layout_profile.refusal import LAYOUT_UNREAD_TEXT_ABSENT, LayoutRefusal, echo
 from app.core.layout_profile.workbook_cells import Cell, cell_text
 
+SHOWN_ROWS = UNREAD_TEXTS
+
 
 class Unread:
-    """The one-based rows left unread so far, and the listed texts that labelled them."""
+    """The one-based rows left unread so far, and the listed texts that labelled them.
 
-    def __init__(self, rule: UnreadRows | None, find: Sequence[str]) -> None:
+    ``shown`` holds the first ``SHOWN_ROWS`` with their cells as ``show`` gives them, each
+    cut as an inspection's sample cuts it.
+    """
+
+    def __init__(
+        self,
+        rule: UnreadRows | None,
+        find: Sequence[str],
+        show: Callable[[int, Sequence[Cell]], list[str]],
+    ) -> None:
         self.rule = rule
         self.find = find
+        self.show = show
         self.rows: list[int] = []
+        self.shown: list[dict[str, object]] = []
         self.found: set[str] = set()
 
     def holds(self, index: int, cells: Sequence[Cell]) -> bool:
@@ -26,6 +39,9 @@ class Unread:
         if not self.rule.holds(text):
             return False
         self.rows.append(index + 1)
+        if len(self.shown) < SHOWN_ROWS:
+            cut = [echo(cell) for cell in self.show(index, cells)]
+            self.shown.append({"row": index + 1, "cells": cut})
         self.found.add(text)
         return True
 

@@ -210,6 +210,7 @@ def test_metadata_preamble_is_counted_and_never_read():
         "rows_unread": 0,
         "blank_rows": 0,
         "unread_row_numbers": [],
+        "unread_sample": [],
         "records_per_channel": {TEMP: 2, "DO (%)": 2},
     }
 

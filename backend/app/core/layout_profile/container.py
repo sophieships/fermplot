@@ -21,6 +21,7 @@ from app.core.layout_profile.refusal import (
     echo,
     repeated_header,
 )
+from app.core.layout_profile.workbook_cells import Cell, cell_text
 from app.core.parse_refusal_codes import CSV_PARSE_INVALID
 
 MAX_BYTES = 50 * 1024 * 1024
@@ -69,6 +70,10 @@ class Table:
     def flagged(self, index: int, position: int) -> bool:
         """Return False: a delimited cell is text and holds no error value."""
         return False
+
+    def sample_row(self, index: int, cells: Sequence[Cell]) -> list[str]:
+        """Return a data row's cells as an inspection's sample shows them: as tokenized."""
+        return [cell_text(cell) for cell in cells]
 
     def where(self, index: int, position: int) -> dict[str, str]:
         """Return nothing: a line and a header position name a delimited cell."""

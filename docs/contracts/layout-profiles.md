@@ -379,8 +379,11 @@ There is one `RawRecord` per non-missing value cell.
 
 `metadata.accounting` holds `preamble_rows`, `header_row` and `units_row` (one-based),
 `rows_read`, `rows_excluded`, `rows_unread`, `blank_rows`, `unread_row_numbers` (the
-one-based rows `unread_rows` leaves unread, in file order, which a preview shows in place)
-and `records_per_channel`. The preamble, the header's rows, the units row, and the rows
+one-based rows `unread_rows` leaves unread, in file order, which a preview shows in place),
+`unread_sample` (the first 100 of those rows, as many as `unread_rows` may list texts, each
+with its row and its cells as an inspection's sample shows a row, a workbook's numbers
+written with the profile's `decimal`, each cell cut to 200 characters) and
+`records_per_channel`. The preamble, the header's rows, the units row, and the rows
 read, excluded, unread and blank sum to `total_rows`, a workbook's sheet rows from row 1 to
 its last with content. A workbook's accounting
 also holds `sheet`, `sheet_hidden`, `date_epoch` (`1900` or `1904`), `header_rows`, and

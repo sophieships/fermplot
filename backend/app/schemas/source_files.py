@@ -287,6 +287,8 @@ class AccountingRead(Closed):
     """Where every row of the file went; a workbook's sheet facts beside them.
 
     ``unread_row_numbers`` are the one-based rows ``unread_rows`` leaves unread, in file order.
+    ``unread_sample`` holds the first 100 of them with their cells, as an inspection's
+    sample shows a row.
     """
 
     total_rows: int
@@ -298,6 +300,7 @@ class AccountingRead(Closed):
     rows_unread: int
     blank_rows: int
     unread_row_numbers: list[int]
+    unread_sample: list[SampleRowRead]
     sheet: str | None = None
     sheet_hidden: bool | None = None
     date_epoch: int | None = None
