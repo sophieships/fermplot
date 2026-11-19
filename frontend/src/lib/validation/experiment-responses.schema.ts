@@ -289,8 +289,6 @@ export const ResponseFailureCodeSchema = z.enum([
   'cancelled',
   'capability_disabled',
   'catalogue_changed',
-  'child_identity_mismatch',
-  'child_start_failed',
   'deadline_exceeded',
   'dependencies_changed',
   'fence_missing',
@@ -304,7 +302,6 @@ export const ResponseFailureCodeSchema = z.enum([
   'spec_version_stale',
   'sql_deadline_exceeded',
   'storage_refused',
-  'supervisor_lost',
   'worker_stopped',
 ]);
 export const OpenResponseJobStateSchema = ResponseJobStateSchema.extract(['queued', 'running']);

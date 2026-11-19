@@ -228,12 +228,6 @@
       },
       {
         "rule": "invalid-argument-type",
-        "startColumn": 53,
-        "endColumn": 94,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
         "startColumn": 8,
         "endColumn": 84,
         "lineCount": 1
@@ -911,12 +905,6 @@
         "startColumn": 34,
         "endColumn": 67,
         "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 8,
-        "endColumn": 11,
-        "lineCount": 17
       },
       {
         "rule": "invalid-argument-type",
@@ -1929,14 +1917,6 @@
         "lineCount": 1
       }
     ],
-    "app/services/response_jobs.py": [
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 35,
-        "endColumn": 57,
-        "lineCount": 1
-      }
-    ],
     "app/services/response_preview.py": [
       {
         "rule": "invalid-argument-type",
@@ -2539,44 +2519,6 @@
         "lineCount": 1
       }
     ],
-    "app/workers/job_threads.py": [
-      {
-        "rule": "invalid-parameter-default",
-        "startColumn": 8,
-        "endColumn": 70,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-parameter-default",
-        "startColumn": 8,
-        "endColumn": 80,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-parameter-default",
-        "startColumn": 8,
-        "endColumn": 84,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-parameter-default",
-        "startColumn": 8,
-        "endColumn": 86,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 53,
-        "endColumn": 90,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 54,
-        "endColumn": 92,
-        "lineCount": 1
-      }
-    ],
     "app/workers/preview_child.py": [
       {
         "rule": "invalid-argument-type",
@@ -2591,84 +2533,12 @@
         "lineCount": 1
       }
     ],
-    "app/workers/response_child.py": [
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 42,
-        "endColumn": 70,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 38,
-        "endColumn": 70,
-        "lineCount": 1
-      }
-    ],
-    "app/workers/response_control.py": [
-      {
-        "rule": "invalid-parameter-default",
-        "startColumn": 4,
-        "endColumn": 46,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-parameter-default",
-        "startColumn": 4,
-        "endColumn": 60,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-parameter-default",
-        "startColumn": 4,
-        "endColumn": 62,
-        "lineCount": 1
-      },
-      {
-        "rule": "unsupported-operator",
-        "startColumn": 12,
-        "endColumn": 49,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 16,
-        "endColumn": 31,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 38,
-        "endColumn": 48,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 35,
-        "endColumn": 50,
-        "lineCount": 1
-      }
-    ],
     "app/workers/response_run.py": [
       {
         "rule": "invalid-argument-type",
         "startColumn": 35,
         "endColumn": 6,
         "lineCount": 4
-      }
-    ],
-    "app/workers/response_watchdog.py": [
-      {
-        "rule": "invalid-return-type",
-        "startColumn": 15,
-        "endColumn": 23,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-return-type",
-        "startColumn": 19,
-        "endColumn": 42,
-        "lineCount": 1
       }
     ],
     "app/workers/thread_death.py": [

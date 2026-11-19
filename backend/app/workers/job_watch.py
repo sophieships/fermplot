@@ -20,7 +20,6 @@ from sqlalchemy.exc import DBAPIError
 
 from app.core.attempt_policies import TERMINATE_GRACE_SECONDS
 from app.services.command_receipts import CommandBusyError
-from app.workers.response_control import PUBLISHED
 from app.workers.thread_death import WORKER_FATAL_EXIT_CODE
 
 logger = logging.getLogger(__name__)
@@ -54,7 +53,6 @@ class _Watch:
 
     def run(self) -> None:
         next_beat = monotonic()
-        renewing = True
         while not self.done.wait(WATCH_POLL_SECONDS):
             if self.refusal is not None:
                 if self._terminate_at is not None and monotonic() >= self._terminate_at:
@@ -65,11 +63,9 @@ class _Watch:
                 continue
             if self._stopped_code is not None and self._stopping.is_set():
                 self._refuse(self._stopped_code)
-            elif renewing and monotonic() >= next_beat:
+            elif monotonic() >= next_beat:
                 reason = self._beat()
-                if reason == PUBLISHED:
-                    renewing = False
-                elif reason is not None:
+                if reason is not None:
                     self._refuse(reason)
                 next_beat = monotonic() + self._heartbeat_seconds
 
@@ -77,7 +73,7 @@ class _Watch:
         try:
             return self._heartbeat()
         except (DBAPIError, CommandBusyError):
-            logger.warning("Missed a heartbeat; the lease bounds the attempt", exc_info=True)
+            logger.warning("Missed a heartbeat; the lease bounds the job", exc_info=True)
             return None
 
     def _refuse(self, reason: str) -> None:

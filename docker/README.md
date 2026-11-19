@@ -51,7 +51,7 @@ docker compose -f docker-compose.base.yml -f docker-compose.dev.yml build --no-c
 docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d
 ```
 
-### Response runtime
+### Job worker
 
 The `worker` service runs response jobs, artifact materializations and previews on threads
 beside ingestion. The API, worker and operator containers must share the storage parent

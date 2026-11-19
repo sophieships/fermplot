@@ -15,13 +15,10 @@ import app.models
 from app.core.experiment_status import EXPERIMENT_STATUS
 from app.core.ingestion_status import INGESTION_JOB, UPLOADED_FILE
 from app.core.job_status import JOB, JOB_TERMINAL
-from app.core.response_job_status import RESPONSE_JOB, RESPONSE_JOB_TERMINAL
 from app.core.run_status import RUN_STATUS
 from app.core.state_machine import MoveRefused, StateMachine, guarded_columns
 from app.db.database import SessionLocal, engine
-from app.models.domain import ResponseJob, Workspace
-from tests.response_fixtures import response_job_probe as response_job_probe
-from tests.response_fixtures import responses as responses
+from app.models.domain import Workspace
 
 pytestmark = [pytest.mark.core, pytest.mark.integration]
 
@@ -159,12 +156,6 @@ CHOSEN = {
 }
 
 
-def _response_refusal(row_id, source: str, target: str) -> str:
-    if RESPONSE_JOB_TERMINAL.holds(source):
-        return f"response job {row_id} is terminal"
-    return f"invalid response job transition {source} -> {target}"
-
-
 def _job_refusal(row_id, source: str, target: str) -> str:
     if JOB_TERMINAL.holds(source):
         return f"job {row_id} is terminal"
@@ -180,7 +171,6 @@ REFUSALS = {
     INGESTION_JOB.name: _refusal("ingestion job"),
     UPLOADED_FILE.name: _refusal("uploaded file"),
     EXPERIMENT_STATUS.name: _refusal("experiment"),
-    RESPONSE_JOB.name: _response_refusal,
     JOB.name: _job_refusal,
 }
 
@@ -188,21 +178,14 @@ REFUSALS = {
 class _Probe:
     """Insert a row of one machine and name the columns a move into a state also writes."""
 
-    def __init__(self, request, guarded, workspace_id) -> None:
+    def __init__(self, guarded, workspace_id) -> None:
         self.machine = guarded.machine
         self.model = guarded.column.class_
         self.column = guarded.column.key
         self._workspace_id = workspace_id
-        self._responses = (
-            request.getfixturevalue("response_job_probe")
-            if self.machine is RESPONSE_JOB
-            else None
-        )
 
     def insert(self, state: str):
         with engine.begin() as connection:
-            if self._responses is not None:
-                return self._responses.insert(connection, state)
             return INSERTS[self.machine.name](connection, self._workspace_id, state)
 
     def companions(self, source: str, target: str) -> dict:
@@ -216,18 +199,11 @@ class _Probe:
         )
         computed = {name: compute(self.model) for name, compute in move.sets.items()} if move else {}
         computed |= {name: CHOSEN[name] for name in move.chosen} if move else {}
-        outcome = self._responses.outcome(target) if self._responses is not None else {}
-        return {**computed, **outcome}
+        return computed
 
     def refusal(self, row_id, source: str, target: str) -> str:
         """Return the message the machine's guard trigger raises for an unlisted move."""
         return REFUSALS[self.machine.name](row_id, source, target)
-
-    def keep(self) -> dict:
-        """Return what an update that keeps the state must still write."""
-        if self.machine is RESPONSE_JOB:
-            return {"control_revision": ResponseJob.control_revision + 1}
-        return {}
 
     def stored(self, row_id) -> str:
         with engine.connect() as connection:
@@ -238,8 +214,8 @@ class _Probe:
 
 
 @pytest.fixture
-def probe(request, workspace_id):
-    return lambda guarded: _Probe(request, guarded, workspace_id)
+def probe(workspace_id):
+    return lambda guarded: _Probe(guarded, workspace_id)
 
 
 @pytest.mark.parametrize(("guarded", "source", "target"), CASES)
@@ -276,7 +252,7 @@ def test_an_update_that_keeps_the_status_passes_the_guard(probe, guarded):
         connection.execute(
             update(probed.model)
             .where(probed.model.id == row_id)
-            .values({probed.column: source, **probed.keep()})
+            .values({probed.column: source})
         )
 
     assert probed.stored(row_id) == source

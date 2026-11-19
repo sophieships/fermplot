@@ -1,4 +1,4 @@
-"""Admission and the watchdog count the same attempts as holding a slot."""
+"""Preview admission and the preview watchdog count the same previews as holding a slot."""
 
 from datetime import timedelta
 
@@ -7,19 +7,16 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.core.attempt_policies import FAMILY_POLICIES
-from app.models.domain import ResponseJobAttempt, ScientificPreviewAttempt
+from app.models.domain import ScientificPreviewAttempt
 from app.services.scientific_admission import (
     PREPARATION_CONCURRENT_LIMITS,
     AdmissionRefused,
     admit_preparation,
-    occupied_slot_count,
 )
-from app.workers import response_watchdog
-from app.workers.response_control import finalize_attempt
-from tests.preview_fixtures import _admit, _claim_with_backend, _dead_pid
+from app.workers.preview_watchdog import PreviewWatchdog
+from tests.preview_fixtures import _admit, _claim_with_backend
 from tests.preview_fixtures import previewable as previewable
-from tests.response_fixtures import HOST, claimed_job, clock_after
-from tests.response_fixtures import backdate_attempt as backdate_attempt
+from tests.response_fixtures import HOST, clock_after
 from tests.response_fixtures import responses as responses
 
 pytestmark = pytest.mark.integration
@@ -45,12 +42,7 @@ def _preview_state(db, state: str) -> None:
     if state == "unclaimed":
         return
     _claim_with_backend(db, boot=BOOT, inode=INODE)
-    if state in {"child", "child_only"}:
-        db.execute(
-            text("UPDATE scientific_preview_attempts SET child_pid = :pid, child_start_ticks = 1"),
-            {"pid": _dead_pid()},
-        )
-    if state in {"claimed", "child_only"}:
+    if state == "claimed":
         _clear_backend(db)
 
 
@@ -76,8 +68,6 @@ def _principal_is_full(fixture) -> bool:
         ("unclaimed", False),
         ("claimed", False),
         ("backend", True),
-        ("child", True),
-        ("child_only", True),
     ],
 )
 def test_the_watchdog_releases_every_preview_admission_counts(
@@ -89,7 +79,7 @@ def test_the_watchdog_releases_every_preview_admission_counts(
         db.commit()
     assert _principal_is_full(previewable) is occupies
 
-    response_watchdog.ResponseWatchdog(
+    PreviewWatchdog(
         previewable.engine, now=clock_after(ADMITTED_AGO.total_seconds())
     ).run_once()
 
@@ -103,29 +93,3 @@ def test_the_watchdog_releases_every_preview_admission_counts(
         ).all()
     assert unreleased == []
 
-
-def _lapsed_response_attempt(responses, backdate_attempt):
-    engine, claimed = claimed_job(responses)
-    backdate_attempt(ResponseJobAttempt, claimed.attempt_id, ADMITTED_AGO)
-    return engine, claimed
-
-
-@pytest.mark.parametrize("state", ["claimed", "finished_unproven"])
-def test_the_watchdog_releases_every_response_attempt_admission_counts(
-    responses, backdate_attempt, state
-):
-    engine, claimed = _lapsed_response_attempt(responses, backdate_attempt)
-    with Session(engine) as db:
-        if state == "finished_unproven":
-            finalize_attempt(
-                db, job_id=claimed.job_id, attempt_id=claimed.attempt_id, token=claimed.token,
-                code="internal_error", exit_confirmed=False, backend_confirmed=True,
-                actor_name="occupancy-test",
-            )
-            db.commit()
-        assert occupied_slot_count(db, claimed.workspace_id) == 1
-    response_watchdog.ResponseWatchdog(engine).run_once()
-
-    with Session(engine) as db:
-        assert occupied_slot_count(db, claimed.workspace_id) == 0
-        assert db.get_one(ResponseJobAttempt, claimed.attempt_id).released_at is not None

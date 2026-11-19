@@ -55,9 +55,9 @@ from app.services.initiating_authority import initiating_actor
 from app.services.scientific_admission import admit_job, release_job
 from app.services.scientific_queries import QueryRefused
 from app.workers import job_queue
+from app.workers.attempt_updates import control_engine
 from app.workers.job_kinds import JobKind, register_kind
 from app.workers.job_queue import JobClaim, JobRefused, transact
-from app.workers.response_control import control_engine
 
 logger = logging.getLogger(__name__)
 _POLICY = FAMILY_POLICIES["artifact"]

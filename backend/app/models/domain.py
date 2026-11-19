@@ -154,7 +154,6 @@ from app.models.responses import (
     ScientificPreviewAttempt as ScientificPreviewAttempt,
     ResponseJobBatch as ResponseJobBatch,
     ResponseJob as ResponseJob,
-    ResponseJobAttempt as ResponseJobAttempt,
     ExperimentResponseResult as ExperimentResponseResult,
 )
 from app.models.retained import (

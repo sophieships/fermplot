@@ -1,4 +1,4 @@
-"""Settle scalar reservations whose attempt ended without publishing or releasing them."""
+"""Settle scalar reservations whose job claim ended without publishing or releasing them."""
 
 from __future__ import annotations
 
@@ -12,7 +12,8 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from app.core.clock import transaction_now
-from app.models.domain import ResponseJobAttempt, ScientificBlob, ScientificStorageReservation
+from app.core.response_job_status import RESPONSE_JOB_KIND
+from app.models.domain import Job, ScientificBlob, ScientificStorageReservation
 from app.services.retained_storage import (
     ReservationReconciliation,
     RetainedStorageError,
@@ -69,20 +70,28 @@ def _plan_scalar_reconciliation(
     row_less: RowLess,
     cutoff: datetime,
 ) -> tuple[Literal["abandoned", "needs_operator"], str | None]:
-    """Decide from the attempt's durable state whether its reservation can be released.
+    """Decide from the job's durable state whether its reservation can be released.
 
+    A scalar reservation names its job and the lease token of the claim that made it.
     Publication settles the reservation in its own transaction, so an active one means
-    the job did not publish with it. Once the attempt is released its child has exited.
-    Chunk installs write and commit under the shared volume lock, so under the exclusive
-    lock every row-less file in the workspace's tree is an interrupted install's, and
-    the reservation is released only after all of them are removed.
+    that claim did not publish with it. A claim's release, or a later claim, is no
+    earlier than the end of its body, and the job's ``finished_at``, current
+    ``claimed_at`` or ``run_after`` is no earlier than that release. Chunk installs
+    write and commit under the shared volume lock, so under the exclusive lock every
+    row-less file in the workspace's tree is an interrupted install's, and the
+    reservation is released only after all of them are removed.
     """
-    attempt = db.get(ResponseJobAttempt, reservation.attempt_id)
-    if attempt is None or attempt.workspace_id != reservation.workspace_id:
+    job = db.get(Job, reservation.request_id)
+    if (
+        job is None
+        or job.workspace_id != reservation.workspace_id
+        or job.kind != RESPONSE_JOB_KIND
+    ):
         return "needs_operator", "attempt_missing"
-    if attempt.released_at is None:
+    if job.lease_token == reservation.attempt_id:
         return "needs_operator", "attempt_unreleased"
-    if attempt.released_at >= cutoff:
+    released_by = job.finished_at or job.claimed_at or job.run_after
+    if released_by >= cutoff:
         return "needs_operator", "attempt_recently_released"
     if row_less is None or len(row_less) > MAX_LEFTOVERS:
         return "needs_operator", "writer_files_present"
@@ -92,12 +101,12 @@ def _plan_scalar_reconciliation(
 def reconcile_scalar_reservations(
     bind: Engine, *, storage_root: Path, older_than: timedelta, apply: bool
 ) -> list[ReservationReconciliation]:
-    """Abandon active scalar reservations whose attempt was released without publishing.
+    """Abandon active scalar reservations whose claim was released without publishing.
 
-    Only reservations, and attempt releases, older than ``older_than`` are considered.
+    Only reservations, and claim releases, older than ``older_than`` are considered.
     An abandon first removes every row-less chunk file in the workspace's tree that an
     earlier abandon in this pass has not removed, after re-checking under whole-volume
-    exclusion that no blob or manifest source names them; blobs the attempt committed
+    exclusion that no blob or manifest source names them; blobs the claim committed
     keep their accounted bytes. A dry run reports the same outcomes and paths without
     changing anything.
     """

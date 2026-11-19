@@ -1,8 +1,8 @@
 """The loop every worker job thread runs, and the loop and reaper of registered job kinds.
 
 A kind's loop claims one job at a time and calls its body in this process under
-``run_watched``. The reaper recovers attempts, previews and jobs that no loop of this
-process is running.
+``run_watched``. The reaper recovers previews and jobs that no loop of this process is
+running.
 """
 
 from __future__ import annotations
@@ -27,14 +27,14 @@ from app.workers.job_kinds import JobKind
 from app.workers.job_queue import CONTROL_FAULTS, JobClaim, JobRefused, transact
 from app.workers.job_watch import ExitProcess, run_watched
 from app.workers.process_identity import HostIdentity
-from app.workers.response_watchdog import ResponseWatchdog
+from app.workers.preview_watchdog import PreviewWatchdog
 
 logger = logging.getLogger(__name__)
 WORKER_STOPPED = "worker_stopped"
 
 
 class JobLoop:
-    """The loop, deadline and running attempt the three in-process families share."""
+    """The loop, deadline and running claim that job kinds and previews share."""
 
     current: UUID | None = None
     run_once: Callable[[], bool]
@@ -100,10 +100,10 @@ class KindLoop(JobLoop):
         """Run ``claimed`` under a watch, then release it unless its body published."""
         self.current = claimed.token
         policy = self._kind.policy
-        code: str | None = "internal_error"
+        outcome: JobRefused | None = JobRefused("internal_error")
         try:
             deadline = self._deadline_monotonic(claimed.claimed_at + self._wall)
-            code, refusal = run_watched(
+            outcome, refusal = run_watched(
                 lambda stop: self._outcome(claimed, stop, deadline),
                 deadline=deadline,
                 heartbeat=lambda: transact(
@@ -115,29 +115,33 @@ class KindLoop(JobLoop):
                 stop_backend=partial(self._stop_backend, claimed),
                 exit_process=self._exit,
             )
-            if code is not None and refusal is not None:
-                code = refusal
+            if outcome is not None and refusal is not None:
+                outcome = JobRefused(refusal)
         finally:
             try:
                 confirmed = self._stop_backend(claimed, terminate=True)
-                if code is not None:
+                if outcome is not None:
+                    ended = outcome
                     state = transact(
                         self._engine,
                         lambda db: job_queue.release(
-                            db, claimed, code, backend_confirmed=confirmed
+                            db, claimed, ended.code, detail=ended.detail,
+                            backend_confirmed=confirmed,
                         ),
                     )
                     logger.info(
-                        "Job %s ended with %s; state now %s", claimed.job_id, code, state
+                        "Job %s body returned %s; state now %s", claimed.job_id, ended.code, state
                     )
             finally:
                 self.current = None
 
-    def _outcome(self, claimed: JobClaim, stop: threading.Event, deadline: float) -> str | None:
+    def _outcome(
+        self, claimed: JobClaim, stop: threading.Event, deadline: float
+    ) -> JobRefused | None:
         try:
             self._body(claimed, stop=stop, wall_deadline_monotonic=deadline)
         except JobRefused as refused:
-            return refused.code
+            return refused
         return None
 
     def _stop_backend(self, claimed: JobClaim, *, terminate: bool) -> bool:
@@ -152,9 +156,9 @@ class KindLoop(JobLoop):
 
 
 class JobReaper:
-    """One pass of the watchdog over attempts and previews, then of ``reap`` over jobs."""
+    """One pass of the watchdog over previews, then of ``reap`` over jobs."""
 
-    def __init__(self, watchdog: ResponseWatchdog, engine: Engine, loops: list[KindLoop]) -> None:
+    def __init__(self, watchdog: PreviewWatchdog, engine: Engine, loops: list[KindLoop]) -> None:
         self._watchdog = watchdog
         self._engine = engine
         self._loops = loops

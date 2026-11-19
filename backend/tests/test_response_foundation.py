@@ -18,13 +18,9 @@ from app.services.pilot_catalogue_plans import plan_admission_refusal
 from app.services.response_jobs import job_request_hash
 from app.services.scientific_admission import AdmissionRefused, assert_queue_capacity
 from app.workers import process_identity
-from app.workers.response_control import (
-    AttemptRefused,
-    ClaimedAttempt,
-    ResponseAttemptGuard,
-    stop_registered_backend,
-)
-from app.workers.response_watchdog import ResponseWatchdog
+from app.workers.attempt_updates import stop_registered_backend
+from app.workers.job_queue import JobClaim, JobRefused
+from app.workers.response_control import RESPONSE_KIND, ResponseGuard
 
 METRIC = uuid4()
 UNIT = uuid4()
@@ -136,51 +132,37 @@ def test_pair_limit_refuses_before_any_database_count():
     }
 
 
-def _claimed(**overrides) -> ClaimedAttempt:
+def _claimed() -> JobClaim:
     now = datetime.now(timezone.utc)
-    values = dict(
-        attempt_id=uuid4(), token=uuid4(), job_id=uuid4(), workspace_id=uuid4(),
-        experiment_id=uuid4(), run_id=uuid4(), response_id=uuid4(), spec_version_id=uuid4(),
-        attempt_number=1, claimed_at=now, sql_deadline_at=now + timedelta(seconds=300),
-        wall_deadline_at=now + timedelta(seconds=600), lease_seconds=120,
+    return JobClaim(
+        job_id=uuid4(), workspace_id=uuid4(), kind=RESPONSE_KIND.name, token=uuid4(), attempt=1,
+        claimed_at=now, sql_deadline_at=now + timedelta(seconds=300),
+        wall_deadline_at=now + timedelta(seconds=600), lease_seconds=120, payload={},
     )
-    values.update(overrides)
-    return ClaimedAttempt(**values)
+
+
+def _guard(stop: threading.Event, seconds_left: float) -> ResponseGuard:
+    return ResponseGuard(
+        None, _claimed(), None, stop=stop, wall_deadline_monotonic=monotonic() + seconds_left
+    )
 
 
 def test_guard_refuses_after_stop_or_wall_deadline_without_touching_the_database():
     stop = threading.Event()
-    guard = ResponseAttemptGuard(None, _claimed(), stop=stop, wall_deadline_monotonic=monotonic() + 60)
+    guard = _guard(stop, 60)
     guard.check_active()
     stop.set()
-    with pytest.raises(AttemptRefused):
+    with pytest.raises(JobRefused) as stopped:
         guard.check_active()
-    expired = ResponseAttemptGuard(None, _claimed(), stop=threading.Event(), wall_deadline_monotonic=monotonic() - 1)
-    with pytest.raises(AttemptRefused, match="deadline_exceeded"):
-        expired.check_active()
+    assert stopped.value.code == "worker_stopped"
+    with pytest.raises(JobRefused) as expired:
+        _guard(threading.Event(), -1).check_active()
+    assert expired.value.code == "deadline_exceeded"
 
 
 def test_stat_parser_survives_spaces_and_parentheses_in_the_command_name():
     stat = "4242 (python -m (x)) S 1 4242 4242 0 -1 4194560 " + " ".join(["0"] * 12) + " 987654 0 0"
     assert process_identity.parse_start_ticks(stat) == 987654
-
-
-def test_watchdog_reason_prefers_recorded_terminal_then_cancel_then_deadline():
-    now = datetime.now(timezone.utc)
-    watchdog = ResponseWatchdog(None)
-    reason = watchdog._reason
-    attempt = SimpleNamespace(finished_at=None, terminal_reason=None, cancel_requested_at=None,
-                              wall_deadline_at=now + timedelta(seconds=5),
-                              lease_expires_at=now + timedelta(seconds=5))
-    assert reason(attempt, now) is None
-    attempt.lease_expires_at = now - timedelta(seconds=1)
-    assert reason(attempt, now) == "lease_expired"
-    attempt.wall_deadline_at = now - timedelta(seconds=1)
-    assert reason(attempt, now) == "deadline_exceeded"
-    attempt.cancel_requested_at = now
-    assert reason(attempt, now) == "cancelled"
-    attempt.finished_at, attempt.terminal_reason = now, "published"
-    assert reason(attempt, now) == "published"
 
 
 def test_response_read_retains_the_actual_typed_spec_objective_and_job_state():

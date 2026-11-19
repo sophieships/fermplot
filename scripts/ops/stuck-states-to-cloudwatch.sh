@@ -39,7 +39,6 @@ INSTANCE_ID="$(curl -sf -H "X-aws-ec2-metadata-token: $token" "$IMDS/meta-data/i
 
 cd "$DEPLOY_DIR"
 
-# Inside the worker so the live boot and PID namespace are those of the job threads.
 report="$(docker compose --env-file "$ENV_FILE" \
         -f docker-compose.base.yml -f docker-compose.prod.yml \
         exec -T worker python -m app.db.stuck_states)" \

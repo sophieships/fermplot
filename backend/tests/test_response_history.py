@@ -24,10 +24,16 @@ from app.schemas.response_history import ResponseHistoryEntry
 from app.services import prepared_study, response_history, response_jobs, retained_execution
 from app.services.pilot_catalogue_plans import register_pilot_plan
 from app.services.retained_storage import RetainedStorageError
-from app.workers import response_child
-from app.workers.response_control import PUBLISHED, finalize_attempt
+from app.workers import response_control
 from tests.channel_eligibility_fixtures import rewrite_run_channels
-from tests.response_fixtures import _claim, _etag, _put_responses, _versions, run_claimed
+from tests.response_fixtures import (
+    _etag,
+    _put_responses,
+    _versions,
+    claim_response,
+    release_claim,
+    run_claimed,
+)
 from tests.planning_fixtures import _transition
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 from tests.test_response_foundation import _prepared_fixture
@@ -154,20 +160,14 @@ def _admit(fixture, *, manual=False, retry=False):
     return response
 
 
-def _execute(fixture, claimed=None):
-    if claimed is None:
-        with Session(fixture.engine) as db:
-            claimed = _claim(db)
-    assert claimed is not None
-    outcome = run_claimed(claimed, database_url=fixture.database_url, storage_root=fixture.root)
-    with Session(fixture.engine) as db:
-        finalize_attempt(
-            db, job_id=claimed.job_id, attempt_id=claimed.attempt_id, token=claimed.token,
-            code=PUBLISHED if outcome["outcome"] == "published" else outcome["code"],
-            exit_confirmed=True, backend_confirmed=True, actor_name="test-history",
-        )
-        db.commit()
-    return outcome, claimed
+def _execute(fixture, claim=None):
+    """Run the next claimed job, or ``claim``, and release it as the loop would; return its refusal."""
+    claim = claim or claim_response(fixture.engine)
+    assert claim is not None
+    refused = run_claimed(claim, database_url=fixture.database_url, storage_root=fixture.root)
+    if refused is not None:
+        release_claim(fixture.engine, claim, refused.code)
+    return refused, claim
 
 
 def _history(fixture, **params):
@@ -181,8 +181,7 @@ def _history(fixture, **params):
 def test_history_retains_old_results_and_detects_changed_inputs_with_equal_scalars(history_fixture):
     fixture = history_fixture
     _admit(fixture)
-    outcome, _ = _execute(fixture)
-    assert outcome == {"outcome": "published", "pointer_advanced": True}
+    assert _execute(fixture)[0] is None
     first_read = _history(fixture)
     assert first_read.status_code == 200, first_read.text
     before = first_read.json()["entries"][0]
@@ -200,7 +199,7 @@ def test_history_retains_old_results_and_detects_changed_inputs_with_equal_scala
         db.get(Run, fixture.run_id).data_revision += 1
         db.commit()
     _admit(fixture)
-    assert _execute(fixture)[0] == {"outcome": "published", "pointer_advanced": True}
+    assert _execute(fixture)[0] is None
     page = _history(fixture).json()
     after = page["entries"][0]
     assert page["total"] == 2 and after["is_current"] and not page["entries"][1]["is_current"]
@@ -224,7 +223,7 @@ def test_history_retains_old_results_and_detects_changed_inputs_with_equal_scala
         db.get(Run, fixture.run_id).data_revision += 1
         db.commit()
     failed, _ = _execute(fixture)
-    assert failed["code"] == "dependencies_changed"
+    assert failed.code == "dependencies_changed"
     assert _history(fixture).json()["entries"][0]["analysis_run_id"] == frozen_pointer
 
 
@@ -234,7 +233,7 @@ def test_a_manifest_retained_under_the_earlier_plan_identity_still_reads(
 ):
     fixture = history_fixture
     _admit(fixture)
-    assert _execute(fixture)[0]["outcome"] == "published"
+    assert _execute(fixture)[0] is None
     current = _history(fixture).json()
     bounded = response_history._bounded_rows
 
@@ -260,16 +259,16 @@ def test_resolver_only_refresh_preserves_science_and_history_is_bounded_and_read
 ):
     fixture = history_fixture
     _admit(fixture)
-    assert _execute(fixture)[0]["outcome"] == "published"
+    assert _execute(fixture)[0] is None
     before = _history(fixture).json()["entries"][0]
-    for module in (retained_execution, response_child, prepared_study):
+    for module in (retained_execution, response_control, prepared_study):
         monkeypatch.setattr(module, "RESOLVER_IMPLEMENTATION_DIGEST", "1" * 64)
     matrix = fixture.client.get(f"/api/experiments/{fixture.experiment_id}/matrix").json()
     assert matrix["rows"][0]["cells"][0]["freshness_reasons"] == ["resolver_changed"]
     _admit(fixture)
-    assert _execute(fixture)[0] == {"outcome": "published", "pointer_advanced": True}
+    assert _execute(fixture)[0] is None
     after = _history(fixture).json()["entries"][0]
-    assert before["science"] == after["science"]
+    assert after["is_current"] and before["science"] == after["science"]
 
     def no_input_scans(_connection, _cursor, statement, *_args):
         sql = statement.lower()
@@ -301,21 +300,20 @@ def test_newer_success_wins_out_of_order_and_completion_keeps_frozen_pins(histor
     fixture = history_fixture
     assert _transition(fixture.client, fixture.experiment_id, {"action": "start"}).status_code == 200
     _admit(fixture)
-    with Session(fixture.engine) as db:
-        older = _claim(db)
+    older = claim_response(fixture.engine)
     assert older is not None
     with monkeypatch.context() as unseen:
         # Durable rows admitted before recompute skipped live pairs can still race.
         unseen.setattr(response_jobs, "matching_response_jobs", lambda *_: {})
         _admit(fixture, manual=True)
-    newer_outcome, newer = _execute(fixture)
-    assert newer_outcome == {"outcome": "published", "pointer_advanced": True}
-    assert _execute(fixture, older)[0] == {"outcome": "published", "pointer_advanced": False}
+    newer_refused, newer = _execute(fixture)
+    assert newer_refused is None
+    assert _execute(fixture, older)[0] is None
     entries = _history(fixture).json()["entries"]
     assert len(entries) == 2 and entries[0]["job_id"] == str(newer.job_id)
     assert entries[0]["is_current"] and not entries[1]["is_current"]
     with Session(fixture.engine) as db:
-        db.execute(text("CREATE TEMP TABLE response_jobs (id uuid, admission_order bigint, dependency_digest text)"))
+        db.execute(text("CREATE TEMP TABLE jobs (id uuid, enqueue_order bigint)"))
         with pytest.raises(IntegrityError, match="older admission"):
             db.execute(text("""UPDATE public.experiment_response_results SET
                 job_id=:job, analysis_run_id=:execution, analysis_result_id=:result,
@@ -334,7 +332,7 @@ def test_newer_success_wins_out_of_order_and_completion_keeps_frozen_pins(histor
     snapshot_id = fixture.client.get(root).json()["snapshots"][0]["id"]
     frozen = fixture.client.get(f"{root}/{snapshot_id}").json()
     assert frozen["scalar_pins"]["total"] == 1
-    assert _execute(fixture)[0] == {"outcome": "published", "pointer_advanced": False}
+    assert _execute(fixture)[0] is None
     assert fixture.client.get(f"{root}/{snapshot_id}").json() == frozen
     matrix = fixture.client.get(f"/api/experiments/{fixture.experiment_id}/matrix").json()
     assert matrix["rows"][0]["cells"][0]["refresh"] is None
@@ -365,8 +363,8 @@ def test_attempt_that_fails_before_any_chunk_releases_its_reserve(history_fixtur
         raise RetainedStorageError("retained_snapshot_timeout")
 
     before = reserved()
-    monkeypatch.setattr(response_child, "prepare_retained_scalar", refuse)
+    monkeypatch.setattr(response_control, "prepare_retained_scalar", refuse)
     _admit(fixture)
-    outcome, _ = _execute(fixture)
-    assert outcome["code"] == "storage_refused"
+    refused, _ = _execute(fixture)
+    assert refused.code == "storage_refused"
     assert reserved() == before

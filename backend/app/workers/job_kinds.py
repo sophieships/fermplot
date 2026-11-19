@@ -33,6 +33,9 @@ class JobKind:
             with the code its claim ended with.
         poll_seconds: How long the kind's loop waits after a claim that found no job.
         poll_setting: Environment variable an operator sets to change ``poll_seconds``.
+        enabled: False while the kind's feature is off; its jobs then stay queued.
+        configure: Returns the kind with the policy and body the environment sets, for
+            the worker that runs it; it raises on a setting it refuses.
     """
 
     name: str
@@ -46,6 +49,8 @@ class JobKind:
     settled: Callable[[Session, Job, str], None] | None = None
     poll_seconds: float = 5.0
     poll_setting: str | None = None
+    enabled: Callable[[], bool] | None = None
+    configure: Callable[[JobKind], JobKind] | None = None
 
     @property
     def pool(self) -> str:

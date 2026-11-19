@@ -1,8 +1,8 @@
 # Scientific response jobs
 
 Decision: 2026-09-05. This contract covers trusted pilot-plan registration, response
-definition authoring, explicit all-or-nothing recompute admission, execution attempts on
-worker threads, the conditional current-result pointer, and the prepared matrix, summary,
+definition authoring, explicit all-or-nothing recompute admission, response jobs on the
+worker's job threads, the conditional current-result pointer, and the prepared matrix, summary,
 completion, export and preview reads built on them. The `responses` capability is off
 unless `FEATURE_RESPONSES_ENABLED=true`.
 
@@ -58,87 +58,86 @@ batch; replay returns it before a now-stale `If-Match`. Every job stores the req
 pinned method implementation digest, plan registration and the initiating credential
 identity from the shared authority helper; those fields are immutable in the database.
 
-## Jobs, attempts and cancellation
+## Jobs and cancellation
+
+A response job is one row of `jobs` with kind `response` ([jobs](jobs.md)) and one
+`response_jobs` row, its subject, that shares its id. The job row holds the state, attempt
+count, lease, deadlines, registered backend, cancel request, error code, control revision
+and queue position. The subject holds what the job computes and what it produced: run,
+response, spec version, request hash, method and implementation digests, dependency pins,
+plan, and the result references. The subject is immutable except that the result
+references are set once, and deferred triggers on both tables keep a job `succeeded`
+exactly when its subject names a result.
 
 `GET /api/experiments/{experiment_id}/response-jobs` and `GET /api/response-jobs/{job_id}`
 return state (`queued|running|succeeded|failed|cancelled`), closed failure code, attempt
 count, control revision, cancellation and result references only. Host, process, backend,
 token and credential identity never leave the database. The job ETag is
 `"response_job:<id>:<control_revision>"`; the control revision advances by exactly one per
-state change and heartbeats do not touch it.
+state change and cancel request, and heartbeats do not touch it.
 
 `POST /api/response-jobs/{job_id}/cancel` requires that ETag (428/412) and the shared key.
 It is the one control command that runs with the responses capability disabled. A queued
-job becomes cancelled at once; a running job records the request on its job and attempt so
-the next heartbeat and the publication fence refuse. A terminal or already-cancelling job
-returns a successful reference-only no-op without audit.
+job becomes cancelled at once; a running job records the request on its job, so the next
+heartbeat and the publication fence refuse. A terminal or already-cancelling job returns a
+successful reference-only no-op without audit.
 
-Attempts are distinct rows: token, service instance, kernel boot id, PID namespace,
-the worker's PID and start ticks, absolute SQL (300 s) and wall
-(600 s) deadlines from the claim, a renewable lease (120 s, heartbeat 20 s) and the
-registered scientific backend PID, start time and application name. At most three attempts;
-only `lease_expired`, `worker_stopped`, `busy_contention` and `catalogue_changed` retry.
-Execution occupancy is the number of unreleased attempts (at most two per workspace, one
-per job thread); an attempt is released only once its job body has returned, or once its
-lease or deadline has lapsed and no job thread of the releasing worker is running it.
-Clearing the backend registration is not exit evidence.
+A job is claimed at most three times. A claim fixes absolute SQL (300 s) and wall (600 s)
+deadlines and a renewable lease (120 s, heartbeat 20 s). Only `lease_expired`,
+`worker_stopped`, `busy_contention` and `catalogue_changed` retry. A workspace runs at most
+two response jobs at once: a job holds one of those slots while it is `running` or while
+its scientific backend is registered.
 
-## Attempt execution
+## Execution
 
-A job thread in the worker (`workers/job_threads.py`) claims under the workspace control
-row, recording the worker's own identity, and calls the job body in the worker process. A
-watch thread (`workers/job_watch.py`) heartbeats on its own connection. When the lease, a
+The worker's response job thread (`KindLoop`, `workers/job_loop.py`) claims a job under
+the workspace control row and calls the kind's body (`workers/response_control.py`) in
+the worker process, with a watch thread (`workers/job_watch.py`) beside it. The claim
+stamps `claimed_at` from the database clock and measures the lease and deadlines from it;
+the thread turns the wall deadline into a `monotonic()` instant for the body's guard and
+the watch's backstop. The watch heartbeats on its own connection. When the lease, a
 cancellation or a stopping worker refuses work, it sets the body's stop event and cancels
 the registered backend's running statement, then, while the body runs on, terminates that
 backend every 5 s until its absence is confirmed; the body's guard refuses at its next
-checkpoint and the body returns its outcome. A body still running at its wall deadline
-plus 5 s ends the worker process with exit code 70; that timer is separate from the
-heartbeat, so a heartbeat blocked on its connection does not delay it. When the body
-returns, the thread terminates the registered backend by PID, start time and application
-name, proves it absent and finalises the attempt with its exit confirmed. The worker's
-reaper thread finalises an attempt from any host or namespace once its lease or deadline
-has lapsed, except those its own job threads are running. Until then a cancelled or
-finished attempt is left to the worker that claimed it. A lapsed lease means the owner
-stopped renewing, and the publication fence refuses any owner whose lease or deadline has
-lapsed, so a body that outlives its lapsed lease in another worker publishes nothing.
+checkpoint. A body still running at its wall deadline plus 5 s ends the worker process
+with exit code 70; that timer is separate from the heartbeat, so a heartbeat blocked on
+its connection does not delay it. When the body returns, the thread terminates the
+registered backend by PID, start time and application name and releases the claim with
+the backend's absence confirmed or not.
 
 Publication runs in the job body: retained file exclusion → live authority, capacity, budget
 and reservation (retained-execution service) → Experiment (share) → sources, uploads and
-Run (service) → response (share), job and attempt (update), active plan (share) → catalogue
-fence, manifest graph, execution, result and RUN audit (service) → conditional pointer, job
-state and RESPONSE_JOB audit → capability and signed-expiry recheck → zero-row token, lease,
-cancellation and deadline fence → commit. The pointer advances only for the latest version,
-the current plan, a matching run/catalogue generation and current membership, and the
-database refuses moving it to an older version, run revision or epoch. A valid older
-computation stays history with a succeeded job.
+Run (service) → response (share), job and subject (update), current pointer (update),
+active plan (share) → catalogue fence, manifest graph, execution, result and RUN audit
+(service) → conditional pointer, subject result, `finish` and RESPONSE_JOB audit →
+capability and session recheck → commit. `finish` names the claim's lease token and
+refuses a lost, lapsed or cancelled claim, so a superseded or reaped owner, or one whose
+body outlived its lease in another worker, publishes nothing. The pointer advances only
+for the latest version, the current plan, a matching run/catalogue generation and current
+membership, and the database refuses moving it to an older version, run revision or epoch.
+A valid older computation stays history with a succeeded job.
 
-## Release and publication amendment (2026-09-05)
+A job's release follows the jobs contract: a retryable code with an unconfirmed backend
+keeps the job `running` with its slot until the reaper confirms the backend gone, and a
+lapsed lease is recorded as `lease_expired`. Release, the reaper and publication lock the
+job row; whichever commits first wins.
 
-Publication finishes an attempt without releasing it. Release requires both
-the job body's return (or its worker's loss) and confirmed absence of the matching
-registered backend. Until both
-are proven, its backend identity and physical occupancy remain available to recovery.
-Sending a cancellation or termination signal is not absence proof; termination waits for
-PostgreSQL to confirm exit. Finalisation locks Job before the exact Attempt (id and token),
-and a stale owner cannot alter a replacement. Retryable work requeues only after release.
+While a science backend is registered, the claim's SQL deadline applies at checkpoints and
+through cancellation and termination of the matching backend. Pure computation after the
+science connection closes remains governed by the wall deadline.
 
-The existing current pointer is locked during the guard's pre-audit phase, after Job and
-Attempt and before active plan. Post-audit pointer publication touches only those locked
-rows or inserts with already-locked parents. Plan registration with activation locks its
-active-plan row before the catalogue fence and strict audit. Preparation admission locks
-the principal before the workspace control row because principal limits span workspaces.
-
-Final atomic lease and wall predicates, including heartbeats, use database wall time
-(`clock_timestamp()`), preserving the original deadlines across lock waits. While a science
-backend is registered, its original SQL deadline applies at checkpoints and through
-independent matching-backend cancellation and termination. Pure computation after the
-science connection closes remains governed by the original wall deadline.
+The heartbeat locks the job row under the 2,000 ms control lock timeout, and publication
+holds that row from its fence to commit, for up to its 60 s budget. A heartbeat that cannot
+take the row is a missed beat: the watch logs it and beats again one interval later. The
+worker refuses to start unless the lease is longer than the publication budget plus one
+heartbeat interval, so a publication that holds the row for its whole budget never lets
+the lease lapse.
 
 The public command executor requires a capability. The explicit response cancellation
 entry point accepts only `response_job.cancel` and preserves scientist authority,
 visibility, receipt replay, precondition, deadline and final credential checks while the
-responses capability is disabled.
-
+responses capability is disabled. While the capability is off, no response job is claimed;
+queued jobs wait.
 
 ## Prepared matrix amendment (2026-09-05)
 
@@ -558,72 +557,17 @@ removed, and review evidence it wrote earlier no longer admits a row to a respon
 those rows return after their source is reprocessed under an adopting approval or with a
 unit declared on the column mapping.
 
-## A worker restart and the reaper
+## Preview slot occupancy
 
-An attempt is owned by the worker process whose job thread claimed it; nothing it runs
-outlives that process. When the worker exits, by a stop, exit code 70 or a kill, its
-attempts stop renewing their lease. The reaper of the next worker finalises each one once
-its lease or deadline has lapsed, and releases it once the registered scientific backend
-is confirmed absent by PID, start time and application name. A lapsed lease is recorded as
-`lease_expired` and retries; the recorded host and PID namespace are not consulted.
-
-Two owners never publish the same attempt. Publication runs in one transaction that locks
-the job and the attempt row, checks the token, the cancel marker and that the attempt is
-unfinished, and reads the lease and deadline against the database clock at the final
-fence. The reaper's finalisation locks the same rows in the same order and sets the
-attempt finished. Whichever commits first wins: an owner that finds the attempt finished
-or lapsed publishes nothing, and a published attempt keeps `published`.
-
-## Missed heartbeat (2026-11-07)
-
-This amends attempt execution. The heartbeat locks the attempt row under the 2,000 ms
-control lock timeout, and a job's publication holds that row from its fence to commit,
-for up to its 60 s budget. A heartbeat that cannot take the row within its lock timeout
-is a missed beat: the job's watch logs it and beats again one interval later, as it does
-for any other database error in the heartbeat.
-
-A missed beat never renews the lease, so the lease still lapses when a worker stops
-renewing it, and the publication fence, the heartbeat and the reaper all compare it with
-the database clock. With the default 120 s lease and 20 s heartbeat, each missed beat
-costs about 22 s, so four consecutive missed beats leave the lease live and the fifth
-beat, about 108 s after the last renewal, must renew it. A publication that holds the row
-for its whole 60 s budget misses at most three beats.
-
-## The reaper leaves its own job threads' attempts
-
-While one of the worker's job threads runs an attempt, the worker's reaper never
-finalises it, whatever selected the attempt: an expired lease, a deadline, a cancellation
-or an unreleased finish. That thread stops its own body and records the outcome. The
-reaper still cancels and terminates a backend past its SQL deadline.
-
-A body stopped by its worker reports `worker_stopped`, not `cancelled`. A
-cancellation is recorded on the job and attempt, and a job with a cancellation request
-becomes `cancelled` whatever code its attempt reports, so the signal alone never means a
-user cancelled. `worker_stopped` retries like `lease_expired`, within the same three
-attempts.
-
-## Lapse order and slot occupancy (2026-11-07)
-
-This amends attempt execution. When an attempt's lease and its wall deadline have both
-run out, the one that ran out first names the failure: `lease_expired`, which retries, or
-`deadline_exceeded`, which is terminal. A lease and deadline that run out at the same
-instant are `deadline_exceeded`. The heartbeat, the publication fence, the job threads and
-the reaper read both bounds against the database clock and name the lapse through one
-function (`app/services/attempt_state.py`); the `jobs` table keeps the same rule for its
-kinds (`docs/contracts/jobs.md`). A preview has no lease, so its only lapse is
-`preview_deadline_exceeded`.
-
-One predicate in the same module decides whether an attempt holds a slot. A response
-attempt holds one of its workspace's execution slots from its claim until its release. A
-preview attempt or a materialization job holds its preparation slot through its
-admission, and past the admission's expiry only while it recorded a backend. The admission expires at
-the attempt's wall deadline and an unfinished admission is counted for 5 s more, because
-a body still running then ends its worker; after those 5 s only a registered backend can
-still be working. Expiry deletes an unoccupied
-preview row a minute after the admission expires. Admission counts and preparation expiry
-use this predicate. The reaper recovers every claimed attempt not yet released, the
-condition the predicate is built on, so every attempt admission counts as held is one the
-reaper recovers.
+A preview attempt holds its preparation slot through its admission, and past the
+admission's expiry only while it recorded a backend (`app/services/attempt_state.py`). The
+admission expires at the attempt's wall deadline and an unfinished admission is counted
+for 5 s more, because a body still running then ends its worker; after those 5 s only a
+registered backend can still be working. Expiry deletes an unoccupied preview row a minute
+after the admission expires. Admission counts and preparation expiry use this predicate.
+The reaper recovers every claimed preview not yet released, the condition the predicate is
+built on, so every preview admission counts as held is one the reaper recovers. A preview
+has no lease, so its only lapse is `preview_deadline_exceeded`.
 
 ## Deferred work lives with its session (2026-11-07)
 
@@ -662,17 +606,6 @@ purge deletes it as it deletes any family that is no longer live.
 A session lifetime shorter than the refresh lifetime is accepted and ends every session at
 that age; each bound applies on its own, and the shorter one decides.
 
-## An unproven retry stays running and is reported (2026-11-07)
-
-This amends attempt execution. A retryable failure whose backend absence cannot be
-proven leaves the attempt finished and unreleased, and its job `running` with its slot
-occupied: requeueing it would let a replacement run beside a science backend that may
-still be working. It gets no deadline that fails the job. The reaper retries the proof on
-every pass and requeues the job once release commits. Once the attempt's lease or
-deadline ended more than one reaper pass ago,
-`python -m app.db.stuck_states` lists it as a `contained_attempt` row with `stuck`
-`past_deadline`.
-
 ## Session time on the database clock (2026-11-07)
 
 Decided for #1837. This amends "Deferred work lives with its session" and "A session
@@ -706,23 +639,16 @@ LOCKED` claim take the same row lock: a consumer skips a preview whose cancel is
 flight, and a cancel that waits on a claim sees it committed and leaves the admission
 to the consumer.
 
-## Declared job moves and closed failure codes (2026-11-07)
+## Closed failure codes
 
-This amends "Jobs, attempts and cancellation". `RESPONSE_JOB` in
-`core/response_job_status.py` declares the six moves a response job makes: a claim makes
-`queued` to `running`, a cancellation command makes `queued` to `cancelled`, publication
-makes `running` to `succeeded`, and finalising an attempt makes `running` to `queued`,
-`failed` or `cancelled`. A terminal job never changes. A queued job never fails; it is
-cancelled or claimed. The job guard trigger allows exactly these pairs, and an ORM write
-of any other pair fails before flush.
-
-The failure code is closed: `ResponseFailureCode` lists every code, and a CHECK on
-`response_jobs.failure_code` refuses any other. An attempt's `terminal_reason` is
-`published` or one of those codes, and a CHECK on `response_job_attempts` refuses any
-other. The API returns `failure_code` as that closed set. `docs/ops/response-runtime.md`
-gives the meaning of each code the worker records and whether it retries. A job body
-that reports a code outside the set is recorded as `internal_error`, and finalising an attempt with one is
-refused before anything is written.
+`ResponseFailureCode` (`core/response_job_status.py`) lists every code a response job
+fails with, and the API returns `failure_code` as that closed set.
+`docs/ops/response-runtime.md` gives the meaning of each code and whether it retries. The
+job body raises only these codes: a refusal with an undeclared code, and any other
+exception, becomes `internal_error`. The loop's own codes (`cancelled`, `lease_lost`,
+`lease_expired`, `deadline_exceeded`, `worker_stopped`) are in the set. `jobs.error_code`
+is shared by every kind and has no per-kind CHECK. The job's moves are the jobs
+contract's.
 
 ## Recompute skips a pair with a live job (2026-11-07)
 
@@ -746,14 +672,6 @@ expiry sweep deletes an admission whose `expires_at` is more than a minute behin
 `statement_timestamp()`. An early release writes `finished_at` from the database clock
 too, because the table requires `finished_at >= admitted_at`.
 
-## Attempt claims on the database clock (2026-11-07)
-
-Decided for #1888 under ADR-0010 rule 6. A response job claim reads the database clock
-once, after the workspace control row lock and the job row lock. The
-attempt's `claimed_at` and `heartbeat_at` are that instant, and its `sql_deadline_at`,
-`wall_deadline_at` and `lease_expires_at` are measured from it. Heartbeats already renew
-the lease from `clock_timestamp()`.
-
 ## The admission sweep keeps an admission a preview row names (2026-11-07)
 
 Decided for #1888. The expiry sweep deletes the expired previews that hold no slot, then
@@ -766,45 +684,24 @@ next sweep, instead of failing the admission delete on its foreign key.
 
 Response jobs, materializations and previews run in the worker process, so the worker
 container's memory limit bounds them together with ingestion. A job that exhausts it ends
-the worker, and its attempt is recovered like any other attempt of a lost worker.
-
-## Only a claim changes the attempt count (2026-11-07)
-
-Decided for #1869. This amends "Declared job moves and closed failure codes". The claim,
-`queued` to `running`, raises a job's attempt count by exactly one, and the job guard
-trigger refuses any other update that changes it, so a requeue, cancellation or failure
-keeps the count the claim set.
+the worker, and its job is recovered like any other job of a lost worker.
 
 ## Remaining wall time on the database clock (2026-11-08)
 
-Decided for #1893. This completes "Attempt claims on the database clock" for the timers
-that enforce those deadlines. The response, preview and job-kind threads read
+Decided for #1893. The job-kind and preview threads read
 the database clock once, right after the claim, and turn the claim's `wall_deadline_at`
 (a preview's `deadline_at`) into a `monotonic()` instant. The job body receives that
 instant (`wall_deadline_monotonic`, or `deadline_monotonic` for a preview) and its guard
 refuses from it; the watch's 5 s backstop counts from it too. No host wall clock enters
-either. A host whose clock runs ahead of the database no longer refuses a fresh attempt at
+either. A host whose clock runs ahead of the database no longer refuses a fresh claim at
 once, and one running behind no longer lets a body outlive the database's deadline.
-
-## Job and attempt finish times on the database clock (2026-11-08)
-
-Decided for #1894 under ADR-0010. This amends "Declared job moves and closed
-failure codes" and "Jobs, attempts and cancellation". Every writer of a declared job move
-other than the claim writes the columns `RESPONSE_JOB` lists for it, on the row it
-already holds locked: the control revision advances by one, a finish writes `finished_at`
-from `statement_timestamp()`, and a cancellation writes `cancel_requested_at` the same way
-unless it is already set. A cancellation of a running job writes its `cancel_requested_at`
-from the same clock, and the attempt it names takes the job's value. Finalising an attempt
-reads the database clock after the job and attempt row locks and stamps the attempt's
-`finished_at`, `exit_confirmed_at` and `released_at` from it; publication reads it after
-the publication fence and stamps the attempt's `finished_at` and the pointer's
-`published_at` from it. The application host's clock decides none of these times.
 
 ## Preview stamps on the database clock (2026-11-08)
 
-Decided for #1907 under ADR-0010. This extends "Job and attempt finish times on the
-database clock" to previews. A preview's `claimed_at`, its finish stamps and its
-`cancel_requested_at` come from the database clock, read after the preview row lock.
+Decided for #1907 under ADR-0010. A preview's `claimed_at`, its finish stamps and its
+`cancel_requested_at` come from the database clock, read after the preview row lock. The
+current pointer's `published_at` comes from the database clock read after the publication
+fence.
 
 ## The preview route waits on the database deadline (2026-11-08)
 
@@ -817,30 +714,18 @@ the time left until it. A host whose clock runs ahead of the database no longer 
 live preview or refuses a prepared one, and one running behind no longer waits past the
 database's deadline when no worker claims the preview.
 
-## A queued row carries no cancel marker (2026-11-08)
+## A worker stop ends the running job
 
-Decided for #1924 under ADR-0010. This amends "Declared job moves and closed failure
-codes". A `queued` response job never has `cancel_requested_at` set: the CHECK
-`chk_response_jobs_queued_uncancelled` (revision `queued_cancel_20261108_01`) refuses
-one, and `jobs` has the same CHECK. No claim and no `make stuck-states`
-finder selects such a row, so it would wait forever. Cancelling a queued row finishes it
-as `cancelled` in the same command, and finalising an unpublished attempt of a row
-whose cancellation was requested ends the row as `cancelled`, never `queued`, even when
-the attempt's failure would retry. The revision adds the CHECK over the stored rows, so
-a stored row that breaks it stops the upgrade.
-
-## A worker stop ends the running attempt
-
-SIGTERM or SIGINT to the worker sets its stopping event. Each response job thread's
-watch then sets its body's stop event, the body's guard
-refuses with `worker_stopped` at its next checkpoint, and the thread terminates the
-registered backend by identity and finalises the attempt as `worker_stopped`. Release
-still follows backend absence, so an unconfirmed backend leaves the attempt unreleased for
-the reaper. A released `worker_stopped` attempt requeues its job within the same three
-attempts; a job with a cancellation request still becomes `cancelled`, and an attempt
-that had already published keeps `published`. A running preview is left to finish within
-its ten seconds.
+SIGTERM or SIGINT to the worker sets its stopping event. The response job thread's watch
+then sets its body's stop event, the body's guard refuses with `worker_stopped` at its
+next checkpoint, and the thread terminates the registered backend by identity and
+releases the claim as `worker_stopped`. A `worker_stopped` job requeues within the same
+three attempts; a job with a cancellation request becomes `cancelled`, and a job that had
+already published keeps `succeeded`. While attempts remain, an unconfirmed backend keeps
+the job `running` for the reaper. On the last attempt the job ends `failed` with
+`worker_stopped` and keeps the backend registered, and with it the slot, until the reaper
+confirms the backend gone. A running preview is left to finish within its ten seconds.
 
 The worker's compose `stop_grace_period`, 75 s, outlasts a publication's 60 s lock bound
-and the finalisation after it, so a redeploy finalises a running attempt as
-`worker_stopped` instead of leaving it for the reaper to record as `lease_expired`.
+and the release after it, so a redeploy releases a running job as `worker_stopped` instead
+of leaving it for the reaper to record as `lease_expired`.

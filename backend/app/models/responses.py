@@ -31,13 +31,6 @@ from sqlalchemy.sql import text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.payload_limits import SCIENTIFIC_PAYLOAD_BYTES
-from app.core.response_job_status import (
-    RESPONSE_ATTEMPT_REASONS,
-    RESPONSE_JOB,
-    ResponseFailureCode,
-    ResponseJobState,
-)
-from app.core.state_machine import guard_state_column
 from app.models.base import Base
 from app.models.core import vocabulary_check
 
@@ -656,15 +649,15 @@ class ResponseJobBatch(Base):
 
 
 class ResponseJob(Base):
-    """One explicit scalar computation of one response version for one run.
+    """What one response job computes: one response version for one run.
 
-    Request identity, pinned method implementation, plan registration and initiating
-    authority are immutable; a database trigger allows only state, failure, result and
-    cancellation fields to change and advances ``control_revision`` once per such
-    change. Attempt heartbeats live on ``ResponseJobAttempt`` and never touch it.
+    The row is the subject of the ``jobs`` row with the same id, which holds the job's
+    state, attempts, outcome, cancellation and initiating authority. A database trigger
+    keeps the row immutable except for its result, which is written once, in the
+    transaction that ends the job ``succeeded``.
 
     Attributes:
-        id: Job identity.
+        id: Job identity, shared with its ``jobs`` row.
         workspace_id: Workspace of the experiment.
         experiment_id: Study whose response is computed.
         batch_id: Admission batch the job belongs to.
@@ -678,27 +671,11 @@ class ResponseJob(Base):
         run_data_revision: Run revision pinned at admission, absent on legacy jobs.
         catalogue_epoch: Catalogue generation pinned at admission, absent on legacy jobs.
         dependency_digest: Complete numerical dependency identity, absent on legacy jobs.
-        admission_order: Durable sequence allocated under the workspace admission lock.
         plan_registration_id: Active pilot plan registration at admission.
         plan_digest: Digest of that plan.
-        principal_id: Server-derived initiating identity.
-        principal_type: Human or service identity discriminator.
-        actor_name: Initiating display name.
-        credential_kind: Session, API key, or registered development authentication.
-        session_id: Session family to recheck, when session-authenticated.
-        credential_expires_at: Signed expiry; publication rechecks it for a delegation
-            and the live family for a session.
-        api_key_fingerprint: SHA-256 of the verifier, never the verifier itself.
-        state: ``ResponseJobState``.
-        failure_code: ``ResponseFailureCode`` when failed.
-        failure_detail: Bounded originating refusal and its figures, for an operator.
-        attempt_count: Attempts claimed so far, at most three.
         analysis_run_id: Immutable scientific execution on success.
         analysis_result_id: Its single result on success.
-        control_revision: Public counter advanced once per state change.
-        cancel_requested_at: When cancellation was requested, if ever.
         created_at: Admission time.
-        finished_at: Terminal time.
     """
 
     __tablename__ = "response_jobs"
@@ -706,34 +683,8 @@ class ResponseJob(Base):
         UniqueConstraint("id", "workspace_id", name="uq_response_jobs_id_workspace"),
         UniqueConstraint("batch_id", "run_id", "spec_version_id", name="uq_response_jobs_pair"),
         CheckConstraint(
-            vocabulary_check("state", ResponseJobState), name="chk_response_jobs_state"
-        ),
-        CheckConstraint(
-            "(state IN ('succeeded','failed','cancelled')) = (finished_at IS NOT NULL) "
-            "AND (state = 'succeeded') = (analysis_run_id IS NOT NULL) "
-            "AND (analysis_run_id IS NULL) = (analysis_result_id IS NULL) "
-            "AND (state = 'failed') = (failure_code IS NOT NULL) "
-            "AND (state <> 'cancelled' OR cancel_requested_at IS NOT NULL)",
-            name="chk_response_jobs_outcome",
-        ),
-        CheckConstraint(
-            "state <> 'queued' OR cancel_requested_at IS NULL",
-            name="chk_response_jobs_queued_uncancelled",
-        ),
-        CheckConstraint(
-            vocabulary_check("failure_code", ResponseFailureCode),
-            name="chk_response_jobs_failure_code",
-        ),
-        CheckConstraint(
-            "failure_detail IS NULL OR (failure_code IS NOT NULL "
-            "AND jsonb_typeof(failure_detail) = 'object' "
-            "AND octet_length(failure_detail::text) <= 4096)",
-            name="chk_response_jobs_failure_detail",
-        ),
-        CheckConstraint(
-            "attempt_count BETWEEN 0 AND 3 AND control_revision >= 0 "
-            "AND (state <> 'running' OR attempt_count > 0)",
-            name="chk_response_jobs_counters",
+            "(analysis_run_id IS NULL) = (analysis_result_id IS NULL)",
+            name="chk_response_jobs_result",
         ),
         CheckConstraint(
             "request_hash ~ '^[0-9a-f]{64}$' AND implementation_digest ~ '^[0-9a-f]{64}$' "
@@ -741,9 +692,21 @@ class ResponseJob(Base):
             name="chk_response_jobs_digests",
         ),
         CheckConstraint(
-            "principal_type IN ('user','service')", name="chk_response_jobs_principal"
+            "(dependency_digest IS NULL "
+            "AND resolver_implementation_digest IS NULL AND run_data_revision IS NULL "
+            "AND catalogue_epoch IS NULL) OR (dependency_digest IS NOT NULL "
+            "AND dependency_digest ~ '^[0-9a-f]{64}$' "
+            "AND resolver_implementation_digest IS NOT NULL "
+            "AND resolver_implementation_digest ~ '^[0-9a-f]{64}$' "
+            "AND run_data_revision IS NOT NULL AND run_data_revision >= 0 "
+            "AND catalogue_epoch IS NOT NULL AND catalogue_epoch >= 0)",
+            name="chk_response_jobs_dependencies",
         ),
-        CheckConstraint(INITIATING_AUTHORITY_CHECK, name="chk_response_jobs_authority"),
+        ForeignKeyConstraint(
+            ["id", "workspace_id"],
+            ["jobs.id", "jobs.workspace_id"],
+            name="response_jobs_job_fkey",
+        ),
         ForeignKeyConstraint(
             ["experiment_id", "workspace_id"],
             ["experiments.id", "experiments.workspace_id"],
@@ -795,22 +758,10 @@ class ResponseJob(Base):
             name="response_jobs_analysis_result_id_fkey",
             ondelete="RESTRICT",
         ),
-        Index("idx_response_jobs_workspace_state", "workspace_id", "state", "created_at"),
         Index("idx_response_jobs_experiment_created", "experiment_id", "created_at"),
         Index("idx_response_jobs_batch", "batch_id"),
         Index("idx_response_jobs_dependency", "workspace_id", "experiment_id",
-              "dependency_digest", "admission_order"),
-        CheckConstraint(
-            "admission_order > 0 AND ((dependency_digest IS NULL "
-            "AND resolver_implementation_digest IS NULL AND run_data_revision IS NULL "
-            "AND catalogue_epoch IS NULL) OR (dependency_digest IS NOT NULL "
-            "AND dependency_digest ~ '^[0-9a-f]{64}$' "
-            "AND resolver_implementation_digest IS NOT NULL "
-            "AND resolver_implementation_digest ~ '^[0-9a-f]{64}$' "
-            "AND run_data_revision IS NOT NULL AND run_data_revision >= 0 "
-            "AND catalogue_epoch IS NOT NULL AND catalogue_epoch >= 0))",
-            name="chk_response_jobs_dependencies",
-        ),
+              "dependency_digest"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -829,166 +780,15 @@ class ResponseJob(Base):
     run_data_revision: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     catalogue_epoch: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     dependency_digest: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    admission_order: Mapped[int] = mapped_column(
-        BigInteger, nullable=False,
-        server_default=text("nextval('response_job_admission_order_seq'::regclass)"),
-    )
     method: Mapped[str] = mapped_column(String(30), nullable=False)
     implementation_digest: Mapped[str] = mapped_column(String(64), nullable=False)
     plan_registration_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     plan_digest: Mapped[str] = mapped_column(String(64), nullable=False)
-    principal_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
-    principal_type: Mapped[str] = mapped_column(String(10), nullable=False)
-    actor_name: Mapped[str] = mapped_column(String(255), nullable=False)
-    credential_kind: Mapped[str] = mapped_column(String(12), nullable=False)
-    session_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
-    credential_expires_at: Mapped[datetime | None] = mapped_column(
-        TIMESTAMP(timezone=True), nullable=True
-    )
-    api_key_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    state: Mapped[str] = mapped_column(
-        String(12), nullable=False, server_default=ResponseJobState.QUEUED.value
-    )
-    failure_code: Mapped[str | None] = mapped_column(String(40), nullable=True)
-    failure_detail: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
-    attempt_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
     analysis_run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     analysis_result_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
-    control_revision: Mapped[int] = mapped_column(
-        BigInteger, nullable=False, server_default=text("0")
-    )
-    cancel_requested_at: Mapped[datetime | None] = mapped_column(
-        TIMESTAMP(timezone=True), nullable=True
-    )
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
     )
-    finished_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
-
-
-class ResponseJobAttempt(Base):
-    """One fenced claim of a response job by one supervisor process.
-
-    Identity, token, host identity and the original absolute deadlines are immutable.
-    The attempt occupies a workspace execution slot until ``released_at`` is set, which
-    happens only after publication or a verified child exit; clearing the registered
-    database backend is not exit evidence.
-
-    Attributes:
-        id: Attempt identity.
-        workspace_id: Workspace whose slot the attempt occupies.
-        job_id: Claimed job.
-        attempt_number: Claim ordinal within the job, from 1.
-        token: Fence token a stale attempt can never match.
-        service_instance_id: Supervisor service instance that claimed the job.
-        host_boot_id: Kernel boot identity of the claiming host.
-        pid_namespace_inode: PID namespace of the claiming service.
-        supervisor_pid: Claiming supervisor process.
-        supervisor_start_ticks: Kernel start ticks of that supervisor, proving PID identity.
-        child_pid: Contained child process, once started.
-        child_start_ticks: Kernel start ticks of that child, proving PID identity.
-        claimed_at: Claim time.
-        sql_deadline_at: Absolute extraction deadline, never renewed.
-        wall_deadline_at: Absolute wall deadline, never renewed.
-        lease_expires_at: Renewable heartbeat lease expiry.
-        heartbeat_at: Last heartbeat.
-        cancel_requested_at: When cancellation reached this attempt.
-        backend_pid: Registered scientific database backend, while a snapshot is open.
-        backend_start: Start time of that backend.
-        backend_application_name: Application name that backend carries.
-        finished_at: When the attempt stopped doing work.
-        terminal_reason: ``published`` or the ``ResponseFailureCode`` the attempt ended with.
-        exit_confirmed_at: When the child's exit was verified through its pidfd.
-        released_at: When the slot was released.
-    """
-
-    __tablename__ = "response_job_attempts"
-    __table_args__ = (
-        UniqueConstraint("token", name="uq_response_job_attempts_token"),
-        UniqueConstraint("job_id", "attempt_number", name="uq_response_job_attempts_number"),
-        CheckConstraint(
-            "attempt_number BETWEEN 1 AND 3", name="chk_response_job_attempts_number"
-        ),
-        CheckConstraint(
-            "claimed_at < sql_deadline_at AND sql_deadline_at <= wall_deadline_at "
-            "AND lease_expires_at > claimed_at AND heartbeat_at >= claimed_at",
-            name="chk_response_job_attempts_deadlines",
-        ),
-        CheckConstraint(
-            "(child_pid IS NULL) = (child_start_ticks IS NULL) "
-            "AND (child_pid IS NULL OR child_pid > 0) AND supervisor_pid > 0 "
-            "AND supervisor_start_ticks >= 0 AND pid_namespace_inode > 0",
-            name="chk_response_job_attempts_process",
-        ),
-        CheckConstraint(
-            "(backend_pid IS NULL) = (backend_start IS NULL) "
-            "AND (backend_pid IS NULL) = (backend_application_name IS NULL)",
-            name="chk_response_job_attempts_backend",
-        ),
-        CheckConstraint(
-            "(finished_at IS NULL) = (terminal_reason IS NULL) "
-            "AND (released_at IS NULL OR (finished_at IS NOT NULL "
-            "AND exit_confirmed_at IS NOT NULL AND backend_pid IS NULL)) "
-            "AND (exit_confirmed_at IS NULL OR finished_at IS NOT NULL)",
-            name="chk_response_job_attempts_terminal",
-        ),
-        CheckConstraint(
-            vocabulary_check("terminal_reason", RESPONSE_ATTEMPT_REASONS),
-            name="chk_response_job_attempts_reason",
-        ),
-        ForeignKeyConstraint(
-            ["job_id", "workspace_id"],
-            ["response_jobs.id", "response_jobs.workspace_id"],
-            name="response_job_attempts_job_id_fkey",
-            ondelete="CASCADE",
-        ),
-        Index(
-            "uq_response_job_attempts_unreleased",
-            "job_id",
-            unique=True,
-            postgresql_where=text("released_at IS NULL"),
-        ),
-        Index(
-            "idx_response_job_attempts_workspace_unreleased",
-            "workspace_id",
-            postgresql_where=text("released_at IS NULL"),
-        ),
-    )
-
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
-    )
-    workspace_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
-    )
-    job_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
-    attempt_number: Mapped[int] = mapped_column(Integer, nullable=False)
-    token: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
-    service_instance_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
-    host_boot_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
-    pid_namespace_inode: Mapped[int] = mapped_column(BigInteger, nullable=False)
-    supervisor_pid: Mapped[int] = mapped_column(Integer, nullable=False)
-    supervisor_start_ticks: Mapped[int] = mapped_column(BigInteger, nullable=False)
-    child_pid: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    child_start_ticks: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
-    claimed_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)
-    sql_deadline_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)
-    wall_deadline_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)
-    lease_expires_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)
-    heartbeat_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)
-    cancel_requested_at: Mapped[datetime | None] = mapped_column(
-        TIMESTAMP(timezone=True), nullable=True
-    )
-    backend_pid: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    backend_start: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
-    backend_application_name: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    finished_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
-    terminal_reason: Mapped[str | None] = mapped_column(String(40), nullable=True)
-    exit_confirmed_at: Mapped[datetime | None] = mapped_column(
-        TIMESTAMP(timezone=True), nullable=True
-    )
-    released_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
-
 
 class ExperimentResponseResult(Base):
     """Current prepared pointer for one response and run; never the only copy of history.
@@ -1112,5 +912,3 @@ class ExperimentResponseResult(Base):
         TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
     )
 
-
-guard_state_column(ResponseJob.state, RESPONSE_JOB)

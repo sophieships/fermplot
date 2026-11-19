@@ -6,19 +6,19 @@ from sqlalchemy.orm import Session
 
 from app.models.domain import ScientificStorageReservation
 from app.services.retained_storage import RetainedStorageError
-from app.workers import response_child
+from app.workers import response_control
 from tests.response_fixtures import database_clock, skewed_application_clock
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
-from tests.test_response_history import _admit, _execute
+from tests.test_response_history import _execute, _admit
 from tests.test_response_history import history_fixture as history_fixture
 
 pytestmark = [pytest.mark.core, pytest.mark.integration]
 
 
-def _reservation(fixture, claimed) -> ScientificStorageReservation:
+def _reservation(fixture, claim) -> ScientificStorageReservation:
     with Session(fixture.engine) as db:
         return db.scalar(select(ScientificStorageReservation).where(
-            ScientificStorageReservation.attempt_id == claimed.attempt_id,
+            ScientificStorageReservation.attempt_id == claim.token,
         ))
 
 
@@ -30,14 +30,14 @@ def _refuse_publication(*args, **kwargs):
 def test_a_finished_reservation_carries_the_database_clock(history_fixture, monkeypatch, refused):
     fixture = history_fixture
     if refused:
-        monkeypatch.setattr(response_child, "begin_retained_publication", _refuse_publication)
+        monkeypatch.setattr(response_control, "begin_retained_publication", _refuse_publication)
     _admit(fixture)
     before = database_clock(fixture.engine)
     with monkeypatch.context() as patch:
         skewed_application_clock(patch)
-        _, claimed = _execute(fixture)
+        _, claim = _execute(fixture)
     after = database_clock(fixture.engine)
 
-    reservation = _reservation(fixture, claimed)
+    reservation = _reservation(fixture, claim)
     assert reservation.state == ("abandoned" if refused else "published")
     assert before <= reservation.finished_at <= after

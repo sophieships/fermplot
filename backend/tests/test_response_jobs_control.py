@@ -1,9 +1,9 @@
-"""Response worker claims, deadlines, containment and publication fences."""
+"""Response job claims, retries, cancellation, deadlines and the result pointer guard."""
 
-from dataclasses import replace
-from datetime import datetime, timedelta, timezone
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from threading import Event
-from time import monotonic, sleep
+from time import monotonic
 from uuid import uuid4
 
 import pytest
@@ -12,31 +12,25 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
-from app.models.domain import (
-    ExperimentResponseDefinition,
-    ResponseJob,
-    ResponseJobAttempt,
-)
+from app.models.domain import ExperimentResponseDefinition, Job, ResponseJob
 from app.services import scientific_admission
-from app.services.audit_context import AuditContext
-from app.services.command_receipts import CommandContext, CommandRequest
-from app.services.response_jobs import cancel_job
 from app.services.scientific_admission import AdmissionRefused
-from app.workers import response_control, response_watchdog
-from app.workers.response_control import (
-    AttemptRefused,
-    ResponseAttemptGuard,
-    final_attempt_fence,
-    finalize_attempt,
-    heartbeat_attempt,
-    stop_registered_backend,
-)
+from app.workers import job_queue
+from app.workers.job_queue import JobRefused, transact
+from app.workers.response_control import ResponseGuard
 from tests.response_fixtures import (
-    _claim,
     _queued_jobs,
     backend_alive,
-    clock_after,
-    job_loop_settings,
+    claim_response,
+    claimed_job,
+    database_clock,
+    job_loop_kinds,
+    release_claim,
+    response_job,
+    run_claimed,
+    settled_moves,
+    started_thread,
+    wait_until,
 )
 from tests.response_fixtures import (
     responses as responses,
@@ -45,130 +39,90 @@ from tests.response_fixtures import (
 pytestmark = pytest.mark.integration
 
 
-def _expire_lease(db, claimed):
-    return finalize_attempt(
-        db,
-        job_id=claimed.job_id,
-        attempt_id=claimed.attempt_id,
-        token=claimed.token,
-        code="lease_expired",
-        exit_confirmed=True,
-        backend_confirmed=True,
-        actor_name="test",
-    )
+def _job(client, job_id):
+    read = client.get(f"/api/response-jobs/{job_id}")
+    assert read.status_code == 200, read.text
+    return read.json()
 
 
-def test_claims_respect_slots_fence_heartbeats_and_route_failures_to_retry_or_terminal(
-    responses, monkeypatch
+def test_claims_follow_the_capability_and_the_slots_and_a_cancel_ends_a_running_job(
+    responses, guarded_database, monkeypatch, tmp_path
 ):
-    client, engine, actor, catalogue = responses
+    client, engine, _, catalogue = responses
     _queued_jobs(client, engine, catalogue, runs=3)
-    monkeypatch.setattr(scientific_admission, "ACTIVE_LIMIT_PER_WORKSPACE", 2)
     monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "false")
-    with Session(engine) as db:
-        assert _claim(db) is None
-        assert db.query(ResponseJob).filter_by(state="queued").count() == 3
+    assert claim_response(engine) is None
     monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "true")
-    with Session(engine) as db:
-        first, second = _claim(db, lease_seconds=60), _claim(db, lease_seconds=60)
-        assert first is not None and second is not None and first.job_id != second.job_id
-        assert _claim(db) is None
-        assert first.wall_deadline_at - first.claimed_at == timedelta(seconds=600)
-        assert heartbeat_attempt(db, first)
-        stale = replace(first, token=uuid4())
-        assert not heartbeat_attempt(db, stale)
-        with pytest.raises(IntegrityError, match="identity is immutable"):
-            db.execute(
-                text("UPDATE response_job_attempts SET token = :token WHERE id = :id"),
-                {"token": uuid4(), "id": first.attempt_id},
-            )
-        db.rollback()
-        context = CommandContext(
-            receipt_id=uuid4(),
-            workspace_id=DEVELOPMENT_SANDBOX_ID,
-            actor=actor,
-            audit=AuditContext.test("tester"),
-            request=CommandRequest(
-                operation="response_job.cancel",
-                idempotency_key="k" * 8,
-                path={},
-                body={},
-                precondition=f'"response_job:{first.job_id}:1"',
-            ),
-        )
-        cancel_job(db, context, first.job_id)
-        db.commit()
-        assert not heartbeat_attempt(db, first)
-        guard = ResponseAttemptGuard(
-            engine, first, stop=__import__("threading").Event(), wall_deadline_monotonic=1e12
-        )
-        with pytest.raises(AttemptRefused, match="cancelled"):
-            guard.fence_publication(db)
-        db.rollback()
-        finalize = lambda claimed, code, exited, token=None: finalize_attempt(  # noqa: E731
-            db,
-            job_id=claimed.job_id,
-            attempt_id=claimed.attempt_id,
-            token=token or claimed.token,
-            code=code,
-            exit_confirmed=exited,
-            backend_confirmed=True,
-            actor_name="test",
-        )
-        assert finalize(first, "cancelled", True, token=uuid4()) is None
-        assert db.get(ResponseJob, first.job_id).state == "running"
-        assert finalize(first, "cancelled", True) == "cancelled"
-        db.commit()
-        third = _claim(db, lease_seconds=60)
-        assert third is not None
-        # A retryable failure without exit proof keeps the job running and the slot occupied.
-        assert finalize(third, "lease_expired", False) == "running"
-        db.commit()
-        assert _claim(db) is None
-        assert finalize(third, "lease_expired", True) == "queued"
-        db.commit()
-        for expected in ("queued", "failed"):
-            third = _claim(db, lease_seconds=60)
-            assert third is not None
-            assert finalize(third, "lease_expired", True) == expected
-            db.commit()
-        job = db.get(ResponseJob, third.job_id)
-        assert (job.state, job.failure_code, job.attempt_count) == ("failed", "lease_expired", 3)
-        assert db.query(ResponseJobAttempt).filter_by(job_id=job.id, released_at=None).count() == 0
-        assert finalize(second, "internal_error", True) == "failed"
-        db.commit()
-        assert db.get(ResponseJob, second.job_id).attempt_count == 1
+    first, second = claim_response(engine), claim_response(engine)
+    assert first is not None and second is not None and first.job_id != second.job_id
+    assert claim_response(engine) is None
+    running = _job(client, first.job_id)
+    cancelled = client.post(
+        f"/api/response-jobs/{first.job_id}/cancel",
+        headers={"Idempotency-Key": str(uuid4()), "If-Match": running["etag"]},
+    )
+    assert cancelled.status_code == 200, cancelled.text
+    marked = _job(client, first.job_id)
+    assert marked["state"] == "running" and marked["cancel_requested_at"]
+    assert marked["etag"] != running["etag"]
+    refused = run_claimed(
+        first, database_url=guarded_database.database_url, storage_root=tmp_path
+    )
+    assert refused.code == "cancelled"
+    assert release_claim(engine, first, refused.code) == "cancelled"
+    ended = _job(client, first.job_id)
+    assert ended["state"] == "cancelled" and ended["finished_at"]
+    assert ended["failure_code"] is None and ended["result"] is None
+    third = claim_response(engine)
+    assert third is not None and third.job_id not in {first.job_id, second.job_id}
+
+
+def test_a_transient_failure_retries_to_the_third_attempt_and_any_other_fails_at_once(responses):
+    client, engine, _, catalogue = responses
+    _queued_jobs(client, engine, catalogue, runs=2)
+    retried, failed = claim_response(engine), claim_response(engine)
+    assert release_claim(engine, failed, "internal_error") == "failed"
+    states = [release_claim(engine, retried, "worker_stopped")]
+    for code in ("busy_contention", "catalogue_changed"):
+        claim = claim_response(engine)
+        assert claim.job_id == retried.job_id
+        states.append(release_claim(engine, claim, code))
+    assert states == ["queued", "queued", "failed"]
+    assert claim_response(engine) is None
+    exhausted = _job(client, retried.job_id)
+    assert (exhausted["state"], exhausted["attempt_count"], exhausted["failure_code"]) == (
+        "failed", 3, "catalogue_changed"
+    )
+    once = _job(client, failed.job_id)
+    assert (once["state"], once["attempt_count"], once["failure_code"]) == (
+        "failed", 1, "internal_error"
+    )
+    assert settled_moves(engine, retried.job_id) == [
+        ("queued", "worker_stopped"), ("queued", "busy_contention"),
+        ("failed", "catalogue_changed"),
+    ]
 
 
 def test_a_response_job_runs_three_immediate_attempts_on_a_two_minute_lease(
     responses, monkeypatch, tmp_path
 ):
-    client, engine, actor, catalogue = responses
-    settings = job_loop_settings(monkeypatch, tmp_path)
+    client, engine, _, catalogue = responses
+    kind = job_loop_kinds(monkeypatch, tmp_path)["response"]
     _queued_jobs(client, engine, catalogue, runs=1)
     windows, states = [], []
-    with Session(engine) as db:
-        while (
-            claimed := _claim(
-                db,
-                lease_seconds=settings["lease_seconds"],
-                sql_deadline_seconds=settings["sql_deadline_seconds"],
-                wall_deadline_seconds=settings["wall_deadline_seconds"],
-            )
-        ) is not None:
-            attempt = db.get_one(ResponseJobAttempt, claimed.attempt_id)
-            windows.append(
-                (
-                    attempt.lease_expires_at - claimed.claimed_at,
-                    claimed.sql_deadline_at - claimed.claimed_at,
-                    claimed.wall_deadline_at - claimed.claimed_at,
-                )
-            )
-            states.append(_expire_lease(db, claimed))
-            db.commit()
+    while (claim := claim_response(engine, kind)) is not None:
+        _, job = response_job(engine)
+        windows.append((
+            job.lease_expires_at - claim.claimed_at,
+            claim.sql_deadline_at - claim.claimed_at,
+            claim.wall_deadline_at - claim.claimed_at,
+        ))
+        states.append(release_claim(engine, claim, "lease_expired"))
     assert states == ["queued", "queued", "failed"]
-    assert windows == [(timedelta(seconds=120), timedelta(seconds=300), timedelta(seconds=600))] * 3
-    assert settings["heartbeat_seconds"] == 20
+    assert windows == [
+        (timedelta(seconds=120), timedelta(seconds=300), timedelta(seconds=600))
+    ] * 3
+    assert kind.policy.heartbeat_seconds == 20
 
 
 def test_result_pointer_guard_rejects_mismatched_execution_and_older_evidence(responses):
@@ -215,51 +169,27 @@ def test_result_pointer_guard_rejects_mismatched_execution_and_older_evidence(re
         db.rollback()
 
 
-def test_final_fence_and_publication_fence_expire_at_database_wall_time(responses):
-    client, engine, _, catalogue = responses
-    _queued_jobs(client, engine, catalogue, runs=1)
-    with Session(engine) as db:
-        claimed = _claim(db, lease_seconds=60, wall_deadline_seconds=2, sql_deadline_seconds=1)
-        assert final_attempt_fence(db, claimed.attempt_id, claimed.token)
-        assert not final_attempt_fence(db, claimed.attempt_id, uuid4())
-        db.commit()
-        sleep(2.1)
-        assert not final_attempt_fence(db, claimed.attempt_id, claimed.token)
-        guard = ResponseAttemptGuard(
-            engine, claimed, stop=__import__("threading").Event(), wall_deadline_monotonic=1e12
-        )
-        with pytest.raises(AttemptRefused, match="deadline_exceeded"):
-            guard.fence_publication(db)
-        db.rollback()
-
-
-def test_sql_deadline_is_enforced_at_checkpoints_and_by_independent_backend_termination(responses):
-    from threading import Event, Thread
-    from time import monotonic
-
-    from app.workers.response_watchdog import ResponseWatchdog
-
-    client, engine, _, catalogue = responses
-    _queued_jobs(client, engine, catalogue, runs=1)
-    with Session(engine) as db:
-        claimed = _claim(db, lease_seconds=60, sql_deadline_seconds=1)
-    guard = ResponseAttemptGuard(
-        engine,
-        claimed,
-        stop=Event(),
-        wall_deadline_monotonic=monotonic() + 60,
-        sql_deadline_monotonic=monotonic() + 1,
+def test_the_sql_deadline_holds_at_checkpoints_and_the_reaper_cancels_the_overdue_statement(
+    responses,
+):
+    engine, claim = claimed_job(responses, lease_seconds=60, sql_deadline_seconds=1)
+    guard = ResponseGuard(
+        engine, claim, None, stop=Event(), wall_deadline_monotonic=monotonic() + 600
     )
     outcome = {}
+
+    def overdue():
+        try:
+            guard.check_active()
+        except JobRefused as refused:
+            return refused.code == "sql_deadline_exceeded"
+        return False
+
     with engine.connect() as connection:
         guard.register_backend(connection)
-        with Session(engine) as db:
-            attempt = db.get(ResponseJobAttempt, claimed.attempt_id)
-            assert (
-                attempt.backend_pid
-                and attempt.backend_application_name == f"fermplot-response:{claimed.attempt_id}"
-            )
-            db.expunge(attempt)
+        _, job = response_job(engine)
+        identity = (job.backend_pid, job.backend_start, job.backend_application_name)
+        assert backend_alive(engine, *identity)
 
         def sleep_in_database():
             try:
@@ -267,39 +197,26 @@ def test_sql_deadline_is_enforced_at_checkpoints_and_by_independent_backend_term
             except DBAPIError as exc:
                 outcome["sqlstate"] = exc.orig.sqlstate
 
-        worker = Thread(target=sleep_in_database)
-        worker.start()
-        sleep(1.2)
-        with pytest.raises(AttemptRefused, match="sql_deadline_exceeded"):
-            guard.check_active()
-        assert ResponseWatchdog(engine).run_once() == 0
+        worker = started_thread(sleep_in_database)
+        wait_until(overdue, timeout=5)
+        wait_until(lambda: database_clock(engine) > claim.sql_deadline_at, timeout=5)
+        assert transact(engine, job_queue.reap) == 0
         worker.join(timeout=10)
         assert outcome["sqlstate"] == "57014"
-        with Session(engine) as db:
-            assert (
-                db.execute(
-                    text("SELECT count(*) FROM pg_stat_activity WHERE application_name = :name"),
-                    {"name": attempt.backend_application_name},
-                ).scalar_one()
-                == 0
-            )
-            assert stop_registered_backend(db, attempt, terminate=True) is True
-            row = db.get(ResponseJobAttempt, claimed.attempt_id)
-            assert row.finished_at is None and row.released_at is None
+        _, job = response_job(engine)
+        assert job.state == "running" and job.lease_token == claim.token
+        assert (job.backend_pid, job.backend_start, job.backend_application_name) == identity
+        # The cancelled statement rolled back the transaction that named the backend.
+        assert not backend_alive(engine, *identity)
+        assert transact(engine, lambda db: job_queue.stop_backend(db, claim, terminate=True))
     guard.clear_backend()
     guard.check_active()
 
 
-def test_heartbeat_cannot_renew_a_lease_that_expires_while_waiting_for_its_row(responses):
-    from concurrent.futures import ThreadPoolExecutor
-    from threading import Event
-    from time import monotonic
-
-    client, engine, _, catalogue = responses
-    _queued_jobs(client, engine, catalogue, runs=1)
-    with Session(engine) as db:
-        claimed = _claim(db, lease_seconds=1)
-        original_lease = db.get(ResponseJobAttempt, claimed.attempt_id).lease_expires_at
+def test_a_heartbeat_cannot_renew_a_lease_that_lapses_while_it_waits_for_the_job_row(responses):
+    engine, claim = claimed_job(responses, lease_seconds=1)
+    _, job = response_job(engine)
+    original_lease = job.lease_expires_at
     ready = Event()
     identity = {}
 
@@ -307,29 +224,27 @@ def test_heartbeat_cannot_renew_a_lease_that_expires_while_waiting_for_its_row(r
         with Session(engine) as db:
             identity["pid"] = db.scalar(text("SELECT pg_backend_pid()"))
             ready.set()
-            return heartbeat_attempt(db, claimed)
+            refusal = job_queue.heartbeat(db, claim)
+            db.commit()
+            return refusal
+
+    def blocked():
+        with Session(engine) as observer:
+            return observer.scalar(
+                text("SELECT cardinality(pg_blocking_pids(:pid)) > 0"), identity
+            )
 
     with Session(engine) as blocker:
-        blocker.execute(
-            select(ResponseJobAttempt)
-            .where(ResponseJobAttempt.id == claimed.attempt_id)
-            .with_for_update()
-        ).scalar_one()
+        blocker.execute(select(Job.id).where(Job.id == claim.job_id).with_for_update()).one()
         with ThreadPoolExecutor(max_workers=1) as workers:
             future = workers.submit(renew)
             assert ready.wait(1)
-            deadline = monotonic() + 1
-            with Session(engine) as observer:
-                while not observer.scalar(
-                    text("SELECT cardinality(pg_blocking_pids(:pid)) > 0"), identity
-                ):
-                    assert monotonic() < deadline
-                    sleep(0.01)
-            sleep(max(0, (original_lease - datetime.now(timezone.utc)).total_seconds()) + 0.1)
+            wait_until(blocked, timeout=1)
+            wait_until(lambda: database_clock(engine) > original_lease, timeout=5)
             blocker.commit()
-            assert future.result(timeout=5) is False
-    with Session(engine) as db:
-        assert db.get(ResponseJobAttempt, claimed.attempt_id).lease_expires_at == original_lease
+            assert future.result(timeout=5) == "lease_expired"
+    _, job = response_job(engine)
+    assert job.lease_expires_at == original_lease
 
 
 def test_preparation_admission_serialises_one_principal_across_workspaces(
@@ -382,108 +297,3 @@ def test_preparation_admission_serialises_one_principal_across_workspaces(
             db.rollback()
 
         barrier.step("second", "refused", refused)
-
-
-def test_watchdog_reloads_a_backend_registered_between_discovery_and_recovery(
-    responses, monkeypatch
-):
-    client, engine, _, catalogue = responses
-    _queued_jobs(client, engine, catalogue, runs=1)
-    with Session(engine) as db:
-        claimed = _claim(db, lease_seconds=60)
-    guard = ResponseAttemptGuard(
-        engine,
-        claimed,
-        stop=Event(),
-        wall_deadline_monotonic=monotonic() + 600,
-        sql_deadline_monotonic=monotonic() + 300,
-    )
-    lapsed_clock = clock_after(61)
-    clock_reads = []
-    identity = {}
-    with engine.connect() as connection:
-
-        def register_after_discovery():
-            clock_reads.append(1)
-            if len(clock_reads) == 2:
-                with Session(engine) as db:
-                    assert db.get(ResponseJobAttempt, claimed.attempt_id).backend_pid is None
-                guard.register_backend(connection)
-                with Session(engine) as db:
-                    registered = db.get(ResponseJobAttempt, claimed.attempt_id)
-                    identity.update(
-                        pid=registered.backend_pid,
-                        started=registered.backend_start,
-                        name=registered.backend_application_name,
-                    )
-            return lapsed_clock()
-
-        original_finalize = response_watchdog.finalize_attempt
-
-        def prove_absence(db, **kwargs):
-            assert identity["pid"] is not None
-            assert not backend_alive(engine, **identity)
-            return original_finalize(db, **kwargs)
-
-        monkeypatch.setattr(response_watchdog, "finalize_attempt", prove_absence)
-        watchdog = response_watchdog.ResponseWatchdog(engine, now=register_after_discovery)
-        assert watchdog.run_once() == 1
-        with Session(engine) as db:
-            final = db.get(ResponseJobAttempt, claimed.attempt_id)
-            assert final.terminal_reason == "lease_expired"
-            assert final.released_at is not None and final.backend_pid is None
-        with pytest.raises(DBAPIError):
-            connection.execute(text("SELECT 1"))
-
-
-def test_failed_containment_proofs_preserve_backend_identity_and_occupancy(responses, monkeypatch):
-    client, engine, _, catalogue = responses
-    _queued_jobs(client, engine, catalogue, runs=2)
-    monkeypatch.setattr(response_control, "ACTIVE_LIMIT_PER_WORKSPACE", 1)
-    with Session(engine) as db:
-        claimed = _claim(db, lease_seconds=60)
-    guard = ResponseAttemptGuard(engine, claimed, stop=Event(), wall_deadline_monotonic=1e12)
-    with engine.connect() as connection:
-        guard.register_backend(connection)
-        with Session(engine) as db:
-            attempt = db.get(ResponseJobAttempt, claimed.attempt_id)
-            identity = (
-                attempt.backend_pid,
-                attempt.backend_start,
-                attempt.backend_application_name,
-            )
-        for exited, backend_confirmed in ((False, True), (True, False)):
-            with Session(engine) as db:
-                assert (
-                    finalize_attempt(
-                        db,
-                        job_id=claimed.job_id,
-                        attempt_id=claimed.attempt_id,
-                        token=claimed.token,
-                        code="lease_expired",
-                        exit_confirmed=exited,
-                        backend_confirmed=backend_confirmed,
-                        actor_name="test",
-                    )
-                    == "running"
-                )
-                db.commit()
-                held = db.get(ResponseJobAttempt, claimed.attempt_id)
-                assert held.finished_at is not None and held.released_at is None
-                assert (
-                    held.backend_pid,
-                    held.backend_start,
-                    held.backend_application_name,
-                ) == identity
-                assert _claim(db) is None
-        assert backend_alive(engine, *identity)
-        assert response_watchdog.ResponseWatchdog(engine, now=clock_after(61)).run_once() == 1
-        with Session(engine) as db:
-            released = db.get(ResponseJobAttempt, claimed.attempt_id)
-            assert released.terminal_reason == "lease_expired"
-            assert released.backend_pid is None and released.released_at is not None
-            assert db.get(ResponseJob, claimed.job_id).state == "queued"
-            assert _claim(db) is not None
-        assert not backend_alive(engine, *identity)
-        with pytest.raises(DBAPIError):
-            connection.execute(text("SELECT 1"))

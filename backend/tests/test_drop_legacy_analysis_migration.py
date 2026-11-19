@@ -1,14 +1,18 @@
 """Revision drop_legacy_analysis_20261116_01 drops derived metrics, legacy analysis rows and columns."""
 
+from uuid import UUID
+
 import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 
 from tests.migration_fixtures import _alembic
-from tests.response_fixtures import response_job_probe as response_job_probe
+from tests.migration_fixtures import migrated_engine as migrated_engine
+from tests.response_fixtures import _activate_plan, _titer_selection
 from tests.response_fixtures import responses as responses
 from tests.retained_execution_fixtures import prepare, publish
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
+from tests.migration_fixtures import legacy_execution, stored_response_job
 
 pytestmark = pytest.mark.integration
 
@@ -20,21 +24,7 @@ _AUDIT = (
 
 
 def _legacy_run(connection, run_id) -> tuple:
-    analysis_run_id = connection.execute(
-        text(
-            "INSERT INTO analysis_runs (workspace_id, run_id, analysis_type, method_version) "
-            "SELECT workspace_id, id, 'growth_peak', 'legacy:v4' FROM runs WHERE id = :run_id "
-            "RETURNING id"
-        ),
-        {"run_id": run_id},
-    ).scalar_one()
-    analysis_result_id = connection.execute(
-        text(
-            "INSERT INTO analysis_results (analysis_run_id, result_type) "
-            "VALUES (:id, 'growth_rate') RETURNING id"
-        ),
-        {"id": analysis_run_id},
-    ).scalar_one()
+    analysis_run_id, analysis_result_id = legacy_execution(connection, run_id)
     connection.execute(
         text(
             "INSERT INTO derived_metrics (run_id, analysis_run_id, analysis_result_id, "
@@ -112,30 +102,33 @@ def test_upgrade_drops_derived_metrics_and_legacy_runs_and_keeps_scalar_results(
 
 
 def test_a_response_job_naming_a_legacy_run_blocks_the_upgrade(
-    response_job_probe, guarded_database
+    responses, guarded_database, migrated_engine
 ):
-    engine = create_engine(guarded_database.database_url)
-    try:
-        with engine.begin() as connection:
-            job_id = response_job_probe.insert(connection, "succeeded")
-        downgraded = _alembic(guarded_database, "downgrade", PREVIOUS_REVISION)
-        assert downgraded.returncode == 0, downgraded.stderr
+    client, engine, _actor, catalogue = responses
+    _activate_plan(engine, catalogue)
+    _, selection, _ = _titer_selection(client, engine, catalogue, runs=1)
+    run_id = UUID(selection["run_ids"][0])
+    downgraded = _alembic(guarded_database, "downgrade", PREVIOUS_REVISION)
+    assert downgraded.returncode == 0, downgraded.stderr
+    with migrated_engine.begin() as connection:
+        legacy = _legacy_run(connection, run_id)
+        job_id = stored_response_job(
+            connection, version_id=selection["spec_version_ids"][0], run_id=run_id,
+            admission_order=1, state="succeeded", attempts=1, revision=2, result=legacy,
+        )
 
-        blocked = _alembic(guarded_database, "upgrade", "head")
-        assert blocked.returncode != 0
-        assert "legacy analysis rows are still referenced: response_jobs=1" in blocked.stderr
-        with engine.connect() as connection:
-            assert connection.execute(
-                text("SELECT version_num FROM alembic_version")
-            ).scalar_one() == PREVIOUS_REVISION
-            assert connection.execute(
-                text("SELECT count(*) FROM analysis_runs WHERE id = :id"),
-                {"id": response_job_probe.analysis_run_id},
-            ).scalar_one() == 1
+    blocked = _alembic(guarded_database, "upgrade", "head")
+    assert blocked.returncode != 0
+    assert "legacy analysis rows are still referenced: response_jobs=1" in blocked.stderr
+    with migrated_engine.connect() as connection:
+        assert connection.execute(
+            text("SELECT version_num FROM alembic_version")
+        ).scalar_one() == PREVIOUS_REVISION
+        assert connection.execute(
+            text("SELECT count(*) FROM analysis_runs WHERE id = :id"), {"id": legacy[0]}
+        ).scalar_one() == 1
 
-        with engine.begin() as connection:
-            connection.execute(text("DELETE FROM response_jobs WHERE id = :id"), {"id": job_id})
-        upgraded = _alembic(guarded_database, "upgrade", "head")
-        assert upgraded.returncode == 0, upgraded.stderr
-    finally:
-        engine.dispose()
+    with migrated_engine.begin() as connection:
+        connection.execute(text("DELETE FROM response_jobs WHERE id = :id"), {"id": job_id})
+    upgraded = _alembic(guarded_database, "upgrade", "head")
+    assert upgraded.returncode == 0, upgraded.stderr

@@ -321,26 +321,27 @@ before flush.
 
 Decisions: ADR-0010 and `docs/contracts/study-planning.md`.
 
-## A response job moves only along declared pairs and fails with a declared code
+## A job moves only along declared pairs; a response job fails with a declared code
 
-A response job is `queued`, `running`, `succeeded`, `failed` or `cancelled`, and the last
-three are terminal. `RESPONSE_JOB` in `core/response_job_status.py` lists the moves; the
-job guard trigger refuses any other pair, and an ORM write of one fails before flush. A
-failed job's code is a `ResponseFailureCode`, and an attempt ends `published` or with one
-of those codes; a CHECK on each table enforces it.
+A job is `queued`, `running`, `succeeded`, `failed` or `cancelled`, and the last three
+are terminal. `JOB` in `core/job_status.py` lists the moves; the job guard trigger refuses
+any other pair, and an ORM write of one fails before flush. A scalar response job and an
+artifact materialization are jobs, each with a subject row keyed by the job's id; its
+triggers keep the subject immutable and tie its result to the job's success. A failed response job's code is a
+`ResponseFailureCode`.
 
-Decisions: ADR-0010 and `docs/contracts/scientific-response-jobs.md`.
+Decisions: ADR-0010, `docs/contracts/jobs.md` and
+`docs/contracts/scientific-response-jobs.md`.
 
 ## Every waiting state has an owner, and the report finds the ones without
 
-Contained attempts, sessions and delegated credentials have no move table. Each is one
+Preview attempts, sessions and delegated credentials have no move table. Each is one
 SQL predicate on the database clock that every reader uses (`services/attempt_state.py`,
-`session_live`, `delegated_credential_live`). An attempt holds its slot until its job
-body has returned, or its worker is lost, and its backend is confirmed absent. A storage
-reservation it did not publish is abandoned by its own job body before that release, or
-by the reconciler after it when the worker died first; its
-preparation slot is released in the release transaction, after the attempt row
-(ADR-0010, "Release exceptions and clocks").
+`session_live`, `delegated_credential_live`). A job holds its slot while it runs or while
+its backend is registered, until its job body has returned, or its worker is lost, and
+its backend is confirmed absent. A storage reservation it did not publish is abandoned by
+its own job body before that release, or by the reconciler after it when the worker died
+first (ADR-0010, "Release exceptions and clocks").
 `make stuck-states` lists, in one read-only transaction, the rows of each machine in
 `db/stuck_states.py` that are past their deadline or whose owner is absent.
 

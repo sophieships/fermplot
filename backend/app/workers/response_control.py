@@ -1,607 +1,298 @@
-"""Token-fenced claims, heartbeats, guard checks and terminal control of response attempts.
+"""Scalar response computation as a job kind: its body, its publication fence and its audit.
 
-Every write here names the attempt token so a stale attempt matches zero rows. Slot
-release requires verified child exit and absence of its registered scientific backend.
+The body rechecks the initiating credential and the pinned method, plan, version and
+dependencies, reserves retained storage, and prepares the execution in a read-only
+scientific snapshot whose backend it registers on the job so the reaper can end it.
+Publication is one transaction that locks the response, the claimed job, its subject row,
+the run's current pointer and the active plan, installs the execution, advances the
+pointer when this job is newer, and ends the job ``succeeded``. A claim whose lease was
+lost or ran out, or whose job was cancelled, publishes nothing.
 """
 
 from __future__ import annotations
 
+import logging
 import threading
-from dataclasses import dataclass
-from datetime import datetime, timedelta
+from dataclasses import dataclass, replace
+from functools import partial
+from pathlib import Path
 from time import monotonic
-from typing import Protocol
 from uuid import UUID, uuid4
 
-from sqlalchemy import Connection, Engine, create_engine, func, select, text, update
+from fastapi import HTTPException
+from sqlalchemy import Connection, Engine, select
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
-from sqlalchemy.pool import NullPool
 
-from app.core.attempt_policies import FAMILY_POLICIES, decide
-from app.core.clock import clock_time, database_now
-from app.core.authorization import assert_deferred_credential_current
+from app.core.attempt_policies import FAMILY_POLICIES, FamilyPolicy
+from app.core.authorization import (
+    assert_deferred_credential_current,
+    assert_live_workspace_authority,
+)
 from app.core.capabilities import configured_capabilities, require_capability_enabled
+from app.core.clock import database_now
+from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes
+from app.core.env import env_float, env_int
+from app.core.job_status import JobRefusal, JobState
 from app.core.response_job_status import (
-    RESPONSE_ATTEMPT_PUBLISHED,
-    RESPONSE_JOB,
+    RESPONSE_JOB_KIND,
     RESPONSE_TRANSIENT_FAILURES,
     ResponseFailureCode,
-    ResponseJobActor,
-    ResponseJobState,
 )
-from app.core.state_machine import move_locked
-from app.db.results import affected_rows
+from app.db.database import DATABASE_URL
+from app.db.transaction_budget import TransactionBudgetExceeded, transaction_budget
+from app.kernel.database_waits import is_bounded_wait_error
 from app.models.domain import (
     AuditAction,
+    Experiment,
     ExperimentResponseDefinition,
     ExperimentResponseResult,
     ExperimentResponseSpecVersion,
+    Job,
     ResponseJob,
-    ResponseJobAttempt,
+    Run,
     TargetType,
 )
 from app.schemas.auth import Principal
-from app.services.attempt_state import lapse, live
+from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
 from app.services.experiment_responses import latest_spec_version
-from app.services.pilot_catalogue_plans import active_plan
-from app.services.scientific_admission import (
-    ACTIVE_LIMIT_PER_WORKSPACE,
-    lock_workspace_control,
-    occupied_slot_count,
+from app.services.initiating_authority import initiating_actor
+from app.services.pilot_catalogue_plans import active_plan, registered_plan
+from app.services.retained_execution import (
+    RESOLVER_IMPLEMENTATION_DIGEST,
+    PublishedScalarExecution,
+    begin_retained_publication,
+    prepare_retained_scalar,
+    publish_retained_scalar,
 )
+from app.services.retained_storage import (
+    MAX_RETAINED_BYTES,
+    RetainedStorageError,
+    abandon_scientific_reservation,
+    reserve_scientific_storage,
+    retained_file_exclusion,
+)
+from app.services.scientific_admission import ACTIVE_LIMIT_PER_WORKSPACE
+from app.services.scientific_catalog import CatalogueEpochChanged, read_catalog_epoch
+from app.services.scientific_methods import IMPLEMENTATION_DIGEST
+from app.services.upload_storage import resolve_upload_storage_dir
+from app.workers import job_queue
 from app.workers.attempt_updates import (
+    CONTROL_LOCK_TIMEOUT_MS,
     bound_control_session,
-    clear_attempt_backend,
-    close_attempt,
-    lock_unreleased_attempt,
-    register_attempt_backend,
-    update_unfinished_attempt,
+    control_engine,
 )
-from app.workers.process_identity import HostIdentity
+from app.workers.job_kinds import JobKind, register_kind
+from app.workers.job_queue import JobClaim, JobRefused, transact
 from app.workers.response_run import response_run_state
 
-_POLICY = FAMILY_POLICIES["response"]
-PUBLISHED = RESPONSE_ATTEMPT_PUBLISHED
-BACKEND_TERMINATE_WAIT_MS = 1_000
-
-
-class RegisteredBackend(Protocol):
-    """A control row that may name exactly one live scientific database backend."""
-
-    backend_pid: int | None
-    backend_start: datetime | None
-    backend_application_name: str | None
-
-
-class AttemptRefused(Exception):
-    """The attempt may not continue or publish; ``code`` is a closed safe reason."""
-
-    def __init__(self, code: str) -> None:
-        super().__init__(code)
-        self.code = code
+logger = logging.getLogger(__name__)
+PUBLICATION_BUDGET_MS = 60_000
+BACKEND_APPLICATION_PREFIX = "fermplot-response"
+WORKER_ACTOR = "job-worker"
+_CODES = frozenset(ResponseFailureCode)
 
 
 @dataclass(frozen=True)
-class ClaimedAttempt:
-    """Immutable identity of one claimed attempt."""
+class _Request:
+    """The immutable subject row of the claimed job, read once before the work."""
 
-    attempt_id: UUID
-    token: UUID
-    job_id: UUID
-    workspace_id: UUID
     experiment_id: UUID
     run_id: UUID
     response_id: UUID
     spec_version_id: UUID
-    attempt_number: int
-    claimed_at: datetime
-    sql_deadline_at: datetime
-    wall_deadline_at: datetime
-    lease_seconds: int
 
 
-def control_engine(database_url: str, application_name: str) -> Engine:
-    """Create an unpooled engine for short fenced control writes under one visible name."""
-    return create_engine(
-        database_url,
-        poolclass=NullPool,
-        pool_pre_ping=True,
-        hide_parameters=True,
-        connect_args={"application_name": application_name},
-    )
+def _refuse(code: ResponseFailureCode | JobRefusal, **detail: object) -> JobRefused:
+    return JobRefused(code, dict(detail) if detail else None)
 
 
-def claim_next_attempt(
-    db: Session,
-    *,
-    host: HostIdentity,
-    supervisor_pid: int,
-    supervisor_start_ticks: int,
-    lease_seconds: int = _POLICY.lease_seconds,
-    sql_deadline_seconds: int = _POLICY.sql_deadline_seconds,
-    wall_deadline_seconds: int = _POLICY.wall_deadline_seconds,
-) -> ClaimedAttempt | None:
-    """Claim the oldest queued job of a workspace with a free slot and commit the claim.
+class ResponseGuard:
+    """The fence the retained-execution service calls at every checkpoint.
 
-    The deadlines are absolute from the claim and are never renewed. A disabled
-    ``responses`` capability yields no claim, so queued jobs wait instead of failing.
-    """
-    if not configured_capabilities()["responses"]:
-        return None
-    workspaces = db.execute(
-        select(ResponseJob.workspace_id)
-        .where(
-            ResponseJob.state == ResponseJobState.QUEUED,
-            ResponseJob.cancel_requested_at.is_(None),
-        )
-        .group_by(ResponseJob.workspace_id)
-        .order_by(func.min(ResponseJob.created_at))
-    ).scalars().all()
-    for workspace_id in workspaces:
-        bound_control_session(db)
-        lock_workspace_control(db, workspace_id)
-        if occupied_slot_count(db, workspace_id) >= ACTIVE_LIMIT_PER_WORKSPACE:
-            db.rollback()
-            continue
-        job = db.execute(
-            select(ResponseJob)
-            .where(
-                ResponseJob.workspace_id == workspace_id,
-                ResponseJob.state == ResponseJobState.QUEUED,
-                ResponseJob.cancel_requested_at.is_(None),
-            )
-            .order_by(ResponseJob.created_at, ResponseJob.id)
-            .limit(1)
-            .with_for_update(skip_locked=True)
-        ).scalar_one_or_none()
-        if job is None:
-            db.rollback()
-            continue
-        now = database_now(db)
-        attempt = ResponseJobAttempt(
-            id=uuid4(),
-            workspace_id=workspace_id,
-            job_id=job.id,
-            attempt_number=job.attempt_count + 1,
-            token=uuid4(),
-            service_instance_id=host.service_instance_id,
-            host_boot_id=host.boot_id,
-            pid_namespace_inode=host.pid_namespace_inode,
-            supervisor_pid=supervisor_pid,
-            supervisor_start_ticks=supervisor_start_ticks,
-            claimed_at=now,
-            sql_deadline_at=now + timedelta(seconds=sql_deadline_seconds),
-            wall_deadline_at=now + timedelta(seconds=wall_deadline_seconds),
-            lease_expires_at=now + timedelta(seconds=lease_seconds),
-            heartbeat_at=now,
-        )
-        job.state = ResponseJobState.RUNNING
-        job.attempt_count += 1
-        job.control_revision += 1
-        db.add(attempt)
-        db.flush()
-        claimed = ClaimedAttempt(
-            attempt_id=attempt.id,
-            token=attempt.token,
-            job_id=job.id,
-            workspace_id=workspace_id,
-            experiment_id=job.experiment_id,
-            run_id=job.run_id,
-            response_id=job.response_id,
-            spec_version_id=job.spec_version_id,
-            attempt_number=attempt.attempt_number,
-            claimed_at=now,
-            sql_deadline_at=attempt.sql_deadline_at,
-            wall_deadline_at=attempt.wall_deadline_at,
-            lease_seconds=lease_seconds,
-        )
-        db.commit()
-        return claimed
-    db.rollback()
-    return None
-
-
-def _live_attempt_predicates(attempt_id: UUID, token: UUID) -> tuple:
-    return (
-        ResponseJobAttempt.id == attempt_id,
-        ResponseJobAttempt.token == token,
-        live(ResponseJobAttempt),
-    )
-
-
-def heartbeat_attempt(db: Session, claimed: ClaimedAttempt) -> bool:
-    """Renew the lease from database wall time; false means the attempt may not continue."""
-    bound_control_session(db)
-    # UPDATE can evaluate its clock predicate before waiting for an unchanged locked row.
-    # Acquire that lock first so the renewal predicate observes time after the wait.
-    db.execute(
-        select(ResponseJobAttempt.id)
-        .where(
-            ResponseJobAttempt.id == claimed.attempt_id,
-            ResponseJobAttempt.token == claimed.token,
-        )
-        .with_for_update()
-    ).scalar_one_or_none()
-    result = db.execute(
-        update(ResponseJobAttempt)
-        .where(*_live_attempt_predicates(claimed.attempt_id, claimed.token))
-        .values(
-            heartbeat_at=clock_time(),
-            lease_expires_at=clock_time()
-            + text(f"interval '{int(claimed.lease_seconds)} seconds'"),
-        )
-        .execution_options(synchronize_session=False)
-    )
-    db.commit()
-    return affected_rows(result) == 1
-
-
-def final_attempt_fence(db: Session, attempt_id: UUID, token: UUID) -> bool:
-    """Match exactly one live, uncancelled, unexpired attempt at database wall time."""
-    result = db.execute(
-        update(ResponseJobAttempt)
-        .where(*_live_attempt_predicates(attempt_id, token))
-        .values(heartbeat_at=clock_time())
-        .execution_options(synchronize_session=False)
-    )
-    return affected_rows(result) == 1
-
-
-def finish_attempt(
-    db: Session, attempt_id: UUID, token: UUID, *, reason: str, now: datetime
-) -> bool:
-    """Mark the exact attempt finished; its slot stays occupied until exit is proven."""
-    return update_unfinished_attempt(
-        db,
-        ResponseJobAttempt,
-        attempt_id,
-        token,
-        {
-            "finished_at": now,
-            "terminal_reason": reason,
-        },
-    )
-
-
-def stop_registered_backend(db: Session, attempt: RegisteredBackend, *, terminate: bool) -> bool:
-    """Request cancellation or bounded termination; return true only for confirmed absence."""
-    if attempt.backend_pid is None:
-        return True
-    bound_control_session(db)
-    # A cached activity snapshot cannot prove that the registered backend is now absent.
-    db.execute(text("SELECT pg_stat_clear_snapshot()"))
-    function = (
-        "pg_terminate_backend(pid, :wait_ms)" if terminate else "pg_cancel_backend(pid)"
-    )
-    result = db.execute(
-        text(
-            f"SELECT {function} FROM pg_stat_activity"
-            " WHERE pid = :pid AND backend_start = :started AND application_name = :name"
-        ),
-        {
-            "pid": attempt.backend_pid,
-            "started": attempt.backend_start,
-            "name": attempt.backend_application_name,
-            "wait_ms": BACKEND_TERMINATE_WAIT_MS,
-        },
-    ).scalar_one_or_none()
-    return result is None or (terminate and result is True)
-
-
-def _transition_job(
-    db: Session,
-    job: ResponseJob,
-    *,
-    code: ResponseFailureCode,
-    detail: dict | None,
-    released: bool,
-    actor_name: str,
-) -> str:
-    before = {"state": job.state, "attempt_count": job.attempt_count}
-    retryable = code in RESPONSE_TRANSIENT_FAILURES
-    values = {}
-    if job.cancel_requested_at is not None:
-        target = ResponseJobState.CANCELLED
-    elif decide(_POLICY, job.attempt_count, retryable=retryable) is not None:
-        if not released:
-            return job.state
-        target = ResponseJobState.QUEUED
-    else:
-        target = ResponseJobState.FAILED
-        values = {"failure_code": code, "failure_detail": detail or None}
-    move_locked(
-        job,
-        RESPONSE_JOB,
-        ResponseJob.state,
-        target=target,
-        actor=ResponseJobActor.WORKER,
-        values=values,
-    )
-    db.flush()
-    stage_required_audit(
-        db,
-        ctx=AuditContext.from_worker(actor_name, job_id=job.id),
-        action=AuditAction.UPDATE,
-        target_type=TargetType.RESPONSE_JOB,
-        target_id=str(job.id),
-        before=before,
-        after={
-            "state": job.state,
-            "attempt_count": job.attempt_count,
-            "attempt_outcome": code,
-            "failure_detail": job.failure_detail,
-            "control_revision": str(job.control_revision),
-        },
-        workspace_id=job.workspace_id,
-    )
-    return job.state
-
-
-def finalize_attempt(
-    db: Session,
-    *,
-    job_id: UUID,
-    attempt_id: UUID,
-    token: UUID,
-    code: ResponseFailureCode | str,
-    exit_confirmed: bool,
-    backend_confirmed: bool,
-    actor_name: str,
-    detail: dict | None = None,
-) -> str | None:
-    """Finish and optionally release exactly one attempt, then route its job, in Job→Attempt order.
-
-    The job row is locked first, then the attempt is matched by id and token while
-    unreleased; a stale owner matches nothing and returns None without touching a
-    replacement attempt. Recovery identities and occupancy remain until child exit
-    and matching backend absence are both confirmed. ``code`` is ``PUBLISHED`` or a
-    ``ResponseFailureCode``.
-
-    Raises:
-        ValueError: ``code`` is neither.
-    """
-    if code != PUBLISHED:
-        code = ResponseFailureCode(code)
-    bound_control_session(db)
-    job = db.execute(
-        select(ResponseJob).where(ResponseJob.id == job_id).with_for_update()
-    ).scalar_one()
-    attempt = lock_unreleased_attempt(
-        db, ResponseJobAttempt, attempt_id, token, ResponseJobAttempt.job_id == job_id
-    )
-    if attempt is None:
-        return None
-    code, released = close_attempt(
-        attempt,
-        code,
-        database_now(db),
-        exit_confirmed=exit_confirmed,
-        backend_confirmed=backend_confirmed,
-    )
-    db.flush()
-    if (
-        code == PUBLISHED
-        or job.state != ResponseJobState.RUNNING
-        or attempt.attempt_number != job.attempt_count
-    ):
-        return job.state
-    return _transition_job(
-        db,
-        job,
-        code=ResponseFailureCode(code),
-        detail=detail,
-        released=released,
-        actor_name=actor_name,
-    )
-
-
-class ResponseAttemptGuard:
-    """The attempt fence the retained-execution service calls at every checkpoint.
-
-    ``register_backend`` and ``clear_backend`` write the scientific backend identity
-    through the independent control engine; while a backend is registered the original
-    SQL deadline applies at every checkpoint. ``fence_publication`` locks response, job,
-    attempt, current pointer and active plan after the caller's experiment and run locks
-    and verifies token, lease, deadlines and cancellation state under those locks.
+    The watch renews the lease; a checkpoint reads only local bounds. While a backend is
+    registered, the claim's SQL deadline applies at every checkpoint. ``fence_publication``
+    locks response, job, subject, pointer and active plan after the caller's experiment
+    and run locks, and refuses a claim that may no longer publish.
     """
 
     def __init__(
         self,
-        control_engine: Engine,
-        claimed: ClaimedAttempt,
+        control: Engine,
+        claim: JobClaim,
+        request: _Request,
         *,
         stop: threading.Event,
         wall_deadline_monotonic: float,
-        sql_deadline_monotonic: float | None = None,
     ) -> None:
-        self._control = control_engine
-        self.claimed = claimed
+        self._control = control
+        self.claim = claim
+        self.request = request
         self._stop = stop
         self._deadline = wall_deadline_monotonic
-        self._sql_deadline = (
-            sql_deadline_monotonic
-            if sql_deadline_monotonic is not None
-            else wall_deadline_monotonic
-            - (claimed.wall_deadline_at - claimed.sql_deadline_at).total_seconds()
-        )
+        self._sql_deadline = wall_deadline_monotonic
+        if claim.sql_deadline_at is not None and claim.wall_deadline_at is not None:
+            self._sql_deadline -= (
+                claim.wall_deadline_at - claim.sql_deadline_at
+            ).total_seconds()
         self._backend_registered = False
-        self.job: ResponseJob | None = None
-        self.attempt: ResponseJobAttempt | None = None
+        self.job: Job | None = None
+        self.subject: ResponseJob | None = None
         self.pointer: ExperimentResponseResult | None = None
         self.member = False
         self.editable = False
-        self.plan_registration_id: UUID | None = None
 
     def check_active(self) -> None:
-        """Raise on a stop request, the wall deadline, or the SQL deadline while reading."""
+        """Raise on a stop request, the wall deadline, or the SQL deadline while reading.
+
+        Raises:
+            JobRefused: The claim may not continue.
+        """
         if self._stop.is_set():
-            raise AttemptRefused(ResponseFailureCode.WORKER_STOPPED)
+            raise _refuse(ResponseFailureCode.WORKER_STOPPED)
         now = monotonic()
         if now > self._deadline:
-            raise AttemptRefused(ResponseFailureCode.DEADLINE_EXCEEDED)
+            raise _refuse(ResponseFailureCode.DEADLINE_EXCEEDED)
         if self._backend_registered and now > self._sql_deadline:
-            raise AttemptRefused(ResponseFailureCode.SQL_DEADLINE_EXCEEDED)
+            raise _refuse(ResponseFailureCode.SQL_DEADLINE_EXCEEDED)
 
     def register_backend(self, connection: Connection) -> None:
-        """Name the scientific connection and record its PID and start time."""
-        if not register_attempt_backend(
+        """Name the scientific connection and record it on the job, so the reaper can end it.
+
+        Raises:
+            JobRefused: The claim no longer holds the lease.
+        """
+        name = f"{BACKEND_APPLICATION_PREFIX}:{self.claim.token}"
+        if not transact(
             self._control,
-            connection,
-            ResponseJobAttempt,
-            self.claimed.attempt_id,
-            self.claimed.token,
-            f"fermplot-response:{self.claimed.attempt_id}",
+            lambda db: job_queue.register_backend(db, self.claim, connection, name),
         ):
-            raise AttemptRefused(ResponseFailureCode.LEASE_LOST)
+            raise _refuse(ResponseFailureCode.LEASE_LOST)
         self._backend_registered = True
         self.check_active()
 
     def clear_backend(self) -> None:
-        """Forget the backend identity after its snapshot connection has closed."""
+        """Forget the backend once its snapshot connection has closed."""
         self._backend_registered = False
-        clear_attempt_backend(
-            self._control, ResponseJobAttempt, self.claimed.attempt_id, self.claimed.token
-        )
+        transact(self._control, lambda db: job_queue.clear_backend(db, self.claim))
 
     def fence_publication(self, db: Session) -> None:
-        """Lock response, job, attempt, pointer and plan; refuse a stale or refused attempt."""
+        """Lock response, job, subject, pointer and plan; refuse a claim that may not publish.
+
+        Raises:
+            JobRefused: The response was retired or revised, the plan changed, or the
+                claim lost its lease, ran out of it or was cancelled.
+        """
         self.check_active()
-        claimed = self.claimed
+        request, workspace_id = self.request, self.claim.workspace_id
         definition = db.execute(
             select(ExperimentResponseDefinition)
             .where(
-                ExperimentResponseDefinition.id == claimed.response_id,
-                ExperimentResponseDefinition.workspace_id == claimed.workspace_id,
+                ExperimentResponseDefinition.id == request.response_id,
+                ExperimentResponseDefinition.workspace_id == workspace_id,
             )
             .with_for_update(read=True)
         ).scalar_one_or_none()
         if definition is None or definition.retired_at is not None:
-            raise AttemptRefused(ResponseFailureCode.RESPONSE_RETIRED)
-        if latest_spec_version(db, claimed.response_id).id != claimed.spec_version_id:
-            raise AttemptRefused(ResponseFailureCode.SPEC_VERSION_STALE)
-        job = db.execute(
-            select(ResponseJob).where(ResponseJob.id == claimed.job_id).with_for_update()
+            raise _refuse(ResponseFailureCode.RESPONSE_RETIRED)
+        if latest_spec_version(db, request.response_id).id != request.spec_version_id:
+            raise _refuse(ResponseFailureCode.SPEC_VERSION_STALE)
+        self.job = job_queue.publishable(db, self.claim)
+        self.subject = db.execute(
+            select(ResponseJob).where(ResponseJob.id == self.claim.job_id).with_for_update()
         ).scalar_one()
-        attempt = db.execute(
-            select(ResponseJobAttempt)
-            .where(ResponseJobAttempt.id == claimed.attempt_id)
-            .with_for_update()
-        ).scalar_one()
-        if (
-            attempt.token != claimed.token
-            or attempt.finished_at is not None
-            or attempt.cancel_requested_at is not None
-            or job.cancel_requested_at is not None
-            or job.state != ResponseJobState.RUNNING
-        ):
-            raise AttemptRefused(ResponseFailureCode.CANCELLED)
-        lapsed = lapse(attempt, database_now(db))
-        if lapsed is not None:
-            raise AttemptRefused(ResponseFailureCode(lapsed))
         self.pointer = db.execute(
             select(ExperimentResponseResult)
             .where(
-                ExperimentResponseResult.workspace_id == job.workspace_id,
-                ExperimentResponseResult.response_id == job.response_id,
-                ExperimentResponseResult.run_id == job.run_id,
+                ExperimentResponseResult.workspace_id == workspace_id,
+                ExperimentResponseResult.response_id == request.response_id,
+                ExperimentResponseResult.run_id == request.run_id,
             )
             .with_for_update()
         ).scalar_one_or_none()
-        self.editable, self.member = response_run_state(db, job)
+        self.editable, self.member = response_run_state(db, self.subject)
         plan = active_plan(db, lock=True)
-        if plan is None or plan.registration.id != job.plan_registration_id:
-            raise AttemptRefused(ResponseFailureCode.PLAN_CHANGED)
-        self.job, self.attempt, self.plan_registration_id = job, attempt, plan.registration.id
+        if plan is None or plan.registration.id != self.subject.plan_registration_id:
+            raise _refuse(ResponseFailureCode.PLAN_CHANGED)
 
 
-@dataclass(frozen=True)
-class PublishedOutcome:
-    """What the retained-execution service committed for this attempt."""
-
-    execution_id: UUID
-    result_id: UUID
-    manifest_id: UUID
-    run_revision: int
-    catalog_epoch: int
-    generation_matches: bool
+def _advance_pointer(
+    db: Session,
+    guard: ResponseGuard,
+    job: Job,
+    subject: ResponseJob,
+    published: PublishedScalarExecution,
+) -> bool:
+    pointer = guard.pointer
+    if not (published.generation_matches and guard.member and guard.editable):
+        return False
+    version = db.get_one(ExperimentResponseSpecVersion, subject.spec_version_id)
+    if pointer is not None:
+        previous_order = db.execute(
+            select(Job.enqueue_order).where(Job.id == pointer.job_id)
+        ).scalar_one()
+        if not (
+            job.enqueue_order >= previous_order
+            and version.version >= pointer.spec_version
+            and int(published.run_revision) >= pointer.run_data_revision
+            and published.catalog_epoch >= pointer.catalogue_epoch
+        ):
+            return False
+    else:
+        pointer = ExperimentResponseResult(
+            id=uuid4(),
+            workspace_id=subject.workspace_id,
+            experiment_id=subject.experiment_id,
+            response_id=subject.response_id,
+            run_id=subject.run_id,
+        )
+        db.add(pointer)
+    pointer.spec_version_id = version.id
+    pointer.spec_version = version.version
+    pointer.analysis_run_id = published.execution_id
+    pointer.analysis_result_id = published.result_id
+    pointer.input_manifest_id = published.manifest_id
+    pointer.job_id = subject.id
+    pointer.method = subject.method
+    pointer.implementation_digest = subject.implementation_digest
+    pointer.run_data_revision = int(published.run_revision)
+    pointer.catalogue_epoch = published.catalog_epoch
+    pointer.plan_registration_id = subject.plan_registration_id
+    pointer.plan_digest = subject.plan_digest
+    pointer.published_at = database_now(db)
+    return True
 
 
 def publish_job_outcome(
-    db: Session,
-    guard: ResponseAttemptGuard,
-    published: PublishedOutcome,
-    actor: Principal,
+    db: Session, guard: ResponseGuard, published: PublishedScalarExecution, actor: Principal
 ) -> bool:
-    """Advance the pre-locked pointer and finish the job on rows the fence already holds.
+    """Record the result on the rows the fence holds and end the job ``succeeded``.
 
-    Returns whether the current pointer advanced. Runs after ``guard.fence_publication``
-    in the same transaction; it takes no new row locks. The attempt is finished without
-    exit evidence; the supervisor or watchdog releases it after the child's exit is proven.
+    Returns whether the run's current pointer advanced. Runs after
+    ``guard.fence_publication`` in the same transaction and takes no new row locks.
+
+    Raises:
+        JobRefused: The fence did not run, the claim may no longer publish, or the
+            credential or the responses capability is gone.
     """
-    moment = database_now(db)
-    job, attempt = guard.job, guard.attempt
-    if job is None or attempt is None:
-        raise AttemptRefused(ResponseFailureCode.FENCE_MISSING)
-    version = db.get(ExperimentResponseSpecVersion, job.spec_version_id)
-    advanced = False
-    if published.generation_matches and guard.member and guard.editable:
-        pointer = guard.pointer
-        previous_order = (
-            db.scalar(select(ResponseJob.admission_order).where(ResponseJob.id == pointer.job_id))
-            if pointer is not None else None
-        )
-        newer = pointer is None or (
-            job.admission_order >= previous_order
-            and version.version >= pointer.spec_version
-            and published.run_revision >= pointer.run_data_revision
-            and published.catalog_epoch >= pointer.catalogue_epoch
-        )
-        if newer:
-            if pointer is None:
-                pointer = ExperimentResponseResult(
-                    id=uuid4(),
-                    workspace_id=job.workspace_id,
-                    experiment_id=job.experiment_id,
-                    response_id=job.response_id,
-                    run_id=job.run_id,
-                )
-                db.add(pointer)
-            pointer.spec_version_id = version.id
-            pointer.spec_version = version.version
-            pointer.analysis_run_id = published.execution_id
-            pointer.analysis_result_id = published.result_id
-            pointer.input_manifest_id = published.manifest_id
-            pointer.job_id = job.id
-            pointer.method = job.method
-            pointer.implementation_digest = job.implementation_digest
-            pointer.run_data_revision = published.run_revision
-            pointer.catalogue_epoch = published.catalog_epoch
-            pointer.plan_registration_id = job.plan_registration_id
-            pointer.plan_digest = job.plan_digest
-            pointer.published_at = moment
-            advanced = True
-    before = {"state": job.state}
-    move_locked(
-        job,
-        RESPONSE_JOB,
-        ResponseJob.state,
-        target=ResponseJobState.SUCCEEDED,
-        actor=ResponseJobActor.PUBLICATION,
-        values={
-            "analysis_run_id": published.execution_id,
-            "analysis_result_id": published.result_id,
-        },
-    )
+    job, subject = guard.job, guard.subject
+    if job is None or subject is None:
+        raise _refuse(ResponseFailureCode.FENCE_MISSING)
+    advanced = _advance_pointer(db, guard, job, subject, published)
+    subject.analysis_run_id = published.execution_id
+    subject.analysis_result_id = published.result_id
     db.flush()
+    if job_queue.finish(db, guard.claim, JobState.SUCCEEDED) is None:
+        raise _refuse(ResponseFailureCode.PUBLICATION_FENCE_FAILED)
     stage_required_audit(
         db,
         ctx=AuditContext.from_worker(actor.display_name, job_id=job.id),
         action=AuditAction.UPDATE,
         target_type=TargetType.RESPONSE_JOB,
         target_id=str(job.id),
-        before=before,
+        before={"state": JobState.RUNNING},
         after={
             "state": job.state,
             "analysis_run_id": str(published.execution_id),
@@ -614,8 +305,293 @@ def publish_job_outcome(
     )
     require_capability_enabled("responses")
     assert_deferred_credential_current(db, actor)
-    if not final_attempt_fence(db, attempt.id, guard.claimed.token):
-        raise AttemptRefused(ResponseFailureCode.PUBLICATION_FENCE_FAILED)
-    if not finish_attempt(db, attempt.id, guard.claimed.token, reason=PUBLISHED, now=moment):
-        raise AttemptRefused(ResponseFailureCode.PUBLICATION_FENCE_FAILED)
     return advanced
+
+
+def _resolve(control: Engine, claim: JobClaim):
+    """Recheck the live credential, capability, method, dependencies, plan and version."""
+    with Session(control) as db:
+        bound_control_session(db)
+        job = db.get(Job, claim.job_id)
+        if job is None or job.lease_token != claim.token:
+            raise _refuse(JobRefusal.LEASE_LOST)
+        if job.cancel_requested_at is not None:
+            raise _refuse(JobRefusal.CANCELLED)
+        subject = db.get_one(ResponseJob, claim.job_id)
+        actor = initiating_actor(db, job)
+        assert_live_workspace_authority(db, actor, "scientist")
+        require_capability_enabled("responses")
+        if subject.implementation_digest != IMPLEMENTATION_DIGEST or (
+            subject.resolver_implementation_digest is not None
+            and subject.resolver_implementation_digest != RESOLVER_IMPLEMENTATION_DIGEST
+        ):
+            raise _refuse(ResponseFailureCode.IMPLEMENTATION_CHANGED)
+        if subject.dependency_digest is not None and (
+            db.scalar(select(Run.data_revision).where(
+                Run.id == subject.run_id, Run.workspace_id == subject.workspace_id,
+            )) != subject.run_data_revision
+            or read_catalog_epoch(db) != subject.catalogue_epoch
+        ):
+            raise _refuse(ResponseFailureCode.DEPENDENCIES_CHANGED)
+        plan = active_plan(db)
+        if plan is None or plan.registration.id != subject.plan_registration_id:
+            raise _refuse(ResponseFailureCode.PLAN_CHANGED)
+        version = db.get(ExperimentResponseSpecVersion, subject.spec_version_id)
+        if version is None or latest_spec_version(db, subject.response_id).id != version.id:
+            raise _refuse(ResponseFailureCode.SPEC_VERSION_STALE)
+        spec = ScientificSpecV1.model_validate_json(
+            canonical_bytes(version.spec, ASCII_COMPACT_FINITE)
+        )
+        request = _Request(
+            experiment_id=subject.experiment_id,
+            run_id=subject.run_id,
+            response_id=subject.response_id,
+            spec_version_id=subject.spec_version_id,
+        )
+        dependencies = (
+            (subject.run_data_revision, subject.catalogue_epoch,
+             subject.resolver_implementation_digest)
+            if subject.dependency_digest is not None else None
+        )
+        catalogue_plan = registered_plan(plan.registration)
+        db.rollback()
+    return request, actor, spec, catalogue_plan, dependencies
+
+
+def _compute(
+    claim: JobClaim,
+    control: Engine,
+    science: Engine,
+    *,
+    storage_root: Path,
+    max_retained_bytes: int,
+    stop: threading.Event,
+    wall_deadline_monotonic: float,
+) -> None:
+    request, actor, spec, plan, dependencies = _resolve(control, claim)
+    guard = ResponseGuard(
+        control, claim, request, stop=stop, wall_deadline_monotonic=wall_deadline_monotonic
+    )
+    guard.check_active()
+    reservation_id = reserve_scientific_storage(
+        science,
+        actor,
+        request_id=claim.job_id,
+        attempt_id=claim.token,
+        max_bytes=max_retained_bytes,
+        storage_root=storage_root,
+    )
+    committed = False
+    try:
+        prepared = prepare_retained_scalar(
+            science,
+            actor,
+            request.run_id,
+            spec,
+            reservation_id,
+            guard,
+            catalogue_plan=plan,
+            storage_root=storage_root,
+        )
+        if dependencies is not None and dependencies != (
+            int(prepared.context.run_revision),
+            prepared.context.catalogue_epoch,
+            prepared.context.resolver_implementation_digest,
+        ):
+            raise _refuse(ResponseFailureCode.DEPENDENCIES_CHANGED)
+        guard.check_active()
+        paths = tuple(storage_root / proof.storage_key for proof in prepared.file_proofs)
+        with retained_file_exclusion(storage_root, paths), Session(control) as db:
+            with transaction_budget(
+                db.connection(),
+                timeout_ms=PUBLICATION_BUDGET_MS,
+                lock_timeout_ms=CONTROL_LOCK_TIMEOUT_MS,
+            ):
+                publication = begin_retained_publication(
+                    db, actor, prepared, storage_root=storage_root
+                )
+                db.execute(
+                    select(Experiment.id)
+                    .where(
+                        Experiment.id == request.experiment_id,
+                        Experiment.workspace_id == claim.workspace_id,
+                    )
+                    .with_for_update(read=True)
+                ).scalar_one()
+                published = publish_retained_scalar(db, publication, guard)
+                publish_job_outcome(db, guard, published, actor)
+                db.commit()
+                committed = True
+    finally:
+        if not committed:
+            try:
+                abandon_scientific_reservation(
+                    science, claim.workspace_id, reservation_id, storage_root=storage_root
+                )
+            except Exception:
+                logger.warning(
+                    "Reservation %s of job %s requires reconciliation",
+                    reservation_id,
+                    claim.job_id,
+                    exc_info=True,
+                )
+
+
+def run_attempt(
+    claim: JobClaim,
+    *,
+    stop: threading.Event,
+    wall_deadline_monotonic: float,
+    database_url: str = DATABASE_URL,
+    storage_root: Path | None = None,
+    max_retained_bytes: int = MAX_RETAINED_BYTES,
+) -> None:
+    """Prepare and publish one claimed response job.
+
+    ``storage_root`` defaults to the configured upload directory.
+
+    Raises:
+        JobRefused: Nothing was published; ``code`` is a ``ResponseFailureCode``.
+    """
+    if monotonic() >= wall_deadline_monotonic:
+        raise _refuse(ResponseFailureCode.DEADLINE_EXCEEDED)
+    control = control_engine(database_url, f"fermplot-response-control:{claim.token}")
+    science = control_engine(database_url, f"fermplot-response-science:{claim.token}")
+    try:
+        _compute(
+            claim,
+            control,
+            science,
+            storage_root=storage_root or resolve_upload_storage_dir(),
+            max_retained_bytes=max_retained_bytes,
+            stop=stop,
+            wall_deadline_monotonic=wall_deadline_monotonic,
+        )
+    except JobRefused as refused:
+        if refused.code not in _CODES:
+            raise _refuse(ResponseFailureCode.INTERNAL_ERROR) from refused
+        raise
+    except HTTPException as exc:
+        detail = exc.detail if isinstance(exc.detail, dict) else {}
+        raise _refuse(
+            ResponseFailureCode.CAPABILITY_DISABLED
+            if detail.get("code") == "capability_unavailable"
+            else ResponseFailureCode.AUTHORITY_REVOKED
+        ) from exc
+    except CatalogueEpochChanged as exc:
+        raise _refuse(ResponseFailureCode.CATALOGUE_CHANGED) from exc
+    except RetainedStorageError as exc:
+        logger.warning("Job %s refused by retained storage: %s", claim.job_id, exc)
+        raise _refuse(
+            ResponseFailureCode.STORAGE_REFUSED, refusal=exc.code, **exc.detail
+        ) from exc
+    except TransactionBudgetExceeded as exc:
+        raise _refuse(ResponseFailureCode.BUSY_CONTENTION) from exc
+    except DBAPIError as exc:
+        if is_bounded_wait_error(exc):
+            raise _refuse(ResponseFailureCode.BUSY_CONTENTION) from exc
+        logger.exception("Job %s failed in the database", claim.job_id)
+        raise _refuse(ResponseFailureCode.INTERNAL_ERROR) from exc
+    except Exception as exc:
+        logger.exception("Job %s failed", claim.job_id)
+        raise _refuse(ResponseFailureCode.INTERNAL_ERROR) from exc
+    finally:
+        science.dispose()
+        control.dispose()
+
+
+def configured_policy() -> FamilyPolicy:
+    """Return the response policy with the lease, heartbeat and deadlines the environment sets."""
+    policy = FAMILY_POLICIES["response"]
+    lease, heartbeat = policy.lease_seconds, policy.heartbeat_seconds
+    sql, wall = policy.sql_deadline_seconds, policy.wall_deadline_seconds
+    if lease is None or heartbeat is None or sql is None or wall is None:
+        raise RuntimeError("The response policy needs a lease, a heartbeat and both deadlines")
+    return replace(
+        policy,
+        lease_seconds=env_int(
+            "RESPONSE_ATTEMPT_LEASE_SECONDS", default=lease, minimum=0, blank="default"
+        ),
+        heartbeat_seconds=env_float(
+            "RESPONSE_HEARTBEAT_SECONDS", default=heartbeat, minimum=0, blank="default"
+        ),
+        sql_deadline_seconds=env_int(
+            "RESPONSE_SQL_DEADLINE_SECONDS", default=sql, minimum=0, blank="default"
+        ),
+        wall_deadline_seconds=env_int(
+            "RESPONSE_WALL_DEADLINE_SECONDS", default=wall, minimum=0, blank="default"
+        ),
+    )
+
+
+def require_lease_outlasts_publication() -> None:
+    """Refuse a lease that lapses while a publication holds the job row past one heartbeat.
+
+    Raises:
+        RuntimeError: When the lease is not longer than the publication lock bound plus
+            one heartbeat interval.
+    """
+    policy = configured_policy()
+    lease, heartbeat = policy.lease_seconds or 0, policy.heartbeat_seconds or 0
+    publication = PUBLICATION_BUDGET_MS / 1000
+    if not lease > publication + heartbeat:
+        raise RuntimeError(
+            f"RESPONSE_ATTEMPT_LEASE_SECONDS {lease} must be longer than the"
+            f" {publication:g} s publication lock bound plus RESPONSE_HEARTBEAT_SECONDS"
+            f" {heartbeat:g}"
+        )
+
+
+def _configure(kind: JobKind) -> JobKind:
+    require_lease_outlasts_publication()
+    return replace(
+        kind,
+        policy=configured_policy(),
+        body=partial(
+            run_attempt,
+            storage_root=resolve_upload_storage_dir(),
+            max_retained_bytes=env_int(
+                "RESPONSE_MAX_RETAINED_BYTES", default=MAX_RETAINED_BYTES, minimum=0,
+                blank="default",
+            ),
+        ),
+    )
+
+
+def _enabled() -> bool:
+    return configured_capabilities()["responses"]
+
+
+def _settled(db: Session, job: Job, code: str) -> None:
+    stage_required_audit(
+        db,
+        ctx=AuditContext.from_worker(WORKER_ACTOR, job_id=job.id),
+        action=AuditAction.UPDATE,
+        target_type=TargetType.RESPONSE_JOB,
+        target_id=str(job.id),
+        before={"state": JobState.RUNNING, "attempt_count": job.attempt_count},
+        after={
+            "state": job.state,
+            "attempt_count": job.attempt_count,
+            "attempt_outcome": code,
+            "failure_code": job.error_code,
+            "failure_detail": job.error_detail,
+            "control_revision": str(job.control_revision),
+        },
+        workspace_id=job.workspace_id,
+    )
+
+
+RESPONSE_KIND = register_kind(
+    JobKind(
+        name=RESPONSE_JOB_KIND,
+        body=run_attempt,
+        policy=FAMILY_POLICIES["response"],
+        retryable=RESPONSE_TRANSIENT_FAILURES,
+        slots_per_workspace=ACTIVE_LIMIT_PER_WORKSPACE,
+        settled=_settled,
+        poll_setting="RESPONSE_SUPERVISOR_POLL_SECONDS",
+        enabled=_enabled,
+        configure=_configure,
+    )
+)

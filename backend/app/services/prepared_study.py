@@ -25,6 +25,7 @@ from app.models.domain import (
     ExperimentResponseSpecVersion,
     FactorDefinitionVersion,
     PilotCatalogueRegistration,
+    Job,
     ResponseJob,
     ResponseObjective,
     Run,
@@ -360,11 +361,12 @@ def _jobs(db, workspace_id, experiment_id, run_ids, response_ids):
             job.response_id,
             job.id,
             job.spec_version_id,
-            job.state,
-            job.failure_code,
-            job.control_revision,
+            Job.state,
+            Job.error_code.label("failure_code"),
+            Job.control_revision,
             job.created_at,
         )
+        .join(Job, Job.id == job.id)
         .where(
             job.workspace_id == workspace_id,
             job.experiment_id == experiment_id,
@@ -372,7 +374,7 @@ def _jobs(db, workspace_id, experiment_id, run_ids, response_ids):
             job.response_id.in_(response_ids),
         )
         .distinct(job.run_id, job.response_id)
-        .order_by(job.run_id, job.response_id, job.admission_order.desc(), job.id.desc())
+        .order_by(job.run_id, job.response_id, Job.enqueue_order.desc(), job.id.desc())
     )
     return {
         (row.run_id, row.response_id): PreparedJob(

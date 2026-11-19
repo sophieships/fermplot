@@ -31,8 +31,8 @@ from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.scientific_admission import admit_preparation, finish_preparation
 from app.workers import artifact_control, job_queue
 from app.workers.artifact_control import ARTIFACT_KIND
+from app.workers.attempt_updates import control_engine
 from app.workers.job_queue import transact
-from app.workers.response_control import control_engine
 from tests.database_synchronization import await_database_clock, wait_for_blocked_session
 from tests.artifact_fixtures import (
     _async_refresh,

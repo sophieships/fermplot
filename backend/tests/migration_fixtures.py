@@ -1,9 +1,10 @@
-"""Shared migration commands, database URLs and artifact graph constraint fixtures."""
+"""Shared migration commands, database URLs, constraint fixtures and pre-revision rows."""
 
+import json
 import subprocess
 import sys
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from alembic.config import Config
@@ -11,6 +12,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
 
+from app.db.seeds.workspaces import DEVELOPER_USER_ID
 from app.db.test_database import reset_test_database
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
@@ -286,3 +288,134 @@ def migrated_engine(guarded_database):
         yield engine
     finally:
         engine.dispose()
+
+
+_PINS = text(
+    """
+    SELECT v.workspace_id, v.experiment_id, v.response_id, v.method,
+           p.id AS plan_id, p.plan_digest, p.catalogue_epoch
+    FROM experiment_response_spec_versions AS v
+    CROSS JOIN active_pilot_catalogue_plan AS a
+    JOIN pilot_catalogue_registrations AS p ON p.id = a.registration_id
+    WHERE v.id = :version
+    """
+)
+_RECEIPT = text(
+    """
+    INSERT INTO command_receipts (
+        id, workspace_id, principal_id, principal_type, operation, idempotency_key,
+        request_hash, status_code, result_kind, result_id, result_record_revision,
+        result_context_revision, experiment_id
+    ) VALUES (
+        :receipt, :workspace, :principal, 'user', 'experiment.responses.recompute', :key,
+        :digest, 202, 'response_job_batch', :batch, 0, 0, :experiment
+    )
+    """
+)
+_RECEIPT_EXPERIMENT = text(
+    """
+    INSERT INTO command_receipt_experiments (
+        receipt_id, experiment_id, workspace_id, record_revision, context_revision
+    ) VALUES (:receipt, :experiment, :workspace, 0, 0)
+    """
+)
+_BATCH = text(
+    """
+    INSERT INTO response_job_batches (
+        id, workspace_id, experiment_id, receipt_id, run_ids, spec_version_ids, job_count,
+        expected_record_revision, expected_context_revision, principal_id, actor_name
+    ) VALUES (
+        :batch, :workspace, :experiment, :receipt, :runs, :versions, 1, 0, 0, :principal,
+        'Synthetic author'
+    )
+    """
+)
+_STORED_JOB = """
+    INSERT INTO response_jobs (
+        id, workspace_id, experiment_id, batch_id, run_id, response_id, spec_version_id,
+        request_hash, resolver_implementation_digest, run_data_revision, catalogue_epoch,
+        dependency_digest, admission_order, method, implementation_digest,
+        plan_registration_id, plan_digest, principal_id, principal_type, actor_name,
+        credential_kind, state, failure_code, failure_detail, attempt_count,
+        analysis_run_id, analysis_result_id, control_revision, cancel_requested_at,
+        finished_at
+    ) VALUES (
+        :job, :workspace, :experiment, :batch, :run, :response, :version,
+        :digest, :digest, 0, :epoch, :dependency, :admission, :method, :digest,
+        :plan, :plan_digest, :principal, 'user', 'Synthetic author', 'development',
+        :state, :failure, :detail, :attempts, :execution, :result, :revision,
+        {cancelled}, {finished}
+    )
+"""
+def legacy_execution(connection, run_id) -> tuple[UUID, UUID]:
+    """Insert a pre-scientific analysis run and its result on ``run_id``; return both ids."""
+    execution_id = connection.execute(
+        text(
+            "INSERT INTO analysis_runs (workspace_id, run_id, analysis_type, method_version) "
+            "SELECT workspace_id, id, 'growth_peak', 'legacy:v4' FROM runs WHERE id = :run_id "
+            "RETURNING id"
+        ),
+        {"run_id": run_id},
+    ).scalar_one()
+    result_id = connection.execute(
+        text(
+            "INSERT INTO analysis_results (analysis_run_id, result_type) "
+            "VALUES (:id, 'growth_rate') RETURNING id"
+        ),
+        {"id": execution_id},
+    ).scalar_one()
+    return execution_id, result_id
+
+
+def stored_response_job(
+    connection, *, version_id, run_id, admission_order, state="queued", attempts=0,
+    revision=0, failure=None, detail=None, cancelled=False, result=None,
+) -> UUID:
+    """Insert one response job with its batch and receipt into the schema before revision 0096.
+
+    The job pins the active plan; ``result`` holds its execution and result ids.
+    """
+    version_id, run_id = UUID(str(version_id)), UUID(str(run_id))
+    pins = connection.execute(_PINS, {"version": version_id}).one()
+    job_id, batch_id, receipt_id = uuid4(), uuid4(), uuid4()
+    owner = {
+        "workspace": pins.workspace_id,
+        "experiment": pins.experiment_id,
+        "principal": DEVELOPER_USER_ID,
+        "batch": batch_id,
+        "receipt": receipt_id,
+    }
+    connection.execute(_RECEIPT, {**owner, "key": str(uuid4()), "digest": DIGEST})
+    connection.execute(_RECEIPT_EXPERIMENT, owner)
+    connection.execute(_BATCH, {**owner, "runs": [run_id], "versions": [version_id]})
+    execution, result_id = result or (None, None)
+    connection.execute(
+        text(
+            _STORED_JOB.format(
+                cancelled="now()" if cancelled else "NULL",
+                finished="now()" if state in ("succeeded", "failed", "cancelled") else "NULL",
+            )
+        ),
+        {
+            **owner,
+            "job": job_id,
+            "run": run_id,
+            "response": pins.response_id,
+            "version": version_id,
+            "digest": DIGEST,
+            "epoch": pins.catalogue_epoch,
+            "dependency": uuid4().hex * 2,
+            "admission": admission_order,
+            "method": pins.method,
+            "plan": pins.plan_id,
+            "plan_digest": pins.plan_digest,
+            "state": state,
+            "failure": failure,
+            "detail": None if detail is None else json.dumps(detail),
+            "attempts": attempts,
+            "execution": execution,
+            "result": result_id,
+            "revision": revision,
+        },
+    )
+    return job_id

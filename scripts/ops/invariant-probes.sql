@@ -369,11 +369,9 @@ SELECT 'RT1' AS code, count(*) AS violations FROM analysis_runs ar
 WHERE ar.input_manifest_id IS NOT NULL
   AND (SELECT count(*) FROM analysis_results res WHERE res.analysis_run_id = ar.id) <> 1;
 
-SELECT 'RT2' AS code, count(*) AS violations FROM response_jobs j
-WHERE j.state = 'succeeded'
-  AND (j.analysis_run_id IS NULL OR j.analysis_result_id IS NULL
-       OR NOT EXISTS (SELECT 1 FROM response_job_attempts a
-                      WHERE a.job_id = j.id AND a.terminal_reason = 'published'));
+SELECT 'RT2' AS code, count(*) AS violations FROM response_jobs r
+JOIN jobs j ON j.id = r.id AND j.workspace_id = r.workspace_id
+WHERE (j.state = 'succeeded') <> (r.analysis_run_id IS NOT NULL AND r.analysis_result_id IS NOT NULL);
 
 SELECT 'RT3' AS code, count(*) AS violations FROM scientific_storage_budgets b
 WHERE b.accounted_bytes + b.reserved_bytes > b.retained_limit_bytes

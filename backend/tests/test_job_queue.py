@@ -285,6 +285,33 @@ def test_release_requeues_a_retryable_failure_and_fails_any_other(queue):
     assert _stored(engine, other).attempt_count == 1
 
 
+def test_release_ends_a_job_whose_bound_ran_out_as_reap_would(queue, backdate_row):
+    engine, actor, kind = queue
+    long_lease = register_kind(
+        JobKind(
+            name="slow_probe",
+            body=lambda *_args, **_kwargs: None,
+            policy=FamilyPolicy(
+                max_attempts=3, lease_seconds=600, sql_deadline_seconds=30,
+                wall_deadline_seconds=120,
+            ),
+            retryable=frozenset({"flaky"}),
+        )
+    )
+    overdue = _enqueue(engine, actor, kind="slow_probe")
+    claimed = _claim(engine, long_lease)
+    _lapse(backdate_row, overdue, 121)
+    assert _call(engine, job_queue.release, claimed, "flaky", detail={"rows": 3}) == "failed"
+    failed = _stored(engine, overdue)
+    assert (failed.error_code, failed.error_detail) == ("deadline_exceeded", None)
+
+    lapsed = _enqueue(engine, actor)
+    claimed = _claim(engine, kind)
+    _lapse(backdate_row, lapsed, 61)
+    assert _call(engine, job_queue.release, claimed, "broken") == "queued"
+    assert _stored(engine, lapsed).attempt_count == 1
+
+
 def test_a_finished_job_keeps_its_slot_until_its_backend_is_gone(queue):
     engine, actor, kind = queue
     job_id = _enqueue(engine, actor)

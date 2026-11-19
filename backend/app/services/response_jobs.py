@@ -8,23 +8,18 @@ from sqlalchemy.orm import Session
 
 from app.core.authorization import workspace_not_found
 from app.core.digests import ASCII_COMPACT, canonical_digest
+from app.core.attempt_policies import FAMILY_POLICIES
 from app.core.commands import versioned_etag
-from app.core.clock import statement_time
-from app.core.response_job_status import (
-    RESPONSE_JOB,
-    RESPONSE_JOB_TERMINAL,
-    ResponseJobActor,
-    ResponseJobState,
-)
+from app.core.job_status import JOB_TERMINAL
+from app.core.response_job_status import RESPONSE_JOB_KIND
 from app.core.run_status import ARCHIVED_RUN_STATUS
-from app.core.state_machine import move_locked
 from app.models.domain import (
     AuditAction,
     ExperimentReferenceRun,
     ExperimentResponseDefinition,
     ExperimentResponseSpecVersion,
+    Job,
     ResponseJob,
-    ResponseJobAttempt,
     ResponseJobBatch,
     Run,
     TargetType,
@@ -40,7 +35,7 @@ from app.services.command_receipts import (
 )
 from app.services.experiment_responses import latest_spec_version
 from app.services.experiments import assert_experiment_revision, visible_experiment
-from app.services.initiating_authority import initiating_authority_fields
+from app.services.jobs import NewJob, enqueue_many, request_cancel
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.pilot_catalogue_plans import active_plan, plan_admission_refusal
 from app.services.scientific_admission import (
@@ -56,6 +51,7 @@ from app.services.response_dependencies import (
 from app.services.prepared_study import _responses, _retained, prepared_cell
 
 JOB_ETAG_KIND = "response_job"
+_MAX_ATTEMPTS = FAMILY_POLICIES["response"].max_attempts
 
 
 def _selection_conflict(pointer: str, code: str) -> None:
@@ -220,7 +216,7 @@ def _admit_jobs(db, context, experiment_id, *, refresh):
         (run_id, version)
         for run_id in run_ids for version in ordered_versions
         if (job := found[run_id, version.id]) is None
-        or RESPONSE_JOB_TERMINAL.holds(job.state)
+        or JOB_TERMINAL.holds(job.state)
     ]
     if refresh:
         current = _current_pairs(db, context.workspace_id, experiment_id, runs,
@@ -254,10 +250,11 @@ def _admit_jobs(db, context, experiment_id, *, refresh):
     )
     db.add(batch)
     db.flush()
-    authority = initiating_authority_fields(context.actor)
+    jobs = [NewJob(kind=RESPONSE_JOB_KIND, max_attempts=_MAX_ATTEMPTS) for _ in pairs]
+    enqueue_many(db, context, jobs)
     db.add_all(
         ResponseJob(
-            id=uuid4(),
+            id=job.id,
             workspace_id=context.workspace_id,
             experiment_id=experiment_id,
             batch_id=batch.id,
@@ -277,10 +274,8 @@ def _admit_jobs(db, context, experiment_id, *, refresh):
             implementation_digest=IMPLEMENTATION_DIGEST,
             plan_registration_id=plan.registration.id,
             plan_digest=plan.registration.plan_digest,
-            state="queued",
-            **authority,
         )
-        for run_id, version in pairs
+        for job, (run_id, version) in zip(jobs, pairs, strict=True)
     )
     db.flush()
     current = active_plan(db, lock=True)
@@ -345,56 +340,42 @@ def _current_pairs(db, workspace_id, experiment_id, runs, versions, epoch, plan)
 
 def visible_job(
     db: Session, workspace_id: UUID, job_id: UUID, *, lock: bool = False
-) -> ResponseJob:
-    """Load a visible job, optionally holding its control row for update."""
-    statement = select(ResponseJob).where(
-        ResponseJob.workspace_id == workspace_id, ResponseJob.id == job_id
+) -> tuple[ResponseJob, Job]:
+    """Load a visible response job and its job row, optionally holding the job row."""
+    statement = (
+        select(ResponseJob, Job)
+        .join(Job, Job.id == ResponseJob.id)
+        .where(ResponseJob.workspace_id == workspace_id, ResponseJob.id == job_id)
     )
     if lock:
-        statement = statement.with_for_update()
-    job = db.execute(statement.execution_options(populate_existing=True)).scalar_one_or_none()
-    if job is None:
+        statement = statement.with_for_update(of=Job)
+    row = db.execute(statement.execution_options(populate_existing=True)).one_or_none()
+    if row is None:
         raise workspace_not_found()
-    return job
+    subject, job = row
+    return subject, job
 
 
-def job_etag(job: ResponseJob) -> str:
+def job_etag(job: Job) -> str:
     """Return the public control ETag heartbeats never invalidate."""
     return versioned_etag(JOB_ETAG_KIND, job.id, job.control_revision)
 
 
 def cancel_job(db: Session, context: CommandContext, job_id: UUID) -> CommandResult:
     """Request cancellation at the expected control revision; terminal jobs are a no-op."""
-    job = visible_job(db, context.workspace_id, job_id, lock=True)
+    _, job = visible_job(db, context.workspace_id, job_id, lock=True)
     etag = job_etag(job)
     if context.request.precondition is None:
         raise PreconditionRequiredError()
     if context.request.precondition != etag:
         raise PreconditionFailedError(current_record_revision=job.control_revision, etag=etag)
-    if RESPONSE_JOB_TERMINAL.holds(job.state) or job.cancel_requested_at is not None:
+    if JOB_TERMINAL.holds(job.state) or job.cancel_requested_at is not None:
         return CommandResult(200, JOB_ETAG_KIND, job.id, job.control_revision, None)
     before = {"state": job.state, "cancel_requested_at": None}
-    if job.state == ResponseJobState.QUEUED:
-        move_locked(
-            job,
-            RESPONSE_JOB,
-            ResponseJob.state,
-            target=ResponseJobState.CANCELLED,
-            actor=ResponseJobActor.COMMAND,
-        )
-    else:
-        job.cancel_requested_at = statement_time()
-        job.control_revision += 1
-    db.flush()
+    job = request_cancel(db, context.workspace_id, job_id)
     requested_at = job.cancel_requested_at
-    attempt = db.execute(
-        select(ResponseJobAttempt)
-        .where(ResponseJobAttempt.job_id == job.id, ResponseJobAttempt.released_at.is_(None))
-        .with_for_update()
-    ).scalar_one_or_none()
-    if attempt is not None and attempt.cancel_requested_at is None:
-        attempt.cancel_requested_at = requested_at
-    db.flush()
+    if requested_at is None:
+        raise RuntimeError(f"Job {job.id} has no cancel request after cancellation")
     stage_required_audit(
         db,
         ctx=context.audit,

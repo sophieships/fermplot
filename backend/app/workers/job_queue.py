@@ -26,9 +26,12 @@ from app.models.domain import Job
 from app.services.command_receipts import CommandBusyError
 from app.services.platform_commands import execute_bounded_command
 from app.services.scientific_admission import lock_workspace_control
-from app.workers.attempt_updates import bound_control_session, name_backend
+from app.workers.attempt_updates import (
+    bound_control_session,
+    name_backend,
+    stop_registered_backend,
+)
 from app.workers.job_kinds import JobKind, kind_named, pool_kinds, registered_kinds
-from app.workers.response_control import stop_registered_backend
 
 logger = logging.getLogger(__name__)
 ADMIT_SCAN_LIMIT = 16
@@ -66,11 +69,15 @@ class JobClaim:
 
 
 class JobRefused(Exception):
-    """The claim may not continue or publish; ``code`` is a stable reason."""
+    """The claim may not continue or publish; ``code`` is a stable reason.
 
-    def __init__(self, code: str) -> None:
+    ``detail`` is a bounded JSON object the job keeps beside the code when it fails.
+    """
+
+    def __init__(self, code: str, detail: dict | None = None) -> None:
         super().__init__(code)
         self.code = code
+        self.detail = detail
 
 
 def _claimable(kind: JobKind) -> tuple[ColumnElement[bool], ...]:
@@ -114,8 +121,10 @@ def claim(db: Session, kind: JobKind, *, owner: str) -> JobClaim | None:
     """Claim the oldest due job of ``kind`` in the first workspace that has room for it.
 
     Workspaces are tried in the order of their oldest due job, so one at its slot limit
-    does not hold the others back.
+    does not hold the others back. A disabled kind claims nothing.
     """
+    if kind.enabled is not None and not kind.enabled():
+        return None
     bound_control_session(db)
     workspaces = db.execute(
         select(Job.workspace_id)
@@ -373,15 +382,16 @@ def release(
     """End a claim that did not publish: cancel, requeue or fail its job.
 
     A retryable ``code`` stays ``running`` for ``reap`` while the backend is unconfirmed.
-    A reported ``deadline_exceeded`` becomes ``lease_expired`` when the lease ran out first.
+    Once the lease or the wall deadline has run out by the database clock, the bound that
+    ran out first replaces ``code``, so the job ends as ``reap`` would end it.
     Returns the state, or None when the claim no longer holds the lease.
     """
     job = _leased(db, claim)
     if job is None:
         return None
-    if code == JobRefusal.DEADLINE_EXCEEDED:
-        # The owner's clock saw the deadline; the database names the bound that ran out first.
-        code = _lapse(job, database_now(db)) or code
+    lapsed = _lapse(job, database_now(db))
+    if lapsed is not None:
+        code, detail = lapsed, None
     return _route(
         db,
         job,

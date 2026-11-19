@@ -9,10 +9,11 @@ import pytest
 from app.core import clock
 from app.schemas.response_preview import PreviewChildFailure
 from app.services import response_preview
+from app.workers.job_queue import JobRefused
 from app.workers.job_threads import PreviewLoop
 from tests.preview_fixtures import _admit
 from tests.preview_fixtures import previewable as previewable
-from tests.response_fixtures import HOST, _queued_jobs, response_job_loop
+from tests.response_fixtures import HOST, _queued_jobs, response_job_loop, response_kind
 from tests.response_fixtures import responses as responses
 
 pytestmark = [pytest.mark.core, pytest.mark.integration]
@@ -35,21 +36,20 @@ def _remaining_seconds(monkeypatch, loop, seen):
     return remaining
 
 
-def test_a_response_attempt_runs_for_the_database_remaining_time(
-    responses, monkeypatch, tmp_path
-):
+def test_a_response_job_runs_for_the_database_remaining_time(responses, monkeypatch, tmp_path):
     client, engine, _, catalogue = responses
     _queued_jobs(client, engine, catalogue, runs=1)
     seen = []
 
-    def body(_claimed, *, stop, wall_deadline_monotonic):
+    def body(_claim, *, stop, wall_deadline_monotonic):
         seen.append(wall_deadline_monotonic - monotonic())
-        return {"outcome": "failed", "code": "internal_error"}
+        raise JobRefused("internal_error")
 
-    loop = response_job_loop(
-        engine, tmp_path, body, wall_deadline_seconds=WALL_SECONDS,
-        sql_deadline_seconds=WALL_SECONDS, lease_seconds=WALL_SECONDS,
+    kind = response_kind(
+        wall_deadline_seconds=WALL_SECONDS, sql_deadline_seconds=WALL_SECONDS,
+        lease_seconds=WALL_SECONDS,
     )
+    loop = response_job_loop(engine, tmp_path, body, kind=kind)
 
     assert WALL_SECONDS - 30 < _remaining_seconds(monkeypatch, loop, seen) <= WALL_SECONDS
 

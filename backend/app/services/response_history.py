@@ -19,6 +19,7 @@ from app.models.domain import (
     ExperimentResponseDefinition,
     ExperimentResponseResult,
     ExperimentResponseSpecVersion,
+    Job,
     ResponseJob,
     Run,
     ScientificInputManifest,
@@ -96,11 +97,12 @@ def _query(workspace_id, experiment_id, response_id, run_id):
         select(
             job.id.label("job_id"), job.spec_version_id, job.analysis_run_id,
             job.analysis_result_id, job.plan_registration_id, job.plan_digest,
-            job.implementation_digest, job.method, job.admission_order,
+            job.implementation_digest, job.method,
             execution.input_manifest_id, execution.created_at,
             result.scalar_outputs, manifest.context, version.spec,
             chunks.label("input_chunks"), sources.label("input_sources"),
         )
+        .join(Job, Job.id == job.id)
         .join(execution, and_(
             execution.id == job.analysis_run_id, execution.workspace_id == job.workspace_id,
             execution.run_id == job.run_id,
@@ -118,7 +120,7 @@ def _query(workspace_id, experiment_id, response_id, run_id):
         ))
         .where(
             job.workspace_id == workspace_id, job.experiment_id == experiment_id,
-            job.response_id == response_id, job.run_id == run_id, job.state == "succeeded",
+            job.response_id == response_id, job.run_id == run_id,
         )
     )
 
@@ -231,7 +233,7 @@ def read_response_history(
     total = db.execute(select(func.count()).select_from(query.subquery())).scalar_one()
     current = _current(db, workspace_id, experiment_id, response_id, run_id)
     rows = _bounded_rows(db, query.order_by(
-        ResponseJob.admission_order.desc(), ResponseJob.id.desc(),
+        Job.enqueue_order.desc(), ResponseJob.id.desc(),
     ).offset(offset).limit(limit))
     return _bounded_response(ResponseHistoryPage(
         experiment_id=experiment_id, response_id=response_id, run_id=run_id,

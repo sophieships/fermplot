@@ -149,25 +149,28 @@ references and run the command again.
 
 ### Scalar reservations
 
-A response attempt holds a `scalar` reservation while it prepares chunks. Each new chunk
-moves its bytes from reserved to accounted when its blob row commits. When the attempt
+A response job's claim holds a `scalar` reservation while it prepares chunks. Each new
+chunk moves its bytes from reserved to accounted when its blob row commits. When the claim
 fails, its job body returns the unwritten reserve at once, unless a new chunk's file was
-installed and its row did not commit. That reservation, and every reservation of an
-attempt whose worker ended before the job body returned (exit code 70 at an overrun wall
+installed and its row did not commit. That reservation, and every reservation of a claim
+whose worker ended before the job body returned (exit code 70 at an overrun wall
 deadline, a kill, a memory-limit kill), stays `active` until the sweep or this command
-settles it. The request id is the response job.
+settles it. The request id is the response job and the attempt id is the claim's lease
+token.
 
-- `abandoned`: the attempt with the reservation's attempt id is released, more than
-  `--older-than-hours` ago, and the reservation is still active, so its job did not
+- `abandoned`: the job no longer holds the claim with the reservation's lease token,
+  and its claim ended more than `--older-than-hours` ago (by the job's finish time, its
+  later claim or its requeue), and the reservation is still active, so the claim did not
   publish with it. `removed_paths` lists the files under
   `.scientific-inputs/<workspace>/` that no blob row names and that were written before
-  the attempt was released: chunk files an interrupted install left and `.pending-*`
+  the claim ended: chunk files an interrupted install left and `.pending-*`
   temporaries. With `--apply` they are deleted holding the volume lock exclusively
   (a live writer makes this refuse with `retained_storage_busy` after a short bounded
   wait) after re-checking that no blob or manifest source names them, and then the
-  remaining reserve returns. Bytes of blobs the attempt committed stay accounted.
-- `needs_operator`, with a `reason`: `attempt_unreleased` (the attempt is not
-  released yet), `attempt_recently_released`, `attempt_missing`, `writer_files_present`
+  remaining reserve returns. Bytes of blobs the claim committed stay accounted.
+- `needs_operator`, with a `reason`: `attempt_unreleased` (the job still runs under that
+  lease token), `attempt_recently_released`, `attempt_missing` (no response job with the
+  request id in the workspace), `writer_files_present`
   (something in the workspace's chunk tree is not a chunk file or pending temporary),
   or the refusal code from the removal or release.
 

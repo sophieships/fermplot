@@ -14,18 +14,19 @@ from app.models.domain import (
     ArtifactMaterialization,
     ArtifactMaterializationRequest,
     Job,
-    ResponseJobAttempt,
     ScientificPreparationAdmission,
     ScientificPreviewAttempt,
 )
 from app.schemas.response_preview import PreviewChildFailure
 from app.services.response_preview import cancel_preview
-from app.workers import job_consumers
+from app.workers import job_queue
 from app.workers.artifact_control import ARTIFACT_KIND, run_attempt
+from app.workers.attempt_updates import control_engine
 from app.workers.job_loop import KindLoop
+from app.workers.job_queue import JobRefused
 from app.workers.job_threads import PreviewLoop
-from app.workers.preview_control import PreviewGuard
-from app.workers.response_control import AttemptRefused, ResponseAttemptGuard, control_engine
+from app.workers.preview_control import AttemptRefused, PreviewGuard
+from app.workers.response_control import ResponseGuard
 from tests.artifact_fixtures import (
     _async_refresh,
     _created_artifact,
@@ -40,32 +41,33 @@ from tests.response_fixtures import (
     HOST,
     _queued_jobs,
     backend_alive,
-    response_attempts,
     response_job,
     response_job_loop,
+    response_kind,
     started_thread,
     wait_until,
 )
 from tests.response_fixtures import responses as responses
+from tests.response_fixtures import settled_moves
 
 pytestmark = pytest.mark.integration
 
 
-def _identity(attempt) -> dict:
+def _identity(row) -> dict:
     return {
-        "pid": attempt.backend_pid,
-        "started": attempt.backend_start,
-        "name": attempt.backend_application_name,
+        "pid": row.backend_pid,
+        "started": row.backend_start,
+        "name": row.backend_application_name,
     }
 
 
-def _registered_sql_work(guard_for, connection, registered: Event, refused, failed):
+def _registered_sql_work(guard_for, connection, registered: Event, refused, failed_code: str):
     """Return a body that registers ``connection`` and runs SQL on it until refused.
 
     The connection belongs to the test and outlives the body, so only the loop's own
     backend stop can end it. The registration is committed, so the name outlasts a
     cancelled statement as a real body's connect-time name does. Like the real bodies, it
-    returns ``failed`` when the database ends a statement.
+    ends with ``refused(failed_code)`` when the database ends a statement.
     """
 
     def body(claim, *, stop, **bounds):
@@ -80,26 +82,32 @@ def _registered_sql_work(guard_for, connection, registered: Event, refused, fail
             while True:
                 connection.execute(text("SELECT pg_sleep(0.05)"))
                 guard.check_active()
-        except AttemptRefused as exc:
+        except (AttemptRefused, JobRefused) as exc:
             return refused(exc.code)
         except DBAPIError:
-            return failed
+            return refused(failed_code)
         finally:
             control.dispose()
 
     return body
 
 
+def _response_guard(control, claim, **bounds) -> ResponseGuard:
+    return ResponseGuard(control, claim, None, **bounds)
+
+
+def _job_refused(code: str):
+    raise JobRefused(code)
+
+
 def _response_sql_work(connection, registered: Event):
     return _registered_sql_work(
-        ResponseAttemptGuard, connection, registered,
-        lambda code: {"outcome": "failed", "code": code, "transient": False},
-        {"outcome": "failed", "code": "internal_error", "transient": False},
+        _response_guard, connection, registered, _job_refused, "internal_error"
     )
 
 
 def _blocked_sql_work(
-    guard_for, connection, registered: Event, refused, failed, ended: list,
+    guard_for, connection, registered: Event, refused, failed_code: str, ended: list,
     *, cancel_sent: Event | None = None,
 ):
     """Return a body that registers ``connection`` and blocks in one 30-second statement.
@@ -121,24 +129,26 @@ def _blocked_sql_work(
             if cancel_sent is not None:
                 assert cancel_sent.wait(30)
             connection.execute(text("SELECT pg_sleep(30)"))
-        except AttemptRefused as exc:
+        except (AttemptRefused, JobRefused) as exc:
             return refused(exc.code)
         except DBAPIError as exc:
             ended.append(exc.orig.sqlstate)
         finally:
             control.dispose()
-        return failed
+        return refused(failed_code)
 
     return body
 
 
 def _blocked_response_work(connection, registered: Event, ended: list, **options):
     return _blocked_sql_work(
-        ResponseAttemptGuard, connection, registered,
-        lambda code: {"outcome": "failed", "code": code, "transient": False},
-        {"outcome": "failed", "code": "internal_error", "transient": False},
-        ended, **options,
+        _response_guard, connection, registered, _job_refused, "internal_error", ended,
+        **options,
     )
+
+
+def _preview_refused(code: str) -> PreviewChildFailure:
+    return PreviewChildFailure(code=code)
 
 
 def _backend_pid(connection) -> int:
@@ -164,15 +174,15 @@ def _assert_disconnected(connection) -> None:
 
 
 def _signal_sent_cancels(monkeypatch, sent: Event) -> None:
-    original = job_consumers.stop_registered_backend
+    original = job_queue.stop_registered_backend
 
-    def stop(db, attempt, *, terminate):
-        confirmed = original(db, attempt, terminate=terminate)
+    def stop(db, job, *, terminate):
+        confirmed = original(db, job, terminate=terminate)
         if not terminate:
             sent.set()
         return confirmed
 
-    monkeypatch.setattr(job_consumers, "stop_registered_backend", stop)
+    monkeypatch.setattr(job_queue, "stop_registered_backend", stop)
 
 
 def _cancel_only_job(client, experiment_id: str) -> None:
@@ -185,18 +195,31 @@ def _cancel_only_job(client, experiment_id: str) -> None:
 
 
 def _prove_absence_before_release(monkeypatch, engine, seen: list):
-    original = job_consumers.finalize_attempt
+    original = job_queue.release
 
-    def finalize(db, **kwargs):
+    def release(db, claim, code, **kwargs):
         with Session(engine) as reader:
-            attempt = reader.get(ResponseJobAttempt, kwargs["attempt_id"])
-            assert attempt.released_at is None and attempt.backend_pid is not None
-            identity = _identity(attempt)
+            job = reader.get_one(Job, claim.job_id)
+            assert job.state == "running" and job.backend_pid is not None
+            identity = _identity(job)
         assert not backend_alive(engine, **identity)
         seen.append(identity)
-        return original(db, **kwargs)
+        return original(db, claim, code, **kwargs)
 
-    monkeypatch.setattr(job_consumers, "finalize_attempt", finalize)
+    monkeypatch.setattr(job_queue, "release", release)
+
+
+def _assert_cancelled(engine) -> None:
+    subject, job = response_job(engine)
+    assert (job.state, job.backend_pid, subject.analysis_run_id) == ("cancelled", None, None)
+    assert settled_moves(engine, job.id) == [("cancelled", "cancelled")]
+
+
+def _assert_requeued_as_worker_stopped(engine) -> None:
+    _, job = response_job(engine)
+    assert (job.state, job.error_code, job.attempt_count) == ("queued", None, 1)
+    assert job.backend_pid is None
+    assert settled_moves(engine, job.id) == [("queued", "worker_stopped")]
 
 
 @pytest.mark.core
@@ -247,8 +270,7 @@ def test_cancelling_running_preview_work_ends_its_backend_and_releases_without_p
     registered = Event()
     with engine.connect() as connection:
         body = _registered_sql_work(
-            PreviewGuard, connection, registered,
-            lambda code: PreviewChildFailure(code=code), PreviewChildFailure(code="preview_busy"),
+            PreviewGuard, connection, registered, _preview_refused, "preview_busy"
         )
         loop = PreviewLoop(engine, host=HOST, start_ticks=0, body=body)
         running = started_thread(loop.run_once)
@@ -282,7 +304,8 @@ def test_cancelling_a_job_proves_its_backend_absent_before_release(
     _prove_absence_before_release(monkeypatch, engine, seen)
     with engine.connect() as connection:
         loop = response_job_loop(
-            engine, tmp_path, _response_sql_work(connection, registered), heartbeat_seconds=0.2
+            engine, tmp_path, _response_sql_work(connection, registered),
+            kind=response_kind(heartbeat_seconds=0.2),
         )
         running = started_thread(loop.run_once)
         try:
@@ -299,10 +322,7 @@ def test_cancelling_a_job_proves_its_backend_absent_before_release(
         with pytest.raises(DBAPIError):
             connection.execute(text("SELECT 1"))
     assert len(seen) == 1
-    (attempt,) = response_attempts(engine)
-    assert attempt.terminal_reason == "cancelled"
-    assert attempt.released_at is not None and attempt.backend_pid is None
-    assert response_job(engine).state == "cancelled"
+    _assert_cancelled(engine)
 
 
 def test_stopping_the_worker_during_registered_sql_work_ends_the_backend(
@@ -317,7 +337,7 @@ def test_stopping_the_worker_during_registered_sql_work_ends_the_backend(
         running = started_thread(loop.run_until_stopped, stopping, poll_seconds=0.05)
         try:
             assert registered.wait(30)
-            assert backend_alive(engine, **_identity(response_attempts(engine)[0]))
+            assert backend_alive(engine, **_identity(response_job(engine)[1]))
         finally:
             stopping.set()
             running.join(30)
@@ -325,12 +345,7 @@ def test_stopping_the_worker_during_registered_sql_work_ends_the_backend(
         with pytest.raises(DBAPIError):
             connection.execute(text("SELECT 1"))
     assert len(seen) == 1
-    (attempt,) = response_attempts(engine)
-    assert attempt.terminal_reason == "worker_stopped"
-    assert attempt.exit_confirmed_at is not None and attempt.released_at is not None
-    assert attempt.backend_pid is None
-    job = response_job(engine)
-    assert (job.state, job.failure_code, job.attempt_count) == ("queued", None, 1)
+    _assert_requeued_as_worker_stopped(engine)
 
 
 def test_cancelling_a_job_blocked_in_one_statement_cancels_that_statement(
@@ -344,7 +359,7 @@ def test_cancelling_a_job_blocked_in_one_statement_cancels_that_statement(
         pid = _backend_pid(connection)
         loop = response_job_loop(
             engine, tmp_path, _blocked_response_work(connection, registered, ended),
-            heartbeat_seconds=0.2,
+            kind=response_kind(heartbeat_seconds=0.2),
         )
         running = started_thread(loop.run_once)
         try:
@@ -357,10 +372,7 @@ def test_cancelling_a_job_blocked_in_one_statement_cancels_that_statement(
         _assert_disconnected(connection)
     assert ended == ["57014"]
     assert len(seen) == 1
-    (attempt,) = response_attempts(engine)
-    assert attempt.terminal_reason == "cancelled"
-    assert attempt.released_at is not None and attempt.backend_pid is None
-    assert response_job(engine).state == "cancelled"
+    _assert_cancelled(engine)
 
 
 def test_stopping_the_worker_cancels_the_statement_a_job_is_blocked_in(
@@ -386,10 +398,7 @@ def test_stopping_the_worker_cancels_the_statement_a_job_is_blocked_in(
         _assert_disconnected(connection)
     assert ended == ["57014"]
     assert len(seen) == 1
-    (attempt,) = response_attempts(engine)
-    assert attempt.terminal_reason == "worker_stopped"
-    job = response_job(engine)
-    assert (job.state, job.failure_code, job.attempt_count) == ("queued", None, 1)
+    _assert_requeued_as_worker_stopped(engine)
 
 
 def test_cancelling_a_preview_blocked_in_one_statement_cancels_that_statement(previewable):
@@ -399,9 +408,7 @@ def test_cancelling_a_preview_blocked_in_one_statement_cancels_that_statement(pr
     with engine.connect() as connection:
         pid = _backend_pid(connection)
         body = _blocked_sql_work(
-            PreviewGuard, connection, registered,
-            lambda code: PreviewChildFailure(code=code),
-            PreviewChildFailure(code="preview_busy"), ended,
+            PreviewGuard, connection, registered, _preview_refused, "preview_busy", ended
         )
         loop = PreviewLoop(engine, host=HOST, start_ticks=0, body=body)
         running = started_thread(loop.run_once)
@@ -437,7 +444,7 @@ def test_a_statement_started_after_the_cancel_ends_with_its_backend_after_the_gr
         loop = response_job_loop(
             engine, tmp_path,
             _blocked_response_work(connection, registered, ended, cancel_sent=cancel_sent),
-            heartbeat_seconds=0.2,
+            kind=response_kind(heartbeat_seconds=0.2),
         )
         running = started_thread(loop.run_once)
         try:
@@ -449,6 +456,4 @@ def test_a_statement_started_after_the_cancel_ends_with_its_backend_after_the_gr
         assert monotonic() - cancelled_at < 15
     assert ended == ["57P01"]
     assert len(seen) == 1
-    (attempt,) = response_attempts(engine)
-    assert attempt.terminal_reason == "cancelled"
-    assert response_job(engine).state == "cancelled"
+    _assert_cancelled(engine)

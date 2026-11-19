@@ -1,8 +1,8 @@
 """Workspace-serialized admission for queued scalar jobs, execution slots and preparations.
 
 Every count is taken under the workspace control row lock so two admissions cannot both
-see room for the last slot. Execution occupancy is the number of unreleased attempts,
-never a counter that a failed process would have to decrement.
+see room for the last slot. Occupancy is counted from the rows that hold it, never kept
+in a counter that a failed worker would have to decrement.
 
 One pool serves every interactive preparation: typed queries, response previews, artifact
 previews and the claims of artifact materialization jobs. Moving the same work to another
@@ -18,11 +18,11 @@ from sqlalchemy.orm import Session
 
 from app.core.attempt_policies import TERMINATE_GRACE_SECONDS
 from app.core.clock import statement_time, database_now
+from app.core.job_status import JobState
+from app.core.response_job_status import RESPONSE_JOB_KIND
 from app.db.results import affected_rows
 from app.models.domain import (
     Job,
-    ResponseJob,
-    ResponseJobAttempt,
     ScientificPreparationAdmission,
     ScientificPreviewAttempt,
     ScientificWorkspaceControl,
@@ -89,20 +89,12 @@ def lock_workspace_control(db: Session, workspace_id: UUID) -> None:
 
 
 def queued_job_count(db: Session, workspace_id: UUID) -> int:
-    """Return how many jobs are waiting in the workspace queue."""
+    """Return how many response jobs are waiting in the workspace queue."""
     return db.execute(
-        select(func.count(ResponseJob.id)).where(
-            ResponseJob.workspace_id == workspace_id, ResponseJob.state == "queued"
-        )
-    ).scalar_one()
-
-
-def occupied_slot_count(db: Session, workspace_id: UUID) -> int:
-    """Return how many execution slots unreleased attempts still occupy."""
-    return db.execute(
-        select(func.count(ResponseJobAttempt.id)).where(
-            ResponseJobAttempt.workspace_id == workspace_id,
-            occupies_slot(ResponseJobAttempt),
+        select(func.count(Job.id)).where(
+            Job.workspace_id == workspace_id,
+            Job.kind == RESPONSE_JOB_KIND,
+            Job.state == JobState.QUEUED,
         )
     ).scalar_one()
 
@@ -214,10 +206,10 @@ def finish_preparation(db: Session, token: UUID) -> bool:
 def expire_preparations(db: Session) -> int:
     """Delete long-expired admissions that no live preview process still occupies.
 
-    A preview that recorded a child or a backend, and a job with a backend registered,
-    keep their admission until that identity is proven released, so cleanup can never
-    erase an unconfirmed process. A preview no consumer claimed started nothing and is
-    deleted with its admission. An admission keeps its row while any preview row still
+    A preview still occupying its slot, and a job with a backend registered, keep their
+    admission until that occupancy is proven released, so cleanup can never erase an
+    unconfirmed backend. A preview no loop claimed started nothing and is deleted with
+    its admission. An admission keeps its row while any preview row still
     names it, so a release committed between the two deletes leaves both rows for the
     next sweep.
     """

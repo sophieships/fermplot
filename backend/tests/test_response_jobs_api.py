@@ -13,19 +13,20 @@ from app.models.domain import (
     CommandReceipt,
     ExperimentChange,
     ExperimentResponseSpecVersion,
+    Job,
     MeasurementType,
     ResponseJob,
     ResponseJobBatch,
+    RetainedStorageCapacity,
     Run,
+    ScientificStorageBudget,
     Unit,
 )
 from app.services import scientific_admission
-from app.workers.response_control import finalize_attempt
 
 from tests.planning_fixtures import _transition
 from tests.response_fixtures import (
     _activate_plan,
-    _claim,
     _etag,
     _experiment_with_runs,
     _put_responses,
@@ -34,6 +35,7 @@ from tests.response_fixtures import (
     _spec,
     _titer_selection,
     _versions,
+    response_job_loop,
     responses as responses,
 )
 
@@ -127,12 +129,13 @@ def test_recompute_needs_an_active_current_plan_and_eligible_selection_then_queu
     assert listed.status_code == 200 and listed.json()["total"] == 2
     job = listed.json()["jobs"][0]
     assert job["state"] == "queued" and job["etag"] == f'"response_job:{job["id"]}:0"'
-    assert not {"backend_pid", "child_pid", "host_boot_id", "token", "api_key_fingerprint"} & set(job)
+    assert not {"backend_pid", "lease_token", "lease_owner", "session_id", "api_key_fingerprint"} & set(job)
     detail = client.get(f"/api/response-jobs/{job['id']}")
     assert detail.headers["ETag"] == job["etag"] and detail.headers["Cache-Control"] == "private, no-store"
     with Session(engine) as db:
         stored = db.get(ResponseJob, UUID(job["id"]))
-        assert stored.plan_registration_id == registration_id and stored.credential_kind == "development"
+        assert stored.plan_registration_id == registration_id
+        assert db.get(Job, stored.id).credential_kind == "development"
         assert db.query(ExperimentChange).filter_by(experiment_id=experiment_id).count() == 2
     respec = _put_responses(client, experiment_id, {"responses": [
         {"id": _versions(client, experiment_id)["Titer"]["id"], "spec": _spec(catalogue, "min:v1")},
@@ -213,11 +216,8 @@ def test_cancellation_uses_the_job_etag_is_a_terminal_noop_and_survives_a_disabl
     assert client.get(f"/api/response-jobs/{second['id']}").json()["state"] == "cancelled"
     assert client.get(f"/api/experiments/{experiment_id}/responses").status_code == 200
     with Session(engine) as db:
-        with pytest.raises(IntegrityError, match="terminal"):
-            db.execute(text("UPDATE response_jobs SET state = 'queued', control_revision = control_revision + 1, finished_at = NULL, cancel_requested_at = NULL"))
-        db.rollback()
-        with pytest.raises(IntegrityError, match="request identity is immutable"):
-            db.execute(text("UPDATE response_jobs SET run_id = :run, control_revision = control_revision + 1 WHERE state = 'cancelled'"), {"run": uuid4()})
+        with pytest.raises(IntegrityError, match="identity is immutable"):
+            db.execute(text("UPDATE response_jobs SET run_id = :run WHERE id = :id"), {"run": uuid4(), "id": second["id"]})
         db.rollback()
 
 
@@ -675,36 +675,30 @@ def test_prepared_completion_freezes_all_columns_and_home_reference_coverage(res
 
 
 @pytest.mark.integration
-def test_a_storage_refusal_names_its_cause_and_figures_on_the_job(responses):
+def test_a_storage_refusal_names_its_cause_and_figures_on_the_job(responses, tmp_path):
     """`storage_refused` alone told an operator nothing about what to free or raise."""
 
     client, engine, actor, catalogue = responses
-    _queued_jobs(client, engine, catalogue, runs=1)
+    experiment_id = _queued_jobs(client, engine, catalogue, runs=1)
     with Session(engine) as db:
-        claimed = _claim(db)
-        finalize_attempt(
-            db,
-            job_id=claimed.job_id,
-            attempt_id=claimed.attempt_id,
-            token=claimed.token,
-            code="storage_refused",
-            detail={
-                "refusal": "retained_capacity_exhausted",
-                "requested_bytes": 2147483648,
-                "available_bytes": 16384,
-            },
-            exit_confirmed=True,
-            backend_confirmed=True,
-            actor_name="tester",
-        )
+        db.add(RetainedStorageCapacity(
+            id=1, volume_device=tmp_path.stat().st_dev, minimum_free_bytes=0,
+            reserved_bytes=0, measurement_digest="0" * 64,
+        ))
+        db.add(ScientificStorageBudget(
+            workspace_id=DEVELOPMENT_SANDBOX_ID, retained_limit_bytes=16384,
+            accounted_bytes=0, reserved_bytes=0, measurement_digest="0" * 64,
+        ))
         db.commit()
-    read = client.get(f"/api/response-jobs/{claimed.job_id}")
+    assert response_job_loop(engine, tmp_path).run_once()
+    [job] = client.get(f"/api/experiments/{experiment_id}/response-jobs").json()["jobs"]
+    read = client.get(f"/api/response-jobs/{job['id']}")
     assert read.status_code == 200, read.text
     body = read.json()
     assert body["state"] == "failed" and body["failure_code"] == "storage_refused"
     assert body["failure_detail"] == {
         "refusal": "retained_capacity_exhausted",
-        "requested_bytes": 2147483648,
+        "requested_bytes": 8 * 1024**2,
         "available_bytes": 16384,
     }
 

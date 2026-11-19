@@ -1,6 +1,6 @@
 """Shared response authoring, catalogue and worker claim fixtures."""
 
-from dataclasses import dataclass
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from threading import Event, Thread
 from functools import partial
@@ -14,14 +14,13 @@ from sqlalchemy.orm import Session
 
 from app.core.clock import utc_now
 from app.core.rate_limit import limiter
-from app.core.response_job_status import RESPONSE_JOB_TERMINAL, ResponseFailureCode
-from app.db.database import engine as app_engine
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
 from app.models.domain import (
+    AuditLog,
+    Job,
     MeasurementType,
     ResponseJob,
-    ResponseJobAttempt,
     RetainedStorageCapacity,
     Run,
     ScientificStorageBudget,
@@ -31,18 +30,13 @@ from app.models.domain import (
 from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.services.catalogue_readiness import catalogue_snapshot
 from app.services.pilot_catalogue_plans import register_pilot_plan
-from app.workers import job_threads, response_child
-from app.workers.job_threads import AttemptLoop
+from app.workers import job_queue, job_threads
+from app.workers.attempt_updates import control_engine
+from app.workers.job_kinds import JobKind
+from app.workers.job_loop import KindLoop
+from app.workers.job_queue import JobClaim, JobRefused, transact
 from app.workers.process_identity import HostIdentity
-from app.workers.response_control import (
-    AttemptRefused,
-    ResponseAttemptGuard,
-    claim_next_attempt,
-    control_engine,
-    finalize_attempt,
-)
-from app.workers.job_consumers import RESPONSE_CONSUMER
-from tests.migration_fixtures import _alembic
+from app.workers.response_control import RESPONSE_KIND, ResponseGuard, run_attempt
 
 
 HOST = HostIdentity(boot_id=uuid4(), pid_namespace_inode=4026531836, service_instance_id=uuid4())
@@ -233,42 +227,42 @@ def _queued_jobs(client, engine, catalogue, *, runs):
     return experiment_id
 
 
-def _claim(db, **overrides):
-    return claim_next_attempt(db, host=HOST, supervisor_pid=4242, supervisor_start_ticks=1, **overrides)
+def response_kind(**policy) -> JobKind:
+    """Return the response kind with ``policy`` fields replaced, as an environment would set them."""
+    return replace(RESPONSE_KIND, policy=replace(RESPONSE_KIND.policy, **policy))
 
 
-def claimed_job(responses, **bounds):
-    """Queue one job and claim its attempt; return the engine and the claim."""
+def claim_response(engine, kind: JobKind = RESPONSE_KIND, owner: str = "response-test"):
+    """Claim the next queued response job, as the worker's loop would."""
+    return transact(engine, lambda db: job_queue.claim(db, kind, owner=owner))
+
+
+def claimed_job(responses, **policy) -> tuple:
+    """Queue one job and claim it under ``policy``; return the engine and the claim."""
     client, engine, _, catalogue = responses
     _queued_jobs(client, engine, catalogue, runs=1)
-    with Session(engine) as db:
-        return engine, _claim(db, **bounds)
+    return engine, claim_response(engine, response_kind(**policy))
 
 
-def finalize_proven(engine, claimed, code, actor_name="test"):
-    """Finalise an attempt whose child exit and backend absence are both proven."""
-    with Session(engine) as db:
-        state = finalize_attempt(
-            db,
-            job_id=claimed.job_id,
-            attempt_id=claimed.attempt_id,
-            token=claimed.token,
-            code=code,
-            exit_confirmed=True,
-            backend_confirmed=True,
-            actor_name=actor_name,
-        )
-        db.commit()
-    return state
-
-
-def run_claimed(claimed, *, database_url, storage_root, stop=None) -> dict:
-    """Run one claimed attempt in this process, as its child would, with ten minutes left."""
-    return response_child.run_attempt(
-        claimed, database_url=database_url, storage_root=storage_root,
-        max_retained_bytes=8 * 1024**2, stop=stop or Event(),
-        wall_deadline_monotonic=monotonic() + IN_PROCESS_WALL_SECONDS,
+def release_claim(engine, claim: JobClaim, code: str, *, backend_confirmed: bool = True):
+    """End a claim that did not publish, as the worker's loop would; return the job state."""
+    return transact(
+        engine,
+        lambda db: job_queue.release(db, claim, code, backend_confirmed=backend_confirmed),
     )
+
+
+def run_claimed(claim: JobClaim, *, database_url, storage_root, stop=None) -> JobRefused | None:
+    """Run one claimed job in this process with ten minutes left; return its refusal, if any."""
+    try:
+        run_attempt(
+            claim, database_url=database_url, storage_root=storage_root,
+            max_retained_bytes=8 * 1024**2, stop=stop or Event(),
+            wall_deadline_monotonic=monotonic() + IN_PROCESS_WALL_SECONDS,
+        )
+    except JobRefused as refused:
+        return refused
+    return None
 
 
 def retained_allowance(engine, storage_root) -> None:
@@ -285,38 +279,38 @@ def retained_allowance(engine, storage_root) -> None:
         db.commit()
 
 
-def response_job_loop(engine, storage_root, body=None, **settings) -> AttemptLoop:
-    """Return the worker's response job loop on ``engine``, running ``body`` or the real job."""
+def response_job_loop(engine, storage_root, body=None, kind: JobKind = RESPONSE_KIND, **loop):
+    """Return the worker's response loop on ``engine``, running ``body`` or the real job."""
     url = engine.url.render_as_string(hide_password=False)
-    return AttemptLoop(
+    return KindLoop(
         engine,
+        replace(
+            kind,
+            body=body or partial(
+                run_attempt, database_url=url, storage_root=storage_root,
+                max_retained_bytes=8 * 1024**2,
+            ),
+        ),
         host=HOST,
         start_ticks=0,
-        consumer=RESPONSE_CONSUMER,
-        body=body or partial(
-            response_child.run_attempt, database_url=url, storage_root=storage_root,
-            max_retained_bytes=8 * 1024**2,
-        ),
-        **settings,
+        **loop,
     )
 
 
 def computing_job(engine, started: Event):
-    """Return a job body that computes until its attempt guard refuses, as a long job would."""
-    url = engine.url.render_as_string(hide_password=False)
+    """Return a job body that computes until its guard refuses, as a long job would."""
 
-    def body(claimed, *, stop, wall_deadline_monotonic) -> dict:
-        control = control_engine(url, f"fermplot-response-control:{claimed.attempt_id}")
-        guard = ResponseAttemptGuard(
-            control, claimed, stop=stop, wall_deadline_monotonic=wall_deadline_monotonic
+    def body(claim, *, stop, wall_deadline_monotonic) -> None:
+        url = engine.url.render_as_string(hide_password=False)
+        control = control_engine(url, f"fermplot-response-control:{claim.token}")
+        guard = ResponseGuard(
+            control, claim, None, stop=stop, wall_deadline_monotonic=wall_deadline_monotonic
         )
         started.set()
         try:
             while True:
                 guard.check_active()
                 sleep(0.01)
-        except AttemptRefused as refused:
-            return {"outcome": "failed", "code": refused.code, "transient": False}
         finally:
             control.dispose()
 
@@ -338,18 +332,26 @@ def wait_until(predicate, *, timeout: float = 30) -> None:
         sleep(0.02)
 
 
-def response_attempts(engine) -> list[ResponseJobAttempt]:
-    """Return every response attempt in attempt order."""
+def response_job(engine) -> tuple[ResponseJob, Job]:
+    """Return the only response job's subject and job rows."""
     with Session(engine) as db:
-        return db.scalars(
-            select(ResponseJobAttempt).order_by(ResponseJobAttempt.attempt_number)
+        subject, job = db.execute(select(ResponseJob, Job).join(Job, Job.id == ResponseJob.id)).one()
+        return subject, job
+
+
+def settled_moves(engine, job_id: UUID) -> list[tuple[str, str]]:
+    """Return the state and claim outcome of each move the worker audited for a response job."""
+    with Session(engine) as db:
+        moves = db.scalars(
+            select(AuditLog.after_json)
+            .where(
+                AuditLog.target_type == "response_job",
+                AuditLog.target_id == str(job_id),
+                AuditLog.actor == "job-worker",
+            )
+            .order_by(AuditLog.id)
         ).all()
-
-
-def response_job(engine) -> ResponseJob:
-    """Return the only response job."""
-    with Session(engine) as db:
-        return db.scalars(select(ResponseJob)).one()
+    return [(after["state"], after["attempt_outcome"]) for after in moves]
 
 
 def backend_alive(engine, pid: int, started: datetime, name: str) -> bool:
@@ -364,124 +366,18 @@ def backend_alive(engine, pid: int, started: datetime, name: str) -> bool:
         ) > 0
 
 
-def claim_under(engine, host: HostIdentity):
-    """Claim the next queued attempt under ``host``'s boot and PID namespace."""
-    with Session(engine) as db:
-        return claim_next_attempt(db, host=host, supervisor_pid=4242, supervisor_start_ticks=1)
-
-
-def job_loop_settings(monkeypatch, tmp_path) -> dict:
-    """Return the keyword arguments the worker gives the response attempt loop."""
+def job_loop_kinds(monkeypatch, tmp_path) -> dict[str, JobKind]:
+    """Return each kind the worker gives a loop, keyed by kind name."""
     for setting in ("ATTEMPT_LEASE", "HEARTBEAT", "SQL_DEADLINE", "WALL_DEADLINE"):
         monkeypatch.delenv(f"RESPONSE_{setting}_SECONDS", raising=False)
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     loop = mock.MagicMock()
     doubles = {
         "local_identity": lambda: (mock.MagicMock(), 0), "control_engine": mock.MagicMock(),
-        "AttemptLoop": loop, "PreviewLoop": mock.MagicMock(), "KindLoop": mock.MagicMock(),
-        "ResponseWatchdog": mock.MagicMock(),
-        "threading": mock.MagicMock(),
+        "KindLoop": loop, "PreviewLoop": mock.MagicMock(), "PreviewWatchdog": mock.MagicMock(),
+        "JobReaper": mock.MagicMock(), "threading": mock.MagicMock(),
     }
     for name, double in doubles.items():
         monkeypatch.setattr(job_threads, name, double)
     job_threads.start_job_threads(mock.MagicMock())
-    return loop.call_args.kwargs
-
-
-_PROBE_COPIED = (
-    "workspace_id, experiment_id, batch_id, response_id, spec_version_id, request_hash, "
-    "method, implementation_digest, plan_registration_id, plan_digest, principal_id, "
-    "principal_type, actor_name, credential_kind, session_id, credential_expires_at, "
-    "api_key_fingerprint, resolver_implementation_digest, run_data_revision, catalogue_epoch, "
-    "dependency_digest"
-)
-
-
-@dataclass(frozen=True)
-class ResponseJobProbe:
-    """Insert response jobs in any state, each a copy of one admitted job on its own run."""
-
-    template_id: UUID
-    workspace_id: UUID
-    analysis_run_id: UUID
-    analysis_result_id: UUID
-
-    def insert(self, connection, state: str) -> UUID:
-        """Insert a job in ``state`` with the outcome columns that state requires."""
-        run_id = connection.execute(
-            text(
-                "INSERT INTO runs (workspace_id, name, status) "
-                "VALUES (:workspace_id, 'machine probe', 'draft') RETURNING id"
-            ),
-            {"workspace_id": self.workspace_id},
-        ).scalar_one()
-        return connection.execute(
-            text(
-                f"INSERT INTO response_jobs ({_PROBE_COPIED}, run_id, state, attempt_count, "
-                "failure_code, analysis_run_id, analysis_result_id, cancel_requested_at, "
-                f"finished_at) SELECT {_PROBE_COPIED}, :run_id, :state, :attempts, "
-                ":failure_code, :analysis_run_id, :analysis_result_id, :cancel, :finished "
-                "FROM response_jobs WHERE id = :template_id RETURNING id"
-            ),
-            {
-                "template_id": self.template_id,
-                "run_id": run_id,
-                "state": state,
-                "attempts": 0 if state in {"queued", "cancelled"} else 1,
-                **self.outcome(state),
-                "cancel": utc_now() if state == "cancelled" else None,
-                "finished": utc_now() if RESPONSE_JOB_TERMINAL.holds(state) else None,
-            },
-        ).scalar_one()
-
-    def outcome(self, state: str) -> dict:
-        """Return the outcome columns a job in ``state`` carries and no move computes."""
-        succeeded = state == "succeeded"
-        return {
-            "failure_code": ResponseFailureCode.INTERNAL_ERROR if state == "failed" else None,
-            "analysis_run_id": self.analysis_run_id if succeeded else None,
-            "analysis_result_id": self.analysis_result_id if succeeded else None,
-        }
-
-
-@pytest.fixture
-def response_job_probe(responses):
-    """Admit one job and record an execution a succeeded probe job can name."""
-    client, engine, _actor, catalogue = responses
-    experiment_id = _queued_jobs(client, engine, catalogue, runs=1)
-    with engine.begin() as connection:
-        job = connection.execute(
-            text("SELECT id, workspace_id, run_id FROM response_jobs WHERE experiment_id = :id"),
-            {"id": experiment_id},
-        ).one()
-        analysis_run_id = connection.execute(
-            text(
-                "INSERT INTO analysis_runs (workspace_id, run_id, analysis_type, method_version) "
-                "VALUES (:workspace_id, :run_id, 'growth_rate', 'legacy:v1') RETURNING id"
-            ),
-            {"workspace_id": job.workspace_id, "run_id": job.run_id},
-        ).scalar_one()
-        analysis_result_id = connection.execute(
-            text(
-                "INSERT INTO analysis_results (analysis_run_id, result_type) "
-                "VALUES (:id, 'growth_rate') RETURNING id"
-            ),
-            {"id": analysis_run_id},
-        ).scalar_one()
-    return ResponseJobProbe(job.id, job.workspace_id, analysis_run_id, analysis_result_id)
-
-
-def stored_response_jobs() -> list:
-    """Return every stored response job as JSON, in id order."""
-    with app_engine.connect() as connection:
-        return connection.execute(
-            text("SELECT to_jsonb(j) FROM response_jobs j ORDER BY id")
-        ).scalars().all()
-
-
-def downgrade_keeping_response_jobs(target, revision: str) -> None:
-    """Downgrade ``target`` to ``revision`` and assert every stored response job is unchanged."""
-    stored = stored_response_jobs()
-    downgraded = _alembic(target, "downgrade", revision)
-    assert downgraded.returncode == 0, downgraded.stderr
-    assert stored_response_jobs() == stored
+    return {call.args[1].name: call.args[1] for call in loop.call_args_list}
