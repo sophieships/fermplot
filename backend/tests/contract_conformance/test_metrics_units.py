@@ -98,26 +98,11 @@ def test_pin_pagination_overflow(operation, series_study, catalogue_admin, authe
     assert response.json()["detail"][0]["loc"] == ["query", "page" if operation.path.endswith("history") else "offset"]
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: empty metric slug 400; #1614")
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: empty metric slug 400; #1614")
 def test_pin_empty_metric_slug(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "POST /api/metrics")
     check_case(operation.Case(body={"display_name": ""}, media_type="application/json",
                               headers=authorized_headers(catalogue_admin)), authed_client(series_study, catalogue_admin))
-
-
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: malformed JSON 400; #1561")
-@pytest.mark.parametrize("key,body", [
-    pytest.param("POST /api/metrics/resolve", b"\x00" * 5, id="resolve"),
-    pytest.param("PUT /api/metric-types/{metric_id}/quality-rules", b"\x00" * 5, id="quality-rules"),
-    pytest.param("PUT /api/metrics/{code}", b"\x80", id="update"),
-    pytest.param("POST /api/metrics", b"\x80", id="create"),
-])
-def test_pin_malformed_json(key, body, series_study, catalogue_admin, authed_client):
-    operation = next(op for op in OPERATIONS if operation_key(op) == key)
-    parameters = {"path_parameters": dict([_disposable_target(series_study, operation)])} if operation.path_parameters else {}
-    check_case(operation.Case(**parameters, body=body, media_type="application/json",
-                              headers=authorized_headers(catalogue_admin)), authed_client(series_study, catalogue_admin),
-               invalid_body=True)
 
 
 def test_pin_nullable_names(series_study, catalogue_admin, authed_client):
@@ -174,15 +159,6 @@ def test_pin_null_display_name(series_study, catalogue_admin, authed_client):
     check_case(operation.Case(path_parameters={name: value}, body={"alternative_names": [], "display_name": None},
                               media_type="application/json", headers=authorized_headers(catalogue_admin)),
                authed_client(series_study, catalogue_admin))
-
-
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: unit malformed UTF8 400; #1561")
-def test_pin_unit_malformed_utf8(series_study, catalogue_admin, authed_client):
-    operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/units/{unit_id}")
-    name, value = _disposable_target(series_study, operation)
-    check_case(operation.Case(path_parameters={name: value}, body=b"\xff", media_type="application/json",
-                              headers=authorized_headers(catalogue_admin)),
-               authed_client(series_study, catalogue_admin), invalid_body=True)
 
 
 @pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: missing unit reported as duplicate metric 409; #1616")

@@ -4186,6 +4186,19 @@
         "title": "BoardUpdate",
         "type": "object"
       },
+      "BodyParseError": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "const": "There was an error parsing the body",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "type": "object"
+      },
       "Body_infer_upload_file_kind_api_upload_file_kind_post": {
         "properties": {
           "file": {
@@ -13172,6 +13185,19 @@
           "experiments"
         ],
         "title": "MoveResultRead",
+        "type": "object"
+      },
+      "MultipartParseError": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "pattern": "^(There\\ was\\ an\\ error\\ parsing\\ the\\ body|Missing boundary in multipart\\.|The Content-Disposition header field \"name\" must be provided\\.|Too many (fields|files)\\. Maximum number of (fields|files) is \\d+\\.|(Part|Field) exceeded maximum size of \\d+KB\\.)$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
         "type": "object"
       },
       "OptionRead": {
@@ -30764,6 +30790,16 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -31336,6 +31372,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
           },
           "422": {
             "content": {
@@ -32209,6 +32255,16 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -32300,6 +32356,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
           },
           "422": {
             "content": {
@@ -32651,6 +32717,16 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -32904,6 +32980,16 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -33150,6 +33236,16 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -33233,6 +33329,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
           },
           "422": {
             "content": {
@@ -33320,6 +33426,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
           },
           "422": {
             "content": {
@@ -33503,6 +33619,16 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -33566,6 +33692,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
           },
           "422": {
             "content": {
@@ -33801,6 +33937,16 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -34024,6 +34170,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
           },
           "422": {
             "content": {
@@ -34282,6 +34438,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
           },
           "422": {
             "content": {
@@ -34573,6 +34739,16 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -34691,6 +34867,16 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -34799,6 +34985,16 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -34906,6 +35102,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
           },
           "409": {
             "content": {
@@ -35106,6 +35312,16 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -35214,6 +35430,16 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -35321,6 +35547,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
           },
           "422": {
             "content": {
@@ -35440,6 +35676,16 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -35557,6 +35803,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
           },
           "404": {
             "content": {
@@ -35889,6 +36145,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
           },
           "404": {
             "description": "No data source in the active workspace has this id"
@@ -36608,6 +36874,16 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -36839,6 +37115,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
           },
           "422": {
             "content": {
@@ -37187,6 +37473,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
           },
           "422": {
             "content": {
@@ -37848,6 +38144,16 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -38145,6 +38451,16 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -38278,6 +38594,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
           },
           "422": {
             "content": {
@@ -39178,6 +39504,16 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -39736,6 +40072,16 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -39886,6 +40232,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
           },
           "422": {
             "content": {
@@ -41018,6 +41374,16 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -41119,6 +41485,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
           },
           "422": {
             "content": {
@@ -41254,6 +41630,16 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -41387,6 +41773,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
           },
           "422": {
             "content": {
@@ -41790,6 +42186,16 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -41933,6 +42339,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
           },
           "422": {
             "content": {
@@ -42330,6 +42746,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
           },
           "422": {
             "content": {
@@ -42922,6 +43348,16 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -43046,6 +43482,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
           },
           "422": {
             "content": {
@@ -43288,6 +43734,16 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -43504,6 +43960,16 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -43672,6 +44138,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
           },
           "422": {
             "content": {
@@ -43896,6 +44372,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
           },
           "422": {
             "content": {
@@ -45143,6 +45629,16 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -46037,6 +46533,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
           },
           "422": {
             "content": {
@@ -47157,6 +47663,16 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -47948,6 +48464,16 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -48075,6 +48601,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
           },
           "422": {
             "content": {
@@ -48334,6 +48870,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
           },
           "422": {
             "content": {
@@ -48659,6 +49205,16 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -48781,6 +49337,16 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -48883,6 +49449,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
           },
           "422": {
             "content": {
@@ -49180,6 +49756,16 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -49287,6 +49873,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
           },
           "404": {
             "content": {
@@ -50340,6 +50936,9 @@
                         "detail"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MultipartParseError"
                     }
                   ]
                 }
@@ -51470,6 +52069,16 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -51782,6 +52391,16 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -52077,6 +52696,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
           },
           "404": {
             "content": {
@@ -52688,6 +53317,16 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -53200,6 +53839,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
           },
           "404": {
             "content": {
@@ -54050,6 +54699,16 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -54674,6 +55333,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
           },
           "403": {
             "content": {
@@ -55382,6 +56051,16 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -55482,6 +56161,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
           },
           "422": {
             "content": {
@@ -55713,6 +56402,16 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -55846,6 +56545,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MultipartParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
           },
           "404": {
             "content": {
@@ -56038,6 +56747,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MultipartParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
           },
           "422": {
             "content": {
@@ -56245,6 +56964,16 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -56330,6 +57059,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
           },
           "422": {
             "content": {
@@ -56581,6 +57320,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
           },
           "422": {
             "content": {

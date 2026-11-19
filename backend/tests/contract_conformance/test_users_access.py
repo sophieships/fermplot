@@ -77,18 +77,12 @@ def _known_missing(case, response, identifiers):
     )
 
 
-def _known_parse(case, response):
-    return f"{case.method.upper()} {case.operation.path}" in PARSE_KEYS and response.status_code == 400 and response.json() == {
-        "detail": "There was an error parsing the body"}
-
-
 def _known_token_validation(case, response):
     return case.operation.path == "/api/api-tokens" and response.status_code == 422 and response.json() == {
         "detail": {"code": "invalid_credential_request"}}
 
 
-KNOWN = (("undeclared-status", _known_parse),
-         ("body-schema", _known_token_validation))
+KNOWN = (("body-schema", _known_token_validation),)
 
 
 @pytest.mark.conformance_sweep
@@ -177,9 +171,6 @@ MISSING_KEYS = (
     "POST /api/access-requests/{request_id}/decline",
     "POST /api/api-tokens/{token_id}/revoke",
 )
-PARSE_KEYS = ("POST /api/users", "PATCH /api/users/{user_id}",
-              "POST /api/users/{user_id}/memberships", "POST /api/access-requests/{request_id}/approve",
-              "POST /api/api-tokens")
 
 
 @pytest.mark.parametrize("key", [
@@ -199,20 +190,6 @@ def test_pin_missing_resource(key, access_world):
     if body is not None:
         kwargs.update(body=body, media_type="application/json")
     check_case(operation.Case(**kwargs), access_world.client)
-
-
-@pytest.mark.xfail(strict=True, reason="#1561 contract-conformance undeclared-status: malformed JSON")
-@pytest.mark.parametrize("key", PARSE_KEYS)
-def test_pin_malformed_json(key, access_world):
-    """Pin the undocumented parser response on request-body handlers."""
-    operation = next(op for op in OPERATIONS if f"{op.method.upper()} {op.path}" == key)
-    paths = {p.name: str(access_world.target_request() if p.name == "request_id" else
-                          access_world.target_user()) for p in operation.path_parameters}
-    check_case(operation.Case(path_parameters=paths, headers=access_world.headers,
-                              body=(b"\x80" if key == "POST /api/api-tokens" else
-                                    b"\xe3\xb1\xa4\x94\x80" if key.endswith("/memberships") else
-                                    b"\xa0\xa5\x0b\x01\x10\x1c\xf7\x7d\x0a\x76"), media_type="application/json"), access_world.client,
-               invalid_body=True)
 
 
 @pytest.mark.xfail(strict=True, reason="#1606 contract-conformance body-schema: token validation envelope")

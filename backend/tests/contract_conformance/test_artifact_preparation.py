@@ -1,4 +1,4 @@
-"""Golden-contract statuses for artifact preparation and body parsing."""
+"""Golden-contract statuses for artifact preparation."""
 
 from uuid import uuid4
 
@@ -36,15 +36,3 @@ def test_pin_async_markdown_version(artifact_study, authed_client):
 def test_pin_async_markdown_create(artifact_study, authed_client):
     """Async Markdown creation returns a refusal outside the declared statuses."""
     check_case(validation_case(artifact_study, "create-async-markdown"), authed_client(artifact_study))
-
-
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: create JSON parser400; #1561")
-def test_pin_create_parser(artifact_study, authed_client):
-    """Undecodable creation JSON returns an undeclared parsing refusal."""
-    check_case(validation_case(artifact_study, "create-parser-body"), authed_client(artifact_study), invalid_body=True)
-
-
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: version JSON parser400; #1561")
-def test_pin_version_parser(artifact_study, authed_client):
-    """Undecodable version JSON returns an undeclared parsing refusal."""
-    check_case(validation_case(artifact_study, "version-parser-body"), authed_client(artifact_study), invalid_body=True)

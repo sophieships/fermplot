@@ -9,13 +9,13 @@ from app.schemas.artifacts import MarkdownSpec
 from app.services.artifact_kinds import _inline_nodes
 from tests.artifact_fixtures import _created_artifact, _kpi_spec, _markdown_spec, _table_spec
 from tests.contract_conformance._harness import (
-    authorized_headers, body_is_invalid, operation_key, schema,
+    authorized_headers, operation_key, schema,
 )
 
 
 def known_artifact_defect(case, response, study, identifiers):
     """Match pinned refusals and absent-resource conditions for their operations."""
-    if response.status_code not in {202, 400, 404, 409, 422}:
+    if response.status_code not in {202, 404, 409, 422}:
         return False
     key = operation_key(case.operation)
     body = response.json()
@@ -60,9 +60,6 @@ def known_artifact_defect(case, response, study, identifiers):
                 with Session(study.engine) as db:
                     return any(db.get(ArtifactMaterialization, identity) is None for identity in cited)
         return False
-    if response.status_code == 400 and key in {"POST /api/artifacts/{artifact_id}/refresh", "POST /api/artifacts/preview", "POST /api/artifacts", "POST /api/artifacts/{artifact_id}/versions"}:
-        return (case.media_type == "application/json" and isinstance(case.body, bytes)
-                and body_is_invalid(case) and body == {"detail": "There was an error parsing the body"})
     if response.status_code == 202 and key == "POST /api/artifacts" and isinstance(case.body, dict):
         spec = case.body.get("spec")
         return case.body.get("preparation") == "async" and isinstance(spec, dict) and body.get("operation") == "artifacts.create" and body.get("status_code") == 202 and isinstance(body.get("result"), dict) and body["result"].get("kind") == "artifact_request"
@@ -89,12 +86,6 @@ def validation_case(study, example):
             arguments["path_parameters"] = {"artifact_id": str(artifact_id)}
         return schema[path]["post"].Case(**arguments)
 
-    if example == "create-parser-body":
-        return build("/api/artifacts", b"\x00" * 9)
-    if example == "version-parser-body":
-        artifact_id = _created_artifact(study, _markdown_spec())
-        headers["If-Match"] = study.etag(artifact_id)
-        return build("/api/artifacts/{artifact_id}/versions", b"\x80", artifact_id)
     if example in {"create-markdown-missing-citation", "preview-missing-citation"}:
         spec = _markdown_spec(uuid4())
         spec["blocks"][0]["content"] = [spec["blocks"][1]["content"].pop()]

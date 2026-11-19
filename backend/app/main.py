@@ -3,6 +3,7 @@
 import logging
 import math
 import os
+import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -124,22 +125,73 @@ app = FastAPI(
 )
 
 
-def _openapi() -> dict:
-    """Declare the nul_character refusal any route can answer beside FastAPI's validation detail."""
-    if app.openapi_schema is None:
-        schemas = FastAPI.openapi(app)["components"]["schemas"]
-        validation = schemas["HTTPValidationError"]["properties"]
-        validation["detail"] = {"anyOf": [validation["detail"], {
+def _declare_nul_refusal(schemas: dict) -> None:
+    """Add the nul_character refusal any route can answer to FastAPI's validation detail."""
+    validation = schemas["HTTPValidationError"]["properties"]
+    validation["detail"] = {"anyOf": [validation["detail"], {
+        "type": "object",
+        "required": ["code", "location"],
+        "properties": {
+            "code": {"type": "string", "const": "nul_character"},
+            "location": {"type": "array", "items": {
+                "anyOf": [{"type": "string"}, {"type": "integer"}],
+            }},
+        },
+        "additionalProperties": False,
+    }]}
+
+
+BODY_PARSE_ERROR = "There was an error parsing the body"
+MULTIPART_PARSE_ERRORS = (
+    r"Missing boundary in multipart\.",
+    r'The Content-Disposition header field "name" must be provided\.',
+    r"Too many (fields|files)\. Maximum number of (fields|files) is \d+\.",
+    r"(Part|Field) exceeded maximum size of \d+KB\.",
+)
+
+
+def _declare_body_parse_refusal(document: dict) -> None:
+    """Declare the 400 for a request body that does not parse on every operation with one.
+
+    FastAPI answers one fixed detail. Starlette's form parser refuses a multipart body it
+    cannot split with a detail of its own, which a multipart operation also declares.
+    """
+    schemas = document["components"]["schemas"]
+    multipart_pattern = "|".join([re.escape(BODY_PARSE_ERROR), *MULTIPART_PARSE_ERRORS])
+    for name, detail in (
+        ("BodyParseError", {"type": "string", "const": BODY_PARSE_ERROR}),
+        ("MultipartParseError", {"type": "string", "pattern": f"^({multipart_pattern})$"}),
+    ):
+        schemas[name] = {
             "type": "object",
-            "required": ["code", "location"],
-            "properties": {
-                "code": {"type": "string", "const": "nul_character"},
-                "location": {"type": "array", "items": {
-                    "anyOf": [{"type": "string"}, {"type": "integer"}],
-                }},
-            },
+            "required": ["detail"],
+            "properties": {"detail": detail},
             "additionalProperties": False,
-        }]}
+        }
+    for path_item in document["paths"].values():
+        for operation in path_item.values():
+            if "requestBody" not in operation:
+                continue
+            multipart = "multipart/form-data" in operation["requestBody"]["content"]
+            name = "MultipartParseError" if multipart else "BodyParseError"
+            reference = {"$ref": f"#/components/schemas/{name}"}
+            response = operation["responses"].setdefault(
+                "400", {"description": "The request body cannot be parsed"}
+            )
+            media = response.setdefault("content", {}).setdefault("application/json", {})
+            if "schema" not in media:
+                media["schema"] = reference
+                continue
+            branches = media["schema"].get("anyOf", [media["schema"]])
+            media["schema"] = {"anyOf": [*branches, reference]}
+
+
+def _openapi() -> dict:
+    """Declare the request-boundary refusals any route can answer beside FastAPI's own."""
+    if app.openapi_schema is None:
+        document = FastAPI.openapi(app)
+        _declare_nul_refusal(document["components"]["schemas"])
+        _declare_body_parse_refusal(document)
     return app.openapi_schema
 
 

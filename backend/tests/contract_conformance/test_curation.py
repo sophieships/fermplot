@@ -150,13 +150,6 @@ def _reversed_conflict(case, response):
             })
 
 
-def _malformed_body(case, response):
-    return (case.operation.method == "post"
-            and isinstance(case.body, bytes)
-            and response.status_code == 400
-            and response.json() == {"detail": "There was an error parsing the body"})
-
-
 NUL_PATHS = {
     "/api/curation/measurements/mark-invalid": "reason",
     "/api/curation/measurements/mark-suspect": "reason",
@@ -169,10 +162,7 @@ NUL_PATHS = {
 SELECTION_PATHS = [
     path for path, field in NUL_PATHS.items() if field == "reason" and path != "/api/curation/measurements/edit-value"
 ]
-KNOWN = (
-    ("undeclared-status", _reversed_conflict),
-    ("undeclared-status", _malformed_body),
-)
+KNOWN = (("undeclared-status", _reversed_conflict),)
 
 
 MISSING_ISSUES = {
@@ -237,15 +227,6 @@ def reversed_action(curation_world):
 def test_pin_reversed_action(reversed_action):
     study, client, operation, arguments = reversed_action
     check_case(operation.Case(**arguments, headers=keyed(authorized_headers(study.actor))), client)
-
-
-@pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS if op.method == "post"])
-@pytest.mark.xfail(strict=True, reason="#1561: malformed request bytes return undeclared 400")
-def test_pin_malformed_body(operation, curation_world):
-    study, client, resources = curation_world
-    parameters = {parameter.name: str(resources[parameter.name]) for parameter in operation.path_parameters}
-    check_case(operation.Case(path_parameters=parameters, body=b"\xce", media_type="application/json",
-                              headers=keyed(authorized_headers(study.actor))), client, invalid_body=True)
 
 
 @pytest.mark.parametrize("path", NUL_PATHS)

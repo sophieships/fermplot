@@ -147,16 +147,7 @@ def _custom_validation(case, response):
             and response.json()["detail"].get("code") == VALIDATION_CODES[operation_key(case.operation)])
 
 
-def _malformed_body(case, response):
-    return (bool(case.operation.body) and isinstance(case.body, bytes)
-            and response.status_code == 400
-            and response.json() == {"detail": "There was an error parsing the body"})
-
-
-KNOWN = (
-    ("body-schema", _custom_validation),
-    ("undeclared-status", _malformed_body),
-)
+KNOWN = (("body-schema", _custom_validation),)
 
 
 @pytest.mark.conformance_sweep
@@ -264,15 +255,6 @@ def test_pin_response_nul_search(operation, response_world):
     case = _minimal_case(operation, study)
     case.query = {"search": "\x00"}
     assert_nul_refused(check_case(case, client), "query", "search")
-
-
-@pytest.mark.xfail(strict=True, reason="#1561")
-@pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS if op.body])
-def test_pin_response_malformed_body(operation, response_world):
-    study, client = response_world
-    case = _minimal_case(operation, study)
-    case.body = b"\xff"
-    check_case(case, client, invalid_body=True, prepare=partial(_prepare, study=study))
 
 
 @pytest.mark.xfail(strict=True, reason="#1706")

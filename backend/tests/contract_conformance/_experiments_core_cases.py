@@ -13,22 +13,6 @@ from app.models.domain import (
 from tests.contract_conformance._harness import operation_key
 
 
-def _malformed_create(case, response):
-    return (
-        operation_key(case.operation) in {
-            "POST /api/experiments", "PATCH /api/experiments/{experiment_id}",
-            "POST /api/experiments/move-runs",
-            "POST /api/experiments/{experiment_id}/duplicate",
-            "POST /api/experiments/{experiment_id}/runs",
-            "POST /api/experiments/{experiment_id}/runs/{run_id}/unassign",
-            "POST /api/experiments/{experiment_id}/transitions",
-        }
-        and response.status_code == 400
-        and response.json() == {"detail": "There was an error parsing the body"}
-        and isinstance(case.body, bytes)
-    )
-
-
 NOT_FOUND_KEYS = {
     "GET /api/experiments/{experiment_id}", "POST /api/experiments",
     "PATCH /api/experiments/{experiment_id}",
@@ -160,20 +144,11 @@ def _export_validation(case, response):
 
 
 KNOWN = (
-    ("undeclared-status", _malformed_create),
     ("body-schema", _batch_validation),
     ("body-schema", _summary_validation), ("body-schema", _export_validation), ("undeclared-status", _duplicate_created),
     ("undeclared-status", _transition_conflict),
 )
 
-
-
-MALFORMED_JSON_PINS = [
-    pytest.param('POST',
-                 id='POST', marks=pytest.mark.xfail(strict=True, reason='#1561')),
-    pytest.param('PATCH',
-                 id='PATCH', marks=pytest.mark.xfail(strict=True, reason='#1561')),
-]
 
 
 OFFSET_PINS = [
@@ -232,20 +207,6 @@ COMMAND_STATUS_PINS = [
 
 
 STORAGE_NUL_PINS = ["create", "facets", "owners", "unassign"]
-
-
-MALFORMED_COMMANDS_PINS = [
-    pytest.param('/api/experiments/move-runs',
-                 id='/api/experiments/move-runs', marks=pytest.mark.xfail(strict=True, reason='#1561')),
-    pytest.param('/api/experiments/{experiment_id}/duplicate',
-                 id='/api/experiments/{experiment_id}/duplicate', marks=pytest.mark.xfail(strict=True, reason='#1561')),
-    pytest.param('/api/experiments/{experiment_id}/runs',
-                 id='/api/experiments/{experiment_id}/runs', marks=pytest.mark.xfail(strict=True, reason='#1561')),
-    pytest.param('/api/experiments/{experiment_id}/runs/{run_id}/unassign',
-                 id='/api/experiments/{experiment_id}/runs/{run_id}/unassign', marks=pytest.mark.xfail(strict=True, reason='#1561')),
-    pytest.param('/api/experiments/{experiment_id}/transitions',
-                 id='/api/experiments/{experiment_id}/transitions', marks=pytest.mark.xfail(strict=True, reason='#1561')),
-]
 
 
 MISSING_REFERENCE_ID = "00000000-0000-4000-8000-ffffffffffff"
