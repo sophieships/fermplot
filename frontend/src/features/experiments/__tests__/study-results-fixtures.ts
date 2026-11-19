@@ -242,7 +242,7 @@ export function historyEntry(overrides: Partial<ResponseHistoryEntry> = {}): Res
     analysis_result_id: ids.analysisResult,
     input_manifest_id: ids.manifest,
     created_at: '2026-09-12T00:00:00Z',
-    is_current: false,
+    publication: null,
     science: {
       spec,
       input_evidence: { digest: digest('f'), observation_count: 8, provenance_count: 1 },

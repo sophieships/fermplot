@@ -193,7 +193,7 @@ export const RetainedWindowSchema = z
 
 export const PreparedSampleRoleSchema = z.enum(['treatment', 'control', 'blank', 'unclassified']);
 const FreshnessSchema = z.enum(['current', 'stale', 'uncomputed', 'unavailable']);
-const FreshnessReasonSchema = z.enum([
+export const FreshnessReasonSchema = z.enum([
   'spec_changed',
   'method_changed',
   'resolver_changed',

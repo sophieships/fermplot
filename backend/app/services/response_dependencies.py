@@ -163,8 +163,8 @@ def stale_reasons(
 ) -> list[FreshnessReason]:
     """Decide whether a response cell's result is fresh; no reason means it is.
 
-    The study matrix and every saved table or KPI judge a cell here, so a cell is never
-    stale in one place and current in the other.
+    The study matrix, the response history and every saved table or KPI judge a cell
+    here, so a cell is never stale in one place and current in the other.
     """
     reasons: list[FreshnessReason] = []
     if (

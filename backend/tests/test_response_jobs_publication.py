@@ -246,6 +246,6 @@ def test_a_claim_that_lost_its_lease_publishes_nothing(
     execution_id = published.job["result"]["analysis_run_id"]
     assert published.job["state"] == "succeeded" and published.job["attempt_count"] == 2
     assert published.executions == [execution_id]
-    assert [(entry["analysis_run_id"], entry["is_current"])
-            for entry in published.history["entries"]] == [(execution_id, True)]
+    assert [(entry["analysis_run_id"], entry["publication"])
+            for entry in published.history["entries"]] == [(execution_id, {"freshness_reasons": []})]
     assert published.cell["analysis_run_id"] == execution_id

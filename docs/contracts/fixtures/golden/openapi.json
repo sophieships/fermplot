@@ -18136,7 +18136,7 @@
       },
       "ResponseHistoryEntry": {
         "additionalProperties": false,
-        "description": "One retained execution with immutable lineage and an independent current marker.",
+        "description": "One retained execution with immutable lineage, and its publication if the cell names it.",
         "properties": {
           "analysis_result_id": {
             "format": "uuid",
@@ -18161,10 +18161,6 @@
             "title": "Input Manifest Id",
             "type": "string"
           },
-          "is_current": {
-            "title": "Is Current",
-            "type": "boolean"
-          },
           "job_id": {
             "format": "uuid",
             "title": "Job Id",
@@ -18172,6 +18168,16 @@
           },
           "metadata": {
             "$ref": "#/components/schemas/ResponseHistoryMetadata"
+          },
+          "publication": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResponsePublication"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "rate_interval": {
             "anyOf": [
@@ -18199,7 +18205,7 @@
           "analysis_result_id",
           "input_manifest_id",
           "created_at",
-          "is_current",
+          "publication",
           "science",
           "dependencies",
           "metadata"
@@ -19145,6 +19151,32 @@
           "spec"
         ],
         "title": "ResponsePreviewRequest",
+        "type": "object"
+      },
+      "ResponsePublication": {
+        "additionalProperties": false,
+        "description": "The result a cell's pointer names, stale for the reasons the study matrix gives.",
+        "properties": {
+          "freshness_reasons": {
+            "items": {
+              "enum": [
+                "spec_changed",
+                "method_changed",
+                "resolver_changed",
+                "run_changed",
+                "catalogue_changed",
+                "plan_changed"
+              ],
+              "type": "string"
+            },
+            "title": "Freshness Reasons",
+            "type": "array"
+          }
+        },
+        "required": [
+          "freshness_reasons"
+        ],
+        "title": "ResponsePublication",
         "type": "object"
       },
       "ResponseRateChoice": {

@@ -46,7 +46,8 @@ def _entry():
         "analysis_run_id": str(stored.pointer.analysis_run_id),
         "analysis_result_id": str(stored.pointer.analysis_result_id),
         "input_manifest_id": str(stored.pointer.input_manifest_id),
-        "created_at": datetime.now(timezone.utc).isoformat(), "is_current": True,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "publication": {"freshness_reasons": []},
         "science": {
             "spec": spec.spec.model_dump(mode="json"), "scalar": stored.scalar,
             "output_unit": stored.evidence["output_unit"], "units": [stored.evidence["output_unit"]],
@@ -202,8 +203,8 @@ def test_history_retains_old_results_and_detects_changed_inputs_with_equal_scala
     assert _execute(fixture)[0] is None
     page = _history(fixture).json()
     after = page["entries"][0]
-    assert page["total"] == 2 and after["is_current"] and not page["entries"][1]["is_current"]
-    assert page["entries"][1] == {**before, "is_current": False}
+    assert page["total"] == 2 and after["publication"] and not page["entries"][1]["publication"]
+    assert page["entries"][1] == {**before, "publication": None}
     assert after["science"]["scalar"] == before["science"]["scalar"]
     compared = fixture.client.get(
         f"/api/experiments/{fixture.experiment_id}/responses/{fixture.response_id}/diff",
@@ -225,6 +226,33 @@ def test_history_retains_old_results_and_detects_changed_inputs_with_equal_scala
     failed, _ = _execute(fixture)
     assert failed.code == "dependencies_changed"
     assert _history(fixture).json()["entries"][0]["analysis_run_id"] == frozen_pointer
+
+
+@pytest.mark.integration
+def test_the_published_entry_is_stale_for_the_reasons_the_matrix_gives(history_fixture):
+    fixture = history_fixture
+    _admit(fixture)
+    assert _execute(fixture)[0] is None
+    [published] = _history(fixture).json()["entries"]
+    assert published["publication"] == {"freshness_reasons": []}
+    with Session(fixture.engine) as db:
+        db.get(Run, fixture.run_id).data_revision += 1
+        db.commit()
+    matrix = fixture.client.get(f"/api/experiments/{fixture.experiment_id}/matrix").json()
+    assert matrix["rows"][0]["cells"][0]["freshness_reasons"] == ["run_changed"]
+    [stale] = _history(fixture).json()["entries"]
+    assert stale["publication"] == {"freshness_reasons": ["run_changed"]}
+    _admit(fixture)
+    assert _execute(fixture)[0] is None
+    newer, older = _history(fixture).json()["entries"]
+    assert newer["publication"] == {"freshness_reasons": []}
+    assert older["publication"] is None
+    compared = fixture.client.get(
+        f"/api/experiments/{fixture.experiment_id}/responses/{fixture.response_id}/diff",
+        params={"run_id": str(fixture.run_id), "from_execution_id": older["analysis_run_id"],
+                "to_execution_id": newer["analysis_run_id"]},
+    ).json()
+    assert compared["before"] == older and compared["after"] == newer
 
 
 @pytest.mark.integration
@@ -268,7 +296,7 @@ def test_resolver_only_refresh_preserves_science_and_history_is_bounded_and_read
     _admit(fixture)
     assert _execute(fixture)[0] is None
     after = _history(fixture).json()["entries"][0]
-    assert after["is_current"] and before["science"] == after["science"]
+    assert after["publication"] and before["science"] == after["science"]
 
     def no_input_scans(_connection, _cursor, statement, *_args):
         sql = statement.lower()
@@ -311,7 +339,7 @@ def test_newer_success_wins_out_of_order_and_completion_keeps_frozen_pins(histor
     assert _execute(fixture, older)[0] is None
     entries = _history(fixture).json()["entries"]
     assert len(entries) == 2 and entries[0]["job_id"] == str(newer.job_id)
-    assert entries[0]["is_current"] and not entries[1]["is_current"]
+    assert entries[0]["publication"] and not entries[1]["publication"]
     with Session(fixture.engine) as db:
         db.execute(text("CREATE TEMP TABLE jobs (id uuid, enqueue_order bigint)"))
         with pytest.raises(IntegrityError, match="older admission"):
@@ -336,7 +364,7 @@ def test_newer_success_wins_out_of_order_and_completion_keeps_frozen_pins(histor
     assert fixture.client.get(f"{root}/{snapshot_id}").json() == frozen
     matrix = fixture.client.get(f"/api/experiments/{fixture.experiment_id}/matrix").json()
     assert matrix["rows"][0]["cells"][0]["refresh"] is None
-    current = [entry for entry in _history(fixture).json()["entries"] if entry["is_current"]]
+    current = [entry for entry in _history(fixture).json()["entries"] if entry["publication"]]
     assert current == [entries[0]]
     refused = fixture.client.post(
         f"/api/experiments/{fixture.experiment_id}/responses/refresh",

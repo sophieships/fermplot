@@ -17,7 +17,6 @@ from app.models.domain import (
     AnalysisRun,
     ExperimentReferenceRun,
     ExperimentResponseDefinition,
-    ExperimentResponseResult,
     ExperimentResponseSpecVersion,
     Job,
     ResponseJob,
@@ -36,10 +35,19 @@ from app.schemas.response_history import (
     ResponseHistoryMetadata,
     ResponseHistoryPage,
     ResponseHistoryScience,
+    ResponsePublication,
 )
 from app.schemas.rate_interval import rate_interval
 from app.schemas.retained_inputs import RetainedManifestContext, RetainedScalarResult
+from app.services.experiment_responses import latest_spec_versions
 from app.services.experiments import visible_experiment
+from app.services.pilot_catalogue_plans import active_plan
+from app.services.response_dependencies import (
+    CurrentCellInputs,
+    published_results,
+    stale_reasons,
+)
+from app.services.scientific_catalog import read_catalog_epoch
 
 HISTORY_BYTES = 5 * 1024**2
 SCALAR_METADATA_FIELDS = frozenset({"run_id", "implementation_digest"})
@@ -156,7 +164,7 @@ def _consumed_units(context):
     return [units[identity] for identity in sorted(consumed)]
 
 
-def _entry(row, *, workspace_id, run_id, current_execution_id):
+def _entry(row, *, workspace_id, run_id, published):
     try:
         context = RetainedManifestContext.model_validate_json(json.dumps(row.context))
         scalar = RetainedScalarResult.model_validate_json(json.dumps(row.scalar_outputs))
@@ -178,7 +186,7 @@ def _entry(row, *, workspace_id, run_id, current_execution_id):
         job_id=row.job_id, spec_version_id=row.spec_version_id,
         analysis_run_id=row.analysis_run_id, analysis_result_id=row.analysis_result_id,
         input_manifest_id=row.input_manifest_id, created_at=row.created_at,
-        is_current=row.analysis_run_id == current_execution_id,
+        publication=published.get(row.analysis_result_id),
         rate_interval=rate_interval(scalar),
         science=ResponseHistoryScience(
             spec=context.spec, scalar=scalar, units=units, rate=context.rate,
@@ -214,13 +222,27 @@ def _entry(row, *, workspace_id, run_id, current_execution_id):
     )
 
 
-def _current(db, workspace_id, experiment_id, response_id, run_id):
-    return db.scalar(select(ExperimentResponseResult.analysis_run_id).where(
-        ExperimentResponseResult.workspace_id == workspace_id,
-        ExperimentResponseResult.experiment_id == experiment_id,
-        ExperimentResponseResult.response_id == response_id,
-        ExperimentResponseResult.run_id == run_id,
+def _published(db, workspace_id, response_id, run_id) -> dict[UUID, ResponsePublication]:
+    """Judge the cell's published result exactly as the study matrix judges it."""
+    published = published_results(db, workspace_id, [response_id], [run_id]).get(
+        (response_id, run_id)
+    )
+    if published is None:
+        return {}
+    spec = db.scalars(latest_spec_versions([response_id]).where(
+        ExperimentResponseSpecVersion.workspace_id == workspace_id,
+    )).one()
+    plan = active_plan(db)
+    reasons = stale_reasons(published.consumed, CurrentCellInputs(
+        spec_version_id=spec.id, spec_version=spec.version, method=spec.method,
+        run_data_revision=db.scalar(select(Run.data_revision).where(
+            Run.id == run_id, Run.workspace_id == workspace_id,
+        )),
+        catalogue_epoch=read_catalog_epoch(db),
+        plan_registration_id=plan.registration.id if plan else None,
+        plan_digest=plan.registration.plan_digest if plan else None,
     ))
+    return {published.analysis_result_id: ResponsePublication(freshness_reasons=reasons)}
 
 
 def read_response_history(
@@ -231,14 +253,14 @@ def read_response_history(
     check_history_visibility(db, workspace_id, experiment_id, response_id, run_id)
     query = _query(workspace_id, experiment_id, response_id, run_id)
     total = db.execute(select(func.count()).select_from(query.subquery())).scalar_one()
-    current = _current(db, workspace_id, experiment_id, response_id, run_id)
+    published = _published(db, workspace_id, response_id, run_id)
     rows = _bounded_rows(db, query.order_by(
         Job.enqueue_order.desc(), ResponseJob.id.desc(),
     ).offset(offset).limit(limit))
     return _bounded_response(ResponseHistoryPage(
         experiment_id=experiment_id, response_id=response_id, run_id=run_id,
-        entries=[_entry(row, workspace_id=workspace_id, run_id=run_id,
-                        current_execution_id=current) for row in rows],
+        entries=[_entry(row, workspace_id=workspace_id, run_id=run_id, published=published)
+                 for row in rows],
         total=total, limit=limit, offset=offset,
     ))
 
@@ -295,10 +317,10 @@ def read_response_diff(
     visible = set(db.scalars(query.with_only_columns(ResponseJob.analysis_run_id)))
     if visible != identities:
         raise workspace_not_found()
-    current = _current(db, workspace_id, experiment_id, response_id, run_id)
+    published = _published(db, workspace_id, response_id, run_id)
     entries = {
         row.analysis_run_id: _entry(row, workspace_id=workspace_id, run_id=run_id,
-                                   current_execution_id=current)
+                                   published=published)
         for row in _bounded_rows(db, query)
     }
     return compare_response_history(
