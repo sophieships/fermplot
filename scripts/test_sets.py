@@ -13,8 +13,15 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 BACKEND = REPO_ROOT / "backend"
 CORE_MARK = "pytest.mark.core"
 SCIENTIFIC_REGRESSION = "backend/tests/test_scientific_regression.py"
-# The modules that hold EVALUATOR_VERSION and RESOLVER_VERSION.
-SCIENTIFIC_ROOTS = ("app.services.scientific_methods", "app.services.retained_execution")
+SCIENTIFIC_ROOTS = (
+    "app.services.scientific_methods",
+    "app.services.retained_execution",
+    "app.services.scientific_queries",
+    "app.services.scientific_admission",
+    "app.services.growth_window",
+    "app.services.scientific_balance",
+    "app.services.scientific_readiness",
+)
 GOLDEN_OPENAPI = REPO_ROOT / "docs/contracts/fixtures/golden/openapi.json"
 CONFORMANCE = BACKEND / "tests" / "contract_conformance"
 CONFORMANCE_SELECTION_CAP = 6
@@ -49,7 +56,15 @@ def core_backend_tests() -> list[str]:
 
 
 def scientific_modules(graph: dict[str, set[str]]) -> set[str]:
-    """Return the app modules the evaluator and the resolver import, directly or through others."""
+    """Return the app modules ``SCIENTIFIC_ROOTS`` import, directly or through others.
+
+    ``scientific_methods`` and ``retained_execution`` are the evaluator and the resolver;
+    they hold ``EVALUATOR_VERSION`` and ``RESOLVER_VERSION``. ``scientific_queries`` and
+    ``scientific_admission`` are the public read path whose answers the regression records
+    in each baseline's ``reads`` section. ``growth_window``, ``scientific_balance`` and
+    ``scientific_readiness`` are scientific services no other root imports; the hand-kept
+    list this set replaced selected them, and the set never selects less than that list.
+    """
     return {
         name for root in SCIENTIFIC_ROOTS
         for name in closure(graph, root) if name.split(".")[0] == "app"

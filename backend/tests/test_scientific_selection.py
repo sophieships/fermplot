@@ -1,5 +1,6 @@
 """The bounded gate runs the scientific regression for a diff that can change a baseline."""
 
+import subprocess
 import sys
 from pathlib import Path
 
@@ -60,8 +61,36 @@ def test_a_module_the_resolver_or_evaluator_imports_runs_the_scientific_regressi
     assert SCIENTIFIC_REGRESSION in selected
 
 
-@pytest.mark.parametrize("path", [
+HAND_KEPT_LIST = (
+    "backend/app/core/exact_ratio.py",
+    "backend/app/db/corpus/",
+    "backend/app/schemas/scientific_specs.py",
     "backend/app/services/growth_window.py",
+    "backend/app/services/scientific_",
+    "backend/app/services/retained_execution.py",
+    "backend/app/services/unit_conversion.py",
+    "backend/app/services/unit_resolution.py",
+    "backend/tests/fixtures/scientific_regression/",
+    "backend/tests/scientific_regression/",
+    "sample-data/",
+)
+
+
+def test_every_file_the_hand_kept_list_selected_still_runs_the_scientific_regression(graph):
+    tracked = subprocess.run(
+        ["git", "ls-files", "backend/app", "backend/tests", "sample-data"],
+        cwd=REPO_ROOT, check=True, capture_output=True, text=True,
+    ).stdout.splitlines()
+    listed = [path for path in tracked if path.startswith(HAND_KEPT_LIST)]
+
+    assert len(listed) > 20
+    assert [
+        path for path in listed
+        if SCIENTIFIC_REGRESSION not in test_changed.gate_plan([path], graph, {})[1]
+    ] == []
+
+
+@pytest.mark.parametrize("path", [
     "backend/app/services/boards.py",
     "backend/app/api/endpoints/runs.py",
 ])
