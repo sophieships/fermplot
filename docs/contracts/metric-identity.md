@@ -486,9 +486,15 @@ A mapping review row (`GET /api/runs/{run_id}/metric-mappings`,
 response) names in `source_profile` the profile and revision whose rule gives a `profile`
 mapping its binding: the revision the source's rules pin names, when that revision's rule
 for the column binds it to the mapping's metric and unit, or ignores it for the mapping's
-reason. It is null for a mapping of any other method, and for a `profile` mapping that a
-newer pin's rule binds otherwise, from applying the newer rules until the reprocess that
-writes them succeeds.
+reason. It is null for a mapping of any other method, and for a `profile` mapping that
+the pinned revision's rule binds otherwise: from applying newer rules until a reprocess
+writes them, and on a confirmed mapping, which a reprocess keeps. The review
+panel offers no Confirm on an unconfirmed `profile` mapping and shows it as
+"From <profile>, revision <n>" when the row names one: the binding was approved with the
+revision, and a confirmed mapping is kept, so confirming would keep this binding when a
+later revision changes the rule. Its metric and unit pickers stay. Picking the unit the
+mapping already has offers no Confirm either; a different metric or unit records
+`manual` as any edit does.
 
 An ignore rule's row names no metric and no unit, `absent`, and records the rule's reason
 in `ignore_reason` (`chk_metric_mappings_ignore_reason`: `setpoint`, `controller_output`

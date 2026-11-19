@@ -63,6 +63,7 @@ const mappingResponse = {
   confidence: 0,
   candidates: [],
   is_confirmed: false,
+  source_profile: null,
   data_source: {
     id: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',
     run_id: runId,
