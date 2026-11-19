@@ -17,6 +17,7 @@ from app.api.upload_files import (
     publish_staged_upload,
     stream_upload_to_disk,
     sync_staged_upload,
+    upload_checksum,
     upload_file_exclusion,
     validate_mime_type,
     validate_zip_upload,
@@ -41,7 +42,13 @@ from app.schemas.source_files import (
     SourceFileResultRead,
 )
 from app.services.audit import log_event
-from app.services.command_receipts import CommandContext, CommandRequest, CommandResult
+from app.services.command_receipts import (
+    CommandContext,
+    CommandOutcome,
+    CommandRequest,
+    CommandResult,
+    replay_retry,
+)
 from app.services.retained_storage import (
     RetainedStorageError,
     abandon_retained_upload,
@@ -62,6 +69,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(route_class=no_store_route("invalid_source_file_request"))
 
 RESULT_KIND = "staged_source_file"
+_STAGE_OPERATION = "source_files.stage"
 ARCHIVE_MEDIA_TYPES = {
     ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     ".zip": "application/zip",
@@ -145,6 +153,24 @@ def _receipt(
     )
 
 
+def _staged_receipt(response: Response, outcome: CommandOutcome) -> SourceFileReceiptRead:
+    return _receipt(
+        response,
+        outcome.receipt,
+        replayed=outcome.replayed,
+        location=f"/api/source-files/{outcome.receipt.result_id}",
+    )
+
+
+def _stage_request(idempotency_key: str, checksum: str, safe_name: str) -> CommandRequest:
+    return CommandRequest(
+        operation=_STAGE_OPERATION,
+        idempotency_key=idempotency_key,
+        path={},
+        body={"checksum": checksum, "filename": safe_name},
+    )
+
+
 @router.post(
     "/source-files",
     response_model=SourceFileReceiptRead,
@@ -168,10 +194,21 @@ def stage_source_file(
     or expires, seven days after it is staged.
     """
     original_name, media_type = _admitted(file)
+    safe_name = Path(original_name).name
+    retried = replay_retry(
+        db,
+        actor=actor,
+        minimum_role="technician",
+        capability=None,
+        operation=_STAGE_OPERATION,
+        idempotency_key=idempotency_key,
+        request=lambda: _stage_request(idempotency_key, upload_checksum(file), safe_name),
+    )
+    if retried is not None:
+        return _staged_receipt(response, retried)
     root = upload_endpoint.UPLOAD_STORAGE_DIR
     workspace_id = active_workspace(actor).id
     staged_id = uuid.uuid4()
-    safe_name = Path(original_name).name
     path = staged_copy_path(root, staged_id)
     created: list[Path] = []
     stored: list[Path] = []
@@ -238,24 +275,14 @@ def stage_source_file(
                 request,
                 db,
                 actor,
-                CommandRequest(
-                    operation="source_files.stage",
-                    idempotency_key=idempotency_key,
-                    path={},
-                    body={"checksum": checksum, "filename": safe_name},
-                ),
+                _stage_request(idempotency_key, checksum, safe_name),
                 handler=handler,
                 check_visibility=lambda: None,
                 minimum_role="technician",
                 capability=None,
             )
             committed = not outcome.replayed
-            return _receipt(
-                response,
-                outcome.receipt,
-                replayed=outcome.replayed,
-                location=f"/api/source-files/{outcome.receipt.result_id}",
-            )
+            return _staged_receipt(response, outcome)
         except RetainedStorageError as exc:
             db.rollback()
             raise HTTPException(409, detail={"code": exc.code}) from exc

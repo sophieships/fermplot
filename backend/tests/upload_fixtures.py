@@ -298,9 +298,11 @@ def channel_parity(db: Session, job_id: UUID) -> tuple[dict, dict]:
     return stored, rows
 
 
-def _stage(client, headers, *, content=PLAIN_CSV, filename="staged.csv", media="text/csv"):
+def _stage(
+    client, headers, *, content=PLAIN_CSV, filename="staged.csv", media="text/csv", key=None
+):
     return client.post(
-        "/api/source-files", headers=keyed(headers), files={"file": (filename, content, media)}
+        "/api/source-files", headers=keyed(headers, key), files={"file": (filename, content, media)}
     )
 
 
