@@ -26,6 +26,7 @@ GATE_DEFINITION = (
 # Root scripts and script directories whose tests are backend unit tests.
 BACKEND_SCRIPTS = (
     "scripts/check-worker-compose.py",
+    "scripts/check_scientific_versions.py",
     "scripts/check_session_commits.py",
     "scripts/check_type_baseline.py",
     "scripts/layout_skeleton/",

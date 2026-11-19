@@ -30,11 +30,20 @@ reset-owning targets against the same base concurrently. Separate invocation tok
 isolate report files, not database resets.
 
 `make ci` and `make ci-integration` run the profile once in ordinary integration and
-verify it complete; it is not scale-marked. A diff that can change a scientific result
-(`SCIENTIFIC_INPUTS` in `scripts/ci_changed.py`) selects the backend lane, so `make
-ci-changed` runs the profile there. The pull-request gate runs only the tests it
-selects; every push to main runs the profile. Draft PRs keep the existing no-jobs
+verify it complete; it is not scale-marked. The pull-request gate runs only the tests it
+selects, and it selects the profile for a diff that can change a scientific result
+(`scientific_regression_tests` in `scripts/test_sets.py`): a module that
+`services/scientific_methods.py` or `services/retained_execution.py` imports, directly or
+through other modules, or a case input (`SCIENTIFIC_CASE_INPUTS` in
+`scripts/ci_changed.py`: the corpus loader, the fixtures, this harness and
+`sample-data/`). Every push to main runs the profile. Draft PRs keep the existing no-jobs
 policy. `make ci-fast` remains the no-services subset and does not run the profile.
+
+`make ci-scientific-versions` (`scripts/check_scientific_versions.py`) runs in every gate
+and fails a pull request that changes a response an existing baseline already records
+while `EVALUATOR_VERSION` and `RESOLVER_VERSION` both stay as they are on its merge base.
+It compares the `responses` section only, a new case or response passes, and no label
+overrides it: bump the version it names.
 
 For a partial debugging run:
 

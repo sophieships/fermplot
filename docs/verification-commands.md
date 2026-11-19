@@ -23,6 +23,7 @@ root prints the same target list with one-line descriptions.
 | Integration | root | `make ci-integration` | Creates the test database if absent, migrates one template per pytest worker, clones a database per case; includes the complete scientific regression profile, excludes `scale` |
 | Scientific regression | root | `make ci-scientific` | Independent scalar/specification/unit goldens plus the complete fixed corpus profile and required report inventory; see [scientific regression](scientific-regression.md) |
 | Scientific candidate verification | root | `make ci-scientific-candidate-verify` | Verify the exact candidate inventory/content for an explicit invocation without database work; environment setup in [scientific regression](scientific-regression.md) |
+| Scientific versions | root | `make ci-scientific-versions BASE_REF=origin/main` | Fails when a response an existing baseline records changed and neither `EVALUATOR_VERSION` nor `RESOLVER_VERSION` moved; needs no services |
 | Scientific case debugging | root | `make ci-scientific-case SCIENTIFIC_PYTEST_ARGS='-k CASE_KEY'` | Selected profile cases plus independent goldens; skips complete-profile verification and is not merge evidence |
 | Scale | root | `make ci-scale` | `@pytest.mark.scale` cases (production-sized data); not part of `ci` |
 | Runtime budgets | root | `make ci-performance` | Serial `performance` cases on an idle machine; run before releases and after simulator performance changes |
