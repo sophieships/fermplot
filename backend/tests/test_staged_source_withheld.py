@@ -12,7 +12,7 @@ from app.core.layout_profile.grammar import canonical_json
 from app.db.database import engine
 from app.models.domain import MeasurementNormalized, MeasurementType
 from app.services.scientific_catalog import unit_evidence_fingerprints
-from app.services.scientific_eligibility import measurement_ineligibility_reason
+from tests.channel_eligibility_fixtures import measurement_ineligibility_reason
 from tests.layout_profile_fixtures import HOURS, profile, value
 from tests.unit_resolution_support import activate_ph_plan, create_run, run_data_admission
 from tests.upload_fixtures import (

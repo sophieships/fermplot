@@ -6,7 +6,7 @@ from sqlalchemy import select
 from app.db.database import SessionLocal
 from app.models.domain import Measurement, MeasurementNormalized, MeasurementType
 from app.services.scientific_catalog import unit_evidence_fingerprints
-from app.services.scientific_eligibility import measurement_ineligibility_reason
+from tests.channel_eligibility_fixtures import measurement_ineligibility_reason
 from app.workers.ingestion import IngestionWorker
 from tests.unit_resolution_support import (
     create_run,
