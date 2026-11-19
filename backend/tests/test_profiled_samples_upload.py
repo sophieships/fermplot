@@ -284,7 +284,7 @@ def test_a_cedex_hires_export_reads_only_the_selected_reactor(ingest_env, client
     (source,) = _sources(run_id)
     assert (source.source_kind, source.parser_version, source.interpretation_timezone) == (
         "assay",
-        "fermplot_samples_table_v1",
+        "fermplot_samples_table_v2",
         "Europe/Zurich",
     )
 
@@ -331,6 +331,58 @@ def test_a_nova_cell_the_profile_cannot_read_fails_the_job_naming_it(
     )
     assert detail["safe_error_message"] == message
     assert _read_back(client, ingest_env, run_id) == ({}, {})
+
+
+def test_a_censored_analyte_cell_is_stored_as_its_converted_bound_and_withheld(ingest_env, client):
+    run_id = create_run("samples-censored")
+    find = ["Sample", "Drawn", "Glucose (mg/L)", "Lactate (g/L)"]
+    columns = [SAMPLE_CODE, timestamp(), analyte("glucose"), analyte("lactate_conc")]
+    layout = document(find, columns, target="samples")
+    data = (
+        "Sample,Drawn,Glucose (mg/L),Lactate (g/L)\n"
+        "S1,2026-03-29T01:30:00,<500,>2.5\n"
+        "S2,2026-03-29T03:30:00,≤ 400,≥3\n"
+        "S3,2026-03-29T05:30:00,350,1.5\n"
+    ).encode()
+
+    detail = _ingest(client, ingest_env, run_id, "samples.csv", layout, timezone="UTC", data=data)
+
+    assert detail["status"] == "completed", detail
+    headers = {"X-Api-Key": ingest_env}
+    samples = client.get(f"/api/runs/{run_id}/samples", headers=headers).json()["samples"]
+    codes = {sample["id"]: sample["sample_code"] for sample in samples}
+    listed = client.get(f"/api/runs/{run_id}/assay-results", headers=headers).json()
+    assert sorted(
+        (
+            codes[result["sample_id"]],
+            result["metric_code"],
+            result["value_numeric"],
+            result["canonical_value_numeric"],
+            result["censoring"],
+        )
+        for result in listed["assay_results"]
+    ) == [
+        ("S1", "glucose", 500.0, 500 / 1000, "left"),
+        ("S1", "lactate_conc", 2.5, 2.5, "right"),
+        ("S2", "glucose", 400.0, 400 / 1000, "left"),
+        ("S2", "lactate_conc", 3.0, 3.0, "right"),
+        ("S3", "glucose", 350.0, 350 / 1000, None),
+        ("S3", "lactate_conc", 1.5, 1.5, None),
+    ]
+    science = client.get(
+        f"/api/runs/{run_id}/data",
+        params={"series_representation": "acquisition-v1", "metrics": ["glucose", "lactate_conc"]},
+        headers=headers,
+    )
+    assert science.status_code == 200, science.text
+    assert sorted(
+        (row["variable_name"], row["ineligibility_reason"], row["count"])
+        for row in science.json()["assay_eligibility_exclusions"]
+    ) == [("glucose", "result_censored", 2), ("lactate_conc", "result_censored", 2)]
+    assert sorted(
+        (row["metric_code"], row["canonical_value_numeric"])
+        for row in science.json()["assay_results"]
+    ) == [("glucose", 350 / 1000), ("lactate_conc", 1.5)]
 
 
 def test_a_samples_profile_on_a_timeseries_upload_is_refused_before_anything_is_stored(

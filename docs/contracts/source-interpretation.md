@@ -622,7 +622,7 @@ the column and the value.
 
 An assay source whose stored interpretation holds a grammar 1 profile with `target`
 `samples` is read under `source_kind = assay`, `parser_version =
-fermplot_samples_table_v1` and `timestamp_policy = declared_format_v1`. Admission, the
+fermplot_samples_table_v2` and `timestamp_policy = declared_format_v1`. Admission, the
 accepted names and media types, and interpretation identity are those of the profiled
 table adapter: `interpretation_options` holds the profile's `canonical_json`, and the
 interpretation timezone places naive sample times under "Timestamp interpretation".
@@ -636,7 +636,13 @@ disagree across its rows is refused, and each analyte must name a catalogue metr
 (`unknown_analyte`) and each unit a catalogue unit (`unknown_unit`) of the metric's
 dimension (`assay_unit_incompatible`). A result's `metadata` holds its `source_row_number` and its
 `source_field`, the header text of its column. The summary's source columns are
-`header.find`.
+`header.find`. An analyte cell that states a reporting bound, such as `<0.1`, stores the
+bound in the cell's unit and its `censoring` (`metric-identity.md`).
+
+A source stored under `fermplot_samples_table_v1` reprocesses as it was first read: an
+analyte cell holds only a number, so `<0.1` is `value_not_numeric`. The parser version is
+part of the interpretation fingerprint, so the same bytes under the same profile on a run
+whose v1 source is active are `409 source_interpretation_conflict`.
 
 **Refusals.** The executor's refusals are listed in `layout-profiles.md`. Each fails
 the job on its first attempt, and its safe message names the row, the column and the
@@ -647,7 +653,7 @@ value.
 An `assay` upload whose `assay_reader` form field is a JSON object of at most 64 KiB,
 `{"reader": "cedex_bio_ht", "analytes": {test code: metric code or null}}`, is read
 as a Roche Cedex Bio HT result export under `source_kind = assay`, `parser_version =
-fermplot_cedex_bio_ht_v1` and `timestamp_policy = strict_iso8601_v1`. Nothing reads
+fermplot_cedex_bio_ht_v2` and `timestamp_policy = strict_iso8601_v1`. Nothing reads
 the file to choose this reader. The route takes a `.txt` file whose MIME type is CSV
 or plain text. `assay_reader` sent with another `file_kind` or with a `layout_profile`,
 or one that does not validate (an unknown key, an unknown reader, an empty map, a test
@@ -677,7 +683,13 @@ plain assay path (`unknown_analyte`, `unknown_unit`, `assay_unit_incompatible`,
 
 - the trimmed sample identifier as its sample code; a v6 or v7 file holds one batch
   identifier throughout;
-- the result as a number, and the unit the row states, never a default;
+- the result as a number, and the unit the row states, never a default. A result whose
+  first character after whitespace is `<` or `≤` is a reporting bound the true value is
+  below, and one starting `>` or `≥` a bound it is above: the number after the sign,
+  read as any result is, becomes the value with `censoring` `left` or `right`
+  (`metric-identity.md`), and converts to the canonical unit as any value does. Only the
+  result decides this: a `< TEST RNG` or `> TEST RNG` flag on a plain number leaves it
+  uncensored;
 - the test code as `method`, a `1/N` dilution as `dilution_factor` N, and a `1/N` field 6
   verbatim as `preparation`. Neither is applied to the value;
 - quality `suspect` and a `deviation_note` naming the flag when the row has a flag
@@ -685,6 +697,11 @@ plain assay path (`unknown_analyte`, `unknown_unit`, `assay_unit_incompatible`,
 - `metadata.source_row_number`, the physical line, `metadata.source_field` `result`,
   and `metadata.measured_at`, the row's measurement time placed in the interpretation
   timezone under "Timestamp interpretation" and written as ISO 8601 UTC.
+
+A source stored under `fermplot_cedex_bio_ht_v1` reprocesses as it was first read: a
+result holds only a number, so `< 10.04` is `value_not_numeric`. The same bytes and
+analyte map on a run whose v1 source is active are `409 source_interpretation_conflict`,
+because the parser version is part of the interpretation fingerprint.
 
 The file states no draw time, so the reader gives no sample a time: `sample_time_hours`
 and `sample_ts_utc` are null on every row. A sample the run already holds keeps its
@@ -705,8 +722,9 @@ value:
 - `bio_ht_analyte_unmapped`: a test code the analyte map does not name.
 - `bio_ht_unit_missing`: a read result with a blank unit.
 - `bio_ht_dilution_invalid`: a dilution or field 6 that is neither blank nor `1/N`.
-- `value_not_numeric` or `non_finite_value`: a read result that is not a finite number,
-  including a censored `< 10.04` or `> 0.264`.
+- `value_not_numeric` or `non_finite_value`: a read result that is neither a finite
+  number nor one sign followed by one, such as `<abc`, `<<1`, `<=5` or `~5`; a bound
+  `> inf` is `non_finite_value`.
 - `layout_sample_code_missing`, `layout_identifier_changed` (a second batch) and
   `layout_bound_exceeded` (a file over 50 MiB, a line over 131,072 characters, a sample
   identifier over 100 characters, or more than 2,000,000 results).

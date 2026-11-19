@@ -2,12 +2,18 @@
 
 
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
+from app.core.cedex_bio_ht import CedexBioHtOptions
+from app.core.profiled_samples import samples_interpretation
 from app.core.source_interpretation import current_interpretation
 from app.services import assay_csv
 from app.services.assay_csv import AssayCSVError, parse_assay_csv, summarize_assay_csv
+from tests.layout_profile_fixtures import HOURS, SAMPLE_CODE, analyte, profile
+
+BIO_HT_V7 = Path(__file__).parent / "fixtures" / "analysers" / "roche_cedex_bioht_v7_example_01.txt"
 
 
 def test_parse_assay_csv_localizes_naive_timestamp_in_declared_zone(write_csv):
@@ -456,3 +462,51 @@ def test_plain_assay_csv_under_an_unavailable_profile_refuses_before_any_row(
         "parser_version": parser_version,
         "timestamp_policy": timestamp_policy,
     }
+
+
+@pytest.mark.parametrize(
+    ("current", "stored_version", "data", "values", "cell"),
+    [
+        (
+            CedexBioHtOptions(
+                reader="cedex_bio_ht", analytes={"GLN2B": "glutamine_conc", "AC2B": "acetate_conc"}
+            ).interpretation("UTC"),
+            "fermplot_cedex_bio_ht_v1",
+            b"\n".join(BIO_HT_V7.read_bytes().split(b"\n")[:3]),
+            [(0.241, None), (10.04, "left")],
+            (3, "result", "< 10.04"),
+        ),
+        (
+            samples_interpretation(
+                profile(
+                    ["Sample", "Time (h)", "Glucose (g/L)"],
+                    [SAMPLE_CODE, HOURS, analyte("glucose")],
+                    target="samples",
+                ),
+                None,
+            ),
+            "fermplot_samples_table_v1",
+            b"Sample,Time (h),Glucose (g/L)\nS1,0,5\nS2,1,<0.1\n",
+            [(5.0, None), (0.1, "left")],
+            (3, "Glucose (g/L)", "<0.1"),
+        ),
+    ],
+    ids=["cedex_bio_ht", "samples"],
+)
+def test_a_source_stored_before_its_reader_read_bounds_still_refuses_one(
+    current, stored_version, data, values, cell, tmp_path
+):
+    path = tmp_path / "source"
+    path.write_bytes(data)
+
+    read = parse_assay_csv(str(path), current)
+    with pytest.raises(AssayCSVError) as refused:
+        parse_assay_csv(str(path), replace(current, parser_version=stored_version))
+
+    assert [(row.value, row.censoring) for row in read.rows] == values
+    assert refused.value.code == "value_not_numeric"
+    assert (
+        refused.value.context["row"],
+        refused.value.context["column"],
+        refused.value.context["value"],
+    ) == cell

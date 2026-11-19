@@ -45,6 +45,7 @@ def _refusal(data, layout, timezone=None, **options):
 
 CELL_CASES = [
     (b"Time (h),T\n0,1\n1,abc\n", TIDY, None, "value_not_numeric", 3, "T", "abc"),
+    (b"Time (h),T\n0,1\n1,<0.1\n", TIDY, None, "value_not_numeric", 3, "T", "<0.1"),
     (b"Time (h),T\n0,inf\n", TIDY, None, "non_finite_value", 2, "T", "inf"),
     (b"Time (h),T\n0,1\nx,2\n", TIDY, None, "time_not_numeric", 3, "Time (h)", "x"),
     (b"Time (h),T\nnan,\n,2\n", TIDY, None, "time_missing", 3, "Time (h)", ""),

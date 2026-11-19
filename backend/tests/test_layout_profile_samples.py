@@ -146,6 +146,12 @@ def test_a_series_select_reads_only_the_selected_vessel():
         (b",0,5.1,1,\n", "layout_sample_code_missing", (2, "Sample", "sample_code", "")),
         (b"S1,,5.1,,\n", "time_missing", (2, "Time (h)", "time_hours", "")),
         (b"S1,1 h,5.1,,\n", "time_not_numeric", (2, "Time (h)", "time_hours", "1 h")),
+        (b"S1,0,<abc,1,\n", "value_not_numeric", (2, "Glucose (g/L)", "value", "<abc")),
+        (b"S1,0,< ,1,\n", "value_not_numeric", (2, "Glucose (g/L)", "value", "< ")),
+        (b"S1,0,<<1,1,\n", "value_not_numeric", (2, "Glucose (g/L)", "value", "<<1")),
+        (b"S1,0,~5,1,\n", "value_not_numeric", (2, "Glucose (g/L)", "value", "~5")),
+        (b"S1,0,1,>=5,\n", "value_not_numeric", (2, "Lactate", "value", ">=5")),
+        (b"S1,0,>inf,1,\n", "non_finite_value", (2, "Glucose (g/L)", "value", ">inf")),
     ],
 )
 def test_a_cell_that_breaks_a_rule_refuses_the_file_and_names_the_cell(data, code, cell):
@@ -155,6 +161,34 @@ def test_a_cell_that_breaks_a_rule_refuses_the_file_and_names_the_cell(data, cod
 
     assert refused == code
     assert (context["row"], context["column"], context["field"], context["value"]) == cell
+
+
+def test_an_analyte_cell_with_a_leading_sign_reads_as_a_censored_bound():
+    layout = _samples(*PLATE, delimiter="semicolon", decimal=",")
+    data = (
+        "Sample;Time (h);Glucose (g/L);Lactate;Note\n"
+        "S1;0;<0,5; ≤ 1,5 ;\n"
+        "S2;1;>2;≥3,25;\n"
+        "S3;2;4,5;;\n"
+    ).encode()
+
+    rows = read_samples(data, layout, timezone=None)
+
+    assert [(r.sample_code, r.analyte, r.value, r.censoring) for r in rows] == [
+        ("S1", "glucose", 0.5, "left"),
+        ("S1", "lactate_conc", 1.5, "left"),
+        ("S2", "glucose", 2.0, "right"),
+        ("S2", "lactate_conc", 3.25, "right"),
+        ("S3", "glucose", 4.5, None),
+    ]
+
+
+def test_a_bound_reads_under_the_declared_decimal_comma():
+    layout = _samples(*PLATE, delimiter="semicolon", decimal=",")
+
+    code, context = _refusal(b"Sample;Time (h);Glucose (g/L);Lactate;Note\nS1;0;<0.5;;\n", layout)
+
+    assert (code, context["row"], context["value"]) == ("value_not_numeric", 2, "<0.5")
 
 
 def test_a_naive_sample_time_without_a_declared_timezone_refuses():
@@ -263,6 +297,18 @@ def _sheet_samples(rows, **fields):
     return [
         (r.row_number, r.sample_code, r.analyte, r.value)
         for r in read_samples(sheet, layout, timezone=None)
+    ]
+
+
+def test_a_text_sheet_cell_states_a_bound_and_a_typed_number_is_exact():
+    layout = sheet_profile(*PLATE, target="samples")
+    sheet = one_sheet([list(PLATE[0]), ["S1", 0, "<0.1", 0.2, None]])
+
+    rows = read_samples(sheet, layout, timezone=None)
+
+    assert [(r.analyte, r.value, r.censoring) for r in rows] == [
+        ("glucose", 0.1, "left"),
+        ("lactate_conc", 0.2, None),
     ]
 
 

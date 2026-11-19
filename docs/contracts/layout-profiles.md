@@ -303,7 +303,9 @@ The rules below hold for both containers.
   missing, and a typed number is read as stored whatever `decimal` says.
 - A value or analyte text cell is read by `read_cell`. Under decimal `,`, a cell
   containing `.` is not a number, and `,` becomes `.` before reading. A non-finite number refuses with
-  `non_finite_value`, anything else unread with `value_not_numeric`.
+  `non_finite_value`, anything else unread with `value_not_numeric`. Only a samples
+  target's analyte text cell may state a bound (see "Samples"); a table target's
+  `<0.1` is `value_not_numeric`.
 - An `elapsed` cell is a number read the same way, times its unit in hours, or
   `time_not_numeric`; hours that are not finite refuse with `non_finite_value`. An
   `elapsed_hms` cell is `h:mm:ss` with an optional `.` fraction, minutes and seconds
@@ -408,8 +410,8 @@ the layouts (`app.core.layout_profile.matching`, `app.core.layout_profile.adapta
 
 ### Samples
 
-`read_samples(data, profile, *, timezone)` reads a `samples` profile into one
-`ParsedAssayRow` per non-missing analyte cell, or raises the first refusal. The
+`read_samples(data, profile, *, timezone, censored=True)` reads a `samples` profile into
+one `ParsedAssayRow` per non-missing analyte cell, or raises the first refusal. The
 container, the cells, the unread rows, the identifier and the series key are read as
 above. The clock rules and `duplicate_timestamp` do not apply: samples come in any order.
 
@@ -424,6 +426,13 @@ above. The clock rules and `duplicate_timestamp` do not apply: samples come in a
 - Every read row's time cell is read. A value cell whose time cell is missing refuses
   with `time_missing`.
 - More than 2,000,000 assay rows refuse (`bound` `records`).
+- An analyte text cell whose first character after whitespace is `<` or `≤` states a
+  reporting bound the true value is below, and `>` or `≥` one it is above. The text
+  after the sign is read as any analyte cell is, under the declared `decimal`, and the
+  row carries `censoring` `left` or `right`. Any other leading character, a second sign
+  (`<<1`, `<=5`) or nothing after the sign is `value_not_numeric`; a bound that is not
+  finite is `non_finite_value`. A typed number never states a bound. Without
+  `censored`, as `fermplot_samples_table_v1` reads, a bound is `value_not_numeric`.
 
 A row's `row_number` is its one-based physical line or sheet row, `sample_code` the
 trimmed code, `analyte` the column's metric, `unit` the unit above and `source_field`

@@ -20,7 +20,7 @@ from app.core.layout_profile.refusal import (
     echo,
 )
 from app.core.layout_profile.workbook import SheetTable
-from app.core.layout_profile.workbook_cells import Cell, cell_text, cell_time, cell_value
+from app.core.layout_profile.workbook_cells import Cell, cell_result, cell_text, cell_time
 from app.core.parse_refusal_codes import TIME_MISSING
 from app.core.strict_timestamp import ParsedTimestamp
 
@@ -32,9 +32,15 @@ class _SampleExecution(_Execution):
     """One pass over a samples table: each row's sample, its time and its analyte values."""
 
     def __init__(
-        self, profile: LayoutProfile, table: Table | SheetTable, timezone: str | None
+        self,
+        profile: LayoutProfile,
+        table: Table | SheetTable,
+        timezone: str | None,
+        *,
+        censored: bool,
     ) -> None:
         super().__init__(profile, table, timezone)
+        self.censored = censored
         self.code_position = profile.positions("sample_code")[0]
         self.time_position = self.times[0]
         self.analytes = {
@@ -109,7 +115,9 @@ class _SampleExecution(_Execution):
             if isinstance(cell, str) and is_missing(cell, self.missing):
                 continue
             try:
-                value = cell_value(cell, self.profile.number.decimal)
+                value, censoring = cell_result(
+                    cell, self.profile.number.decimal, censored=self.censored
+                )
             except CellRejected as exc:
                 raise self._refuse(exc.code, exc.rule, index, position, text, "value") from exc
             if when is None:
@@ -130,6 +138,7 @@ class _SampleExecution(_Execution):
                 analyte=metric,
                 value=value,
                 unit=unit,
+                censoring=censoring,
                 source_field=self.find[position],
             )
             if isinstance(when, ParsedTimestamp):
@@ -188,7 +197,7 @@ class _SampleExecution(_Execution):
 
 
 def read_samples(
-    data: bytes, profile: LayoutProfile, *, timezone: str | None
+    data: bytes, profile: LayoutProfile, *, timezone: str | None, censored: bool = True
 ) -> list[ParsedAssayRow]:
     """Read a samples table under its profile: one assay row per non-missing analyte cell.
 
@@ -196,10 +205,11 @@ def read_samples(
         data: The file's bytes.
         profile: A validated profile whose target is ``samples``.
         timezone: The upload's IANA zone, which places naive timestamps.
+        censored: Whether an analyte text cell may state a bound, such as ``<0.1``.
 
     Raises:
         LayoutRefusal: The code of the first rule the file breaks, with the cell it names.
     """
-    execution = _SampleExecution(profile, read_file(data, profile), timezone)
+    execution = _SampleExecution(profile, read_file(data, profile), timezone, censored=censored)
     execution.run()
     return execution.rows

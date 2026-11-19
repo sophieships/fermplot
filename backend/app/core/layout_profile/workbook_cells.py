@@ -6,10 +6,12 @@ import math
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
+from app.core.assay_rows import Censoring
 from app.core.layout_profile.cells import (
     CellRejected,
     When,
     elapsed_in_hours,
+    read_result,
     read_time,
     read_value,
 )
@@ -116,6 +118,17 @@ def cell_value(cell: Cell, decimal: str) -> float:
     if not math.isfinite(number):
         raise CellRejected(NON_FINITE_VALUE, "must be a finite number")
     return number
+
+
+def cell_result(cell: Cell, decimal: str, *, censored: bool) -> tuple[float, Censoring | None]:
+    """Return a non-missing analyte cell's number and censoring; only text states a bound.
+
+    Raises:
+        CellRejected: The codes of :func:`cell_value`.
+    """
+    if isinstance(cell, str):
+        return read_result(cell, decimal, censored=censored)
+    return cell_value(cell, decimal), None
 
 
 def _span_hours(value: TypedValue) -> float | None:
