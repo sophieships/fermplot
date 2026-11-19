@@ -35,7 +35,8 @@ from app.workers.attempt_updates import control_engine
 from app.workers.job_kinds import JobKind
 from app.workers.job_loop import KindLoop
 from app.workers.job_queue import JobClaim, JobRefused, transact
-from app.workers.response_control import RESPONSE_KIND, ResponseGuard, run_attempt
+from app.workers.response_control import RESPONSE_KIND, run_attempt
+from app.workers.response_publication import ResponseGuard
 from tests.retained_execution_fixtures import attach_retained_source, retained_run
 
 

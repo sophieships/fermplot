@@ -42,7 +42,6 @@ version = "4fd748427ca8a679541f9c6592302186b19bd68d"
 "backend/app/services/scientific_readiness.py" = 34870
 "backend/app/services/series_queries.py" = 30882
 "backend/app/workers/ingestion.py" = 64767
-"backend/app/workers/response_control.py" = 23368
 "backend/docs/API.md" = 36923
 "backend/scripts/retained_restore_rehearsal.py" = 39663
 "backend/scripts/synth_data/organisms/bacillus_secreted.py" = 36433

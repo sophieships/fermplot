@@ -17,7 +17,7 @@ from app.services import scientific_admission
 from app.services.scientific_admission import AdmissionRefused
 from app.workers import job_queue
 from app.workers.job_queue import JobRefused, transact
-from app.workers.response_control import ResponseGuard
+from app.workers.response_publication import ResponseGuard
 from tests.response_fixtures import (
     _queued_jobs,
     backend_alive,

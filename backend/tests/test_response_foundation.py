@@ -19,7 +19,8 @@ from app.services.response_jobs import job_request_hash
 from app.services.scientific_admission import AdmissionRefused, assert_queue_capacity
 from app.workers.attempt_updates import stop_registered_backend
 from app.workers.job_queue import JobClaim, JobRefused
-from app.workers.response_control import RESPONSE_KIND, ResponseGuard
+from app.workers.response_control import RESPONSE_KIND
+from app.workers.response_publication import ResponseGuard
 
 METRIC = uuid4()
 UNIT = uuid4()
