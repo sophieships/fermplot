@@ -406,14 +406,64 @@ def test_run_data_statement_count_does_not_grow_with_measurements(
 
 def test_projected_relative_duplicates_keep_the_source_policy():
     from datetime import UTC, datetime
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+    from uuid import uuid4
 
-    from app.core.duplicate_timestamps import duplicate_relative_time_groups
+    from app.services.ingestion_pipeline import IngestionPipeline
 
+    metric = MeasurementType(id=uuid4(), code="od_600", name="OD 600")
+    job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
+    projected_acquisition, export_acquisition = uuid4(), uuid4()
     rows = [
         MeasurementNormalized(
-            time_hours=0.5, ts_utc=datetime(2025, 1, 1, tzinfo=UTC),
+            id=uuid4(),
+            acquisition_id=acquisition_id,
+            raw_measurement_id=uuid4(),
+            job_id=job.id,
+            data_source_id=job.data_source_id,
+            measurement_type_id=metric.id,
+            time_hours=0.5,
+            ts_utc=datetime(2025, 1, 1, tzinfo=UTC),
             time_source=time_source,
+            value_numeric=0.2,
+            quality="good",
         )
-        for time_source in ["projected", "projected", "export"]
+        for acquisition_id, time_source in [
+            (projected_acquisition, "projected"),
+            (projected_acquisition, "projected"),
+            (export_acquisition, "export"),
+            (export_acquisition, "export"),
+        ]
     ]
-    assert duplicate_relative_time_groups(rows) == [rows[:2]]
+    db = MagicMock()
+    db.query.return_value.filter.return_value.all.side_effect = [
+        rows,
+        [metric],
+        [
+            SimpleNamespace(id=row.raw_measurement_id, row_index=index, column_name="OD 600")
+            for index, row in enumerate(rows)
+        ],
+    ]
+
+    IngestionPipeline(db)._step_validate(job)
+
+    assert [row.quality for row in rows] == ["suspect", "suspect", "good", "good"]
+    assert [[flag["rule"] for flag in row.validation_flags or []] for row in rows] == [
+        ["duplicate_timestamp"],
+        ["duplicate_timestamp"],
+        [],
+        [],
+    ]
+    assert job.step_details["validate"]["duplicate_time"] == {
+        "row_count": 2,
+        "groups": [
+            {
+                "metric": "od_600",
+                "acquisition_id": str(projected_acquisition),
+                "time_hours": 0.5,
+                "columns": ["OD 600"],
+                "row_indexes": [0, 1],
+            }
+        ],
+    }

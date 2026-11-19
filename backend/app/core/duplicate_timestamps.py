@@ -10,7 +10,6 @@ from uuid import UUID
 
 from app.core.parse_refusal_codes import DUPLICATE_TIMESTAMP_CODE
 from app.kernel.refusals import CodedError
-from app.models.domain import MeasurementNormalized
 
 # The run-data warning carries examples, not the whole set: a file that repeats every
 # reading would otherwise put its entire row count in one response.
@@ -100,16 +99,13 @@ class DuplicateMetricInstantError(ValueError):
         }
 
 
-def duplicate_relative_time_groups(
-    rows: Sequence[MeasurementNormalized],
-) -> list[list[MeasurementNormalized]]:
-    """Group rows of one metric that repeat a source-relative time.
+def duplicate_relative_time_groups(time_hours: Sequence[float]) -> list[list[int]]:
+    """Group the positions of one metric's points that repeat a source-relative time.
 
-    Projected instants retain the source-relative duplicate policy; only timestamps
-    read from the source are rejected at parse and normalize time.
+    The caller passes only points whose time is source-relative or projected from the
+    run origin; a timestamp read from the source is rejected at parse and normalize time.
     """
-    by_time: dict[float, list[MeasurementNormalized]] = defaultdict(list)
-    for row in rows:
-        if row.ts_utc is None or row.time_source == "projected":
-            by_time[row.time_hours].append(row)
+    by_time: dict[float, list[int]] = defaultdict(list)
+    for position, time in enumerate(time_hours):
+        by_time[time].append(position)
     return [group for group in by_time.values() if len(group) > 1]

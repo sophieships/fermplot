@@ -6,8 +6,8 @@ from uuid import uuid4
 
 import pytest
 
-from app.models.domain import MeasurementNormalized, MeasurementType
-from app.services.quality_rules import RuleEngine, validate_rule_configs
+from app.models.domain import MeasurementType
+from app.services.quality_rules import RuleEngine, RulePoints, validate_rule_configs
 
 
 def _metric(**kwargs) -> MeasurementType:
@@ -19,23 +19,8 @@ def _metric(**kwargs) -> MeasurementType:
     )
 
 
-def _rows(values: list[float]) -> list[MeasurementNormalized]:
-    measurement_type_id = uuid4()
-    data_source_id = uuid4()
-    job_id = uuid4()
-    return [
-        MeasurementNormalized(
-            id=uuid4(),
-            raw_measurement_id=uuid4(),
-            job_id=job_id,
-            data_source_id=data_source_id,
-            measurement_type_id=measurement_type_id,
-            time_hours=float(index),
-            value_numeric=value,
-            quality="good",
-        )
-        for index, value in enumerate(values)
-    ]
+def _points(values: list[float]) -> RulePoints:
+    return RulePoints.of([float(index) for index in range(len(values))], values)
 
 
 def _flagged_values(
@@ -43,31 +28,30 @@ def _flagged_values(
     metric: MeasurementType,
     configs: list[dict],
 ) -> list[float]:
-    rows = _rows(values)
-    evaluations = RuleEngine().evaluate(rows, metric, configs)
-    return [evaluation["row"].value_numeric for evaluation in evaluations]
+    evaluations = RuleEngine().evaluate(_points(values), metric, configs)
+    return [values[evaluation["point"]] for evaluation in evaluations]
 
 
 def test_range_rule_preserves_existing_above_range_shape():
     metric = _metric(valid_range_min=0.0, valid_range_max=10.0)
-    rows = _rows([5.0, 11.0])
+    points = _points([5.0, 11.0])
 
-    evaluations = RuleEngine().evaluate(rows, metric, [])
+    evaluations = RuleEngine().evaluate(points, metric, [])
 
     assert len(evaluations) == 1
-    assert evaluations[0]["row"].value_numeric == 11.0
+    assert evaluations[0]["point"] == 1
     assert evaluations[0]["flag"]["rule"] == "above_range"
     assert evaluations[0]["flag"]["severity"] == "warn"
 
 
 def test_range_rule_flags_below_range_values():
     metric = _metric(valid_range_min=0.0, valid_range_max=10.0)
-    rows = _rows([5.0, -2.0])
+    points = _points([5.0, -2.0])
 
-    evaluations = RuleEngine().evaluate(rows, metric, [])
+    evaluations = RuleEngine().evaluate(points, metric, [])
 
     assert len(evaluations) == 1
-    assert evaluations[0]["row"].value_numeric == -2.0
+    assert evaluations[0]["point"] == 1
     assert evaluations[0]["flag"]["rule"] == "below_range"
     assert evaluations[0]["flag"]["severity"] == "warn"
     assert evaluations[0]["flag"]["params"] == {"value": -2.0, "min": 0.0}
@@ -75,14 +59,14 @@ def test_range_rule_flags_below_range_values():
 
 def test_range_rule_flags_both_below_and_above_range():
     metric = _metric(valid_range_min=0.0, valid_range_max=10.0)
-    rows = _rows([-1.0, 5.0, 11.0])
+    points = _points([-1.0, 5.0, 11.0])
 
-    evaluations = RuleEngine().evaluate(rows, metric, [])
+    evaluations = RuleEngine().evaluate(points, metric, [])
 
     flagged = {
-        (evaluation["row"].value_numeric, evaluation["flag"]["rule"]) for evaluation in evaluations
+        (evaluation["point"], evaluation["flag"]["rule"]) for evaluation in evaluations
     }
-    assert flagged == {(-1.0, "below_range"), (11.0, "above_range")}
+    assert flagged == {(0, "below_range"), (2, "above_range")}
 
 
 def test_spike_rule_flags_single_outlier():
@@ -182,11 +166,11 @@ def test_flatline_rule_flags_consecutive_span():
 
 def _flatline_spans(values: list[float], params: dict) -> list[tuple[float, float, float]]:
     evaluations = RuleEngine().evaluate(
-        _rows(values), _metric(), [{"rule": "flatline", "params": params}]
+        _points(values), _metric(), [{"rule": "flatline", "params": params}]
     )
     return [
         (
-            evaluation["row"].time_hours,
+            float(evaluation["point"]),
             evaluation["flag"]["params"]["span_start_time_hours"],
             evaluation["flag"]["params"]["span_end_time_hours"],
         )

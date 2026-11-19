@@ -58,12 +58,12 @@ def test_real_quality_decision_drift_reaches_detector(
     case = case.model_copy(update={"responses": (response,)})
     original = RuleEngine.evaluate
 
-    def changed_decision(self, rows, metric, configs):
-        flags = original(self, rows, metric, configs)
+    def changed_decision(self, points, metric, configs):
+        flags = original(self, points, metric, configs)
         if metric.code == "product_concentration":
             flags.append(
                 {
-                    "row": rows[0],
+                    "point": 0,
                     "flag": build_validation_flag(
                         rule="regression_probe",
                         severity="warn",

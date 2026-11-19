@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 from collections import deque
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from typing import Any
 
 from app.core.quality import build_validation_flag
-from app.models.domain import MeasurementNormalized, MeasurementType
+from app.models.domain import MeasurementType
 from app.services.quality_rules.base import (
     RuleEvaluation,
+    RulePoints,
     reject_unknown_params,
     require_finite,
 )
@@ -18,8 +19,8 @@ from app.services.quality_rules.base import (
 class FlatlineRule:
     """Flag long runs of nearly unchanged numeric values.
 
-    A row is flat when it lies in at least ``min_consecutive`` consecutive numeric rows
-    whose maximum minus minimum is at most ``epsilon``. Flat windows that share a row are
+    A point is flat when it lies in at least ``min_consecutive`` consecutive numeric points
+    whose maximum minus minimum is at most ``epsilon``. Flat windows that share a point are
     reported as one span, so a span can cover a wider range than ``epsilon``.
     """
 
@@ -51,17 +52,19 @@ class FlatlineRule:
 
     def evaluate(
         self,
-        rows: Sequence[MeasurementNormalized],
+        points: RulePoints,
         metric_type: MeasurementType,
         params: Mapping[str, Any],
         severity: str,
     ) -> list[RuleEvaluation]:
-        """Return flatline flags for rows inside long flat spans."""
+        """Return flatline flags for points inside long flat spans."""
         self.validate_config(params)
         min_consecutive = int(params.get("min_consecutive", 10))
         epsilon = float(params.get("epsilon", 0.01))
-        numeric_rows = [row for row in rows if row.value_numeric is not None]
-        values = [float(value) for row in rows if (value := row.value_numeric) is not None]
+        positions = points.with_value()
+        all_values = points.value.tolist()
+        times = points.time_hours.tolist()
+        values = [all_values[point] for point in positions]
         spans: list[tuple[int, int]] = []
         highest: deque[int] = deque()
         lowest: deque[int] = deque()
@@ -87,34 +90,22 @@ class FlatlineRule:
                 spans.append((left, right))
         results: list[RuleEvaluation] = []
         for first, last in spans:
+            span = positions[first : last + 1]
             results.extend(
-                self._flags_for_span(
-                    numeric_rows[first : last + 1], min_consecutive, epsilon, severity
-                )
+                {
+                    "point": point,
+                    "flag": build_validation_flag(
+                        rule=self.code,
+                        severity=severity,
+                        message="Value is flat across a long consecutive span",
+                        params={
+                            "min_consecutive": min_consecutive,
+                            "epsilon": epsilon,
+                            "span_start_time_hours": times[span[0]],
+                            "span_end_time_hours": times[span[-1]],
+                        },
+                    ),
+                }
+                for point in span
             )
         return results
-
-    def _flags_for_span(
-        self,
-        span: Sequence[MeasurementNormalized],
-        min_consecutive: int,
-        epsilon: float,
-        severity: str,
-    ) -> list[RuleEvaluation]:
-        return [
-            {
-                "row": row,
-                "flag": build_validation_flag(
-                    rule=self.code,
-                    severity=severity,
-                    message="Value is flat across a long consecutive span",
-                    params={
-                        "min_consecutive": min_consecutive,
-                        "epsilon": epsilon,
-                        "span_start_time_hours": span[0].time_hours,
-                        "span_end_time_hours": span[-1].time_hours,
-                    },
-                ),
-            }
-            for row in span
-        ]
