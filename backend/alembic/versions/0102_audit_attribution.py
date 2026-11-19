@@ -11,7 +11,7 @@ them.
 The downgrade drops the index and both columns; the ids they held do not come back.
 
 Revision ID: audit_attribution_20261119_01
-Revises: preview_job_kind_20261119_01
+Revises: assay_censoring_20261118_01
 Create Date: 2026-11-19
 """
 
@@ -20,7 +20,7 @@ from alembic import op
 from sqlalchemy.dialects.postgresql import UUID
 
 revision = "audit_attribution_20261119_01"
-down_revision = "preview_job_kind_20261119_01"
+down_revision = "assay_censoring_20261118_01"
 branch_labels = None
 depends_on = None
 
