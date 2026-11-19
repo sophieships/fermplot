@@ -163,6 +163,14 @@ def _cell(run: PreparedRun, response_id: UUID) -> PreparedCell:
     return next(cell for cell in run.cells if cell.response_id == response_id)
 
 
+def _cell_inputs(cell: PreparedCell) -> dict[str, object]:
+    return {
+        "result": cell.analysis_result_id,
+        "freshness": cell.freshness,
+        "reasons": sorted(cell.freshness_reasons),
+    }
+
+
 def _digest(
     units: list[_Unit], factors: Sequence[ActiveFactor], response_id: UUID, scale: Scale
 ) -> str:
@@ -173,10 +181,10 @@ def _digest(
         "units": [{
             "id": unit.unit_id,
             "block": unit.block,
+            "replicates_declared": unit.declared,
             "levels": {str(factor.id): level
                        for factor, level in zip(factors, unit.levels, strict=True)},
-            "results": {str(run.id): _cell(run, response_id).analysis_result_id
-                        for run in unit.runs},
+            "cells": {str(run.id): _cell_inputs(_cell(run, response_id)) for run in unit.runs},
         } for unit in units],
     }, ARTIFACT_V1)
 
