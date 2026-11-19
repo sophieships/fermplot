@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.models.domain import DataSource, UploadedFile
 from app.schemas.auth import Principal
+from app.services.retained_input_files import stored_bound
 from app.services.retained_storage import (
     MAX_RETAINED_BYTES,
     RetainedStorageError,
@@ -42,7 +43,7 @@ def retained_bytes(
     source_ids: list[UUID],
     provenance: Sequence[tuple[Any, ColumnElement[bool], str]],
 ) -> int:
-    """Bound the bytes an attempt's chunks will hold, from the snapshot it reads them in.
+    """Bound the bytes an attempt's chunks will store, from the snapshot it reads them in.
 
     ``observations`` is the record count and the database bytes of what varies between
     records; each ``(model, condition, category)`` of ``provenance`` selects rows that are
@@ -76,7 +77,7 @@ def retained_bytes(
         )
     for count, length in counts:
         total += count * PROVENANCE_BYTES + ENCODED_BYTES_PER_BYTE * length
-    return total
+    return stored_bound(total)
 
 
 @dataclass

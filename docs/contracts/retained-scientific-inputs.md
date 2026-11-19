@@ -25,21 +25,26 @@ capacity is configured and responses are disabled. Once configured, volume prote
 continues even when responses are disabled.
 
 A scalar attempt estimates, inside its extraction snapshot and before its first chunk, the
-most its chunks can hold: 64 KiB, plus 1,536 bytes per observation and 256 per provenance
-record, plus six times the PostgreSQL text bytes of what varies between records (per point,
-a channel's column name, unit resolution, unit evidence and unit review; an assay result's
-proof, method and unit resolution; each source, upload, acquisition, mapping and curation
-row whole). An observation's fixed fields encode to at most 1,375 bytes and a provenance
-record's to 203, and one byte of PostgreSQL text becomes at most six canonical ASCII bytes,
-so the estimate is never smaller than what the attempt writes.
+most its chunks can store. Its records take at most 64 KiB, plus 1,536 bytes per
+observation and 256 per provenance record, plus six times the PostgreSQL text bytes of what
+varies between records (per point, a channel's column name, unit resolution, unit evidence
+and unit review; an assay result's proof, method and unit resolution; each source, upload,
+acquisition, mapping and curation row whole). An observation's fixed fields encode to at
+most 1,375 bytes and a provenance record's to 203, and one byte of PostgreSQL text becomes
+at most six canonical ASCII bytes, so this is never smaller than the records the attempt
+writes. zlib stores a chunk of `n` bytes of records in at most
+`n + (n >> 12) + (n >> 14) + (n >> 25) + 13` bytes (its `compressBound`), so the estimate
+adds that overhead over all the records, with 13 bytes for each of up to 512 chunks, and
+the reservation covers even records zlib cannot compress.
 
 The attempt reserves the smaller of the estimate and `RESPONSE_MAX_RETAINED_BYTES`. That
 limit must be 1 byte to 2 GiB; any other value fails every attempt with `internal_error`
-before it reserves. Only newly written blob bytes are charged: a chunk that deduplicates
-against a stored blob charges nothing. The writer refuses a new blob whose bytes exceed what
-remains of the reservation, with `storage_refused` and `retained_reservation_exhausted`, so
-an attempt whose estimate exceeds the limit still publishes when its new bytes fit. The
-database separately holds one manifest's chunks to 2 GiB.
+before it reserves. Only newly written blob bytes are charged, as stored: a chunk that
+deduplicates against a stored blob charges nothing. The writer refuses a new blob whose
+bytes exceed what remains of the reservation, with `storage_refused` and
+`retained_reservation_exhausted`, so an attempt whose estimate exceeds the limit still
+publishes when its new bytes fit. The database separately holds one manifest's chunks to
+2 GiB.
 
 The accounting transaction takes the volume control before the workspace allowance
 and reservation. Admission authority precedes accounting. Domain locks follow it;
@@ -70,13 +75,23 @@ rebuild must inspect pins before dropping the database, while holding the whole-
 exclusion. Disposable isolated test databases and runner-owned temporary directories
 remain test artifacts rather than retained product evidence.
 
-Scientific chunks are at most 4 MiB and one execution is at most 2 GiB, 25 million
-selected observations, 512 chunks and 1,024 retained source files. These are conservative
-resource ceilings, not measured host-support claims. Chunks finalize durably before
-database references and never overwrite a conflicting digest target. Failed database
-publication leaves a charged orphan, never a dangling reference. No destructive
-scientific garbage collection is enabled; later collection requires reference checks,
-publication/attempt/backup exclusion and the contracted seven-day grace.
+Scientific chunks hold at most 4 MiB of records and store at most 4 MiB, and one execution
+is at most 2 GiB, 25 million selected observations, 512 chunks and 1,024 retained source
+files. These are conservative resource ceilings, not measured host-support claims. Chunks
+finalize durably before database references and never overwrite a conflicting digest
+target. Failed database publication leaves a charged orphan, never a dangling reference.
+No destructive scientific garbage collection is enabled; later collection requires
+reference checks, publication/attempt/backup exclusion and the contracted seven-day grace.
+
+A chunk is written as format version 2: its canonical records, one per line, compressed
+with `zlib.compress` at level 6, which writes no timestamp. A chunk whose compressed bytes
+would exceed 4 MiB refuses with `retained_chunk_limit`. A blob's `sha256` and
+`byte_length` cover the stored bytes, so file verification and the backup check never
+decompress. A reader authenticates the stored bytes before it decodes them, and refuses a
+chunk that decompresses past 4 MiB with `retained_chunk_size` without producing more than
+that. A version 1 chunk stores the records as they are; it stays readable and is never
+rewritten. Another zlib build may compress the same records to other bytes, which costs
+only deduplication.
 
 ## Replay and release evidence
 

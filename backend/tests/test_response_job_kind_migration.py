@@ -14,6 +14,7 @@ from app.workers import job_queue
 from app.workers.job_queue import transact
 from tests.migration_fixtures import _alembic, legacy_execution, stored_response_job
 from tests.migration_fixtures import migrated_engine as migrated_engine
+from tests.migration_fixtures import version_1_chunks as version_1_chunks
 from tests.response_fixtures import (
     _put_responses,
     _queued_jobs,
@@ -188,7 +189,7 @@ def _refusal(engine, statement, parameters) -> str:
 
 
 def test_each_stored_job_moves_onto_the_job_its_state_maps_to(
-    scalar_fixture, guarded_database, monkeypatch, api_client, migrated_engine
+    scalar_fixture, guarded_database, monkeypatch, api_client, migrated_engine, version_1_chunks
 ):
     monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
     client = api_client(principal=scalar_fixture.actor)

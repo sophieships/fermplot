@@ -41,7 +41,11 @@ from app.services.retained_execution import (
     _observation,
     _root_digest,
 )
-from app.services.retained_input_files import read_retained_chunk, verify_retained_file
+from app.services.retained_input_files import (
+    CHUNK_FORMAT_VERSION,
+    read_retained_chunk,
+    verify_retained_file,
+)
 from app.services.retained_storage import (
     RetainedStorageError,
     retained_file_exclusion,
@@ -103,6 +107,7 @@ def _load_retained_execution(db, workspace_id, execution_id):
         )
         for chunk, blob in chunk_rows
     )
+    formats = tuple(blob.format_version for _chunk, blob in chunk_rows)
     rows = list(
         db.scalars(
             select(ScientificManifestSource)
@@ -134,18 +139,17 @@ def _load_retained_execution(db, workspace_id, execution_id):
         raise RetainedStorageError("retained_manifest_graph_mismatch")
     if _root_digest(context, chunks, sources) != manifest.root_sha256:
         raise RetainedStorageError("retained_manifest_digest_mismatch")
-    return context, chunks, sources
+    return context, chunks, sources, formats
 
 
-def _chunk_records(storage_root, reference, checkpoint):
+def _chunk_records(storage_root, reference, checkpoint, format_version=CHUNK_FORMAT_VERSION):
     payload = read_retained_chunk(
         storage_root,
         reference.storage_key,
         reference.sha256,
+        format_version,
         checkpoint=checkpoint,
     )
-    if len(payload) != reference.byte_length:
-        raise RetainedStorageError("retained_digest_mismatch")
     if not payload.endswith(b"\n"):
         raise RetainedStorageError("retained_chunk_encoding")
     count = 0
@@ -176,7 +180,7 @@ def replay_retained_scalar(
     workspace_id = active_workspace(actor).id
     with storage_transaction(bind) as db:
         assert_live_workspace_authority(db, actor, "viewer")
-        context, chunks, sources = _load_retained_execution(db, workspace_id, execution_id)
+        context, chunks, sources, formats = _load_retained_execution(db, workspace_id, execution_id)
     if (
         context.runtime_python != platform.python_version()
         or context.runtime_implementation != platform.python_implementation()
@@ -198,8 +202,8 @@ def replay_retained_scalar(
 
         def observations():
             nonlocal selected
-            for chunk in chunks:
-                for record in _chunk_records(storage_root, chunk, checkpoint):
+            for chunk, format_version in zip(chunks, formats, strict=True):
+                for record in _chunk_records(storage_root, chunk, checkpoint, format_version):
                     if isinstance(record, RetainedObservation):
                         selected += 1
                         if record.exclusion:
