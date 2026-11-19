@@ -358,21 +358,26 @@ def test_mapping_writes_below_technician_are_refused(client, headers, monkeypatc
 
 
 @pytest.mark.parametrize(
-    ("write", "body", "changed"),
+    ("write", "body", "repeated", "changed"),
     [
-        ("update", {"measurement_type_code": "glucose"}, {"measurement_type_code": "od_600"}),
-        ("confirm", {"note": "checked"}, {"note": "checked twice"}),
+        (
+            "update",
+            {"measurement_type_code": "glucose"},
+            {"measurement_type_code": "glucose", "unit_id": None, "confirm": False},
+            {"measurement_type_code": "od_600"},
+        ),
+        ("confirm", {"note": "checked"}, {"note": "checked"}, {"note": "checked twice"}),
     ],
 )
 def test_a_repeated_idempotency_key_replays_and_a_reused_one_is_refused(
-    client, headers, write, body, changed
+    client, headers, write, body, repeated, changed
 ):
     mapping_id = seed_mapping()
     send = _patch if write == "update" else _confirm
     key = str(uuid4())
 
     first = send(client, headers, mapping_id, body, key=key)
-    replay = send(client, headers, mapping_id, body, key=key)
+    replay = send(client, headers, mapping_id, repeated, key=key)
     reused = send(client, headers, mapping_id, changed, key=key)
 
     assert first.status_code == 200, first.text

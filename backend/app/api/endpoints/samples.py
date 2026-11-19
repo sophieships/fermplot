@@ -29,6 +29,7 @@ from app.schemas.samples import (
     SampleRead,
 )
 from app.services.assay_reads import assay_result_query, assay_result_read, sample_read
+from app.services.command_receipts import command_body
 from app.services.run_commands import visible_run
 from app.services.sample_commands import (
     create_assay_result as create_assay_result_command,
@@ -175,7 +176,7 @@ def create_run_sample(
         target=("run_id", run_id),
         minimum_role="technician",
         visible=visible_run,
-        body=payload.model_dump(mode="json", exclude_unset=True),
+        body=command_body(payload),
         handler=lambda context, scoped_id: create_sample_command(db, context, scoped_id, payload),
     )
 
@@ -307,7 +308,7 @@ def create_assay_result(
             target=("sample_id", sample_id),
             minimum_role="technician",
             visible=visible_sample,
-            body=payload.model_dump(mode="json", exclude_unset=True),
+            body=command_body(payload),
             handler=lambda context, scoped_id: create_assay_result_command(
                 db, context, scoped_id, payload
             ),

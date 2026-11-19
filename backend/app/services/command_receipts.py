@@ -5,9 +5,12 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
+from pydantic import BaseModel
+from pydantic_core import to_jsonable_python
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
@@ -137,6 +140,25 @@ def canonical_request_hash(
     """Return the SHA-256 of the canonical JSON form of a command's request."""
     request = {"path": dict(path), "body": dict(body), "precondition": precondition}
     return canonical_digest(request, ASCII_COMPACT_STR)
+
+
+def command_body(body: BaseModel, *, partial: bool = False) -> dict[str, Any]:
+    """Return a validated body in the form its receipt hashes, so equal requests hash equally.
+
+    Defaults are filled and aware datetimes are converted to UTC. A ``partial`` body is one
+    whose handler reads which fields were sent, so it keeps only those fields.
+    """
+    return to_jsonable_python(_in_utc(body.model_dump(exclude_unset=partial)))
+
+
+def _in_utc(value: Any) -> Any:
+    if isinstance(value, datetime) and value.utcoffset() is not None:
+        return value.astimezone(UTC)
+    if isinstance(value, dict):
+        return {key: _in_utc(item) for key, item in value.items()}
+    if isinstance(value, list | tuple):
+        return [_in_utc(item) for item in value]
+    return value
 
 
 def advisory_lock_key(*parts: object) -> int:

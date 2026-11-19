@@ -34,7 +34,12 @@ from app.schemas.metric_mappings import (
     MetricMappingRead,
     MetricMappingUpdate,
 )
-from app.services.command_receipts import CommandContext, CommandRequest, CommandResult
+from app.services.command_receipts import (
+    CommandContext,
+    CommandRequest,
+    CommandResult,
+    command_body,
+)
 from app.services.metric_mapping_commands import (
     confirm_mapping,
     update_mapping,
@@ -174,7 +179,7 @@ def update_metric_mapping(
         request, response, db, actor, key,
         operation="metric_mapping.update",
         mapping_id=mapping_id,
-        body=payload.model_dump(mode="json", exclude_unset=True),
+        body=command_body(payload),
         handler=lambda context: update_mapping(db, context, mapping_id, payload),
     )
 

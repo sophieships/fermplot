@@ -94,6 +94,7 @@ from app.schemas.run_summaries import MAX_SUMMARY_RUNS, RunSummaryResponse
 from app.services.audit_snapshots import (
     AnalysisWarningCode,
 )
+from app.services.command_receipts import command_body
 from app.services.run_companions import read_run_companions
 from app.services.series_queries import (
     SeriesScope,
@@ -643,7 +644,7 @@ def update_run(
         target=("run_id", run_id),
         minimum_role="scientist",
         visible=visible_run,
-        body=run_update.model_dump(mode="json", exclude_unset=True),
+        body=command_body(run_update, partial=True),
         handler=lambda context, scoped_id: update_run_command(db, context, scoped_id, run_update),
     )
 
@@ -1020,7 +1021,7 @@ def create_run_event(
         target=("run_id", run_id),
         minimum_role="technician",
         visible=visible_run,
-        body=event.model_dump(mode="json", exclude_unset=True),
+        body=command_body(event),
         handler=lambda context, scoped_id: create_run_event_command(db, context, scoped_id, event),
     )
 
@@ -1079,7 +1080,7 @@ def create_run_phase(
         target=("run_id", run_id),
         minimum_role="technician",
         visible=visible_run,
-        body=phase.model_dump(mode="json", exclude_unset=True),
+        body=command_body(phase),
         handler=lambda context, scoped_id: create_run_phase_command(db, context, scoped_id, phase),
     )
 
@@ -1108,7 +1109,7 @@ def update_run_phase(
         minimum_role="technician",
         visible=visible_run,
         path={"phase_id": str(phase_id)},
-        body=phase_update.model_dump(mode="json", exclude_unset=True),
+        body=command_body(phase_update, partial=True),
         handler=lambda context, scoped_id: update_run_phase_command(
             db, context, scoped_id, phase_id, phase_update
         ),
