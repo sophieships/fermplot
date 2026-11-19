@@ -119,8 +119,9 @@ strain's samples. `unread_rows` declares such rows by a label: `column` is the z
 position, in `columns`, of the column that holds it, and `texts` lists 1 to 100 cell texts
 of 1 to 100 characters. A data row whose cell in that column, trimmed, equals one of the
 texts exactly, case included, is unread: counted, never read. No time, value, identifier,
-series key or tag cell of it is read, so no cell rule applies to them, and a blank time
-in it does not refuse. The container's rules still cover it, as they cover every row. A
+series key or tag cell of it is read, so no cell rule applies to them: a blank time, or a
+workbook's error value, formula with no cached value or scaled number in it, does not
+refuse. The container's rules still cover it, as they cover every row. A
 row is never unread because its time is blank: a blank time under a value in any other
 row refuses with `time_missing`.
 

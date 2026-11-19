@@ -243,6 +243,10 @@ class UnreadRows(_Closed):
             raise ValueError(f"unread texts {repeated} repeat")
         return tuple(sorted(texts))
 
+    def holds(self, text: str) -> bool:
+        """Return whether a cell's text, trimmed, is one of the listed texts."""
+        return text.strip() in self.texts
+
 
 class LayoutProfile(_Closed):
     """A closed, frozen description of one export's layout.

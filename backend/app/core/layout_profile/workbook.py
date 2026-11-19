@@ -115,6 +115,7 @@ class SheetTable:
         self.fallbacks = _fallbacks(self.find)
         self.columns = profile.columns
         self.unselected = profile.outside_selection()
+        self.unread = profile.unread_rows
         self.flagged: dict[int, set[int]] = {}
         for row, column in [*self.facts.errors, *self.facts.uncached]:
             self.flagged.setdefault(row, set()).add(column)
@@ -308,14 +309,23 @@ class SheetTable:
     def rows(self, width: int) -> Iterator[tuple[int, list[Cell] | None]]:
         """Yield each data row's sheet index with its cells, or None for a blank row.
 
+        A row ``unread_rows`` names yields its cells' text, unchecked.
+
         Raises:
-            LayoutRefusal: At the first row with content outside the profile's columns, a
-                formula with no cached value, an error value in a read column, or a typed
-                number Excel shows other than as the stored number.
+            LayoutRefusal: At the first row with content outside the profile's columns, or
+                a read row with a formula with no cached value, an error value in a read
+                column, or a typed number Excel shows other than as the stored number.
         """
         for row in range(self.data_start, self.total_rows):
             self._refuse_stray(row)
-            cells = [self._cell(row, position) for position in range(width)]
+            if self.unread is not None and self.unread.holds(
+                self._text(row, self.left + self.unread.column)
+            ):
+                cells: list[Cell] = [
+                    self._text(row, self.left + position) for position in range(width)
+                ]
+            else:
+                cells = [self._cell(row, position) for position in range(width)]
             blank = all(isinstance(cell, str) and not cell.strip() for cell in cells)
             yield row, None if blank else cells
 

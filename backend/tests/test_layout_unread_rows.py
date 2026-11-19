@@ -33,7 +33,7 @@ from tests.upload_fixtures import (
     previewing as previewing,
     profiling as profiling,
 )
-from tests.workbook_fixtures import one_sheet, sheet_profile
+from tests.workbook_fixtures import PERCENT, Cell, one_sheet, sheet_profile
 
 TEXT = {"role": "unread", "reason": "text"}
 FEED = {"column": 1, "texts": ["BC12_Feed"]}
@@ -143,6 +143,25 @@ def test_a_blank_time_in_a_row_not_listed_still_refuses(kind):
 
     assert code == "time_missing"
     assert context["row"] == UNREAD_ROWS[kind][1] + 1
+
+
+@pytest.mark.parametrize(
+    ("cell", "code"),
+    [
+        (Cell("#DIV/0!", formula="1/0", error=True), "layout_cell_error"),
+        (Cell(None, formula="A2*2"), "layout_formula_uncached"),
+        (Cell(0.45, PERCENT), "layout_display_scaled"),
+    ],
+)
+def test_a_workbook_cell_check_refuses_no_unread_row(cell, code):
+    data = _xlsx([*XLSX_ROWS[:2], [None, "BC12_Feed", None, cell, 0], *XLSX_ROWS[3:]])
+
+    refused, context = _refused(data, _layout("xlsx"))
+    result = execute(data, _layout("xlsx", unread_rows=FEED), timezone=None)
+
+    assert (refused, context["cell"]) == (code, "'Vessel 1'!D5")
+    assert result["success"], result.get("error")
+    assert result["metadata"]["accounting"]["unread_row_numbers"] == UNREAD_ROWS["xlsx"]
 
 
 def test_a_text_matches_the_trimmed_cell_exactly_case_included():

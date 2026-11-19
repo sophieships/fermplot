@@ -23,7 +23,7 @@ class Unread:
         if self.rule is None:
             return False
         text = cell_text(cells[self.rule.column]).strip()
-        if text not in self.rule.texts:
+        if not self.rule.holds(text):
             return False
         self.rows.append(index + 1)
         self.found.add(text)
