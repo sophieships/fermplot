@@ -13,10 +13,12 @@ from sqlalchemy.exc import DataError, IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.api.command_routes import run_platform_command
+from app.api.refusals import coded_validation_responses
 from app.core.auth import require_auth
 from app.core.authorization import require_platform_admin
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
+from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import AuditAction, TargetType, Unit
 from app.schemas.auth import Principal
 from app.schemas.units import UnitChainItem, UnitDetailResponse, UnitResponse, UnitUpdate
@@ -30,6 +32,8 @@ from app.services.scientific_rate_units import (
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+_FACTOR_NOT_POSITIVE = "conversion_factor_not_positive"
 
 
 def _build_base_unit_chain(unit: Unit) -> list[UnitChainItem]:
@@ -236,6 +240,9 @@ def _stage_unit_update(
 @router.put(
     "/units/{unit_id}",
     response_model=UnitDetailResponse,
+    responses=coded_validation_responses(
+        _FACTOR_NOT_POSITIVE, field={"type": "string", "const": "conversion_factor"}
+    ),
     dependencies=[Depends(require_platform_admin)],
 )
 @limiter.limit(WRITE_LIMIT)
@@ -247,6 +254,8 @@ def update_unit(
     db: Session = Depends(get_db),
 ) -> UnitDetailResponse:
     """Update the conversion metadata for a unit."""
+    if update.factor_ratio is not None and update.factor_ratio <= 0:
+        raise Refusal(RefusalKind.INVALID, _FACTOR_NOT_POSITIVE, field="conversion_factor")
     audit = AuditContext.from_request(request, actor)
     return run_platform_command(
         db,

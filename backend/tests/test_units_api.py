@@ -83,11 +83,6 @@ def test_unit_update_rejects_empty_payload():
         UnitUpdate()
 
 
-def test_unit_update_rejects_zero_conversion_factor():
-    with pytest.raises(ValidationError, match="conversion_factor must be non-zero"):
-        UnitUpdate(conversion_factor=0)
-
-
 def test_unit_update_rejects_clearing_factor_while_base_unit_kept():
     with pytest.raises(ValidationError, match="Cannot clear conversion_factor"):
         UnitUpdate(conversion_factor=None)
@@ -136,8 +131,3 @@ def test_unit_update_keeps_a_json_integer_exact_and_rejects_booleans():
         UnitUpdate(conversion_factor=True)
     with pytest.raises(ValidationError, match="cannot be a boolean"):
         UnitUpdate(conversion_offset=False)
-
-
-def test_unit_update_rejects_zero_factor_written_as_text():
-    with pytest.raises(ValidationError, match="conversion_factor must be non-zero"):
-        UnitUpdate(conversion_factor="0/5")
