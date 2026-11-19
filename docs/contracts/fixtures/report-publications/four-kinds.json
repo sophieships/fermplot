@@ -629,7 +629,7 @@
         "page_break_before": false
       },
       "definition_hash": "6cce0ef17b23415ba037fba35f5e75ab32a37e612f84f18184f3b12da00ed78f",
-      "payload_hash": "0dac4f6a6101e242fa39ce64e57f63aa340c2a1c624648bb572c7e525839c371",
+      "payload_hash": "36764c1d0c173ff3678e70956cdd3d39e53ee6f6a9550ecefd6ee03dcaa408a9",
       "presentation_hash": "38b6a0f210ac2b6e0940b041a62af8769f8e606e7afe364b1191b23d6d783f55",
       "input_vector_hash": "1801449e9cf92b29a76e9d6626de94c543b505b78d1192dca00ebb195450296f",
       "payload": {
@@ -639,15 +639,19 @@
           {
             "analysis_result_id": "ad8c2049-cac2-4c72-9093-2dee4e5762b9",
             "analysis_run_id": "4bcec351-40ef-4434-82a9-956ea2fdc9fa",
+            "block_label": null,
             "input_manifest_id": "85c808a0-ec2a-4f30-bb71-acf782c3e761",
             "run_id": "64810e7e-e135-4bac-88bb-76d9e68a1663",
+            "sample_role": "control",
             "value": 3.0
           },
           {
             "analysis_result_id": "feb417ab-bb4c-4c51-b67d-b8856860441e",
             "analysis_run_id": "1e00c087-2415-4706-b10b-833f72d59b33",
+            "block_label": null,
             "input_manifest_id": "8fad1641-6bc4-42c4-9ced-4d4ef82e216b",
             "run_id": "3f54e5fe-b557-4c42-8ee3-fd0e52d5ba77",
+            "sample_role": "treatment",
             "value": 6.0
           }
         ],
@@ -758,7 +762,7 @@
     "items": 4,
     "chart_panels": 1,
     "retained_points": 6,
-    "payload_bytes": 13361,
+    "payload_bytes": 13449,
     "warnings": 0
   },
   "warnings": [],

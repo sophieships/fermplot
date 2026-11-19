@@ -275,9 +275,15 @@ class ResponseTablePayload(Closed):
 
 
 class KpiContributor(Closed):
-    """One eligible run whose retained scalar contributed to the reported value."""
+    """One eligible run whose retained scalar contributed to the reported value.
+
+    ``sample_role`` and ``block_label`` are the run's planned unit as declared at capture;
+    a null role means the run had no planned unit.
+    """
 
     run_id: UUID
+    sample_role: SampleRole | None
+    block_label: str | None
     value: FiniteFloat
     analysis_run_id: UUID
     analysis_result_id: UUID

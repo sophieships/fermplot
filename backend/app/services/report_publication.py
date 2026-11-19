@@ -40,6 +40,7 @@ from app.models.domain import (
     ReportPublication,
     ReportPublicationCitation,
     ReportPublicationItem,
+    ScientificManifestSource,
     TargetType,
 )
 from app.schemas.artifacts import (
@@ -358,8 +359,14 @@ def _manifest_item(
     )
 
 
-def _evidence(db: Session, items: list[PinnedItem], catalogue_epoch: int) -> PublicationEvidence:
+def _evidence(
+    db: Session, workspace_id: UUID, items: list[PinnedItem], catalogue_epoch: int
+) -> PublicationEvidence:
     """Assemble the shared cohort, context, conditions, specs and sources from the pins.
+
+    A KPI has no matrix row and no data source edge, so its contributors supply the
+    conditions they froze at capture and their scalar manifests supply the original
+    uploads.
 
     Raises:
         HTTPException: 409 ``publication_source_unverified`` when a pinned source has
@@ -369,6 +376,8 @@ def _evidence(db: Session, items: list[PinnedItem], catalogue_epoch: int) -> Pub
     experiments: dict[UUID, int] = {}
     spec_versions: dict[UUID, UUID] = {}
     sources: dict[UUID, str | None] = {}
+    conditions: dict[UUID, ConditionPin] = {}
+    scalar_manifests: set[UUID] = set()
     for item in items:
         for edge in item.edges:
             if edge.edge_kind in ("run", "response_result"):
@@ -379,16 +388,6 @@ def _evidence(db: Session, items: list[PinnedItem], catalogue_epoch: int) -> Pub
                 spec_versions[edge.spec_version_id] = edge.response_id
             if edge.edge_kind == "data_source":
                 sources[edge.data_source_id] = edge.source_sha256
-    unverified = sorted(str(source) for source, digest in sources.items() if digest is None)
-    if unverified:
-        raise PublicationRefused(409, "publication_source_unverified", data_source_ids=unverified)
-    fingerprints = {
-        item.payload.catalog_fingerprint
-        for item in items
-        if isinstance(item.payload, SeriesPayload)
-    }
-    conditions: dict[UUID, ConditionPin] = {}
-    for item in items:
         if isinstance(item.payload, ResponseTablePayload):
             for row in item.payload.matrix.rows:
                 if row.unit is not None:
@@ -397,6 +396,32 @@ def _evidence(db: Session, items: list[PinnedItem], catalogue_epoch: int) -> Pub
                         sample_role=row.unit.sample_role,
                         block_label=row.unit.block_label,
                     )
+        if isinstance(item.payload, KpiPayload):
+            for contributor in item.payload.contributors:
+                scalar_manifests.add(contributor.input_manifest_id)
+                if contributor.sample_role is not None:
+                    conditions[contributor.run_id] = ConditionPin(
+                        run_id=contributor.run_id,
+                        sample_role=contributor.sample_role,
+                        block_label=contributor.block_label,
+                    )
+    if scalar_manifests:
+        for data_source_id, sha256 in db.execute(
+            select(ScientificManifestSource.data_source_id, ScientificManifestSource.sha256).where(
+                ScientificManifestSource.manifest_id.in_(scalar_manifests),
+                ScientificManifestSource.workspace_id == workspace_id,
+                ScientificManifestSource.role == "original_upload",
+            )
+        ).tuples():
+            sources[data_source_id] = sha256
+    unverified = sorted(str(source) for source, digest in sources.items() if digest is None)
+    if unverified:
+        raise PublicationRefused(409, "publication_source_unverified", data_source_ids=unverified)
+    fingerprints = {
+        item.payload.catalog_fingerprint
+        for item in items
+        if isinstance(item.payload, SeriesPayload)
+    }
     specs = (
         db.scalars(
             select(ExperimentResponseSpecVersion)
@@ -588,7 +613,7 @@ def publish(
         title=board.title,
         mode=board.mode,
         items=manifest_items,
-        evidence=_evidence(db, items, current.catalogue_epoch),
+        evidence=_evidence(db, workspace_id, items, current.catalogue_epoch),
         counts=PublicationCounts(
             items=len(items),
             chart_panels=panels,

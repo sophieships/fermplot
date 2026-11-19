@@ -62,7 +62,10 @@ authorship, its resolved citations and, for a response table, the coverage count
 consumed run at its canonical revision, the catalogue epoch and fingerprint, every study
 context revision, the declared condition of every planned run, every response
 specification version with its digest and method, and every retained source by
-identity and SHA-256. The manifest names the publisher, the publication instant, the
+identity and SHA-256. A response table supplies the conditions of its planned rows and a
+time series the sources it parsed. A KPI supplies the role and block each planned
+contributor froze at capture, and the original uploads its contributors' scalar manifests
+pinned. The manifest names the publisher, the publication instant, the
 renderer profile `publication-v1`, the four acknowledgements and the distinct authors.
 It carries no secret, storage path or audit transcript.
 

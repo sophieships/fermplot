@@ -372,6 +372,10 @@ describe('kpi rendering', () => {
     expect(rendering.kpi?.text).toBe('4.5 g/L-artifact');
     expect(rendering.kpi?.statistic).toBe('Mean');
     expect(rendering.tables[0].rows.map((row) => row.cells[1].value)).toEqual([3, 6]);
+    expect(rendering.tables[0].rows.map((row) => row.cells[0].detail)).toEqual([
+      'Control - No block declared',
+      'Treatment - No block declared',
+    ]);
     const facts = Object.fromEntries(rendering.facts.map((fact) => [fact.label, fact.value]));
     expect(facts.Denominators).toBe('2 eligible of 2 candidates');
   });

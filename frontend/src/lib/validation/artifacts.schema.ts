@@ -7,7 +7,11 @@ import {
   UuidSchema,
 } from './common.schema';
 import { RevisionSchema } from './experiments.schema';
-import { DigestSchema, PreparedStudySchema } from './prepared-study.schema';
+import {
+  DigestSchema,
+  PreparedSampleRoleSchema,
+  PreparedStudySchema,
+} from './prepared-study.schema';
 import {
   ProcessPhaseSchema,
   RunComparisonMissingSeriesSchema,
@@ -344,6 +348,8 @@ export const ResponseTablePayloadSchema = z
 const KpiContributorSchema = z
   .object({
     run_id: UuidSchema,
+    sample_role: PreparedSampleRoleSchema.nullable(),
+    block_label: z.string().nullable(),
     value: z.number().finite(),
     analysis_run_id: UuidSchema,
     analysis_result_id: UuidSchema,
@@ -360,7 +366,7 @@ export const KpiPayloadSchema = z
     objective: z.string(),
     statistic: KpiStatisticSchema,
     block_label: z.string().nullable(),
-    sample_role: z.enum(['treatment', 'control', 'blank', 'unclassified']).nullable(),
+    sample_role: PreparedSampleRoleSchema.nullable(),
     value: z.number().finite().nullable(),
     unit_symbol: z.string().nullable(),
     candidate_count: CountSchema,

@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
 from app.models.domain import (
     Board,
+    DataSource,
     ExperimentResponseResult,
     Measurement,
     MeasurementChannel,
@@ -123,6 +124,31 @@ def test_a_human_scientist_publishes_exact_pins_the_manifest_reproduces(study):
 
     second = _published(study, items).json()["result"]["id"]
     assert _detail(study, second)["publication"]["edition_number"] == 2
+
+
+def test_a_kpi_only_edition_pins_its_contributors_conditions_and_uploads(study):
+    control, treatment = study.run_ids
+    kpi, kpi_head = _artifact(study, _kpi_spec(study))
+    _place(study, [_pin("kpi", kpi, kpi_head)])
+    published = _published(study, [_pin("kpi", kpi, kpi_head)])
+
+    detail = _detail(study, published.json()["result"]["id"])
+    manifest = PublicationManifest.model_validate_json(json.dumps(detail["manifest"]))
+    contributors = manifest.items[0].payload.contributors
+    assert [item.run_id for item in contributors if item.sample_role == "control"] == [control]
+    assert {
+        (pin.run_id, pin.sample_role, pin.block_label) for pin in manifest.evidence.conditions
+    } == {(control, "control", None), (treatment, "treatment", None)}
+    with Session(study.engine) as db:
+        uploads = set(
+            db.execute(
+                select(DataSource.id, DataSource.checksum).where(
+                    DataSource.run_id.in_(study.run_ids)
+                )
+            ).all()
+        )
+    assert len(uploads) == 2
+    assert {(pin.data_source_id, pin.source_sha256) for pin in manifest.evidence.sources} == uploads
 
 
 def test_later_changes_never_move_old_pins(study):
