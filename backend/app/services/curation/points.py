@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -18,6 +18,7 @@ from app.models.domain import (
 )
 from app.services.audit_snapshots import MeasurementSnapshot
 from app.services.channel_fetch import fetch_stored_channels
+from app.services.curation_errors import CurationConflictError
 from app.services.curation_target_identity import SourceCell
 
 
@@ -54,7 +55,41 @@ class CurationPoint:
             "value_numeric": self.value,
             "measurement_type_id": str(self.measurement_type_id),
             "measurement_type_version": self.measurement_type_version,
+            "unit": self.unit,
         }
+
+
+def channel_changed(
+    seen: Mapping[str, object], measurement_type_id: UUID, unit: str | None
+) -> bool:
+    """Return whether a point on this metric and unit is on other ones than ``seen`` names.
+
+    ``seen`` is the metric and unit a caller read for the point, or an action's snapshot of
+    it. A snapshot recorded before snapshots held the unit names only the metric.
+    """
+    if seen.get("measurement_type_id") != str(measurement_type_id):
+        return True
+    return "unit" in seen and seen["unit"] != unit
+
+
+def refuse_changed_channel(point: CurationPoint, seen: Mapping[str, object]) -> None:
+    """Refuse a value write made against another metric or unit than the point's.
+
+    Raises:
+        CurationConflictError: ``point_channel_changed``, with the point's current metric
+            and unit.
+    """
+    if channel_changed(seen, point.measurement_type_id, point.unit):
+        raise CurationConflictError(
+            "The point's metric or unit changed after it was read",
+            "point_channel_changed",
+            message=(
+                "The metric or unit of this measurement changed after it was loaded. "
+                "Review the measurement again before editing its value."
+            ),
+            measurement_type_id=str(point.measurement_type_id),
+            unit=point.unit,
+        )
 
 
 def read_points(

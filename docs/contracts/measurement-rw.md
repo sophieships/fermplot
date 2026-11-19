@@ -155,6 +155,10 @@ this section is the spec those commits must satisfy.
 - A correction that waited behind a reprocess of the same data source applies to
   the new generation when the cell is still there. A value edit also needs the cell's
   metric and unit to be the ones it names ("Value edit guard").
+- An action that sets a value (`edit_value`, or the `reverse_action` of one) is replayed
+  only when the column of each target cell is on the metric and unit its after-state
+  names. Otherwise it is an orphan with `channel_changed`. A quality mark, a restore and
+  their reversals replay whatever the column's metric or unit.
 - Each replayed action appends one `curation_replayed` audit event. The audit key
   is `<job>:<attempt>:<event>`, so a retried attempt does not duplicate events.
 - `remap_metric` triggers this replay like any other reprocess and reports the
@@ -237,6 +241,7 @@ a vanished cell when it is not one:
 | `identity_rejected` | a stored target identity is rejected; `rejected_identity` holds the message |
 | `after_state_names_no_cell` | the action was recorded when a snapshot named a measurement row id, so its after-state cannot be laid on a source cell |
 | `after_state_incomplete` | the after-state holds no snapshot, or no quality, for a target cell |
+| `channel_changed` | the action sets a value, and the column of a target cell is now on another metric or unit than the after-state names |
 
 An action with `after_state_names_no_cell` holds no override after the reprocess, so its
 points read as the generation stored them until a person applies the correction again.
@@ -331,6 +336,19 @@ and writes no override. This covers an edit sent from a listing read before a re
 an edit that waited behind the remap's reprocess. The status is `409` because the request
 is well formed and the stored state it was made against has changed, as for the other
 changed-state refusals; `412` is kept for an `If-Match` precondition.
+
+Replay and reversal compare in the same way. Each snapshot an action records holds the
+point's `measurement_type_id` and `unit`, so a value replayed or restored is compared with
+the metric and unit it was recorded on:
+
+- Replay orphans an action that sets a value when a target's column is now on another
+  metric or unit (`channel_changed`, "Rejected target identity amendment").
+- A reversal that restores a value refuses with the same `409 point_channel_changed` when
+  a target is now on another metric or unit. A reversal of an orphan restores no value to
+  such a point, as it restores nothing to a missing target, and restores the others.
+
+A snapshot recorded before snapshots held `unit` names only the metric, so it is compared
+on the metric alone.
 
 A quality mark, a restore and a deviation note carry no guard: they mean the same on the
 cell whatever its metric or unit.

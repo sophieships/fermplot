@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from enum import StrEnum
-from typing import TypeAlias, TypedDict, cast
+from typing import NotRequired, TypeAlias, TypedDict, cast
 from uuid import UUID
 
 import numpy as np
@@ -49,6 +49,8 @@ class MeasurementSnapshot(TypedDict):
     value_numeric: float | None
     measurement_type_id: str
     measurement_type_version: int | None
+    # Absent from an action recorded before snapshots held the unit.
+    unit: NotRequired[str | None]
 
 
 class MappingSnapshot(TypedDict):
