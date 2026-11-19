@@ -104,9 +104,8 @@ Each response attempt reserves `RESPONSE_MAX_RETAINED_BYTES` up front (default 2
 Two active attempts per workspace require 4 GiB of allowance at that default. A lower
 allowance fails jobs with `storage_refused`; correcting it requires an explicit new
 recompute, not an automatic retry. Review both the per-workspace allowance and the
-shared volume floor. Job and preview children may map 512 MiB and 1 GiB beyond their
-imports; measure simultaneous resident memory on the target host before selecting
-concurrency.
+shared volume floor. Jobs and previews run in the worker process, under its memory
+limit; measure its resident memory on the target host before selecting concurrency.
 Use `make ci-compose` for the current connection-budget calculation rather than a
 copied total.
 

@@ -27,7 +27,7 @@ readiness status) have no stored moves and are not placed.
 | Ingestion job, uploaded file | `INGESTION_JOB`, `UPLOADED_FILE` (`core/ingestion_status.py`) | `fermplot_guard_ingestion_job_status`, `fermplot_guard_uploaded_file_status` (0057) |
 | Study | `EXPERIMENT_STATUS` (`core/experiment_status.py`) | `fermplot_guard_experiment_status` (0060) |
 | Job | `JOB` (`core/job_status.py`) | `fermplot_guard_job` (0093); [jobs](jobs.md). A materialization request is the subject row of a job: `fermplot_guard_artifact_request` and `fermplot_check_artifact_request_outcome` (0094) keep it immutable and published exactly when its job succeeded. A response job's `response_jobs` row is too: `fermplot_guard_response_job` and `fermplot_check_response_job_outcome` (0096) keep it immutable but for its result, set once, and with a result exactly when its job succeeded |
-| Preview attempt, session, delegated credential | predicates only: `services/attempt_state.py`, `session_live`, `delegated_credential_live` | hand-written guards, below |
+| Session, delegated credential | predicates only: `session_live`, `delegated_credential_live` | hand-written guards, below |
 
 `backend/tests/test_status_machines.py` makes every listed and unlisted move of each
 declared machine against the database.
@@ -44,8 +44,7 @@ A machine with neither is under "Left implicit".
 
 | Machine | Guard (migration) | What it refuses beyond a move |
 |---|---|---|
-| Preview attempt | `fermplot_guard_scientific_preview_attempt` (0026, 0027) | changed identity, a finished preview changed, any edit after release |
-| Preview payload delivery | `fermplot_guard_scientific_preview_attempt` (0027) | a payload written back onto a finished preview, any edit of a released preview but clearing its payload and size; `release_preview_payload` (`services/response_preview.py`) clears it on the first read, so a payload is delivered at most once |
+| Preview payload delivery | `fermplot_guard_response_preview` (0099) | a changed request, digest, plan or deadline, a payload stored while its job is not `running`, a second payload; `release_preview_payload` (`services/response_preview.py`) clears it on the first read, so a payload is delivered at most once |
 | Active pilot catalogue plan | `fermplot_guard_active_pilot_plan`, singleton CHECK (0023); registrations are immutable (`fermplot_refuse_change`, 0023) | a delete, an update whose `control_revision` does not advance by one, a second control row; `activate_registration` (`services/pilot_catalogue_plans.py`) moves the pointer under the row lock and audits it |
 | Storage reservation | `guard_scientific_reservation`, `check_retained_reservations` (0022) | a delete, changed identity, remaining bytes that grow, any change once it leaves `active`, accounting that differs from the volume's |
 | Artifact and board archive | `fermplot_guard_artifact` (0029), `fermplot_guard_board` (0030), `fermplot_guard_archived_board_child` (0069) | a delete, an edit of an archived artifact or board, an item or citation written under an archived board |
@@ -66,7 +65,7 @@ A machine with neither is under "Left implicit".
 | Machine | What enforces it | Why it has no declaration | Tracking |
 |---|---|---|---|
 | Corpus load ledger and item | vocabulary CHECK | an operator runs each load; `make stuck-states` lists a load left `running` | none |
-| Preparation admission | time CHECK, `occupies_slot`, the expiry sweep | a timestamp machine (rule 1); `make stuck-states` lists an expired one | none |
+| Preparation admission | time CHECK, the live count in `admit_preparation`, the expiry sweep | a timestamp machine (rule 1); `make stuck-states` lists an expired one | none |
 | Workspace | vocabulary CHECK | no API changes its state | none |
 | Membership, user account, initiating authority | application code; `fermplot_guard_membership_workspace_status` (0073) refuses an active membership in a workspace that is not active | the auth spec owns them | #1372 |
 | Metric mapping | pairing CHECK (0056) | its state is the pairing of `unit_resolution` and `unit_id` | none |
@@ -103,7 +102,7 @@ paths are relative to `frontend/src/`.
 | Machine | Holder | What enforces it | Tracking |
 |---|---|---|---|
 | Job thread set | `workers/job_threads.py` | the worker's `stopping` event; a thread's death ends the process | none |
-| Reaper ownership | `JobReaper` (`workers/job_loop.py`), `workers/preview_watchdog.py` | lease token fences, and the claims and previews its own loops run | none |
+| Reaper ownership | `JobReaper` (`workers/job_loop.py`) | lease token fences, and the claims its own loops run | none |
 | Ingestion worker thread set | `workers/__main__.py` | one `stopping` event; a thread's death ends the process (`workers/thread_death.py`) | #1943 |
 | Ingestion lease heartbeat | `workers/ingestion.py` | the fenced final write | none |
 | Ingestion queue wakeup | `workers/ingestion.py` | every state has an exit | none |

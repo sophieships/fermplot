@@ -37,7 +37,7 @@ the job and the attempt; finalizing an attempt locks the job and then the attemp
    each move needs, the columns each move also sets, and the shared predicates (terminal,
    active, occupies a slot) as both Python and SQL. For each waiting state it names an
    owner and a deadline. A machine whose state is a combination of nullable timestamps
-   (contained attempts, preparation admissions, delegated credentials) declares its
+   (preparation admissions, delegated credentials) declares its
    predicates and its owner and has no move table.
 2. **A move is one compare-and-set.** A `transition` helper checks the move against the
    declaration, sets the columns the move also sets, adds the caller's fences (current
@@ -183,10 +183,9 @@ it leaves implicit.
   `workers/ingestion_result.py`, `db/corpus/loader.py`) run in the transaction of the job
   that owns the upload. The lock is the fence a compare-and-set would add; the ORM hook and the guard
   trigger still check each pair.
-- **Timestamp machines declare predicates only.** Contained attempts
-  (`services/attempt_state.py`), sessions (`session_live`, `core/auth.py`) and delegated
-  credentials (`delegated_credential_live`, `core/delegated_credentials.py`) have no move
-  table. The response and materialization attempt guards are hand-written: a request has
+- **Timestamp machines declare predicates only.** Sessions (`session_live`,
+  `core/auth.py`) and delegated credentials (`delegated_credential_live`,
+  `core/delegated_credentials.py`) have no move table. The response and materialization attempt guards are hand-written: a request has
   one unreleased attempt, cancellation and exit proof are written once, a lease only moves
   forward, and a finished attempt does not change.
 - **The response job guard stays hand-written.** `fermplot_guard_response_job` also
