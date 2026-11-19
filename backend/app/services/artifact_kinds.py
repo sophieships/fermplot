@@ -397,7 +397,12 @@ def _prepared_edges(
         for run_id in revisions
     )
     for row, cell in pinned:
-        if cell.analysis_run_id is None or cell.analysis_result_id is None:
+        if (
+            cell.analysis_run_id is None
+            or cell.analysis_result_id is None
+            or cell.run_data_revision is None
+            or cell.catalogue_epoch is None
+        ):
             continue
         edges.append(
             {

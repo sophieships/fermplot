@@ -377,7 +377,11 @@ def compare_input_vector(
                 reasons.add("context_changed")
             if edge.catalogue_epoch != current.catalogue_epoch:
                 reasons.add("catalogue_changed")
-        elif edge.edge_kind == "response_result":
+        elif (
+            edge.edge_kind == "response_result"
+            and edge.response_id is not None
+            and edge.run_id is not None
+        ):
             reasons |= cell_reasons(
                 current, edge.response_id, edge.run_id, edge.analysis_result_id
             )
