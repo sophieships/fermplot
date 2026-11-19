@@ -105,7 +105,13 @@ const readings = {
       withheld: null,
     },
   ],
-  accounting: { rows_read: 2, rows_excluded: 0, blank_rows: 0 },
+  accounting: {
+    rows_read: 2,
+    rows_excluded: 0,
+    rows_unread: 0,
+    blank_rows: 0,
+    unread_row_numbers: [] as number[],
+  },
   refusal: null,
   preview_digest: PREVIEW_DIGEST,
 };
@@ -429,4 +435,23 @@ it('leaves out the rows with no time when asked, and has no layout that reads th
 
   await waitFor(() => expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled());
   expect(api.preview.mock.calls[0][1].layout_profile.unread_rows).toEqual(FEED_ROWS);
+});
+
+it('marks in place the rows the preview leaves unread', async () => {
+  api.preview.mockResolvedValue({
+    ...readings,
+    accounting: { ...readings.accounting, rows_unread: 1, unread_row_numbers: [4] },
+  });
+  openReview(fed);
+  const question = await screen.findByRole('group', { name: 'Rows with no time' });
+  expect(screen.queryByRole('rowheader', { name: 'Unread' })).not.toBeInTheDocument();
+
+  fireEvent.click(within(question).getByRole('radio', { name: /^Leave out rows/ }));
+
+  const unread = await screen.findByRole('rowheader', { name: 'Unread' });
+  const cells = within(unread.closest('table') as HTMLTableElement);
+  const shown = cells.getAllByRole('rowheader').map((heading) => heading.textContent);
+  expect(shown).toEqual(['Header', '2', '3', 'Unread', '5']);
+  expect(within(unread.closest('tr') as HTMLTableRowElement).getByText('BC12_Feed')).toBeVisible();
+  expect(screen.getByText(/1 unread/)).toBeVisible();
 });

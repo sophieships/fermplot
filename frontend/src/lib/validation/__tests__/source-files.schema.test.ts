@@ -1,11 +1,12 @@
 import { expect, it } from 'vitest';
-import { SourceFileInspectionSchema } from '../source-files.schema';
+import { SourceFileInspectionSchema, SourceFilePreviewSchema } from '../source-files.schema';
 import { expectSnapshotVocabulary, fieldSchema } from './openapi-snapshot';
 import {
   offlineTableInspection,
   readmeInspection,
   workbookInspection,
 } from './source-file-fixtures';
+import { PREVIEW_DIGEST } from './source-profile-fixtures';
 
 it('reads a workbook inspection with its sheets, groups and table question', () => {
   const parsed = SourceFileInspectionSchema.parse(workbookInspection);
@@ -38,6 +39,26 @@ it('reads a workbook inspected again from another table, and one refused', () =>
   const refused = SourceFileInspectionSchema.parse(readmeInspection);
   expect([refused.container, refused.refusal?.code]).toEqual([null, 'layout_not_tabular']);
   expect(refused.sheets).toHaveLength(4);
+});
+
+it('reads the rows a preview leaves unread', () => {
+  const accounting = {
+    total_rows: 9,
+    preamble_rows: 0,
+    header_row: 1,
+    units_row: 2,
+    rows_read: 5,
+    rows_excluded: 0,
+    rows_unread: 2,
+    blank_rows: 0,
+    unread_row_numbers: [5, 8],
+    sheet: 'Sheet1',
+  };
+  const preview = { schema_version: 1, preview_digest: PREVIEW_DIGEST, series: [], refusal: null };
+
+  const parsed = SourceFilePreviewSchema.parse({ ...preview, accounting });
+
+  expect(parsed.accounting?.unread_row_numbers).toEqual([5, 8]);
 });
 
 it.each([

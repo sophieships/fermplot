@@ -138,7 +138,13 @@ export const SourceFilePreviewSchema = z.object({
   preview_digest: DigestSchema,
   series: z.array(SeriesSchema),
   accounting: z
-    .object({ rows_read: CountSchema, rows_excluded: CountSchema, blank_rows: CountSchema })
+    .object({
+      rows_read: CountSchema,
+      rows_excluded: CountSchema,
+      rows_unread: CountSchema,
+      blank_rows: CountSchema,
+      unread_row_numbers: z.array(RowSchema),
+    })
     .nullable(),
   refusal: RefusalSchema.nullable(),
 });

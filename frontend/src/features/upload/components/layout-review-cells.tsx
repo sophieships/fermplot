@@ -1,21 +1,29 @@
 import type { SourceFileInspection } from '@/lib/validation/source-files.schema';
 import { cn } from '@/lib/utils';
 
-function rowLabel(row: number, header: number, units: number | null): string | null {
+function rowLabel(
+  row: number,
+  header: number,
+  units: number | null,
+  unread: ReadonlySet<number>
+): string | null {
   if (row === header) return 'Header';
-  return row === units ? 'Units' : null;
+  if (row === units) return 'Units';
+  return unread.has(row) ? 'Unread' : null;
 }
 
-/** The file's own first rows, with the header and units rows and the time columns marked. */
+/** The file's own first rows, with the header, units and unread rows and the time columns marked. */
 export function LayoutReviewCells({
   sample,
   headerRow,
   unitsRow,
+  unreadRows,
   timeColumns,
 }: {
   sample: SourceFileInspection['sample'];
   headerRow: number | null;
   unitsRow: number | null;
+  unreadRows: ReadonlySet<number>;
   timeColumns: ReadonlySet<number>;
 }) {
   const header = sample[0];
@@ -36,10 +44,23 @@ export function LayoutReviewCells({
             </tr>
           )}
           {sample.map((line) => {
-            const label = rowLabel(line.row, header.row, unitsRow);
+            const label = rowLabel(line.row, header.row, unitsRow, unreadRows);
+            const unread = label === 'Unread';
             return (
-              <tr key={line.row} className={cn('border-t', label && 'bg-muted font-semibold')}>
-                <th scope="row" className="text-muted-foreground px-2 py-1 text-right font-normal">
+              <tr
+                key={line.row}
+                className={cn(
+                  'border-t',
+                  unread ? 'text-muted-foreground/60 italic' : label && 'bg-muted font-semibold'
+                )}
+              >
+                <th
+                  scope="row"
+                  className={cn(
+                    'px-2 py-1 text-right font-normal',
+                    !unread && 'text-muted-foreground'
+                  )}
+                >
                   {label ?? line.row}
                 </th>
                 {line.cells.map((cell, position) => (
@@ -48,7 +69,7 @@ export function LayoutReviewCells({
                     key={position}
                     className={cn(
                       'whitespace-nowrap px-2 py-1',
-                      timeColumns.has(position) && 'bg-primary/10'
+                      timeColumns.has(position) && !unread && 'bg-primary/10'
                     )}
                   >
                     {cell}

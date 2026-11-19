@@ -186,6 +186,7 @@ export function LayoutReview({
         sample={sample}
         headerRow={inspection.data.header_row}
         unitsRow={header && draft.fields.units === 'row_below_header' ? header.row + 1 : null}
+        unreadRows={new Set(current?.preview.accounting?.unread_row_numbers)}
         timeColumns={timeColumns(draft, proposal)}
       />
       {review.tableConfirmed &&
