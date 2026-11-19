@@ -155,9 +155,11 @@ The shared `prepare_study` projection resolves the entire selected supported coh
 before matrix paging. `resolved_run_ids` identifies that ordered cohort, `totals` reports
 complete disjoint role/block/archive/membership groups, and `unexecuted_units` counts
 active empty planned units separately. No empty unit manufactures a Run. Numerical
-freshness compares active spec/version/method implementation, Run revision, catalogue
-epoch and active plan ID/digest; study context or name edits never stale unchanged
-numbers. An immutable scalar outcome and frozen consumed output/acquisition labels
+freshness compares active spec/version/method implementation, resolver implementation,
+Run revision, catalogue epoch and active plan ID/digest; study context or name edits
+never stale unchanged numbers. `stale_reasons` (`services/response_dependencies.py`) is
+the one comparison, and a saved table or KPI artifact judges its cells with it
+([artifacts](artifacts.md)). An immutable scalar outcome and frozen consumed output/acquisition labels
 remain separate from freshness and the latest operational job state. Unusable retained
 payload is unavailable, not a fabricated missing scientific result. File integrity is
 not verified by this read.

@@ -28,6 +28,7 @@ from app.db.database import engine, scientific_read_session
 from app.models.domain import (
     Artifact,
     ArtifactDependency,
+    ArtifactEdgeKind,
     ArtifactInputManifest,
     ArtifactMaterialization,
     ArtifactVersion,
@@ -62,6 +63,13 @@ from app.services.audit import log_event
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.experiment_responses import latest_spec_versions
 from app.services.initiating_authority import initiating_authority_fields
+from app.services.pilot_catalogue_plans import active_plan
+from app.services.response_dependencies import (
+    CurrentCellInputs,
+    PublishedResult,
+    published_results,
+    stale_reasons,
+)
 from app.services.scientific_catalog import locked_catalog_epoch, read_catalog_epoch
 
 # A freshness filter is computed, not indexed, so one request examines a bounded
@@ -112,10 +120,11 @@ class FrozenEdge:
     """
 
     edge_kind: str
+    manifest_id: UUID | None = None
     run_id: UUID | None = None
     experiment_id: UUID | None = None
     response_id: UUID | None = None
-    spec_version_id: UUID | None = None
+    analysis_result_id: UUID | None = None
     materialization_id: UUID | None = None
     data_revision: int | None = None
     context_revision: int | None = None
@@ -129,7 +138,7 @@ def frozen_edge(edge: dict) -> FrozenEdge:
         run_id=edge.get("run_id"),
         experiment_id=edge.get("experiment_id"),
         response_id=edge.get("response_id"),
-        spec_version_id=edge.get("spec_version_id"),
+        analysis_result_id=edge.get("analysis_result_id"),
         materialization_id=edge.get("materialization_id"),
         data_revision=edge.get("data_revision"),
         context_revision=edge.get("context_revision"),
@@ -138,24 +147,74 @@ def frozen_edge(edge: dict) -> FrozenEdge:
 
 
 @dataclass(frozen=True)
+class ActiveSpec:
+    """The newest spec version of one response."""
+
+    id: UUID
+    version: int
+    method: str
+
+
+Cell = tuple[UUID, UUID]
+
+
+@dataclass(frozen=True)
 class InputVector:
-    """Current bounded identity of everything one materialization consumed."""
+    """Current bounded identity of everything one materialization consumed.
+
+    ``results`` and ``uncomputed`` are keyed by response and run: the result each pinned
+    cell's pointer names now, and, per stored manifest, the cells that had none.
+    """
 
     run_revisions: dict[UUID, int]
     archived_runs: frozenset[UUID]
     experiment_revisions: dict[UUID, int]
     archived_experiments: frozenset[UUID]
-    active_spec_versions: dict[UUID, UUID]
+    active_specs: dict[UUID, ActiveSpec]
     retired_responses: frozenset[UUID]
     archived_citations: frozenset[UUID]
     catalogue_epoch: int
+    plan: tuple[UUID, str] | None
+    results: dict[Cell, PublishedResult]
+    uncomputed: dict[UUID, tuple[Cell, ...]]
 
 
 Edges = Sequence[ArtifactDependency | FrozenEdge]
 
 
-def _pinned(edges: Edges, attribute: str) -> list[UUID]:
-    return sorted({getattr(edge, attribute) for edge in edges if getattr(edge, attribute)}, key=str)
+def _pinned(edges: Edges, attribute: str, also: Sequence[UUID] = ()) -> list[UUID]:
+    pinned = {getattr(edge, attribute) for edge in edges if getattr(edge, attribute)}
+    return sorted(pinned.union(also), key=str)
+
+
+def _uncomputed_cells(
+    db: Session, workspace_id: UUID, edges: Edges
+) -> dict[UUID, tuple[Cell, ...]]:
+    """Read the cells each stored prepared-study manifest recorded as having no result."""
+    manifests = {
+        edge.manifest_id
+        for edge in edges
+        if edge.edge_kind == ArtifactEdgeKind.EXPERIMENT and edge.manifest_id is not None
+    }
+    if not manifests:
+        return {}
+    rows = db.execute(
+        select(
+            ArtifactInputManifest.id, ArtifactInputManifest.selection["uncomputed_cells"]
+        ).where(
+            ArtifactInputManifest.id.in_(manifests),
+            ArtifactInputManifest.workspace_id == workspace_id,
+        )
+    ).all()
+    return {
+        manifest_id: tuple(
+            (UUID(group["response_id"]), UUID(run_id))
+            for group in groups
+            for run_id in group["run_ids"]
+        )
+        for manifest_id, groups in rows
+        if groups
+    }
 
 
 def read_input_vector(
@@ -173,11 +232,15 @@ def read_input_vector(
     study exclusively while they wait for the run.
 
     Cited materializations are immutable and are read without a lock: archiving the
-    artifact that owns one changes no byte of the evidence a citation pins.
+    artifact that owns one changes no byte of the evidence a citation pins. The active
+    plan and the result pointers of the pinned cells are read without a lock too; one
+    that moves after this read shows on the next freshness read.
     """
-    runs = _pinned(edges, "run_id")
+    uncomputed = _uncomputed_cells(db, workspace_id, edges)
+    empty = [cell for cells in uncomputed.values() for cell in cells]
+    runs = _pinned(edges, "run_id", [run_id for _, run_id in empty])
     experiments = _pinned(edges, "experiment_id")
-    responses = _pinned(edges, "response_id")
+    responses = _pinned(edges, "response_id", [response_id for response_id, _ in empty])
     citations = _pinned(edges, "materialization_id")
     run_statement = select(Run.id, Run.data_revision, Run.status).where(
         Run.id.in_(runs), Run.workspace_id == workspace_id
@@ -192,14 +255,18 @@ def read_input_vector(
         experiment_statement = experiment_statement.with_for_update(read=True)
     experiment_rows = db.execute(experiment_statement).all() if experiments else []
     run_rows = db.execute(run_statement).all() if runs else []
-    active: dict[UUID, UUID] = {}
+    active: dict[UUID, ActiveSpec] = {}
     retired: set[UUID] = set()
+    plan = None
+    results: dict[Cell, PublishedResult] = {}
     if responses:
         newest = latest_spec_versions(responses).subquery()
         response_statement = (
             select(
                 ExperimentResponseSpecVersion.response_id,
                 ExperimentResponseSpecVersion.id,
+                ExperimentResponseSpecVersion.version,
+                ExperimentResponseSpecVersion.method,
                 ExperimentResponseDefinition.retired_at,
             )
             .join(newest, newest.c.id == ExperimentResponseSpecVersion.id)
@@ -216,10 +283,14 @@ def read_input_vector(
                 of=[ExperimentResponseSpecVersion, ExperimentResponseDefinition],
             )
         rows = db.execute(response_statement).all()
-        for response_id, spec_version_id, retired_at in rows:
-            active[response_id] = spec_version_id
+        for response_id, spec_version_id, version, method, retired_at in rows:
+            active[response_id] = ActiveSpec(spec_version_id, version, method)
             if retired_at is not None:
                 retired.add(response_id)
+        admitting = active_plan(db)
+        if admitting is not None:
+            plan = (admitting.registration.id, admitting.registration.plan_digest)
+        results = published_results(db, workspace_id, responses, runs)
     archived_citations: set[UUID] = set()
     if citations:
         archived_citations = set(
@@ -239,10 +310,47 @@ def read_input_vector(
         archived_runs=frozenset(row[0] for row in run_rows if row[2] == ARCHIVED_RUN_STATUS),
         experiment_revisions={row[0]: int(row[1]) for row in experiment_rows},
         archived_experiments=frozenset(row[0] for row in experiment_rows if row[2] == "archived"),
-        active_spec_versions=active,
+        active_specs=active,
         retired_responses=frozenset(retired),
         archived_citations=frozenset(archived_citations),
         catalogue_epoch=locked_catalog_epoch(db) if lock else read_catalog_epoch(db),
+        plan=plan,
+        results=results,
+        uncomputed=uncomputed,
+    )
+
+
+def cell_reasons(
+    current: InputVector, response_id: UUID, run_id: UUID, analysis_result_id: UUID | None
+) -> set[DataStateReason]:
+    """Judge one pinned response cell, computed or empty, as the study matrix would now.
+
+    A cell whose pointer names another result than the pinned one, or any result where
+    none was pinned, is ``result_changed``. Otherwise the pinned result is the published
+    one and is stale for exactly the reasons the matrix reports.
+    """
+    if response_id in current.retired_responses:
+        return {"source_removed"}
+    published = current.results.get((response_id, run_id))
+    if (published.analysis_result_id if published else None) != analysis_result_id:
+        return {"result_changed"}
+    if published is None:
+        return set()
+    active = current.active_specs.get(response_id)
+    plan_id, plan_digest = current.plan or (None, None)
+    return set(
+        stale_reasons(
+            published.consumed,
+            CurrentCellInputs(
+                spec_version_id=active.id if active else None,
+                spec_version=active.version if active else None,
+                method=active.method if active else None,
+                run_data_revision=current.run_revisions.get(run_id),
+                catalogue_epoch=current.catalogue_epoch,
+                plan_registration_id=plan_id,
+                plan_digest=plan_digest,
+            ),
+        )
     )
 
 
@@ -270,19 +378,18 @@ def compare_input_vector(
             if edge.catalogue_epoch != current.catalogue_epoch:
                 reasons.add("catalogue_changed")
         elif edge.edge_kind == "response_result":
-            if edge.response_id in current.retired_responses:
-                unavailable = True
-                reasons.add("source_removed")
-            elif current.active_spec_versions.get(edge.response_id) != edge.spec_version_id:
-                reasons.add("spec_changed")
-            if current.run_revisions.get(edge.run_id) != edge.data_revision:
-                reasons.add("run_changed")
+            reasons |= cell_reasons(
+                current, edge.response_id, edge.run_id, edge.analysis_result_id
+            )
         elif edge.edge_kind == "materialization" and edge.materialization_id in (
             current.archived_citations
         ):
             unavailable = True
             reasons.add("citation_removed")
-    if unavailable:
+    for manifest_id in {edge.manifest_id for edge in edges}:
+        for response_id, run_id in current.uncomputed.get(manifest_id, ()):
+            reasons |= cell_reasons(current, response_id, run_id, None)
+    if unavailable or "source_removed" in reasons:
         return "unavailable", sorted(reasons)
     return ("stale" if reasons else "fresh"), sorted(reasons)
 
@@ -692,15 +799,36 @@ def fence_prepared(
     this publication wrong. Readers still see that archival on the freshness axis as
     ``citation_removed``.
 
+    A response cell is fenced on its judgement, not on being fresh: evidence may be
+    published over a cell the matrix already shows as stale, and is then stale itself.
+    What refuses is a cell whose result or whose reasons differ from the prepared ones.
+
     Raises:
-        InputsChanged: A pinned run, study, response spec or the catalogue epoch moved
+        InputsChanged: A pinned run, study, response cell or the catalogue epoch moved
             between preparation and this transaction. Nothing is published.
     """
-    frozen = [frozen_edge(edge) for item in prepared for edge in item.edges]
-    _, reasons = compare_input_vector(
-        frozen, read_input_vector(db, workspace_id, frozen, lock=True)
-    )
-    if set(reasons) - {"citation_removed"}:
+    cells = [cell for item in prepared for cell in item.cells]
+    frozen = [
+        frozen_edge(edge)
+        for item in prepared
+        for edge in item.edges
+        if edge["edge_kind"] != ArtifactEdgeKind.RESPONSE_RESULT
+    ]
+    pinned_cells = [
+        FrozenEdge(
+            edge_kind=ArtifactEdgeKind.RESPONSE_RESULT,
+            response_id=cell.response_id,
+            run_id=cell.run_id,
+        )
+        for cell in cells
+    ]
+    current = read_input_vector(db, workspace_id, [*frozen, *pinned_cells], lock=True)
+    _, reasons = compare_input_vector(frozen, current)
+    if set(reasons) - {"citation_removed"} or any(
+        cell_reasons(current, cell.response_id, cell.run_id, cell.analysis_result_id)
+        != cell.reasons
+        for cell in cells
+    ):
         raise InputsChanged()
 
 
@@ -722,6 +850,7 @@ def insert_materialization(
         definition_hash=prepared.definition_hash,
         input_vector_hash=prepared.input_vector_hash,
         presentation_hash=prepared.presentation_hash,
+        payload_hash=prepared.payload_hash,
     )
     existing = db.scalar(
         select(ArtifactMaterialization).where(

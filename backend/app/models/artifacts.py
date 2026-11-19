@@ -338,7 +338,8 @@ class ArtifactInputManifest(Base):
         manifest_kind: Which typed input family the manifest describes.
         schema_version: Closed manifest schema version.
         root_sha256: Canonical digest of the selection and its ordered edges.
-        selection: Normalized effective query, with request defaults made explicit.
+        selection: Normalized effective query, with request defaults made explicit, and
+            for a prepared study the response cells that had no result.
         catalog_fingerprint: Catalogue content fingerprint consumed, when scientific.
         catalogue_epoch: Catalogue epoch consumed, when scientific.
         edge_count: Exact dependency edge cardinality.
@@ -406,7 +407,8 @@ class ArtifactMaterialization(Base):
     read. A database trigger refuses every UPDATE and DELETE, so an existing payload,
     hash or pin cannot change when the artifact is versioned, refreshed or archived.
     Semantic deduplication is ``(version_id, dedup_key)``, which covers definition,
-    inputs and frozen presentation; it is not the transport idempotency key.
+    inputs, frozen presentation and the payload hash; it is not the transport
+    idempotency key.
 
     Attributes:
         id: Materialization identity.
@@ -419,7 +421,7 @@ class ArtifactMaterialization(Base):
         payload_hash: SHA-256 of the canonical payload, computed by the backend.
         presentation_hash: SHA-256 of the frozen presentation the payload was captured under.
         input_vector_hash: SHA-256 of the ordered frozen input identities.
-        dedup_key: Definition, input and presentation identity used for semantic reuse.
+        dedup_key: Definition, input, presentation and payload identity used for reuse.
         warnings: Exact warnings captured with the evidence.
         renderer_profile: Declared render profile the payload targets.
         renderer_build: Build identity of the payload schema that produced it.
