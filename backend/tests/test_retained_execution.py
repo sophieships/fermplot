@@ -255,10 +255,14 @@ def test_publication_context_cannot_cross_sessions_or_transactions(scalar_fixtur
             )
             with Session(fixture.engine) as other, other.begin():
                 with pytest.raises(ValueError, match="another or inactive"):
-                    execution.publish_retained_scalar(other, publication, guard)
+                    execution.publish_retained_scalar(
+                        other, publication, guard, audit=AuditContext.test(fixture.actor)
+                    )
             first.rollback()
             with pytest.raises(ValueError, match="another or inactive"):
-                execution.publish_retained_scalar(first, publication, guard)
+                execution.publish_retained_scalar(
+                    first, publication, guard, audit=AuditContext.test(fixture.actor)
+                )
 
 
 @pytest.mark.integration
@@ -821,7 +825,9 @@ def test_completion_fences_retained_publication_and_replays_pinned_snapshot(reta
                     other, fixture.actor, contested, storage_root=fixture.root
                 )
                 with pytest.raises(DBAPIError) as caught:
-                    execution.publish_retained_scalar(other, publication, contested_guard)
+                    execution.publish_retained_scalar(
+                        other, publication, contested_guard, audit=AuditContext.test(fixture.actor)
+                    )
                 assert "from runs" in caught.value.statement.lower()
                 refusals.append(caught.value.orig.sqlstate)
         return frozen_prepare(db, *args, **kwargs)

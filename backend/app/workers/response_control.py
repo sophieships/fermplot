@@ -24,7 +24,7 @@ from sqlalchemy import Engine, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from app.core.attempt_policies import FAMILY_POLICIES, FamilyPolicy
+from app.core.attempt_policies import FAMILY_POLICIES
 from app.core.authorization import (
     assert_deferred_credential_current,
     assert_live_workspace_authority,
@@ -32,7 +32,7 @@ from app.core.authorization import (
 from app.core.capabilities import configured_capabilities, require_capability_enabled
 from app.core.clock import database_now
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes
-from app.core.env import env_float, env_int
+from app.core.env import env_int
 from app.core.job_status import JobRefusal, JobState
 from app.core.response_job_status import (
     RESPONSE_JOB_KIND,
@@ -86,10 +86,14 @@ from app.workers.attempt_updates import (
 )
 from app.workers.job_kinds import JobKind, register_kind
 from app.workers.job_queue import ClaimGuard, JobClaim, JobRefused
+from app.workers.response_policy import (
+    PUBLICATION_BUDGET_MS,
+    configured_policy,
+    require_lease_outlasts_publication,
+)
 from app.workers.response_run import response_run_state
 
 logger = logging.getLogger(__name__)
-PUBLICATION_BUDGET_MS = 60_000
 BACKEND_APPLICATION_PREFIX = "fermplot-response"
 WORKER_ACTOR = "job-worker"
 _CODES = frozenset(ResponseFailureCode)
@@ -227,7 +231,11 @@ def _advance_pointer(
 
 
 def publish_job_outcome(
-    db: Session, guard: ResponseGuard, published: PublishedScalarExecution, actor: Principal
+    db: Session,
+    guard: ResponseGuard,
+    published: PublishedScalarExecution,
+    actor: Principal,
+    audit: AuditContext,
 ) -> bool:
     """Record the result on the rows the fence holds and end the job ``succeeded``.
 
@@ -249,7 +257,7 @@ def publish_job_outcome(
         raise _refuse(ResponseFailureCode.PUBLICATION_FENCE_FAILED)
     stage_required_audit(
         db,
-        ctx=AuditContext.from_worker(actor.display_name, job_id=job.id),
+        ctx=audit,
         action=AuditAction.UPDATE,
         target_type=TargetType.RESPONSE_JOB,
         target_id=str(job.id),
@@ -315,8 +323,9 @@ def _resolve(control: Engine, claim: JobClaim):
             if subject.dependency_digest is not None else None
         )
         catalogue_plan = registered_plan(plan.registration)
+        audit = AuditContext.from_job(actor, job)
         db.rollback()
-    return request, actor, spec, catalogue_plan, dependencies
+    return request, actor, audit, spec, catalogue_plan, dependencies
 
 
 def _compute(
@@ -329,7 +338,7 @@ def _compute(
     stop: threading.Event,
     wall_deadline_monotonic: float,
 ) -> None:
-    request, actor, spec, plan, dependencies = _resolve(control, claim)
+    request, actor, audit, spec, plan, dependencies = _resolve(control, claim)
     guard = ResponseGuard(
         control, claim, request, stop=stop, wall_deadline_monotonic=wall_deadline_monotonic
     )
@@ -372,8 +381,8 @@ def _compute(
                     )
                     .with_for_update(read=True)
                 ).scalar_one()
-                published = publish_retained_scalar(db, publication, guard)
-                publish_job_outcome(db, guard, published, actor)
+                published = publish_retained_scalar(db, publication, guard, audit=audit)
+                publish_job_outcome(db, guard, published, actor, audit)
                 db.commit()
                 committed = True
     finally:
@@ -457,48 +466,6 @@ def run_attempt(
         control.dispose()
 
 
-def configured_policy() -> FamilyPolicy:
-    """Return the response policy with the lease, heartbeat and deadlines the environment sets."""
-    policy = FAMILY_POLICIES["response"]
-    lease, heartbeat = policy.lease_seconds, policy.heartbeat_seconds
-    sql, wall = policy.sql_deadline_seconds, policy.wall_deadline_seconds
-    if lease is None or heartbeat is None or sql is None or wall is None:
-        raise RuntimeError("The response policy needs a lease, a heartbeat and both deadlines")
-    return replace(
-        policy,
-        lease_seconds=env_int(
-            "RESPONSE_JOB_LEASE_SECONDS", default=lease, minimum=0, blank="default"
-        ),
-        heartbeat_seconds=env_float(
-            "RESPONSE_HEARTBEAT_SECONDS", default=heartbeat, minimum=0, blank="default"
-        ),
-        sql_deadline_seconds=env_int(
-            "RESPONSE_SQL_DEADLINE_SECONDS", default=sql, minimum=0, blank="default"
-        ),
-        wall_deadline_seconds=env_int(
-            "RESPONSE_WALL_DEADLINE_SECONDS", default=wall, minimum=0, blank="default"
-        ),
-    )
-
-
-def require_lease_outlasts_publication() -> None:
-    """Refuse a lease that lapses while a publication holds the job row past one heartbeat.
-
-    Raises:
-        RuntimeError: When the lease is not longer than the publication lock bound plus
-            one heartbeat interval.
-    """
-    policy = configured_policy()
-    lease, heartbeat = policy.lease_seconds or 0, policy.heartbeat_seconds or 0
-    publication = PUBLICATION_BUDGET_MS / 1000
-    if not lease > publication + heartbeat:
-        raise RuntimeError(
-            f"RESPONSE_JOB_LEASE_SECONDS {lease} must be longer than the"
-            f" {publication:g} s publication lock bound plus RESPONSE_HEARTBEAT_SECONDS"
-            f" {heartbeat:g}"
-        )
-
-
 def _configure(kind: JobKind) -> JobKind:
     require_lease_outlasts_publication()
     return replace(
@@ -522,7 +489,7 @@ def _enabled() -> bool:
 def _settled(db: Session, job: Job, code: str) -> None:
     stage_required_audit(
         db,
-        ctx=AuditContext.from_worker(WORKER_ACTOR, job_id=job.id),
+        ctx=AuditContext.from_job(WORKER_ACTOR, job),
         action=AuditAction.UPDATE,
         target_type=TargetType.RESPONSE_JOB,
         target_id=str(job.id),

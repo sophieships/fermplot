@@ -31,6 +31,7 @@ from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.services import retained_execution as execution
 from app.services.acquisitions import ensure_source_segment
+from app.services.audit_context import AuditContext
 from app.services.catalogue_readiness import catalogue_snapshot
 from app.services.retained_reservation import ScalarReservation
 from app.services.retained_storage import retained_file_exclusion
@@ -297,4 +298,6 @@ def publish(fixture, prepared, guard):
             publication = execution.begin_retained_publication(
                 db, fixture.actor, prepared, storage_root=fixture.root
             )
-            return execution.publish_retained_scalar(db, publication, guard)
+            return execution.publish_retained_scalar(
+                db, publication, guard, audit=AuditContext.test(fixture.actor)
+            )

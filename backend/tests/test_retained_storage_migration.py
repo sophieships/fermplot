@@ -10,7 +10,6 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.models.domain import (
-    AuditAction,
     AuditLog,
     RetainedStorageCapacity,
     ScientificStorageBudget,
@@ -18,8 +17,6 @@ from app.models.domain import (
     Workspace,
 )
 from app.schemas.retained_storage_configuration import RetainedStoragePlan
-from app.services.audit import log_event
-from app.services.audit_context import AuditContext
 from app.services.retained_storage import retained_file_exclusion
 from app.services.retained_storage_operations import (
     apply_plan,
@@ -30,6 +27,11 @@ from app.services.retained_storage_operations import (
 from tests.migration_fixtures import _alembic, prepared_target
 
 pytestmark = pytest.mark.integration
+
+_INSERT_AUDIT = text(
+    "INSERT INTO audit_logs (actor, action, target_type, target_id, after_json)"
+    " VALUES ('Synthetic operator', 'create', :target_type, :target_id, CAST(:after AS jsonb))"
+)
 
 
 def test_storage_upgrade_preserves_audit_history_and_applies_measured_capacity(
@@ -45,14 +47,13 @@ def test_storage_upgrade_preserves_audit_history_and_applies_measured_capacity(
             )
             db.flush()
             for kind in (TargetType.RUN, TargetType.PILOT_CATALOGUE_PLAN, TargetType.RESPONSE_JOB):
-                log_event(
-                    db,
-                    ctx=AuditContext(actor_name="Synthetic operator", source="system"),
-                    action=AuditAction.CREATE,
-                    target_type=kind,
-                    target_id=str(uuid4()),
-                    after={"fixture": True},
-                    strict=True,
+                db.execute(
+                    _INSERT_AUDIT,
+                    {
+                        "target_type": kind.value,
+                        "target_id": str(uuid4()),
+                        "after": json.dumps({"fixture": True}),
+                    },
                 )
             db.commit()
             original = db.execute(

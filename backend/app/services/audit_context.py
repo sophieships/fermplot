@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 from uuid import UUID
 
 from app.core.env import env_bool
+
+if TYPE_CHECKING:
+    from app.models.domain import Job
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +37,11 @@ def resolve_audit_actor_name(
     return "unknown"
 
 
+def _principal_id(actor: object) -> UUID | None:
+    value = getattr(actor, "id", None)
+    return value if isinstance(value, UUID) else None
+
+
 def _state_value(source: object, attribute: str, fallback: str | None = None) -> str | None:
     state = getattr(source, "state", None)
     if state is None:
@@ -58,23 +66,26 @@ def _header_value(source: object, key: str) -> str | None:
 
 @dataclass(frozen=True)
 class AuditContext:
-    """Resolved actor and transport metadata for audit writes."""
+    """Resolved actor, principal, receipt and transport metadata for audit writes."""
 
     actor_name: str
     source: Literal["http", "worker", "system", "test"]
     ip_address: str | None = None
     user_agent: str | None = None
     request_id: str | None = None
+    principal_id: UUID | None = None
+    receipt_id: UUID | None = None
 
     @classmethod
     def from_request(cls, request: object, actor: object) -> AuditContext:
-        """Build audit context from an HTTP request-like object."""
+        """Build audit context from an HTTP request-like object and its authenticated actor."""
         return cls(
             actor_name=resolve_audit_actor_name(actor),
             source="http",
             ip_address=_state_value(request, "client_ip", _client_host(request)),
             user_agent=_state_value(request, "user_agent", _header_value(request, "user-agent")),
             request_id=_state_value(request, "request_id"),
+            principal_id=_principal_id(actor),
         )
 
     @classmethod
@@ -90,6 +101,17 @@ class AuditContext:
             actor_name=resolve_audit_actor_name(actor, context="worker"),
             source=source,
             request_id=f"worker:{job_id}",
+        )
+
+    @classmethod
+    def from_job(cls, actor: object, job: Job) -> AuditContext:
+        """Build audit context for work on ``job``, naming the principal and receipt behind it."""
+        return cls(
+            actor_name=resolve_audit_actor_name(actor, context="worker"),
+            source="worker",
+            request_id=f"worker:{job.id}",
+            principal_id=job.principal_id,
+            receipt_id=job.receipt_id,
         )
 
     @classmethod

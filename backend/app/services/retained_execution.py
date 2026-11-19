@@ -852,6 +852,8 @@ def publish_retained_scalar(
     db: Session,
     publication: RetainedPublication,
     attempt_guard: AttemptGuard,
+    *,
+    audit: AuditContext,
 ) -> PublishedScalarExecution:
     """Attach a complete retained graph after Experiment, before response/job/catalogue fences."""
     if (
@@ -996,7 +998,7 @@ def publish_retained_scalar(
     db.flush()
     log_event(
         db,
-        ctx=AuditContext(actor_name=actor.display_name, source="worker"),
+        ctx=audit,
         action=AuditAction.UPDATE,
         target_type=TargetType.RUN,
         target_id=str(context.run_id),

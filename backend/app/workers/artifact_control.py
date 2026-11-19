@@ -172,7 +172,7 @@ def publish_materialization(db: Session, claim: JobClaim, prepared: PreparedArti
             receipt_id=job.receipt_id,
             workspace_id=claim.workspace_id,
             actor=actor,
-            audit=AuditContext(actor_name=actor.display_name, source="system"),
+            audit=AuditContext.from_job(actor, job),
             request=CommandRequest(
                 operation="artifacts.materialize",
                 idempotency_key=str(claim.token),
@@ -293,7 +293,7 @@ def _admit(db: Session, job: Job) -> bool:
 def _settled(db: Session, job: Job, code: str) -> None:
     stage_required_audit(
         db,
-        ctx=AuditContext.from_worker(WORKER_ACTOR, job_id=job.id),
+        ctx=AuditContext.from_job(WORKER_ACTOR, job),
         action=AuditAction.UPDATE,
         target_type=TargetType.ARTIFACT_REQUEST,
         target_id=str(job.id),
