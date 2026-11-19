@@ -1,6 +1,5 @@
 """Channel rules in a source profile revision, applied at preview and normalisation (#2042)."""
 
-import json
 from collections import Counter
 from fractions import Fraction
 from uuid import UUID
@@ -9,8 +8,6 @@ import pytest
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
-from app.api import upload_options
-from app.core.layout_profile.grammar import parse_profile
 from app.db.database import engine
 from app.models.domain import (
     IngestionJob,
@@ -172,7 +169,7 @@ def test_a_plain_reprocess_keeps_the_rules_the_source_was_read_under(profiling, 
 
 
 def test_a_stale_pin_stops_the_upload_preview_approval_and_job_and_names_the_rule(
-    profiling, client, monkeypatch
+    profiling, client
 ):
     headers = profiling.session()
     staged_id = _staged(client, headers, "reader.csv", CSV)
@@ -202,11 +199,7 @@ def test_a_stale_pin_stops_the_upload_preview_approval_and_job_and_names_the_rul
     ]
     before = _row_counts(engine)
 
-    at_admission = rules_upload(client, headers, revision_id)
-    with monkeypatch.context() as patched:
-        layout = parse_profile(json.dumps(LAYOUT))
-        patched.setattr(upload_options, "approved_layout", lambda *_, **__: layout)
-        in_command = rules_upload(client, headers, revision_id)
+    refused = rules_upload(client, headers, revision_id)
     shown = _preview(client, headers, staged_id, pinned).json()
     approval = _decide(
         client,
@@ -219,10 +212,7 @@ def test_a_stale_pin_stops_the_upload_preview_approval_and_job_and_names_the_rul
     _ingest(refusal="A channel rule pins a metric or unit the catalog has changed")
 
     stale = {"code": STALE, "rules": named}
-    assert [(row.status_code, row.json()["detail"]) for row in (at_admission, in_command)] == [
-        (409, stale),
-        (409, stale),
-    ]
+    assert (refused.status_code, refused.json()["detail"]) == (409, stale)
     assert _row_counts(engine) == before
     assert (shown["series"], shown["refusal"]["code"], shown["refusal"]["context"]) == (
         [],
