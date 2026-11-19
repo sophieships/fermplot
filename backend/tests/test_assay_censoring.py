@@ -102,7 +102,9 @@ def test_censoring_is_stored_only_as_left_or_right_beside_a_numeric_value(ingest
         assert refused.value.orig.diag.constraint_name == "chk_assay_results_censoring"
 
 
-def test_run_reads_list_a_censored_result_and_withhold_it_as_result_censored(ingest_env, client):
+def test_run_reads_return_a_censored_result_apart_and_withhold_it_as_result_censored(
+    ingest_env, client
+):
     headers = {"X-Api-Key": ingest_env}
     run_id = create_run("censored-run-reads")
     ingestion = ingest(
@@ -148,25 +150,39 @@ def test_run_reads_list_a_censored_result_and_withhold_it_as_result_censored(ing
     assert data.status_code == 200, data.text
     science = data.json()
     assert [
-        (row["metric_code"], row["canonical_value_numeric"]) for row in science["assay_results"]
-    ] == [("glucose", 2.0)]
+        (row["metric_code"], row["canonical_value_numeric"], row["censoring"])
+        for row in science["assay_results"]
+    ] == [("glucose", 2.0, None)]
     assert science["assay_result_total"] == 1
+    assert [
+        (row["id"], row["value_numeric"], row["canonical_value_numeric"], row["censoring"])
+        for row in science["assay_censored_results"]
+    ] == [(str(bound), 10.04, 10.04, "left")]
+    assert science["assay_censored_results"][0]["descriptor"]["view"]["frame"] == "run_relative"
+    assert science["assay_censored_total"] == 1
     assert sorted(
         (row["variable_name"], row["ineligibility_reason"], row["count"])
         for row in science["assay_eligibility_exclusions"]
     ) == [("glucose", "result_censored", 1), ("od_600", "canonical_unit_missing", 1)]
+    assert science["assay_quality_exclusions"] == []
 
     exported = client.get(f"/api/runs/{run_id}/export?include=assays", headers=headers)
     assert exported.status_code == 200, exported.text
     archive = zipfile.ZipFile(io.BytesIO(exported.content))
     rows = csv.DictReader(io.StringIO(archive.read("assays.csv").decode()))
     assert sorted(
-        (row["metric_code"], row["value"], row["reported_value"], row["ineligibility_reason"])
+        (
+            row["metric_code"],
+            row["value"],
+            row["reported_value"],
+            row["censoring"],
+            row["ineligibility_reason"],
+        )
         for row in rows
     ) == [
-        ("glucose", "", "10.04", "result_censored"),
-        ("glucose", "2.0", "2.0", ""),
-        ("od_600", "", "0.264", "canonical_unit_missing"),
+        ("glucose", "", "10.04", "left", "result_censored"),
+        ("glucose", "2.0", "2.0", "", ""),
+        ("od_600", "", "0.264", "right", "canonical_unit_missing"),
     ]
 
 
