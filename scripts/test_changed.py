@@ -204,7 +204,7 @@ def gate_plan(
         notes.append(note)
     selected = sorted({
         *selected,
-        *scientific_regression_tests(paths),
+        *scientific_regression_tests(paths, backend),
         *analysis_scoring_tests(paths, backend),
         *conformance,
     })
