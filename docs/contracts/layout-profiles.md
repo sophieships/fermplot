@@ -542,7 +542,7 @@ question.
 | `identifier` | A column holds one value in every row and neither a long table nor a shape question places it |
 | `series` | A clock restarts, a column would split its repeated times into series, or a text column's few values change, whatever its header |
 | `shape` | A column named like a tag, or any text beside one value column, does not settle a long table |
-| `unread_rows` | A row holds a reading in a value column no question leaves open while that column's time cell is blank, and one column labels every such row |
+| `unread_rows` | A row holds a reading in a value column no question leaves open while its time cell is blank, or, when no such row is labelled, in a column every answer to an open `time_column` question reads as a value while each time column those answers give it is blank; and one column labels every such row |
 
 An option's `sets` are the fields its answer writes. An option with no `sets` names a
 reading grammar 1 has no profile for: a date order no format writes, a time of day, a
@@ -557,8 +557,12 @@ explains. Its `none` reads the file as one series when no clock restarts, and ha
 `sets` when one does. A replicate kind is never inferred.
 
 An `unread_rows` question is asked when a row holds a reading in a value column that no
-other question leaves open while that column's time cell is blank. The draft then refuses
-the file with `time_missing` unless another answer keeps the row from being read. Its
+question leaves open while that column's time cell is blank. When those rows raise no
+question, it is asked when a row holds a reading in a column that every answer to an open
+`time_column` question reads as a value column, while each time column those answers give
+it is blank in that row, as when a row is blank under both of two candidate clocks. The
+draft then refuses the file with `time_missing` unless another answer keeps the row from
+being read. Its
 `columns` holds the label column: the first whose cell in every such row is a text that
 reads as no number or time, and that holds none of those texts in a row with a time in any
 time column or in a row a workbook holds past the drafted table with a cell outside that

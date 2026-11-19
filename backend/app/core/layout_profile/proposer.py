@@ -6,7 +6,6 @@ import re
 from dataclasses import replace
 from typing import Any, get_args
 
-from app.core.layout_profile.adaptation import settled_columns
 from app.core.layout_profile.cells import is_missing, trailing_unit
 from app.core.layout_profile.grammar import Timestamp
 from app.core.layout_profile.proposal import Cell, Option, Proposal, Question, QuestionKind
@@ -368,8 +367,7 @@ class _Draft:
         if question is not None:
             self.questions.append(question)
         drafted = Proposal(self.fields, tuple(self.questions), self.evidence)
-        settled = settled_columns(drafted)
-        unread = unread_question(self.sheet.rows, settled, clocks, self.sheet.trailing)
+        unread = unread_question(self.sheet.rows, drafted, clocks, self.sheet.trailing)
         if unread is not None:
             self.questions.append(unread)
         self._units(long)
