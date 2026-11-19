@@ -742,8 +742,8 @@ below; any other key does not validate. Nothing reads the file to choose a reade
 
 | `reader` | `parser_version` | `timestamp_policy` | File |
 | --- | --- | --- | --- |
-| `vi_cell_xr` | `fermplot_vicell_xr_v1` | `vi_cell_xr_local_time_v1` | `.txt` |
-| `nucleoview` | `fermplot_nucleoview_v1` | `nucleoview_offset_time_v1` | `.csv` |
+| `vi_cell_xr` | `fermplot_vicell_xr_v2` | `vi_cell_xr_local_time_v1` | `.txt` |
+| `nucleoview` | `fermplot_nucleoview_v2` | `nucleoview_offset_time_v1` | `.csv` |
 
 **Every line is accounted for.** The reader skips blank lines and the format's headings
 and spacers. Every other line is a key and a value, and its key is one of:
@@ -766,11 +766,23 @@ No value is multiplied, and a percent stays a `%` value. A result key that state
 unit (a count, a circularity) may only be set aside; mapped to a metric it refuses.
 
 **Numbers.** A read value is a plain finite number in `.` decimal notation (`2.45E6`
-reads). Neither format documents an empty or censored marker, so a blank value,
-`Not determined`, `<8`, `10.00%`, a value carrying a scale or unit such as
+reads). A read result whose first character after whitespace is `<` or `≤` is a
+reporting bound the true value is below, and one starting `>` or `≥` a bound it is
+above: the number after the sign, read as any value is, becomes the value with
+`censoring` `left` or `right` (`metric-identity.md`), and converts to the canonical unit
+as any value does. A NucleoView `Estimated cell diameter [um]` of `<8` is `left` with 8.
+A numeric setting or a dilution never states a bound. Neither format documents an empty
+marker, so a blank value, `Not determined`, `10.00%`, a sign before anything but a
+number (`<abc`, `<<1`, `<=5`), a value carrying a scale or unit such as
 `87.4 x10^6 cells/ml`, and a value carrying a note such as
-`3.58E3 (Out of optimal range)` all refuse with `value_not_numeric` at their line. A
-result set aside is not read.
+`3.58E3 (Out of optimal range)` all refuse with `value_not_numeric` at their line; a
+bound `> inf` is `non_finite_value`. A result set aside is not read.
+
+A source stored under `fermplot_vicell_xr_v1` or `fermplot_nucleoview_v1` reprocesses as
+it was first read: a result holds only a number, so `<8` is `value_not_numeric`. The
+same bytes and analyte map on a run whose v1 source is active are
+`409 source_interpretation_conflict`, because the parser version is part of the
+interpretation fingerprint.
 
 **A read result keeps** the trimmed sample value as its sample code, the number and the
 unit its key states, the dilution as `dilution_factor` (not applied to the value),
@@ -833,8 +845,9 @@ or the line the file lacks:
 - `report_unit_missing`: a result without a unit mapped to a metric.
 - `report_value_unexpected`: a Vi-CELL XR `Time` that is not blank, a dilution not above
   0, or a NucleoView offset that is not whole hours within 14.
-- `value_not_numeric` or `non_finite_value`: a read result or numeric setting that is not
-  a finite number.
+- `value_not_numeric` or `non_finite_value`: a read result that is neither a finite
+  number nor one sign followed by one, or a numeric setting or dilution that is not a
+  finite number.
 - `layout_sample_code_missing` (a blank sample value) and `layout_bound_exceeded` (a file
   over 50 MiB, a line over 131,072 characters, or a sample code over 100 characters).
 - `timestamp_format_invalid` for a time not in the format's writing or not a calendar
