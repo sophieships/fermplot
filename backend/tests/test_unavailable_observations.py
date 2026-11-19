@@ -36,8 +36,8 @@ def nan_producer(monkeypatch):
     """Emit the CSV value -1 as a retained NaN observation."""
     parse_to_raw = CSVProcessor.parse_to_raw
 
-    def parse_with_nan(self, file_path):
-        result = parse_to_raw(self, file_path)
+    def parse_with_nan(self, file_path, **reading):
+        result = parse_to_raw(self, file_path, **reading)
         for record in result["raw_records"]:
             if record["value_numeric"] == UNAVAILABLE_SENTINEL:
                 record.update(value_numeric=None, value_raw="NaN", value_condition="nan")

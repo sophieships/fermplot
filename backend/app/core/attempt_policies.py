@@ -160,7 +160,7 @@ DEFAULT_POLICY = TRANSIENT
 FAILURE_POLICIES: Mapping[str, RetryPolicy] = MappingProxyType({
     # A file the worker cannot read now may be readable later; a file that is not
     # there needs an operator to restore it.
-    "assay_source_read_failed": TRANSIENT,
+    "source_read_failed": TRANSIENT,
     "source_file_missing": NEEDS_OPERATOR_ACTION,
     "attempt_lease_expired": TRANSIENT,
     "scientific_catalogue_changed": TRANSIENT,
@@ -205,7 +205,6 @@ FAILURE_POLICIES: Mapping[str, RetryPolicy] = MappingProxyType({
     "assay_csv_encoding_invalid": MALFORMED_INPUT,
     "assay_header_duplicate": MALFORMED_INPUT,
     "assay_header_empty": MALFORMED_INPUT,
-    "assay_source_checksum_mismatch": MALFORMED_INPUT,
     "assay_unit_incompatible": MALFORMED_INPUT,
     "clock_restart": MALFORMED_INPUT,
     "csv_column_before_time": MALFORMED_INPUT,
@@ -213,6 +212,7 @@ FAILURE_POLICIES: Mapping[str, RetryPolicy] = MappingProxyType({
     "csv_time_column_missing": MALFORMED_INPUT,
     "duplicate_timestamp": MALFORMED_INPUT,
     "no_rows_parsed": MALFORMED_INPUT,
+    "source_checksum_mismatch": MALFORMED_INPUT,
     "non_finite_value": MALFORMED_INPUT,
     "time_missing": MALFORMED_INPUT,
     "time_not_numeric": MALFORMED_INPUT,

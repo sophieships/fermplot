@@ -173,11 +173,14 @@ whitespace, or a byte-order mark. The duplicate rejection names the normalized
 field and both one-based source column positions. These header failures occur
 before row validation, and row-width validation uses the physical header count.
 
-Assay ingestion verifies the retained SHA-256 checksum before parsing the
-single in-memory read. A mismatch is rejected with
-`assay_source_checksum_mismatch` through the assay input-failure path. Summary
-metadata, including the source-facing columns, is derived from that parse and
-does not reopen the source.
+Time-series and assay ingestion read the retained file once, through one reader, and
+parse the bytes of that read. The reader compares their SHA-256 with
+`data_sources.checksum` before any parser sees them; a first ingestion and every
+reprocess take this path. A mismatch fails the job with `source_checksum_mismatch`,
+which names the data source and the expected and actual digests, and publishes no
+generation. A file that cannot be read fails with `source_read_failed`. A source with
+no stored checksum is read unchecked. Assay summary metadata, including the
+source-facing columns, is derived from that parse and does not reopen the source.
 
 A plain assay CSV whose stored parser version or timestamp policy this runtime does
 not implement is `source_interpretation_unsupported` before any row is read, whichever

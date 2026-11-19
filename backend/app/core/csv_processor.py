@@ -6,7 +6,6 @@ import logging
 import re
 from collections.abc import Sequence
 from datetime import datetime
-from pathlib import Path
 from typing import Any, Optional
 
 import pandas as pd
@@ -31,6 +30,7 @@ from app.core.record_producers import (
     stated_unit,
     unsupported_interpretation_result,
 )
+from app.core.source_file import read_source_bytes
 from app.core.source_interpretation import (
     CURRENT_PARSER_VERSION,
     CURRENT_TIMESTAMP_POLICY,
@@ -251,7 +251,9 @@ class CSVProcessor:
             origin_kind=origin_kind,
         )
 
-    def parse_to_raw(self, file_path: str) -> ParseResult:
+    def parse_to_raw(
+        self, file_path: str, *, expected_checksum: str | None = None
+    ) -> ParseResult:
         """Read a tidy CSV into raw records without metric resolution, or refuse it whole.
 
         Returns:
@@ -262,7 +264,7 @@ class CSVProcessor:
         if not implements(self, self.interpretation):
             return unsupported_interpretation_result(self.interpretation)
         try:
-            data = Path(file_path).read_bytes()
+            data, _ = read_source_bytes(file_path, expected_checksum)
             # pandas ends a cell at a NUL byte and reads the cell's remainder as absent.
             if b"\x00" in data:
                 raise CsvRefusal(

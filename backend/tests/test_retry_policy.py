@@ -41,7 +41,7 @@ def test_catalog_and_storage_identity_waits_for_an_operator(code: str):
 
 
 def test_storage_unavailability_is_separate_from_a_missing_file():
-    assert policy_for("assay_source_read_failed").automatic_retry is True
+    assert policy_for("source_read_failed").automatic_retry is True
     assert policy_for("source_file_missing").automatic_retry is False
 
 

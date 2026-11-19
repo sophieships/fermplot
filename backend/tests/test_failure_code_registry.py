@@ -49,6 +49,7 @@ _CODE_SOURCES = (
     "core/profiled_samples.py",
     "core/profiled_table.py",
     "core/report_lines.py",
+    "core/source_file.py",
     "core/strict_timestamp.py",
     "core/vi_cell_xr.py",
     "services/acquisitions.py",

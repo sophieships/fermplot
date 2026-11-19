@@ -503,13 +503,14 @@ five-attempt ceiling.
 
 | Code | Automatic | Operator | Why |
 | --- | --- | --- | --- |
-| `assay_source_read_failed` | yes | yes | The stored file could not be read now; storage may be back on the next attempt. |
+| `source_read_failed` | yes | yes | The stored file could not be read now; storage may be back on the next attempt. |
 | `source_file_missing` | no | yes | The stored file is not there. Retrying reads the same absence; restoring it is an operator action. |
 | `no_columns_matched_metric_catalog` | no | yes | Seeding the metric catalog makes the same bytes normalize. |
 | `unknown_analyte` | no | yes | Adding the analyte makes the same bytes ingest. |
 | `unknown_unit` | no | yes | Adding the unit or an alias makes the same bytes ingest. |
 | `source_interpretation_unsupported` | no | yes | A deployment carrying the stored parser profile makes the same job succeed. |
-| `assay_csv_invalid`, `assay_csv_encoding_invalid`, `assay_header_empty`, `assay_header_duplicate`, `assay_source_checksum_mismatch` | no | no | The assay file is wrong; only a new upload changes it. |
+| `assay_csv_invalid`, `assay_csv_encoding_invalid`, `assay_header_empty`, `assay_header_duplicate` | no | no | The assay file is wrong; only a new upload changes it. |
+| `source_checksum_mismatch` | no | no | The stored file is not the file that was uploaded. Retrying reads the same bytes; a reprocess after the file is restored reads the right ones. |
 | `csv_parse_invalid`, `no_rows_parsed`, `non_finite_value`, `duplicate_timestamp` | no | no | The time-series file is wrong; only a new upload changes it. |
 | `assay_unit_incompatible` | no | no | A row reports a unit outside its analyte's dimension. |
 | `timestamp_format_invalid`, `timestamp_locale_ambiguous`, `timestamp_timezone_required`, `timestamp_nonexistent_local_time`, `timestamp_ambiguous_local_time` | no | no | The file's timestamps do not satisfy the strict policy the job was queued under. |

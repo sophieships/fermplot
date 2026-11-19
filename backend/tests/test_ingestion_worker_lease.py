@@ -13,6 +13,7 @@ from sqlalchemy import create_engine, select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
+from app.core.digests import sha256_hex
 from app.core.state_machine import MoveRefused
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import (
@@ -89,7 +90,7 @@ def _enqueue_timeseries_job(
                     source_type="csv_upload",
                     source_kind="timeseries",
                     source_name=file_path.name,
-                    checksum=f"lease-{uuid4()}",
+                    checksum=sha256_hex(file_path.read_bytes()),
                 )
             )
             db.commit()

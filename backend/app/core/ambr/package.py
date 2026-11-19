@@ -9,7 +9,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from os import PathLike
 from types import TracebackType
-from typing import Self
+from typing import IO, Self
 
 from app.core.digests import Sha256Stream
 from app.core.ambr.history import HistoryHeader, read_header
@@ -91,7 +91,7 @@ class StationPackage:
         station: The ObjectKey every history member names, or None without histories.
     """
 
-    def __init__(self, zip_path: str | PathLike[str]) -> None:
+    def __init__(self, zip_path: str | PathLike[str] | IO[bytes]) -> None:
         try:
             self._archive = zipfile.ZipFile(zip_path)
         except (zipfile.BadZipFile, OSError) as exc:

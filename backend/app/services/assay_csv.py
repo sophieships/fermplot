@@ -7,10 +7,10 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from app.core.assay_rows import ParsedAssayRow
-from app.core.digests import sha256_hex
 from app.core.numeric_cells import CellReading, read_cell
 from app.core.quality import QUALITY_VALUES
 from app.core.record_producer_registry import is_current, sample_reader_type
+from app.core.source_file import read_source_bytes
 from app.core.source_interpretation import SourceInterpretation, current_interpretation
 from app.core.strict_timestamp import (
     SOURCE_INTERPRETATION_UNSUPPORTED,
@@ -252,30 +252,6 @@ def _parse_row(
     )
 
 
-def _read_source_bytes(file_path: str, expected_checksum: str | None) -> tuple[bytes, str]:
-    """Read retained bytes once and verify their identity before parsing."""
-    try:
-        with open(file_path, "rb") as handle:
-            payload = handle.read()
-    except OSError as exc:
-        raise AssayCSVError(
-            f"Could not read assay CSV: {exc}",
-            code="assay_source_read_failed",
-        ) from exc
-
-    actual_checksum = sha256_hex(payload)
-    if expected_checksum is not None and actual_checksum != expected_checksum.lower():
-        raise AssayCSVError(
-            "Retained assay source checksum changed before parsing",
-            code="assay_source_checksum_mismatch",
-            context={
-                "expected_checksum": expected_checksum,
-                "actual_checksum": actual_checksum,
-            },
-        )
-    return payload, actual_checksum
-
-
 def _decoded(payload: bytes) -> str:
     try:
         return payload.decode("utf-8-sig")
@@ -458,11 +434,12 @@ def parse_assay_csv(
     such as a layout profile's, is read by that reader.
 
     Raises:
-        AssayCSVError: On unreadable files, missing required columns, an empty
-            data section, a ragged row, any per-row validation failure, or a reader's
-            refusal under the reader's code and context.
+        SourceFileError: If the file cannot be read or is not the uploaded file.
+        AssayCSVError: On missing required columns, an empty data section, a ragged
+            row, any per-row validation failure, or a reader's refusal under the
+            reader's code and context.
     """
-    payload, checksum = _read_source_bytes(file_path, expected_checksum)
+    payload, checksum = read_source_bytes(file_path, expected_checksum)
     profile = interpretation or current_interpretation("assay", None)
     reader = sample_reader_type(profile)
     if reader is None:

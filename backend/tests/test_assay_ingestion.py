@@ -389,6 +389,7 @@ def test_replaced_assay_source_fails_with_stable_checksum_code(monkeypatch, writ
     _fake_creators(monkeypatch)
     job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
     ctx = AuditContext(actor_name="worker", source="worker")
+    source_id = str(uuid4())
 
     with pytest.raises(CodedIngestionInputError) as caught:
         pipeline._step_assay_ingest(
@@ -396,13 +397,14 @@ def test_replaced_assay_source_fails_with_stable_checksum_code(monkeypatch, writ
             path,
             str(uuid4()),
             "UTC",
-            str(uuid4()),
+            source_id,
             ctx,
             expected_checksum=expected_checksum,
         )
 
-    assert caught.value.code == "assay_source_checksum_mismatch"
-    assert job.error_detail["code"] == "assay_source_checksum_mismatch"
+    assert caught.value.code == "source_checksum_mismatch"
+    assert job.error_detail["code"] == "source_checksum_mismatch"
+    assert job.error_detail["data_source_id"] == source_id
     assert job.error_detail["expected_checksum"] == expected_checksum
     assert job.error_detail["actual_checksum"] != expected_checksum
 
