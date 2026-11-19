@@ -168,7 +168,6 @@ def enqueue_request(
             "kind": spec.kind,
         },
         workspace_id=context.workspace_id,
-        idempotency_key=context.request.idempotency_key,
         strict=True,
     )
     return CommandResult(
@@ -268,7 +267,6 @@ def cancel_request(db: Session, context: CommandContext, request_id: UUID) -> Co
             "cancel_requested_at": requested_at.isoformat() if requested_at else None,
         },
         workspace_id=context.workspace_id,
-        idempotency_key=context.request.idempotency_key,
         strict=True,
     )
     return CommandResult(

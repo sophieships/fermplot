@@ -47,6 +47,11 @@ offset therefore replays. A partial body, whose handler reads which fields were 
 keeps only those fields, so an explicit `null` is a different request from an omitted
 field.
 
+The receipt is a command's only replay record, so its audit row carries no idempotency
+key. The audit key table is global and a reserved key writes no second row, so an audit
+key names one logical worker event, such as an ingestion attempt's
+`<job>:<attempt>:<event>`, and is never a client's `Idempotency-Key`.
+
 The budget is `COMMAND_STATEMENT_TIMEOUT_MS` (default 15 s) and `COMMAND_LOCK_TIMEOUT_MS`
 (default 5 s). A lock or statement timeout, a deadlock or an exhausted budget rolls back
 and answers `409 command_busy` with `Retry-After: 1`.

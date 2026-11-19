@@ -520,7 +520,6 @@ def _board_audit(
         target_id=str(board.id),
         after=after,
         workspace_id=context.workspace_id,
-        idempotency_key=context.request.idempotency_key,
         strict=True,
     )
 
