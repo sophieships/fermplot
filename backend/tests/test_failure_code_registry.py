@@ -42,6 +42,7 @@ _CODE_SOURCES = (
     "core/layout_profile/workbook.py",
     "core/layout_profile/workbook_cells.py",
     "core/layout_profile/xlsx_bounds.py",
+    "core/layout_profile/xlsx_grid.py",
     "core/layout_profile/xlsx_parts.py",
     "core/layout_profile/xlsx_sheet.py",
     "core/nucleoview.py",

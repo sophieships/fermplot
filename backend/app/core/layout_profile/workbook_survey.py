@@ -16,7 +16,8 @@ from app.core.layout_profile.sniff import (
     time_unit,
 )
 from app.core.layout_profile.time_typing import type_time
-from app.core.layout_profile.workbook import Grid, Grids, Value, combine
+from app.core.layout_profile.workbook import combine
+from app.core.layout_profile.xlsx_grid import Grid, Grids, Value
 from app.core.layout_profile.workbook_cells import raw_text
 from app.core.layout_profile.xlsx_parts import SheetKind
 

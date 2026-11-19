@@ -8,7 +8,7 @@ from time import perf_counter
 import pytest
 
 from app.core.layout_profile import workbook as workbook_reader
-from app.core.layout_profile import xlsx_bounds, xlsx_sheet
+from app.core.layout_profile import xlsx_bounds, xlsx_grid, xlsx_sheet
 from app.core.layout_profile.grammar import MAX_COLUMNS
 from app.services.ingestion_failure_messages import safe_failure_message
 from tests.layout_profile_fixtures import HOURS, value
@@ -45,7 +45,7 @@ class _Unread:
 @pytest.fixture
 def unread(monkeypatch):
     """Fail the test if calamine opens the workbook."""
-    monkeypatch.setattr(workbook_reader, "CalamineWorkbook", _Unread)
+    monkeypatch.setattr(xlsx_grid, "CalamineWorkbook", _Unread)
 
 
 def _edited(member: str, old: bytes, new: bytes) -> bytes:
@@ -91,7 +91,7 @@ def test_a_workbook_past_a_bound_refuses_before_calamine_reads_it(
 
 
 def test_a_file_past_the_byte_bound_refuses(monkeypatch, unread):
-    monkeypatch.setattr(workbook_reader, "MAX_BYTES", 100)
+    monkeypatch.setattr(xlsx_grid, "MAX_BYTES", 100)
 
     code, context = refusal(one_sheet(ROWS), ELAPSED)
 
