@@ -12,7 +12,6 @@ import pytest
 from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.orm import Session
 
-from app.core.clock import utc_now
 from app.core.rate_limit import limiter
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
@@ -39,11 +38,6 @@ from app.workers.response_control import RESPONSE_KIND, ResponseGuard, run_attem
 
 
 IN_PROCESS_WALL_SECONDS = 600
-
-
-def clock_after(seconds: float):
-    """Return a wall clock running ``seconds`` ahead, so a watchdog sees leases and deadlines lapse."""
-    return lambda: utc_now() + timedelta(seconds=seconds)
 
 
 APPLICATION_CLOCK_SKEW = timedelta(hours=1)
