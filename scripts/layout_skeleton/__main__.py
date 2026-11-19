@@ -8,9 +8,10 @@ units cells and preamble keys are kept and printed; read that list before sharin
 skeleton. A delimited export needs Python 3.9 or later and nothing else.
 
 An .xlsx workbook is read by fermPlot's own workbook reader, so it needs the backend
-environment: `cd backend && uv run python ../scripts/layout_skeleton EXPORT.xlsx
-[--sheet NAME] [--rows N]`. The skeleton is a workbook of that one sheet; `--rows`
-keeps N table rows below the header and every blank row.
+environment: `cd backend && PYTHONPATH=. uv run python ../scripts/layout_skeleton
+EXPORT.xlsx [--sheet NAME] [--rows N]`. The skeleton is a workbook of that one sheet,
+under the sheet's own name, which is kept and printed; `--rows` keeps N table rows below
+the header and every blank row.
 """
 
 import sys

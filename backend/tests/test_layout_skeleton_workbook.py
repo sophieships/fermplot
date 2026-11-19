@@ -5,8 +5,10 @@ no input value: outside those rows and the kept preamble key, no source value re
 from the skeleton. A layout profile reads the skeleton as it reads the source.
 """
 
+import os
 import subprocess
 import sys
+import zipapp
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
@@ -19,6 +21,7 @@ from tests.layout_profile_fixtures import HOURS, value
 from tests.workbook_fixtures import PERCENT, Cell, Sheet, one_sheet, sheet_profile, workbook
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+BACKEND = REPO_ROOT / "backend"
 SCRIPT_DIR = REPO_ROOT / "scripts/layout_skeleton"
 sys.path.insert(0, str(SCRIPT_DIR))
 import skeleton_cli  # noqa: E402
@@ -262,6 +265,7 @@ def test_command_writes_the_sheet_next_to_the_input_and_prints_the_kept_text(tmp
     assert read_grid(written.read_bytes(), SHEET)[1].rows[4][:2] == ["Time (h)", "Stamp"]
     printed = capsys.readouterr().out
     assert str(written) in printed
+    assert "sheet: Vessel 1" in printed
     assert "group label: Culture | Gas" in printed
     assert "preamble key: Operator" in printed
     assert "Alice" not in printed
@@ -287,18 +291,42 @@ def test_command_refuses_sheet_and_rows_for_a_delimited_export(tmp_path, capsys)
     assert "--rows" in capsys.readouterr().err
 
 
-def test_the_directory_reads_a_workbook_from_a_checkout(tmp_path):
+def _run(script: Path, source: Path, *flags: str, env: dict[str, str] | None = None) -> Any:
+    return subprocess.run(
+        [sys.executable, *flags, str(script), str(source), "--seed", "0"],
+        capture_output=True,
+        check=False,
+        cwd=source.parent,
+        env=env,
+        text=True,
+    )
+
+
+def test_the_directory_reads_a_workbook_where_the_backend_is_importable(tmp_path):
     source = tmp_path / "export.xlsx"
     source.write_bytes(one_sheet([["Time (h)", "pH"], [0.0, 7.0], [1.0, 7.1]]))
 
-    result = subprocess.run(
-        [sys.executable, "-I", str(SCRIPT_DIR), str(source), "--seed", "0"],
-        capture_output=True,
-        check=False,
-        cwd=tmp_path,
-        text=True,
-    )
+    result = _run(SCRIPT_DIR, source, env={**os.environ, "PYTHONPATH": str(BACKEND)})
 
     assert result.returncode == 0, result.stderr
     assert "header: Time (h) | pH" in result.stdout
     assert (tmp_path / "export.skeleton.xlsx").is_file()
+
+
+def test_the_archive_never_imports_a_backend_found_beside_it(tmp_path):
+    site = tmp_path / "Downloads"
+    site.mkdir()
+    script = site / "layout_skeleton.pyz"
+    zipapp.create_archive(SCRIPT_DIR, script, filter=lambda path: path.suffix == ".py")
+    planted = tmp_path / "backend/app"
+    planted.mkdir(parents=True)
+    (planted / "__init__.py").write_text("raise RuntimeError('planted backend imported')\n")
+    source = site / "export.xlsx"
+    source.write_bytes(one_sheet([["Time (h)", "pH"], [0.0, 7.0], [1.0, 7.1]]))
+
+    result = _run(script, source, "-I")
+
+    assert result.returncode == 2
+    assert "needs fermPlot's backend environment" in result.stderr
+    assert "planted" not in result.stderr
+    assert not (site / "export.skeleton.xlsx").exists()

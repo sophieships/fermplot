@@ -11,10 +11,9 @@ from skeleton_reading import SkeletonRefused
 from skeleton_rewrite import Report, skeletonize
 
 WORKBOOK_SUFFIX = ".xlsx"
-BACKEND = Path(__file__).resolve().parent.parent.parent / "backend"
 NEEDS_BACKEND = (
     "reading a workbook needs fermPlot's backend environment ({error}); from a checkout, "
-    "run: cd backend && uv run python ../scripts/layout_skeleton EXPORT.xlsx"
+    "run: cd backend && PYTHONPATH=. uv run python ../scripts/layout_skeleton EXPORT.xlsx"
 )
 
 
@@ -26,6 +25,7 @@ def print_report(output: Path, report: Report) -> None:
         return
     print("Kept text (read this before sharing the skeleton):")
     for role in (
+        "sheet",
         "preamble key",
         "group label",
         "header",
@@ -50,9 +50,6 @@ def workbook_skeleton(data: bytes, **options: object) -> tuple[bytes, Report]:
     Raises:
         SkeletonRefused: When the backend cannot be imported or the sheet is refused.
     """
-    if (BACKEND / "app").is_dir() and str(BACKEND) not in sys.path:
-        # A checkout runs this from scripts/, and its environment does not install `app`.
-        sys.path.append(str(BACKEND))
     try:
         # Imported here: a delimited export needs the standard library alone.
         from skeleton_workbook import skeletonize_workbook

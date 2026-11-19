@@ -190,7 +190,11 @@ def worksheet_part(
 
 
 def package(source: Sheet, worksheet: str, writer: Writer) -> bytes:
-    """Return the workbook archive of one worksheet, the same bytes for the same parts."""
+    """Return the workbook archive of one worksheet, the same bytes for the same parts.
+
+    The sheet keeps its name, which a layout profile finds it by.
+    """
+    writer.report.keep("sheet", source.name)
     state = ' state="hidden"' if source.hidden else ""
     date1904 = ' date1904="1"' if source.date1904 else ""
     parts = {
