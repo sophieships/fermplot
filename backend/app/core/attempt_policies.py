@@ -159,9 +159,10 @@ DEFAULT_POLICY = TRANSIENT
 
 FAILURE_POLICIES: Mapping[str, RetryPolicy] = MappingProxyType({
     # A file the worker cannot read now may be readable later; a file that is not
-    # there needs an operator to restore it.
+    # there, or is not the uploaded file, needs an operator to restore it.
     "source_read_failed": TRANSIENT,
     "source_file_missing": NEEDS_OPERATOR_ACTION,
+    "source_checksum_mismatch": NEEDS_OPERATOR_ACTION,
     "attempt_lease_expired": TRANSIENT,
     "scientific_catalogue_changed": TRANSIENT,
     # Seeding a metric, analyte or unit lets the same file ingest, so the
@@ -212,7 +213,6 @@ FAILURE_POLICIES: Mapping[str, RetryPolicy] = MappingProxyType({
     "csv_time_column_missing": MALFORMED_INPUT,
     "duplicate_timestamp": MALFORMED_INPUT,
     "no_rows_parsed": MALFORMED_INPUT,
-    "source_checksum_mismatch": MALFORMED_INPUT,
     "non_finite_value": MALFORMED_INPUT,
     "time_missing": MALFORMED_INPUT,
     "time_not_numeric": MALFORMED_INPUT,
