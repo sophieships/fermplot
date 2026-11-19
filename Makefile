@@ -1,4 +1,4 @@
-.PHONY: test-contract-conformance ci-performance test-synth analysis-scoring intake-public-set proposer-score test-integration test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide layout-skeleton ci ci-serial ci-changed test-changed ci-fast ci-scale ci-scientific ci-scientific-case ci-scientific-unit ci-scientific-versions ci-scientific-candidate-verify ci-fault-injection backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-types types-baseline ci-backend-docs-validate ci-compose ci-conflict-markers ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune audit-contention-benchmark publish-images ci-retained-restore
+.PHONY: test-contract-conformance ci-performance test-synth analysis-scoring intake-public-set proposer-score test-integration test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide layout-skeleton ci ci-serial ci-changed test-changed ci-fast ci-scale ci-scientific ci-scientific-case ci-scientific-unit ci-scientific-versions ci-scientific-candidate-verify ci-fault-injection backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-types types-baseline ci-backend-docs-validate ci-compose ci-conflict-markers ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune audit-contention-benchmark preview-cost-benchmark publish-images ci-retained-restore
 
 help:
 	@echo "Local CI targets:"
@@ -67,6 +67,8 @@ help:
 	@echo "  make db-worker-diagnostics Read-only lease, transaction, and audit-wait report"
 	@echo "  make stuck-states          Read-only list of rows past their deadline or whose owner is absent"
 	@echo "  make audit-contention-benchmark Measure production ingestion on an explicit test DB"
+	@echo "  make preview-cost-benchmark Time and size inline response previews on the test DB"
+	@echo "                             PREVIEW_COST_ARGS='--points 365 --methods rate:v1'"
 	@echo "  make db-inventory          Read-only development database inventory"
 	@echo "  make db-performance-baseline  Redacted read-only storage/query/connection report"
 	@echo "  make db-compile-statements Print the four baseline query shapes as placeholder SQL"
@@ -359,6 +361,10 @@ test-db-prune:
 AUDIT_BENCHMARK_ARGS ?=
 audit-contention-benchmark: test-db-check
 	cd backend && $(INTEGRATION_ENV) uv run python -m scripts.performance.audit_contention $(AUDIT_BENCHMARK_ARGS)
+
+PREVIEW_COST_ARGS ?=
+preview-cost-benchmark: test-db-check
+	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run --reset -- uv run python -m scripts.performance.preview_cost $(PREVIEW_COST_ARGS)
 
 # --python: uvx alone picks the newest Python on the machine, which pip-audit may
 # not bootstrap on yet. The line-count guard catches an export that produced nothing.
