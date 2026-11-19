@@ -3,6 +3,8 @@ import {
   type SourceFileBatchReceipt,
   SourceFileBatchReceiptSchema,
   SourceFileBatchSchema,
+  type StagedSourceFileCount,
+  StagedSourceFileCountSchema,
   type StagedSourceFilePage,
   StagedSourceFilePageSchema,
 } from '@/lib/validation/source-file-batches.schema';
@@ -133,6 +135,14 @@ export const sourceFilesAPI = {
       params,
       cache: 'no-store',
       schema: StagedSourceFilePageSchema,
+    }),
+
+  count: (params: { source_profile_revision_id: string }, config: RequestConfig = {}) =>
+    apiClient.get<StagedSourceFileCount>('/source-files/count', {
+      ...config,
+      params,
+      cache: 'no-store',
+      schema: StagedSourceFileCountSchema,
     }),
 
   planBatch: (body: SourceFileBatchBody, key: string, config: RequestConfig = {}) =>

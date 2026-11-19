@@ -3,7 +3,13 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
-import { profileMatch } from '@/lib/validation/__tests__/source-profile-fixtures';
+import {
+  answerProfileCommands,
+  PREVIEW_DIGEST,
+  PROFILE_ID,
+  profileMatch,
+  REVISION_ID,
+} from '@/lib/validation/__tests__/source-profile-fixtures';
 import { plainUploadAccepted as accepted } from '../../__tests__/upload-fixtures';
 import FileUpload from '../file-upload';
 
@@ -12,8 +18,19 @@ const STAGED = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
 const getTimezone = vi.hoisted(() => vi.fn());
 const readJob = vi.hoisted(() => vi.fn());
 const plainUpload = vi.hoisted(() => vi.fn());
-const sourceFiles = vi.hoisted(() => ({ stage: vi.fn(), inspect: vi.fn(), preview: vi.fn() }));
-const profiles = vi.hoisted(() => ({ revision: vi.fn() }));
+const sourceFiles = vi.hoisted(() => ({
+  stage: vi.fn(),
+  inspect: vi.fn(),
+  preview: vi.fn(),
+  count: vi.fn(),
+}));
+const profiles = vi.hoisted(() => ({
+  create: vi.fn(),
+  get: vi.fn(),
+  propose: vi.fn(),
+  approve: vi.fn(),
+  revision: vi.fn(),
+}));
 
 vi.mock(
   '@/lib/api',
@@ -105,6 +122,7 @@ beforeEach(() => {
     updated_at: '2026-11-19T12:00:00Z',
   });
   sourceFiles.stage.mockResolvedValue({ result: { kind: 'staged_source_file', id: STAGED } });
+  sourceFiles.count.mockResolvedValue({ count: 2 });
 });
 
 afterEach(() => {
@@ -132,5 +150,61 @@ it('queues a staged file under the profile it matches exactly and names it', asy
   expect(screen.getByRole('link', { name: 'Batch ingest' })).toHaveAttribute(
     'href',
     `/data-library/source-profiles/${id}/batch?revision=${read.id}`
+  );
+});
+
+it('says how many staged files a profile approved here reads and links their batch', async () => {
+  sourceFiles.inspect.mockResolvedValue(
+    inspection({
+      container: { kind: 'delimited', encoding: 'utf-8', delimiter: 'semicolon' },
+      sample: [
+        { row: 1, cells: ['Timestamp', 'pH'] },
+        { row: 2, cells: ['01.11.2026 13:00:00', '7,01'] },
+      ],
+      proposal: {
+        fields: {
+          grammar_version: 1,
+          'container.kind': 'delimited',
+          'container.delimiter': 'semicolon',
+          'header.find': ['Timestamp', 'pH'],
+          'number.decimal': ',',
+          'columns.0': { role: 'time', time: { kind: 'timestamp', format: 'dd.mm.yyyy hh:mm:ss' } },
+          'columns.1': { role: 'value', time_column: 0 },
+        },
+        questions: [],
+      },
+    })
+  );
+  sourceFiles.preview.mockResolvedValue({
+    schema_version: 1,
+    series: [],
+    accounting: { rows_read: 1, rows_excluded: 0, blank_rows: 0 },
+    refusal: null,
+    preview_digest: PREVIEW_DIGEST,
+  });
+  answerProfileCommands(profiles);
+  const approved = { id: PROFILE_ID, name: 'export', revision: { id: REVISION_ID, revision_number: 1 } };
+  plainUpload.mockResolvedValue({ ...accepted, source_profile: approved });
+  await reviewLayout();
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+  });
+  await act(async () => vi.advanceTimersByTimeAsync(10));
+
+  expect(profiles.approve).toHaveBeenCalledWith(
+    PROFILE_ID,
+    REVISION_ID,
+    { preview_digest: PREVIEW_DIGEST, source_file_id: STAGED },
+    expect.any(String)
+  );
+  expect(sourceFiles.count).toHaveBeenCalledWith(
+    { source_profile_revision_id: REVISION_ID },
+    expect.anything()
+  );
+  expect(screen.getByText('Upload queued')).toBeInTheDocument();
+  expect(screen.getByText('· 2 staged files match')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Batch ingest' })).toHaveAttribute(
+    'href',
+    `/data-library/source-profiles/${PROFILE_ID}/batch?revision=${REVISION_ID}`
   );
 });
