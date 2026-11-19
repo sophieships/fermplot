@@ -235,6 +235,41 @@ def test_a_stale_pin_stops_the_upload_preview_approval_and_job_and_names_the_rul
     assert source["rows"]["normalized"] == Counter()
 
 
+def test_a_unit_the_reader_cuts_binds_no_unit_and_its_readings_are_withheld_without_a_rule(
+    profiling, client
+):
+    headers = profiling.session()
+    kelvin = _temperatures(f"{CUT}K", 310.15)
+    staged_id = _staged(client, headers, "kelvin.csv", kelvin)
+    _, revision_id = _approved_revision(client, headers, staged_id, TEMP_LAYOUT)
+
+    (series,) = _preview(client, headers, staged_id, {}, TEMP_LAYOUT).json()["series"]
+    job_id = uploaded(client, headers, revision_id, kelvin)
+    _ingest()
+
+    source = source_state(job_id)
+    data = client.get(
+        f"/api/runs/{source['run_id']}/data?series_representation=acquisition-v1",
+        headers=profiling.api_key(),
+    ).json()
+    warnings = {warning["code"]: warning.get("detail") for warning in data["warnings"]}
+    binding = series["binding"]
+    assert (binding["metric"]["code"], binding["unit_resolution"], binding["unit"]) == (
+        "temperature",
+        "explicit_unresolved",
+        None,
+    )
+    assert source["mappings"] == {TEMP: ("exact", "temperature", None, False, None)}
+    assert (source["rows"]["normalized"], source["rows"]["curated"]) == (
+        Counter({TEMP: 2}),
+        Counter(),
+    )
+    assert (data["variables"], warnings.get("unit_unresolved")) == (
+        [],
+        [{"column_name": TEMP, "unit_symbol": CUT, "row_count": 2, "reason": "unresolved"}],
+    )
+
+
 UNKNOWN = "is not in the unit catalog, so it cannot be matched to 'C'"
 CUT = "C" + " " * 49
 

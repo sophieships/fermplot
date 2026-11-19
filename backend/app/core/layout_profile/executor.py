@@ -44,7 +44,7 @@ from app.core.parse_refusal_codes import (
     TIME_MISSING,
     TIME_NOT_NUMERIC,
 )
-from app.core.record_producers import UNIT_RAW_LIMIT, OriginKind, ParseResult, RawRecord
+from app.core.record_producers import OriginKind, ParseResult, RawRecord, stated_unit
 from app.core.strict_timestamp import ParsedTimestamp
 
 MAX_RECORDS = 2_000_000
@@ -347,7 +347,7 @@ class _Execution:
             "value_raw": cell_text(cells[position]),
             "value_numeric": value,
             "value_condition": FINITE_CONDITION,
-            "unit_raw": unit[:UNIT_RAW_LIMIT] if unit else None,
+            "unit_raw": stated_unit(unit),
             "raw_metadata": None,
             "channel_descriptor": {
                 "header": self.find[position],

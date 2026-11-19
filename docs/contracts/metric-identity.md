@@ -180,10 +180,18 @@ second of them: `absent_default` says the metric's default unit was adopted
 because the source supplied no unit at all, and the row also carries
 `norm_metadata.unit_assumption = "metric_default"`; `incompatible` says the
 resolved unit shares no base-unit root with the metric's canonical unit.
-`metric_mappings.unit_symbol_raw` keeps the header's unit text as supplied,
-truncated to the column's 50 characters, and is NULL exactly when the header
-supplied none. A symbol that long is longer than every alias, so it resolves to
-nothing whether it is truncated or not.
+`metric_mappings.unit_symbol_raw` keeps the unit text the file states, trimmed of
+surrounding whitespace and then cut to the column's 50 characters, and is NULL exactly
+when that text is blank. Every reader keeps it this way (`stated_unit`). The cut can
+change the unit: `C`, 49 spaces and `K` becomes `C` and
+spaces, which trims to `C`. So a channel binds a stated unit that reaches 50 characters
+as `explicit_unresolved`, whether it was cut or not (`UnitResolver.resolve_stated`,
+which the preview, normalisation and unit evidence all read it through). It is never
+`resolved` and never `absent`, so neither a metric default nor a channel rule's unit
+replaces it: without a rule its rows are withheld as unresolved, and under a metric
+rule the read is refused as a unit the catalogue does not hold (`source-profiles.md`).
+A unit a person declares on such a mapping is recorded as the mapping's, not the
+header's.
 
 An `explicit_unresolved` column keeps `unit_id` NULL on both the mapping and its
 normalized rows, keeps `original_unit_id` NULL, keeps the original value, and is

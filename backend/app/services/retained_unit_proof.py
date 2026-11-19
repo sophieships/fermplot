@@ -44,7 +44,7 @@ def reported_values_explain_channel(
             or source is None
             or source.id not in approval.source_unit_ids
             or mapping is None
-            or resolver.resolve(mapping.unit_symbol_raw).unit is not source
+            or resolver.resolve_stated(mapping.unit_symbol_raw).unit is not source
             or values is None
         ):
             return False

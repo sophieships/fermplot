@@ -74,7 +74,7 @@ def resolve_column(
                 "No metric type found for resolved code %s (column %s)", code, column_name
             )
             return None
-    resolution = units.resolve(unit_symbol)
+    resolution = units.resolve_stated(unit_symbol)
     unit_state = resolution.state
     unit_id = resolution.unit.id if resolution.unit is not None else None
     # A default is adopted only when the header supplied no unit at all; an

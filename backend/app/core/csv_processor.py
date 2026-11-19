@@ -25,10 +25,10 @@ from app.core.parse_refusal_codes import (
     VALUE_NOT_NUMERIC,
 )
 from app.core.record_producers import (
-    UNIT_RAW_LIMIT,
     OriginKind,
     ParseResult,
     implements,
+    stated_unit,
     unsupported_interpretation_result,
 )
 from app.core.source_interpretation import (
@@ -519,12 +519,12 @@ class CSVProcessor:
     def extract_unit(self, column_name: str) -> Optional[str]:
         """Extract the unit symbol from the first parenthetical or bracket in a column header.
 
-        The text is clamped to 50 characters, the width of both columns that store it
-        (``measurements_raw.unit_raw`` and ``metric_mappings.unit_symbol_raw``); a longer
-        one is longer than every alias, so it resolves to nothing either way.
+        The text is kept as every reader keeps it (``stated_unit``): trimmed, and cut to the
+        width of both columns that store it (``measurements_raw.unit_raw`` and
+        ``metric_mappings.unit_symbol_raw``).
         """
         match = HEADER_UNIT.search(column_name)
-        return (match.group(1) or match.group(2))[:UNIT_RAW_LIMIT] if match else None
+        return stated_unit(match.group(1) or match.group(2)) if match else None
 
     def _standardize_name(self, column_name: str) -> str:
         """Convert column name to snake_case identifier, stripping units."""

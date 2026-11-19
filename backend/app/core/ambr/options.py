@@ -8,11 +8,12 @@ from dataclasses import dataclass
 from os import PathLike
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from app.core.digests import UTF8_COMPACT, canonical_bytes, sha256_hex
 from app.core.ambr.catalog import Catalog, check_catalog_size, parse_catalog
 from app.core.ambr.history import LocalTick, parse_interval_bound
 from app.core.ambr.package import StationPackage
 from app.core.ambr.refusal import AmbrRefusal, echo
+from app.core.digests import UTF8_COMPACT, canonical_bytes, sha256_hex
+from app.core.record_producers import stated_unit
 from app.core.source_interpretation import SourceInterpretation
 
 ADAPTER_VERSION = "ambr250_pegasus003_v1"
@@ -102,7 +103,7 @@ def eligibility_code(catalog: Catalog, present: set[str], key: str) -> str | Non
         return "ambr_channel_extend_points_forward"
     if definition.mode not in _SUPPORTED_MODES:
         return "ambr_channel_mode_unsupported"
-    if not definition.units:
+    if stated_unit(definition.units) is None:
         return "ambr_channel_unitless"
     if key not in present:
         return "ambr_channel_not_in_package"
