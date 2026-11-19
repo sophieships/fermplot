@@ -19,6 +19,7 @@ function ProfileLine({ profile }: { profile: SourceProfileReference }) {
   const staged = useQuery({
     queryKey: ['source-file-count', scopeKey, revisionId],
     enabled: !isSwitching,
+    staleTime: 0,
     queryFn: ({ signal }) =>
       sourceFilesAPI.count({ source_profile_revision_id: revisionId }, { signal }),
     retry: retryUnlessRefused,
