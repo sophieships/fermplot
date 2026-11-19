@@ -73,6 +73,7 @@ from app.services.retained_input_files import (
     verify_retained_file,
 )
 from app.services.retained_channels import ChannelInputs
+from app.services.retained_reservation import ScalarReservation, retained_bytes
 from app.services.retained_snapshot import (
     MAX_CONTEXT_BYTES,
     AssayInputs,
@@ -211,8 +212,8 @@ class RetainedPublication:
 
 
 class _ChunkWriter:
-    def __init__(self, bind, actor, reservation_id, storage_root, checkpoint):
-        self.bind, self.actor, self.reservation_id = bind, actor, reservation_id
+    def __init__(self, bind, actor, reservation, storage_root, checkpoint):
+        self.bind, self.actor, self.reservation = bind, actor, reservation
         self.storage_root, self.checkpoint = storage_root, checkpoint
         self.chunks: list[RetainedChunkReference] = []
         self.proofs: list[RetainedFile] = []
@@ -234,6 +235,11 @@ class _ChunkWriter:
         self.count += 1
         return len(self.chunks)
 
+    def reserve(self, estimated_bytes):
+        self.reservation.reserve(
+            self.bind, self.actor, estimated_bytes, storage_root=self.storage_root
+        )
+
     def flush(self):
         if not self.buffer:
             return
@@ -241,7 +247,7 @@ class _ChunkWriter:
         blob_id, proof = store_scientific_chunk(
             self.bind,
             self.actor,
-            self.reservation_id,
+            self.reservation.held,
             bytes(self.buffer),
             storage_root=self.storage_root,
             checkpoint=self.checkpoint,
@@ -363,8 +369,8 @@ def _verified_sources(db, identities, workspace_id, run_id, *, storage_root, che
         yield _VerifiedSource(identity, uploaded_id, facts, tuple(checked))
 
 
-def _provenance(db, inputs, workspace_id, run_id, source_ids, writer, checkpoint):
-    for model, condition, category in (
+def _provenance_scopes(inputs, workspace_id, run_id, source_ids):
+    scopes = [
         (
             Acquisition,
             Acquisition.id.in_(inputs.acquisition_ids())
@@ -378,25 +384,31 @@ def _provenance(db, inputs, workspace_id, run_id, source_ids, writer, checkpoint
             & MetricMapping.data_source_id.in_(source_ids),
             "normalization_mapping",
         ),
-        (
-            CurationAction,
-            (CurationAction.workspace_id == workspace_id)
-            & or_(
-                False,
-                *[
-                    CurationAction.target_identity.contains([pattern])
-                    for source_id in source_ids
-                    for pattern in (
-                        {"kind": "column", "data_source_id": str(source_id)},
-                        {"primary": {"data_source_id": str(source_id)}},
-                    )
-                ]
-            ),
-            "curation",
-        ),
-    ):
-        if category == "curation" and not source_ids:
-            continue
+    ]
+    if source_ids:
+        scopes.append(
+            (
+                CurationAction,
+                (CurationAction.workspace_id == workspace_id)
+                & or_(
+                    False,
+                    *[
+                        CurationAction.target_identity.contains([pattern])
+                        for source_id in source_ids
+                        for pattern in (
+                            {"kind": "column", "data_source_id": str(source_id)},
+                            {"primary": {"data_source_id": str(source_id)}},
+                        )
+                    ],
+                ),
+                "curation",
+            )
+        )
+    return scopes
+
+
+def _provenance(db, scopes, writer, checkpoint):
+    for model, condition, category in scopes:
         value, size = bounded_json(func.to_jsonb(model.__table__.table_valued()))
         statement = (
             select(model.id, value, size)
@@ -537,10 +549,16 @@ def _stream_scalar_snapshot(
         if spec.input.source_kind == "measurements"
         else AssayInputs(db, workspace_id, run_id, spec, fingerprints)
     )
+    identities = inputs.source_ids(1025)
+    if writer is not None:
+        provenance = _provenance_scopes(inputs, workspace_id, run_id, identities)
+        writer.reserve(
+            retained_bytes(db, inputs.retained_size(), workspace_id, run_id, identities, provenance)
+        )
     evidence, references, proofs, unavailable, source_ids = [], [], [], set(), []
     for source in _verified_sources(
         db,
-        inputs.source_ids(1025),
+        identities,
         workspace_id,
         run_id,
         storage_root=storage_root,
@@ -584,7 +602,9 @@ def _stream_scalar_snapshot(
                 proofs.append(proof)
     # Both paths stream provenance so both refuse an oversized record identically; only
     # the durable path retains what it read.
-    _provenance(db, inputs, workspace_id, run_id, source_ids, writer, checkpoint)
+    _provenance(
+        db, _provenance_scopes(inputs, workspace_id, run_id, source_ids), writer, checkpoint
+    )
     # Channel rows are read whole before their first record, so every path counts them first.
     if budget.count_before_extraction or isinstance(inputs, ChannelInputs):
         checkpoint()
@@ -679,27 +699,21 @@ def prepare_retained_scalar(
     actor: Principal,
     run_id: UUID,
     spec: ScientificSpecV1,
-    reservation_id: UUID,
+    reservation: ScalarReservation,
     attempt_guard: AttemptGuard,
     *,
     catalogue_plan: PilotCataloguePlan,
     storage_root: Path,
 ) -> PreparedScalarExecution:
-    """Freeze every selected-domain record and evaluate within one bounded scientific snapshot."""
+    """Freeze every selected-domain record and evaluate within one bounded scientific snapshot.
+
+    The snapshot sizes the attempt and reserves through ``reservation`` before it writes a
+    chunk; a caller that does not publish abandons ``reservation.reservation_id``.
+    """
     require_capability_enabled("responses")
     workspace_id = active_workspace(actor).id
     with storage_transaction(bind) as authority_db:
         assert_live_workspace_authority(authority_db, actor, "scientist")
-        reservation = authority_db.scalar(
-            select(ScientificStorageReservation).where(
-                ScientificStorageReservation.id == reservation_id,
-                ScientificStorageReservation.workspace_id == workspace_id,
-                ScientificStorageReservation.purpose == "scalar",
-                ScientificStorageReservation.state == "active",
-            )
-        )
-        if reservation is None:
-            raise RetainedStorageError("retained_reservation_missing")
     deadline = monotonic() + RETAINED_BUDGET.wall_seconds
 
     def checkpoint():
@@ -707,7 +721,7 @@ def prepare_retained_scalar(
             raise RetainedStorageError("retained_snapshot_timeout")
         attempt_guard.check_active()
 
-    writer = _ChunkWriter(bind, actor, reservation_id, storage_root, checkpoint)
+    writer = _ChunkWriter(bind, actor, reservation, storage_root, checkpoint)
     with _scientific_snapshot(bind, attempt_guard, RETAINED_BUDGET) as db:
         snapshot = _stream_scalar_snapshot(
             db,
@@ -720,7 +734,7 @@ def prepare_retained_scalar(
             budget=RETAINED_BUDGET,
             writer=writer,
         )
-    context = RetainedManifestContext(reservation_id=reservation_id, **dict(snapshot.context))
+    context = RetainedManifestContext(reservation_id=reservation.held, **dict(snapshot.context))
     context_bytes = canonical_bytes(context.model_dump(mode="json"), ASCII_COMPACT_FINITE)
     if len(context_bytes) > MAX_CONTEXT_BYTES:
         raise RetainedStorageError("retained_context_limit")

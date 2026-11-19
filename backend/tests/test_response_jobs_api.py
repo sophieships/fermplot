@@ -698,7 +698,7 @@ def test_a_storage_refusal_names_its_cause_and_figures_on_the_job(responses, tmp
     assert body["state"] == "failed" and body["failure_code"] == "storage_refused"
     assert body["failure_detail"] == {
         "refusal": "retained_capacity_exhausted",
-        "requested_bytes": 8 * 1024**2,
+        "requested_bytes": 64 * 1024,
         "available_bytes": 16384,
     }
 

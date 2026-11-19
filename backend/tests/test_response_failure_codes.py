@@ -46,7 +46,7 @@ def test_a_refusal_with_an_undeclared_code_fails_the_job_as_an_internal_error(
     def refuse(*_args, **_kwargs):
         raise JobRefused("cap_not_applied")
 
-    monkeypatch.setattr(response_control, "reserve_scientific_storage", refuse)
+    monkeypatch.setattr(response_control, "prepare_retained_scalar", refuse)
     claim = claim_response(engine)
     refused = run_claimed(
         claim,

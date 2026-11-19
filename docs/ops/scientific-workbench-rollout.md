@@ -100,10 +100,11 @@ before starting the stack.
 
 ## Capacity and recovery
 
-Each response attempt reserves `RESPONSE_MAX_RETAINED_BYTES` up front (default 2 GiB).
-Two active attempts per workspace require 4 GiB of allowance at that default. A lower
-allowance fails jobs with `storage_refused`; correcting it requires an explicit new
-recompute, not an automatic retry. Review both the per-workspace allowance and the
+Each response attempt reserves, before its first chunk, the bytes its snapshot sizes
+(`docs/contracts/retained-scientific-inputs.md`), capped at `RESPONSE_MAX_RETAINED_BYTES`
+(default 2 GiB). Two active attempts per workspace need at most 4 GiB of allowance at that
+default. A lower allowance fails jobs with `storage_refused`; correcting it requires an
+explicit new recompute, not an automatic retry. Review both the per-workspace allowance and the
 shared volume floor. Jobs and previews run in the worker process, under its memory
 limit; measure its resident memory on the target host before selecting concurrency.
 Use `make ci-compose` for the current connection-budget calculation rather than a

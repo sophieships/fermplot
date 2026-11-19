@@ -45,6 +45,7 @@ from app.services.catalogue_readiness import (
     load_bounded_catalogue,
     validate_pilot_catalogue,
 )
+from app.services.retained_reservation import text_bytes
 from app.services.retained_storage import RetainedStorageError
 from app.services.retained_windows import window_row
 from app.services.scientific_catalog import scientific_catalog_fingerprint
@@ -510,6 +511,17 @@ class AssayInputs:
         """Whether there are more than ``limit`` results, counted before any is read."""
         bounded = select(self._base.c.assay_result_id).limit(limit + 1).subquery()
         return self._db.execute(select(func.count()).select_from(bounded)).scalar_one() > limit
+
+    def retained_size(self) -> tuple[int, int]:
+        """Return the result count and the database bytes of what varies between their records."""
+        base = self._base
+        varying = (
+            base.c.proof_size + text_bytes(base.c.assay_method) + text_bytes(base.c.unit_resolution)
+        )
+        results, size = self._db.execute(
+            select(func.count(), func.coalesce(func.sum(varying), 0)).select_from(base)
+        ).one()
+        return int(results), int(size)
 
     def exclude(self, approval, unavailable: set[UUID], log_incompatible=()) -> None:
         """Choose each result's primary resolver exclusion."""

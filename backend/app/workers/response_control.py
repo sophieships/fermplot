@@ -67,11 +67,11 @@ from app.services.retained_execution import (
     prepare_retained_scalar,
     publish_retained_scalar,
 )
+from app.services.retained_reservation import ScalarReservation
 from app.services.retained_storage import (
     MAX_RETAINED_BYTES,
     RetainedStorageError,
     abandon_scientific_reservation,
-    reserve_scientific_storage,
     retained_file_exclusion,
 )
 from app.services.scientific_admission import ACTIVE_LIMIT_PER_WORKSPACE
@@ -334,14 +334,7 @@ def _compute(
         control, claim, request, stop=stop, wall_deadline_monotonic=wall_deadline_monotonic
     )
     guard.check_active()
-    reservation_id = reserve_scientific_storage(
-        science,
-        actor,
-        request_id=claim.job_id,
-        attempt_id=claim.token,
-        max_bytes=max_retained_bytes,
-        storage_root=storage_root,
-    )
+    reservation = ScalarReservation(claim.job_id, claim.token, max_retained_bytes)
     committed = False
     try:
         prepared = prepare_retained_scalar(
@@ -349,7 +342,7 @@ def _compute(
             actor,
             request.run_id,
             spec,
-            reservation_id,
+            reservation,
             guard,
             catalogue_plan=plan,
             storage_root=storage_root,
@@ -384,15 +377,18 @@ def _compute(
                 db.commit()
                 committed = True
     finally:
-        if not committed:
+        if not committed and reservation.reservation_id is not None:
             try:
                 abandon_scientific_reservation(
-                    science, claim.workspace_id, reservation_id, storage_root=storage_root
+                    science,
+                    claim.workspace_id,
+                    reservation.reservation_id,
+                    storage_root=storage_root,
                 )
             except Exception:
                 logger.warning(
                     "Reservation %s of job %s requires reconciliation",
-                    reservation_id,
+                    reservation.reservation_id,
                     claim.job_id,
                     exc_info=True,
                 )
