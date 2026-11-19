@@ -31,16 +31,19 @@ and expired preparation admissions. SIGTERM stops all of them with ingestion.
 - Stop grace: `stop_grace_period: 75s`, longer than the 60 s publication lock bound plus
   release, so a stop lets a running job release as `worker_stopped`.
 
-Settings (`.env.example`): `RESPONSE_SUPERVISOR_POLL_SECONDS`,
-`RESPONSE_ATTEMPT_LEASE_SECONDS`, `RESPONSE_HEARTBEAT_SECONDS`,
-`RESPONSE_WATCHDOG_INTERVAL_SECONDS`, `RESPONSE_SQL_DEADLINE_SECONDS`,
-`RESPONSE_WALL_DEADLINE_SECONDS`, `RESPONSE_MAX_RETAINED_BYTES`.
+Settings (`.env.example`): `RESPONSE_JOB_POLL_SECONDS`, `RESPONSE_JOB_LEASE_SECONDS`,
+`RESPONSE_HEARTBEAT_SECONDS`, `RESPONSE_SQL_DEADLINE_SECONDS`,
+`RESPONSE_WALL_DEADLINE_SECONDS` and `RESPONSE_MAX_RETAINED_BYTES` set response jobs.
+`ARTIFACT_JOB_POLL_SECONDS` (default 2) and `PREVIEW_JOB_POLL_SECONDS` (default 0.2) set
+how long the other two loops wait after finding no job. `JOB_REAPER_INTERVAL_SECONDS`
+(default 5) sets the seconds between reaper passes, for every kind. The compose files
+pass `RESPONSE_JOB_POLL_SECONDS`, `RESPONSE_JOB_LEASE_SECONDS`,
+`RESPONSE_HEARTBEAT_SECONDS` and `JOB_REAPER_INTERVAL_SECONDS` to the worker; the others
+keep their defaults there.
 The deadlines are absolute from the claim and are never renewed; the lease only detects
-a lost worker. The lease, heartbeat and deadline settings apply to response jobs; an
-artifact materialization has the same values, fixed in `core/attempt_policies.py`, and a
-preview has a 5 s lease, a 0.5 s heartbeat and a 10 s wall deadline there. The worker
-also reads `ARTIFACT_SUPERVISOR_POLL_SECONDS` (default 2) and
-`RESPONSE_PREVIEW_POLL_SECONDS` (default 0.2); neither is in a compose file.
+a lost worker. An artifact materialization has the response job's default lease,
+heartbeat and deadlines, fixed in `core/attempt_policies.py`, and a preview has a 5 s
+lease, a 0.5 s heartbeat and a 10 s wall deadline there.
 
 The lease must be longer than the 60 s publication lock bound plus one
 `RESPONSE_HEARTBEAT_SECONDS`: a publication holds the job row for up to 60 s, and the
@@ -53,11 +56,13 @@ A running response job holds one of its workspace's two execution slots, and kee
 while its science backend is registered. A watch thread beside each running body renews
 the lease and sets the body's stop event when the heartbeat is refused (a cancellation or
 a lapsed lease or deadline) or the worker is stopping; the body's guard then refuses at
-its next checkpoint. When the body returns, the loop terminates any registered backend
-and releases the claim. If the backend cannot be confirmed absent, the job keeps its slot:
-on the last attempt the reaper retries every pass, and before it the reaper takes the job
-once its lease or deadline runs out. `make stuck-states` lists the job as `past_deadline`
-once its lease or deadline ended one pass ago ([Stuck states](stuck-states.md)). The SQL
+its next checkpoint. A preview is short enough to finish while the worker stops. When
+the body returns, the loop terminates any registered backend and releases the claim. If
+the backend cannot be confirmed absent, the job keeps its slot. A job that would retry
+stays `running` until the reaper takes it once its lease or deadline runs out; a job that
+fails or is cancelled keeps its backend registered, and the reaper tries to end that
+backend on every pass until it is gone. `make stuck-states` lists the job as `past_deadline`
+once its lease or deadline ended one reaper pass ago ([Stuck states](stuck-states.md)). The SQL
 deadline is enforced while a science backend is registered: the guard refuses at its next
 checkpoint, and the reaper cancels and then terminates the backend matched by PID, start
 time and application name (`fermplot-response:<lease token>`).
