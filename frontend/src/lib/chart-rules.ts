@@ -78,22 +78,6 @@ export function logSafeSeries(points: readonly [number, number | null][]): LogSa
   return { points: safe, omitted };
 }
 
-export interface LogSafeScatter {
-  points: [number, number][];
-  omitted: number;
-}
-
-/** The scatter variant: a point a log axis cannot place is dropped, not moved. */
-export function logSafeScatter(points: readonly [number, number][]): LogSafeScatter {
-  const safe: [number, number][] = [];
-  let omitted = 0;
-  for (const [hours, value] of points) {
-    if (drawableOnLog(value)) safe.push([hours, value]);
-    else omitted += 1;
-  }
-  return { points: safe, omitted };
-}
-
 /** True when a value can sit on a base-10 log axis: finite and strictly positive. */
 export function isLogDrawable(value: number | null | undefined): boolean {
   return value != null && drawableOnLog(value);

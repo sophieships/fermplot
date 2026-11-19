@@ -16,7 +16,7 @@ import {
   baseLogAxis,
   baseValueAxis,
   CHART_ANIMATION,
-  logSafeScatter,
+  isLogDrawable,
   logSafeSeries,
 } from '@/lib/chart-rules';
 import type { ChartTheme } from '@/lib/chart-theme';
@@ -162,6 +162,8 @@ export interface RunTimeSeriesOptionInput {
 interface LogAdjustedSeries {
   series: RunChartSeries[];
   omitted: Map<string, Map<number, number>>;
+  /** For a scatter that lost points, the stored index of each point it still draws. */
+  keptBySeriesId: Map<string, number[]>;
   drawnByAxisIndex: number[];
 }
 
@@ -174,6 +176,7 @@ function applyLogScales(
   scaleByAxisIndex: readonly YAxisScale[]
 ): LogAdjustedSeries {
   const omitted = new Map<string, Map<number, number>>();
+  const keptBySeriesId = new Map<string, number[]>();
   const drawnByAxisIndex = scaleByAxisIndex.map(() => 0);
   const adjusted = series.map((entry) => {
     const axisIndex = entry.yAxisIndex;
@@ -189,11 +192,13 @@ function applyLogScales(
       return { ...entry, data: safe.points };
     }
     // Every scatter this module builds holds `[hours, value]` pairs.
-    const safe = logSafeScatter(entry.data as [number, number][]);
-    drawnByAxisIndex[axisIndex] += safe.points.length;
-    return { ...entry, data: safe.points };
+    const data = entry.data as [number, number][];
+    const kept = data.flatMap(([, value], index) => (isLogDrawable(value) ? [index] : []));
+    if (kept.length < data.length) keptBySeriesId.set(entry.id, kept);
+    drawnByAxisIndex[axisIndex] += kept.length;
+    return { ...entry, data: kept.map((index) => data[index]) };
   });
-  return { series: adjusted, omitted, drawnByAxisIndex };
+  return { series: adjusted, omitted, keptBySeriesId, drawnByAxisIndex };
 }
 
 function legendOption(
@@ -318,6 +323,16 @@ export function buildRunTimeSeriesOption(
   // an annotation on a curve, not a curve the reader toggles.
   const flaggedSeries = buildRunFlaggedScatterSeries(data, theme, visible, overlay, seriesSlots);
   const drawn = applyLogScales([...variableSeries, ...flaggedSeries], scaleByAxisIndex);
+  const drawnAssaysBySeriesId = new Map(assaysBySeriesId);
+  for (const [id, kept] of drawn.keptBySeriesId) {
+    const points = assaysBySeriesId.get(id);
+    if (points) {
+      drawnAssaysBySeriesId.set(
+        id,
+        kept.map((index) => points[index])
+      );
+    }
+  }
   const legendNames = variableSeries
     .filter((entry) => !isFlaggedScatterSeries(entry))
     .map((entry) => entry.name);
@@ -364,7 +379,7 @@ export function buildRunTimeSeriesOption(
         formatRunTooltip(
           params as RunTooltipEntry | RunTooltipEntry[],
           unitBySeriesId,
-          assaysBySeriesId,
+          drawnAssaysBySeriesId,
           drawn.omitted
         ),
       textStyle: { color: theme.foreground },
