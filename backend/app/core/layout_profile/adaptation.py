@@ -23,7 +23,8 @@ class Adaptation:
         new: The file's header cells the layout does not read, in the file's order.
         absent: The layout's header cells the file does not hold, in the layout's order.
         layout: The layout adapted to the file's columns, or None when a new column's role
-            is left to a question or the adapted layout is not grammar 1.
+            is left to a question, the file lacks the column ``unread_rows`` names, or the
+            adapted layout is not grammar 1.
     """
 
     known: tuple[str, ...]
@@ -76,11 +77,20 @@ def _kept(column: Column, moved: Mapping[int, int]) -> Role | None:
 
 
 def _adapted(
-    layout: LayoutProfile, header: Sequence[str], columns: list[Role | None], sheet: str | None
+    layout: LayoutProfile,
+    header: Sequence[str],
+    columns: list[Role | None],
+    sheet: str | None,
+    moved: Mapping[int, int],
 ) -> LayoutProfile | None:
     if any(column is None for column in columns):
         return None
     document = layout.model_dump(mode="json")
+    if layout.unread_rows is not None:
+        unread = moved.get(layout.unread_rows.column)
+        if unread is None:
+            return None
+        document["unread_rows"]["column"] = unread
     document["header"] = {"find": list(header)}
     document["columns"] = columns
     if sheet is not None and document["container"]["kind"] == "workbook":
@@ -101,8 +111,9 @@ def adapt(
 
     A column the layout reads keeps its role, its time column moved to where the file
     holds it; one whose time column the file lacks, and every new column, takes the role
-    ``drafted`` gives it. Every other field is the layout's, with the file's header, and a
-    workbook's ``sheet`` when one is given.
+    ``drafted`` gives it. ``unread_rows`` names its column where the file holds it. Every
+    other field is the layout's, with the file's header, and a workbook's ``sheet`` when one
+    is given.
     """
     pairs = pair(layout.header.find, header)
     moved = {reviewed: position for position, reviewed in pairs.items()}
@@ -117,7 +128,7 @@ def adapt(
         absent=tuple(
             text for position, text in enumerate(layout.header.find) if position not in moved
         ),
-        layout=_adapted(layout, header, columns, sheet),
+        layout=_adapted(layout, header, columns, sheet, moved),
     )
 
 

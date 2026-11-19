@@ -13,9 +13,9 @@ adapter"). A `samples` profile on an assay upload is read by `app.core.profiled_
 instead (`source-interpretation.md`, "Profiled samples adapter"). The executor reads
 every cell of every declared column, or refuses the whole file with a code that names
 the rule and a context that names the cell; it infers nothing. Under series labels it
-reads only the selected series' columns ("Series labels"). No model is called. The
-package imports nothing from `app.api`, `app.models`, `app.db` or `app.services`
-(`backend/.importlinter`).
+reads only the selected series' columns ("Series labels"), and it leaves the rows
+`unread_rows` names unread ("Unread rows"). No model is called. The package imports nothing
+from `app.api`, `app.models`, `app.db` or `app.services` (`backend/.importlinter`).
 
 ## Grammar version 1
 
@@ -34,6 +34,7 @@ The schema is closed and frozen. An unknown field, a value of the wrong JSON typ
 | `columns` | One role per header cell, in header order: `columns[i]` is the role of `header.find[i]` |
 | `shape` | `wide` or `long` |
 | `series` | Optional: `{"select": "<key>"}`, the one series a `series_key` column or the value columns' labels pick |
+| `unread_rows` | Optional: `{"column": <position>, "texts": ["<text>", …]}`, the data rows left unread ("Unread rows") |
 | `target` | `timeseries`, or `samples` for an assay upload ("Samples") |
 
 Column roles:
@@ -78,12 +79,15 @@ A profile also refuses when:
 - A `samples` profile is not `wide`, has other than one time column and one
   `sample_code` column, has a `value`, `tag` or `unit` column, has no `analyte` column,
   or names one metric in two analyte columns.
+- `unread_rows` names a `column` past the header, or lists no text, more than 100, or a
+  text that is blank, over 100 characters, padded with whitespace or repeated.
 
 `canonical_json` is the profile's full JSON-mode dump, defaults included, with sorted
 keys, no whitespace and non-ASCII kept (`UTF8_COMPACT`, the form the ambr250 options
-use), except that a value column without a series label has no `series` key, so a profile
-stored before labels existed keeps its canonical form and digest. Missing markers are
-stored sorted, so key order, marker order and a spelled-out default do not change it.
+use), except that a value column without a series label has no `series` key, and a profile
+without unread rows no `unread_rows` key, so a profile stored before either existed keeps
+its canonical form and digest. Missing markers and unread texts are stored sorted, so key
+order, marker or text order and a spelled-out default do not change it.
 `profile_digest` is the SHA-256 hex digest of its UTF-8 bytes.
 
 ### Series labels
@@ -107,6 +111,27 @@ sheet: a NUL, a bound, or a date or duration serial calamine cannot convert refu
 series, naming its cell. A
 data row is read when any of its cells holds content, whichever series it belongs to. The
 records, clocks and refusals of the selected series are those of any wide profile.
+
+### Unread rows
+
+Some exports hold a row of readings with no time, such as a feed's composition between a
+strain's samples. `unread_rows` declares such rows by a label: `column` is the zero-based
+position, in `columns`, of the column that holds it, and `texts` lists 1 to 100 cell texts
+of 1 to 100 characters. A data row whose cell in that column, trimmed, equals one of the
+texts exactly, case included, is unread: counted, never read. No time, value, identifier,
+series key or tag cell of it is read, so no cell rule applies to them: a blank time, or a
+workbook's error value, formula with no cached value or scaled number in it, does not
+refuse. The container's rules still cover it, as they cover every row. A
+row is never unread because its time is blank: a blank time under a value in any other
+row refuses with `time_missing`.
+
+Every listed text must label a row. After the last row, a text that no data row holds
+in the column refuses the file with `layout_unread_text_absent`, naming the `column`, its
+`column_position` and the first such `text` in sorted order, so a profile carried to a file
+without the row it names keeps no silent rule. Under a workbook profile the file is the
+sheet read. A samples read and the series listing leave the same rows unread and refuse
+the same way. Adapting a reviewed layout to another set of columns moves `column` to where
+the file holds that header cell; when the file lacks it, no adapted layout is offered.
 
 ## Executor
 
@@ -303,10 +328,10 @@ The rules below hold for both containers.
 ### Listing series
 
 `list_series(data, profile)` returns, for a profile with a `series_key` column or series
-labels and no `select`, each series in file order with its row count. A series key counts
-the data rows that name it; a label counts the data rows in which any of its value columns
-holds content, so every declared label is listed, with a count of 0 when its columns are
-empty. It runs the executor's container rules and its identifier and series key checks
+labels and no `select`, each series in file order with its row count. Unread rows count
+toward none. A series key counts the data rows that name it; a label counts the data rows
+in which any of its value columns holds content, so every declared label is listed, with a
+count of 0 when its columns are empty. It runs the executor's container rules and its identifier and series key checks
 over every row, so it refuses as the executor would, with the same code and context, and
 reads no time or value cell.
 
@@ -333,9 +358,11 @@ There is one `RawRecord` per non-missing value cell.
   origin, otherwise the earliest instant.
 
 `metadata.accounting` holds `preamble_rows`, `header_row` and `units_row` (one-based),
-`rows_read`, `rows_excluded`, `blank_rows` and `records_per_channel`. The preamble, the
-header's rows, the units row, and the rows read, excluded and blank sum to `total_rows`,
-a workbook's sheet rows from row 1 to its last with content. A workbook's accounting
+`rows_read`, `rows_excluded`, `rows_unread`, `blank_rows`, `unread_row_numbers` (the
+one-based rows `unread_rows` leaves unread, in file order, which a preview shows in place)
+and `records_per_channel`. The preamble, the header's rows, the units row, and the rows
+read, excluded, unread and blank sum to `total_rows`, a workbook's sheet rows from row 1 to
+its last with content. A workbook's accounting
 also holds `sheet`, `sheet_hidden`, `date_epoch` (`1900` or `1904`), `header_rows`, and
 `hidden_rows` and `hidden_columns`, the hidden data rows and table columns.
 
@@ -357,20 +384,20 @@ is `layout-v<version>:` followed by the SHA-256 of the signature's canonical JSO
 
 It leaves out every value, date and preamble cell, the row the header stands at, the
 column it starts at, the sheet that holds it, and the profile's cell, row and time
-rules. Two files of one layout that differ only in those share a fingerprint. A change
-to what the signature holds is a new version. Ingestion stores a source's signature and
-fingerprint (`source-interpretation.md`, "Profiled table adapter"), a source profile
-revision stores its example's, and matching a file to reviewed layouts compares them
-(`source-profiles.md`, "Matching a file to a profile"). Matching and adapting a reviewed
-layout to another set of columns are pure functions of the bytes and the layouts
-(`app.core.layout_profile.matching`, `app.core.layout_profile.adaptation`).
+rules, `unread_rows` among them. Two files of one layout that differ only in those share
+a fingerprint. A change to what the signature holds is a new version. Ingestion stores a
+source's signature and fingerprint (`source-interpretation.md`, "Profiled table
+adapter"), a source profile revision stores its example's, and matching a file to reviewed
+layouts compares them (`source-profiles.md`, "Matching a file to a profile"). Matching and
+adapting a reviewed layout to another set of columns are pure functions of the bytes and
+the layouts (`app.core.layout_profile.matching`, `app.core.layout_profile.adaptation`).
 
 ### Samples
 
 `read_samples(data, profile, *, timezone)` reads a `samples` profile into one
 `ParsedAssayRow` per non-missing analyte cell, or raises the first refusal. The
-container, the cells, the identifier and the series key are read as above. The clock
-rules and `duplicate_timestamp` do not apply: samples come in any order.
+container, the cells, the unread rows, the identifier and the series key are read as
+above. The clock rules and `duplicate_timestamp` do not apply: samples come in any order.
 
 - Each analyte column's unit is the file's (the header's trailing bracket, or the
   units-row cell, as for `unit_raw`) or the profile's `unit`. When both are present and
@@ -420,6 +447,7 @@ refusal's context holds `bound`, `limit` and `found`.
 | `layout_identifier_changed` | An identifier column |
 | `layout_series_key_missing`, `layout_several_series` | The series key |
 | `layout_tag_missing` | A long table |
+| `layout_unread_text_absent` | A text `unread_rows` lists that no data row holds |
 | `layout_sample_code_missing` | A samples row with no sample code |
 | `layout_unit_missing`, `layout_unit_conflict` | A samples analyte column's unit; `layout_unit_conflict` also a channel's unit against its channel rule (`source-profiles.md`) |
 

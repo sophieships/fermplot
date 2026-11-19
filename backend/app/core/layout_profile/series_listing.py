@@ -11,19 +11,20 @@ from app.core.layout_profile.workbook_cells import cell_text
 def list_series(data: bytes, profile: LayoutProfile) -> list[tuple[str, int]]:
     """Return the series a file holds under a profile that selects none, with their row counts.
 
-    The container's rules, the identifier columns and the series key are checked over every
-    row, as the executor checks them; no time or value cell is read. A series key counts the
-    rows that name it; a label counts the rows in which any of its value columns holds
-    content.
+    The container's rules, the unread rows, the identifier columns and the series key are
+    checked over every row, as the executor checks them; no time or value cell is read. A
+    series key counts the rows that name it; a label counts the rows in which any of its value
+    columns holds content.
 
     Raises:
-        LayoutRefusal: When the file, or a row's identifier or series key, is refused.
+        LayoutRefusal: When the file, an unread text, or a row's identifier or series key, is
+            refused.
     """
     execution = _Execution(profile, read_file(data, profile), None)
     labels = profile.labels()
     counts = dict.fromkeys(labels.values(), 0)
     for index, cells in execution.table.rows(len(execution.find)):
-        if cells is None:
+        if cells is None or execution.unread.holds(index, cells):
             continue
         key = execution.series_key(index, cells)
         if key is not None:
@@ -35,4 +36,5 @@ def list_series(data: bytes, profile: LayoutProfile) -> list[tuple[str, int]]:
         }
         for label in filled:
             counts[label] += 1
+    execution.unread.require_texts()
     return list(counts.items())

@@ -25,7 +25,8 @@ from app.core.layout_profile.grammar import (
 from app.core.layout_profile.proposal import Proposal
 from app.core.layout_profile.refusal import LayoutRefusal
 from app.core.layout_profile.sniff import Sheet
-from app.core.layout_profile.workbook import Grid, SheetTable, read_grid
+from app.core.layout_profile.workbook import SheetTable
+from app.core.layout_profile.xlsx_grid import Grid, read_grid
 from app.core.layout_profile.workbook_survey import Survey
 from app.core.layout_profile.xlsx_parts import Parts
 

@@ -1,0 +1,305 @@
+"""Rows a layout profile declares unread by a label, such as a feed row with no time (#2110)."""
+
+import json
+from uuid import UUID
+
+import pytest
+from sqlalchemy.orm import Session
+
+from app.core.layout_profile.adaptation import adapt
+from app.core.layout_profile.executor import execute
+from app.core.layout_profile.grammar import canonical_json, parse_profile
+from app.core.layout_profile.refusal import LayoutRefusal
+from app.core.layout_profile.samples import read_samples
+from app.core.layout_profile.series_listing import list_series
+from app.db.database import engine
+from app.models.domain import IngestionJob, MeasurementRaw
+from app.services.ingestion_failure_messages import safe_failure_message
+from tests.layout_profile_fixtures import (
+    HOURS,
+    SAMPLE_CODE,
+    SERIES_KEY,
+    analyte,
+    document,
+    profile,
+    value,
+)
+from tests.unit_resolution_support import keyed
+from tests.upload_fixtures import (
+    _approved_revision,
+    _ingest,
+    _previewed,
+    _staged,
+    previewing as previewing,
+    profiling as profiling,
+)
+from tests.workbook_fixtures import PERCENT, Cell, one_sheet, sheet_profile
+
+TEXT = {"role": "unread", "reason": "text"}
+FEED = {"column": 1, "texts": ["BC12_Feed"]}
+STALE = {"column": 1, "texts": ["BC13_Feed", "BC12_Feed"]}
+CSV_FIND = ["Strain", "Sample", "Time (h)", "Glucose (g/L)", "Ethanol (g/L)"]
+CSV_COLUMNS = [TEXT, TEXT, HOURS, value(2), value(2)]
+CSV_ROWS = [
+    "BC12,BC12_1,0,40.1,0",
+    "BC12,BC12_2,24,30.5,4.2",
+    ",BC12_Feed,,400,0",
+    "BC12,BC12_3,48,35,8.1",
+    "BC12,BC12_4,72,20.2,12.5",
+    ",BC12_Feed,,400,0",
+]
+XLSX_FIND = ["Strain", "Sample", "Time (h)", "HPLC (g/L) / Glucose", "HPLC (g/L) / Ethanol"]
+XLSX_HEADER = [
+    ["Strain", "Sample", "Time (h)", "HPLC (g/L)", None],
+    [None, None, None, "Glucose", "Ethanol"],
+]
+XLSX_ROWS = [
+    ["BC12", "BC12_1", 0, 40.1, 0],
+    ["BC12", "BC12_2", 24, 30.5, 4.2],
+    [None, "BC12_Feed", None, 400, 0],
+    ["BC12", "BC12_3", 48, 35, 8.1],
+    ["BC12", "BC12_4", 72, 20.2, 12.5],
+    [None, "BC12_Feed", None, 400, 0],
+]
+GLUCOSE = "Glucose (g/L)"
+UNREAD_ROWS = {"csv": [4, 7], "xlsx": [5, 8]}
+READ_ROW_INDICES = {"csv": {1, 2, 4, 5}, "xlsx": {2, 3, 5, 6}}
+FEED_CELL = {"csv": {"row": 4}, "xlsx": {"row": 5, "cell": "'Vessel 1'!C5"}}
+
+
+def _csv(rows=CSV_ROWS) -> bytes:
+    return "\n".join([",".join(CSV_FIND), *rows, ""]).encode()
+
+
+def _xlsx(rows=XLSX_ROWS) -> bytes:
+    return one_sheet([*XLSX_HEADER, *rows], merges=["D1:E1"])
+
+
+def _layout(kind, **fields):
+    if kind == "csv":
+        return profile(CSV_FIND, CSV_COLUMNS, **fields)
+    return sheet_profile(XLSX_FIND, CSV_COLUMNS, header_rows=2, **fields)
+
+
+def _file(kind, extra=None) -> bytes:
+    if kind == "csv":
+        return _csv(CSV_ROWS + ([] if extra is None else [extra[0]]))
+    return _xlsx(XLSX_ROWS + ([] if extra is None else [extra[1]]))
+
+
+def _refused(data, layout):
+    result = execute(data, layout, timezone=None)
+    assert not result["success"]
+    assert result["raw_records"] == []
+    return result["error_code"], result["error_context"]
+
+
+def _rows_add_up(result) -> bool:
+    accounting = result["metadata"]["accounting"]
+    counted = ("preamble_rows", "rows_read", "rows_excluded", "rows_unread", "blank_rows")
+    header_rows = accounting.get("header_rows", 1)
+    return sum(accounting[key] for key in counted) + header_rows == result["metadata"]["total_rows"]
+
+
+@pytest.mark.parametrize("kind", ["csv", "xlsx"])
+def test_without_unread_rows_a_feed_row_refuses_at_its_blank_time(kind):
+    code, context = _refused(_file(kind), _layout(kind))
+
+    assert code == "time_missing"
+    assert {key: context[key] for key in FEED_CELL[kind]} == FEED_CELL[kind]
+    assert (context["column"], context["value"]) == ("Time (h)", "")
+
+
+@pytest.mark.parametrize("kind", ["csv", "xlsx"])
+def test_listed_feed_rows_are_counted_unread_and_give_no_reading(kind):
+    result = execute(_file(kind), _layout(kind, unread_rows=FEED), timezone=None)
+
+    assert result["success"], result.get("error")
+    assert {record["row_index"] for record in result["raw_records"]} == READ_ROW_INDICES[kind]
+    assert len(result["raw_records"]) == 8
+    accounting = result["metadata"]["accounting"]
+    assert (accounting["rows_read"], accounting["rows_unread"]) == (4, 2)
+    assert accounting["unread_row_numbers"] == UNREAD_ROWS[kind]
+    assert _rows_add_up(result)
+
+
+@pytest.mark.parametrize("kind", ["csv", "xlsx"])
+def test_a_listed_text_no_row_holds_refuses_naming_the_column_and_the_text(kind):
+    code, context = _refused(_file(kind), _layout(kind, unread_rows=STALE))
+
+    assert code == "layout_unread_text_absent"
+    assert context == {"column": "Sample", "column_position": 1, "text": "BC13_Feed"}
+    assert safe_failure_message(code, context) == (
+        "No row of the file holds 'BC13_Feed' in column 'Sample', a text the layout profile "
+        "leaves unread."
+    )
+
+
+@pytest.mark.parametrize("kind", ["csv", "xlsx"])
+def test_a_blank_time_in_a_row_not_listed_still_refuses(kind):
+    extra = ("BC12,BC12_5,,18,13", ["BC12", "BC12_5", None, 18, 13])
+
+    code, context = _refused(_file(kind, extra), _layout(kind, unread_rows=FEED))
+
+    assert code == "time_missing"
+    assert context["row"] == UNREAD_ROWS[kind][1] + 1
+
+
+@pytest.mark.parametrize(
+    ("cell", "code"),
+    [
+        (Cell("#DIV/0!", formula="1/0", error=True), "layout_cell_error"),
+        (Cell(None, formula="A2*2"), "layout_formula_uncached"),
+        (Cell(0.45, PERCENT), "layout_display_scaled"),
+    ],
+)
+def test_a_workbook_cell_check_refuses_no_unread_row(cell, code):
+    data = _xlsx([*XLSX_ROWS[:2], [None, "BC12_Feed", None, cell, 0], *XLSX_ROWS[3:]])
+
+    refused, context = _refused(data, _layout("xlsx"))
+    result = execute(data, _layout("xlsx", unread_rows=FEED), timezone=None)
+
+    assert (refused, context["cell"]) == (code, "'Vessel 1'!D5")
+    assert result["success"], result.get("error")
+    assert result["metadata"]["accounting"]["unread_row_numbers"] == UNREAD_ROWS["xlsx"]
+
+
+def test_a_text_matches_the_trimmed_cell_exactly_case_included():
+    padded = _csv([*CSV_ROWS[:2], ", BC12_Feed ,,400,0", *CSV_ROWS[3:]])
+    folded = _csv([*CSV_ROWS[:2], ",bc12_feed,,400,0", *CSV_ROWS[3:]])
+    layout = _layout("csv", unread_rows=FEED)
+
+    read = execute(padded, layout, timezone=None)
+    code, context = _refused(folded, layout)
+
+    assert read["metadata"]["accounting"]["unread_row_numbers"] == [4, 7]
+    assert (code, context["row"]) == ("time_missing", 4)
+
+
+def test_an_unread_row_is_not_read_for_its_series_key():
+    columns = [SERIES_KEY, TEXT, HOURS, value(2), value(2)]
+    plain = profile(CSV_FIND, columns, series="BC12")
+    listed = profile(CSV_FIND, columns, series="BC12", unread_rows=FEED)
+
+    code, context = _refused(_csv(), plain)
+    result = execute(_csv(), listed, timezone=None)
+
+    assert (code, context["row"]) == ("layout_series_key_missing", 4)
+    assert result["metadata"]["accounting"]["rows_read"] == 4
+
+
+def test_the_series_listing_counts_no_unread_row_and_refuses_a_stale_text():
+    columns = [SERIES_KEY, TEXT, HOURS, value(2), value(2)]
+
+    listed = list_series(_csv(), profile(CSV_FIND, columns, unread_rows=FEED))
+    with pytest.raises(LayoutRefusal) as caught:
+        list_series(_csv(), profile(CSV_FIND, columns, unread_rows=STALE))
+
+    assert listed == [("BC12", 4)]
+    assert caught.value.code == "layout_unread_text_absent"
+
+
+def test_a_samples_read_leaves_the_listed_rows_unread():
+    find = ["Strain", "Sample", "Time (h)", GLUCOSE]
+    columns = [TEXT, SAMPLE_CODE, HOURS, analyte("glucose")]
+    data = b"Strain,Sample,Time (h),Glucose (g/L)\nBC12,S1,0,40\n,BC12_Feed,,400\nBC12,S2,24,30\n"
+
+    rows = read_samples(
+        data, profile(find, columns, target="samples", unread_rows=FEED), timezone=None
+    )
+    with pytest.raises(LayoutRefusal) as caught:
+        read_samples(data, profile(find, columns, target="samples"), timezone=None)
+
+    assert [(row.row_number, row.sample_code, row.value) for row in rows] == [
+        (2, "S1", 40.0),
+        (4, "S2", 30.0),
+    ]
+    assert caught.value.code == "time_missing"
+
+
+def test_an_adapted_layout_names_the_unread_column_where_the_file_holds_it():
+    reviewed = profile(CSV_FIND, CSV_COLUMNS, unread_rows=FEED)
+
+    moved = adapt(reviewed, ["Note", *CSV_FIND], {0: TEXT})
+    lacking = adapt(reviewed, ["Strain", "Time (h)", GLUCOSE, "Ethanol (g/L)"], {})
+
+    assert moved.layout is not None and moved.layout.unread_rows is not None
+    assert moved.layout.unread_rows.column == 2
+    assert lacking.layout is None
+
+
+@pytest.mark.parametrize(
+    "unread_rows",
+    [
+        {"column": 5, "texts": ["BC12_Feed"]},
+        {"column": -1, "texts": ["BC12_Feed"]},
+        {"column": 1, "texts": []},
+        {"column": 1, "texts": [""]},
+        {"column": 1, "texts": [" BC12_Feed"]},
+        {"column": 1, "texts": ["BC12_Feed", "BC12_Feed"]},
+        {"column": 1, "texts": [f"Feed {index}" for index in range(101)]},
+        {"column": 1, "texts": ["F" * 101]},
+        {"column": 1, "texts": ["BC12_Feed"], "row": 4},
+        {"column": "1", "texts": ["BC12_Feed"]},
+    ],
+)
+def test_unread_rows_outside_the_grammar_are_refused(unread_rows):
+    with pytest.raises(LayoutRefusal) as caught:
+        parse_profile(json.dumps(document(CSV_FIND, CSV_COLUMNS, unread_rows=unread_rows)))
+
+    assert caught.value.code == "layout_profile_invalid"
+
+
+def test_unread_texts_have_one_canonical_order():
+    texts = ["BC12_Feed", "BC13_Feed", "Air"]
+    first = profile(CSV_FIND, CSV_COLUMNS, unread_rows={"column": 1, "texts": texts})
+    second = profile(CSV_FIND, CSV_COLUMNS, unread_rows={"column": 1, "texts": texts[::-1]})
+
+    assert canonical_json(first) == canonical_json(second)
+    assert parse_profile(canonical_json(first)) == first
+
+
+@pytest.mark.integration
+def test_a_preview_marks_the_unread_rows_and_reads_only_the_data_rows(previewing, client):
+    staged_id = _staged(client, previewing, "fedbatch.csv", _csv())
+
+    refused = _previewed(client, previewing, staged_id, _layout("csv"), "UTC")
+    preview = _previewed(client, previewing, staged_id, _layout("csv", unread_rows=FEED), "UTC")
+
+    assert refused["refusal"]["code"] == "time_missing"
+    assert refused["refusal"]["message"] == (
+        "Row 4, column 'Time (h)' has no time for the reading in column 'Glucose (g/L)'."
+    )
+    assert preview["refusal"] is None
+    accounting = preview["accounting"]
+    assert (accounting["rows_read"], accounting["rows_unread"]) == (4, 2)
+    assert accounting["unread_row_numbers"] == [4, 7]
+    glucose = next(series for series in preview["series"] if series["channel"] == GLUCOSE)
+    assert glucose["record_count"] == 4
+    assert (glucose["first"]["row"], glucose["last"]["row"]) == (2, 6)
+
+
+@pytest.mark.integration
+def test_an_upload_under_an_approved_revision_stores_the_data_rows_only(profiling, client):
+    headers = profiling.session()
+    layout = document(CSV_FIND, CSV_COLUMNS, unread_rows=FEED)
+    staged_id = _staged(client, headers, "fedbatch.csv", _csv())
+    _, revision_id = _approved_revision(client, headers, staged_id, layout)
+
+    response = client.post(
+        "/api/upload",
+        data={"timezone": "UTC", "source_profile_revision_id": revision_id},
+        files={"file": ("fedbatch.csv", _csv(), "text/csv")},
+        headers=keyed(headers),
+    )
+    assert response.status_code == 202, response.text
+    _ingest()
+
+    with Session(engine) as db:
+        job = db.get(IngestionJob, UUID(response.json()["job_id"]))
+        stored = db.query(MeasurementRaw).filter(MeasurementRaw.job_id == job.id).all()
+        status = job.status
+        rows = sorted((row.row_index, row.column_name, row.value_numeric) for row in stored)
+    assert status == "completed"
+    assert {row for row, _, _ in rows} == {1, 2, 4, 5}
+    assert (1, GLUCOSE, 40.1) in rows and all(value != 400 for _, _, value in rows)

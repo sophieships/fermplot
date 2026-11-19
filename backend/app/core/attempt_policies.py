@@ -243,6 +243,7 @@ FAILURE_POLICIES: Mapping[str, RetryPolicy] = MappingProxyType({
     "layout_unit_changed": MALFORMED_INPUT,
     "layout_unit_conflict": MALFORMED_INPUT,
     "layout_unit_missing": MALFORMED_INPUT,
+    "layout_unread_text_absent": MALFORMED_INPUT,
     "layout_workbook_format_unsupported": MALFORMED_INPUT,
     "layout_workbook_invalid": MALFORMED_INPUT,
     "layout_workbook_profile_required": MALFORMED_INPUT,

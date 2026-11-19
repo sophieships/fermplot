@@ -307,7 +307,7 @@
       },
       "AccountingRead": {
         "additionalProperties": false,
-        "description": "Where every row of the file went; a workbook's sheet facts beside them.",
+        "description": "Where every row of the file went; a workbook's sheet facts beside them.\n\n``unread_row_numbers`` are the one-based rows ``unread_rows`` leaves unread, in file order.",
         "properties": {
           "blank_rows": {
             "title": "Blank Rows",
@@ -373,6 +373,10 @@
             "title": "Rows Read",
             "type": "integer"
           },
+          "rows_unread": {
+            "title": "Rows Unread",
+            "type": "integer"
+          },
           "sheet": {
             "anyOf": [
               {
@@ -409,6 +413,13 @@
               }
             ],
             "title": "Units Row"
+          },
+          "unread_row_numbers": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Unread Row Numbers",
+            "type": "array"
           }
         },
         "required": [
@@ -418,7 +429,9 @@
           "units_row",
           "rows_read",
           "rows_excluded",
-          "blank_rows"
+          "rows_unread",
+          "blank_rows",
+          "unread_row_numbers"
         ],
         "title": "AccountingRead",
         "type": "object"
