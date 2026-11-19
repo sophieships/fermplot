@@ -12047,7 +12047,7 @@
         "type": "object"
       },
       "MetricMappingRead": {
-        "description": "Reviewable column-to-metric mapping row.\n\n``ignore_reason`` is set on a ``profile`` mapping whose channel rule ignores the column.",
+        "description": "Reviewable column-to-metric mapping row.\n\n``ignore_reason`` is set on a ``profile`` mapping whose channel rule ignores the column.\n``source_profile`` names the revision whose channel rule gives a ``profile`` mapping its\nbinding: the source's rules pin, when its rule binds the column as the mapping does.\nIt is null for any other method, and when the pin's rule binds the column otherwise.",
         "properties": {
           "candidates": {
             "items": {
@@ -12135,6 +12135,16 @@
           },
           "source_data_context": {
             "$ref": "#/components/schemas/MetricMappingSourceContext"
+          },
+          "source_profile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceProfileReference"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "unit": {
             "anyOf": [

@@ -30,7 +30,11 @@ from app.schemas.metric_mappings import (
     MetricMappingSourceContext,
     MetricMappingUnitSummary,
 )
+from app.schemas.source_profile_matches import SourceProfileReference
+from app.services.channel_rules import revision_rules, rule_binds_as
+from app.services.column_resolution import PROFILE_METHOD
 from app.services.metric_mapping_commands import candidate_codes
+from app.services.source_profile_references import profile_reference, profiled_revisions
 
 
 def _metric_summary(metric: MeasurementType) -> MetricMappingMetricSummary:
@@ -190,6 +194,36 @@ def _load_raw_source_contexts(
     }
 
 
+def _rule_sources(db: Session, mappings: list[MetricMapping]) -> dict[UUID, SourceProfileReference]:
+    """Name, by mapping id, the pinned revision whose rule binds each profile mapping."""
+    profiled = [mapping for mapping in mappings if mapping.resolution_method == PROFILE_METHOD]
+    if not profiled:
+        return {}
+    # Read after the mappings and past the session's loaded sources: a pin older than the
+    # mappings would name a revision whose rules a reprocess has already replaced.
+    pins = {
+        source_id: revision_id
+        for source_id, revision_id in db.execute(
+            select(DataSource.id, DataSource.channel_rules_revision_id).where(
+                DataSource.id.in_({mapping.data_source_id for mapping in profiled})
+            )
+        ).tuples()
+        if revision_id is not None
+    }
+    revisions = {
+        revision.id: (profile_reference(profile, revision), revision_rules(revision))
+        for profile, revision in profiled_revisions(db, set(pins.values()))
+    }
+    named: dict[UUID, SourceProfileReference] = {}
+    for mapping in profiled:
+        if mapping.data_source_id not in pins:
+            continue
+        reference, rules = revisions[pins[mapping.data_source_id]]
+        if rule_binds_as(rules.get(mapping.column_name), mapping):
+            named[mapping.id] = reference
+    return named
+
+
 def _load_related(
     db: Session,
     mappings: list[MetricMapping],
@@ -200,6 +234,7 @@ def _load_related(
     dict[UUID, UploadedFile],
     dict[str, MeasurementType],
     dict[tuple[UUID, str], MetricMappingSourceContext],
+    dict[UUID, SourceProfileReference],
 ]:
     data_source_ids = {mapping.data_source_id for mapping in mappings}
     metric_ids = {
@@ -246,6 +281,7 @@ def _load_related(
         {uploaded_file.id: uploaded_file for uploaded_file in uploaded_files},
         {metric.code: metric for metric in candidate_metrics},
         _load_raw_source_contexts(db, mapping_keys),
+        _rule_sources(db, mappings),
     )
 
 
@@ -258,6 +294,7 @@ def _build_mapping_response(
     uploaded_files_by_id: dict[UUID, UploadedFile],
     candidate_metrics_by_code: dict[str, MeasurementType],
     contexts_by_mapping: dict[tuple[UUID, str], MetricMappingSourceContext],
+    rule_sources: dict[UUID, SourceProfileReference],
 ) -> MetricMappingRead:
     data_source = data_sources_by_id.get(mapping.data_source_id)
     metric = metrics_by_id.get(mapping.measurement_type_id)
@@ -289,6 +326,7 @@ def _build_mapping_response(
         candidates=_candidate_summaries(mapping, candidate_metrics_by_code),
         is_confirmed=mapping.is_confirmed,
         ignore_reason=mapping.ignore_reason,
+        source_profile=rule_sources.get(mapping.id),
         data_source=_data_source_summary(data_source, uploaded_file),
         source_data_context=context,
         created_at=mapping.created_at,
@@ -340,6 +378,7 @@ def list_mappings_for_data_sources(
             uploaded_files_by_id=related[3],
             candidate_metrics_by_code=related[4],
             contexts_by_mapping=related[5],
+            rule_sources=related[6],
         )
         for mapping in mappings
     ]
@@ -363,4 +402,5 @@ def build_single_mapping_response(db: Session, mapping: MetricMapping) -> Metric
         uploaded_files_by_id=related[3],
         candidate_metrics_by_code=related[4],
         contexts_by_mapping=related[5],
+        rule_sources=related[6],
     )

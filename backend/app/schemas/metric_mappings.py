@@ -9,6 +9,7 @@ from pydantic.experimental.missing_sentinel import MISSING
 
 from app.core.listing import OffsetPage
 from app.models.domain import ChannelIgnoreReason, UnitResolutionState
+from app.schemas.source_profile_matches import SourceProfileReference
 
 MappingReviewMethod = Literal[
     "exact",
@@ -91,6 +92,9 @@ class MetricMappingRead(BaseModel):
     """Reviewable column-to-metric mapping row.
 
     ``ignore_reason`` is set on a ``profile`` mapping whose channel rule ignores the column.
+    ``source_profile`` names the revision whose channel rule gives a ``profile`` mapping its
+    binding: the source's rules pin, when its rule binds the column as the mapping does.
+    It is null for any other method, and when the pin's rule binds the column otherwise.
     """
 
     id: UUID
@@ -106,6 +110,7 @@ class MetricMappingRead(BaseModel):
     candidates: list[MetricMappingCandidate] = Field(default_factory=list)
     is_confirmed: bool
     ignore_reason: Optional[ChannelIgnoreReason] = None
+    source_profile: Optional[SourceProfileReference] = None
     data_source: MetricMappingDataSourceSummary
     source_data_context: MetricMappingSourceContext
     created_at: datetime

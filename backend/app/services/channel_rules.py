@@ -14,7 +14,13 @@ from app.core.layout_profile.executor import UNIT_RAW_LIMIT
 from app.core.layout_profile.refusal import LAYOUT_UNIT_CONFLICT, LayoutRefusal, echo
 from app.core.record_producers import RecordProducer
 from app.kernel.refusals import Refusal, RefusalKind
-from app.models.domain import MeasurementType, SourceProfileRevision, Unit, UnitResolutionState
+from app.models.domain import (
+    MeasurementType,
+    MetricMapping,
+    SourceProfileRevision,
+    Unit,
+    UnitResolutionState,
+)
 from app.schemas.channel_rules import ChannelRules, IgnoreRule, MetricRule
 from app.services.column_resolution import PROFILE_METHOD, ColumnResolution, resolve_column
 from app.services.metric_resolver import MetricResolver
@@ -201,3 +207,12 @@ def _unit_conflict(
             "declared_unit": declared.symbol,
         },
     )
+
+
+def rule_binds_as(rule: MetricRule | IgnoreRule | None, mapping: MetricMapping) -> bool:
+    """Return whether the rule binds the mapping's channel to the mapping's metric and unit."""
+    if isinstance(rule, IgnoreRule):
+        return mapping.ignore_reason == rule.reason
+    if isinstance(rule, MetricRule):
+        return (mapping.measurement_type_id, mapping.unit_id) == (rule.metric_id, rule.unit_id)
+    return False

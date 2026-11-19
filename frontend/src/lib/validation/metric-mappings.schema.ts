@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { CountSchema, UuidSchema } from './common.schema';
+import { SourceProfileReferenceSchema } from './source-profiles.schema';
 
 const MappingResolutionMethodSchema = z.enum([
   'exact',
@@ -83,6 +84,7 @@ export const MetricMappingSchema = z.object({
   confidence: z.number().min(0).max(100),
   candidates: z.array(MetricMappingCandidateSchema),
   is_confirmed: z.boolean(),
+  source_profile: SourceProfileReferenceSchema.nullable(),
   data_source: MetricMappingDataSourceSummarySchema,
   source_data_context: MetricMappingSourceContextSchema,
   created_at: z.string(),

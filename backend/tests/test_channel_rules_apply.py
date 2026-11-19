@@ -106,6 +106,57 @@ def test_applying_a_newer_revision_repins_the_rules_reprocesses_and_keeps_a_manu
     ]
 
 
+def _mappings(client, headers, source_id) -> dict[str, dict]:
+    response = client.get(f"/api/data-sources/{source_id}/metric-mappings", headers=headers)
+    assert response.status_code == 200, response.text
+    return {row["original_column"]: row for row in response.json()["mappings"]}
+
+
+def test_a_profile_mapping_names_the_pinned_revision_while_that_revisions_rule_binds_it(
+    profiling, client
+):
+    headers = profiling.session()
+    staged_id, profile_id, first, source_id = ingested_under_rules(client, headers)
+    newer = {GLUCOSE: metric_rule("lactate_conc", "mg/L"), SETPOINT: IGNORE}
+    _, second = _approved_revision(
+        client, headers, staged_id, LAYOUT, profile_id=profile_id, channels=newer
+    )
+    revision = {
+        number: {
+            "id": profile_id,
+            "name": "Plate reader",
+            "revision": {"id": revision_id, "revision_number": number},
+        }
+        for number, revision_id in ((1, first), (2, second))
+    }
+
+    under_first = _mappings(client, headers, source_id)
+    assert apply(client, headers, source_id, second).status_code == 202
+    awaiting_reprocess = _mappings(client, headers, source_id)
+    _ingest()
+    under_second = _mappings(client, headers, source_id)
+    edited = client.patch(
+        f"/api/metric-mappings/{under_second[GLUCOSE]['id']}",
+        json={"unit_id": metric_rule("lactate_conc", "g/L")["unit_id"]},
+        headers=keyed(headers),
+    )
+
+    named = [
+        {column: row["source_profile"] for column, row in rows.items()}
+        for rows in (under_first, awaiting_reprocess, under_second)
+    ]
+    assert named == [
+        {GLUCOSE: revision[1], SETPOINT: revision[1]},
+        {GLUCOSE: None, SETPOINT: revision[2]},
+        {GLUCOSE: revision[2], SETPOINT: revision[2]},
+    ]
+    assert edited.status_code == 200, edited.text
+    assert (edited.json()["resolution_method"], edited.json()["source_profile"]) == (
+        "manual",
+        None,
+    )
+
+
 def test_applying_rules_refuses_an_old_revision_another_profile_or_layout_and_a_plain_source(
     profiling, client
 ):

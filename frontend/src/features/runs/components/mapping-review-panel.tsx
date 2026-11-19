@@ -78,6 +78,8 @@ function UnitConfirm({
   onConfirm: (unitId: string) => void;
 }): React.ReactElement {
   const [unitId, setUnitId] = useState('');
+  // Confirming the unit a profile rule already gives would pin the mapping with no decision.
+  const keepsProfileUnit = mapping.resolution_method === 'profile' && unitId === mapping.unit?.id;
 
   return (
     <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -88,7 +90,7 @@ function UnitConfirm({
         disabled={disabled}
         ariaLabel={`Unit for ${mapping.original_column}`}
       />
-      {unitId && (
+      {unitId && !keepsProfileUnit && (
         <Button size="sm" disabled={disabled} onClick={() => onConfirm(unitId)}>
           Confirm and reprocess
         </Button>
@@ -121,6 +123,43 @@ function MetricCell({
         onSelect={(metric) => onAssign(metric.code)}
       />
     </div>
+  );
+}
+
+function MappingState({
+  mapping,
+  disabled,
+  onConfirm,
+}: {
+  mapping: MetricMapping;
+  disabled: boolean;
+  onConfirm: () => void;
+}): React.ReactElement | null {
+  // The rule was approved with its revision. Confirming would keep this binding after a later
+  // revision changes the rule.
+  if (mapping.resolution_method === 'profile' && !mapping.is_confirmed) {
+    const profile = mapping.source_profile;
+    return profile ? (
+      <span className="text-sm text-muted-foreground">
+        {`From ${profile.name}, revision ${profile.revision.revision_number}`}
+      </span>
+    ) : null;
+  }
+  if (mapping.current_metric === null) {
+    return <Badge variant="outline">Needs mapping</Badge>;
+  }
+  if (mapping.is_confirmed) {
+    return (
+      <Badge variant="secondary">
+        <IconCircleCheck className="size-3" />
+        Confirmed
+      </Badge>
+    );
+  }
+  return (
+    <Button size="sm" onClick={onConfirm} disabled={disabled}>
+      Confirm
+    </Button>
   );
 }
 
@@ -299,29 +338,18 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
                   <TableCell>{Math.round(mapping.confidence)}%</TableCell>
                   <TableCell>{mapping.source_data_context.raw_count ?? '—'}</TableCell>
                   <TableCell className="text-right">
-                    {mapping.current_metric === null ? (
-                      <Badge variant="outline">Needs mapping</Badge>
-                    ) : mapping.is_confirmed ? (
-                      <Badge variant="secondary">
-                        <IconCircleCheck className="size-3" />
-                        Confirmed
-                      </Badge>
-                    ) : (
-                      <Button
-                        size="sm"
-                        // The confirm route, not PATCH's `confirm` flag: it records a REVIEW in the audit log.
-                        onClick={() =>
-                          void applyToRow(
-                            mapping,
-                            () => command.confirm(mapping.id),
-                            `${mapping.original_column} confirmed. Reprocess the source to update existing data and plots.`
-                          )
-                        }
-                        disabled={pendingId !== null}
-                      >
-                        Confirm
-                      </Button>
-                    )}
+                    <MappingState
+                      mapping={mapping}
+                      disabled={pendingId !== null}
+                      // The confirm route, not PATCH's `confirm` flag: it records a REVIEW in the audit log.
+                      onConfirm={() =>
+                        void applyToRow(
+                          mapping,
+                          () => command.confirm(mapping.id),
+                          `${mapping.original_column} confirmed. Reprocess the source to update existing data and plots.`
+                        )
+                      }
+                    />
                   </TableCell>
                 </TableRow>
               ))}
