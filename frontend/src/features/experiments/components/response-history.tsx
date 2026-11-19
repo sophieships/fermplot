@@ -94,6 +94,7 @@ function changeLabel(path: string): string {
     ['/dependencies/resolver_implementation_digest', 'Input resolver implementation'],
     ['/metadata/runtime_python', 'Python runtime'],
     ['/metadata/runtime_implementation', 'Runtime implementation'],
+    ['/metadata/release', 'Release'],
   ];
   const match = labels.find(([prefix]) => path.startsWith(prefix));
   const rest = path
@@ -266,6 +267,11 @@ export function ResponseHistory({
                           <p className="text-muted-foreground mt-1 font-mono text-xs break-all">
                             Execution {entry.analysis_run_id}
                           </p>
+                          {entry.metadata.release && (
+                            <p className="text-muted-foreground font-mono text-xs break-all">
+                              Release {entry.metadata.release}
+                            </p>
+                          )}
                           <details className="mt-2">
                             <summary className="cursor-pointer text-xs">
                               Retained scientific evidence

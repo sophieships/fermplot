@@ -25,6 +25,7 @@ from app.core.authorization import (
     workspace_not_found,
 )
 from app.core.capabilities import require_capability_enabled
+from app.core.release import running_release
 from app.db.transaction_budget import transaction_budget
 from app.models.domain import (
     Acquisition,
@@ -975,6 +976,7 @@ def publish_retained_scalar(
             quality_filter=list(context.spec.selection.quality),
             status=AnalysisRunStatus.COMPLETED,
             created_by=actor.display_name,
+            release=running_release(),
         )
     )
     db.flush()

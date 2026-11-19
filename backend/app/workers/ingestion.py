@@ -29,6 +29,7 @@ from app.core.attempt_policies import (
     LEASE_EXPIRED_CODE,
     RetryPolicy,
 )
+from app.core.release import running_release
 from app.core.ingestion_status import (
     INGESTION_FAILED,
     INGESTION_JOB,
@@ -658,6 +659,7 @@ class IngestionWorker:
         job.status = "running"
         job.current_step = "claimed"
         job.lease_owner = self._worker_id
+        job.release = running_release()
         job.lease_token = uuid4()
         job.claimed_at = claimed_at
         job.heartbeat_at = claimed_at

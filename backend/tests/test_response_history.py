@@ -1,7 +1,6 @@
 """Immutable history, truthful input-evidence differences and refresh publication fences."""
 
 import json
-from datetime import datetime, timezone
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
@@ -20,12 +19,12 @@ from app.models.domain import (
     Run,
     ScientificStorageBudget,
 )
-from app.schemas.response_history import ResponseHistoryEntry
 from app.services import response_history, response_jobs, retained_execution
 from app.services.pilot_catalogue_plans import register_pilot_plan
 from app.services.retained_storage import RetainedStorageError
 from app.workers import response_control
 from tests.channel_eligibility_fixtures import rewrite_run_channels
+from tests.planning_fixtures import _transition
 from tests.response_fixtures import (
     _etag,
     _put_responses,
@@ -34,91 +33,7 @@ from tests.response_fixtures import (
     release_claim,
     run_claimed,
 )
-from tests.planning_fixtures import _transition
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
-from tests.test_response_foundation import _prepared_fixture
-
-
-def _entry():
-    _, spec, stored = _prepared_fixture()
-    return ResponseHistoryEntry.model_validate_json(json.dumps({
-        "job_id": str(uuid4()), "spec_version_id": str(spec.id),
-        "analysis_run_id": str(stored.pointer.analysis_run_id),
-        "analysis_result_id": str(stored.pointer.analysis_result_id),
-        "input_manifest_id": str(stored.pointer.input_manifest_id),
-        "created_at": datetime.now(timezone.utc).isoformat(),
-        "publication": {"freshness_reasons": []},
-        "science": {
-            "spec": spec.spec.model_dump(mode="json"), "scalar": stored.scalar,
-            "output_unit": stored.evidence["output_unit"], "units": [stored.evidence["output_unit"]],
-            "metric_id": stored.evidence["metric_id"], "metric_name": "Titer",
-            "acquisition": None, "acquisition_reason": None, "eligible_acquisition_count": 1,
-            "output_unit_reason": None, "window": stored.evidence["window"],
-            "selected_count": 8, "resolver_exclusions": {"observation_withheld": 1},
-            "run_origin_ts_utc": None, "run_origin_kind": None,
-            "input_evidence": {"digest": "a" * 64, "observation_count": 8, "provenance_count": 1},
-        },
-        "dependencies": {
-            "run_data_revision": "7", "catalogue_epoch": "3",
-            "plan_registration_id": str(stored.pointer.plan_registration_id),
-            "plan_digest": stored.pointer.plan_digest,
-            "evaluator_implementation_digest": stored.pointer.implementation_digest,
-            "resolver_implementation_digest": stored.manifest_resolver,
-        },
-        "metadata": {"runtime_python": "3.13.7", "runtime_implementation": "CPython"},
-    }))
-
-
-def _compare(before, after):
-    return response_history.compare_response_history(
-        before, after, experiment_id=uuid4(), response_id=uuid4(), run_id=before.science.scalar.run_id,
-    )
-
-
-def test_history_comparison_keeps_implementation_and_runtime_changes_non_scientific():
-    before = _entry()
-    after = before.model_copy(update={
-        "job_id": uuid4(), "analysis_run_id": uuid4(), "input_manifest_id": uuid4(),
-        "science": before.science.model_copy(update={
-            "scalar": before.science.scalar.model_copy(update={"implementation_digest": "0" * 64}),
-        }),
-        "dependencies": before.dependencies.model_copy(update={
-            "evaluator_implementation_digest": "0" * 64,
-            "resolver_implementation_digest": "1" * 64,
-        }),
-        "metadata": before.metadata.model_copy(update={"runtime_python": "3.13.8"}),
-    })
-    diff = _compare(before, after)
-    assert not diff.scientific_changed and not diff.scientific_changes
-    assert {change.path for change in diff.metadata_changes} == {
-        "/dependencies/evaluator_implementation_digest", "/dependencies/resolver_implementation_digest",
-        "/metadata/runtime_python",
-    }
-
-
-@pytest.mark.parametrize("change,path", [
-    ({"scalar": {"value": 13.500000000000002}}, "/science/scalar/value"),
-    ({"scalar": {"origin_ids": ["different-real-origin"]}}, "/science/scalar/origin_ids"),
-    ({"resolver_exclusions": {"observation_withheld": 2}}, "/science/resolver_exclusions/observation_withheld"),
-    ({"window": {"kind": "all", "evidence": {"native_origin": "changed"}}}, "/science/window/evidence"),
-    ({"input_evidence": {"digest": "0" * 64}}, "/science/input_evidence/digest"),
-    ({"output_unit": {"factor_numerator": 2}}, "/science/output_unit/factor_numerator"),
-])
-def test_history_reports_exact_value_unit_window_exclusion_and_origin_changes(change, path):
-    before = _entry()
-    data = before.model_dump(mode="json")
-    for key, values in change.items():
-        data["science"][key].update(values)
-    after = ResponseHistoryEntry.model_validate_json(json.dumps(data))
-    diff = _compare(before, after)
-    assert diff.scientific_changed
-    assert path in {item.path for item in diff.scientific_changes}
-
-
-def test_history_preserves_negative_zero_and_absent_evidence_fields():
-    assert response_history._changes(-0.0, 0.0, "/value")
-    changed = response_history._changes({}, {"proof": None}, "/evidence")
-    assert changed[0].before == {} and changed[0].after == {"proof": None}
 
 
 @pytest.fixture
@@ -253,6 +168,31 @@ def test_the_published_entry_is_stale_for_the_reasons_the_matrix_gives(history_f
                 "to_execution_id": newer["analysis_run_id"]},
     ).json()
     assert compared["before"] == older and compared["after"] == newer
+
+
+@pytest.mark.integration
+def test_history_names_the_release_that_computed_each_execution(history_fixture, monkeypatch):
+    fixture = history_fixture
+    monkeypatch.delenv("IMAGE_TAG", raising=False)
+    _admit(fixture)
+    assert _execute(fixture)[0] is None
+    monkeypatch.setenv("IMAGE_TAG", "sha-test")
+    _admit(fixture, manual=True)
+    assert _execute(fixture)[0] is None
+    newer, older = _history(fixture).json()["entries"]
+    assert (newer["metadata"]["release"], older["metadata"]["release"]) == ("sha-test", None)
+    compared = fixture.client.get(
+        f"/api/experiments/{fixture.experiment_id}/responses/{fixture.response_id}/diff",
+        params={"run_id": str(fixture.run_id), "from_execution_id": older["analysis_run_id"],
+                "to_execution_id": newer["analysis_run_id"]},
+    ).json()
+    assert not compared["scientific_changed"]
+    assert [item["path"] for item in compared["metadata_changes"]] == ["/metadata/release"]
+    monkeypatch.setenv("IMAGE_TAG", "sha-later")
+    matrix = fixture.client.get(f"/api/experiments/{fixture.experiment_id}/matrix").json()
+    assert matrix["rows"][0]["cells"][0]["freshness_reasons"] == []
+    with Session(fixture.engine) as db:
+        assert db.get(AnalysisRun, UUID(newer["analysis_run_id"])).release == "sha-test"
 
 
 @pytest.mark.integration

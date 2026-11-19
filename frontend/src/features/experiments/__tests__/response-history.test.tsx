@@ -14,12 +14,12 @@ vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'person:workspace' }),
 }));
 
-async function executionLabelFor(overrides: Partial<ResponseHistoryEntry>) {
+function renderHistory(entry: ResponseHistoryEntry) {
   vi.mocked(experimentResponsesAPI.history).mockResolvedValue({
     experiment_id: ids.experiment,
     response_id: ids.response,
     run_id: ids.run,
-    entries: [historyEntry({ created_at: '2025-02-19T12:00:00Z', ...overrides })],
+    entries: [entry],
     total: 1,
     limit: 20,
     offset: 0,
@@ -36,6 +36,10 @@ async function executionLabelFor(overrides: Partial<ResponseHistoryEntry>) {
       onClose={() => {}}
     />
   );
+}
+
+async function executionLabelFor(overrides: Partial<ResponseHistoryEntry>) {
+  renderHistory(historyEntry({ created_at: '2025-02-19T12:00:00Z', ...overrides }));
   return (await screen.findByText(/^13\.5 frozen g\/L · /, { selector: 'li > p' })).textContent;
 }
 
@@ -69,5 +73,19 @@ describe('Response history execution label', () => {
     ).toBe(
       '13.5 frozen g/L · -- · Published · stale: the run data changed, the method implementation changed'
     );
+  });
+});
+
+describe('Response history release', () => {
+  it('names the release that computed an execution', async () => {
+    const entry = historyEntry();
+    renderHistory({ ...entry, metadata: { ...entry.metadata, release: 'sha-test' } });
+    expect(await screen.findByText('Release sha-test')).toBeInTheDocument();
+  });
+
+  it('names no release for an execution computed outside a deployment', async () => {
+    renderHistory(historyEntry());
+    await screen.findByText(/^13\.5 frozen g\/L · /, { selector: 'li > p' });
+    expect(screen.queryByText(/^Release /)).not.toBeInTheDocument();
   });
 });

@@ -1744,6 +1744,8 @@ class IngestionJob(Base):
         last_error_type: Exception class name from the latest failure.
         last_error_message: Human-readable latest failure message.
         actor: Authenticated user/API key that triggered the job.
+        release: Image tag of the release that ran the latest attempt; null outside a
+            container or before the first attempt.
         started_at: When the job began execution.
         completed_at: When the job finished (success or failure).
         created_at: Record creation timestamp.
@@ -1817,6 +1819,7 @@ class IngestionJob(Base):
     started_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
     actor: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    release: Mapped[str | None] = mapped_column(String(128), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         "created_at",
         TIMESTAMP(timezone=True),

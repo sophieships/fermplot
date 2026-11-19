@@ -174,6 +174,12 @@ Current-view refresh does not relax original-byte integrity checks or exact hist
 recovery through the required retained release image. No manual per-build scientific
 compatibility attestation is required by this policy.
 
+Each new execution records the image tag of the release that computed it (`IMAGE_TAG`)
+as `analysis_runs.release`, outside the manifest its root digest covers. It is null
+outside a deployed container and is never inferred. History reports it with the runtime
+metadata. It takes no part in freshness: two results that differ only in release are
+both current. Rows written before the column existed stay null.
+
 Existing capacity reservations, workspace quotas and immutable storage remain the
 retention mechanism. This decision authorizes no automatic evidence deletion, cold
 storage migration or general historical execution framework. Operational activation

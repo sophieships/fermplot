@@ -70,7 +70,13 @@ const ResponseHistoryEntrySchema = z
         resolver_implementation_digest: DigestSchema,
       })
       .strict(),
-    metadata: z.object({ runtime_python: z.string(), runtime_implementation: z.string() }).strict(),
+    metadata: z
+      .object({
+        runtime_python: z.string(),
+        runtime_implementation: z.string(),
+        release: z.string().nullable(),
+      })
+      .strict(),
   })
   .strict();
 
