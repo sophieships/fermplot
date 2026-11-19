@@ -743,13 +743,15 @@ back ([empty-database-bootstrap.md](empty-database-bootstrap.md), step 10). Afte
 code-only deploy, deploy the previous tag from the Mac:
 
 ```bash
-tail -n 5 ~/.config/fermplot/alpha-deploys.log   # the tags that ran before
+tail -n 5 ~/.config/fermplot/alpha-deploys.log   # the tags and digests that ran before
 scripts/ops/alpha-deploy.sh sha-<short>
 ```
 
 `sha-<short>` is the short commit the image was published from; every publish pushes
 one. `docker buildx imagetools inspect ghcr.io/sophieships/fermplot-backend:sha-<short>`
-confirms a tag exists before you pin it.
+confirms a tag exists before you pin it. A tag never moves (c), so its digest is the
+`from_images=` of the log line. The way back of `alpha-deploy.sh` and
+`alpha-slot.sh rollback` start the recorded digests and pull nothing.
 
 **Rolling code back does not roll the schema back.** The baseline refuses downgrades.
 An image from before a migration does not know the revision the database is at.
@@ -943,7 +945,8 @@ Other unexpected containers (a second stack from an `up` in the wrong directory,
   10-11 GB of the data volume, and the nightly dump of it goes to S3 too. The
   retained-storage floor and allowance ([empty-database-bootstrap.md](empty-database-bootstrap.md)) come out of the same volume.
 - **Prune after a few deploys.** Superseded image layers accumulate on the 20 GB root
-  volume: `docker image prune -f` (never `-a` while a rollback tag matters, and never
+  volume: `docker image prune -f` (never `-a` while a rollback may need the previous images:
+  a rollback starts only images that are on the box; and never
   `docker system prune --volumes`).
 
 ---

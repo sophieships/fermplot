@@ -19,11 +19,28 @@ OLD_COPY = "fermplot_premigration_20200101_000000"
 STUB_DOCKER = r"""#!/usr/bin/env bash
 set -euo pipefail
 state="$STUB_STATE"
+digest_of() {
+    if [ -e "$state/digest-$1" ]; then cat "$state/digest-$1"; return; fi
+    printf 'sha256:%s\n' "$(printf '%-64s' "$(printf '%s' "$1" | od -An -tx1 | tr -d ' \n')" | tr ' ' 0)"
+}
 if [ "$1" = inspect ]; then
     cat "$state/running-image"
     exit 0
 fi
-if [ "$1" = image ]; then exit 0; fi
+if [ "$1" = tag ]; then
+    echo "tag $2 $3" >> "$state/calls"
+    echo "${2#*@}" > "$state/digest-${3##*:}"
+    exit 0
+fi
+if [ "$1" = image ]; then
+    image="${!#}"
+    if [ -e "$state/pruned" ] && grep -qxF "$image" "$state/pruned"; then
+        echo "Error: No such image: $image" >&2
+        exit 1
+    fi
+    if [ "${3:-}" = --format ]; then echo "${image%:*}@$(digest_of "${image##*:}")"; fi
+    exit 0
+fi
 shift
 env_file=""
 while [ "$#" -gt 0 ]; do
@@ -249,3 +266,30 @@ def hold_lock(host: Path, pid: int, *, started: str | None = None) -> Path:
 def image_tag(host: Path) -> str:
     lines = (host / "deploy" / ".env.prod").read_text().splitlines()
     return next(line.removeprefix("IMAGE_TAG=") for line in lines if line.startswith("IMAGE_TAG="))
+
+
+def registry_digest(tag: str) -> str:
+    """The digest the stub box reports for the backend image of ``tag`` unless a test moves it."""
+    return f"ghcr.io/sophieships/fermplot-backend@sha256:{tag.encode().hex().ljust(64, '0')}"
+
+
+def stub_slot(host: Path) -> Path:
+    """Give the stub box a slot that holds a checked database of sha-next, ready for a swap."""
+    data = host / "data"
+    (host / "deploy" / "scripts").mkdir()
+    (host / "deploy" / "scripts" / "ops").symlink_to(OPS)
+    for root, owner in ((data, "live"), (data / "next", "next")):
+        (root / "pgdata").mkdir(parents=True)
+        (root / "pgdata" / "PG_VERSION").write_text(f"{owner}\n")
+        (root / "data-generation").write_text("1\n")
+    env_prod = host / "deploy" / ".env.prod"
+    env_prod.write_text(env_prod.read_text() + "IMAGE_TAG=sha-live\n")
+    (host / "deploy" / ".env.next").write_text(
+        "COMPOSE_PROJECT_NAME=fermplot-next\nCONTAINER_PREFIX=fermplot-next\n"
+        f"FERMPLOT_DATA_ROOT={data / 'next'}\nIMAGE_TAG=sha-next\n"
+    )
+    return host
+
+
+def slot(host: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return run_script(host, SLOT_SCRIPT, *args, FERMPLOT_SUDO="", ALPHA_SLOT_DETACHED="1")

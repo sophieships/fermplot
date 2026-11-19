@@ -1,4 +1,4 @@
-"""Tests for scripts/ops/alpha-slot.sh finish against a stub box."""
+"""Tests for scripts/ops/alpha-slot.sh against a stub box."""
 
 from __future__ import annotations
 
@@ -7,7 +7,17 @@ import subprocess
 
 import pytest
 
-from tests.ops_host_fixtures import run_script, SLOT_SCRIPT, stub_host
+from tests.ops_host_fixtures import (
+    calls,
+    image_tag,
+    registry_digest,
+    run_script,
+    set_revisions,
+    slot,
+    SLOT_SCRIPT,
+    stub_host,
+    stub_slot,
+)
 
 PREVIOUS = "20261118T120000Z"
 
@@ -48,3 +58,71 @@ def test_finish_records_the_backup_then_deletes_the_previous_slot(host: Path):
     assert not (host / "deploy" / ".env.next").exists()
     log = (host / "home" / "alpha-slot.log").read_text()
     assert f"finish: deleting {host / 'data' / 'prev' / PREVIOUS}; backup snap-0a1b2c3d" in log
+
+
+@pytest.fixture
+def slot_host(tmp_path: Path) -> Path:
+    """A box at one revision whose slot is ready for a swap."""
+    host = stub_slot(stub_host(tmp_path))
+    set_revisions(host, head="rev_01", current="rev_01")
+    return host
+
+
+def _previous(host: Path) -> Path:
+    [previous] = (host / "data" / "prev").iterdir()
+    return previous
+
+
+def test_a_swap_records_the_live_tag_and_the_digest_of_its_image(slot_host: Path):
+    completed = slot(slot_host, "swap")
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    previous = _previous(slot_host)
+    assert (previous / "image-tag").read_text() == "sha-live\n"
+    assert (previous / "image-digests").read_text() == f"{registry_digest('sha-live')}\n"
+
+
+def test_a_rollback_points_the_tag_back_at_the_recorded_digest_before_it_starts(
+    slot_host: Path,
+):
+    assert slot(slot_host, "swap").returncode == 0
+    (slot_host / "state" / "digest-sha-live").write_text("sha256:" + "f" * 64 + "\n")
+    (slot_host / "state" / "calls").write_text("")
+
+    completed = slot(slot_host, "rollback")
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert image_tag(slot_host) == "sha-live"
+    recorded = registry_digest("sha-live")
+    pin = f"tag {recorded} ghcr.io/sophieships/fermplot-backend:sha-live"
+    assert calls(slot_host).index(pin) < calls(slot_host).index("up -d --remove-orphans")
+    assert not any(call.startswith("pull") for call in calls(slot_host))
+    assert not any((slot_host / "data" / "prev").iterdir())
+
+
+def test_a_rollback_refuses_a_recorded_digest_that_is_not_on_the_box(slot_host: Path):
+    assert slot(slot_host, "swap").returncode == 0
+    (slot_host / "state" / "pruned").write_text(f"{registry_digest('sha-live')}\n")
+    (slot_host / "state" / "calls").write_text("")
+
+    completed = slot(slot_host, "rollback")
+
+    assert completed.returncode == 1
+    assert registry_digest("sha-live") in completed.stderr
+    assert "not on the box" in completed.stderr
+    assert calls(slot_host) == []
+    assert image_tag(slot_host) == "sha-next"
+    assert (_previous(slot_host) / "image-digests").exists()
+
+
+def test_a_rollback_to_a_previous_slot_without_digests_deploys_its_tag(slot_host: Path):
+    assert slot(slot_host, "swap").returncode == 0
+    (_previous(slot_host) / "image-digests").unlink()
+    (slot_host / "state" / "calls").write_text("")
+
+    completed = slot(slot_host, "rollback")
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert "records no image digests" in completed.stdout
+    assert image_tag(slot_host) == "sha-live"
+    assert not any(call.startswith(("tag", "pull")) for call in calls(slot_host))

@@ -14,6 +14,7 @@ from tests.ops_host_fixtures import (
     deploy,
     GENERATION,
     OLD_COPY,
+    registry_digest,
     running,
     set_revisions,
     STACK,
@@ -349,6 +350,68 @@ def test_skip_pull_deploys_from_the_images_on_the_box(host: Path):
         "run alembic current",
         "up -d --remove-orphans",
     ]
+
+
+def test_pinned_digests_point_the_tag_at_each_build_and_pull_nothing(host: Path):
+    set_revisions(host, head="rev_01", current="rev_01")
+    with (host / "deploy" / ".env.prod").open("a") as env_file:
+        env_file.write("IMAGE_TAG=sha-old\n")
+    pinned = registry_digest("sha-older")
+
+    completed = deploy(host, FERMPLOT_IMAGE_DIGESTS=pinned)
+
+    assert completed.returncode == 0, completed.stderr
+    assert calls(host) == [
+        f"tag {pinned} ghcr.io/sophieships/fermplot-backend:sha-old",
+        GENERATION,
+        "run alembic heads",
+        "run alembic current",
+        "up -d --remove-orphans",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("pinned", "pruned", "reason"),
+    [
+        (registry_digest("sha-old"), registry_digest("sha-old"), "is not on the box"),
+        (
+            "ghcr.io/sophieships/fermplot-frontend@sha256:" + "a" * 64,
+            "",
+            "names no digest of ghcr.io/sophieships/fermplot-backend:sha-old",
+        ),
+    ],
+    ids=["pruned", "other-image"],
+)
+def test_a_pinned_digest_the_box_cannot_deploy_is_refused_before_anything_stops(
+    host: Path, pinned: str, pruned: str, reason: str
+):
+    set_revisions(host, head="rev_01", current="rev_01")
+    with (host / "deploy" / ".env.prod").open("a") as env_file:
+        env_file.write("IMAGE_TAG=sha-old\n")
+    (host / "state" / "pruned").write_text(f"{pruned}\n")
+
+    completed = deploy(host, FERMPLOT_IMAGE_DIGESTS=pinned)
+
+    assert completed.returncode == 1
+    assert reason in completed.stderr
+    assert calls(host) == []
+    assert running(host) == STACK
+
+
+def test_image_digests_prints_the_registry_digest_of_each_image_of_the_tag(host: Path):
+    with (host / "deploy" / ".env.prod").open("a") as env_file:
+        env_file.write("IMAGE_TAG=sha-old\n")
+
+    named = deploy(host, "--image-digests", "sha-new")
+    live = deploy(host, "--image-digests")
+    (host / "state" / "pruned").write_text("ghcr.io/sophieships/fermplot-backend:sha-old\n")
+    pruned = deploy(host, "--image-digests")
+
+    assert named.stdout == f"{registry_digest('sha-new')}\n"
+    assert live.stdout == f"{registry_digest('sha-old')}\n"
+    assert pruned.returncode == 1
+    assert "has no registry digest on this box" in pruned.stderr
+    assert calls(host) == []
 
 
 def test_image_generation_prints_the_release_generation_and_changes_nothing(host: Path):

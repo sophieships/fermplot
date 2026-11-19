@@ -234,7 +234,9 @@ On the box:
 
 It refuses, before stopping anything, unless the slot's images and the live stack's
 images are already on the box: neither the swap nor a rollback pulls while live is
-down. It then records the live image tag in `/srv/fermplot/prev/<timestamp>/`, removes
+down. It also refuses when a live image has no registry digest on the box. It then
+records the live image tag and its digests (`image-digests`) in
+`/srv/fermplot/prev/<timestamp>/`, removes
 the slot's containers, stops the live stack, moves the live data into that directory,
 moves `next/` into place, sets `IMAGE_TAG` in `.env.prod` and deploys. It prints the
 downtime.
@@ -255,7 +257,11 @@ WAF skip rule for the operator address.
 
 If anything is wrong, or the swap stopped halfway, run
 `./scripts/ops/alpha-slot.sh rollback`. It puts back what the newest `prev/` directory
-holds, with its image tag. It moves each live entry it replaces into
+holds, with its image tag pointed at the recorded digests, so the build that ran
+before the swap starts again. It refuses, before stopping anything, when a recorded
+digest is not on the box. A `prev/` directory from before digests were recorded has no
+`image-digests`; the rollback then says so and starts the tag. It moves each live entry
+it replaces into
 `/srv/fermplot/failed/<timestamp>/` and leaves every other entry where it is. To try
 the same slot again after a rollback, run `./scripts/ops/alpha-slot.sh retry`, which
 moves the newest `failed/` directory back into `next/`, then `up` and `swap`.

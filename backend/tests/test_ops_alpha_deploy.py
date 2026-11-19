@@ -19,6 +19,7 @@ from tests.ops_host_fixtures import (
     image_tag,
     OLD_COPY,
     OPS,
+    registry_digest,
     run_script,
     running,
     set_revisions,
@@ -60,6 +61,17 @@ class Releases:
         if not log.exists():
             return []
         return [line.split(" ", 1)[1] for line in log.read_text().splitlines()]
+
+    def entry(
+        self, kind: str, smoke: str, rolled_back: str, *, to: str = "", to_images: str = ""
+    ) -> str:
+        """The log line of a deploy from the live tag to ``to``, the new tag by default."""
+        to = to or self.new
+        return (
+            f"from={self.live} from_images={registry_digest(self.live)} "
+            f"to={to} to_images={to_images or registry_digest(to)} "
+            f"kind={kind} smoke={smoke} rolled_back={rolled_back}"
+        )
 
     def box_compose(self) -> str:
         """Return the release named by the compose file on the box."""
@@ -133,9 +145,7 @@ def test_a_code_only_release_deploys_the_files_of_its_commit_and_logs_the_deploy
     assert releases.box_compose() == "new"
     assert "restart nginx" in calls(releases.host)
     assert calls(releases.host)[-1] == "smoke"
-    assert releases.log() == [
-        f"from={releases.live} to={releases.new} kind=code-only smoke=pass rolled_back=no"
-    ]
+    assert releases.log() == [releases.entry("code-only", "pass", "no")]
 
 
 def test_a_failed_smoke_check_puts_the_previous_tag_and_its_files_back(releases: Releases):
@@ -148,10 +158,14 @@ def test_a_failed_smoke_check_puts_the_previous_tag_and_its_files_back(releases:
     assert image_tag(releases.host) == releases.live
     assert releases.box_compose() == "live"
     assert calls(releases.host).count("smoke") == 2
+    back = calls(releases.host)[calls(releases.host).index("smoke") :]
+    pin = (
+        f"tag {registry_digest(releases.live)} ghcr.io/sophieships/fermplot-backend:{releases.live}"
+    )
+    assert back.index(pin) < back.index("up -d --remove-orphans")
+    assert not any(call.startswith("pull") for call in back)
     assert running(releases.host) == STACK
-    assert releases.log() == [
-        f"from={releases.live} to={releases.new} kind=code-only smoke=fail rolled_back=yes"
-    ]
+    assert releases.log() == [releases.entry("code-only", "fail", "yes")]
 
 
 def test_a_failed_smoke_check_on_the_previous_tag_too_is_reported(releases: Releases):
@@ -161,9 +175,7 @@ def test_a_failed_smoke_check_on_the_previous_tag_too_is_reported(releases: Rele
 
     assert completed.returncode == 1
     assert "Alpha needs attention" in completed.stderr
-    assert releases.log() == [
-        f"from={releases.live} to={releases.new} kind=code-only smoke=fail rolled_back=failed"
-    ]
+    assert releases.log() == [releases.entry("code-only", "fail", "failed")]
 
 
 @pytest.mark.parametrize(
@@ -204,9 +216,7 @@ def test_an_allowed_migration_that_fails_its_smoke_check_keeps_its_code_and_name
     assert current(releases.host) == "rev_02"
     assert databases(releases.host) == ["fermplot", "fermplot_premigration_<time>"]
     assert calls(releases.host).count("smoke") == 1
-    assert releases.log() == [
-        f"from={releases.live} to={releases.new} kind=migration smoke=fail rolled_back=no"
-    ]
+    assert releases.log() == [releases.entry("migration", "fail", "no")]
 
 
 def test_a_migration_refused_before_it_starts_goes_back_to_the_previous_tag(releases: Releases):
@@ -220,9 +230,24 @@ def test_a_migration_refused_before_it_starts_goes_back_to_the_previous_tag(rele
     assert releases.box_compose() == "live"
     assert current(releases.host) == "rev_01"
     assert running(releases.host) == STACK
-    assert releases.log() == [
-        f"from={releases.live} to={releases.new} kind=migration smoke=not-run rolled_back=yes"
-    ]
+    assert releases.log() == [releases.entry("migration", "not-run", "yes")]
+
+
+def test_a_live_image_without_a_registry_digest_is_refused_before_anything_changes(
+    releases: Releases,
+):
+    (releases.host / "state" / "pruned").write_text(
+        f"ghcr.io/sophieships/fermplot-backend:{releases.live}\n"
+    )
+
+    completed = releases.deploy(releases.new)
+
+    assert completed.returncode == 1
+    assert f"no registry digest for the images of {releases.live}" in completed.stderr
+    assert image_tag(releases.host) == releases.live
+    assert releases.box_compose() == "live"
+    assert running(releases.host) == STACK
+    assert releases.log() == []
 
 
 def test_a_tag_that_names_no_commit_is_refused_before_the_box_is_asked(releases: Releases):
@@ -247,9 +272,7 @@ def test_the_box_runs_the_deploy_script_of_this_checkout_and_not_the_one_of_the_
     assert completed.returncode == 0, completed.stdout + completed.stderr
     assert not [call for call in calls(releases.host) if call.startswith("old-deploy")]
     assert "up -d --remove-orphans" in calls(releases.host)
-    assert releases.log() == [
-        f"from={releases.live} to={old} kind=code-only smoke=pass rolled_back=no"
-    ]
+    assert releases.log() == [releases.entry("code-only", "pass", "no", to=old)]
 
 
 def test_a_failed_code_only_deploy_never_names_the_undo_of_an_old_migration(releases: Releases):
@@ -265,9 +288,7 @@ def test_a_failed_code_only_deploy_never_names_the_undo_of_an_old_migration(rele
     assert "it answered 'behind'" in completed.stderr
     assert f"scripts/ops/alpha-deploy.sh {releases.live}" in completed.stderr
     assert databases(releases.host) == ["fermplot", "fermplot_premigration_<time>"]
-    assert releases.log() == [
-        f"from={releases.live} to={releases.new} kind=code-only smoke=fail rolled_back=no"
-    ]
+    assert releases.log() == [releases.entry("code-only", "fail", "no")]
 
 
 def test_a_deploy_that_outlasts_the_wait_is_left_running_and_nothing_goes_back(
@@ -283,9 +304,7 @@ def test_a_deploy_that_outlasts_the_wait_is_left_running_and_nothing_goes_back(
     assert image_tag(releases.host) == releases.new
     assert releases.box_compose() == "new"
     assert "smoke" not in calls(releases.host)
-    assert releases.log() == [
-        f"from={releases.live} to={releases.new} kind=code-only smoke=still-running rolled_back=no"
-    ]
+    assert releases.log() == [releases.entry("code-only", "still-running", "no", to_images="none")]
 
 
 def test_a_dropped_session_waits_for_the_deploy_and_then_runs_the_smoke_check(
@@ -297,9 +316,7 @@ def test_a_dropped_session_waits_for_the_deploy_and_then_runs_the_smoke_check(
 
     assert completed.returncode == 0, completed.stdout + completed.stderr
     assert calls(releases.host)[-1] == "smoke"
-    assert releases.log() == [
-        f"from={releases.live} to={releases.new} kind=code-only smoke=pass rolled_back=no"
-    ]
+    assert releases.log() == [releases.entry("code-only", "pass", "no")]
 
 
 def test_a_rerun_after_a_deploy_left_running_goes_back_to_the_tag_from_before_it(
@@ -323,17 +340,14 @@ def test_a_rerun_after_a_deploy_left_running_goes_back_to_the_tag_from_before_it
     assert f"{releases.live} is live again" in completed.stderr
     assert image_tag(releases.host) == releases.live
     assert releases.box_compose() == "live"
-    assert releases.log()[-1] == (
-        f"from={releases.live} to={releases.new} kind=code-only smoke=fail rolled_back=yes"
-    )
+    assert releases.log()[-1] == (releases.entry("code-only", "fail", "yes"))
 
 
 def test_a_rerun_after_a_migration_left_running_names_the_undo(releases: Releases):
     log = releases.host / "log" / "alpha-deploys.log"
     log.parent.mkdir()
     log.write_text(
-        f"2026-11-16T12:00:00Z from={releases.live} to={releases.new} kind=migration "
-        "smoke=still-running rolled_back=no\n"
+        f"2026-11-16T12:00:00Z {releases.entry('migration', 'still-running', 'no', to_images='none')}\n"
     )
     env_file = releases.host / "deploy" / ".env.prod"
     env_file.write_text(env_file.read_text().replace(releases.live, releases.new))
@@ -351,9 +365,7 @@ def test_a_rerun_after_a_migration_left_running_names_the_undo(releases: Release
     assert "undo-migration.sh --yes" in completed.stderr
     assert f"scripts/ops/alpha-deploy.sh {releases.live}" in completed.stderr
     assert image_tag(releases.host) == releases.new
-    assert releases.log()[-1] == (
-        f"from={releases.live} to={releases.new} kind=migration smoke=fail rolled_back=no"
-    )
+    assert releases.log()[-1] == (releases.entry("migration", "fail", "no"))
 
 
 def test_a_third_tag_is_refused_while_the_container_and_the_env_file_name_two_tags(
@@ -384,9 +396,7 @@ def test_the_tag_to_go_back_to_is_the_one_the_backend_container_runs(releases: R
     assert completed.returncode == 1
     assert f"{releases.live} is live again" in completed.stderr
     assert image_tag(releases.host) == releases.live
-    assert releases.log() == [
-        f"from={releases.live} to={releases.new} kind=code-only smoke=fail rolled_back=yes"
-    ]
+    assert releases.log() == [releases.entry("code-only", "fail", "yes")]
 
 
 def test_a_tag_from_before_the_newest_migration_is_refused(releases: Releases):
