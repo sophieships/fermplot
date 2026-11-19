@@ -1,6 +1,6 @@
 # Profile library
 
-Each directory is one instrument software version's export layout, approved on a public
+Each directory is one export layout of an instrument's software, approved on a public
 export. A workspace imports an entry as a proposed profile on its own staged file and
 approves it there (`docs/contracts/source-profiles.md`, "Library").
 

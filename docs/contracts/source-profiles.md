@@ -220,8 +220,8 @@ upload refuses it with `409 source_profile_rules_stale`.
 
 ## Library
 
-`backend/app/profile_library/` is the public library: one directory per instrument software
-and version, named by its entry id. An entry holds `entry.json` (software, version, the
+`backend/app/profile_library/` is the public library: one directory per export layout of an
+instrument's software, named by its entry id. An entry holds `entry.json` (software, version, the
 profile's default name, the skeleton's file name, and its origin: the public export it was
 approved on, with URL, SHA-256, licence and attribution, the documentation that settled
 the layout, and the export's `accounting`: the rows it reads, excludes, leaves unread and
