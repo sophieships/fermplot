@@ -844,6 +844,7 @@ def _failed_cleanup(fixture, request_id, path):
         pytest.param("dotfile", "writer_files_present", id="other-dotfile"),
         pytest.param("nested", "writer_files_present", id="nested-directory"),
         pytest.param("symlink", "writer_files_present", id="symlinked-file"),
+        pytest.param("staged_symlink", "writer_files_present", id="symlinked-staged-copy"),
         pytest.param("failed_cleanup", "writer_files_present", id="failed-cleanup-elsewhere"),
         pytest.param("referenced", "retained_cleanup_referenced", id="file-another-row-names"),
         pytest.param(
@@ -886,6 +887,10 @@ def test_reconciler_lists_what_it_cannot_prove_and_keeps_the_charge(
                 file_path=recorded, status="completed",
             ))
             db.commit()
+    elif leftover == "staged_symlink":
+        (root / "kept.csv").write_bytes(b"kept")
+        (root / f"{request_id}_staged").symlink_to(root / "kept.csv")
+        _committed_upload(upload_capacity, request_id, file_path=f"{request_id}/data.csv")
     elif leftover in {"missing", "oversized"}:
         _committed_upload(upload_capacity, request_id, file_path=f"{request_id}/data.csv")
     before = _tree(root)

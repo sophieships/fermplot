@@ -517,8 +517,9 @@ class ReservationReconciliation:
     """What reconciliation did, or in a dry run would do, with one stale reservation.
 
     ``reason`` is set only for ``needs_operator``: why the reservation keeps its charge.
-    ``removed_paths`` lists, relative to the storage root, the files and directories a
-    row-less writer left that an ``abandoned`` reconciliation removes before releasing.
+    ``removed_paths`` lists, relative to the storage root, what the reconciliation removes
+    before it settles: the files and directories a row-less writer left before an
+    ``abandoned``, or the staged copy a promotion left before a ``published``.
     """
 
     purpose: Literal["upload", "scalar"]
@@ -541,7 +542,7 @@ class ReservationReconciliation:
         leftovers: tuple[Path, ...],
         storage_root: Path,
     ) -> ReservationReconciliation:
-        """Report one reservation; leftovers count as removed only when it was abandoned."""
+        """Report one reservation; leftovers count as removed only when it was settled."""
         root = storage_root.absolute()
         return cls(
             purpose=purpose,
@@ -554,7 +555,7 @@ class ReservationReconciliation:
             reason=reason,
             removed_paths=(
                 tuple(str(path.absolute().relative_to(root)) for path in leftovers)
-                if outcome == "abandoned"
+                if outcome != "needs_operator"
                 else ()
             ),
         )
@@ -628,6 +629,26 @@ def remove_row_less_leftovers(
             raise RetainedStorageError("retained_cleanup_incomplete") from exc
 
 
+def staged_copy_path(storage_root: Path, request_id: UUID) -> Path:
+    """Return where a staged source file's bytes live, named by its reservation's request id."""
+    return storage_root / f"{request_id}_staged"
+
+
+def remove_staged_copy(storage_root: Path, path: Path) -> None:
+    """Unlink a promoted upload's staged copy under its file lock and make the removal durable.
+
+    Raises:
+        RetainedStorageError: ``retained_cleanup_incomplete`` when the copy could not be
+            removed, or the exclusion's own code.
+    """
+    with retained_file_exclusion(storage_root, (path,)):
+        try:
+            _safe_path(path, storage_root).unlink(missing_ok=True)
+            fsync_directory(path.parent)
+        except OSError as exc:
+            raise RetainedStorageError("retained_cleanup_incomplete") from exc
+
+
 def _plan_upload_reconciliation(
     db: Session, reservation: ScientificStorageReservation, storage_root: Path
 ) -> tuple[
@@ -640,7 +661,8 @@ def _plan_upload_reconciliation(
 
     Uploads reserve with their ``UploadedFile`` id; the corpus
     loader reserves with its source directory's name. A row means the writer committed,
-    so its files are published. Without one, the files the writer left in its own paths
+    so its files are published, once the staged copy a promotion of the request's staged
+    file left is removed. Without one, the files the writer left in its own paths
     are removed when nothing in the database owns them, and every path the writer could
     have left must then be absent before the reserve is released. The last element is
     what the removal deletes.
@@ -659,7 +681,10 @@ def _plan_upload_reconciliation(
         paths = tuple(storage_root / path for path in stored if path)
         if not paths or not all(path.is_file() for path in paths):
             return "needs_operator", "retained_file_missing", (), ()
-        return "published", None, paths, ()
+        staged = staged_copy_path(storage_root, reservation.request_id)
+        if staged.is_symlink() or (staged.exists() and not staged.is_file()):
+            return "needs_operator", "writer_files_present", (), ()
+        return "published", None, paths, (staged,) if staged.exists() else ()
     request = str(reservation.request_id)
     failed_cleanups = db.scalars(
         select(AuditLog.after_json["path"].astext).where(
@@ -700,9 +725,10 @@ def reconcile_upload_reservations(
 
     Only reservations older than ``older_than`` are considered, so their writers have
     closed, and none a staged source file holds, whose own expiry releases it. An abandon
-    first removes the files a row-less writer left in its own paths.
-    A dry run reports the same outcomes and paths without changing anything. A refusal
-    from the removal or the release leaves the reservation for the operator.
+    first removes the files a row-less writer left in its own paths, and a publish the
+    staged copy a promotion left. A dry run reports the same outcomes and paths without
+    changing anything. A refusal from the removal or the release leaves the reservation
+    for the operator, and the next run retries it.
     """
     with Session(bind) as db:
         reservations = db.scalars(
@@ -727,6 +753,8 @@ def reconcile_upload_reservations(
         if apply and outcome != "needs_operator":
             try:
                 if outcome == "published":
+                    for staged in leftovers:
+                        remove_staged_copy(storage_root, staged)
                     finish_retained_upload(
                         bind, reservation.id, retained_paths=paths, storage_root=storage_root
                     )

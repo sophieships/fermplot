@@ -292,8 +292,16 @@ under exactly the admission a direct upload of those bytes and that name gets, f
 `file_kind`, `layout_profile` and `assay_reader` it carries, and re-hashes them into its
 own temporary file. Its command locks the staged row before anything else it reads, so a
 consumed id is refused before the command looks for a duplicate, and deletes the row
-inside the savepoint that inserts the upload, whose id is the staged file's id. After the commit the staged file is removed
-and the staged reservation is published with the upload's durable path. A refusal before
+inside the savepoint that inserts the upload, whose id is the staged file's id. After the
+commit the promotion removes `<request>_staged` under that path's file exclusion, and only
+then publishes the staged reservation with the upload's durable path. When the removal
+fails the reservation stays active, and a failed unlink also writes a `cleanup_failed`
+audit row naming the path. The upload reconciler, finding the committed upload, removes
+exactly `<request>_staged` under the same exclusion before it publishes, and lists it in
+`removed_paths`. A removal that fails there is `needs_operator` with
+`retained_cleanup_incomplete`, and a `<request>_staged` that is not a regular file is
+`needs_operator` with `writer_files_present`; either way the reservation stays active and
+the next run retries it. A refusal before
 or inside that command, or an answer that the run already holds those bytes, leaves the
 staged row, its file and its active reservation as they were. Under the same key, a
 consumed id replays the promotion's receipt; under another key it is refused
