@@ -26415,7 +26415,7 @@
       },
       "SourceFileSplitRequest": {
         "additionalProperties": false,
-        "description": "The profile without a selection, the zone of naive times, and where each series goes.\n\n``experiment_etags`` holds the current ETag of every study a row's planned unit is in.",
+        "description": "The layout, the zone of naive times, and where each series goes.\n\nThe layout is exactly one of ``layout_profile``, a profile that selects no series, and\n``source_profile_revision_id``, an approved revision whose layout is read with its own\nseries selection dropped. ``experiment_etags`` holds the current ETag of every study a\nrow's planned unit is in.",
         "properties": {
           "experiment_etags": {
             "additionalProperties": {
@@ -26428,9 +26428,16 @@
             "type": "object"
           },
           "layout_profile": {
-            "additionalProperties": true,
-            "title": "Layout Profile",
-            "type": "object"
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Layout Profile"
           },
           "rows": {
             "items": {
@@ -26439,6 +26446,18 @@
             "minItems": 1,
             "title": "Rows",
             "type": "array"
+          },
+          "source_profile_revision_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Profile Revision Id"
           },
           "timezone": {
             "anyOf": [
@@ -26455,7 +26474,6 @@
           }
         },
         "required": [
-          "layout_profile",
           "rows"
         ],
         "title": "SourceFileSplitRequest",
@@ -51706,7 +51724,7 @@
     },
     "/api/source-files/{source_file_id}/split": {
       "post": {
-        "description": "Promote a staged file into one source and ingestion job per row, in one command.\n\nEach row reads one series of the file, the ``select`` its profile adds, into an\nexisting run, a planned unit or a new run. Every row is checked before anything is\nwritten, and a refusal names each failing row; once queued, each series ingests and\nfails alone. Series the rows leave out are not read.",
+        "description": "Promote a staged file into one source and ingestion job per row, in one command.\n\nThe file is read under an inline profile or an approved revision the file matches\nexactly; each source read under a revision records it. Each row reads one series of\nthe file, the ``select`` its profile adds, into an existing run, a planned unit or a\nnew run. Every row is checked before anything is written, and a refusal names each\nfailing row; once queued, each series ingests and fails alone. Series the rows leave\nout are not read.",
         "operationId": "split_source_file",
         "parameters": [
           {
@@ -51864,7 +51882,7 @@
                 }
               }
             },
-            "description": "The staged file was consumed, the volume cannot hold it, or the key was reused"
+            "description": "The staged file was consumed, the volume cannot hold it, the revision cannot be read under now, or the key was reused"
           },
           "412": {
             "content": {
@@ -51974,6 +51992,46 @@
                           "properties": {
                             "code": {
                               "const": "invalid_source_file_split_request",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "upload_layout_conflict",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "layout_not_matched",
                               "type": "string"
                             }
                           },

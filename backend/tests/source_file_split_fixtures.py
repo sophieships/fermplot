@@ -41,18 +41,18 @@ def _plate(wells, *, hours=3, bad=None) -> bytes:
     return ("\n".join(lines) + "\n").encode()
 
 
-def _staged(client, content: bytes) -> str:
-    response = _stage(client, {}, content=content, filename="plate.csv")
+def _staged(client, content: bytes, headers=None) -> str:
+    response = _stage(client, headers or {}, content=content, filename="plate.csv")
     assert response.status_code == 201, response.text
     return response.json()["result"]["id"]
 
 
-def _split(client, staged_id, rows, *, key=None, etags=None, profile=PROFILE):
+def _split(client, staged_id, rows, *, key=None, etags=None, layout=None, headers=None):
     return client.post(
         f"/api/source-files/{staged_id}/split",
-        headers=keyed({}, key),
+        headers=keyed(headers or {}, key),
         json={
-            "layout_profile": profile,
+            **({"layout_profile": PROFILE} if layout is None else layout),
             "timezone": "UTC",
             "rows": rows,
             "experiment_etags": etags or {},
