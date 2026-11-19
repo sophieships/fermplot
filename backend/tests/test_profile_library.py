@@ -1,4 +1,8 @@
-"""Every profile library entry reads its skeleton into the records the entry commits."""
+"""Every profile library entry reads its skeleton into the records the entry commits.
+
+A skeleton keeps every blank row of its public export and as many table rows as fit, so
+it reads with the export's excluded, unread and blank row counts and no more rows.
+"""
 
 import json
 
@@ -12,6 +16,7 @@ FIELDS = (
     "value_raw", "value_numeric", "value_condition", "unit_raw",
 )
 UPDATE = "test-unit TEST_PATHS=tests/test_profile_library.py GOLDEN_UPDATE=1"
+OUTCOMES = ("rows_excluded", "rows_unread", "blank_rows")
 ENTRIES = profile_library.entries()
 
 
@@ -32,11 +37,15 @@ def _records_document(records) -> str:
     return "\n".join([*lines, "  }", "}"]) + "\n"
 
 
-def _read(entry):
+def _execute(entry):
     data = (entry.directory / entry.entry.skeleton).read_bytes()
     result = execute(data, entry.profile.layout, timezone="UTC")
     assert result["success"], result
-    return result["raw_records"]
+    return result
+
+
+def _read(entry):
+    return _execute(entry)["raw_records"]
 
 
 def test_the_library_holds_an_entry():
@@ -46,6 +55,15 @@ def test_the_library_holds_an_entry():
 @pytest.mark.parametrize("entry", ENTRIES, ids=[entry.id for entry in ENTRIES])
 def test_an_entry_reads_its_skeleton_into_its_records(entry, golden):
     golden(entry.directory / "records.json", _records_document(_read(entry)), UPDATE)
+
+
+@pytest.mark.parametrize("entry", ENTRIES, ids=[entry.id for entry in ENTRIES])
+def test_an_entry_reads_its_skeleton_as_its_public_export_reads(entry):
+    read = _execute(entry)["metadata"]["accounting"]
+    export = entry.entry.origin.accounting.model_dump()
+
+    assert {key: read[key] for key in OUTCOMES} == {key: export[key] for key in OUTCOMES}
+    assert 0 < read["rows_read"] <= export["rows_read"]
 
 
 @pytest.mark.parametrize("entry", ENTRIES, ids=[entry.id for entry in ENTRIES])

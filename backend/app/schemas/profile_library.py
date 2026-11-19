@@ -16,6 +16,7 @@ ENTRY_ID_PATTERN = r"^[a-z0-9]+(-[a-z0-9]+)*$"
 ENTRY_ID_CHARS = 64
 
 Text = Annotated[str, StringConstraints(min_length=1, max_length=255)]
+Count = Annotated[int, Field(ge=0)]
 
 
 class CatalogueRule(Closed):
@@ -36,6 +37,15 @@ class LibraryProfile(Closed):
     channels: Annotated[dict[ChannelName, LibraryRule], Field(max_length=CHANNEL_RULES_MAX)]
 
 
+class ExportAccounting(Closed):
+    """How many rows the public export reads as under the entry's layout, by outcome."""
+
+    rows_read: Count
+    rows_excluded: Count
+    rows_unread: Count
+    blank_rows: Count
+
+
 class LibraryOrigin(Closed):
     """The public export the entry was approved on, and the documentation that settled it."""
 
@@ -45,6 +55,7 @@ class LibraryOrigin(Closed):
     licence: Text
     attribution: Text
     documentation: Text
+    accounting: ExportAccounting
 
 
 class LibraryEntry(Closed):

@@ -1,0 +1,15 @@
+{
+  "software": "DASGIP",
+  "version": "not stated in the deposit",
+  "name": "DASGIP, 53 columns, vessel FLSCN11",
+  "skeleton": "skeleton.xlsx",
+  "origin": {
+    "file": "DASGIP_DATAFILE_RS.xlsx",
+    "url": "https://researchdata.tuwien.ac.at/api/records/h3mkd-fav87/files/DASGIP_DATAFILE_RS.xlsx/content",
+    "sha256": "91da515939458e0fcf6aef232f14f7f03db0a276ee528b8469f1f26abe0cb76a",
+    "licence": "CC-BY-4.0",
+    "attribution": "Roghayeh Shirvani, DASGIP_DATAFILE_RS.xlsx, TU Wien Research Data (2025), https://doi.org/10.48436/h3mkd-fav87, CC BY 4.0; layout kept, every value replaced",
+    "documentation": "https://doi.org/10.48436/h3mkd-fav87",
+    "accounting": {"rows_read": 8302, "rows_excluded": 0, "rows_unread": 0, "blank_rows": 121}
+  }
+}

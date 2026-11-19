@@ -1,0 +1,15 @@
+{
+  "software": "Infors Labfors 5, logged over OPC",
+  "version": "not stated in the deposit",
+  "name": "Infors Labfors, 20 columns",
+  "skeleton": "skeleton.xlsx",
+  "origin": {
+    "file": "cultivation_MIMO.xlsx",
+    "url": "https://data.mendeley.com/public-files/datasets/b3h4m69jd7/files/229921c1-5e59-4346-aa2c-17c4bef1c329/file_downloaded",
+    "sha256": "3abd566f2c14069c61c347404267185bd48e43affcf3815b7106c446c5ff2184",
+    "licence": "CC-BY-4.0",
+    "attribution": "Daniel Waldschitz, Johanna Bartlechner, cultivation_MIMO.xlsx, Mendeley Data V1 (2024), https://doi.org/10.17632/b3h4m69jd7.1, CC BY 4.0; layout kept, every value replaced",
+    "documentation": "https://doi.org/10.17632/b3h4m69jd7.1",
+    "accounting": {"rows_read": 22199, "rows_excluded": 0, "rows_unread": 0, "blank_rows": 0}
+  }
+}

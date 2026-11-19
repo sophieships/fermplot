@@ -90,6 +90,17 @@ def test_an_imported_entry_is_approved_on_the_persons_file_and_reads_by_its_rule
     assert {"od_setpoint", "heating_rate"} & set(source["rows"]["normalized"]) == set()
 
 
+@pytest.mark.parametrize("entry_id", [entry.id for entry in profile_library.entries()])
+def test_every_entry_imports_onto_its_own_skeleton(profiling, client, entry_id):
+    headers = profiling.session()
+    found = profile_library.entry(entry_id)
+    staged_id = _staged(client, headers, found.entry.skeleton, _skeleton(entry_id))
+
+    imported = _import(client, headers, staged_id, entry_id)
+
+    assert imported.status_code == 201, imported.text
+
+
 def test_an_entry_this_catalogue_cannot_resolve_is_refused_whole(
     profiling, client, monkeypatch, tmp_path
 ):
