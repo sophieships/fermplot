@@ -231,8 +231,9 @@ concrete persistence and transition rules.
   the parse read, its instant and its kind, with the run's origin. When they
   differ, because an operator declared an origin or another source's publication
   moved a derived one during the parse, the attempt fails with
-  `run_origin_changed` and retries automatically, and the next attempt parses
-  against the current origin. In the job's parse step, `origin_ts_utc` is the
+  `run_origin_changed`. An ingestion job retries it and the next attempt parses
+  against the current origin; a remap or reprocess that meets it fails and is
+  started again. In the job's parse step, `origin_ts_utc` is the
   origin the generation's hours are measured from, and publication does not
   overwrite it; `origin_rebased` records whether this attempt moved the run's
   origin, `origin_rows_rebased` is the number of points, process phases and
