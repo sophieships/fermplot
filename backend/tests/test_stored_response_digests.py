@@ -90,9 +90,7 @@ def test_a_response_history_input_evidence_digest_is_unchanged(monkeypatch):
                        "storage_key": "chunks/µ"}],
         input_sources=[{"byte_length": 0, "value": -0.0, "huge": 1e20}],
     )
-    entry = response_history._entry(
-        row, workspace_id=IDENTITY, run_id=IDENTITY, current_execution_id=None
-    )
+    entry = response_history._entry(row, workspace_id=IDENTITY, run_id=IDENTITY, published={})
     assert entry["science"]["input_evidence"].digest == (
         "a2c627cd7a4333de227466bc2d2bf30dcb9df20fdda33ce74fb6470378ab9076"
     )
