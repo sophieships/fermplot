@@ -71,7 +71,8 @@ def test_version_1_chunks_survive_the_upgrade_and_version_2_chunks_block_the_dow
         with pytest.raises(IntegrityError, match="chk_scientific_blob_size"):
             prepare(fixture)
 
+    current = _migrate(guarded_database, "current")
     refused = _alembic(guarded_database, "downgrade", PREVIOUS_REVISION)
     assert refused.returncode != 0
     assert "chk_scientific_blob_size" in refused.stderr
-    assert "compressed_chunks_20261119_01" in _migrate(guarded_database, "current")
+    assert _migrate(guarded_database, "current") == current
