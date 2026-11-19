@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
 from typing import Literal
 
 from app.core.layout_profile.refusal import LayoutRefusal
@@ -18,7 +17,7 @@ from app.core.layout_profile.sniff import (
 from app.core.layout_profile.time_typing import type_time
 from app.core.layout_profile.workbook import combine
 from app.core.layout_profile.xlsx_grid import Grid, Grids, Value
-from app.core.layout_profile.workbook_cells import raw_text
+from app.core.layout_profile.workbook_cells import shown
 from app.core.layout_profile.xlsx_parts import SheetKind
 
 HEADER_ROWS_SEARCHED = 60
@@ -46,7 +45,6 @@ _UNLIKELY_WORDS = frozenset(
 )
 _WORD = re.compile(r"[a-z]+")
 _UNIT_MARK = re.compile(r"[%/°µ]|^[(\[].*[)\]]$")
-_MICROSECOND = timedelta(microseconds=1)
 
 
 def _blank(value: Value) -> bool:
@@ -55,35 +53,6 @@ def _blank(value: Value) -> bool:
 
 def _valued(value: Value) -> bool:
     return looks_valued(value) if isinstance(value, str) else not isinstance(value, bool)
-
-
-def _clock(span: timedelta) -> str:
-    micros = span // _MICROSECOND
-    seconds, fraction = divmod(abs(micros), 1_000_000)
-    hours, rest = divmod(seconds, 3600)
-    minutes, seconds = divmod(rest, 60)
-    tail = f".{fraction:06d}".rstrip("0") if fraction else ""
-    return f"{'-' if micros < 0 else ''}{hours}:{minutes:02d}:{seconds:02d}{tail}"
-
-
-def shown(value: Value, decimal: str = ".") -> str:
-    """Return a cell as the proposer reads it: text trimmed, a typed value as written text.
-
-    A date and time is ISO 8601, a duration ``h:mm:ss``, a number its shortest decimal
-    written with ``decimal``.
-    """
-    if isinstance(value, str):
-        return value.strip()
-    if isinstance(value, datetime):
-        return value.isoformat()
-    if isinstance(value, date):
-        return f"{value.isoformat()}T00:00:00"
-    if isinstance(value, time):
-        return value.isoformat()
-    if isinstance(value, timedelta):
-        return _clock(value)
-    text = raw_text(value)
-    return text.replace(".", decimal) if not isinstance(value, bool) else text
 
 
 @dataclass(frozen=True)

@@ -79,6 +79,7 @@ def test_a_sheet_reads_its_table_below_a_title_block_wherever_the_header_starts(
         "rows_unread": 0,
         "blank_rows": 0,
         "unread_row_numbers": [],
+        "unread_sample": [],
         "records_per_channel": {"pH": 2, "Feed": 2},
         "sheet": "Vessel 1",
         "sheet_hidden": False,

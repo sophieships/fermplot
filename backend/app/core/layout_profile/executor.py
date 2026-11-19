@@ -84,7 +84,7 @@ class _Execution:
         self.identifiers: dict[int, tuple[int, str]] = {}
         self.first_key: tuple[int, str] | None = None
         self.counts = {"rows_read": 0, "rows_excluded": 0, "rows_unread": 0, "blank_rows": 0}
-        self.unread = Unread(profile.unread_rows, self.find)
+        self.unread = Unread(profile.unread_rows, self.find, table.sample_row)
 
     def _value_column(self, position: int) -> ValueColumn:
         column = self.profile.columns[position]
@@ -427,6 +427,7 @@ class _Execution:
                     ),
                     **self.counts,
                     "unread_row_numbers": self.unread.rows,
+                    "unread_sample": self.unread.shown,
                     "records_per_channel": per_channel,
                     **self.table.accounting(),
                 },

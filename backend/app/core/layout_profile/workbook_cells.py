@@ -69,6 +69,35 @@ def raw_text(value: TypedValue) -> str:
     return value.isoformat()
 
 
+def _clock(span: timedelta) -> str:
+    micros = span // _MICROSECOND
+    seconds, fraction = divmod(abs(micros), 1_000_000)
+    hours, rest = divmod(seconds, 3600)
+    minutes, seconds = divmod(rest, 60)
+    tail = f".{fraction:06d}".rstrip("0") if fraction else ""
+    return f"{'-' if micros < 0 else ''}{hours}:{minutes:02d}:{seconds:02d}{tail}"
+
+
+def shown(value: str | TypedValue, decimal: str = ".") -> str:
+    """Return a cell as the proposer reads it: text trimmed, a typed value as written text.
+
+    A date and time is ISO 8601, a duration ``h:mm:ss``, a number its shortest decimal
+    written with ``decimal``.
+    """
+    if isinstance(value, str):
+        return value.strip()
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, date):
+        return f"{value.isoformat()}T00:00:00"
+    if isinstance(value, time):
+        return value.isoformat()
+    if isinstance(value, timedelta):
+        return _clock(value)
+    text = raw_text(value)
+    return text.replace(".", decimal) if not isinstance(value, bool) else text
+
+
 def cell_text(cell: Cell) -> str:
     """Return a cell's text as written: a text cell itself, a typed cell's stored text."""
     return cell if isinstance(cell, str) else cell.raw

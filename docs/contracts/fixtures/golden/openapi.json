@@ -307,7 +307,7 @@
       },
       "AccountingRead": {
         "additionalProperties": false,
-        "description": "Where every row of the file went; a workbook's sheet facts beside them.\n\n``unread_row_numbers`` are the one-based rows ``unread_rows`` leaves unread, in file order.",
+        "description": "Where every row of the file went; a workbook's sheet facts beside them.\n\n``unread_row_numbers`` are the one-based rows ``unread_rows`` leaves unread, in file order.\n``unread_sample`` holds the first of them with their cells, as an inspection's sample\nshows a row, within the bounds ``layout-profiles.md`` states.",
         "properties": {
           "blank_rows": {
             "title": "Blank Rows",
@@ -420,6 +420,13 @@
             },
             "title": "Unread Row Numbers",
             "type": "array"
+          },
+          "unread_sample": {
+            "items": {
+              "$ref": "#/components/schemas/SampleRowRead"
+            },
+            "title": "Unread Sample",
+            "type": "array"
           }
         },
         "required": [
@@ -431,7 +438,8 @@
           "rows_excluded",
           "rows_unread",
           "blank_rows",
-          "unread_row_numbers"
+          "unread_row_numbers",
+          "unread_sample"
         ],
         "title": "AccountingRead",
         "type": "object"

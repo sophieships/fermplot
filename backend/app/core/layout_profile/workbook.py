@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 
 from app.core.layout_profile.cells import trailing_unit
 from app.core.layout_profile.grammar import (
@@ -28,7 +28,7 @@ from app.core.layout_profile.refusal import (
     echo,
     repeated_header,
 )
-from app.core.layout_profile.workbook_cells import Cell, raw_text, typed
+from app.core.layout_profile.workbook_cells import Cell, raw_text, shown, typed
 from app.core.layout_profile.xlsx_bounds import check, check_area
 from app.core.layout_profile.xlsx_grid import Merge, Value, read_grid
 from app.core.layout_profile.xlsx_parts import Parts
@@ -116,6 +116,7 @@ class SheetTable:
         self.fallbacks = _fallbacks(self.find)
         self.columns = profile.columns
         self.unread = profile.unread_rows
+        self.decimal = profile.number.decimal
         self.flagged_cells: dict[int, set[int]] = {}
         for row, column in [*self.facts.errors, *self.facts.uncached]:
             self.flagged_cells.setdefault(row, set()).add(column)
@@ -347,6 +348,10 @@ class SheetTable:
     def flagged(self, index: int, position: int) -> bool:
         """Return whether one data cell holds an error value or a formula with no cached value."""
         return self.left + position in self.flagged_cells.get(index, ())
+
+    def sample_row(self, index: int, cells: Sequence[Cell]) -> list[str]:
+        """Return a data row's cells as an inspection's sample shows them."""
+        return [shown(self._value(index, self.left + p), self.decimal) for p in range(len(cells))]
 
     def where(self, index: int, position: int) -> dict[str, str]:
         """Return the sheet and cell reference a refusal at one data cell names."""

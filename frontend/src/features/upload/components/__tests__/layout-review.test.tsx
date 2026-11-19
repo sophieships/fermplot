@@ -111,6 +111,7 @@ const readings = {
     rows_unread: 0,
     blank_rows: 0,
     unread_row_numbers: [] as number[],
+    unread_sample: [] as { row: number; cells: string[] }[],
   },
   refusal: null,
   preview_digest: PREVIEW_DIGEST,
@@ -454,6 +455,34 @@ it('marks in place the rows the preview leaves unread', async () => {
   expect(shown).toEqual(['Header', '2', '3', 'Unread', '5']);
   expect(within(unread.closest('tr') as HTMLTableRowElement).getByText('BC12_Feed')).toBeVisible();
   expect(screen.getByText(/1 unread/)).toBeVisible();
+});
+
+it('shows each unread row past the sample after it, under its row number', async () => {
+  api.preview.mockResolvedValue({
+    ...readings,
+    accounting: {
+      ...readings.accounting,
+      rows_unread: 2,
+      unread_row_numbers: [4, 26],
+      unread_sample: [
+        { row: 4, cells: ['BC12_Feed', '', '400'] },
+        { row: 26, cells: ['BC12_Feed', '', '410'] },
+      ],
+    },
+  });
+  openReview(fed);
+  const question = await screen.findByRole('group', { name: 'Rows with no time' });
+  expect(screen.queryByRole('rowheader', { name: '26 Unread' })).not.toBeInTheDocument();
+
+  fireEvent.click(within(question).getByRole('radio', { name: /^Leave out rows/ }));
+
+  const past = await screen.findByRole('rowheader', { name: '26 Unread' });
+  const table = within(past.closest('table') as HTMLTableElement);
+  const shown = table.getAllByRole('rowheader').map((heading) => heading.textContent);
+  expect(shown).toEqual(['Header', '2', '3', 'Unread', '5', '26 Unread']);
+  const row = within(past.closest('tr') as HTMLTableRowElement);
+  const cells = row.getAllByRole('cell').map((cell) => cell.textContent);
+  expect(cells).toEqual(['BC12_Feed', '', '410']);
 });
 
 it('marks no row unread while another header is being inspected', async () => {
