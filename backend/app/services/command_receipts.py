@@ -326,6 +326,49 @@ def replay_command(
     return CommandOutcome(receipt=existing, replayed=True, experiments=references)
 
 
+def replay_retry(
+    db: Session,
+    *,
+    actor: Principal,
+    minimum_role: str,
+    capability: CapabilityName | None,
+    operation: str,
+    idempotency_key: str,
+    request: Callable[[], CommandRequest],
+) -> CommandOutcome | None:
+    """Return the committed outcome of a retry before a preparation its request depends on.
+
+    ``request`` is built only once the scoped key is taken, so a new key never pays for
+    it. A key that is unused, or was committed for another request, returns None and goes
+    through the preparation to the command, which answers it.
+
+    Raises:
+        HTTPException: Live authority no longer covers the command (403/404), or the
+            capability is disabled (404).
+    """
+    try:
+        committed = (
+            db.query(CommandReceipt.request_hash)
+            .filter(
+                CommandReceipt.workspace_id == active_workspace(actor).id,
+                CommandReceipt.principal_id == actor.id,
+                CommandReceipt.operation == operation,
+                CommandReceipt.idempotency_key == idempotency_key,
+            )
+            .scalar()
+        )
+    finally:
+        db.rollback()
+    if committed is None:
+        return None
+    retried = request()
+    if retried.request_hash != committed:
+        return None
+    return replay_command(
+        db, actor=actor, minimum_role=minimum_role, capability=capability, request=retried
+    )
+
+
 @contextmanager
 def command_budget(db: Session, operation: str | None) -> Iterator[float]:
     """Bound one command transaction by the command budget and yield its deadline.

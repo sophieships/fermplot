@@ -470,8 +470,8 @@
     "app/api/upload_destination_commands.py": [
       {
         "rule": "invalid-argument-type",
-        "startColumn": 12,
-        "endColumn": 36,
+        "startColumn": 8,
+        "endColumn": 32,
         "lineCount": 1
       }
     ],

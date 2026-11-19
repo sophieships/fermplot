@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.api.command_routes import run_scoped_command
 from app.api.upload_files import (
     StagedUpload,
+    UploadRequest,
     cleanup_upload_file,
     new_uploaded_file,
     publish_uploaded_file,
@@ -30,14 +31,18 @@ from app.schemas.upload_destination import UploadDestination, UploadDestinationA
 from app.services.audit import log_event
 from app.services.command_receipts import (
     CommandContext,
+    CommandOutcome,
     CommandRequest,
     CommandResult,
     ExperimentResultReference,
+    replay_retry,
 )
 from app.services.initiating_authority import initiating_authority_fields
 from app.services.source_profiles import approved_layout
 from app.services.staged_source_files import claim_staged_file
 from app.services.upload_destination import check_destination_visibility, lock_destination
+
+_OPERATION = "experiments.upload_destination"
 
 
 def queue_destination_ingestion(
@@ -90,6 +95,67 @@ def queue_destination_ingestion(
     return job
 
 
+def _destination_request(
+    upload: UploadRequest,
+    *,
+    destination: UploadDestination,
+    idempotency_key: str,
+    if_match: str | None,
+) -> CommandRequest:
+    return CommandRequest(
+        operation=_OPERATION,
+        idempotency_key=idempotency_key,
+        path={"destination": destination.model_dump(mode="json")},
+        body={
+            "checksum": upload.checksum,
+            "filename": upload.safe_name,
+            "interpretation": upload.interpretation.as_dict(),
+            "file_kind": upload.file_kind,
+            **upload.references(),
+        },
+        precondition=if_match,
+    )
+
+
+def _accepted(
+    response: Response, outcome: CommandOutcome, destination: UploadDestination
+) -> UploadDestinationAccepted:
+    receipt = outcome.receipt
+    apply_receipt_headers(response, receipt, replayed=outcome.replayed)
+    return UploadDestinationAccepted(
+        receipt_id=receipt.id,
+        job_id=receipt.result_id,
+        destination=destination,
+        expected_record_revision=str(receipt.result_record_revision),
+        expected_context_revision=str(receipt.result_context_revision),
+    )
+
+
+def replay_destination_upload(
+    *,
+    response: Response,
+    db: Session,
+    actor: Principal,
+    destination: UploadDestination,
+    idempotency_key: str,
+    if_match: str | None,
+    upload: Callable[[], UploadRequest],
+) -> UploadDestinationAccepted | None:
+    """Answer a retry of a committed destination upload from its receipt, before storing it."""
+    outcome = replay_retry(
+        db,
+        actor=actor,
+        minimum_role="technician",
+        capability="planning",
+        operation=_OPERATION,
+        idempotency_key=idempotency_key,
+        request=lambda: _destination_request(
+            upload(), destination=destination, idempotency_key=idempotency_key, if_match=if_match
+        ),
+    )
+    return None if outcome is None else _accepted(response, outcome, destination)
+
+
 def queue_destination_upload(
     *,
     request: Request,
@@ -107,18 +173,8 @@ def queue_destination_upload(
     committed = False
     workspace_id = active_workspace(actor).id
     safe_name, interpretation = staged.safe_name, staged.interpretation
-    command = CommandRequest(
-        operation="experiments.upload_destination",
-        idempotency_key=idempotency_key,
-        path={"destination": destination.model_dump(mode="json")},
-        body={
-            "checksum": staged.checksum,
-            "filename": safe_name,
-            "interpretation": interpretation.as_dict(),
-            "file_kind": staged.file_kind,
-            **staged.references(),
-        },
-        precondition=if_match,
+    command = _destination_request(
+        staged, destination=destination, idempotency_key=idempotency_key, if_match=if_match
     )
 
     def handler(context):
@@ -209,16 +265,7 @@ def queue_destination_upload(
             capability="planning",
         )
         committed = not outcome.replayed
-        receipt = outcome.receipt
-        apply_receipt_headers(response, receipt, replayed=outcome.replayed)
-        payload = UploadDestinationAccepted(
-            receipt_id=receipt.id,
-            job_id=receipt.result_id,
-            destination=destination,
-            expected_record_revision=str(receipt.result_record_revision),
-            expected_context_revision=str(receipt.result_context_revision),
-        )
-        return payload, stored_path
+        return _accepted(response, outcome, destination), stored_path
     finally:
         if not committed:
             cleanup_upload_file(stored_path, workspace_id, staged.file_id, staged.storage_root)

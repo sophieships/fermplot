@@ -402,7 +402,7 @@ def test_destination_upload_accounts_retained_volume(planning, monkeypatch, tmp_
     with Session(engine) as db:
         reservations = db.query(ScientificStorageReservation).order_by(ScientificStorageReservation.created_at).all()
         if outcome == "published":
-            assert [row.state for row in reservations] == ["published", "abandoned"]
+            assert [row.state for row in reservations] == ["published"]
             assert db.get(RetainedStorageCapacity, 1).reserved_bytes == 0
         elif outcome == "exhausted":
             assert reservations == []
