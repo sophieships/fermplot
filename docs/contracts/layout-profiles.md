@@ -329,10 +329,11 @@ The rules below hold for both containers.
   aside; a second value refuses with `layout_identifier_changed`.
 - A row with a missing series key refuses with `layout_series_key_missing`. With
   `select`, a row of another series is excluded: counted, not read; when no row is
-  selected, the result has no records. Only the series key and `identifier` cells of an
-  excluded row, or of a row with a missing key, are read: a workbook's error value, formula
-  with no cached value or scaled number in its other cells refuses only a reading that
-  selects its series, and a missing key refuses whatever the row's other cells hold.
+  selected, the result has no records. Only the series key, `identifier` and `unread_rows`
+  cells of an excluded row, or of a row whose key is blank or a missing marker, are read:
+  a workbook's error value, formula with no cached value or scaled number in its other
+  cells refuses only a reading that selects its series, and a missing key refuses whatever
+  the row's other cells hold.
   Without `select`, every cell of every row is read, and a second key refuses with
   `layout_several_series`.
 - Every read row of a long table has a tag, or refuses with `layout_tag_missing`.
@@ -358,7 +359,8 @@ over every row, so it refuses as the executor would, with the same code and cont
 parses no time or value cell. A workbook's error value, formula with no cached value or
 scaled number refuses only in a cell an execution selecting a series in `read` would read:
 under series labels, not in the time and value columns no label in `read` reads; under a
-series key, not in a row whose key is not in `read`, its key and identifier cells aside.
+series key, not in a row whose key is not in `read`, its key, identifier and `unread_rows`
+cells aside.
 The series listing route names no series; a split names the series its rows name.
 
 ### Records
