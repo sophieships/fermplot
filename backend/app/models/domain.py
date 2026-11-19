@@ -175,6 +175,11 @@ from app.models.source_profiles import (
     SourceProfileRevision as SourceProfileRevision,
 )
 from app.models.source_file_splits import SourceFileSplitSeries as SourceFileSplitSeries
+from app.models.source_file_batches import (
+    BatchFileOutcome as BatchFileOutcome,
+    BatchFilePlace as BatchFilePlace,
+    SourceFileBatchFile as SourceFileBatchFile,
+)
 from app.models.jobs import Job as Job
 from app.models.preparation import (
     ScientificPreparationAdmission as ScientificPreparationAdmission,

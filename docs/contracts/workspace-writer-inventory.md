@@ -62,6 +62,8 @@ deletes it where the command inserts the upload. A split into one run per series
 command `source_files.split` (`app/api/source_file_split_commands.py`), which claims the
 staged row the same way and writes every series' run, source, job and intent under its
 one receipt.
+A batch is the command `source_files.batch` (`app/api/source_file_batch_commands.py`),
+which writes only its rows.
 
 Source profiles (`app/api/endpoints/source_profiles.py`) are written by five commands on
 the runner: `source_profiles.create`, `source_profiles.propose_revision`,

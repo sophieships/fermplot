@@ -23,10 +23,8 @@ from app.core.delegated_credentials import (
     resource_denied_error,
     restrict_delegated_resources,
 )
+from app.core.delegated_inventory import ALLOWED_OPERATIONS, allowance_for, granted_operations
 from app.core.delegated_policy import (
-    ALLOWED_OPERATIONS,
-    allowance_for,
-    granted_operations,
     presented_delegated_secret,
     resolve_delegated_request,
     selects_delegated_authentication,

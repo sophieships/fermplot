@@ -420,7 +420,7 @@ never rewrites an existing password.
 
 [Delegated credentials](../../docs/contracts/delegated-credentials.md) owns the scope,
 resource ceiling, lifetime, revocation and authority rules. The runtime route inventory
-is `app/core/delegated_policy.py`; operations are default-denied.
+is `app/core/delegated_inventory.py`, which denies by default.
 
 | Method | Path | Role and response |
 | --- | --- | --- |

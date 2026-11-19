@@ -93,7 +93,7 @@ the API replays. There is no `GET /api/operations/{id}` in this build.
 
 ## Delegated draft authority (2026-09-07)
 
-`backend/app/core/delegated_policy.py` classifies the artifact, template and board
+`backend/app/core/delegated_inventory.py` classifies the artifact, template and board
 operations. The adapter needs `GET /api/templates`, `GET /api/templates/{key}`
 (`templates:read`, either resource mode), `POST /api/templates/{key}/preview`
 (`templates:read`, workspace mode), `POST /api/templates/{key}/instantiate`

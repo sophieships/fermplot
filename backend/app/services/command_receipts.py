@@ -63,6 +63,7 @@ UNGATED_OPERATIONS = frozenset(
         "source_profiles.reject_revision",
         "source_profiles.retire",
         "source_files.split",
+        "source_files.batch",
         "ingestion.retry",
         "ingestion.reprocess",
     }
