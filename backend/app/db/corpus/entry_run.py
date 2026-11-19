@@ -8,7 +8,36 @@ from uuid import uuid4
 from sqlalchemy.orm import Session
 
 from app.core.run_status import RunStatus
+from app.kernel.refusals import CodedError
 from app.models.domain import DataSource, Run, Workspace
+
+# A run shared by two corpora (preview, then full) differs in these and is the same run.
+_CORPUS_SCOPED_FIELDS = frozenset(
+    {
+        "manifest_schema_version",
+        "corpus_name",
+        "corpus_fingerprint",
+        "entry_fingerprint",
+        "expected_run_count",
+        "campaign",
+        "generator_revision",
+        "csv_path",
+        "truth_path",
+        "expected_measurement_count",
+    }
+)
+
+
+class CorpusEntryChangedError(CodedError, RuntimeError):
+    """Raised when a run to adopt was loaded from an entry whose run fields differ."""
+
+    code = "corpus_entry_changed"
+
+    def __init__(self, corpus_run_key: str, fields: list[str]):
+        super().__init__(
+            f"changed {', '.join(fields)} under corpus key {corpus_run_key}",
+            context={"corpus_run_key": corpus_run_key, "fields": fields},
+        )
 
 
 def _run_metadata(entry: dict[str, Any]) -> dict[str, Any]:
@@ -52,7 +81,7 @@ def build_corpus_run(entry: dict[str, Any], timezone_name: str, workspace: Works
 
 
 def validate_adopted_run(db: Session, run: Run, entry: dict[str, Any]) -> DataSource | None:
-    """Refuse a run whose stored sources differ from its manifest entry; return its assays."""
+    """Refuse a run whose sources or run fields differ from its entry; return its assays."""
     key = entry["corpus_run_key"]
     metadata = run.run_metadata or {}
     if metadata.get("csv_sha256") != entry["csv_sha256"]:
@@ -62,8 +91,20 @@ def validate_adopted_run(db: Session, run: Run, entry: dict[str, Any]) -> DataSo
     sources: dict[str, list[DataSource]] = {}
     for source in db.query(DataSource).filter(DataSource.run_id == run.id):
         sources.setdefault(source.source_kind, []).append(source)
-    time_series = [source.checksum for source in sources.pop("timeseries", [])]
+    time_series = sources.pop("timeseries", [])
     assays = sources.pop("assay", [])
-    if time_series != [entry["csv_sha256"]] or sources or len(assays) > 1:
+    if (
+        [source.checksum for source in time_series] != [entry["csv_sha256"]]
+        or sources
+        or len(assays) > 1
+    ):
         raise RuntimeError(f"run/source checksum conflict under corpus key {key}")
+    loaded_entry = (time_series[0].source_metadata or {}).get("manifest") or {}
+    changed = [
+        name
+        for name, value in entry.items()
+        if name not in _CORPUS_SCOPED_FIELDS and loaded_entry.get(name) != value
+    ]
+    if changed:
+        raise CorpusEntryChangedError(key, changed)
     return assays[0] if assays else None

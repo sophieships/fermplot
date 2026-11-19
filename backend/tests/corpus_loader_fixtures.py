@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
+from typing import Any
 
 from sqlalchemy.orm import Session
 
@@ -35,6 +36,7 @@ def _one_entry_manifest(
     corpus_name: str = "acceptance-corpus",
     appended_newlines: int = 0,
     renamed: dict[str, str] | None = None,
+    changes: dict[str, Any] | None = None,
 ) -> Path:
     tmp_path.mkdir(parents=True, exist_ok=True)
     source_entry = json.loads((PREVIEW_DIR / "manifest.jsonl").read_text().splitlines()[0])
@@ -62,6 +64,7 @@ def _one_entry_manifest(
         corpus_fingerprint="0" * 64,
         entry_fingerprint="0" * 64,
     )
+    entry.update(changes or {})
     manifest = SyntheticRunManifest.model_validate(entry)
     manifest = manifest.model_copy(update={"entry_fingerprint": _entry_fingerprint(manifest)})
     corpus_fingerprint = canonical_digest([_manifest_fingerprint_payload(manifest)], ASCII_COMPACT)
