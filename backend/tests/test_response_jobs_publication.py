@@ -1,6 +1,7 @@
 """A real retained execution publishes its job pointer and history atomically.
 
 A claim that lost its lease, whether to a later claim or to the reaper, publishes nothing.
+Every audit row the job writes names the principal and receipt that queued it.
 """
 
 from datetime import timedelta
@@ -9,6 +10,7 @@ from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.domain import (
@@ -45,7 +47,7 @@ pytestmark = pytest.mark.integration
 @pytest.fixture
 def retained_study(responses, guarded_database, tmp_path):
     """Admit one response job over a run with a retained source, so it can really publish."""
-    client, engine, _, catalogue = responses
+    client, engine, actor, catalogue = responses
     created = client.post(
         "/api/experiments",
         headers={"Idempotency-Key": str(uuid4())},
@@ -85,6 +87,7 @@ def retained_study(responses, guarded_database, tmp_path):
         client=client, engine=engine, root=tmp_path, database_url=guarded_database.database_url,
         experiment_id=experiment_id, run_id=run_id, response_id=definition["id"],
         registration_id=registration_id, job_id=response_job(engine)[1].id,
+        principal_id=actor.id, receipt_id=UUID(admitted.headers["Command-Receipt-ID"]),
     )
 
 
@@ -163,6 +166,26 @@ def test_real_retained_execution_publishes_job_pointer_and_history_atomically(
     assert _published(study) == published
 
 
+def test_every_audit_row_of_a_job_names_the_principal_and_receipt_that_queued_it(
+    retained_study,
+):
+    study = retained_study
+    assert release_claim(study.engine, claim_response(study.engine), "busy_contention") == (
+        "queued"
+    )
+
+    assert _run(study, claim_response(study.engine)) is None
+
+    with Session(study.engine) as db:
+        rows = db.execute(
+            select(AuditLog.target_type, AuditLog.principal_id, AuditLog.receipt_id)
+            .where(AuditLog.request_id == f"worker:{study.job_id}")
+            .order_by(AuditLog.id)
+        ).all()
+    queued_by = (study.principal_id, study.receipt_id)
+    assert rows == [("response_job", *queued_by), ("run", *queued_by), ("response_job", *queued_by)]
+
+
 def test_a_deadline_that_passes_after_the_fence_publishes_nothing(retained_study, monkeypatch):
     study = retained_study
     claim = claim_response(
@@ -171,8 +194,8 @@ def test_a_deadline_that_passes_after_the_fence_publishes_nothing(retained_study
     fenced = []
     original = response_control.publish_retained_scalar
 
-    def cross_deadline(db, publication, guard):
-        published = original(db, publication, guard)
+    def cross_deadline(db, publication, guard, **kwargs):
+        published = original(db, publication, guard, **kwargs)
         fenced.append(True)
         remaining = (claim.wall_deadline_at - database_clock(study.engine)).total_seconds()
         sleep(max(0, remaining) + 0.1)

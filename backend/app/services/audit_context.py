@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 from uuid import UUID
 
 from app.core.env import env_bool
+
+if TYPE_CHECKING:
+    from app.models.domain import Job
 
 logger = logging.getLogger(__name__)
 
@@ -98,6 +101,17 @@ class AuditContext:
             actor_name=resolve_audit_actor_name(actor, context="worker"),
             source=source,
             request_id=f"worker:{job_id}",
+        )
+
+    @classmethod
+    def from_job(cls, actor: object, job: Job) -> AuditContext:
+        """Build audit context for work on ``job``, naming the principal and receipt behind it."""
+        return cls(
+            actor_name=resolve_audit_actor_name(actor, context="worker"),
+            source="worker",
+            request_id=f"worker:{job.id}",
+            principal_id=job.principal_id,
+            receipt_id=job.receipt_id,
         )
 
     @classmethod

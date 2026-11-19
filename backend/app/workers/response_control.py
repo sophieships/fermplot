@@ -231,7 +231,11 @@ def _advance_pointer(
 
 
 def publish_job_outcome(
-    db: Session, guard: ResponseGuard, published: PublishedScalarExecution, actor: Principal
+    db: Session,
+    guard: ResponseGuard,
+    published: PublishedScalarExecution,
+    actor: Principal,
+    audit: AuditContext,
 ) -> bool:
     """Record the result on the rows the fence holds and end the job ``succeeded``.
 
@@ -253,7 +257,7 @@ def publish_job_outcome(
         raise _refuse(ResponseFailureCode.PUBLICATION_FENCE_FAILED)
     stage_required_audit(
         db,
-        ctx=AuditContext.from_worker(actor.display_name, job_id=job.id),
+        ctx=audit,
         action=AuditAction.UPDATE,
         target_type=TargetType.RESPONSE_JOB,
         target_id=str(job.id),
@@ -319,8 +323,9 @@ def _resolve(control: Engine, claim: JobClaim):
             if subject.dependency_digest is not None else None
         )
         catalogue_plan = registered_plan(plan.registration)
+        audit = AuditContext.from_job(actor, job)
         db.rollback()
-    return request, actor, spec, catalogue_plan, dependencies
+    return request, actor, audit, spec, catalogue_plan, dependencies
 
 
 def _compute(
@@ -333,7 +338,7 @@ def _compute(
     stop: threading.Event,
     wall_deadline_monotonic: float,
 ) -> None:
-    request, actor, spec, plan, dependencies = _resolve(control, claim)
+    request, actor, audit, spec, plan, dependencies = _resolve(control, claim)
     guard = ResponseGuard(
         control, claim, request, stop=stop, wall_deadline_monotonic=wall_deadline_monotonic
     )
@@ -376,8 +381,8 @@ def _compute(
                     )
                     .with_for_update(read=True)
                 ).scalar_one()
-                published = publish_retained_scalar(db, publication, guard)
-                publish_job_outcome(db, guard, published, actor)
+                published = publish_retained_scalar(db, publication, guard, audit=audit)
+                publish_job_outcome(db, guard, published, actor, audit)
                 db.commit()
                 committed = True
     finally:
@@ -484,7 +489,7 @@ def _enabled() -> bool:
 def _settled(db: Session, job: Job, code: str) -> None:
     stage_required_audit(
         db,
-        ctx=AuditContext.from_worker(WORKER_ACTOR, job_id=job.id),
+        ctx=AuditContext.from_job(WORKER_ACTOR, job),
         action=AuditAction.UPDATE,
         target_type=TargetType.RESPONSE_JOB,
         target_id=str(job.id),

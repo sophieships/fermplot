@@ -117,6 +117,10 @@ for the latest version, the current plan, a matching run/catalogue generation an
 membership, and the database refuses moving it to an older version, run revision or epoch.
 A valid older computation stays history with a succeeded job.
 
+Every audit row a job writes, the RUN and RESPONSE_JOB rows of its publication and the row
+of each settled attempt, carries `request_id` `worker:<job id>` and the job's
+`principal_id` and `receipt_id`: the principal and the command receipt that queued it.
+
 A job's release follows the jobs contract: a retryable code with an unconfirmed backend
 keeps the job `running` with its slot until the reaper confirms the backend gone, and a
 lapsed lease is recorded as `lease_expired`. Release, the reaper and publication lock the
