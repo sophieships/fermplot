@@ -18,33 +18,22 @@ from sqlalchemy import ColumnElement
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.engine import make_url
 
-from app.core.attempt_policies import FAMILY_POLICIES, FamilyPolicy, watchdog_pass
+from app.core.attempt_policies import FAMILY_POLICIES, watchdog_pass
 from app.core.ingestion_status import INGESTION_ACTIVE
 from app.db.corpus.workspace_lock import workspace_lock_key
 from app.db.operator_read import bounded_read_cursor
-from app.models.domain import IngestionJob, ResponseJobAttempt, ScientificPreviewAttempt
+from app.models.domain import IngestionJob, ScientificPreviewAttempt
 from app.services.attempt_state import occupies_slot
 from app.services.reservation_sweep import reservation_deadline
-from app.services.scientific_admission import ACTIVE_LIMIT_PER_WORKSPACE, EXPIRY_SWEEP_AGE
+from app.services.scientific_admission import EXPIRY_SWEEP_AGE
 
 
 _INGESTION = FAMILY_POLICIES["ingestion"]
-_LEASED_BOUND = "least(lease_expires_at, wall_deadline_at)"
 
-
-def _claim_window(policy: FamilyPolicy) -> timedelta:
-    return timedelta(seconds=(policy.wall_deadline_seconds or 0) + (policy.lease_seconds or 0))
-
-
-CLAIM_DEADLINES = {
-    "response": _claim_window(FAMILY_POLICIES["response"]),
-    "job": max(
-        _claim_window(policy) for policy in FAMILY_POLICIES.values() if policy.lease_seconds
-    ),
-}
-FAMILIES = (
-    ("response", "response_job_attempts", "job_id", "TRUE"),
-    ("preview", "scientific_preview_attempts", "admission_id", "claimed_at IS NOT NULL"),
+CLAIM_DEADLINE = max(
+    timedelta(seconds=(policy.wall_deadline_seconds or 0) + policy.lease_seconds)
+    for policy in FAMILY_POLICIES.values()
+    if policy.lease_seconds
 )
 
 type Finder = Callable[[psycopg.Cursor], list[dict[str, object]]]
@@ -108,24 +97,20 @@ def _storage_reservations(cursor: psycopg.Cursor) -> list[dict[str, object]]:
 
 
 def _contained_attempts(cursor: psycopg.Cursor) -> list[dict[str, object]]:
-    rows: list[dict[str, object]] = []
-    for family, table, owner, claimed in FAMILIES:
-        bound = "deadline_at" if family == "preview" else _LEASED_BOUND
-        cursor.execute(
-            f"""
-            SELECT 'past_deadline' AS stuck, %(family)s AS family, id AS attempt_id,
-                   {owner} AS owner_id, workspace_id, claimed_at, {bound} AS deadline,
-                   finished_at, terminal_reason, exit_confirmed_at IS NOT NULL AS exit_confirmed,
-                   backend_pid IS NOT NULL AS backend_registered
-            FROM {table}
-            WHERE released_at IS NULL AND {claimed}
-              AND {bound} < now() - %(grace)s
-            ORDER BY claimed_at, id
-            """,
-            {"family": family, "grace": watchdog_pass()},
-        )
-        rows.extend(_records(cursor))
-    return rows
+    cursor.execute(
+        """
+        SELECT 'past_deadline' AS stuck, 'preview' AS family, id AS attempt_id,
+               admission_id AS owner_id, workspace_id, claimed_at, deadline_at AS deadline,
+               finished_at, terminal_reason, exit_confirmed_at IS NOT NULL AS exit_confirmed,
+               backend_pid IS NOT NULL AS backend_registered
+        FROM scientific_preview_attempts
+        WHERE released_at IS NULL AND claimed_at IS NOT NULL
+          AND deadline_at < now() - %(grace)s
+        ORDER BY claimed_at, id
+        """,
+        {"grace": watchdog_pass()},
+    )
+    return _records(cursor)
 
 
 def _corpus_loads(cursor: psycopg.Cursor) -> list[dict[str, object]]:
@@ -225,44 +210,6 @@ def _uploaded_files(cursor: psycopg.Cursor) -> list[dict[str, object]]:
     ]
 
 
-def _queued(
-    cursor: psycopg.Cursor, family: str, requests: str, attempts: str, owner: str, *,
-    claimable: str = "TRUE",
-) -> list[dict[str, object]]:
-    cursor.execute(
-        f"""
-        WITH queued AS (
-            SELECT r.*, greatest(r.created_at, max(a.released_at)) AS queued_since
-            FROM {requests} AS r
-            LEFT JOIN {attempts} AS a ON a.{owner} = r.id
-            WHERE r.state = 'queued'
-            GROUP BY r.id
-        )
-        SELECT 'owner_absent' AS stuck, r.id AS {"job_id" if owner == "job_id" else "request_id"},
-               r.workspace_id, r.attempt_count, r.queued_since
-        FROM queued AS r
-        WHERE r.queued_since < now() - %(grace)s AND {claimable}
-          AND NOT EXISTS (
-              SELECT 1 FROM {attempts} AS c WHERE c.claimed_at > now() - %(grace)s
-          )
-        ORDER BY r.queued_since, r.id
-        """,
-        {"grace": CLAIM_DEADLINES[family], "slots": ACTIVE_LIMIT_PER_WORKSPACE},
-    )
-    return _records(cursor)
-
-
-def _response_jobs(cursor: psycopg.Cursor) -> list[dict[str, object]]:
-    return _queued(
-        cursor, "response", "response_jobs", "response_job_attempts", "job_id",
-        claimable=f"""r.cancel_requested_at IS NULL AND (
-            SELECT count(*) FROM response_job_attempts
-            WHERE response_job_attempts.workspace_id = r.workspace_id
-              AND {_compiled(occupies_slot(ResponseJobAttempt))}
-        ) < %(slots)s""",
-    )
-
-
 def _jobs(cursor: psycopg.Cursor) -> list[dict[str, object]]:
     """Report queued jobs no worker claims, lapsed claims, and ended jobs with a backend."""
     cursor.execute(
@@ -288,7 +235,7 @@ def _jobs(cursor: psycopg.Cursor) -> list[dict[str, object]]:
                AND j.finished_at < now() - %(pass)s)
         ORDER BY j.enqueue_order
         """,
-        {"claim": CLAIM_DEADLINES["job"], "pass": watchdog_pass()},
+        {"claim": CLAIM_DEADLINE, "pass": watchdog_pass()},
     )
     return _records(cursor)
 
@@ -321,7 +268,6 @@ MACHINES: tuple[tuple[str, Finder], ...] = (
     ("corpus_load", _corpus_loads),
     ("ingestion_job", _ingestion_jobs),
     ("uploaded_file", _uploaded_files),
-    ("response_job", _response_jobs),
     ("job", _jobs),
     ("preparation_admission", _preparation_admissions),
 )

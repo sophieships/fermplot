@@ -1,17 +1,17 @@
-"""A response job and its attempt finish on the database clock, not the application host's."""
+"""A response job finishes and records its cancellation on the database clock."""
 
 from uuid import uuid4
 
 import pytest
 from sqlalchemy.orm import Session
 
-from app.models.domain import ResponseJob, ResponseJobAttempt
+from app.models.domain import Job
 from tests.response_fixtures import (
-    _claim,
     _queued_jobs,
+    claim_response,
     claimed_job,
     database_clock,
-    finalize_proven,
+    release_claim,
     skewed_application_clock,
 )
 from tests.response_fixtures import responses as responses
@@ -19,11 +19,9 @@ from tests.response_fixtures import responses as responses
 pytestmark = [pytest.mark.core, pytest.mark.integration]
 
 
-def _stored(engine, claimed):
+def _job(engine, job_id) -> Job:
     with Session(engine) as db:
-        return db.get_one(ResponseJob, claimed.job_id), db.get_one(
-            ResponseJobAttempt, claimed.attempt_id
-        )
+        return db.get_one(Job, job_id)
 
 
 def _cancel(client, job_id):
@@ -35,37 +33,32 @@ def _cancel(client, job_id):
     assert cancelled.status_code == 200, cancelled.text
 
 
-def test_a_failed_attempt_finishes_its_job_on_the_database_clock(responses, monkeypatch):
-    engine, claimed = claimed_job(responses)
+def test_a_failed_claim_finishes_its_job_on_the_database_clock(responses, monkeypatch):
+    engine, claim = claimed_job(responses)
     before = database_clock(engine)
     with monkeypatch.context() as patch:
         skewed_application_clock(patch)
-        assert finalize_proven(engine, claimed, "internal_error") == "failed"
+        assert release_claim(engine, claim, "internal_error") == "failed"
     after = database_clock(engine)
 
-    job, attempt = _stored(engine, claimed)
-    assert before <= attempt.finished_at <= job.finished_at <= after
-    assert attempt.released_at == attempt.exit_confirmed_at == attempt.finished_at
+    assert before <= _job(engine, claim.job_id).finished_at <= after
 
 
 def test_cancelled_jobs_finish_on_the_database_clock(responses, monkeypatch):
     client, engine, _, catalogue = responses
     experiment_id = _queued_jobs(client, engine, catalogue, runs=2)
-    with Session(engine) as db:
-        claimed = _claim(db)
+    claim = claim_response(engine)
     jobs = client.get(f"/api/experiments/{experiment_id}/response-jobs").json()["jobs"]
-    queued = next(job["id"] for job in jobs if job["id"] != str(claimed.job_id))
+    queued = next(job["id"] for job in jobs if job["id"] != str(claim.job_id))
     before = database_clock(engine)
     with monkeypatch.context() as patch:
         skewed_application_clock(patch)
         _cancel(client, queued)
-        _cancel(client, claimed.job_id)
-        assert finalize_proven(engine, claimed, "cancelled") == "cancelled"
+        _cancel(client, claim.job_id)
+        assert release_claim(engine, claim, "cancelled") == "cancelled"
     after = database_clock(engine)
 
-    with Session(engine) as db:
-        unclaimed = db.get_one(ResponseJob, queued)
-    assert before <= unclaimed.cancel_requested_at <= unclaimed.finished_at <= after
-    job, attempt = _stored(engine, claimed)
-    assert before <= job.cancel_requested_at == attempt.cancel_requested_at
-    assert job.cancel_requested_at <= attempt.finished_at <= job.finished_at <= after
+    unclaimed = _job(engine, queued)
+    assert before <= unclaimed.cancel_requested_at == unclaimed.finished_at <= after
+    claimed = _job(engine, claim.job_id)
+    assert before <= claimed.cancel_requested_at <= claimed.finished_at <= after

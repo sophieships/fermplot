@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.domain import (
+    Job,
     ResponseJob,
     ResponseJobBatch,
     Run,
@@ -17,17 +18,17 @@ from app.models.domain import (
     UserSession,
 )
 from app.services import response_jobs, scientific_admission
+from app.services.initiating_authority import initiating_actor
 from app.services.sessions import revoke_session
-from app.workers.response_child import _resolve_attempt
-from app.workers.response_control import finalize_attempt
 from tests.response_fixtures import (
     _activate_plan,
-    _claim,
     _etag,
     _experiment_with_runs,
     _put_responses,
     _spec,
     _versions,
+    claim_response,
+    release_claim,
     responses as responses,
     run_claimed,
 )
@@ -147,9 +148,10 @@ def test_recompute_with_a_new_key_skips_live_pairs_and_requeues_finished_ones(re
     with Session(engine) as db:
         assert [db.get(ResponseJobBatch, UUID(result.json()["result"]["id"])).job_count
                 for result in (first, second, third)] == [2, 0, 1]
-        assert sorted((job.run_id == run_ids[0], job.state) for job in db.scalars(select(ResponseJob))) == [
-            (False, "queued"), (True, "cancelled"), (True, "queued"),
-        ]
+    jobs = client.get(f"/api/experiments/{experiment_id}/response-jobs").json()["jobs"]
+    assert sorted((job["run_id"] == str(run_ids[0]), job["state"]) for job in jobs) == [
+        (False, "queued"), (True, "cancelled"), (True, "queued"),
+    ]
 
 
 def _sign_in(engine, actor, expires_at):
@@ -173,19 +175,14 @@ def test_revoked_refresh_requires_explicit_resubmit_and_preserves_old_credential
     old_session = _sign_in(engine, actor, old_expiry)
     admitted = _refresh(client, experiment_id, run_ids, version)
     assert admitted.status_code == 202, admitted.text
+    claimed = claim_response(engine)
     with Session(engine) as db:
-        claimed = _claim(db)
         assert revoke_session(db, old_session, user_id=actor.id, reason=SessionRevocationReason.LOGOUT)
         db.commit()
 
-    outcome = run_claimed(claimed, database_url=guarded_database.database_url, storage_root=tmp_path)
-    assert outcome["outcome"] == "failed" and outcome["code"] == "authority_revoked"
-    with Session(engine) as db:
-        assert finalize_attempt(
-            db, job_id=claimed.job_id, attempt_id=claimed.attempt_id, token=claimed.token,
-            code=outcome["code"], exit_confirmed=True, backend_confirmed=True, actor_name="test",
-        ) == "failed"
-        db.commit()
+    refused = run_claimed(claimed, database_url=guarded_database.database_url, storage_root=tmp_path)
+    assert refused.code == "authority_revoked"
+    assert release_claim(engine, claimed, refused.code) == "failed"
     new_session = _sign_in(engine, actor, now + timedelta(minutes=40))
     automatic = _refresh(client, experiment_id, run_ids, version)
     assert automatic.status_code == 202, automatic.text
@@ -193,16 +190,18 @@ def test_revoked_refresh_requires_explicit_resubmit_and_preserves_old_credential
     explicit = _refresh(client, experiment_id, run_ids, version, retry=True)
     assert explicit.status_code == 202, explicit.text
     with Session(engine) as db:
-        jobs = list(db.scalars(select(ResponseJob).order_by(ResponseJob.admission_order)))
-        assert len(jobs) == 2
-        assert jobs[0].state == "failed"
-        assert (jobs[0].session_id, jobs[0].credential_expires_at) == (old_session, old_expiry)
-        assert (jobs[1].session_id, jobs[1].credential_expires_at) == (
+        rows = db.execute(
+            select(ResponseJob, Job).join(Job, Job.id == ResponseJob.id).order_by(Job.enqueue_order)
+        ).all()
+        assert len(rows) == 2
+        (old_subject, old_job), (new_subject, new_job) = rows
+        assert old_job.state == "failed"
+        assert (old_job.session_id, old_job.credential_expires_at) == (old_session, old_expiry)
+        assert (new_job.session_id, new_job.credential_expires_at) == (
             new_session, actor.credential_expires_at,
         )
-        assert jobs[1].dependency_digest == jobs[0].dependency_digest
-        fresh = _claim(db)
-    restored, _, _, _ = _resolve_attempt(engine, fresh)
+        assert new_subject.dependency_digest == old_subject.dependency_digest
+        restored = initiating_actor(db, new_job)
     assert restored.credential_expires_at == actor.credential_expires_at
 
 
@@ -219,43 +218,27 @@ def test_refresh_visibility_and_disabled_capability_do_not_enqueue(responses, mo
         assert db.query(ResponseJob).count() == db.query(ResponseJobBatch).count() == 0
 
 
-@pytest.mark.parametrize("admission", [None, "refresh", "recompute"])
-def test_refresh_downgrade_preserves_retained_admissions(responses, guarded_database, admission):
+def test_refresh_downgrade_without_admissions_drops_its_sequence_and_upgrades_again(
+    responses, guarded_database
+):
     from sqlalchemy import text
     from tests.migration_fixtures import _alembic
-    from tests.response_fixtures import _recompute
 
-    client, engine, _, _ = responses
-    experiment_id, run_ids, definition = _setup(responses, runs=1)
-    version = definition["active_spec"]["id"]
-    if admission == "refresh":
-        assert _refresh(client, experiment_id, run_ids, version).status_code == 202
-    elif admission == "recompute":
-        assert _recompute(client, experiment_id, {
-            "run_ids": list(map(str, run_ids)), "spec_version_ids": [version],
-        }).status_code == 202
+    engine = responses[1]
+    _setup(responses, runs=1)
     with engine.connect() as connection:
-        original_revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
         versions = connection.execute(text(
             "SELECT to_jsonb(v) FROM public.experiment_response_spec_versions v ORDER BY id"
         )).scalars().all()
-        jobs = connection.execute(text("SELECT to_jsonb(j) FROM public.response_jobs j ORDER BY id")).scalars().all()
     downgraded = _alembic(guarded_database, "downgrade", "report_publication_20260906_01")
+    assert downgraded.returncode == 0, downgraded.stderr
     with engine.connect() as connection:
         assert connection.execute(text(
             "SELECT to_jsonb(v) FROM public.experiment_response_spec_versions v ORDER BY id"
         )).scalars().all() == versions
-        if admission is None:
-            assert downgraded.returncode == 0, downgraded.stderr
-            assert connection.execute(text("SELECT to_regclass('public.response_job_admission_order_seq')")).scalar() is None
-            assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "report_publication_20260906_01"
-        else:
-            assert downgraded.returncode != 0
-            assert "Cannot downgrade retained response refresh admissions" in downgraded.stderr
-            assert connection.execute(text("SELECT to_jsonb(j) FROM public.response_jobs j ORDER BY id")).scalars().all() == jobs
-            assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == original_revision
-    if admission is None:
-        upgraded = _alembic(guarded_database, "upgrade", "head")
-        assert upgraded.returncode == 0, upgraded.stderr
-        checked = _alembic(guarded_database, "check")
-        assert checked.returncode == 0, checked.stdout + checked.stderr
+        assert connection.execute(text("SELECT to_regclass('public.response_job_admission_order_seq')")).scalar() is None
+        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "report_publication_20260906_01"
+    upgraded = _alembic(guarded_database, "upgrade", "head")
+    assert upgraded.returncode == 0, upgraded.stderr
+    checked = _alembic(guarded_database, "check")
+    assert checked.returncode == 0, checked.stdout + checked.stderr

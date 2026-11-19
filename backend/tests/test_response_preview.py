@@ -46,14 +46,14 @@ from app.services.scientific_admission import (
 from app.services.scientific_methods import Outcome
 from app.workers import preview_child
 from app.workers.preview_control import (
+    AttemptRefused,
     PreviewGuard,
     claim_next_preview,
     finalize_preview,
     storage_refusal_code,
 )
+from app.workers.preview_watchdog import PreviewWatchdog
 from app.workers.process_identity import HostIdentity
-from app.workers.response_control import AttemptRefused
-from app.workers.response_watchdog import ResponseWatchdog
 
 from tests.preview_fixtures import (
     _admit,
@@ -553,7 +553,7 @@ def test_the_watchdog_ends_a_preview_whose_owner_is_gone(previewable):
     with Session(engine) as db:
         stranded = db.scalars(select(ScientificPreviewAttempt)).one()
         assert stranded.released_at is None and stranded.finished_at is None
-    assert ResponseWatchdog(
+    assert PreviewWatchdog(
         engine, now=clock_after(FAMILY_POLICIES["preview"].wall_deadline_seconds + 1)
     ).run_once() == 1
     with Session(engine) as db:
@@ -575,7 +575,7 @@ def test_a_watchdog_pass_expires_stale_admissions_and_keeps_occupied_ones(previe
         db.commit()
     assert _rows(engine, ScientificPreviewAttempt) == 2
     assert _rows(engine, ScientificPreparationAdmission) == 2
-    ResponseWatchdog(engine).run_once()
+    PreviewWatchdog(engine).run_once()
     assert _rows(engine, ScientificPreviewAttempt) == 1
     assert _rows(engine, ScientificPreparationAdmission) == 1
     with Session(engine) as db:

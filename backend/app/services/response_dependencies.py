@@ -7,8 +7,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_digest
-from app.core.response_job_status import RESPONSE_JOB_TERMINAL
-from app.models.domain import ResponseJob
+from app.core.job_status import JOB_TERMINAL
+from app.models.domain import Job, ResponseJob
 from app.schemas.common import ClosedStrict, Digest, Revision
 from app.schemas.scientific_specs import MethodName
 from app.services import retained_execution, scientific_methods
@@ -27,13 +27,14 @@ def matching_response_jobs(
     db: Session, workspace_id: UUID, experiment_id: UUID, digests: list[str]
 ) -> dict[str, MatchingResponseJob]:
     """Resolve one bounded matching job per dependency identity without exposing authority."""
-    job = ResponseJob
-    query = select(job.id, job.state, job.dependency_digest).where(
-        job.workspace_id == workspace_id, job.experiment_id == experiment_id,
-        job.dependency_digest.in_(digests),
-    ).distinct(job.dependency_digest).order_by(
-        job.dependency_digest, RESPONSE_JOB_TERMINAL.sql(job.state),
-        job.admission_order.desc(),
+    subject = ResponseJob
+    query = select(subject.id, Job.state, subject.dependency_digest).join(
+        Job, Job.id == subject.id
+    ).where(
+        subject.workspace_id == workspace_id, subject.experiment_id == experiment_id,
+        subject.dependency_digest.in_(digests),
+    ).distinct(subject.dependency_digest).order_by(
+        subject.dependency_digest, JOB_TERMINAL.sql(Job.state), Job.enqueue_order.desc(),
     )
     return {
         row.dependency_digest: MatchingResponseJob(row.id, row.state, row.dependency_digest)

@@ -18183,15 +18183,13 @@
         "type": "object"
       },
       "ResponseFailureCode": {
-        "description": "Why a response job failed; also every reason its attempt ends without publishing.",
+        "description": "Why a response job failed; also every reason a claim of it ends without publishing.",
         "enum": [
           "authority_revoked",
           "busy_contention",
           "cancelled",
           "capability_disabled",
           "catalogue_changed",
-          "child_identity_mismatch",
-          "child_start_failed",
           "deadline_exceeded",
           "dependencies_changed",
           "fence_missing",
@@ -18205,7 +18203,6 @@
           "spec_version_stale",
           "sql_deadline_exceeded",
           "storage_refused",
-          "supervisor_lost",
           "worker_stopped"
         ],
         "title": "ResponseFailureCode",
@@ -19047,7 +19044,7 @@
         "type": "object"
       },
       "ResponseJobState": {
-        "description": "Public lifecycle of one explicit scalar computation request.",
+        "description": "Public lifecycle of one explicit scalar computation request; its job's state.",
         "enum": [
           "queued",
           "running",

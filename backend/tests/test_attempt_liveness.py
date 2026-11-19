@@ -1,20 +1,17 @@
-"""Every reader names an attempt's lapse the same way: whichever bound ran out first."""
+"""Every reader names a claim's lapse the same way: whichever bound ran out first."""
 
 from dataclasses import replace
 from datetime import timedelta
-from threading import Event
 from time import monotonic
 
 import pytest
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.models.domain import Job, ResponseJob, ResponseJobAttempt
-from app.workers import job_queue, response_watchdog
+from app.models.domain import Job
+from app.workers import job_queue
 from app.workers.artifact_control import ARTIFACT_KIND
-from app.workers.job_consumers import RESPONSE_CONSUMER
-from app.workers.job_queue import transact
-from app.workers.response_control import AttemptRefused, ResponseAttemptGuard
+from app.workers.job_queue import JobRefused, transact
 from tests.artifact_fixtures import (
     _async_refresh,
     _created_artifact,
@@ -22,9 +19,18 @@ from tests.artifact_fixtures import (
     claim_materialization,
 )
 from tests.artifact_fixtures import series_study as series_study
-from tests.response_fixtures import _claim, _queued_jobs, response_job_loop
+from tests.response_fixtures import (
+    _queued_jobs,
+    claimed_job,
+    response_job,
+    response_job_loop,
+    response_kind,
+    retained_allowance,
+    run_claimed,
+)
 from tests.response_fixtures import backdate_attempt as backdate_attempt
 from tests.response_fixtures import responses as responses
+from tests.response_fixtures import settled_moves
 
 pytestmark = pytest.mark.integration
 
@@ -45,15 +51,6 @@ RECOVERED = pytest.mark.parametrize(
 )
 
 
-def _lapsed_response_attempt(responses, backdate_attempt, order):
-    client, engine, _, catalogue = responses
-    _queued_jobs(client, engine, catalogue, runs=1)
-    with Session(engine) as db:
-        claimed = _claim(db, **BOUNDS[order])
-    backdate_attempt(ResponseJobAttempt, claimed.attempt_id, CLAIMED_AGO)
-    return engine, claimed
-
-
 def _lapsed_artifact_claim(series_study, backdate_row, order):
     artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
     _async_refresh(series_study, artifact_id)
@@ -67,36 +64,21 @@ def _lapsed_artifact_claim(series_study, backdate_row, order):
 
 
 @pytest.mark.parametrize("order", BOUNDS)
-def test_a_response_heartbeat_names_the_bound_that_ran_out_first(
-    responses, backdate_attempt, order
+def test_the_response_publication_fence_names_the_bound_that_ran_out_first(
+    responses, backdate_attempt, tmp_path, order
 ):
-    engine, claimed = _lapsed_response_attempt(responses, backdate_attempt, order)
-    assert RESPONSE_CONSUMER.heartbeat(engine, claimed, 120) == NAMED[order]
+    engine, claim = claimed_job(responses, **BOUNDS[order])
+    backdate_attempt(Job, claim.job_id, CLAIMED_AGO)
+    retained_allowance(engine, tmp_path)
 
+    refused = run_claimed(
+        claim, database_url=engine.url.render_as_string(hide_password=False),
+        storage_root=tmp_path,
+    )
 
-@pytest.mark.parametrize("order", BOUNDS)
-def test_the_publication_fence_names_the_bound_that_ran_out_first(
-    responses, backdate_attempt, order
-):
-    engine, claimed = _lapsed_response_attempt(responses, backdate_attempt, order)
-    guard = ResponseAttemptGuard(engine, claimed, stop=Event(), wall_deadline_monotonic=1e12)
-
-    with Session(engine) as db, pytest.raises(AttemptRefused) as refused:
-        guard.fence_publication(db)
-    assert refused.value.code == NAMED[order]
-
-
-@RECOVERED
-def test_the_watchdog_names_the_bound_that_ran_out_first(
-    responses, backdate_attempt, order, reason, state
-):
-    engine, claimed = _lapsed_response_attempt(responses, backdate_attempt, order)
-
-    assert response_watchdog.ResponseWatchdog(engine).run_once() == 1
-
-    with Session(engine) as db:
-        assert db.get_one(ResponseJobAttempt, claimed.attempt_id).terminal_reason == reason
-        assert db.get_one(ResponseJob, claimed.job_id).state == state
+    assert refused is not None and refused.code == NAMED[order]
+    subject, job = response_job(engine)
+    assert (job.state, subject.analysis_run_id) == ("running", None)
 
 
 @pytest.mark.parametrize("order", BOUNDS)
@@ -133,17 +115,18 @@ def test_a_job_at_its_local_deadline_names_an_earlier_lease_lapse(responses, tmp
     client, engine, _, catalogue = responses
     _queued_jobs(client, engine, catalogue, runs=1)
 
-    def past_its_deadline(_claimed, *, stop, wall_deadline_monotonic):
+    def past_its_deadline(_claim, *, stop, wall_deadline_monotonic):
         stop.wait(max(wall_deadline_monotonic - monotonic(), 0) + 0.2)
-        return {"outcome": "failed", "code": "deadline_exceeded"}
+        raise JobRefused("deadline_exceeded")
 
+    kind = response_kind(
+        lease_seconds=1, heartbeat_seconds=100, sql_deadline_seconds=2, wall_deadline_seconds=3
+    )
     loop = response_job_loop(
-        engine, tmp_path, past_its_deadline, exit_process=lambda _code: None,
-        lease_seconds=1, heartbeat_seconds=100, sql_deadline_seconds=2, wall_deadline_seconds=3,
+        engine, tmp_path, past_its_deadline, kind=kind, exit_process=lambda _code: None
     )
     assert loop.run_once() is True
 
-    with Session(engine) as db:
-        attempt = db.query(ResponseJobAttempt).one()
-        assert attempt.terminal_reason == "lease_expired"
-        assert db.get_one(ResponseJob, attempt.job_id).state == "queued"
+    _, job = response_job(engine)
+    assert (job.state, job.attempt_count) == ("queued", 1)
+    assert settled_moves(engine, job.id) == [("queued", "lease_expired")]

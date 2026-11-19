@@ -1,8 +1,8 @@
 """Token-fenced claims, guard checks and terminal control of contained response previews.
 
 Every write names the preview token, so a superseded or forged owner matches zero rows.
-A preview's admission slot is released only when the child's exit and the absence of its
-registered scientific backend are both proven, which can outlast the logical deadline.
+A preview's admission slot is released only when its body has returned and its registered
+scientific backend is proven absent, which can outlast the logical deadline.
 """
 
 from __future__ import annotations
@@ -26,14 +26,19 @@ from app.workers.attempt_updates import (
     close_attempt,
     lock_unreleased_attempt,
     register_attempt_backend,
-)
-from app.workers.process_identity import HostIdentity
-from app.workers.response_control import (
-    AttemptRefused,
     stop_registered_backend,
 )
+from app.workers.process_identity import HostIdentity
 
 PREVIEW_APPLICATION_PREFIX = "fermplot-response-preview"
+
+
+class AttemptRefused(Exception):
+    """The preview may not continue; ``code`` is a closed safe reason."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
 
 
 def claim_next_preview(
@@ -105,9 +110,8 @@ def finalize_preview(
     """Finish one preview, store any payload, and release its slot once containment is proven.
 
     Returns the terminal reason the row now carries, or None when a stale owner matched
-    nothing. Occupancy, the recorded child identity, the registered backend triple and the
-    unfinished preparation admission all survive until ``exit_confirmed`` and
-    ``backend_confirmed`` are both true.
+    nothing. Occupancy, the registered backend triple and the unfinished preparation
+    admission all survive until ``exit_confirmed`` and ``backend_confirmed`` are both true.
     """
     bound_control_session(db)
     preview = lock_unreleased_attempt(db, ScientificPreviewAttempt, preview_id, token)
@@ -148,7 +152,7 @@ class PreviewGuard:
 
     Its deadline is the original one counted from admission and is never renewed; the
     registered backend triple is written through an independent control engine so the
-    supervisor and the route can end the science connection while the child is busy.
+    loop and the reaper can end the science connection while the preview is busy.
     """
 
     def __init__(

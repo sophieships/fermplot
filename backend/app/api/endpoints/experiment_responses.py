@@ -32,6 +32,7 @@ from app.db.database import get_db, get_scientific_db
 from app.models.domain import (
     ExperimentResponseDefinition,
     ExperimentResponseSpecVersion,
+    Job,
     ResponseJob,
 )
 from app.schemas.auth import Principal
@@ -337,28 +338,29 @@ def post_refresh(
     )
     return _job_receipt(response, outcome)
 
-def _job_read(job: ResponseJob) -> ResponseJobRead:
+def _job_read(subject: ResponseJob, job: Job) -> ResponseJobRead:
     return ResponseJobRead(
-        id=job.id,
-        experiment_id=job.experiment_id,
-        batch_id=job.batch_id,
-        run_id=job.run_id,
-        response_id=job.response_id,
-        spec_version_id=job.spec_version_id,
+        id=subject.id,
+        experiment_id=subject.experiment_id,
+        batch_id=subject.batch_id,
+        run_id=subject.run_id,
+        response_id=subject.response_id,
+        spec_version_id=subject.spec_version_id,
         state=job.state,
-        failure_code=job.failure_code,
-        failure_detail=job.failure_detail,
+        failure_code=job.error_code,
+        failure_detail=job.error_detail,
         attempt_count=job.attempt_count,
         control_revision=str(job.control_revision),
         etag=job_etag(job),
         cancel_requested_at=job.cancel_requested_at,
-        created_at=job.created_at,
+        created_at=subject.created_at,
         finished_at=job.finished_at,
         result=(
             ResponseJobResultRead(
-                analysis_run_id=job.analysis_run_id, analysis_result_id=job.analysis_result_id
+                analysis_run_id=subject.analysis_run_id,
+                analysis_result_id=subject.analysis_result_id,
             )
-            if job.analysis_run_id is not None
+            if subject.analysis_run_id is not None and subject.analysis_result_id is not None
             else None
         ),
     )
@@ -386,21 +388,24 @@ def get_response_jobs(
     workspace_id = active_workspace(actor).id
     visible_experiment(db, workspace_id, experiment_id)
     response.headers.update(NO_STORE)
-    query = select(ResponseJob).where(
+    query = select(ResponseJob, Job).join(Job, Job.id == ResponseJob.id).where(
         ResponseJob.workspace_id == workspace_id, ResponseJob.experiment_id == experiment_id
     )
     if batch_id is not None:
         query = query.where(ResponseJob.batch_id == batch_id)
     if state is not None:
-        query = query.where(ResponseJob.state == state)
+        query = query.where(Job.state == state)
     total = db.execute(select(func.count()).select_from(query.subquery())).scalar_one()
     rows = db.execute(
         query.order_by(ResponseJob.created_at.desc(), ResponseJob.id.desc())
         .offset(offset)
         .limit(limit)
-    ).scalars()
+    ).all()
     return ResponseJobListResponse(
-        jobs=[_job_read(job) for job in rows], total=total, limit=limit, offset=offset
+        jobs=[_job_read(subject, job) for subject, job in rows],
+        total=total,
+        limit=limit,
+        offset=offset,
     )
 
 
@@ -419,10 +424,10 @@ def get_response_job(
     db: Session = Depends(get_scientific_db),
 ):
     """Read one job's safe durable state and its control ETag."""
-    job = visible_job(db, active_workspace(actor).id, job_id)
+    subject, job = visible_job(db, active_workspace(actor).id, job_id)
     response.headers.update(NO_STORE)
     response.headers["ETag"] = job_etag(job)
-    return _job_read(job)
+    return _job_read(subject, job)
 
 
 @router.post(

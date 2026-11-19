@@ -5,6 +5,7 @@ from datetime import timedelta
 from functools import partial
 from threading import Event
 from time import monotonic
+from uuid import UUID
 
 import pytest
 from sqlalchemy import select
@@ -12,12 +13,14 @@ from sqlalchemy.orm import Session
 
 from app.core.attempt_policies import FAMILY_POLICIES
 from app.kernel.refusals import Refusal
-from app.models.domain import ResponseJobAttempt, ScientificPreviewAttempt
+from app.models.domain import Job, ScientificPreviewAttempt
 from app.schemas.response_preview import PreviewChildFailure
 from app.services import response_preview
-from app.workers import preview_child
+from app.workers import job_queue, preview_child
+from app.workers.job_loop import JobReaper
+from app.workers.job_queue import transact
 from app.workers.job_threads import PreviewLoop
-from app.workers.response_watchdog import ResponseWatchdog
+from app.workers.preview_watchdog import PreviewWatchdog
 from tests.preview_fixtures import _admit, _post
 from tests.preview_fixtures import previewable as previewable
 from tests.response_fixtures import (
@@ -25,10 +28,12 @@ from tests.response_fixtures import (
     _queued_jobs,
     claimed_job,
     computing_job,
-    response_attempts,
+    release_claim,
     response_job,
     response_job_loop,
+    response_kind,
     retained_allowance,
+    settled_moves,
     started_thread,
 )
 from tests.response_fixtures import backdate_attempt as backdate_attempt
@@ -37,106 +42,82 @@ from tests.response_fixtures import responses as responses
 pytestmark = pytest.mark.integration
 
 
-def test_a_job_past_its_wall_deadline_fails_deadline_exceeded_and_frees_its_slot(
-    responses, tmp_path
-):
+def _cancel(client, job_id: UUID, key: str) -> None:
+    etag = client.get(f"/api/response-jobs/{job_id}").headers["ETag"]
+    cancelled = client.post(
+        f"/api/response-jobs/{job_id}/cancel",
+        headers={"Idempotency-Key": key, "If-Match": etag},
+    )
+    assert cancelled.status_code == 200, cancelled.text
+
+
+def test_a_job_past_its_wall_deadline_fails_deadline_exceeded(responses, tmp_path):
     client, engine, _, catalogue = responses
     _queued_jobs(client, engine, catalogue, runs=1)
     loop = response_job_loop(
         engine, tmp_path, computing_job(engine, Event()),
-        sql_deadline_seconds=1, wall_deadline_seconds=2,
+        kind=response_kind(sql_deadline_seconds=1, wall_deadline_seconds=2),
+        exit_process=lambda _code: None,
     )
 
     assert loop.run_once()
 
-    (attempt,) = response_attempts(engine)
-    assert attempt.terminal_reason == "deadline_exceeded"
-    assert attempt.exit_confirmed_at is not None and attempt.released_at is not None
-    job = response_job(engine)
-    assert (job.state, job.failure_code, job.attempt_count) == ("failed", "deadline_exceeded", 1)
+    _, job = response_job(engine)
+    assert (job.state, job.error_code, job.attempt_count) == ("failed", "deadline_exceeded", 1)
+    assert settled_moves(engine, job.id) == [("failed", "deadline_exceeded")]
 
 
-def test_a_worker_that_dies_after_its_claim_leaves_a_job_the_reaper_frees_for_another_loop(
+def test_the_reaper_leaves_its_own_loops_lapsed_job_and_frees_any_other_for_another_loop(
     responses, backdate_attempt, tmp_path
 ):
     engine, claimed = claimed_job(responses)
-    backdate_attempt(
-        ResponseJobAttempt, claimed.attempt_id, timedelta(seconds=claimed.lease_seconds + 1)
-    )
-    owned = ResponseWatchdog(
-        engine, running=lambda attempt_id: attempt_id == claimed.attempt_id
-    )
-    assert owned.run_once() == 0
-    assert response_attempts(engine)[0].released_at is None
+    backdate_attempt(Job, claimed.job_id, timedelta(seconds=claimed.lease_seconds + 1))
+    owner = response_job_loop(engine, tmp_path)
+    owner.current = claimed.token
 
-    assert ResponseWatchdog(engine).run_once() == 1
-    assert response_job(engine).state == "queued"
+    JobReaper(PreviewWatchdog(engine), engine, [owner]).run_once()
+    assert response_job(engine)[1].state == "running"
+
+    JobReaper(PreviewWatchdog(engine), engine, []).run_once()
+    assert response_job(engine)[1].state == "queued"
     retained_allowance(engine, tmp_path)
     assert response_job_loop(engine, tmp_path).run_once()
 
-    first, second = response_attempts(engine)
-    assert (first.terminal_reason, second.terminal_reason) == ("lease_expired", "published")
-    assert first.released_at is not None and second.released_at is not None
-    job = response_job(engine)
+    subject, job = response_job(engine)
     assert (job.state, job.attempt_count) == ("succeeded", 2)
+    assert subject.analysis_run_id is not None
+    assert settled_moves(engine, job.id) == [("queued", "lease_expired")]
 
 
 def test_cancelling_a_job_during_computation_ends_it_cancelled(responses, tmp_path):
     client, engine, _, catalogue = responses
-    experiment_id = _queued_jobs(client, engine, catalogue, runs=1)
+    _queued_jobs(client, engine, catalogue, runs=1)
     started = Event()
-    loop = response_job_loop(engine, tmp_path, computing_job(engine, started), heartbeat_seconds=0.2)
+    loop = response_job_loop(
+        engine, tmp_path, computing_job(engine, started),
+        kind=response_kind(heartbeat_seconds=0.2),
+    )
     running = started_thread(loop.run_once)
     assert started.wait(30)
 
-    (job,) = client.get(f"/api/experiments/{experiment_id}/response-jobs").json()["jobs"]
-    cancelled = client.post(
-        f"/api/response-jobs/{job['id']}/cancel",
-        headers={"Idempotency-Key": "cancel-running", "If-Match": job["etag"]},
-    )
-    assert cancelled.status_code == 200, cancelled.text
+    _cancel(client, response_job(engine)[1].id, "cancel-running")
     running.join(30)
 
     assert not running.is_alive()
-    (attempt,) = response_attempts(engine)
-    assert attempt.terminal_reason == "cancelled" and attempt.released_at is not None
-    assert response_job(engine).state == "cancelled"
+    subject, job = response_job(engine)
+    assert (job.state, subject.analysis_run_id) == ("cancelled", None)
+    assert settled_moves(engine, job.id) == [("cancelled", "cancelled")]
 
 
-def test_another_workers_reaper_leaves_a_cancelled_job_inside_its_lease_to_its_owner(
-    responses, tmp_path
-):
-    client, engine, _, catalogue = responses
-    experiment_id = _queued_jobs(client, engine, catalogue, runs=1)
-    started, finish = Event(), Event()
+def test_a_reaper_leaves_a_cancelled_job_inside_its_lease_to_its_owner(responses):
+    client = responses[0]
+    engine, claimed = claimed_job(responses)
+    _cancel(client, claimed.job_id, "cancel-elsewhere")
 
-    def body(claimed, *, stop, wall_deadline_monotonic):
-        started.set()
-        assert finish.wait(30)
-        return {"outcome": "failed", "code": "cancelled", "transient": False}
+    assert transact(engine, job_queue.reap) == 0
+    assert response_job(engine)[1].state == "running"
 
-    loop = response_job_loop(engine, tmp_path, body, heartbeat_seconds=60)
-    running = started_thread(loop.run_once)
-    try:
-        assert started.wait(30)
-        (job,) = client.get(f"/api/experiments/{experiment_id}/response-jobs").json()["jobs"]
-        cancelled = client.post(
-            f"/api/response-jobs/{job['id']}/cancel",
-            headers={"Idempotency-Key": "cancel-elsewhere", "If-Match": job["etag"]},
-        )
-        assert cancelled.status_code == 200, cancelled.text
-
-        assert ResponseWatchdog(engine).run_once() == 0
-        (attempt,) = response_attempts(engine)
-        assert attempt.exit_confirmed_at is None and attempt.released_at is None
-    finally:
-        finish.set()
-        running.join(30)
-
-    assert not running.is_alive()
-    (attempt,) = response_attempts(engine)
-    assert attempt.terminal_reason == "cancelled" and attempt.released_at is not None
-    assert response_job(engine).state == "cancelled"
+    assert release_claim(engine, claimed, "internal_error") == "cancelled"
 
 
 def test_a_preview_the_route_admits_is_answered_by_the_preview_thread(previewable, tmp_path):

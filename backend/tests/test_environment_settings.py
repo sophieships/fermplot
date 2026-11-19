@@ -135,6 +135,13 @@ def test_import_worker_setting_policy(monkeypatch, name, default, integer, raw):
     _check(read, expected, name)
 
 
+_LEASE_BOUND_REFUSALS = {
+    ("RESPONSE_ATTEMPT_LEASE_SECONDS", " 2 "): "2 must be longer than",
+    ("RESPONSE_HEARTBEAT_SECONDS", "nan"): "120 must be longer than",
+    ("RESPONSE_HEARTBEAT_SECONDS", "inf"): "120 must be longer than",
+}
+
+
 @pytest.mark.parametrize("name,family,key,default,integer", [
     ("RESPONSE_MAX_RETAINED_BYTES", "response-jobs", "max_retained_bytes", 2147483648, True),
     ("RESPONSE_ATTEMPT_LEASE_SECONDS", "response-jobs", "lease_seconds", 120, True),
@@ -156,10 +163,11 @@ def test_worker_job_setting_policy(monkeypatch, tmp_path, name, family, key, def
         monkeypatch.setenv(name, raw)
     monkeypatch.setattr(job_threads, "local_identity", lambda: (MagicMock(), 0))
     monkeypatch.setattr(job_threads, "control_engine", MagicMock())
-    monkeypatch.setattr(job_threads, "ResponseWatchdog", MagicMock())
+    monkeypatch.setattr(job_threads, "PreviewWatchdog", MagicMock())
+    monkeypatch.setattr(job_threads, "JobReaper", MagicMock())
     monkeypatch.setattr(job_threads, "PreviewLoop", MagicMock())
-    attempt_loop = MagicMock()
-    monkeypatch.setattr(job_threads, "AttemptLoop", attempt_loop)
+    kind_loop = MagicMock()
+    monkeypatch.setattr(job_threads, "KindLoop", kind_loop)
     monkeypatch.setattr(
         job_threads, "threading", SimpleNamespace(
             Thread=lambda **kwargs: SimpleNamespace(**kwargs, start=lambda: None)
@@ -173,9 +181,16 @@ def test_worker_job_setting_policy(monkeypatch, tmp_path, name, family, key, def
             return thread.kwargs["poll_seconds"]
         if key == "interval":
             return thread.args[2]
-        response = attempt_loop.call_args_list[0].kwargs
-        return response["body"].keywords[key] if key == "max_retained_bytes" else response[key]
+        kinds = {call.args[1].name: call.args[1] for call in kind_loop.call_args_list}
+        response = kinds["response"]
+        if key == "max_retained_bytes":
+            return response.body.keywords[key]
+        return getattr(response.policy, key)
 
+    refusal = _LEASE_BOUND_REFUSALS.get((name, raw))
+    if refusal is not None:
+        _check(read, refusal, "RESPONSE_ATTEMPT_LEASE_SECONDS")
+        return
     invalid = "must be an integer" if integer else "must be a number"
     expected = {
         None: default, "": default, " \t ": invalid, " 2 ": 2,

@@ -5,7 +5,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from app.workers import __main__ as workers
-from app.workers.response_child import PUBLICATION_BUDGET_MS
+from app.workers.response_control import PUBLICATION_BUDGET_MS
 
 HEARTBEAT_SECONDS = 15
 BOUND_SECONDS = PUBLICATION_BUDGET_MS // 1000 + HEARTBEAT_SECONDS

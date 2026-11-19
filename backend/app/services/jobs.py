@@ -18,6 +18,8 @@ from app.models.domain import Job
 from app.services.command_receipts import CommandContext
 from app.services.initiating_authority import initiating_authority_fields
 
+_ROWS_PER_INSERT = 1_000
+
 
 @dataclass(frozen=True)
 class NewJob:
@@ -80,17 +82,20 @@ def enqueue_many(db: Session, context: CommandContext, jobs: Sequence[NewJob]) -
         }
         for job in jobs
     ]
-    staged = set(
-        db.execute(
-            insert(Job)
-            .values(rows)
-            .on_conflict_do_nothing(
-                index_elements=[Job.workspace_id, Job.kind, Job.dedupe_key],
-                index_where=text("state IN ('queued','running')"),
-            )
-            .returning(Job.id)
-        ).scalars()
-    )
+    staged: set[UUID] = set()
+    # One statement carries at most 65535 bound parameters.
+    for start in range(0, len(rows), _ROWS_PER_INSERT):
+        staged.update(
+            db.execute(
+                insert(Job)
+                .values(rows[start:start + _ROWS_PER_INSERT])
+                .on_conflict_do_nothing(
+                    index_elements=[Job.workspace_id, Job.kind, Job.dedupe_key],
+                    index_where=text("state IN ('queued','running')"),
+                )
+                .returning(Job.id)
+            ).scalars()
+        )
     refused = next((job for job in jobs if job.id not in staged), None)
     if refused is not None:
         holder = db.execute(

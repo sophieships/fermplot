@@ -191,11 +191,11 @@ def admit_preview(
 
 
 def cancel_preview(db: Session, preview_id: UUID, token: UUID):
-    """Mark an unreleased preview cancelled so its child stops and publishes nothing.
+    """Mark an unreleased preview cancelled so its body stops and publishes nothing.
 
     A released preview is left alone: its identity is closed and only its ephemeral
-    payload may still be cleared. A preview no consumer claimed started nothing, so its
-    admission finishes here; a claimed one keeps it until the consumer proves its exit.
+    payload may still be cleared. A preview no loop claimed started nothing, so its
+    admission finishes here; a claimed one keeps it until its loop proves its exit.
     """
     identity = (ScientificPreviewAttempt.id == preview_id, ScientificPreviewAttempt.token == token)
     db.execute(select(ScientificPreviewAttempt.id).where(*identity).with_for_update())
@@ -233,8 +233,8 @@ def release_preview_payload(
     replanned request can never receive private scientific output on a later read. A row
     with nothing left to clear is not written at all, so a second caller reads the empty
     state instead of touching a preview whose identity is already closed.
-    Output computed by a child whose exit and backend absence are not both proven is
-    withheld: an unproven preview may still be reading, and its result is not evidence.
+    Output of a preview whose exit and backend absence are not both proven is withheld:
+    an unproven preview may still be reading, and its result is not evidence.
 
     Raises:
         HTTPException: The responses capability or the caller's live authority is gone, or
@@ -285,7 +285,7 @@ def release_preview_payload(
 def preview_refusal(code: str) -> Refusal:
     """Map a closed preview refusal to its status and safe body.
 
-    Authority lost while the child ran is the same generic not-found the route answers
+    Authority lost while the preview ran is the same generic not-found the route answers
     when it finds the membership gone itself.
     """
     if code == "preview_authority_revoked":

@@ -57,7 +57,6 @@ DIRECT_OWNER_TABLES = frozenset(
         "experiment_response_results",
         "response_job_batches",
         "response_jobs",
-        "response_job_attempts",
         "scientific_preparation_admissions",
         "staged_source_files",
         "source_profiles",

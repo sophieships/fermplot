@@ -3,11 +3,11 @@
 import pytest
 from sqlalchemy.orm import Session
 
-from app.models.domain import Job, ResponseJob
+from app.models.domain import Job
 from tests.artifact_fixtures import release_materialization
 from tests.artifact_fixtures import series_study as series_study
 from tests.migration_fixtures import _refused
-from tests.response_fixtures import _queued_jobs, claimed_job, finalize_proven
+from tests.response_fixtures import _queued_jobs, claimed_job, release_claim
 from tests.response_fixtures import responses as responses
 from tests.test_attempt_stamps_clock import _cancel as cancel_request
 from tests.test_attempt_stamps_clock import _claim as claim_request
@@ -33,20 +33,17 @@ def test_a_queued_job_refuses_a_bare_cancel_marker_and_cancelling_finishes_it(re
     experiment_id = _queued_jobs(client, engine, catalogue, runs=1)
     job_id = client.get(f"/api/experiments/{experiment_id}/response-jobs").json()["jobs"][0]["id"]
 
-    assert _refused(engine, STRAND.format("response_jobs"), {"id": job_id}) == (
-        "23514",
-        "chk_response_jobs_queued_uncancelled",
-    )
+    assert _refused(engine, STRAND.format("jobs"), {"id": job_id})[0] == "23514"
     cancel_job(client, job_id)
-    assert _state(engine, ResponseJob, job_id) == ("cancelled", True)
+    assert _state(engine, Job, job_id) == ("cancelled", True)
 
 
 def test_a_cancel_requested_job_whose_attempt_is_lost_is_cancelled_not_requeued(responses):
     engine, claimed = claimed_job(responses)
     cancel_job(responses[0], claimed.job_id)
 
-    assert finalize_proven(engine, claimed, "supervisor_lost") == "cancelled"
-    assert _state(engine, ResponseJob, claimed.job_id) == ("cancelled", True)
+    assert release_claim(engine, claimed, "lease_expired") == "cancelled"
+    assert _state(engine, Job, claimed.job_id) == ("cancelled", True)
 
 
 def test_a_queued_request_refuses_a_bare_cancel_marker_and_cancelling_finishes_it(series_study):

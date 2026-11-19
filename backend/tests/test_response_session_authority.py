@@ -6,13 +6,14 @@ from time import sleep
 import pytest
 from sqlalchemy.orm import Session
 
-from app.models.domain import ResponseJob, SessionRevocationReason, User
+from app.models.domain import SessionRevocationReason, User
 from app.services.sessions import (
     revoke_session,
     rotate_session,
     session_from_refresh_cookie,
     start_session,
 )
+from tests.response_fixtures import response_job
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 from tests.test_response_history import _admit, _execute
 from tests.test_response_history import history_fixture as history_fixture
@@ -48,11 +49,9 @@ def test_a_job_queued_on_an_expiring_access_token_publishes_after_the_session_re
         rotate_session(db, session_from_refresh_cookie(refresh))
         db.commit()
 
-    outcome, claimed = _execute(fixture)
-
-    assert outcome == {"outcome": "published", "pointer_advanced": True}
-    with Session(fixture.engine) as db:
-        assert db.get(ResponseJob, claimed.job_id).state == "succeeded"
+    assert _execute(fixture)[0] is None
+    subject, job = response_job(fixture.engine)
+    assert job.state == "succeeded" and subject.analysis_run_id is not None
 
 
 def test_a_job_whose_session_signed_out_before_publication_is_refused(history_fixture):
@@ -65,9 +64,10 @@ def test_a_job_whose_session_signed_out_before_publication_is_refused(history_fi
         )
         db.commit()
 
-    outcome, claimed = _execute(fixture)
+    refused, _ = _execute(fixture)
 
-    assert outcome["outcome"] == "failed" and outcome["code"] == "authority_revoked"
-    with Session(fixture.engine) as db:
-        job = db.get(ResponseJob, claimed.job_id)
-        assert job.state == "failed" and job.analysis_run_id is None
+    assert refused.code == "authority_revoked"
+    subject, job = response_job(fixture.engine)
+    assert (job.state, job.error_code, subject.analysis_run_id) == (
+        "failed", "authority_revoked", None
+    )

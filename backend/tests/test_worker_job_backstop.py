@@ -107,7 +107,7 @@ def test_a_heartbeat_the_database_cannot_answer_is_a_missed_beat():
 
     def heartbeat() -> None:
         beats.append(1)
-        raise OperationalError("UPDATE response_job_attempts", {}, Exception("lock timeout"))
+        raise OperationalError("UPDATE jobs", {}, Exception("lock timeout"))
 
     result, refusal = run_watched(
         lambda stop: stop.wait(1),

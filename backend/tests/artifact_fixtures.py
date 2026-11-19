@@ -31,8 +31,9 @@ from app.workers import job_queue
 from app.workers.artifact_control import ARTIFACT_KIND, run_attempt as run_materialization
 from app.workers.job_queue import JobRefused, transact
 from app.workers.process_identity import HostIdentity
-from app.workers.response_control import claim_next_attempt
-from tests.response_fixtures import IN_PROCESS_WALL_SECONDS, _plan, _spec, run_claimed
+from tests.response_fixtures import (
+    IN_PROCESS_WALL_SECONDS, _plan, _spec, claim_response, run_claimed,
+)
 from tests.scientific_read_fixtures import establish_scientific_read_fixture
 
 HOST = HostIdentity(boot_id=uuid4(), pid_namespace_inode=4026531836, service_instance_id=uuid4())
@@ -166,16 +167,11 @@ def build_study(client, engine, actor, catalogue, tmp_path) -> Study:
 def run_all_attempts(engine, tmp_path) -> int:
     """Claim and execute every queued response job through the real evaluator."""
     published = 0
-    while True:
-        with Session(engine) as db:
-            claimed = claim_next_attempt(
-                db, host=HOST, supervisor_pid=4242, supervisor_start_ticks=1, lease_seconds=120
-            )
-        if claimed is None:
-            return published
-        outcome = run_claimed(claimed, database_url=_database_url(engine), storage_root=tmp_path)
-        assert outcome["outcome"] == "published", outcome
+    while (claimed := claim_response(engine)) is not None:
+        refused = run_claimed(claimed, database_url=_database_url(engine), storage_root=tmp_path)
+        assert refused is None, (refused.code, refused.detail)
         published += 1
+    return published
 
 
 def series_environment(monkeypatch) -> None:

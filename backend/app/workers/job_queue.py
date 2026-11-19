@@ -26,9 +26,12 @@ from app.models.domain import Job
 from app.services.command_receipts import CommandBusyError
 from app.services.platform_commands import execute_bounded_command
 from app.services.scientific_admission import lock_workspace_control
-from app.workers.attempt_updates import bound_control_session, name_backend
+from app.workers.attempt_updates import (
+    bound_control_session,
+    name_backend,
+    stop_registered_backend,
+)
 from app.workers.job_kinds import JobKind, kind_named, pool_kinds, registered_kinds
-from app.workers.response_control import stop_registered_backend
 
 logger = logging.getLogger(__name__)
 ADMIT_SCAN_LIMIT = 16
@@ -66,11 +69,15 @@ class JobClaim:
 
 
 class JobRefused(Exception):
-    """The claim may not continue or publish; ``code`` is a stable reason."""
+    """The claim may not continue or publish; ``code`` is a stable reason.
 
-    def __init__(self, code: str) -> None:
+    ``detail`` is a bounded JSON object the job keeps beside the code when it fails.
+    """
+
+    def __init__(self, code: str, detail: dict | None = None) -> None:
         super().__init__(code)
         self.code = code
+        self.detail = detail
 
 
 def _claimable(kind: JobKind) -> tuple[ColumnElement[bool], ...]:
@@ -114,8 +121,10 @@ def claim(db: Session, kind: JobKind, *, owner: str) -> JobClaim | None:
     """Claim the oldest due job of ``kind`` in the first workspace that has room for it.
 
     Workspaces are tried in the order of their oldest due job, so one at its slot limit
-    does not hold the others back.
+    does not hold the others back. A disabled kind claims nothing.
     """
+    if kind.enabled is not None and not kind.enabled():
+        return None
     bound_control_session(db)
     workspaces = db.execute(
         select(Job.workspace_id)

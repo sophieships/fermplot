@@ -11,13 +11,12 @@ from sqlalchemy.orm import Session
 
 from app.db import stuck_states
 from app.models.domain import (
-    ResponseJob,
-    ResponseJobAttempt,
+    Job,
     RetainedStorageCapacity,
     ScientificStorageReservation,
     StagedSourceFile,
 )
-from tests.response_fixtures import HOST, _queued_jobs, claim_under, responses as responses
+from tests.response_fixtures import _queued_jobs, claim_response, responses as responses
 
 pytestmark = [pytest.mark.core, pytest.mark.integration]
 
@@ -59,8 +58,7 @@ def _snapshot(engine):
         rows = [
             db.execute(select(*columns)).all()
             for columns in (
-                (ResponseJobAttempt.id, ResponseJobAttempt.released_at, ResponseJobAttempt.finished_at),
-                (ResponseJob.id, ResponseJob.state, ResponseJob.control_revision),
+                (Job.id, Job.state, Job.control_revision, Job.lease_expires_at, Job.finished_at),
                 (ScientificStorageReservation.id, ScientificStorageReservation.state,
                  ScientificStorageReservation.remaining_bytes),
                 (RetainedStorageCapacity.id, RetainedStorageCapacity.reserved_bytes),
@@ -76,12 +74,12 @@ def _report(database_url, monkeypatch, capsys):
     return json.loads(capsys.readouterr().out)
 
 
-def test_report_lists_an_overdue_reservation_and_leaves_attempts_inside_their_bounds(
+def test_report_lists_an_overdue_reservation_and_leaves_a_claim_inside_its_bounds(
     responses, guarded_database, monkeypatch, capsys
 ):
     client, engine, actor, catalogue = responses
     _queued_jobs(client, engine, catalogue, runs=1)
-    claim_under(engine, HOST)
+    assert claim_response(engine) is not None
     workspace_id = actor.active_workspace.id
     overdue = _reservation_aged(engine, workspace_id, timedelta(days=2))
     _reservation_aged(engine, workspace_id, timedelta(0))
@@ -100,7 +98,6 @@ def test_report_lists_an_overdue_reservation_and_leaves_attempts_inside_their_bo
         "corpus_load": 0,
         "ingestion_job": 0,
         "uploaded_file": 0,
-        "response_job": 0,
         "job": 0,
         "preparation_admission": 0,
     }

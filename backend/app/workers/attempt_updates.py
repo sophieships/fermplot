@@ -1,22 +1,69 @@
-"""Write and close leased attempts through their ownership tokens."""
+"""Control writes for worker threads: short bounded sessions, backends and preview attempts."""
 
 from datetime import datetime
+from typing import Protocol
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Connection, Engine, select, text, update
+from sqlalchemy import ColumnElement, Connection, Engine, create_engine, select, text, update
 from sqlalchemy.orm import Session
+from sqlalchemy.pool import NullPool
 
 from app.db.results import affected_rows
 from app.services.attempt_state import AttemptModel, ContainedAttempt
 
 CONTROL_LOCK_TIMEOUT_MS = 2_000
 CONTROL_STATEMENT_TIMEOUT_MS = 5_000
+BACKEND_TERMINATE_WAIT_MS = 1_000
+
+
+class RegisteredBackend(Protocol):
+    """A control row that may name exactly one live scientific database backend."""
+
+    backend_pid: int | None
+    backend_start: datetime | None
+    backend_application_name: str | None
+
+
+def control_engine(database_url: str, application_name: str) -> Engine:
+    """Create an unpooled engine for short fenced control writes under one visible name."""
+    return create_engine(
+        database_url,
+        poolclass=NullPool,
+        pool_pre_ping=True,
+        hide_parameters=True,
+        connect_args={"application_name": application_name},
+    )
 
 
 def bound_control_session(db: Session) -> None:
     """Apply the short control-write timeouts to one transaction."""
     db.execute(text(f"SET LOCAL lock_timeout = {CONTROL_LOCK_TIMEOUT_MS}"))
     db.execute(text(f"SET LOCAL statement_timeout = {CONTROL_STATEMENT_TIMEOUT_MS}"))
+
+
+def stop_registered_backend(db: Session, row: RegisteredBackend, *, terminate: bool) -> bool:
+    """Request cancellation or bounded termination; return true only for confirmed absence."""
+    if row.backend_pid is None:
+        return True
+    bound_control_session(db)
+    # A cached activity snapshot cannot prove that the registered backend is now absent.
+    db.execute(text("SELECT pg_stat_clear_snapshot()"))
+    function = (
+        "pg_terminate_backend(pid, :wait_ms)" if terminate else "pg_cancel_backend(pid)"
+    )
+    result = db.execute(
+        text(
+            f"SELECT {function} FROM pg_stat_activity"
+            " WHERE pid = :pid AND backend_start = :started AND application_name = :name"
+        ),
+        {
+            "pid": row.backend_pid,
+            "started": row.backend_start,
+            "name": row.backend_application_name,
+            "wait_ms": BACKEND_TERMINATE_WAIT_MS,
+        },
+    ).scalar_one_or_none()
+    return result is None or (terminate and result is True)
 
 
 def update_unfinished_attempt(
@@ -52,7 +99,7 @@ def close_attempt(
     attempt: ContainedAttempt, code: str, moment: datetime, *, exit_confirmed: bool,
     backend_confirmed: bool,
 ) -> tuple[str, bool]:
-    """Finish a locked attempt and release it once child exit and backend absence are proven.
+    """Finish a locked attempt and release it once its exit and backend absence are proven.
 
     An attempt finished earlier keeps its own terminal reason. Returns that reason and
     whether the attempt is now released.
