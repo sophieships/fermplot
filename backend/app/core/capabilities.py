@@ -4,7 +4,7 @@ from typing import get_args
 
 from fastapi import HTTPException
 
-from app.core.delegated_policy import granted_operations
+from app.core.delegated_inventory import granted_operations
 from app.core.digests import ASCII_SPACED, canonical_digest
 from app.core.env import env_bool
 from app.core.payload_limits import ARTIFACT_SPEC_BYTES, SCIENTIFIC_PAYLOAD_BYTES

@@ -1,8 +1,8 @@
 # Delegated Credentials
 
 **Status:** Locked on 2026-09-06
-**Scope:** `backend/app/core/delegated_credentials.py`, `backend/app/core/delegated_policy.py`,
-`backend/app/api/endpoints/api_tokens.py`
+**Scope:** `backend/app/core/delegated_credentials.py`, `backend/app/core/delegated_inventory.py`,
+`backend/app/core/delegated_policy.py`, `backend/app/api/endpoints/api_tokens.py`
 **Related:** `docs/contracts/workspace-ownership.md`, `docs/contracts/scientific-workbench.md`
 
 A delegated credential lets a narrow external client act for one human, in one workspace,
@@ -115,7 +115,7 @@ a revoked credential leaves no shared cached result behind it.
 
 ## Default-deny inventory
 
-`ALLOWED_OPERATIONS` and `DENIED_OPERATIONS` in `backend/app/core/delegated_policy.py` are
+`ALLOWED_OPERATIONS` and `DENIED_OPERATIONS` in `backend/app/core/delegated_inventory.py` are
 the runtime inventory, keyed by the actual `METHOD path` of every exposed OpenAPI operation.
 An operation absent from the inventory is denied at runtime and fails
 `tests/test_delegated_credentials.py::test_every_openapi_operation_has_a_delegation_classification`,

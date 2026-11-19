@@ -6,12 +6,12 @@ import pytest
 from fastapi.routing import APIRoute
 
 from app.api.endpoints.api_tokens import require_holder_access, require_minting_access
-from app.core.delegated_policy import (
+from app.core.delegated_inventory import (
     ALLOWED_OPERATIONS,
     CLASSIFIED_OPERATIONS,
     DENIED_OPERATIONS,
-    enforce_delegated_policy,
 )
+from app.core.delegated_policy import enforce_delegated_policy
 from app.main import app
 
 pytestmark = pytest.mark.core
