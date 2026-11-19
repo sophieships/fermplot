@@ -53,8 +53,9 @@ while its science backend is registered. A watch thread beside each running body
 the lease and sets the body's stop event when the heartbeat is refused (a cancellation or
 a lapsed lease or deadline) or the worker is stopping; the body's guard then refuses at
 its next checkpoint. When the body returns, the loop terminates any registered backend
-and releases the claim. If the backend cannot be confirmed absent, the job keeps its slot
-and the reaper retries every pass; `make stuck-states` lists the job as `past_deadline`
+and releases the claim. If the backend cannot be confirmed absent, the job keeps its slot:
+on the last attempt the reaper retries every pass, and before it the reaper takes the job
+once its lease or deadline runs out. `make stuck-states` lists the job as `past_deadline`
 once its lease or deadline ended one pass ago ([Stuck states](stuck-states.md)). The SQL
 deadline is enforced while a science backend is registered: the guard refuses at its next
 checkpoint, and the reaper cancels and then terminates the backend matched by PID, start
