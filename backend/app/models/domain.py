@@ -165,6 +165,7 @@ from app.models.retained import (
     RetainedStorageCapacity as RetainedStorageCapacity,
     ScientificStorageBudget as ScientificStorageBudget,
     ScientificStorageReservation as ScientificStorageReservation,
+    UploadCleanupFailure as UploadCleanupFailure,
     IngestionUploadDestination as IngestionUploadDestination,
     ScientificBlob as ScientificBlob,
     ScientificInputManifest as ScientificInputManifest,

@@ -28,6 +28,7 @@ from app.services.retained_storage import (
     abandon_retained_upload,
     finish_retained_upload,
     fsync_directory,
+    record_failed_cleanup,
     reserve_retained_upload,
     retained_file_exclusion,
 )
@@ -164,7 +165,8 @@ def cleanup_upload_file(
 ) -> bool:
     """Unlink a temporary or failed upload file and its empty owner directory.
 
-    Returns False when the file stays, after a ``cleanup_failed`` audit row records why.
+    Returns False when the file stays, after one transaction has recorded its path on the
+    upload's reservation and written a ``cleanup_failed`` audit row saying why.
     """
     if path is None:
         return True
@@ -172,10 +174,12 @@ def cleanup_upload_file(
     try:
         path.unlink(missing_ok=True)
     except OSError as exc:
-        audit_db = SessionLocal()
+        relative = path.relative_to(storage_root).as_posix()
+        db = SessionLocal()
         try:
+            record_failed_cleanup(db, workspace_id, uuid.UUID(file_id), relative)
             log_event(
-                audit_db,
+                db,
                 ctx=AuditContext.system(),
                 action=AuditAction.DELETE,
                 target_type=TargetType.UPLOAD,
@@ -183,15 +187,15 @@ def cleanup_upload_file(
                 workspace_id=workspace_id,
                 after={
                     "outcome": "cleanup_failed",
-                    "path": path.relative_to(storage_root).as_posix(),
+                    "path": relative,
                     "errno": exc.errno,
                     "error": type(exc).__name__,
                 },
                 strict=True,
             )
-            audit_db.commit()
+            db.commit()
         finally:
-            audit_db.close()
+            db.close()
         return False
 
     owner = path.parent

@@ -49,6 +49,7 @@ DIRECT_OWNER_TABLES = frozenset(
         "uploaded_files",
         "scientific_storage_budgets",
         "scientific_storage_reservations",
+        "upload_cleanup_failures",
         "scientific_blobs",
         "scientific_input_manifests",
         "scientific_manifest_chunks",

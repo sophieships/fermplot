@@ -153,6 +153,34 @@ class ScientificStorageReservation(Base):
     finished_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
 
 
+class UploadCleanupFailure(Base):
+    """A path an upload writer failed to unlink, recorded on the reservation that charged it.
+
+    The upload reconciler abandons the reservation only once every such path is gone, and
+    refuses one that lies outside the writer's own paths.
+
+    Attributes:
+        reservation_id: The same-workspace upload reservation whose writer left the path.
+        workspace_id: Owning workspace.
+        path: Storage-root-relative POSIX path the unlink failed on.
+    """
+
+    __tablename__ = "upload_cleanup_failures"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["reservation_id", "workspace_id"],
+            ["scientific_storage_reservations.id", "scientific_storage_reservations.workspace_id"],
+            name="fk_upload_cleanup_failures_reservation_owner",
+            ondelete="RESTRICT",
+        ),
+    )
+    reservation_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
+    )
+    path: Mapped[str] = mapped_column(Text, primary_key=True)
+
+
 class IngestionUploadDestination(Base):
     """Immutable approved empty-slot destination and private initiating authority.
 

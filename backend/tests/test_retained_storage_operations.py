@@ -1,5 +1,6 @@
 """Measured retained capacity: exact-byte documents, headroom arithmetic and apply gating."""
 
+import errno
 import json
 import os
 import stat
@@ -14,15 +15,16 @@ from uuid import UUID, uuid4
 
 import pytest
 from pydantic import ValidationError
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, select, text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
+from app.api.upload_files import cleanup_upload_file
 from app.db import retained_reconcile as reconcile_cli, retained_storage as cli
 from app.models.domain import (
-    AuditAction,
     RetainedStorageCapacity,
     ScientificStorageReservation,
-    TargetType,
+    UploadCleanupFailure,
     UploadedFile,
     Workspace,
 )
@@ -37,8 +39,6 @@ from app.schemas.retained_storage_configuration import (
     VolumeMeasurement,
 )
 from app.services import retained_storage as storage, retained_storage_operations as operations
-from app.services.audit import log_event
-from app.services.audit_context import AuditContext
 from app.services.retained_storage import RetainedStorageError
 from app.services.retained_storage_operations import (
     AccountingState,
@@ -825,15 +825,17 @@ def _tree(root):
 
 
 def _failed_cleanup(fixture, request_id, path):
-    engine, workspace_id, _ = fixture
-    with Session(engine) as db:
-        log_event(
-            db, ctx=AuditContext.system(), action=AuditAction.DELETE,
-            target_type=TargetType.UPLOAD, target_id=str(request_id),
-            workspace_id=workspace_id, strict=True,
-            after={"outcome": "cleanup_failed", "path": path},
-        )
-        db.commit()
+    _, workspace_id, root = fixture
+    unlink = Path.unlink
+
+    def refused(target, *args, **kwargs):
+        if target == root / path:
+            raise PermissionError(errno.EACCES, "Permission denied")
+        return unlink(target, *args, **kwargs)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(Path, "unlink", refused)
+        assert not cleanup_upload_file(root / path, workspace_id, str(request_id), root)
 
 
 @pytest.mark.integration
@@ -898,6 +900,59 @@ def test_reconciler_lists_what_it_cannot_prove_and_keeps_the_charge(
     assert _reconcile(upload_capacity, apply=True) == [("needs_operator", reason)]
     assert _upload_state(upload_capacity, reservation) == (200, 200, "active")
     assert _tree(root) == before
+
+
+def _orphan_elsewhere(fixture):
+    _, _, root = fixture
+    request_id = uuid4()
+    reservation = _reserve_upload(fixture, request_id=request_id)
+    (root / "other-source").mkdir()
+    (root / "other-source" / "data.csv").write_bytes(b"orphan")
+    return request_id, reservation
+
+
+@pytest.mark.integration
+def test_reconciler_keeps_a_failed_cleanup_whose_audit_row_is_gone(
+    upload_capacity, guarded_database
+):
+    _, _, root = upload_capacity
+    request_id, reservation = _orphan_elsewhere(upload_capacity)
+    _failed_cleanup(upload_capacity, request_id, "other-source/data.csv")
+    owner = create_engine(guarded_database.migration_database_url)
+    try:
+        with owner.begin() as connection:
+            connection.execute(
+                text("DELETE FROM audit_logs WHERE target_id = :request"),
+                {"request": str(request_id)},
+            )
+    finally:
+        owner.dispose()
+
+    assert _reconcile(upload_capacity, apply=True) == [("needs_operator", "writer_files_present")]
+    assert _upload_state(upload_capacity, reservation) == (200, 200, "active")
+    assert (root / "other-source" / "data.csv").read_bytes() == b"orphan"
+
+
+@pytest.mark.integration
+def test_a_cleanup_failure_whose_audit_row_is_refused_records_nothing_and_raises(
+    upload_capacity, rejecting_audit, monkeypatch
+):
+    engine, _, root = upload_capacity
+    monkeypatch.setenv("AUDIT_STRICT", "false")
+    request_id, reservation = _orphan_elsewhere(upload_capacity)
+
+    with pytest.raises(DBAPIError, match="forced audit failure"):
+        _failed_cleanup(upload_capacity, request_id, "other-source/data.csv")
+
+    with Session(engine) as db:
+        recorded = db.scalars(
+            select(UploadCleanupFailure.path).where(
+                UploadCleanupFailure.reservation_id == reservation
+            )
+        ).all()
+    assert recorded == []
+    assert _upload_state(upload_capacity, reservation) == (200, 200, "active")
+    assert (root / "other-source" / "data.csv").read_bytes() == b"orphan"
 
 
 @pytest.mark.integration
