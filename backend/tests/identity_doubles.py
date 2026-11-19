@@ -168,7 +168,7 @@ class FakeQuery:
         # This double has no identity-map cache; concurrency is tested in PostgreSQL.
         return self
 
-    def with_for_update(self):
+    def with_for_update(self, **_lock_options):
         # Sequential unit cases share one in-memory row; PostgreSQL tests prove locking.
         return self
 

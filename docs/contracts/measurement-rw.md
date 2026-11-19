@@ -488,7 +488,9 @@ one data source, and a correction and a reprocess (which holds the source `FOR U
 run one after the other, and the later one reads the earlier one's result as its
 before-state. A reprocess writing its generation, which takes the source `FOR SHARE` in
 the measurement lineage trigger, does not wait for a correction. So "latest" is the
-action that applied last, also when its command began first and waited.
+action that applied last, also when its command began first and waited. A reversal holds
+the action it retires `FOR NO KEY UPDATE` before it holds the sources, so a reprocess that
+holds a source and writes a row referencing the action does not wait for the reversal.
 
 A `reversed` action's rows are not read; the `reverse_action` that retired it holds the
 restored field. An orphan ("Orphans") replays none of its targets on its source, so it
