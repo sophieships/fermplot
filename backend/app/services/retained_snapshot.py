@@ -411,7 +411,7 @@ class RecordContext:
         value: float | None,
         native: float | None,
         timestamp: datetime | None,
-        censored: bool = False,
+        censored: bool,
         **fields: Any,
     ) -> RetainedObservation:
         """Complete one observation with its last exclusions, output value and evaluation time.
