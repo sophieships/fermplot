@@ -131,3 +131,23 @@ def test_a_header_row_below_one_is_an_invalid_request(previewing, client):
 
     assert response.status_code == 422, response.text
     assert response.json() == {"detail": {"code": "invalid_source_file_request"}}
+
+
+@pytest.mark.parametrize("name", ["S" * 32, ""], ids=["too_long", "empty"])
+def test_a_sheet_whose_name_no_layout_can_hold_is_listed_unread_and_never_drafted(
+    previewing, client, name
+):
+    data = workbook({name: Sheet([VESSEL, *ROWS]), "Vessel 1": Sheet([VESSEL, *ROWS])})
+    staged_id = _staged(client, previewing, "Run 8.xlsx", data)
+
+    response = _inspect(client, previewing, staged_id)
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    unread = body["sheets"][0]
+    assert (unread["name"], unread["tables"], unread["unlikely"]) == (name, [], "unreadable")
+    assert (unread["refusal"]["code"], unread["refusal"]["context"]["failure"]) == (
+        "layout_workbook_invalid",
+        "sheet_name",
+    )
+    assert (body["container"]["sheet"], body["refusal"]) == ("Vessel 1", None)
