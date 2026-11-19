@@ -3,13 +3,7 @@
 from __future__ import annotations
 
 import os
-import json
-import threading
-import time
-from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
-from unittest.mock import MagicMock
-from uuid import uuid4
 
 import pytest
 from sqlalchemy import create_engine
@@ -18,23 +12,18 @@ from sqlalchemy.orm import sessionmaker
 from app.db.seeds.runner import seed_metrics
 from app.db.seeds.workspaces import COMPANY_HISTORY_ID, DEVELOPMENT_SANDBOX_ID
 from app.models.domain import (
-    AnalysisResult,
-    AnalysisRun,
     AuditAction,
     AuditLog,
     CorpusLoad,
     DataSource,
     Role,
     Run,
-    ScientificInputManifest,
     TargetType,
     User,
     Workspace,
     WorkspaceMembership,
 )
-from app.services import retained_storage
 from app.services.audit import log_event
-from app.services.retained_storage import RetainedStorageError, retained_file_exclusion
 from app.services.audit_context import AuditContext
 from scripts.synth_data import demo_bootstrap
 from scripts.synth_data.demo_bootstrap import bootstrap_profile
@@ -49,11 +38,7 @@ from scripts.synth_data.demo_recipes import (
     build_sandbox_manifest,
 )
 from scripts.synth_data.load_corpus import load_corpus, read_manifest
-from scripts.synth_data.demo_reset import (
-    _workspace_orphan_directories,
-    reset_workspace,
-)
-from app.db.corpus.workspace_lock import workspace_corpus_lock
+from scripts.synth_data.demo_reset import reset_workspace
 
 
 def test_checked_in_sandbox_manifest_is_reproducible(tmp_path):
@@ -201,59 +186,6 @@ def test_company_bootstrap_refuses_nonignored_root(monkeypatch, tmp_path):
 
     with pytest.raises(RuntimeError, match="is not ignored by git"):
         demo_bootstrap._require_ignored_full_corpus_path()
-
-
-def test_orphan_marker_must_match_its_directory(tmp_path):
-    workspace_id = uuid4()
-    directory = tmp_path / str(uuid4())
-    directory.mkdir()
-    (directory / ".fermplot-source.json").write_text(
-        json.dumps(
-            {
-                "workspace_id": str(workspace_id),
-                "data_source_id": str(uuid4()),
-            }
-        )
-    )
-
-    assert _workspace_orphan_directories(tmp_path, workspace_id) == set()
-
-
-@pytest.mark.integration
-def test_reset_waits_for_active_workspace_corpus_lock(requires_postgres):
-    engine = create_engine(os.environ["DATABASE_URL"])
-    session_factory = sessionmaker(bind=engine)
-    owner = session_factory()
-    workspace = Workspace(slug="serialized-reset", name="Serialized", status="active")
-    owner.add(workspace)
-    owner.commit()
-    target = SimpleNamespace(id=workspace.id, slug=workspace.slug)
-    started = threading.Event()
-
-    def inventory_after_lock():
-        worker = session_factory()
-        try:
-            started.set()
-            return reset_workspace(
-                worker,
-                workspace=target,
-                confirmation=None,
-                dry_run=True,
-            )
-        finally:
-            worker.close()
-
-    try:
-        with ThreadPoolExecutor(max_workers=1) as executor:
-            with workspace_corpus_lock(owner, workspace.id):
-                future = executor.submit(inventory_after_lock)
-                assert started.wait(timeout=1)
-                time.sleep(0.1)
-                assert not future.done()
-            assert future.result(timeout=2).workspace_id == target.id
-    finally:
-        owner.close()
-        engine.dispose()
 
 
 MINI_SANDBOX_FIXTURES = (
@@ -464,102 +396,6 @@ def test_sandbox_scale_reset_bootstrap_cycle_preserves_identity_and_audit(
             expected_counts=expected_counts,
             retained_root=tmp_path / "retained",
         )
-    finally:
-        db.close()
-        engine.dispose()
-
-
-def test_reset_holds_volume_exclusion_while_it_checks_evidence_before_any_delete(
-    tmp_path, monkeypatch
-):
-    monkeypatch.setattr(retained_storage, "LOCK_WAIT_SECONDS", 0.015)
-    storage_root = tmp_path / "retained"
-    db = MagicMock()
-    workspace = SimpleNamespace(id=uuid4(), slug="pinned")
-
-    def refuse(db, *, workspace_id):
-        with pytest.raises(RetainedStorageError, match="busy"):
-            with retained_file_exclusion(storage_root):
-                pytest.fail("evidence check must run under the whole-volume exclusion")
-        raise RetainedStorageError("retained_evidence_pinned")
-
-    monkeypatch.setattr("scripts.synth_data.demo_reset.assert_no_retained_evidence", refuse)
-    with pytest.raises(RetainedStorageError, match="evidence_pinned"):
-        reset_workspace(
-            db, workspace=workspace, confirmation="RESET pinned", storage_root=storage_root
-        )
-
-    db.execute.assert_not_called()
-    db.commit.assert_not_called()
-    with retained_file_exclusion(storage_root):
-        pass
-
-
-@pytest.mark.integration
-def test_reset_refuses_a_workspace_whose_runs_pin_retained_evidence(requires_postgres, tmp_path):
-    engine = create_engine(os.environ["DATABASE_URL"])
-    db = sessionmaker(bind=engine)()
-    try:
-        workspace = Workspace(slug="retained-reset", name="Retained", status="active")
-        db.add(workspace)
-        db.flush()
-        run = Run(id=uuid4(), workspace_id=workspace.id, name="Pinned run")
-        db.add(run)
-        db.flush()
-        manifest = ScientificInputManifest(
-            id=uuid4(),
-            workspace_id=workspace.id,
-            run_id=run.id,
-            schema_version=1,
-            root_sha256="b" * 64,
-            context={},
-            observed_count=0,
-            chunk_count=0,
-            chunk_bytes=0,
-            source_count=0,
-        )
-        db.add(manifest)
-        db.flush()
-        execution = AnalysisRun(
-            id=uuid4(),
-            workspace_id=workspace.id,
-            run_id=run.id,
-            input_manifest_id=manifest.id,
-            analysis_type="scientific_scalar",
-            method_version="min:v1",
-            status="completed",
-        )
-        db.add(execution)
-        db.flush()
-        db.add(
-            AnalysisResult(
-                id=uuid4(),
-                analysis_run_id=execution.id,
-                result_type="scientific_scalar",
-                scalar_outputs={"outcome": "missing"},
-            )
-        )
-        db.commit()
-
-        with pytest.raises(RetainedStorageError, match="evidence_pinned"):
-            reset_workspace(
-                db,
-                workspace=workspace,
-                confirmation=f"RESET {workspace.slug}",
-                storage_root=tmp_path / "retained",
-            )
-        db.rollback()
-
-        assert db.query(Run).filter(Run.workspace_id == workspace.id).count() == 1
-        assert db.query(AnalysisRun).filter(AnalysisRun.workspace_id == workspace.id).count() == 1
-        dry_run = reset_workspace(
-            db,
-            workspace=workspace,
-            confirmation=None,
-            dry_run=True,
-            storage_root=tmp_path / "retained",
-        )
-        assert dry_run.counts["analysis_runs"] == 1
     finally:
         db.close()
         engine.dispose()

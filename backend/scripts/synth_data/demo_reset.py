@@ -37,7 +37,12 @@ from app.models.domain import (
     Workspace,
     WorkspaceMembership,
 )
-from app.services.retained_storage import assert_no_retained_evidence, retained_file_exclusion
+from app.services.retained_input_files import retained_relative_key
+from app.services.retained_storage import (
+    RetainedStorageError,
+    assert_no_retained_evidence,
+    retained_file_exclusion,
+)
 from app.services.upload_storage import resolve_upload_storage_dir
 from scripts.synth_data.workspace_lock import workspace_corpus_lock
 
@@ -169,6 +174,7 @@ def reset_workspace(
         if confirmation != expected:
             raise ValueError(f"typed confirmation must exactly equal {expected!r}")
         assert_no_retained_evidence(db, workspace_id=workspace.id)
+        stored_files = _stored_files(db, inventory, retained_root)
 
         run_ids = select(Run.id).where(Run.workspace_id == workspace.id)
         db.execute(delete(CorpusLoadItem).where(CorpusLoadItem.workspace_id == workspace.id))
@@ -191,6 +197,11 @@ def reset_workspace(
         db.execute(delete(UploadedFile).where(UploadedFile.workspace_id == workspace.id))
         db.commit()
 
+        for path in sorted(stored_files):
+            try:
+                path.unlink(missing_ok=True)
+            except OSError as exc:
+                inventory.cleanup_errors.append(f"{path}: {exc}")
         directories = {
             retained_root / str(source_id)
             for source_id in inventory.retained_source_ids
@@ -204,6 +215,22 @@ def reset_workspace(
             except OSError as exc:
                 inventory.cleanup_errors.append(f"{directory}: {exc}")
         return inventory
+
+
+def _stored_files(db: Session, inventory: ResetInventory, storage_root: Path) -> set[Path]:
+    rows = db.execute(
+        select(
+            UploadedFile.file_path,
+            UploadedFile.upload_metadata["synthetic_truth_path"].astext,
+        ).where(UploadedFile.workspace_id == inventory.workspace_id)
+    )
+    files: set[Path] = set()
+    for recorded in sorted({value for row in rows for value in row if value}):
+        try:
+            files.add(storage_root / retained_relative_key(recorded, storage_root=storage_root))
+        except RetainedStorageError as exc:
+            inventory.cleanup_errors.append(f"{recorded}: {exc}")
+    return files
 
 
 def _workspace_orphan_directories(storage_root: Path, workspace_id: UUID) -> set[Path]:

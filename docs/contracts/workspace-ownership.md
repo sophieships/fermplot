@@ -131,8 +131,12 @@ never delete a workspace. `Legacy Quarantine` has a stable identifier, no
 memberships, and is available only to direct operator inspection.
 
 Demo reset preserves workspace, identity, membership, platform role, and audit
-records. It deletes workspace content and durable files in the documented
-dependency order after a dry-run inventory.
+records. It deletes workspace content in the documented dependency order after a
+dry-run inventory. Before the delete, it reads the files the workspace's
+uploaded-file rows name (the original upload and any synthetic truth file) and the
+ids of its data sources. After the delete commits, still under the whole-volume
+exclusion, it removes those files, each data source's directory, and each
+directory whose corpus marker names the workspace and that directory.
 
 The frozen baseline has no downgrade. `downgrade()` refuses; a disposable local
 database is recreated with `make dev-db-rebuild`, and a durable one is restored
