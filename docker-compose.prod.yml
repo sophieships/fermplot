@@ -95,7 +95,7 @@ services:
     volumes:
       - ${FERMPLOT_DATA_ROOT:-/srv/fermplot}/storage:/app/storage
     entrypoint: []
-    command: ["python", "-m", "app.workers"]
+    command: ["/app/drop-owner-credentials.sh", "python", "-m", "app.workers"]
     restart: unless-stopped
     cpu_shares: ${CPU_SHARES:-1024}
     oom_score_adj: ${OOM_SCORE_ADJ:-0}

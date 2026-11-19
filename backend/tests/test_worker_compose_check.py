@@ -19,6 +19,7 @@ STORAGE_PARENT = check_worker_compose.STORAGE_PARENT
 UPLOADS = f"{STORAGE_PARENT}/uploads"
 SHARED_SOURCE = "/srv/fermplot/storage"
 BACKEND_SERVICES = ("backend", "worker")
+WORKER_COMMAND = ["/app/drop-owner-credentials.sh", "python", "-m", "app.workers"]
 
 
 def _service(command: list[str]) -> dict[str, Any]:
@@ -38,12 +39,13 @@ def _service(command: list[str]) -> dict[str, Any]:
 
 @pytest.fixture
 def rendered() -> dict[str, Any]:
-    worker = _service(["python", "-m", "app.workers"])
+    worker = _service(WORKER_COMMAND)
     worker["environment"] |= {"POOL_SIZE": "2", "POOL_MAX_OVERFLOW": "1"}
     worker |= {"stop_grace_period": "1m15s", "mem_limit": "2147483648", "memswap_limit": "2147483648"}
     config = {
         "services": {
-            "backend": _service(["python", "-m", "uvicorn", "app.main:app"]),
+            "backend": _service(["python", "-m", "uvicorn", "app.main:app"])
+            | {"entrypoint": ["/app/docker-entrypoint.sh"]},
             "worker": worker,
             "frontend": {
                 "image": "ghcr.io/example/fermplot-frontend:pinned",
@@ -162,3 +164,24 @@ def test_a_production_service_with_unbounded_logs_is_refused(rendered, logging):
 def test_development_does_not_require_bounded_logs(rendered):
     del rendered["services"]["frontend"]["logging"]
     assert "Development" in check_worker_compose.verify(rendered, production=False)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["python", "-m", "app.workers"],
+        ["sh", "-c", "exec python -m app.workers"],
+        ["/app/drop-owner-credentials.sh", "python", "-m", "app.ingest"],
+    ],
+)
+def test_a_worker_that_keeps_the_owner_credentials_is_refused(rendered, command):
+    rendered["services"]["worker"]["command"] = command
+    with pytest.raises(AssertionError, match="owner's database credentials"):
+        check_worker_compose.verify(rendered, production=False)
+
+
+@pytest.mark.parametrize("entrypoint", [None, [], ["python", "-m", "uvicorn", "app.main:app"]])
+def test_a_backend_that_skips_the_entrypoint_is_refused(rendered, entrypoint):
+    rendered["services"]["backend"]["entrypoint"] = entrypoint
+    with pytest.raises(AssertionError, match="owner's database credentials"):
+        check_worker_compose.verify(rendered, production=False)
