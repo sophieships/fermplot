@@ -25,6 +25,7 @@ from pydantic import BaseModel, Field, ValidationError, WithJsonSchema
 from app.api.upload_commands import queue_plain_upload
 from app.api.upload_destination_commands import queue_destination_upload
 from app.api.upload_options import (
+    LAYOUT_CONFLICT,
     LAYOUT_PROFILE_MAX_BYTES,
     UploadLayout,
     ambr_interpretation,
@@ -244,7 +245,7 @@ def _upload_source(
         ),
         **validation_responses(
             refusals.coded_refusal("upload_source_invalid"),
-            refusals.coded_refusal("upload_layout_conflict"),
+            refusals.coded_refusal(LAYOUT_CONFLICT),
         ),
     },
     dependencies=[

@@ -27,6 +27,7 @@ from app.services.source_profiles import approved_layout
 AMBR_OPTIONS_MAX_BYTES = 64 * 1024
 LAYOUT_PROFILE_MAX_BYTES = 512 * 1024
 ASSAY_READER_MAX_BYTES = 64 * 1024
+LAYOUT_CONFLICT = "upload_layout_conflict"
 _ASSAY_READERS = TypeAdapter(
     Annotated[
         CedexBioHtOptions | ViCellXrOptions | NucleoViewOptions, Field(discriminator="reader")
@@ -153,7 +154,7 @@ def upload_layout(
         inline = None if layout_profile is None else parse_layout_profile(layout_profile)
         return UploadLayout(inline, None)
     if layout_profile is not None:
-        raise Refusal(RefusalKind.INVALID, "upload_layout_conflict")
+        raise Refusal(RefusalKind.INVALID, LAYOUT_CONFLICT)
     workspace_id = active_workspace(actor).id
     return UploadLayout(
         approved_layout(db, workspace_id, source_profile_revision_id),
