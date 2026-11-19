@@ -11,12 +11,12 @@ The repo already has a staged flow of raw → normalized → curated measurement
 
 ### Canonical read surfaces
 
-- **Run detail:** read curated `Measurement`
-- **Comparison and bulk data:** read curated `Measurement`
+- **Run detail:** read channel rows with point overrides applied
+- **Comparison and bulk data:** read channel rows with point overrides applied
 - **Export:** read channel rows with point overrides applied for user-facing values (`run-data.md`, "Acquisition series and prepared bundles amendment")
 - **Quality review:** read channel rows with point overrides applied ("Quality review listing amendment")
 
-This keeps curated data as the public source of truth while still using normalized data for validation and diagnostics.
+Channel rows with point overrides applied are the public source of truth.
 
 ### Canonical mutation surface
 
