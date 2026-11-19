@@ -172,7 +172,8 @@ export function LayoutReviewPreview({
         {accounting && (
           <p className="text-muted-foreground mt-2 text-xs">
             {formatCount(accounting.rows_read)} rows read, {formatCount(accounting.rows_excluded)}{' '}
-            excluded, {formatCount(accounting.blank_rows)} blank
+            excluded, {formatCount(accounting.rows_unread)} unread,{' '}
+            {formatCount(accounting.blank_rows)} blank
           </p>
         )}
       </section>

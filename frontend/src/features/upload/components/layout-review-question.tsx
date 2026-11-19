@@ -22,6 +22,7 @@ const HEADINGS: Readonly<Record<LayoutQuestion['kind'], string>> = {
   identifier: 'Constant column',
   series: 'Series',
   shape: 'Table shape',
+  unread_rows: 'Rows with no time',
 };
 
 type Evidence = LayoutQuestion['evidence'];

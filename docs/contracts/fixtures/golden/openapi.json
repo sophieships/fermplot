@@ -16551,7 +16551,8 @@
               "time_column",
               "identifier",
               "series",
-              "shape"
+              "shape",
+              "unread_rows"
             ],
             "title": "Kind",
             "type": "string"

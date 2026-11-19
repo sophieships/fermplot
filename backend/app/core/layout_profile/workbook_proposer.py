@@ -122,7 +122,13 @@ def _read(cells: SheetCells, name: str, candidate: Candidate) -> Sheet:
     groups = None
     if candidate.header_rows == 2:
         groups = tuple(cells.groups(candidate.header_row, candidate.left, candidate.right))
-    return Sheet(container, names, header, units, tuple(body), stored, times, groups)
+    start = rows[-1] + 1 if rows else candidate.data_start
+    trailing = tuple(
+        (row, [shown(cells.value(row, candidate.left + p), decimal) for p in range(width)])
+        for row in range(start, cells.height)
+        if cells.filled(row)
+    )
+    return Sheet(container, names, header, units, tuple(body), stored, times, groups, trailing)
 
 
 def _drafted(

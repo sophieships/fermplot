@@ -25,6 +25,7 @@ QuestionKind = Literal[
     "identifier",
     "series",
     "shape",
+    "unread_rows",
 ]
 Answer = str | Mapping[int, str]
 _NESTED = ("container", "header", "number")

@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
@@ -105,7 +105,13 @@ const readings = {
       withheld: null,
     },
   ],
-  accounting: { rows_read: 2, rows_excluded: 0, blank_rows: 0 },
+  accounting: {
+    rows_read: 2,
+    rows_excluded: 0,
+    rows_unread: 0,
+    blank_rows: 0,
+    unread_row_numbers: [] as number[],
+  },
   refusal: null,
   preview_digest: PREVIEW_DIGEST,
 };
@@ -372,4 +378,105 @@ it('reads the sampled elapsed column as a run length under each unit', async () 
   expect(within(question).getByText('Rows 2–4')).toBeVisible();
   expect(within(question).getByRole('radio', { name: 'min 60 min' })).toBeVisible();
   expect(within(question).getByRole('radio', { name: 'h 2.5 d' })).toBeVisible();
+});
+
+const FEED_ROWS = { column: 0, texts: ['BC12_Feed'] };
+const fed = {
+  ...delimited,
+  header_row: 1,
+  sample: [
+    { row: 1, cells: ['Sample', 'Time (h)', 'Glucose (g/L)'] },
+    { row: 2, cells: ['S1', '0', '40.1'] },
+    { row: 3, cells: ['S2', '24', '30.5'] },
+    { row: 4, cells: ['BC12_Feed', '', '400'] },
+    { row: 5, cells: ['S3', '48', '35'] },
+  ],
+  proposal: {
+    fields: {
+      ...semicolon.proposal.fields,
+      'header.find': ['Sample', 'Time (h)', 'Glucose (g/L)'],
+      'number.decimal': '.',
+      'columns.0': { role: 'unread', reason: 'text' },
+      'columns.1': { role: 'time', time: { kind: 'elapsed', unit: 'h' } },
+      'columns.2': { role: 'value', time_column: 1 },
+    },
+    questions: [
+      {
+        id: 'q1',
+        kind: 'unread_rows',
+        columns: [0],
+        per_column: false,
+        evidence: [{ row: 4, column: 0, text: 'BC12_Feed' }],
+        options: [
+          {
+            id: 'unread',
+            label: 'Leave out rows labelled BC12_Feed',
+            sets: { unread_rows: FEED_ROWS },
+            explains: null,
+          },
+          { id: 'read', label: 'Read rows labelled BC12_Feed', sets: {}, explains: null },
+        ],
+      },
+    ],
+  },
+  refusal: null,
+};
+
+it('leaves out the rows with no time when asked, and has no layout that reads them', async () => {
+  openReview(fed);
+  const question = await screen.findByRole('group', { name: 'Rows with no time' });
+
+  fireEvent.click(within(question).getByRole('radio', { name: 'Read rows labelled BC12_Feed' }));
+  expect(screen.getByRole('button', { name: 'Approve' })).toHaveAccessibleDescription(
+    'No layout reads the file as “Read rows labelled BC12_Feed”.'
+  );
+  expect(api.preview).not.toHaveBeenCalled();
+  fireEvent.click(within(question).getByRole('radio', { name: /^Leave out rows/ }));
+
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled());
+  expect(api.preview.mock.calls[0][1].layout_profile.unread_rows).toEqual(FEED_ROWS);
+});
+
+it('marks in place the rows the preview leaves unread', async () => {
+  api.preview.mockResolvedValue({
+    ...readings,
+    accounting: { ...readings.accounting, rows_unread: 1, unread_row_numbers: [4] },
+  });
+  openReview(fed);
+  const question = await screen.findByRole('group', { name: 'Rows with no time' });
+  expect(screen.queryByRole('rowheader', { name: 'Unread' })).not.toBeInTheDocument();
+
+  fireEvent.click(within(question).getByRole('radio', { name: /^Leave out rows/ }));
+
+  const unread = await screen.findByRole('rowheader', { name: 'Unread' });
+  const cells = within(unread.closest('table') as HTMLTableElement);
+  const shown = cells.getAllByRole('rowheader').map((heading) => heading.textContent);
+  expect(shown).toEqual(['Header', '2', '3', 'Unread', '5']);
+  expect(within(unread.closest('tr') as HTMLTableRowElement).getByText('BC12_Feed')).toBeVisible();
+  expect(screen.getByText(/1 unread/)).toBeVisible();
+});
+
+it('marks no row unread while another header is being inspected', async () => {
+  api.preview.mockResolvedValue({
+    ...readings,
+    accounting: { ...readings.accounting, rows_unread: 1, unread_row_numbers: [4] },
+  });
+  openReview(fed);
+  fireEvent.click(await screen.findByRole('radio', { name: /^Leave out rows/ }));
+  await screen.findByRole('rowheader', { name: 'Unread' });
+  let inspected: (inspection: typeof fed) => void = () => {};
+  api.inspect.mockImplementationOnce(
+    () => new Promise<typeof fed>((resolve) => (inspected = resolve))
+  );
+
+  fireEvent.change(screen.getByRole('spinbutton', { name: 'Header row' }), {
+    target: { value: '2' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+
+  await waitFor(() =>
+    expect(screen.getByRole('region', { name: 'Readings' })).toHaveAttribute('aria-busy', 'true')
+  );
+  expect(screen.queryByRole('rowheader', { name: 'Unread' })).not.toBeInTheDocument();
+  await act(async () => inspected(fed));
 });
