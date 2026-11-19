@@ -192,6 +192,8 @@ def _named_refusal_message(code: str, detail: Mapping[str, object]) -> str | Non
             f"Column {_quoted(detail.get('column'))}: unit {_quoted(detail.get('value'))} "
             f"{detail['rule']}."
         )
+    if code == "non_finite_value" and detail.get("canonical_unit") is not None:
+        return _unconvertible_message(detail)
     whole = (
         _whole_file_message(code, detail)
         or workbook_message(code, detail, _quoted)
@@ -223,6 +225,17 @@ def _named_refusal_message(code: str, detail: Mapping[str, object]) -> str | Non
             f"{_quoted(detail.get('previous_value'))} in row {detail['previous_row']}."
         )
     return _layout_cell_message(code, where, detail)
+
+
+def _unconvertible_message(detail: Mapping[str, object]) -> str:
+    """Name the cell whose value is too large to hold in its canonical unit."""
+    column = _quoted(detail.get("column"))
+    row = detail.get("row")
+    where = f"Column {column}" if row is None else f"Row {row}, column {column}"
+    return (
+        f"{where}: {_quoted(detail.get('value'))} {detail.get('unit')} is too large to "
+        f"convert to {detail['canonical_unit']}."
+    )
 
 
 def _whole_file_message(code: str, detail: Mapping[str, object]) -> str | None:

@@ -5,11 +5,12 @@ from sqlalchemy import select, text
 
 from app.db.database import SessionLocal
 from app.models.domain import AssayResult, IngestionJob, Measurement, Sample
-from app.services.ingestion_pipeline import AssayRowResolutionError
+from app.services.ingestion_pipeline import AssayRowResolutionError, CodedIngestionInputError
 from app.services.scientific_catalog import CatalogueEpochChanged, unit_evidence_fingerprints
 from app.services.scientific_eligibility import assay_ineligibility_reason
 from app.workers.ingestion import IngestionWorker
 from tests.unit_resolution_support import (
+    adopt_default_units,
     keyed,
     create_run,
     ingest,
@@ -89,6 +90,43 @@ def test_assay_csv_with_a_wrong_dimension_unit_writes_nothing(ingest_env, client
         assert job.error_detail["unit"] == "RPM"
         assert job.error_detail["canonical_unit"] == "g/L"
         assert job.error_detail["row"] == 3
+
+
+@pytest.mark.integration
+def test_assay_csv_with_a_value_too_large_for_the_canonical_unit_writes_nothing(
+    ingest_env, client
+):
+    adopt_default_units({"glucose": "mg/L"})
+    run_id = create_run("assay-overflow-run")
+    response = upload(
+        client,
+        ingest_env,
+        "assay-overflow.csv",
+        (
+            "sample_code,sample_time_hours,analyte,value,unit\n"
+            "S-1,8,glucose,4.2,g/L\n"
+            "S-2,24,glucose,1e308,g/L\n"
+        ),
+        run_id,
+        file_kind="assay",
+    )
+    job_id = response.json()["job_id"]
+    with SessionLocal() as db:
+        with pytest.raises(CodedIngestionInputError, match="g/L is too large to convert to mg/L"):
+            IngestionWorker(db, heartbeat_session_factory=None).run_once()
+
+    detail = client.get(f"/api/ingestions/{job_id}", headers={"X-Api-Key": ingest_env}).json()
+    assert (detail["status"], detail["job_attempt"], detail["error_code"]) == (
+        "dead_letter",
+        1,
+        "non_finite_value",
+    )
+    assert detail["safe_error_message"] == (
+        "Row 3, column 'value': '1e+308' g/L is too large to convert to mg/L."
+    )
+    with SessionLocal() as db:
+        assert db.query(Sample).filter(Sample.run_id == run_id).count() == 0
+        assert db.query(AssayResult).filter(AssayResult.run_id == run_id).count() == 0
 
 
 @pytest.mark.integration

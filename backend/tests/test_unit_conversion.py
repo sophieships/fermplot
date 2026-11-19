@@ -7,6 +7,7 @@ import pytest
 
 from app.models.domain import Unit
 from app.services.unit_conversion import (
+    ConversionOverflowError,
     NonFiniteValueError,
     _lineage_to_root,
     denormalize_value,
@@ -103,6 +104,16 @@ def test_a_non_finite_value_is_separable_from_a_catalog_defect():
     with structural as raised:
         normalize_value(12.5, broken, celsius)
     assert not isinstance(raised.value, NonFiniteValueError)
+
+
+def test_a_result_too_large_for_a_float_names_the_value_and_both_units():
+    liters = _make_unit("L")
+    milliliters = _make_unit("mL", conversion_factor=Fraction(1, 1000), base_unit=liters)
+
+    with pytest.raises(
+        ConversionOverflowError, match=r"^-1e\+308 L is too large to convert to mL$"
+    ):
+        normalize_value(-1e308, liters, milliliters)
 
 
 def test_lineage_to_root_detects_direct_self_reference_cycle():

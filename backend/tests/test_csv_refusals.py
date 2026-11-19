@@ -294,6 +294,28 @@ def test_a_repeated_relative_time_is_two_readings(write_csv):
             "Row 3, column 'OD': 'inf' is not a finite number.",
         ),
         (
+            "non_finite_value",
+            {
+                "row_index": 1,
+                "column": "Glc (g/L)",
+                "value": "1e308",
+                "unit": "g/L",
+                "canonical_unit": "mg/L",
+            },
+            "Column 'Glc (g/L)': '1e308' g/L is too large to convert to mg/L.",
+        ),
+        (
+            "non_finite_value",
+            {
+                "row": 3,
+                "column": "value",
+                "value": "1e+308",
+                "unit": "g/L",
+                "canonical_unit": "mg/L",
+            },
+            "Row 3, column 'value': '1e+308' g/L is too large to convert to mg/L.",
+        ),
+        (
             "timestamp_locale_ambiguous",
             {
                 "row": 2,

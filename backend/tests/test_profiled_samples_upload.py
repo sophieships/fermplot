@@ -426,3 +426,32 @@ def test_a_samples_workbook_becomes_samples_with_their_typed_times_and_values(in
             "S2": {"glucose": (3.5, "g/L"), "viability_percent": (96.0, "%")},
         },
     )
+
+
+def test_a_value_too_large_for_its_analyte_unit_fails_the_job_naming_the_cell(ingest_env, client):
+    adopt_default_units({"glucose": "mg/L"})
+    run_id = create_run("samples-overflow")
+    find = ["Sample", "Drawn", "Glucose (g/L)"]
+    layout = document(find, [SAMPLE_CODE, timestamp(), analyte("glucose")], target="samples")
+    data = b"Sample,Drawn,Glucose (g/L)\nS1,2026-03-29T01:30:00Z,1\nS2,2026-03-29T03:30:00Z,1e308\n"
+
+    detail = _ingest(
+        client,
+        ingest_env,
+        run_id,
+        "overflow.csv",
+        layout,
+        timezone="UTC",
+        refusal="g/L is too large to convert to mg/L",
+        data=data,
+    )
+
+    assert (detail["status"], detail["job_attempt"], detail["error_code"]) == (
+        "dead_letter",
+        1,
+        "non_finite_value",
+    )
+    assert detail["safe_error_message"] == (
+        "Row 3, column 'Glucose (g/L)': '1e+308' g/L is too large to convert to mg/L."
+    )
+    assert _read_back(client, ingest_env, run_id) == ({}, {})

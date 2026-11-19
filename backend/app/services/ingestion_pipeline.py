@@ -28,7 +28,7 @@ from app.core.ingestion_status import (
 )
 from app.core.layout_profile.fingerprint import fingerprint
 from app.core.layout_profile.refusal import LayoutRefusal
-from app.core.parse_refusal_codes import DUPLICATE_TIMESTAMP_CODE
+from app.core.parse_refusal_codes import DUPLICATE_TIMESTAMP_CODE, NON_FINITE_VALUE
 from app.core.performance import performance_timing_enabled, process_memory_bytes
 from app.core.quality import build_validation_flag
 from app.core.record_producer_registry import (
@@ -110,6 +110,7 @@ from app.services.run_time_frame_publication import RunOriginChanged, publish_ru
 from app.services.sample_writes import create_assay_result, create_sample, project_sample_hours
 from app.services.source_kinds import is_assay_source
 from app.services.unit_conversion import (
+    ConversionOverflowError,
     NonFiniteValueError,
     conversion_rule_identity,
     normalize_value,
@@ -1141,13 +1142,23 @@ class IngestionPipeline:
                     )
                 first_row_at_instant[instant_key] = raw
 
-            norm_row = self._normalize_raw_measurement(
-                raw,
-                mapping,
-                measurement_type,
-                timezone,
-                unit_resolver,
-            )
+            try:
+                norm_row = self._normalize_raw_measurement(
+                    raw,
+                    mapping,
+                    measurement_type,
+                    timezone,
+                    unit_resolver,
+                )
+            except ConversionOverflowError as exc:
+                self._refuse_unconvertible(
+                    job,
+                    step,
+                    exc,
+                    row_index=raw.row_index,
+                    column=self._column_labels[raw.column_name],
+                    value=raw.value_raw,
+                )
             record_normalization_unit_evidence(
                 norm_row, mapping, measurement_type,
                 catalogue_fingerprint=unit_fingerprints[str(measurement_type.id)],
@@ -1646,31 +1657,41 @@ class IngestionPipeline:
                 result_metadata["deviation_note"] = row.deviation_note
             if row.measured_at is not None:
                 result_metadata["measured_at"] = row.measured_at.isoformat()
-            create_assay_result(
-                self._db,
-                ctx=ctx,
-                workspace_id=workspace_id,
-                sample=sample,
-                metric=metric,
-                unit=unit,
-                resolver=resolver,
-                catalogue_fingerprint=unit_fingerprints[str(metric.id)],
-                value_numeric=row.value,
-                censoring=row.censoring,
-                method=row.method,
-                preparation=row.preparation,
-                dilution_factor=row.dilution_factor,
-                quality=row.quality,
-                result_metadata=result_metadata,
-                data_source_id=data_source_id,
-                ingestion_job_id=job.id,
-                acquisition_source_segment=segment,
-                audit_idempotency_key=self._worker_event_key(
+            try:
+                create_assay_result(
+                    self._db,
+                    ctx=ctx,
+                    workspace_id=workspace_id,
+                    sample=sample,
+                    metric=metric,
+                    unit=unit,
+                    resolver=resolver,
+                    catalogue_fingerprint=unit_fingerprints[str(metric.id)],
+                    value_numeric=row.value,
+                    censoring=row.censoring,
+                    method=row.method,
+                    preparation=row.preparation,
+                    dilution_factor=row.dilution_factor,
+                    quality=row.quality,
+                    result_metadata=result_metadata,
+                    data_source_id=data_source_id,
+                    ingestion_job_id=job.id,
+                    acquisition_source_segment=segment,
+                    audit_idempotency_key=self._worker_event_key(
+                        job,
+                        f"assay:{row.sample_code}:{row.analyte}",
+                    ),
+                    operation="assay_ingest_result",
+                )
+            except ConversionOverflowError as exc:
+                self._refuse_unconvertible(
                     job,
-                    f"assay:{row.sample_code}:{row.analyte}",
-                ),
-                operation="assay_ingest_result",
-            )
+                    step,
+                    exc,
+                    row=row.row_number,
+                    column=row.source_field,
+                    value=repr(row.value),
+                )
             result_count += 1
 
         if read_catalog_epoch(self._db) != catalogue_epoch:
@@ -2105,6 +2126,19 @@ class IngestionPipeline:
         job.step_details = updated
         self._db.flush()
         self._publish_progress(job)
+
+    def _refuse_unconvertible(
+        self, job: IngestionJob, step: str, exc: ConversionOverflowError, **cell: object
+    ) -> NoReturn:
+        """Fail the job at a cell whose value is too large to hold in its canonical unit."""
+        context = {
+            **cell,
+            "field": "value",
+            "unit": exc.from_symbol,
+            "canonical_unit": exc.to_symbol,
+        }
+        self._fail_step(job, step, str(exc), code=NON_FINITE_VALUE, context=context)
+        raise CodedIngestionInputError(str(exc), code=NON_FINITE_VALUE, context=context) from exc
 
     def _fail_step(
         self,
