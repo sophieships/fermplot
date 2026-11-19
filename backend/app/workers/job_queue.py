@@ -382,15 +382,16 @@ def release(
     """End a claim that did not publish: cancel, requeue or fail its job.
 
     A retryable ``code`` stays ``running`` for ``reap`` while the backend is unconfirmed.
-    A reported ``deadline_exceeded`` becomes ``lease_expired`` when the lease ran out first.
+    Once the lease or the wall deadline has run out by the database clock, the bound that
+    ran out first replaces ``code``, so the job ends as ``reap`` would end it.
     Returns the state, or None when the claim no longer holds the lease.
     """
     job = _leased(db, claim)
     if job is None:
         return None
-    if code == JobRefusal.DEADLINE_EXCEEDED:
-        # The owner's clock saw the deadline; the database names the bound that ran out first.
-        code = _lapse(job, database_now(db)) or code
+    lapsed = _lapse(job, database_now(db))
+    if lapsed is not None:
+        code, detail = lapsed, None
     return _route(
         db,
         job,

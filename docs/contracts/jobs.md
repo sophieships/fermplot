@@ -118,9 +118,10 @@ at a time and calls the kind's body in the worker process, with a watch thread b
 - When the worker stops, the watch sets the stop event with `worker_stopped`, and the
   loop cancels and then terminates the registered backend. A kind that lists
   `worker_stopped` as retryable returns to the queue.
-- `release` requeues a job whose lease lapsed, whatever the kind lists. A
-  `deadline_exceeded` the body reported from its own clock becomes `lease_expired` when
-  the database says the lease ran out first.
+- Once the lease or the wall deadline has run out by the database clock, `release` ends
+  the job as `reap` would: the bound that ran out first replaces the body's code. A lapsed
+  lease requeues the job whatever the kind lists, and a passed wall deadline fails it with
+  `deadline_exceeded`.
 - A body still running one grace period after its wall deadline ends the worker process
   with exit code 70, and the reaper of the restarted worker recovers the job.
 - The reaper thread calls `reap` every pass, on its own connection, after the pass over
