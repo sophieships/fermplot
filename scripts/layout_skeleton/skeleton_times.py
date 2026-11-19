@@ -108,7 +108,8 @@ class TimeShifter:
                 shifted = {self.shift(token) for token in self.matches}
             except OverflowError:
                 continue
-            if not shifted & exclude:
+            # Not `shifted & exclude`: set intersection skips the `in` of a set subclass.
+            if not any(text in exclude for text in shifted):
                 return
         raise RuntimeError("could not shift the timestamps away from every input value")
 
