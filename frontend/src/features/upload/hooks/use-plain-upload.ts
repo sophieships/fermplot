@@ -35,7 +35,7 @@ export function uploadRefusal(operation: string) {
     const code = problemCode(failure.body);
     const message =
       code && Object.hasOwn(MESSAGES, code) ? MESSAGES[code] : getApiErrorMessage(failure);
-    return { error: message, retain: code === 'command_busy' };
+    return { error: message, retain: code === 'command_busy' || failure.status === 429 };
   };
 }
 

@@ -1,0 +1,320 @@
+import { QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { navigation } from '@/__tests__/navigation-mock';
+import { createTestQueryClient } from '@/__tests__/query-client';
+import { APIError, NetworkError } from '@/lib/api/errors';
+import type { BatchFile, SourceFileBatch } from '@/lib/validation/source-file-batches.schema';
+import type { LayoutFields } from '@/lib/validation/source-files.schema';
+import BatchView from '../batch-view';
+
+const files = vi.hoisted(() => ({
+  list: vi.fn(),
+  planBatch: vi.fn(),
+  ingestBatch: vi.fn(),
+  readBatch: vi.fn(),
+}));
+const profiles = vi.hoisted(() => ({ get: vi.fn(), revision: vi.fn() }));
+const runs = vi.hoisted(() => ({ list: vi.fn() }));
+vi.mock(
+  '@/lib/api/endpoints/source-files',
+  () =>
+    ({ sourceFilesAPI: files }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/source-files')
+    >
+);
+vi.mock(
+  '@/lib/api/endpoints/source-profiles',
+  () =>
+    ({ sourceProfilesAPI: profiles }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/source-profiles')
+    >
+);
+vi.mock(
+  '@/lib/api/endpoints/runs',
+  () => ({ runsAPI: runs }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
+);
+vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
+vi.mock('@/providers/auth-provider', () => ({
+  useCurrentUser: () => ({ scopeKey: 'user:workspace', principal: null, isSwitching: false }),
+}));
+
+const PROFILE = '22222222-2222-4222-8222-222222222222';
+const REVISION = '33333333-3333-4333-8333-333333333333';
+const BATCH = '99999999-9999-4999-8999-999999999999';
+const RUN = '44444444-4444-4444-8444-444444444444';
+const AT = '2026-11-14T09:00:00Z';
+const ELAPSED: LayoutFields = { columns: [{ role: 'time', time: { kind: 'elapsed', unit: 'h' } }] };
+const CLOCK: LayoutFields = {
+  columns: [{ role: 'time', time: { kind: 'timestamp', format: 'iso8601' } }],
+};
+
+const fileId = (index: number) => `11111111-1111-4111-8111-${String(index).padStart(12, '0')}`;
+const staged = (names: string[], duplicate: string[] = []) => ({
+  items: names.map((original_name, index) => ({
+    id: fileId(index),
+    original_name,
+    duplicate: duplicate.includes(original_name) ? 'ingested' : null,
+  })),
+  next_cursor: null,
+});
+const run = (id: string, name: string) => ({ id, name, experiment_name: null });
+
+function batchRead(over: Partial<SourceFileBatch> = {}): SourceFileBatch {
+  return {
+    id: BATCH,
+    pending: 0,
+    ingesting: 0,
+    ingested: 0,
+    failed: 0,
+    skipped: 0,
+    reasons: [],
+    files: [],
+    ...over,
+  };
+}
+
+function open(names: string[], { layout = ELAPSED, batchId = null as string | null } = {}) {
+  profiles.revision.mockResolvedValue({
+    id: REVISION,
+    profile_id: PROFILE,
+    revision_number: 2,
+    state: 'approved',
+    example_timezone: 'Europe/Berlin',
+    proposed_by: 'Ada',
+    proposed_at: AT,
+    decided_by: 'Ada',
+    decided_at: AT,
+    layout,
+    channels: {},
+  });
+  files.list.mockResolvedValue(staged(names, ['done.csv']));
+  render(
+    <QueryClientProvider client={createTestQueryClient()}>
+      <BatchView profileId={PROFILE} revisionId={REVISION} batchId={batchId} />
+    </QueryClientProvider>
+  );
+}
+
+const destination = (name: string) =>
+  screen.getByRole('combobox', { name: `Destination of ${name}` });
+const runName = (name: string) => screen.getByRole('textbox', { name: `Run name of ${name}` });
+const ingestButton = () => screen.getByRole('button', { name: /^Ingest \d+ files?$/ });
+
+async function fillTemplate(template: string) {
+  fireEvent.change(await screen.findByRole('textbox', { name: 'File-name template' }), {
+    target: { value: template },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Fill' }));
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  profiles.get.mockResolvedValue({
+    id: PROFILE,
+    name: 'Bioreactor export',
+    record_revision: 3,
+    created_by: 'Ada',
+    created_at: AT,
+    retired_at: null,
+    latest_approved_revision_id: REVISION,
+    revisions: [],
+  });
+  runs.list.mockResolvedValue({
+    runs: [run(RUN, 'F1'), run(fileId(90), 'F3'), run(fileId(91), 'F3')],
+    total: 3,
+  });
+  files.ingestBatch.mockResolvedValue(batchRead());
+  files.readBatch.mockResolvedValue(batchRead());
+});
+
+describe('BatchView planning', () => {
+  it('fills each row from the template and leaves names it cannot settle empty', async () => {
+    open(['F1_a.csv', 'F2_b.csv', 'F3_c.csv', 'notes.csv', 'done.csv']);
+    await fillTemplate('{run}_{skip}.csv');
+
+    await waitFor(() => expect(destination('F1_a.csv')).toHaveValue('run'));
+    expect(within(destination('F1_a.csv').closest('tr')!).getByText('F1')).toBeVisible();
+    expect(destination('F2_b.csv')).toHaveValue('new');
+    expect(runName('F2_b.csv')).toHaveValue('F2');
+    expect(destination('F3_c.csv')).toHaveValue('none');
+    expect(destination('notes.csv')).toHaveValue('none');
+    expect(screen.getByText('Skipped: Already ingested')).toBeVisible();
+    expect(screen.queryByRole('combobox', { name: 'Destination of done.csv' })).toBeNull();
+    expect(ingestButton()).toBeDisabled();
+    expect(ingestButton()).toHaveAccessibleDescription('2 files need a destination.');
+    expect(window.localStorage.setItem).toHaveBeenCalledWith(
+      expect.stringContaining(`batch-template.${PROFILE}`),
+      '{run}_{skip}.csv'
+    );
+  });
+
+  it('says why a template cannot fill', async () => {
+    open(['F1_a.csv']);
+    await fillTemplate('{vessel}.csv');
+    expect(await screen.findByText('{vessel} is not a placeholder.')).toBeVisible();
+    expect(runs.list).not.toHaveBeenCalled();
+  });
+
+  it('holds ingest while two files name the same new run', async () => {
+    open(['a.csv', 'b.csv']);
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Destination of a.csv' }), {
+      target: { value: 'new' },
+    });
+    fireEvent.change(destination('b.csv'), { target: { value: 'new' } });
+    fireEvent.change(runName('b.csv'), { target: { value: 'a' } });
+
+    expect(destination('a.csv')).toHaveAccessibleDescription('Another row names this new run.');
+    expect(destination('b.csv')).toHaveAccessibleDescription('Another row names this new run.');
+    expect(ingestButton()).toBeDisabled();
+    expect(ingestButton()).toHaveAccessibleDescription('2 files share a new run name.');
+    expect(files.planBatch).not.toHaveBeenCalled();
+  });
+
+  it('marks the rows a refused plan names', async () => {
+    files.planBatch.mockRejectedValue(
+      new APIError(422, 'Unprocessable Content', {
+        detail: {
+          code: 'source_file_batch_invalid',
+          errors: [{ pointer: '/rows/1', code: 'run_name_taken', source_file_id: fileId(1) }],
+          error_total: 1,
+        },
+      })
+    );
+    open(['F1_a.csv', 'F2_b.csv']);
+    await fillTemplate('{run}_{skip}.csv');
+    await waitFor(() => expect(ingestButton()).toBeEnabled());
+    fireEvent.click(ingestButton());
+
+    expect(
+      await screen.findByText('The marked rows were refused. Nothing was ingested.')
+    ).toBeVisible();
+    expect(destination('F2_b.csv')).toHaveAccessibleDescription('A run already has this name.');
+    expect(destination('F1_a.csv')).toHaveAccessibleDescription('');
+    expect(ingestButton()).toHaveAccessibleDescription('Fix the marked rows.');
+    fireEvent.change(runName('F2_b.csv'), { target: { value: 'F2 again' } });
+    expect(destination('F2_b.csv')).toHaveAccessibleDescription('');
+    expect(ingestButton()).toBeEnabled();
+  });
+
+  it('asks for a timezone only when the layout has clock times', async () => {
+    open(['a.csv'], { layout: CLOCK });
+    expect(await screen.findByRole('combobox', { name: 'Timezone' })).toHaveValue('Europe/Berlin');
+  });
+
+  it('asks no timezone for elapsed times and sends none', async () => {
+    files.planBatch.mockResolvedValue({
+      receipt_id: BATCH,
+      operation: 'source_files.batch',
+      idempotency_key: 'k',
+      status_code: 201,
+      committed_at: AT,
+      result: { kind: 'source_file_batch', id: BATCH },
+    });
+    open(['F2_b.csv']);
+    await fillTemplate('{run}_{skip}.csv');
+    await waitFor(() => expect(ingestButton()).toBeEnabled());
+    expect(screen.queryByRole('combobox', { name: 'Timezone' })).toBeNull();
+    fireEvent.click(ingestButton());
+
+    await waitFor(() => expect(files.planBatch).toHaveBeenCalled());
+    expect(files.planBatch.mock.calls[0][0].rows).toEqual([
+      { source_file_id: fileId(0), timezone: null, new_run_name: 'F2' },
+    ]);
+  });
+});
+
+describe('BatchView ingest', () => {
+  it('retries a lost plan under its key through a rate limit, then steps until nothing is pending', async () => {
+    const receipt = {
+      receipt_id: BATCH,
+      operation: 'source_files.batch',
+      idempotency_key: 'k',
+      status_code: 201,
+      committed_at: AT,
+      result: { kind: 'source_file_batch', id: BATCH },
+    };
+    files.planBatch.mockRejectedValueOnce(new NetworkError('Response lost'));
+    files.planBatch.mockRejectedValueOnce(new APIError(429, 'Too Many Requests', {}));
+    files.planBatch.mockResolvedValueOnce(receipt);
+    files.ingestBatch
+      .mockResolvedValueOnce(batchRead({ pending: 1, ingesting: 1 }))
+      .mockResolvedValueOnce(batchRead({ ingested: 2 }));
+    files.readBatch.mockResolvedValue(batchRead({ ingested: 2 }));
+    open(['F1_a.csv', 'F2_b.csv'], { layout: CLOCK });
+    await fillTemplate('{run}_{skip}.csv');
+    await waitFor(() => expect(ingestButton()).toBeEnabled());
+    fireEvent.click(ingestButton());
+    await screen.findByText(/could not be confirmed/);
+    fireEvent.click(ingestButton());
+    await waitFor(() => expect(files.planBatch).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(ingestButton()).toBeEnabled());
+    fireEvent.click(ingestButton());
+
+    await waitFor(() => expect(files.ingestBatch).toHaveBeenCalledTimes(2));
+    const [[firstBody, firstKey], ...retries] = files.planBatch.mock.calls;
+    expect(retries.map(([body, key]) => [body, key])).toEqual([
+      [firstBody, firstKey],
+      [firstBody, firstKey],
+    ]);
+    expect(firstBody).toMatchObject({
+      source_profile_revision_id: REVISION,
+      experiment_etags: {},
+      rows: [
+        { source_file_id: fileId(0), timezone: 'Europe/Berlin', run_id: RUN },
+        { source_file_id: fileId(1), timezone: 'Europe/Berlin', new_run_name: 'F2' },
+      ],
+    });
+    expect(files.ingestBatch).toHaveBeenCalledWith(BATCH, expect.anything());
+    expect(navigation.replace).toHaveBeenCalledWith(
+      `/data-library/source-profiles/${PROFILE}/batch?revision=${REVISION}&batch=${BATCH}`
+    );
+    const counts = await screen.findByRole('status');
+    await waitFor(() =>
+      expect(within(counts).getByText('Ingested').nextSibling).toHaveTextContent('2')
+    );
+    expect(files.ingestBatch).toHaveBeenCalledTimes(2);
+  });
+
+  it('lists several hundred failures as one line per reason, most frequent first', async () => {
+    const failed = (position: number, code: string): BatchFile => ({
+      position,
+      source_file_id: fileId(position),
+      filename: `run-${position}.csv`,
+      status: 'failed',
+      run: null,
+      reason: { code, message: null, row: 4, column: 'B', cell: 'n/a' },
+    });
+    const rows = [
+      ...Array.from({ length: 120 }, (_, index) => failed(index, 'layout_not_matched')),
+      ...Array.from({ length: 280 }, (_, index) => failed(120 + index, 'value_not_numeric')),
+    ];
+    const read = batchRead({
+      failed: 400,
+      reasons: [
+        { status: 'failed', code: 'layout_not_matched', count: 120 },
+        { status: 'failed', code: 'value_not_numeric', count: 280 },
+      ],
+      files: rows,
+    });
+    files.ingestBatch.mockResolvedValue(read);
+    files.readBatch.mockResolvedValue(read);
+    open([], { batchId: BATCH });
+
+    const reasons = await screen.findByRole('list', { name: 'Reasons' });
+    const lines = within(reasons).getAllByRole('button');
+    expect(lines.map((line) => line.textContent)).toEqual([
+      '280FailedValue not numeric',
+      '120FailedThis file no longer matches the revision.',
+    ]);
+    fireEvent.click(lines[0]);
+    expect(lines[0]).toHaveAttribute('aria-expanded', 'true');
+    expect(within(reasons).getByText('run-120.csv').parentElement).toHaveTextContent(
+      'run-120.csv, row 4, column B, cell "n/a"'
+    );
+    expect(within(reasons).getAllByText(/^run-\d+\.csv$/)).toHaveLength(50);
+    expect(within(reasons).getByText('230 more')).toBeVisible();
+    expect(files.planBatch).not.toHaveBeenCalled();
+  });
+});

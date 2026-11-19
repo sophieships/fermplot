@@ -137,6 +137,7 @@ describe('source profile detail', () => {
       '0',
       expect.stringContaining('Sam Tech'),
       '',
+      '',
     ]);
     expect(within(first).getAllByRole('cell').map((cell) => cell.textContent)).toEqual([
       '1',
@@ -144,7 +145,12 @@ describe('source profile detail', () => {
       '7',
       expect.stringContaining('Sam Tech'),
       expect.stringContaining('Dana Lead'),
+      'Batch ingest',
     ]);
+    expect(within(first).getByRole('link', { name: 'Batch ingest' })).toHaveAttribute(
+      'href',
+      `/data-library/source-profiles/${PROFILE_ID}/batch?revision=${REVISION_ID}`
+    );
   });
 
   it('retires the profile after confirmation with an idempotency key', async () => {
@@ -180,7 +186,7 @@ describe('source profile detail', () => {
     expect(await screen.findByText('This profile is retired.')).toBeInTheDocument();
   });
 
-  it('offers a viewer no retire control', async () => {
+  it('offers a viewer no retire or batch control', async () => {
     auth.role = 'viewer';
     vi.mocked(sourceProfilesAPI.get).mockResolvedValue(withRevisions());
 
@@ -188,5 +194,6 @@ describe('source profile detail', () => {
 
     await screen.findByRole('heading', { name: 'Bioreactor export' });
     expect(screen.queryByRole('button', { name: 'Retire' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Batch ingest' })).not.toBeInTheDocument();
   });
 });
