@@ -160,6 +160,7 @@ export function LayoutReview({
   }
 
   const current = preview.data && !preview.isPlaceholderData ? preview.data : null;
+  const stale = current === null || preview.isFetching || review.choosing !== null;
   const header = sample[0];
   const spanOf = (column: number) =>
     (current && previewSpan(current.preview.series, column, draft.fields)) ??
@@ -186,7 +187,7 @@ export function LayoutReview({
         sample={sample}
         headerRow={inspection.data.header_row}
         unitsRow={header && draft.fields.units === 'row_below_header' ? header.row + 1 : null}
-        unreadRows={new Set(current?.preview.accounting?.unread_row_numbers)}
+        unreadRows={new Set(stale ? [] : current?.preview.accounting?.unread_row_numbers)}
         timeColumns={timeColumns(draft, proposal)}
       />
       {review.tableConfirmed &&
@@ -206,7 +207,7 @@ export function LayoutReview({
         <LayoutReviewPreview
           preview={preview.data.preview}
           zone={timezone}
-          stale={current === null || preview.isFetching || review.choosing !== null}
+          stale={stale}
           rule={ruleControls(review.rules, channels, working)}
         />
       )}

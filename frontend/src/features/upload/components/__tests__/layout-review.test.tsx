@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
@@ -454,4 +454,29 @@ it('marks in place the rows the preview leaves unread', async () => {
   expect(shown).toEqual(['Header', '2', '3', 'Unread', '5']);
   expect(within(unread.closest('tr') as HTMLTableRowElement).getByText('BC12_Feed')).toBeVisible();
   expect(screen.getByText(/1 unread/)).toBeVisible();
+});
+
+it('marks no row unread while another header is being inspected', async () => {
+  api.preview.mockResolvedValue({
+    ...readings,
+    accounting: { ...readings.accounting, rows_unread: 1, unread_row_numbers: [4] },
+  });
+  openReview(fed);
+  fireEvent.click(await screen.findByRole('radio', { name: /^Leave out rows/ }));
+  await screen.findByRole('rowheader', { name: 'Unread' });
+  let inspected: (inspection: typeof fed) => void = () => {};
+  api.inspect.mockImplementationOnce(
+    () => new Promise<typeof fed>((resolve) => (inspected = resolve))
+  );
+
+  fireEvent.change(screen.getByRole('spinbutton', { name: 'Header row' }), {
+    target: { value: '2' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+
+  await waitFor(() =>
+    expect(screen.getByRole('region', { name: 'Readings' })).toHaveAttribute('aria-busy', 'true')
+  );
+  expect(screen.queryByRole('rowheader', { name: 'Unread' })).not.toBeInTheDocument();
+  await act(async () => inspected(fed));
 });
