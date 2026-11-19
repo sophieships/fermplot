@@ -18,7 +18,7 @@ from app.core.layout_profile.refusal import (
 )
 from app.core.layout_profile.sniff import Sheet, header_row_refusal
 from app.core.layout_profile.time_typing import EVIDENCE_CELLS
-from app.core.layout_profile.workbook_cells import shown
+from app.core.layout_profile.workbook_cells import raw_text, shown
 from app.core.layout_profile.xlsx_grid import read_grid
 from app.core.layout_profile.workbook_survey import Candidate, SheetCells, SheetSurvey, Survey
 from app.core.layout_profile.xlsx_parts import REPORTED_SHEET_LIMIT
@@ -89,7 +89,7 @@ def _decimal(cells: SheetCells, candidate: Candidate, rows: list[int]) -> str:
     return "," if commas > points else "."
 
 
-def _read(cells: SheetCells, name: str, candidate: Candidate) -> Sheet:
+def _read(cells: SheetCells, name: str, candidate: Candidate, flagged: set[int]) -> Sheet:
     rows = cells.data_rows(candidate.data_start, candidate.left, candidate.right)[0]
     decimal = _decimal(cells, candidate, rows)
     width = candidate.right - candidate.left + 1
@@ -118,18 +118,45 @@ def _read(cells: SheetCells, name: str, candidate: Candidate) -> Sheet:
     if candidate.header_rows == 2:
         groups = tuple(cells.groups(candidate.header_row, candidate.left, candidate.right))
     start = rows[-1] + 1 if rows else candidate.data_start
-    trailing = tuple(
-        (row, [shown(cells.value(row, candidate.left + p), decimal) for p in range(width)])
-        for row in range(start, cells.height)
-        if cells.filled(row)
+    past = {row: filled for row in range(start, cells.height) if (filled := cells.filled(row))}
+
+    def texts(row: int) -> list[str]:
+        return [shown(cells.value(row, candidate.left + p), decimal) for p in range(width)]
+
+    trailing = tuple((row, texts(row)) for row in past)
+    leading = tuple((row, texts(row)) for row in range(candidate.header_row) if cells.filled(row))
+    stray = frozenset(
+        row
+        for row, filled in past.items()
+        if any(not candidate.left <= column <= candidate.right for column in filled)
+    ).union(row for row in flagged if row >= start)
+
+    def label(row: int, position: int) -> str:
+        value = cells.value(row, candidate.left + position)
+        return (value if isinstance(value, str) else raw_text(value)).strip()
+
+    return Sheet(
+        container,
+        names,
+        header,
+        units,
+        tuple(body),
+        stored,
+        times,
+        groups,
+        trailing,
+        stray,
+        label,
+        leading,
     )
-    return Sheet(container, names, header, units, tuple(body), stored, times, groups, trailing)
 
 
 def _drafted(
     data: bytes, chosen: SheetSurvey, header_row: int | None
 ) -> tuple[Candidate, Sheet, list[str]]:
-    cells = SheetCells(read_grid(data, chosen.name)[1])
+    parts, grid = read_grid(data, chosen.name)
+    cells = SheetCells(grid)
+    flagged = {row for row, _ in [*parts.facts.errors, *parts.facts.uncached]}
     if header_row is not None:
         if not 1 <= header_row <= cells.height or not cells.filled(header_row - 1):
             where = f"sheet {chosen.name!r}"
@@ -142,7 +169,7 @@ def _drafted(
         )
     else:
         candidate = chosen.primary
-    table = _read(cells, chosen.name, candidate)
+    table = _read(cells, chosen.name, candidate, flagged)
     return candidate, table, list(table.groups or ())
 
 

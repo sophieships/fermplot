@@ -367,7 +367,7 @@ class _Draft:
         if question is not None:
             self.questions.append(question)
         drafted = Proposal(self.fields, tuple(self.questions), self.evidence)
-        unread = unread_question(self.sheet.rows, drafted, clocks, self.sheet.trailing)
+        unread = unread_question(self.sheet, drafted, clocks, self.decimal)
         if unread is not None:
             self.questions.append(unread)
         self._units(long)
