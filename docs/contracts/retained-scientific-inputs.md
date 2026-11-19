@@ -461,9 +461,9 @@ invalid_source_file_split_request`. A row names one series and exactly one of `r
 96 rows; more is `422 source_file_split_rows_exceeded` with the `limit` and the number
 `found`. The route admits the staged name and bytes as a promotion does and lists the
 series under the preview's byte bound, so a file past it is `413 preview_bound_exceeded`.
-The listing reads the labels the rows name (`layout-profiles.md`, "Listing series"), and
-anything it refuses, such as a workbook's error value in one of their columns, refuses the
-whole split with `422`, the refusal's code and its cell.
+The listing reads the series the rows name (`layout-profiles.md`, "Listing series"), and
+anything it refuses, such as a workbook's error value in one of their columns or rows,
+refuses the whole split with `422`, the refusal's code and its cell.
 
 A revision is refused as an upload under it is (`source-profiles.md`, "Uploads"): `409
 source_profile_revision_not_approved` with its state, `409 source_profile_retired`, `409

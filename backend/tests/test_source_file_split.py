@@ -34,16 +34,29 @@ from tests.source_file_split_fixtures import (
     _staged,
     splitting as splitting,
 )
-from tests.layout_profile_fixtures import HOURS, document, labelled
+from tests.layout_profile_fixtures import HOURS, SERIES_KEY, TAG, document, labelled, value
 from tests.upload_fixtures import _approved_revision, _plain_upload
 from tests.workbook_fixtures import Cell, one_sheet
 
 pytestmark = pytest.mark.integration
 
+SHEET = {"container": {"kind": "workbook", "sheet": "Vessel 1", "header_rows": 1}}
+ERROR = Cell("#DIV/0!", formula="1/0", error=True)
 VESSELS = ["Time (h)", "OD 600", "OD 600"]
-VESSELS_LAYOUT = {
-    **document(VESSELS, [HOURS, labelled("A01"), labelled("A02")]),
-    "container": {"kind": "workbook", "sheet": "Vessel 1", "header_rows": 1},
+WELLS = ["Time (h)", "Well", "Channel", "OD 600"]
+SHAPES = {
+    "labels": (
+        {**document(VESSELS, [HOURS, labelled("A01"), labelled("A02")]), **SHEET},
+        [VESSELS, [0, 0.1, ERROR], [1, 0.3, 0.4]],
+        [VESSELS, [0, 0.5, 0.6]],
+        "'Vessel 1'!C2",
+    ),
+    "key": (
+        {**document(WELLS, [HOURS, SERIES_KEY, TAG, value()], shape="long", units="none"), **SHEET},
+        [WELLS, [0, "A01", "OD", 0.1], [0, "A02", "OD", ERROR], [1, "A01", "OD", 0.3]],
+        [WELLS, [0, "A01", "OD", 0.5]],
+        "'Vessel 1'!D3",
+    ),
 }
 
 
@@ -226,18 +239,18 @@ def test_a_series_that_fails_a_check_fails_alone_and_the_outcome_groups_it(split
     assert "'x' is not a number" in again.json()["warnings"][0]
 
 
+@pytest.mark.parametrize("shape", ["labels", "key"])
 @pytest.mark.parametrize("read_under", ["inline", "revision"])
 def test_a_workbook_error_cell_refuses_a_split_only_when_a_row_names_its_series(
-    splitting, read_under
+    splitting, read_under, shape
 ):
     client, engine = splitting
-    error = Cell("#DIV/0!", formula="1/0", error=True)
-    workbook = one_sheet([VESSELS, [0, 0.1, error], [1, 0.3, 0.4]])
-    staged_id = _staged(client, workbook, filename="vessels.xlsx")
-    layout = {"layout_profile": VESSELS_LAYOUT}
+    profile, sheet, example_sheet, cell = SHAPES[shape]
+    staged_id = _staged(client, one_sheet(sheet), filename="vessels.xlsx")
+    layout = {"layout_profile": profile}
     if read_under == "revision":
-        example = _staged(client, one_sheet([VESSELS, [0, 0.5, 0.6]]), filename="example.xlsx")
-        reviewed = {**VESSELS_LAYOUT, "series": {"select": "A01"}}
+        example = _staged(client, one_sheet(example_sheet), filename="example.xlsx")
+        reviewed = {**profile, "series": {"select": "A01"}}
         _, revision_id = _approved_revision(client, {}, example, reviewed)
         layout = {"source_profile_revision_id": revision_id}
     rows = [{"series": well, "new_run_name": f"Vessel {well}"} for well in ("A01", "A02")]
@@ -247,7 +260,7 @@ def test_a_workbook_error_cell_refuses_a_split_only_when_a_row_names_its_series(
     assert refused.status_code == 422, refused.text
     assert (refused.json()["detail"]["code"], refused.json()["detail"]["cell"]) == (
         "layout_cell_error",
-        "'Vessel 1'!C2",
+        cell,
     )
     assert _counts(engine) == before
 
@@ -265,6 +278,36 @@ def test_a_workbook_error_cell_refuses_a_split_only_when_a_row_names_its_series(
             )
         ).all()
     assert sorted(readings) == pytest.approx([0.1, 0.3])
+
+
+def test_an_upload_selecting_one_well_reads_past_an_error_cell_in_another_wells_row(splitting):
+    client, engine = splitting
+    profile, sheet, _, cell = SHAPES["key"]
+    runs = {well: _run(engine, f"Well {well}") for well in ("A01", "A02")}
+    jobs = {}
+    for well, run_id in runs.items():
+        uploaded = _plain_upload(
+            client,
+            content=one_sheet(sheet),
+            filename="wells.xlsx",
+            run_id=run_id,
+            layout_profile=json.dumps({**profile, "series": {"select": well}}),
+        )
+        assert uploaded.status_code == 202, uploaded.text
+        jobs[well] = uploaded.json()["job_id"]
+
+    _drain(engine, 2, refused=1)
+
+    with Session(engine) as db:
+        readings = db.scalars(
+            select(Measurement.value_numeric).where(Measurement.run_id == UUID(runs["A01"]))
+        ).all()
+    assert sorted(readings) == pytest.approx([0.1, 0.3])
+    failed = client.get(f"/api/ingestions/{jobs['A02']}").json()
+    assert (failed["error_code"], failed["safe_error_message"]) == (
+        "layout_cell_error",
+        f"Cell {cell}, column 'OD 600' holds the error value '#DIV/0!'.",
+    )
 
 
 def test_a_split_that_loses_its_staged_file_to_another_split_is_refused_as_consumed(

@@ -186,3 +186,13 @@ def test_a_workbook_cell_of_another_series_is_never_read():
 
     assert _readings(first) == [(1, "pH R1", 7.0), (2, "pH R1", 7.1), (3, "pH R1", 7.2)]
     assert (code, context["cell"]) == ("layout_cell_error", "'Vessel 1'!C2")
+
+
+def test_a_row_holding_only_another_series_error_value_is_read_not_blank():
+    rows = [["Time (h)", "pH R1", "pH R2"], [0, 7.0, 6.8], [None, None, Cell("#N/A", error=True)]]
+    columns = [HOURS, labelled("R1"), labelled("R2")]
+
+    result = read_ok(one_sheet(rows), sheet_profile(rows[0], columns, units="none", series="R1"))
+
+    accounting = result["metadata"]["accounting"]
+    assert (accounting["rows_read"], accounting["blank_rows"]) == (2, 0)
