@@ -47,6 +47,7 @@ class Writer:
         self.rng = rng
         self.report = report
         self.strings: dict[str, int] = {}
+        self.string_cells = 0
         self.scaled: list[str] = []
 
     def serial(self, moment: datetime, where: str) -> float:
@@ -89,9 +90,12 @@ class Writer:
                 lead, core, trail = SPACED_RE.fullmatch(value).groups()
                 text = lead + new + trail if core else value
                 index = self.strings.setdefault(text, len(self.strings))
+                self.string_cells += 1
                 return f'<c r="{at}" t="s"><v>{index}</v></c>'
             if isinstance(value, bool):
                 flag = value if keep else self.rng.random() < 0.5
+                if keep:
+                    self.report.keep("unchanged cell", str(value).upper())
                 return f'<c r="{at}" t="b"><v>{int(flag)}</v></c>'
             if isinstance(value, float):
                 number, kind = float(new), "general"
@@ -138,8 +142,10 @@ class Writer:
         items = "".join(
             f'<si><t xml:space="preserve">{escape(text)}</t></si>' for text in self.strings
         )
-        count = len(self.strings)
-        return f'{PROLOG}<sst xmlns="{MAIN}" count="{count}" uniqueCount="{count}">{items}</sst>'
+        return (
+            f'{PROLOG}<sst xmlns="{MAIN}" count="{self.string_cells}"'
+            f' uniqueCount="{len(self.strings)}">{items}</sst>'
+        )
 
 
 def kept_merges(source: Sheet, moved: dict[int, int]) -> list[Merge]:
@@ -192,10 +198,10 @@ def worksheet_part(
 def package(source: Sheet, worksheet: str, writer: Writer) -> bytes:
     """Return the workbook archive of one worksheet, the same bytes for the same parts.
 
-    The sheet keeps its name, which a layout profile finds it by.
+    The sheet keeps its name, which a layout profile finds it by. It is visible even when
+    the source hides it, because a workbook's only sheet cannot be hidden.
     """
     writer.report.keep("sheet", source.name)
-    state = ' state="hidden"' if source.hidden else ""
     date1904 = ' date1904="1"' if source.date1904 else ""
     parts = {
         "[Content_Types].xml": (
@@ -216,7 +222,7 @@ def package(source: Sheet, worksheet: str, writer: Writer) -> bytes:
         ),
         "xl/workbook.xml": (
             f'{PROLOG}<workbook xmlns="{MAIN}" xmlns:r="{RELATIONS}"><workbookPr{date1904}/>'
-            f'<sheets><sheet name={quoteattr(source.name)} sheetId="1"{state} r:id="rId1"/>'
+            f'<sheets><sheet name={quoteattr(source.name)} sheetId="1" r:id="rId1"/>'
             "</sheets></workbook>"
         ),
         "xl/_rels/workbook.xml.rels": (

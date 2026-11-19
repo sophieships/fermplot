@@ -5,10 +5,14 @@ no input value: outside those rows and the kept preamble key, no source value re
 from the skeleton. A layout profile reads the skeleton as it reads the source.
 """
 
+import contextlib
+import io
 import os
+import re
 import subprocess
 import sys
 import zipapp
+import zipfile
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
@@ -25,7 +29,9 @@ BACKEND = REPO_ROOT / "backend"
 SCRIPT_DIR = REPO_ROOT / "scripts/layout_skeleton"
 sys.path.insert(0, str(SCRIPT_DIR))
 import skeleton_cli  # noqa: E402
+import skeleton_workbook  # noqa: E402
 from skeleton_reading import SkeletonRefused  # noqa: E402
+from skeleton_sheet import as_span  # noqa: E402
 from skeleton_workbook import skeletonize_workbook  # noqa: E402
 
 SEEDS = (0, 1, 2, 3, 4)
@@ -209,14 +215,14 @@ def test_sorted_time_columns_stay_sorted(seed):
         assert len(set(times)) == len(times)
 
 
-def test_the_date_system_and_a_hidden_sheet_are_kept():
+def test_the_date_system_is_kept_and_a_hidden_sheet_is_written_visible():
     rows = [["Stamp", "pH"], [START, 7.0], [START + timedelta(days=400), 7.2]]
-    source = one_sheet(rows, date1904=True, state="hidden")
+    source = one_sheet(rows, date1904=True, state="veryHidden")
 
     skeleton = skeletonize_workbook(source, seed=0)
 
     (_, before), (after_parts, after) = _cells(source), _cells(skeleton.data)
-    assert (after_parts.date1904, after_parts.sheet_hidden) == (True, True)
+    assert (after_parts.date1904, after_parts.sheet_hidden) == (True, False)
     assert [type(after[(row, 0)]) for row in (1, 2)] == [datetime, datetime]
     assert after[(2, 0)] - after[(1, 0)] == before[(2, 0)] - before[(1, 0)]
     assert {after[(1, 0)], after[(2, 0)]}.isdisjoint({before[(1, 0)], before[(2, 0)]})
@@ -235,6 +241,90 @@ def test_mask_headers_replaces_the_header_and_group_labels_and_keeps_the_units()
     assert {p: c for p, c in after.items() if p[0] == 5} == {
         p: c for p, c in before.items() if p[0] == 5
     }
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_a_masked_header_never_takes_another_header_text(seed):
+    source = one_sheet([["A", "B", "C"], [0.0, 7.0, 1.0], [1.0, 7.1, 2.0]])
+
+    skeleton = skeletonize_workbook(source, mask_headers=True, seed=seed)
+
+    _, after = _cells(skeleton.data)
+    assert {after[(0, column)] for column in range(3)}.isdisjoint({"A", "B", "C"})
+
+
+def test_masked_date_shaped_headers_are_replaced_as_text():
+    header = ["Time (h)", "pH", "DO", "Air", "Feed", "Base", "0001-01-01", "9999-12-31"]
+    source = one_sheet([header, [float(n) for n in range(8)], [float(n + 1) for n in range(8)]])
+
+    skeleton = skeletonize_workbook(source, mask_headers=True, seed=0)
+
+    _, after = _cells(skeleton.data)
+    assert {after[(0, 6)], after[(0, 7)]}.isdisjoint({"0001-01-01", "9999-12-31"})
+
+
+def test_a_kept_boolean_header_cell_is_reported():
+    source = one_sheet([["Time (h)", True], [0.0, 7.0], [1.0, 7.1]])
+
+    skeleton = skeletonize_workbook(source, seed=0)
+
+    assert _cells(skeleton.data)[1][(0, 1)] is True
+    assert ("unchanged cell", "TRUE") in skeleton.report.kept
+
+
+@pytest.mark.parametrize("seed", range(400, 440))
+def test_a_shifted_date_keeps_no_month_and_day(seed):
+    days = [datetime.fromisoformat("2024-04-17T00:00"), datetime.fromisoformat("2024-04-18T00:00")]
+    source = one_sheet([["Stamp", "pH"], [days[0], 7.0], [days[1], 7.1]])
+
+    skeleton = skeletonize_workbook(source, seed=seed)
+
+    _, after = _cells(skeleton.data)
+    assert {(after[(r, 0)].month, after[(r, 0)].day) for r in (1, 2)} & {(4, 17), (4, 18)} == set()
+
+
+@pytest.mark.parametrize("seed", range(60))
+def test_times_of_day_keep_their_order_across_midnight(seed):
+    clocks = [time(21, 45), time(22, 15), time(22, 45), time(23, 15), time(23, 45)]
+    source = one_sheet([["Clock", "pH"], *([clock, 7.0] for clock in clocks)])
+
+    skeleton = skeletonize_workbook(source, seed=seed)
+
+    _, after = _cells(skeleton.data)
+    written = [after[(row, 0)] for row in range(1, 6)]
+    assert written == sorted(written)
+
+
+def test_times_and_durations_of_one_column_keep_their_order():
+    times = [time(20), timedelta(hours=21), time(22)]
+    source = one_sheet([["Clock", "pH"], *([cell, 7.0] for cell in times)])
+    written = []
+
+    for seed in range(80):
+        with contextlib.suppress(SkeletonRefused):
+            _, after = _cells(skeletonize_workbook(source, seed=seed).data)
+            written.append([as_span(after[(row, 0)]) for row in (1, 2, 3)])
+
+    assert written
+    assert all(spans == sorted(spans) for spans in written)
+
+
+def test_times_of_day_that_span_the_day_are_refused():
+    rows = [["Clock", "pH"], [time(0, 1), 7.0], [], [time(12), 7.1], [time(23, 59), 7.2]]
+
+    with pytest.raises(SkeletonRefused, match="span the day"):
+        skeletonize_workbook(one_sheet(rows), seed=0)
+
+
+def test_the_shared_strings_count_every_text_cell():
+    rows = [["Sample", "pH"], *(["S-01", 7.0 + i / 10] for i in range(3))]
+
+    data = skeletonize_workbook(one_sheet(rows), seed=0).data
+
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        sheet = archive.read("xl/worksheets/sheet1.xml").decode()
+        strings = archive.read("xl/sharedStrings.xml").decode()
+    assert re.search(r'<sst [^>]*count="(\d+)"', strings)[1] == str(sheet.count('t="s"'))
 
 
 def test_the_same_seed_gives_the_same_workbook_and_another_seed_does_not():
@@ -269,6 +359,39 @@ def test_command_writes_the_sheet_next_to_the_input_and_prints_the_kept_text(tmp
     assert "group label: Culture | Gas" in printed
     assert "preamble key: Operator" in printed
     assert "Alice" not in printed
+
+
+def test_command_escapes_kept_text_a_terminal_would_act_on(tmp_path, capsys):
+    source = tmp_path / "export.xlsx"
+    source.write_bytes(one_sheet([["Time (h)", "pH\u202eHIDDEN"], [0.0, 7.0], [1.0, 7.1]]))
+
+    assert skeleton_cli.main([str(source), "--seed", "0"]) == 0
+
+    printed = capsys.readouterr().out
+    assert "\u202e" not in printed
+    assert "'pH\\u202eHIDDEN'" in printed
+
+
+def test_command_reports_each_kept_text_that_prints_alike(tmp_path, capsys):
+    source = tmp_path / "export.xlsx"
+    rows = [["marker\ntext", "'marker\\ntext'", "pH"], [0.0, 1.0, 7.0], [1.0, 2.0, 7.1]]
+    source.write_bytes(one_sheet(rows))
+
+    assert skeleton_cli.main([str(source), "--seed", "0"]) == 0
+
+    assert capsys.readouterr().out.count("'marker\\ntext'") == 2
+
+
+def test_command_refuses_a_workbook_over_the_bound_before_reading_it(tmp_path, capsys, monkeypatch):
+    source = tmp_path / "export.xlsx"
+    source.write_bytes(one_sheet([["Time (h)", "pH"], [0.0, 7.0], [1.0, 7.1]]))
+    monkeypatch.setattr(skeleton_workbook, "MAX_BYTES", 100)
+    monkeypatch.setattr(Path, "read_bytes", lambda path: pytest.fail(f"read {path}"))
+
+    assert skeleton_cli.main([str(source), "--seed", "0"]) == 2
+
+    assert "at most 100 are read" in capsys.readouterr().err
+    assert not (tmp_path / "export.skeleton.xlsx").exists()
 
 
 def test_command_names_the_worksheets_when_a_workbook_holds_several(tmp_path, capsys):

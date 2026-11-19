@@ -17,6 +17,11 @@ NEEDS_BACKEND = (
 )
 
 
+def shown(text: str) -> str:
+    """Return kept text as printed: quoted with escapes when a terminal would act on it."""
+    return text if text.isprintable() else repr(text)
+
+
 def print_report(output: Path, report: Report) -> None:
     """Print where the skeleton went and every piece of text it kept."""
     print(f"Wrote {output}")
@@ -38,13 +43,14 @@ def print_report(output: Path, report: Report) -> None:
         "fraction",
         "unchanged cell",
     ):
-        items = list(dict.fromkeys(text for kept_role, text in report.kept if kept_role == role))
+        texts = dict.fromkeys(text for kept_role, text in report.kept if kept_role == role)
+        items = [shown(text) for text in texts]
         if items:
             print(f"  {role}: " + " | ".join(items))
     print("Every other value was replaced.")
 
 
-def workbook_skeleton(data: bytes, **options: object) -> tuple[bytes, Report]:
+def workbook_skeleton(source: Path, **options: object) -> tuple[bytes, Report]:
     """Return the skeleton of one worksheet and the text it kept.
 
     Raises:
@@ -52,10 +58,10 @@ def workbook_skeleton(data: bytes, **options: object) -> tuple[bytes, Report]:
     """
     try:
         # Imported here: a delimited export needs the standard library alone.
-        from skeleton_workbook import skeletonize_workbook
+        from skeleton_workbook import read_workbook, skeletonize_workbook
     except ImportError as error:
         raise SkeletonRefused(NEEDS_BACKEND.format(error=error)) from error
-    skeleton = skeletonize_workbook(data, **options)
+    skeleton = skeletonize_workbook(read_workbook(source), **options)
     return skeleton.data, skeleton.report
 
 
@@ -96,7 +102,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if workbook:
             data, report = workbook_skeleton(
-                source.read_bytes(),
+                source,
                 sheet=args.sheet,
                 rows=args.rows,
                 mask_headers=args.mask_headers,

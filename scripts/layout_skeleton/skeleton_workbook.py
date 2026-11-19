@@ -12,19 +12,25 @@ from __future__ import annotations
 
 import math
 import random
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, time, timedelta
 from decimal import localcontext
+from itertools import pairwise
+from pathlib import Path
 
+from app.core.layout_profile.container import MAX_BYTES
 from app.core.layout_profile.workbook_cells import raw_text
 from app.core.layout_profile.xlsx_sheet import column_letters, reference
 from skeleton_layout import Layout
 from skeleton_reading import SPACE, SkeletonRefused
-from skeleton_rewrite import Report, input_values, plan
-from skeleton_sheet import Sheet, as_moment, only_worksheet, read_sheet
+from skeleton_rewrite import Report, header_texts, input_values, plan
+from skeleton_sheet import Sheet, as_moment, as_span, only_worksheet, parse_span, read_sheet
 from skeleton_times import DURATION_RE
-from skeleton_values import has_word_character, parse_number
-from skeleton_xlsx import Writer, hidden_spans, kept_merges, package, worksheet_part
+from skeleton_values import ATTEMPTS, has_word_character, parse_number
+from skeleton_xlsx import DAY, Writer, hidden_spans, kept_merges, package, worksheet_part
+
+CLOCK_ROOM = timedelta(hours=4)
 
 
 @dataclass
@@ -63,6 +69,54 @@ class WrittenValues(set):
             return True
         found = written_variants(text) if isinstance(text, str) else []
         return any(super(WrittenValues, self).__contains__(variant) for variant in found)
+
+
+def read_workbook(path: Path) -> bytes:
+    """Return a workbook's bytes, refusing one over the reader's bound before reading it."""
+    size = path.stat().st_size
+    if size > MAX_BYTES:
+        raise SkeletonRefused(f"the workbook is {size} bytes; at most {MAX_BYTES} are read")
+    return path.read_bytes()
+
+
+def clock_cells(source: Sheet, kept: list[int]) -> list[tuple[int, int, bool]]:
+    """Return each time cell of the columns holding a time of day, in order.
+
+    Each is its kept row and column, and whether it is a time of day, not a duration.
+    Refuses a column whose times of day span so much of the day that every shift that
+    keeps their order keeps them close to their own times.
+
+    Raises:
+        SkeletonRefused: When a column's times of day leave less than `CLOCK_ROOM` of the day.
+    """
+    table = [(new_row, row) for new_row, row in enumerate(kept) if row >= source.layout.data_start]
+    cells = []
+    for column in range(source.width):
+        values = [(new_row, source.rows[row][column]) for new_row, row in table]
+        clocks = [as_span(value) for _, value in values if isinstance(value, time)]
+        if not clocks:
+            continue
+        if max(clocks) - min(clocks) > DAY - CLOCK_ROOM:
+            where = reference(source.name, source.layout.data_start, column)
+            raise SkeletonRefused(f"{where}: its times of day span the day; no shift hides them")
+        cells += [
+            (new_row, column, isinstance(value, time))
+            for new_row, value in values
+            if isinstance(value, (time, timedelta))
+        ]
+    return cells
+
+
+def clock_steps(spans: Iterable[tuple[int, timedelta]]) -> dict[int, list[bool]]:
+    """Return, per column, whether each time falls at or after the one above it.
+
+    A shift that carries some times of a column past midnight and not others reverses a
+    step, which a layout reads as the clock restarting.
+    """
+    columns: dict[int, list[timedelta]] = {}
+    for column, span in spans:
+        columns.setdefault(column, []).append(span)
+    return {column: [a <= b for a, b in pairwise(found)] for column, found in columns.items()}
 
 
 def header_rows(layout: Layout, mask_headers: bool) -> tuple[set[int], set[int]]:
@@ -120,15 +174,20 @@ def check(
     """
     copy = read_sheet(data, source.name)
     moved = {row: new_row for new_row, row in enumerate(kept)}
-    same = (copy.layout, copy.hidden, copy.date1904, len(copy.rows), copy.width)
-    if same != (source.layout, source.hidden, source.date1904, len(kept), source.width):
+    same = (copy.layout, copy.date1904, len(copy.rows), copy.width)
+    if same != (source.layout, source.date1904, len(kept), source.width):
         raise SkeletonRefused("the skeleton reads as another table; nothing could be kept safely")
     if sorted(copy.merges) != sorted(kept_merges(source, moved)):
         raise SkeletonRefused("the skeleton lost a merged range")
     hidden = {moved[row] for row in source.facts.hidden_rows if row in moved}
     if copy.facts.hidden_rows != hidden or hidden_spans(copy.facts) != hidden_spans(source.facts):
         raise SkeletonRefused("the skeleton lost a hidden row or column")
+    cells = clock_cells(source, kept)
+    before = clock_steps((c, as_span(source.rows[kept[r]][c])) for r, c, _ in cells)
+    if clock_steps((c, as_span(copy.rows[r][c])) for r, c, _ in cells) != before:
+        raise SkeletonRefused("the skeleton moved a time of day past midnight")
     unchanged, masked = header_rows(source.layout, mask_headers)
+    headers = header_texts(source.tokens(), source.layout)
     structure = unchanged | masked
     others = [r for r in range(len(source.rows)) if r not in structure]
     values = [source.rows[r][c] for r in others for c in range(source.width)]
@@ -146,7 +205,8 @@ def check(
             if row in unchanged:
                 copied = new != old
             elif row in masked:
-                copied = new == old and isinstance(new, str) and has_word_character(new)
+                held = isinstance(new, str) and (new == old or new.strip(SPACE) in headers)
+                copied = held and has_word_character(new)
             elif isinstance(new, str):
                 core = new.strip(SPACE)
                 rest = core
@@ -193,7 +253,18 @@ def skeletonize_workbook(
         rng = random.Random(seed)
         exclude = WrittenValues(input_values(table, source.layout))
         chosen = [table[row] for row in kept]
-        planned, report = plan(chosen, source.layout, mask_headers, rng, exclude)
+        cells = clock_cells(source, kept)
+        before = clock_steps((c, as_span(source.rows[kept[r]][c])) for r, c, _ in cells)
+        for _ in range(ATTEMPTS):
+            planned, report = plan(chosen, source.layout, mask_headers, rng, exclude)
+            spans = ((c, parse_span(planned[r][c]), clock) for r, c, clock in cells)
+            if (
+                clock_steps((c, span % DAY if clock else span) for c, span, clock in spans)
+                == before
+            ):
+                break
+        else:
+            raise SkeletonRefused("no shift keeps every time of day on its side of midnight")
         written = write(source, kept, planned, rng, report, mask_headers)
     check(source, kept, written, exclude, report, mask_headers)
     return WorkbookSkeleton(written, name, report)

@@ -153,6 +153,12 @@ def input_values(table: Sequence[Sequence[str]], layout: Layout) -> list[str]:
     return values
 
 
+def header_texts(table: Sequence[Sequence[str]], layout: Layout) -> set[str]:
+    """Return the text of every header and group label cell, which a masked cell never takes."""
+    rows = [row for row in (layout.groups, layout.header) if row is not None]
+    return {core for row in rows for core in table[row] if core}
+
+
 def plan(
     table: Sequence[Sequence[str]],
     layout: Layout,
@@ -176,7 +182,10 @@ def plan(
 
     shifter = TimeShifter((core for core in exclude if kind(core) == "time"), rng, exclude)
     numbers: dict[str, NumberColumn] = {"preamble": NumberColumn(rng, exclude)}
-    texts = {scope: TextColumn(rng, exclude) for scope in ("preamble", "header")}
+    texts = {
+        "preamble": TextColumn(rng, exclude),
+        "header": TextColumn(rng, type(exclude)(exclude | header_texts(table, layout))),
+    }
     for column, tokens in sorted(columns.items()):
         numbers[f"column {column}"] = NumberColumn(rng, exclude)
         numbers[f"column {column}"].prepare([t for t in tokens if kind(t) == "number"])
