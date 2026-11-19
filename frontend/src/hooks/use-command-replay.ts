@@ -32,11 +32,12 @@ function memoryHold(): CommandHold {
 /**
  * Serializes command attempts and retains the key of an uncertain result for replay. An
  * attempt is held from its start when nothing else is, so a page that unloads before the
- * answer still finds it in a durable hold.
+ * answer still finds it in a durable hold. A durable hold keeps only the newest attempt.
  */
 export function useCommandReplay(durable?: CommandHold) {
   const [memory] = useState(memoryHold);
   const hold = durable ?? memory;
+  const newestOnly = durable !== undefined;
   const running = useRef(false);
   const mounted = useRef(true);
   useEffect(() => {
@@ -55,7 +56,9 @@ export function useCommandReplay(durable?: CommandHold) {
         const held = hold.read();
         if (held?.signature === signature) return held;
         const attempt = { signature, key: newIdempotencyKey() };
-        if (held === null) hold.write(attempt);
+        // A durable hold is sent again on the next mount, so a command the person sent
+        // another in place of must leave it.
+        if (held === null || newestOnly) hold.write(attempt);
         return attempt;
       },
       confirm(attempt: RetainedCommand) {
@@ -73,6 +76,6 @@ export function useCommandReplay(durable?: CommandHold) {
       },
       isMounted: () => mounted.current,
     }),
-    [hold]
+    [hold, newestOnly]
   );
 }

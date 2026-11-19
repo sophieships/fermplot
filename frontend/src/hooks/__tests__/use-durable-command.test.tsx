@@ -94,6 +94,20 @@ it.each([
   expect(store.size).toBe(0);
 });
 
+it('never sends a lost command again after another was sent in its place', async () => {
+  send.mockRejectedValueOnce(new NetworkError('Response lost'));
+  send.mockResolvedValueOnce({ id: 'made' });
+  const first = mount();
+  await act(() => first.result.current.run({ name: 'A' }));
+  await act(() => first.result.current.run({ name: 'B' }));
+  first.unmount();
+
+  mount();
+  await settle();
+  expect(send.mock.calls.map(([body]) => body.name)).toEqual(['A', 'B']);
+  expect(store.size).toBe(0);
+});
+
 it('gives two inputs, or two targets, different keys', async () => {
   send.mockRejectedValue(new NetworkError('Response lost'));
   const view = mount('target-1');
