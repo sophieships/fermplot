@@ -358,7 +358,7 @@ def backend_alive(engine, pid: int, started: datetime, name: str) -> bool:
 
 def job_loop_kinds(monkeypatch, tmp_path) -> dict[str, JobKind]:
     """Return each kind the worker gives a loop, keyed by kind name."""
-    for setting in ("ATTEMPT_LEASE", "HEARTBEAT", "SQL_DEADLINE", "WALL_DEADLINE"):
+    for setting in ("JOB_LEASE", "HEARTBEAT", "SQL_DEADLINE", "WALL_DEADLINE"):
         monkeypatch.delenv(f"RESPONSE_{setting}_SECONDS", raising=False)
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     loop = mock.MagicMock()
