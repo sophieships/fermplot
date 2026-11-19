@@ -12,8 +12,8 @@ from app.db.database import SessionLocal
 from app.models.domain import Measurement, MeasurementChannel
 from app.services import measurement_channels
 from app.services.channel_series import read_channel_series
-from tests.test_curation_reprocess import _upload_and_ingest
-from tests.test_point_override_writes import GLUCOSE, Curation, _cell
+from tests.test_curation_reprocess import _point, _upload_and_ingest
+from tests.test_point_override_writes import GLUCOSE, Curation
 from tests.unit_resolution_support import INGEST_WORKSPACE_ID, prepare_catalog
 
 EVERY_QUALITY = ["good", "suspect", "bad", "unknown"]
@@ -44,23 +44,11 @@ def _points(read) -> dict[tuple[str, int], tuple[float, str]]:
     }
 
 
-def _curated_rows(run_id: str) -> dict[tuple[str, int], tuple[float, str]]:
-    with SessionLocal() as db:
-        return {
-            (row.observation_origin["column_name"], row.observation_origin["row_index"]): (
-                row.value_numeric,
-                row.quality,
-            )
-            for row in db.scalars(select(Measurement).where(Measurement.run_id == UUID(run_id)))
-            if row.observation_origin["column_name"] == GLUCOSE
-        }
-
-
 @pytest.mark.integration
-def test_points_are_the_curated_rows_after_marks_edits_and_a_reversal(ingested, actor):
+def test_points_carry_the_overrides_after_marks_edits_and_a_reversal(ingested, actor):
     payload, curation = ingested
     source_id = payload["data_source_id"]
-    first, second = _cell(source_id, GLUCOSE, 0), _cell(source_id, GLUCOSE, 1)
+    first, second = _point(source_id, GLUCOSE, 0), _point(source_id, GLUCOSE, 1)
     curation.mark("mark-invalid", first)
     edit_id = curation.edit(first, 14.0)
     curation.mark("mark-suspect", first, second)
@@ -69,9 +57,8 @@ def test_points_are_the_curated_rows_after_marks_edits_and_a_reversal(ingested, 
 
     points = _points(_read(actor, payload["run_id"], qualities=EVERY_QUALITY))
 
-    assert points[(GLUCOSE, 0)] == (13.0, "bad")
+    assert points[(GLUCOSE, 0)] == (13.0, "suspect")
     assert points[(GLUCOSE, 1)] == (15.5, "suspect")
-    assert points == _curated_rows(payload["run_id"])
 
 
 @pytest.mark.integration
@@ -130,7 +117,7 @@ def test_chunks_of_one_column_read_as_one_series(
 @pytest.mark.integration
 def test_unselected_quality_leaves_the_point_out_and_counts_it(ingested, actor):
     payload, curation = ingested
-    curation.mark("mark-invalid", _cell(payload["data_source_id"], GLUCOSE, 0))
+    curation.mark("mark-invalid", _point(payload["data_source_id"], GLUCOSE, 0))
 
     read = _read(actor, payload["run_id"], qualities=["good"])
 

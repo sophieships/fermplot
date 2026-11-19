@@ -7,42 +7,33 @@ from uuid import uuid4
 
 import pytest
 
-from app.models.domain import Measurement, MeasurementType, MetricMapping, Unit
-from app.services.audit_snapshots import (
-    mapping_snapshot,
-    measurement_snapshot,
-    restore_mapping_state,
-)
+from app.models.domain import MeasurementType, MetricMapping, Unit
+from app.services.audit_snapshots import mapping_snapshot, restore_mapping_state
+from app.services.curation.points import CurationPoint
+from app.services.curation_target_identity import SourceCell
 
 
 def test_measurement_state_round_trips_through_json():
     measurement_type_id = uuid4()
-    measurement = Measurement(
-        id=uuid4(),
+    point = CurationPoint(
+        cell=SourceCell(uuid4(), "OD 600", 4),
+        run_id=uuid4(),
         measurement_type_id=measurement_type_id,
         measurement_type_version=7,
-        time_hours=3.5,
+        unit="AU",
         quality="suspect",
-        value_numeric=1.25,
-        measurement_metadata={
-            "variable_name": "od600",
-            "nested": {"flag": True, "threshold": 1.0},
-        },
+        value=1.25,
     )
 
-    snapshot = measurement_snapshot(measurement)
+    snapshot = point.snapshot()
     restored = json.loads(json.dumps(snapshot, sort_keys=True))
 
     assert restored == {
-        "id": str(measurement.id),
+        "data_source_id": str(point.cell.data_source_id),
+        "column_name": "OD 600",
+        "row_index": 4,
         "quality": "suspect",
         "value_numeric": 1.25,
-        "value_text": None,
-        "value_json": None,
-        "measurement_metadata": {
-            "variable_name": "od600",
-            "nested": {"flag": True, "threshold": 1.0},
-        },
         "measurement_type_id": str(measurement_type_id),
         "measurement_type_version": 7,
     }

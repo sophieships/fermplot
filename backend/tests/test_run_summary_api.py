@@ -30,7 +30,8 @@ from app.schemas.run_summaries import SPARKLINE_MAX_POINTS
 from tests.downsample_reference import downsample_series
 from tests.database_synchronization import _count_statements
 from tests.test_curation_reprocess import _upload_and_ingest
-from tests.test_point_override_writes import GLUCOSE, Curation, _cell
+from tests.test_curation_reprocess import _point
+from tests.test_point_override_writes import GLUCOSE, Curation
 from tests.unit_resolution_support import authorize_ingest_api_key, prepare_catalog
 
 # Points per seeded run for the headline metric; past SPARKLINE_MAX_POINTS so decimation runs.
@@ -863,8 +864,8 @@ def test_run_summary_reads_points_as_curation_left_them(
     before = _glucose_summary(client, monkeypatch, payload["run_id"])
 
     curation = Curation(client, monkeypatch)
-    curation.mark("mark-invalid", _cell(source_id, GLUCOSE, 1))
-    curation.edit(_cell(source_id, GLUCOSE, 0), 14.0)
+    curation.mark("mark-invalid", _point(source_id, GLUCOSE, 1))
+    curation.edit(_point(source_id, GLUCOSE, 0), 14.0)
     after = _glucose_summary(client, monkeypatch, payload["run_id"])
 
     assert [metric["value"] for metric in before["metrics"]] == [15.0, 15.0]

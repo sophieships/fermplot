@@ -156,7 +156,6 @@ CURATION_ACTION_FIELDS = (
     "actor",
     "reason",
     "note",
-    "affected_measurement_ids",
     "target_identity",
     "selection_query",
     "before_state",

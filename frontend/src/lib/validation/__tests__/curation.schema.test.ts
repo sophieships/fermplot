@@ -3,7 +3,6 @@ import { CurationActionSchema, CurationMutationResponseSchema } from '../curatio
 
 const RUN_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const ACTION_ID = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
-const MEASUREMENT_ID = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
 
 const action = {
   id: ACTION_ID,
@@ -11,7 +10,6 @@ const action = {
   status: 'applied',
   actor: 'curator',
   affected_count: 1,
-  affected_measurement_ids: [MEASUREMENT_ID],
 };
 
 describe('curation mutation response', () => {

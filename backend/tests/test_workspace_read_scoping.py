@@ -176,7 +176,6 @@ def _seed_workspace_read_rows(database_url: str) -> dict[str, str]:
                     status="applied",
                     actor="workspace-read-test",
                     reason="Verify workspace read isolation",
-                    affected_measurement_ids=[str(measurement.id)],
                     audit_target_metadata={"run_ids": [str(run.id)]},
                 )
                 db.add_all([raw, measurement, phase, assay, curation])

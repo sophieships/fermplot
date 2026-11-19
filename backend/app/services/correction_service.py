@@ -5,19 +5,10 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from uuid import UUID
 
-from sqlalchemy import null
 from sqlalchemy.orm import Session
 
 from app.core.quality import validate_quality_value
-from app.models.domain import (
-    CurationAction,
-    IngestionJob,
-    Measurement,
-    DataSource,
-    MeasurementNormalized,
-    MeasurementRaw,
-    MetricMapping,
-)
+from app.models.domain import CurationAction, DataSource, IngestionJob, MetricMapping
 from app.services.audit import log_event, savepoint
 from app.services.audit_context import AuditContext
 from app.services.audit_snapshots import (
@@ -25,26 +16,22 @@ from app.services.audit_snapshots import (
     MeasurementListState,
     MeasurementSnapshot,
     coerce_uuid,
-    measurement_snapshot,
 )
 from app.services.curation.actions import record_curation_action
+from app.services.curation.points import CurationPoint, lock_cell_sources, read_points
 from app.services.curation.remap_handler import RemapHandler, RemapTarget
 from app.services.curation.reversal_targets import reversal_targets
-from app.services.curation_target_identity import measurement_target_identities
+from app.services.curation_target_identity import SourceCell
 from app.services.curation_errors import (
     CurationConflictError,
     CurationNotFoundError,
     CurationValidationError,
 )
-from app.services.point_overrides import write_point_overrides
+from app.services.point_overrides import sets_quality, sets_value, write_point_overrides
 from app.workers.ingestion import enqueue_remap_metric_job, enqueue_reverse_remap_job
 
-_UNSET = object()
-_MUTATING_ACTIONS = frozenset({"mark_invalid", "mark_suspect", "restore_quality", "edit_value"})
-
-
 class CorrectionService:
-    """Apply and journal user-facing corrections to curated measurements."""
+    """Apply and journal user-facing corrections to stored points."""
 
     def __init__(
         self,
@@ -59,16 +46,16 @@ class CorrectionService:
 
     def mark_invalid(
         self,
-        measurement_ids: Iterable[str | UUID],
+        cells: Iterable[SourceCell],
         *,
         ctx: AuditContext,
         reason: str,
         selection_query: Mapping[str, JsonValue] | None = None,
     ) -> CurationAction:
-        """Mark curated measurements as bad."""
+        """Mark points as bad."""
         return self._apply_quality_action(
             "mark_invalid",
-            measurement_ids,
+            cells,
             quality="bad",
             ctx=ctx,
             reason=reason,
@@ -77,16 +64,16 @@ class CorrectionService:
 
     def mark_suspect(
         self,
-        measurement_ids: Iterable[str | UUID],
+        cells: Iterable[SourceCell],
         *,
         ctx: AuditContext,
         reason: str,
         selection_query: Mapping[str, JsonValue] | None = None,
     ) -> CurationAction:
-        """Mark curated measurements as suspect."""
+        """Mark points as suspect."""
         return self._apply_quality_action(
             "mark_suspect",
-            measurement_ids,
+            cells,
             quality="suspect",
             ctx=ctx,
             reason=reason,
@@ -95,17 +82,17 @@ class CorrectionService:
 
     def restore_quality(
         self,
-        measurement_ids: Iterable[str | UUID],
+        cells: Iterable[SourceCell],
         *,
         ctx: AuditContext,
         reason: str,
         quality: str = "good",
         selection_query: Mapping[str, JsonValue] | None = None,
     ) -> CurationAction:
-        """Restore curated measurements to a valid quality value."""
+        """Restore points to a valid quality value."""
         return self._apply_quality_action(
             "restore_quality",
-            measurement_ids,
+            cells,
             quality=quality,
             ctx=ctx,
             reason=reason,
@@ -114,25 +101,26 @@ class CorrectionService:
 
     def add_deviation_note(
         self,
-        measurement_ids: Iterable[str | UUID],
+        cells: Iterable[SourceCell],
         *,
         ctx: AuditContext,
         note: str,
         reason: str | None = None,
         selection_query: Mapping[str, JsonValue] | None = None,
     ) -> CurationAction:
-        """Record a note without mutating curated measurement values."""
-        measurements = self._load_measurements(measurement_ids)
+        """Record a note on points without changing them."""
+        points = self._load_points(cells)
         with savepoint(self._db):
-            snapshots = [measurement_snapshot(measurement) for measurement in measurements]
-            state: MeasurementListState = {"measurements": snapshots}
+            state: MeasurementListState = {
+                "measurements": [point.snapshot() for point in points]
+            }
             return record_curation_action(
                 self._db,
                 action_type="add_deviation_note",
                 ctx=ctx,
                 reason=reason,
                 note=note,
-                measurements=measurements,
+                points=points,
                 before_state=state,
                 after_state=state,
                 selection_query=selection_query,
@@ -142,74 +130,52 @@ class CorrectionService:
 
     def edit_value(
         self,
-        measurement_id: str | UUID,
+        cell: SourceCell,
         *,
         ctx: AuditContext,
         reason: str,
-        value_numeric: float | None | object = _UNSET,
-        value_text: str | None | object = _UNSET,
-        value_json: JsonValue | object = _UNSET,
+        value_numeric: float,
+        measurement_type_id: UUID,
+        unit: str | None,
     ) -> CurationAction:
-        """Edit curated value fields while preserving before-state for reversal."""
-        updates = {
-            field: value
-            for field, value in {
-                "value_numeric": value_numeric,
-                "value_text": value_text,
-                "value_json": value_json,
-            }.items()
-            if value is not _UNSET
-        }
-        if not updates:
-            raise CurationValidationError("edit_value requires at least one value field")
-        non_null_updates = [field for field, value in updates.items() if value is not None]
-        if len(non_null_updates) != 1:
-            raise CurationValidationError("edit_value requires exactly one non-null value field")
+        """Set the value of one point that holds a number.
 
-        measurement = self._load_measurements(
-            [measurement_id],
-            lock_data_sources=True,
-        )[0]
-        target_field = non_null_updates[0]
-        if getattr(measurement, target_field) is None:
+        Args:
+            cell: Source cell of the point.
+            ctx: Who makes the edit.
+            reason: Why the value is edited.
+            value_numeric: The new value, in the unit the caller read for the point.
+            measurement_type_id: Metric the caller read for the point.
+            unit: Unit symbol the caller read for the point.
+
+        Raises:
+            CurationConflictError: ``point_channel_changed`` if the point is now on another
+                metric or in another unit, with the current ones.
+            CurationValidationError: ``value_kind_change`` if the point holds no number.
+        """
+        point = self._load_points([cell])[0]
+        if (point.measurement_type_id, point.unit) != (measurement_type_id, unit):
+            raise CurationConflictError(
+                "The point's metric or unit changed after it was read",
+                "point_channel_changed",
+                message=(
+                    "The metric or unit of this measurement changed after it was loaded. "
+                    "Review the measurement again before editing its value."
+                ),
+                measurement_type_id=str(point.measurement_type_id),
+                unit=point.unit,
+            )
+        if point.value is None:
             raise CurationValidationError(
                 "An edit cannot change the measurement's value kind", "value_kind_change"
             )
-        with savepoint(self._db):
-            before = [measurement_snapshot(measurement)]
-            for field in ("value_numeric", "value_text", "value_json"):
-                if field == target_field:
-                    setattr(measurement, field, updates[field])
-                else:
-                    self._clear_value_field(measurement, field)
-            after = [measurement_snapshot(measurement)]
-            before_state: MeasurementListState = {"measurements": before}
-            after_state: MeasurementListState = {"measurements": after}
-            identities = measurement_target_identities(self._db, [measurement])
-            action = record_curation_action(
-                self._db,
-                action_type="edit_value",
-                ctx=ctx,
-                reason=reason,
-                note=None,
-                measurements=[measurement],
-                target_identity=identities,
-                before_state=before_state,
-                after_state=after_state,
-                audit_metadata_extra={
-                    "changed_run_ids": self._changed_run_ids(
-                        [measurement],
-                        before,
-                        after,
-                    )
-                },
-                workspace_id=self._workspace_id,
-                log_event_fn=log_event,
-            )
-            write_point_overrides(
-                self._db, action=action, identities=identities, snapshots=after
-            )
-            return action
+        return self._record_change(
+            "edit_value",
+            [point],
+            [{**point.snapshot(), "value_numeric": value_numeric}],
+            ctx=ctx,
+            reason=reason,
+        )
 
     def queue_remap(
         self,
@@ -272,54 +238,38 @@ class CorrectionService:
                 workspace_id=self._workspace_id,
             )
 
-        measurements, snapshots = reversal_targets(
+        restores_quality = sets_quality(action.action_type)
+        restores_value = sets_value(action.action_type)
+        points, snapshots = reversal_targets(
             self._db,
             action,
-            restores_measurements=action.action_type in _MUTATING_ACTIONS,
+            restores_measurements=restores_quality or restores_value,
         )
-        with savepoint(self._db):
-            before = [measurement_snapshot(measurement) for measurement in measurements]
-
-            for measurement, snapshot in zip(measurements, snapshots, strict=True):
-                self._restore_measurement_snapshot(measurement, snapshot)
-
-            after = [measurement_snapshot(measurement) for measurement in measurements]
-            before_state: MeasurementListState = {"measurements": before}
-            after_state: MeasurementListState = {"measurements": after}
-            identities = measurement_target_identities(self._db, measurements)
-            reversal = record_curation_action(
-                self._db,
-                action_type="reverse_action",
-                ctx=ctx,
-                reason=reason,
-                note=None,
-                measurements=measurements,
-                target_identity=identities,
-                before_state=before_state,
-                after_state=after_state,
-                reversed_action_id=action.id,
-                audit_metadata_extra={
-                    "changed_run_ids": self._changed_run_ids(
-                        measurements,
-                        before,
-                        after,
-                    )
-                },
-                workspace_id=self._workspace_id,
-                log_event_fn=log_event,
-            )
-            write_point_overrides(
-                self._db, action=reversal, identities=identities, snapshots=after
-            )
-            action.status = "reversed"
-            action.reversed_by_action_id = reversal.id
-            self._db.flush()
-            return reversal
+        restored: list[MeasurementSnapshot] = []
+        for point, snapshot in zip(points, snapshots, strict=True):
+            after = point.snapshot()
+            if restores_quality:
+                after["quality"] = snapshot["quality"]
+            if restores_value:
+                after["value_numeric"] = snapshot.get("value_numeric")
+            restored.append(after)
+        reversal = self._record_change(
+            "reverse_action",
+            points,
+            restored,
+            ctx=ctx,
+            reason=reason,
+            reversed_action_id=action.id,
+        )
+        action.status = "reversed"
+        action.reversed_by_action_id = reversal.id
+        self._db.flush()
+        return reversal
 
     def _apply_quality_action(
         self,
         action_type: str,
-        measurement_ids: Iterable[str | UUID],
+        cells: Iterable[SourceCell],
         *,
         quality: str,
         ctx: AuditContext,
@@ -327,42 +277,55 @@ class CorrectionService:
         selection_query: Mapping[str, JsonValue] | None,
     ) -> CurationAction:
         validate_quality_value(quality)
-        measurements = self._load_measurements(
-            measurement_ids,
-            lock_data_sources=True,
+        points = self._load_points(cells)
+        return self._record_change(
+            action_type,
+            points,
+            [{**point.snapshot(), "quality": quality} for point in points],
+            ctx=ctx,
+            reason=reason,
+            selection_query=selection_query,
+        )
+
+    def _record_change(
+        self,
+        action_type: str,
+        points: list[CurationPoint],
+        after: list[MeasurementSnapshot],
+        *,
+        ctx: AuditContext,
+        reason: str,
+        selection_query: Mapping[str, JsonValue] | None = None,
+        reversed_action_id: UUID | None = None,
+    ) -> CurationAction:
+        """Journal the action that leaves each point in its after-state, and its overrides."""
+        before = [point.snapshot() for point in points]
+        before_state: MeasurementListState = {"measurements": before}
+        after_state: MeasurementListState = {"measurements": after}
+        changed_run_ids = sorted(
+            {
+                str(point.run_id)
+                for point, previous, current in zip(points, before, after, strict=True)
+                if previous != current
+            }
         )
         with savepoint(self._db):
-            before = [measurement_snapshot(measurement) for measurement in measurements]
-            for measurement in measurements:
-                measurement.quality = quality
-            after = [measurement_snapshot(measurement) for measurement in measurements]
-            before_state: MeasurementListState = {"measurements": before}
-            after_state: MeasurementListState = {"measurements": after}
-            identities = measurement_target_identities(self._db, measurements)
             action = record_curation_action(
                 self._db,
                 action_type=action_type,
                 ctx=ctx,
                 reason=reason,
                 note=None,
-                measurements=measurements,
-                target_identity=identities,
+                points=points,
                 before_state=before_state,
                 after_state=after_state,
                 selection_query=selection_query,
-                audit_metadata_extra={
-                    "changed_run_ids": self._changed_run_ids(
-                        measurements,
-                        before,
-                        after,
-                    )
-                },
+                reversed_action_id=reversed_action_id,
+                audit_metadata_extra={"changed_run_ids": changed_run_ids},
                 workspace_id=self._workspace_id,
                 log_event_fn=log_event,
             )
-            write_point_overrides(
-                self._db, action=action, identities=identities, snapshots=after
-            )
+            write_point_overrides(self._db, action=action, snapshots=after)
             return action
 
     def load_mapping(self, mapping_id: str | UUID) -> MetricMapping:
@@ -373,26 +336,6 @@ class CorrectionService:
         if mapping is None:
             raise CurationNotFoundError("MetricMapping", str(mapping_id))
         return mapping
-
-    def _changed_run_ids(
-        self,
-        measurements: list[Measurement],
-        before: list[MeasurementSnapshot],
-        after: list[MeasurementSnapshot],
-    ) -> list[str]:
-        """Return runs whose authoritative persisted measurement state changed."""
-        return sorted(
-            {
-                str(measurement.run_id)
-                for measurement, previous, current in zip(
-                    measurements,
-                    before,
-                    after,
-                    strict=True,
-                )
-                if previous != current and measurement.run_id is not None
-            }
-        )
 
     def load_column_mapping(
         self,
@@ -411,55 +354,16 @@ class CorrectionService:
             )
         return mapping
 
-    def _load_measurements(
-        self,
-        measurement_ids: Iterable[str | UUID],
-        *,
-        lock_data_sources: bool = False,
-    ) -> list[Measurement]:
-        ids = list(
-            dict.fromkeys(coerce_uuid(measurement_id) for measurement_id in measurement_ids)
-        )
-        if not ids:
-            raise CurationValidationError("at least one measurement_id is required")
-        if lock_data_sources:
-            self._lock_measurement_data_sources(ids)
-
-        rows = (
-            self._db.query(Measurement)
-            .filter(
-                Measurement.id.in_(ids),
-                Measurement.workspace_id == self._workspace_id,
-            )
-            .all()
-        )
-        rows_by_id = {row.id: row for row in rows}
-        if len(rows_by_id) != len(ids):
+    def _load_points(self, cells: Iterable[SourceCell]) -> list[CurationPoint]:
+        """Return the workspace's point at each cell, with its data source held."""
+        targets = list(dict.fromkeys(cells))
+        if not targets:
+            raise CurationValidationError("at least one point is required")
+        lock_cell_sources(self._db, self._workspace_id, targets)
+        points = read_points(self._db, self._workspace_id, targets)
+        if len(points) != len(targets):
             raise CurationNotFoundError("Measurement", "selection")
-        measurements = [rows_by_id[measurement_id] for measurement_id in ids]
-        self._adopt_measurement_workspace(measurements)
-        return measurements
-
-    def _lock_measurement_data_sources(self, measurement_ids: list[UUID]) -> None:
-        query = (
-            self._db.query(DataSource)
-            .join(
-                MeasurementRaw,
-                MeasurementRaw.data_source_id == DataSource.id,
-            )
-            .join(
-                MeasurementNormalized,
-                MeasurementNormalized.raw_measurement_id == MeasurementRaw.id,
-            )
-            .join(
-                Measurement,
-                Measurement.normalized_measurement_id == MeasurementNormalized.id,
-            )
-            .filter(Measurement.id.in_(measurement_ids))
-            .filter(DataSource.workspace_id == self._workspace_id)
-            .order_by(DataSource.id)
-        )
-        query.with_for_update(read=True, of=DataSource).all()
+        return [points[cell] for cell in targets]
 
     def _load_scoped_mapping(self, *filters) -> MetricMapping | None:
         mapping = (
@@ -476,20 +380,6 @@ class CorrectionService:
         self._adopt_workspace(source.workspace_id, target="DataSource")
         return mapping
 
-    def _adopt_measurement_workspace(
-        self,
-        measurements: list[Measurement],
-    ) -> None:
-        workspace_ids = {measurement.workspace_id for measurement in measurements}
-        if None in workspace_ids or len(workspace_ids) != 1:
-            raise CurationValidationError(
-                "Curation measurements must have one workspace owner"
-            )
-        self._adopt_workspace(
-            next(iter(workspace_ids)),
-            target="Measurement selection",
-        )
-
     def _adopt_workspace(
         self,
         workspace_id: UUID | None,
@@ -500,25 +390,3 @@ class CorrectionService:
             raise CurationValidationError(f"{target} has no workspace owner")
         if self._workspace_id != workspace_id:
             raise CurationNotFoundError(target, "selection")
-
-    def _restore_measurement_snapshot(
-        self,
-        measurement: Measurement,
-        snapshot: MeasurementSnapshot,
-    ) -> None:
-        measurement.quality = snapshot["quality"]
-        measurement.value_numeric = snapshot.get("value_numeric")
-        measurement.value_text = snapshot.get("value_text")
-        value_json = snapshot.get("value_json")
-        if value_json is None:
-            self._clear_value_field(measurement, "value_json")
-        else:
-            measurement.value_json = value_json
-        measurement.measurement_metadata = snapshot.get("measurement_metadata")
-
-    def _clear_value_field(self, measurement: Measurement, field: str) -> None:
-        if field == "value_json":
-            if measurement.value_json is not None:
-                measurement.value_json = null()
-            return
-        setattr(measurement, field, None)

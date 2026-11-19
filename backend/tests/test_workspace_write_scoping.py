@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.exc import DBAPIError, ProgrammingError
 from sqlalchemy.orm import Session
 
@@ -30,7 +30,9 @@ from app.models.domain import (
     DataSource,
     IngestionJob,
     Measurement,
+    MeasurementChannel,
     MeasurementNormalized,
+    MeasurementPointOverride,
     MeasurementType,
     MetricMapping,
     ProcessPhase,
@@ -145,19 +147,23 @@ def _bundle(db: Session, payload: dict) -> dict[str, object]:
         .filter(MetricMapping.data_source_id == source.id)
         .all()
     )
-    measurements = (
-        db.query(Measurement)
-        .filter(Measurement.run_id == run.id)
-        .order_by(Measurement.id)
-        .all()
-    )
+    points = [
+        {
+            "data_source_id": str(channel.data_source_id),
+            "column_name": channel.column_name,
+            "row_index": channel.row_index[0],
+        }
+        for channel in db.query(MeasurementChannel)
+        .filter(MeasurementChannel.run_id == run.id)
+        .order_by(MeasurementChannel.column_name)
+    ]
     return {
         "run": run,
         "file": uploaded_file,
         "source": source,
         "job": job,
         "mappings": mappings,
-        "measurements": measurements,
+        "points": points,
     }
 
 
@@ -199,11 +205,14 @@ def test_upload_and_mutation_paths_preserve_workspace_isolation(
                     assert bundle["job"].step_details["worker"]["workspace_id"] == str(
                         workspace_id
                     )
-                    assert bundle["measurements"]
-                    assert {
-                        measurement.workspace_id
-                        for measurement in bundle["measurements"]
-                    } == {workspace_id}
+                    assert bundle["points"]
+                    assert set(
+                        db.scalars(
+                            select(MeasurementChannel.workspace_id).where(
+                                MeasurementChannel.run_id == bundle["run"].id
+                            )
+                        )
+                    ) == {workspace_id}
 
                     for private_column in (UNKNOWN_COLUMN, COLLIDING_COLUMN):
                         unknown_mapping = next(
@@ -241,8 +250,8 @@ def test_upload_and_mutation_paths_preserve_workspace_isolation(
                     }
                 ) == 2
 
-                sandbox_measurement = sandbox["measurements"][0]
-                company_measurement = company["measurements"][0]
+                sandbox_point = sandbox["points"][0]
+                company_point = company["points"][0]
                 company_mapping = company["mappings"][0]
                 company_run_id = str(company["run"].id)
                 company_run_name = company["run"].name
@@ -356,10 +365,7 @@ def test_upload_and_mutation_paths_preserve_workspace_isolation(
                 "/api/curation/measurements/mark-invalid",
                 headers=_keyed(),
                 json={
-                    "measurement_ids": [
-                        str(sandbox_measurement.id),
-                        str(company_measurement.id),
-                    ],
+                    "points": [sandbox_point, company_point],
                     "reason": "Cross-workspace probe",
                 },
             )
@@ -370,7 +376,7 @@ def test_upload_and_mutation_paths_preserve_workspace_isolation(
                 "/api/curation/measurements/mark-suspect",
                 headers=_keyed(COMPANY_HEADERS),
                 json={
-                    "measurement_ids": [str(company_measurement.id)],
+                    "points": [company_point],
                     "reason": "Company review",
                 },
             )
@@ -391,7 +397,15 @@ def test_upload_and_mutation_paths_preserve_workspace_isolation(
                 assert db.query(ProcessPhase).count() == counts_before["phases"]
                 assert db.query(Sample).count() == counts_before["samples"] + 1
                 assert db.query(AssayResult).count() == counts_before["assays"] + 1
-                assert db.get(Measurement, sandbox_measurement.id).quality == "good"
+                assert (
+                    db.query(MeasurementPointOverride)
+                    .filter(
+                        MeasurementPointOverride.data_source_id
+                        == UUID(sandbox_point["data_source_id"])
+                    )
+                    .count()
+                    == 0
+                )
                 assert db.query(CurationAction).count() == counts_before["actions"] + 1
                 probed_run = db.get(Run, UUID(company_run_id))
                 assert probed_run.name == company_run_name
@@ -575,7 +589,7 @@ def test_curation_write_below_scientist_is_refused(
         engine = create_engine(guarded_database.database_url)
         try:
             with Session(engine) as db:
-                measurement_id = _bundle(db, uploaded.json())["measurements"][0].id
+                point = _bundle(db, uploaded.json())["points"][0]
                 membership = db.get(
                     WorkspaceMembership,
                     membership_id(COMPANY_SCIENTIST_USER_ID, COMPANY_HISTORY_ID),
@@ -587,13 +601,13 @@ def test_curation_write_below_scientist_is_refused(
             refused = client.post(
                 "/api/curation/measurements/mark-suspect",
                 headers=_keyed(COMPANY_HEADERS),
-                json={"measurement_ids": [str(measurement_id)], "reason": "Review"},
+                json={"points": [point], "reason": "Review"},
             )
             assert refused.status_code == 403, refused.text
             assert refused.json()["detail"] == {"code": "workspace_permission_denied"}
 
             with Session(engine) as db:
-                assert db.get(Measurement, measurement_id).quality == "good"
+                assert db.query(MeasurementPointOverride).count() == 0
                 assert db.query(CurationAction).count() == actions_before
         finally:
             engine.dispose()

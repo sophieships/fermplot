@@ -9,7 +9,7 @@ from app.models.domain import (
     CommandReceipt,
     CurationAction,
     IngestionJob,
-    Measurement,
+    MeasurementPointOverride,
     Run,
 )
 from app.workers.ingestion import IngestionWorker
@@ -32,10 +32,7 @@ def _committed_state(run_id: str) -> tuple:
             db.query(IngestionJob).count(),
             db.query(AuditLog).count(),
             db.get(Run, run_id).data_revision,
-            sorted(
-                (str(row.id), row.quality, row.value_numeric)
-                for row in db.query(Measurement).filter(Measurement.run_id == run_id)
-            ),
+            db.query(MeasurementPointOverride).count(),
         )
 
 
@@ -60,7 +57,8 @@ def test_curation_write_is_refused_when_membership_is_removed_before_commit(
     )["data_source_id"]
     listing = client.get("/api/data/normalized", params={"run_id": run_id}, headers=headers)
     assert listing.status_code == 200, listing.text
-    measurement_id = listing.json()["measurements"][0]["measurement_id"]
+    stored = listing.json()["measurements"][0]
+    point = {key: stored[key] for key in ("data_source_id", "column_name", "row_index")}
     remap = (
         f"/api/curation/data-sources/{source_id}/columns/remap-metric",
         {"column_name": "Glucose (g/L)", "measurement_type_code": "ph", "reason": "Probe identity"},
@@ -68,11 +66,17 @@ def test_curation_write_is_refused_when_membership_is_removed_before_commit(
     writes = {
         "mark-invalid": (
             "/api/curation/measurements/mark-invalid",
-            {"measurement_ids": [measurement_id], "reason": "Probe fouling"},
+            {"points": [point], "reason": "Probe fouling"},
         ),
         "edit-value": (
-            f"/api/curation/measurements/{measurement_id}/edit-value",
-            {"reason": "Transcription error", "value_numeric": 14.5},
+            "/api/curation/measurements/edit-value",
+            {
+                "point": point,
+                "measurement_type_id": stored["measurement_type_id"],
+                "unit": stored["unit"],
+                "reason": "Transcription error",
+                "value_numeric": 14.5,
+            },
         ),
         "remap": remap,
     }

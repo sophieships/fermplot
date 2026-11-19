@@ -388,10 +388,10 @@ merges future recorded distinctions. The value-fidelity fixture gains only the
 new series identity fields; its numeric and timing oracle is unchanged.
 ## Unit-resolution visibility (2026-09-05)
 
-`GET /data/normalized` exposes each row's persisted `unit_resolution` and its
-`norm_metadata` as `normalization_metadata`. These describe the generation that
-produced the row, including default-unit assumptions and refused conversions;
-they are not recomputed from a mapping that may have been edited afterward.
+`GET /data/normalized` exposes each stored point's persisted `unit_resolution`. It
+describes the generation that produced the point, including default-unit assumptions;
+it is not recomputed from a mapping that may have been edited afterward. A column whose
+conversion was refused has no stored point; the mapping API reports it.
 
 The mapping review interface consumes `unit_resolution` and `unit_symbol_raw`
 from the mapping API. It distinguishes resolved units, absent assignments,

@@ -8,7 +8,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from app.db.database import SessionLocal
-from app.models.domain import CurationAction, Measurement
+from app.models.domain import CurationAction
 from tests.database_synchronization import wait_for_lock_waiters
 from tests.unit_resolution_support import create_run, ingest, keyed, prepare_ingest_env
 
@@ -16,6 +16,7 @@ pytestmark = [pytest.mark.integration, pytest.mark.core]
 
 
 def _applied_mark_invalid(client, monkeypatch, tmp_path) -> tuple[dict, str, str, str]:
+    """Mark one point invalid; return the headers, source id, run id and action id."""
     api_key = prepare_ingest_env(monkeypatch, tmp_path)
     headers = {"X-Api-Key": api_key}
     run_id = create_run("Single reversal")
@@ -23,20 +24,21 @@ def _applied_mark_invalid(client, monkeypatch, tmp_path) -> tuple[dict, str, str
         client, api_key, "single-reversal.csv", "Time (h),Glucose (g/L)\n0,13.0\n2,15.0\n", run_id
     )["data_source_id"]
     listing = client.get("/api/data/normalized", params={"run_id": run_id}, headers=headers)
-    measurement_id = listing.json()["measurements"][0]["measurement_id"]
+    stored = listing.json()["measurements"][0]
+    point = {key: stored[key] for key in ("data_source_id", "column_name", "row_index")}
     marked = client.post(
         "/api/curation/measurements/mark-invalid",
-        json={"measurement_ids": [measurement_id], "reason": "Probe fouling"},
+        json={"points": [point], "reason": "Probe fouling"},
         headers=keyed(headers),
     )
     assert marked.status_code == 200, marked.text
-    return headers, source_id, measurement_id, marked.json()["id"]
+    return headers, source_id, run_id, marked.json()["id"]
 
 
 def test_two_concurrent_reversals_with_different_keys_reverse_the_action_once(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    headers, source_id, measurement_id, action_id = _applied_mark_invalid(
+    headers, source_id, run_id, action_id = _applied_mark_invalid(
         client, monkeypatch, tmp_path
     )
 
@@ -68,7 +70,8 @@ def test_two_concurrent_reversals_with_different_keys_reverse_the_action_once(
         original = db.get(CurationAction, UUID(action_id))
         assert [row.id for row in reversals] == [original.reversed_by_action_id]
         assert original.status == "reversed"
-        assert db.get(Measurement, UUID(measurement_id)).quality == "good"
+    listing = client.get("/api/data/normalized", params={"run_id": run_id}, headers=headers)
+    assert [row["curated_quality"] for row in listing.json()["measurements"]] == ["good", "good"]
 
 
 def test_the_database_refuses_a_second_reversal_and_a_reverser_on_an_applied_action(

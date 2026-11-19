@@ -124,7 +124,7 @@
   "POST /api/curation/measurements/mark-suspect": "workspace_scientist",
   "POST /api/curation/measurements/restore-quality": "workspace_scientist",
   "POST /api/curation/measurements/deviation-note": "workspace_scientist",
-  "POST /api/curation/measurements/{measurement_id}/edit-value": "workspace_scientist",
+  "POST /api/curation/measurements/edit-value": "workspace_scientist",
   "POST /api/curation/metric-mappings/{mapping_id}/remap": "workspace_scientist",
   "POST /api/curation/data-sources/{data_source_id}/columns/remap-metric": "workspace_scientist",
   "POST /api/curation/actions/{action_id}/reverse": "workspace_scientist",

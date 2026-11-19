@@ -4,9 +4,6 @@ import math
 from collections.abc import Mapping, Sequence
 from typing import Any, Literal, TypedDict, get_args
 
-from sqlalchemy import Float, cast, literal, or_
-from sqlalchemy.sql.elements import ColumnElement
-
 MeasurementQuality = Literal["good", "suspect", "bad"]
 # Widening this set changes every default plot and reduction at once
 # (`docs/contracts/run-data.md`, "Quality display defaults amendment (2026-08-30)").
@@ -25,11 +22,6 @@ def classify_reading(value: float | None) -> ReadingClass:
     if math.isinf(value):
         return "nonfinite"
     return "finite"
-
-
-def missing_reading_sql(column: ColumnElement[float]) -> ColumnElement[bool]:
-    """SQL twin of ``classify_reading(column) == "missing"``; PostgreSQL's NaN equals NaN."""
-    return or_(column.is_(None), column == cast(literal("NaN"), Float))
 
 
 class ValidationFlag(TypedDict):

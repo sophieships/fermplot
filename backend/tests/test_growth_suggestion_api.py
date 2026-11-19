@@ -20,8 +20,8 @@ from tests.growth_suggestion_support import (
     source_id,
     suggestion,
 )
-from tests.test_point_override_writes import _cell
-from tests.unit_resolution_support import keyed
+from tests.test_curation_reprocess import _point
+from tests.unit_resolution_support import keyed, seen_channel
 
 pytestmark = pytest.mark.integration
 
@@ -143,9 +143,16 @@ def test_a_point_override_changes_the_suggestion(client, api_key):
     run_id = seed_run(client, api_key, csv(**{DCW: GROWING}))
     source = source_id(run_id)
 
-    _curate(client, api_key, f"{_cell(source, DCW, 0)}/edit-value", value_numeric=0.0)
+    _curate(
+        client,
+        api_key,
+        "edit-value",
+        point=_point(source, DCW, 0),
+        **seen_channel(source, DCW),
+        value_numeric=0.0,
+    )
     edited = _suggested(client, api_key, run_id)
-    _curate(client, api_key, "mark-invalid", measurement_ids=[_cell(source, DCW, 3)])
+    _curate(client, api_key, "mark-invalid", points=[_point(source, DCW, 3)])
     marked = _suggested(client, api_key, run_id)
 
     assert edited["window"] == {"start_hours": 1.0, "end_hours": 5.0}
@@ -158,7 +165,7 @@ def test_a_point_override_changes_the_suggestion(client, api_key):
 def test_suspect_points_enter_only_when_asked_for(client, api_key):
     run_id = seed_run(client, api_key, csv(**{DCW: GROWING}))
     source = source_id(run_id)
-    _curate(client, api_key, "mark-suspect", measurement_ids=[_cell(source, DCW, 0)])
+    _curate(client, api_key, "mark-suspect", points=[_point(source, DCW, 0)])
 
     good = _suggested(client, api_key, run_id)
     with_suspect = _suggested(client, api_key, run_id, quality="good,suspect")

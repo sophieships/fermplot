@@ -177,14 +177,6 @@
         "lineCount": 1
       }
     ],
-    "app/api/endpoints/data.py": [
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 33,
-        "endColumn": 65,
-        "lineCount": 1
-      }
-    ],
     "app/api/endpoints/experiment_export.py": [
       {
         "rule": "invalid-argument-type",
@@ -1512,14 +1504,6 @@
         "rule": "invalid-argument-type",
         "startColumn": 64,
         "endColumn": 72,
-        "lineCount": 1
-      }
-    ],
-    "app/services/curation_replay.py": [
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 32,
-        "endColumn": 36,
         "lineCount": 1
       }
     ],

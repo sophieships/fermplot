@@ -139,7 +139,6 @@ class RemapHandler:
                     ctx=ctx,
                     reason=reason,
                     note=None,
-                    measurements=[],
                     target_identity=column_target_identity(
                         data_source_id=mapping.data_source_id,
                         column_name=mapping.column_name,
@@ -189,7 +188,6 @@ class RemapHandler:
                 ctx=ctx,
                 reason=reason,
                 note=None,
-                measurements=[],
                 target_identity=column_target_identity(
                     data_source_id=mapping.data_source_id,
                     column_name=mapping.column_name,
@@ -275,7 +273,6 @@ class RemapHandler:
                     ctx=ctx,
                     reason=reason,
                     note=None,
-                    measurements=[],
                     before_state=before_state,
                     after_state=after_state,
                     reversed_action_id=action.id,
@@ -323,7 +320,6 @@ class RemapHandler:
                 ctx=ctx,
                 reason=reason,
                 note=None,
-                measurements=[],
                 before_state=failed_before_state,
                 after_state=failed_after_state,
                 reversed_action_id=action.id,

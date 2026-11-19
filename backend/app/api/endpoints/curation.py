@@ -7,20 +7,19 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 from pydantic import BaseModel
-from sqlalchemy import func
+from sqlalchemy import Float, cast, func, literal, select
 from sqlalchemy.orm import Session
 
 from app.api.command_routes import command_receipt, run_scoped_command
 from app.api.curation_responses import action_response, mutation_response, replayed_response
-from app.api.endpoints.data import curation_rows_query
+from app.api.endpoints.data import visible_run
 from app.api.ingestion_queue import refuse_active_generation, run_queue_command
-from app.api.refusals import coded_validation_responses
+from app.api.refusals import coded_refusal, coded_validation_responses, refusal_responses
 from app.core.authorization import (
     active_workspace,
     require_workspace_scientist,
     require_workspace_viewer,
     scope_workspace_query,
-    workspace_not_found,
 )
 from app.core.commands import apply_receipt_headers, require_idempotency_key
 from app.core.listing import Offset
@@ -30,10 +29,9 @@ from app.models.domain import (
     AuditAction,
     CurationAction,
     IngestionJob,
-    Measurement,
+    MeasurementChannel,
     MeasurementType,
     MetricMapping,
-    Run,
     TargetType,
 )
 from app.services.audit import log_event
@@ -51,6 +49,7 @@ from app.schemas.curation import (
     EditValueRequest,
     MeasurementSelectionRequest,
     MetricRemapRequest,
+    PointAddress,
     ReverseActionRequest,
 )
 from app.services.command_receipts import (
@@ -62,8 +61,15 @@ from app.services.command_receipts import (
 from app.services.correction_service import CorrectionService
 from app.services.curation_replay_outcomes import latest_replay_outcomes
 from app.services.curation.remap_handler import RemapTarget
+from app.services.curation_target_identity import SourceCell
 
 router = APIRouter()
+
+
+def _cells(points: list[PointAddress]) -> list[SourceCell]:
+    return [
+        SourceCell(point.data_source_id, point.column_name, point.row_index) for point in points
+    ]
 
 
 def _correction_service(
@@ -214,11 +220,11 @@ def mark_measurements_invalid(
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
 ):
-    """Mark curated measurements as invalid through CorrectionService."""
+    """Mark stored points as invalid through CorrectionService."""
     return _run_curation_command(
         request, response, db, actor, key, "curation.mark_invalid", payload,
         lambda context: mutation_response(db, _correction_service(db, actor).mark_invalid(
-            payload.measurement_ids,
+            _cells(payload.points),
             ctx=context.audit,
             reason=payload.reason,
             selection_query=payload.selection_query,
@@ -240,11 +246,11 @@ def mark_measurements_suspect(
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
 ):
-    """Mark curated measurements as suspect through CorrectionService."""
+    """Mark stored points as suspect through CorrectionService."""
     return _run_curation_command(
         request, response, db, actor, key, "curation.mark_suspect", payload,
         lambda context: mutation_response(db, _correction_service(db, actor).mark_suspect(
-            payload.measurement_ids,
+            _cells(payload.points),
             ctx=context.audit,
             reason=payload.reason,
             selection_query=payload.selection_query,
@@ -266,11 +272,11 @@ def restore_measurement_quality(
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
 ):
-    """Restore curated measurements to good quality through CorrectionService."""
+    """Restore stored points to good quality through CorrectionService."""
     return _run_curation_command(
         request, response, db, actor, key, "curation.restore_quality", payload,
         lambda context: mutation_response(db, _correction_service(db, actor).restore_quality(
-            payload.measurement_ids,
+            _cells(payload.points),
             ctx=context.audit,
             reason=payload.reason,
             selection_query=payload.selection_query,
@@ -296,7 +302,7 @@ def add_deviation_note(
     return _run_curation_command(
         request, response, db, actor, key, "curation.deviation_note", payload,
         lambda context: action_response(_correction_service(db, actor).add_deviation_note(
-            payload.measurement_ids,
+            _cells(payload.points),
             ctx=context.audit,
             note=payload.note,
             reason=payload.reason,
@@ -306,33 +312,44 @@ def add_deviation_note(
 
 
 @router.post(
-    "/curation/measurements/{measurement_id}/edit-value",
+    "/curation/measurements/edit-value",
     response_model=CurationMutationResponse,
-    responses=coded_validation_responses("value_kind_change"),
+    responses={
+        **coded_validation_responses("value_kind_change"),
+        **refusal_responses(
+            409,
+            "The point's metric or unit is not the one the request names, or the key was reused",
+            coded_refusal(
+                "point_channel_changed",
+                message={"type": "string"},
+                measurement_type_id={"type": "string", "format": "uuid"},
+                unit={"type": ["string", "null"]},
+            ),
+            coded_refusal("idempotency_key_mismatch"),
+        ),
+    },
     dependencies=[Depends(require_workspace_scientist)],
 )
 @limiter.limit(WRITE_LIMIT)
 def edit_measurement_value(
     request: Request,
     response: Response,
-    measurement_id: UUID,
     payload: EditValueRequest,
     key: str = Depends(require_idempotency_key),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
 ):
-    """Edit one curated measurement value through CorrectionService."""
+    """Edit the value of one stored point through CorrectionService."""
     return _run_curation_command(
         request, response, db, actor, key, "curation.edit_value", payload,
         lambda context: mutation_response(db, _correction_service(db, actor).edit_value(
-            measurement_id,
+            _cells([payload.point])[0],
             ctx=context.audit,
             reason=payload.reason,
             value_numeric=payload.value_numeric,
-            value_text=payload.value_text,
-            value_json=payload.value_json,
+            measurement_type_id=payload.measurement_type_id,
+            unit=payload.unit,
         )),
-        path={"measurement_id": str(measurement_id)},
     )
 
 
@@ -452,14 +469,8 @@ def list_run_curation_actions(
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
-    """List curation actions affecting curated measurements in one run."""
-    run = (
-        scope_workspace_query(db.query(Run), Run.workspace_id, actor)
-        .filter(Run.id == run_id)
-        .first()
-    )
-    if run is None:
-        raise workspace_not_found()
+    """List curation actions affecting the points of one run."""
+    run = visible_run(db, actor, str(run_id))
 
     query = scope_workspace_query(
         db.query(CurationAction),
@@ -501,15 +512,24 @@ def list_run_curation_metrics(
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
-    """List the run's metrics that have curatable rows, with each one's row count."""
-    rows = (
-        curation_rows_query(db, actor, run_id)
-        .filter(Measurement.id.isnot(None))
-        .with_entities(MeasurementType.id, MeasurementType.name, func.count(Measurement.id))
-        .group_by(MeasurementType.id, MeasurementType.name)
-        .order_by(MeasurementType.name, MeasurementType.id)
-        .all()
+    """List the run's metrics that hold stored points, with each one's point count."""
+    run = visible_run(db, actor, run_id)
+    timed_points = func.sum(
+        func.cardinality(
+            func.array_remove(MeasurementChannel.time_hours, cast(literal("NaN"), Float))
+        )
     )
+    rows = db.execute(
+        select(MeasurementType.id, MeasurementType.name, timed_points)
+        .join(MeasurementChannel, MeasurementChannel.measurement_type_id == MeasurementType.id)
+        .where(
+            MeasurementChannel.run_id == run.id,
+            MeasurementChannel.workspace_id == run.workspace_id,
+        )
+        .group_by(MeasurementType.id, MeasurementType.name)
+        .having(timed_points > 0)
+        .order_by(MeasurementType.name, MeasurementType.id)
+    ).all()
     return CurationMetricListResponse(
         metrics=[
             CurationMetric(id=metric_id, label=label, count=count)

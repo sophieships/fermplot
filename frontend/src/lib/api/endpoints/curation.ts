@@ -13,12 +13,12 @@ import {
   EditValueRequestSchema,
   type MeasurementSelectionRequest,
   MeasurementSelectionRequestSchema,
-  type NormalizedMeasurementsResponse,
-  NormalizedMeasurementsResponseSchema,
   type CurationReverseResponse,
   CurationReverseResponseSchema,
   type ReverseActionRequest,
   ReverseActionRequestSchema,
+  type StoredPointsResponse,
+  StoredPointsResponseSchema,
 } from '@/lib/validation/curation.schema';
 import { apiClient } from '../client';
 import { ValidationError } from '../errors';
@@ -56,14 +56,14 @@ export const curationAPI = {
     runId: string,
     window: { measurementTypeId: string; startHours: number | null; endHours: number | null }
   ) =>
-    apiClient.get<NormalizedMeasurementsResponse>('/data/normalized', {
+    apiClient.get<StoredPointsResponse>('/data/normalized', {
       params: {
         run_id: runId,
         measurement_type_id: window.measurementTypeId,
         start_hours: window.startHours ?? undefined,
         end_hours: window.endHours ?? undefined,
       },
-      schema: NormalizedMeasurementsResponseSchema,
+      schema: StoredPointsResponseSchema,
     }),
 
   markInvalid: (data: MeasurementSelectionRequest, key: string) =>
@@ -94,9 +94,9 @@ export const curationAPI = {
       command(key, CurationActionSchema)
     ),
 
-  editValue: (measurementId: string, data: EditValueRequest, key: string) =>
+  editValue: (data: EditValueRequest, key: string) =>
     apiClient.post<CurationMutationResponse>(
-      `/curation/measurements/${encodeURIComponent(measurementId)}/edit-value`,
+      '/curation/measurements/edit-value',
       parseRequest(EditValueRequestSchema, data),
       command(key, CurationMutationResponseSchema)
     ),

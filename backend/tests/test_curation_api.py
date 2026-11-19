@@ -13,12 +13,13 @@ from app.api.endpoints.curation import list_run_curation_actions
 from app.db.database import SessionLocal
 from app.kernel.wire import RECEIPT_ID_HEADER, REPLAYED_HEADER
 from app.models.domain import AuditLog, CommandReceipt, CurationAction, Run
-from app.schemas.curation import EditValueRequest
+from app.schemas.curation import EditValueRequest, PointAddress
 from app.services.curation_errors import (
     CurationConflictError,
     CurationNotFoundError,
     CurationValidationError,
 )
+from app.services.curation_target_identity import SourceCell, cell_target_identities
 from app.services.run_data_revisions import RunDataRevision
 from tests.db_doubles import FakeQuery
 from tests.identity_doubles import FakeQuery as FilteringQuery
@@ -31,6 +32,10 @@ from tests.unit_resolution_support import (
 )
 
 
+def _cell() -> SourceCell:
+    return SourceCell(uuid4(), "Glucose (g/L)", 0)
+
+
 def _action(**overrides):
     workspace_id = uuid4()
     run_id = uuid4()
@@ -41,8 +46,7 @@ def _action(**overrides):
         "actor": "curator",
         "reason": "Bad probe",
         "note": None,
-        "affected_measurement_ids": [str(uuid4())],
-        "target_identity": None,
+        "target_identity": cell_target_identities([_cell()]),
         "selection_query": None,
         "before_state": {"measurements": []},
         "after_state": {"measurements": []},
@@ -71,41 +75,25 @@ class FakeCorrectionService:
         self.calls = []
         FakeCorrectionService.instances.append(self)
 
-    def mark_invalid(self, measurement_ids, **kwargs):
-        self.calls.append(("mark_invalid", list(measurement_ids), kwargs))
-        return _action(
-            action_type="mark_invalid",
-            affected_measurement_ids=[str(measurement_ids[0])],
-        )
+    def mark_invalid(self, cells, **kwargs):
+        self.calls.append(("mark_invalid", list(cells), kwargs))
+        return _action(action_type="mark_invalid")
 
-    def mark_suspect(self, measurement_ids, **kwargs):
-        self.calls.append(("mark_suspect", list(measurement_ids), kwargs))
-        return _action(
-            action_type="mark_suspect",
-            affected_measurement_ids=[str(measurement_ids[0])],
-        )
+    def mark_suspect(self, cells, **kwargs):
+        self.calls.append(("mark_suspect", list(cells), kwargs))
+        return _action(action_type="mark_suspect")
 
-    def restore_quality(self, measurement_ids, **kwargs):
-        self.calls.append(("restore_quality", list(measurement_ids), kwargs))
-        return _action(
-            action_type="restore_quality",
-            affected_measurement_ids=[str(measurement_ids[0])],
-        )
+    def restore_quality(self, cells, **kwargs):
+        self.calls.append(("restore_quality", list(cells), kwargs))
+        return _action(action_type="restore_quality")
 
-    def add_deviation_note(self, measurement_ids, **kwargs):
-        self.calls.append(("add_deviation_note", list(measurement_ids), kwargs))
-        return _action(
-            action_type="add_deviation_note",
-            note=kwargs["note"],
-            affected_measurement_ids=[str(measurement_ids[0])],
-        )
+    def add_deviation_note(self, cells, **kwargs):
+        self.calls.append(("add_deviation_note", list(cells), kwargs))
+        return _action(action_type="add_deviation_note", note=kwargs["note"])
 
-    def edit_value(self, measurement_id, **kwargs):
-        self.calls.append(("edit_value", measurement_id, kwargs))
-        return _action(
-            action_type="edit_value",
-            affected_measurement_ids=[str(measurement_id)],
-        )
+    def edit_value(self, cell, **kwargs):
+        self.calls.append(("edit_value", cell, kwargs))
+        return _action(action_type="edit_value")
 
     def load_action(self, action_id):
         return _action(id=action_id)
@@ -114,7 +102,7 @@ class FakeCorrectionService:
         self.calls.append(("reverse_action", action_id, kwargs))
         return _action(
             action_type="reverse_action",
-            affected_measurement_ids=[],
+            target_identity=None,
             reversed_action_id=action_id,
         )
 
@@ -161,12 +149,17 @@ def scoped_curation_client(requires_postgres, client, fake_curation, monkeypatch
 @pytest.mark.integration
 def test_mark_invalid_endpoint_calls_correction_service(scoped_curation_client):
     client, headers, revision_calls, actor_name = scoped_curation_client
-    measurement_id = uuid4()
+    cell = _cell()
+    point = {
+        "data_source_id": str(cell.data_source_id),
+        "column_name": cell.column_name,
+        "row_index": cell.row_index,
+    }
 
     response = client.post(
         "/api/curation/measurements/mark-invalid",
         json={
-            "measurement_ids": [str(measurement_id), str(measurement_id)],
+            "points": [point, point],
             "reason": "Probe fouling",
             "selection_query": {"run_id": "run-1"},
         },
@@ -180,9 +173,9 @@ def test_mark_invalid_endpoint_calls_correction_service(scoped_curation_client):
     assert body["affected_count"] == 1
     assert body["run_data_revisions"][0]["data_revision"] == "1"
     service = FakeCorrectionService.instances[0]
-    call_name, measurement_ids, kwargs = service.calls[0]
+    call_name, cells, kwargs = service.calls[0]
     assert call_name == "mark_invalid"
-    assert measurement_ids == [measurement_id]
+    assert cells == [cell]
     assert kwargs["ctx"].actor_name == actor_name
     assert kwargs["ctx"].source == "http"
     assert kwargs["reason"] == "Probe fouling"
@@ -193,15 +186,16 @@ def test_mark_invalid_endpoint_calls_correction_service(scoped_curation_client):
     assert len(revision_calls) == 1
 
 
-def test_edit_value_endpoint_requires_exactly_one_value(curation_client):
+def test_edit_value_endpoint_requires_a_numeric_value(curation_client):
     client, _ = curation_client
-    measurement_id = uuid4()
 
     response = client.post(
-        f"/api/curation/measurements/{measurement_id}/edit-value",
+        "/api/curation/measurements/edit-value",
         json={
+            "point": {"data_source_id": str(uuid4()), "column_name": "OD 600", "row_index": 0},
+            "measurement_type_id": str(uuid4()),
+            "unit": None,
             "reason": "Ambiguous correction",
-            "value_numeric": 1.0,
             "value_text": "one",
         },
         headers=keyed({}),
@@ -255,7 +249,12 @@ def test_remap_and_reverse_require_an_idempotency_key(curation_client, path):
 def test_curation_routes_require_auth(client):
     response = client.post(
         "/api/curation/measurements/mark-suspect",
-        json={"measurement_ids": [str(uuid4())], "reason": "Review"},
+        json={
+            "points": [
+                {"data_source_id": str(uuid4()), "column_name": "OD 600", "row_index": 0}
+            ],
+            "reason": "Review",
+        },
     )
 
     assert response.status_code == 401
@@ -282,8 +281,7 @@ class FakeDB:
 
 def test_list_run_curation_actions_returns_action_summaries(http_request, principal_factory):
     run_id = uuid4()
-    measurement_id = uuid4()
-    action = _action(affected_measurement_ids=[str(measurement_id)])
+    action = _action()
     db = FakeDB(run_id, action)
 
     result = list_run_curation_actions(
@@ -311,7 +309,13 @@ def test_list_run_curation_actions_returns_action_summaries(http_request, princi
 def test_edit_value_request_rejects_non_finite_value(bad):
     """A curated value edit writes into the same column ingestion fills (#649)."""
     with pytest.raises(ValidationError, match="finite"):
-        EditValueRequest(reason="calibration drift", value_numeric=bad)
+        EditValueRequest(
+            point=PointAddress(data_source_id=uuid4(), column_name="OD 600", row_index=0),
+            measurement_type_id=uuid4(),
+            unit=None,
+            reason="calibration drift",
+            value_numeric=bad,
+        )
 
 
 @pytest.mark.integration
@@ -325,8 +329,9 @@ def test_a_curation_write_replays_its_key_and_refuses_a_missing_or_reused_one(
         client, api_key, "curation-idempotency.csv", "Time (h),Glucose (g/L)\n0,13.0\n", run_id
     )
     listing = client.get("/api/data/normalized", params={"run_id": run_id}, headers=headers)
-    measurement_id = listing.json()["measurements"][0]["measurement_id"]
-    body = {"measurement_ids": [measurement_id], "reason": "Probe drift"}
+    stored = listing.json()["measurements"][0]
+    point = {key: stored[key] for key in ("data_source_id", "column_name", "row_index")}
+    body = {"points": [point], "reason": "Probe drift"}
     route = "/api/curation/measurements/mark-suspect"
     key = f"curation-{uuid4()}"
 

@@ -1062,7 +1062,6 @@ class CurationAction(Base):
         actor: Human or service actor responsible for the action.
         reason: Required correction reason for executable actions.
         note: Optional deviation note or supporting context.
-        affected_measurement_ids: JSON list of curated measurement IDs.
         target_identity: Stable JSON identities for replaying affected rows.
         selection_query: Optional structured selector used to choose rows.
         before_state: JSON snapshot before the correction.
@@ -1134,7 +1133,6 @@ class CurationAction(Base):
     actor: Mapped[str] = mapped_column(String(255), nullable=False)
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
-    affected_measurement_ids: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
     target_identity: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
     selection_query: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
     before_state: Mapped[Any | None] = mapped_column(JSONB, nullable=True)

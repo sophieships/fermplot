@@ -205,8 +205,8 @@ the receipt. Artifact materialization is the first kind: `enqueue_request`
 
 The ingestion worker owns the transaction that writes raw, normalized, curated and channel
 rows, through `IngestionPipeline` (`app/services/ingestion_pipeline.py`); the corpus loader and
-`db/reprocess_uploads.py` call the same pipeline. Curation commands change curated rows
-in place through `app/services/correction_service.py`. ADR-0004, ADR-0005 and
+`db/reprocess_uploads.py` call the same pipeline. Curation commands write point overrides
+through `app/services/correction_service.py` and change no measurement row. ADR-0004, ADR-0005 and
 `docs/contracts/measurement-rw.md` hold the storage rules.
 
 ## Identity and credential writers

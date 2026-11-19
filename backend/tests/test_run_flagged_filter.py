@@ -8,8 +8,8 @@ from uuid import uuid4
 import pytest
 
 from app.models.domain import Run
-from tests.test_curation_reprocess import _upload_and_ingest
-from tests.test_point_override_writes import GLUCOSE, Curation, _cell
+from tests.test_curation_reprocess import _point, _upload_and_ingest
+from tests.test_point_override_writes import GLUCOSE, Curation
 from tests import test_runs_api as runs_api
 from tests.unit_resolution_support import authorize_ingest_api_key
 
@@ -40,17 +40,17 @@ def test_flagged_follows_the_latest_quality_curation_set(
     assert _flagged(client, monkeypatch, *runs) == {stored["run_id"]}
 
     curation = Curation(client, monkeypatch)
-    glucose = _cell(clean["data_source_id"], GLUCOSE, 1)
+    glucose = _point(clean["data_source_id"], GLUCOSE, 1)
     curation.mark("mark-suspect", glucose)
     curation.post(
         "measurements/restore-quality",
-        measurement_ids=[_cell(stored["data_source_id"], "pH", 1)],
+        points=[_point(stored["data_source_id"], "pH", 1)],
         reason="Probe recalibrated",
     )
     assert _flagged(client, monkeypatch, *runs) == {clean["run_id"]}
 
     Curation(client, monkeypatch).post(
-        "measurements/restore-quality", measurement_ids=[glucose], reason="Reviewed"
+        "measurements/restore-quality", points=[glucose], reason="Reviewed"
     )
     assert _flagged(client, monkeypatch, *runs) == set()
 

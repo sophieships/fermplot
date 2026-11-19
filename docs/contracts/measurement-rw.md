@@ -11,24 +11,24 @@ The repo already has a staged flow of raw → normalized → curated measurement
 
 ### Canonical read surfaces
 
-- **Run detail:** read curated `Measurement`
-- **Comparison and bulk data:** read curated `Measurement`
+- **Run detail:** read channel rows with point overrides applied
+- **Comparison and bulk data:** read channel rows with point overrides applied
 - **Export:** read channel rows with point overrides applied for user-facing values (`run-data.md`, "Acquisition series and prepared bundles amendment")
-- **Quality review and rules debugging:** read `MeasurementNormalized`
+- **Quality review:** read channel rows with point overrides applied ("Quality review listing amendment")
 
-This keeps curated data as the public source of truth while still using normalized data for validation and diagnostics.
+Channel rows with point overrides applied are the public source of truth.
 
 ### Canonical mutation surface
 
-- All actual user-facing data corrections execute through one correction service operating on the curated layer.
+- All actual user-facing data corrections execute through one correction service. It addresses a point by its source cell and writes point overrides ("Point overrides").
 - `CurationAction` records intent, history, and audit context around the executed correction.
 - There must not be a second mutation path for change control or curation-specific edits.
 
 ### Action semantics
 
 - `mark_invalid`
-  - updates the curated correction surface
-  - records lineage and a `CurationAction`
+  - writes a point override
+  - records a `CurationAction`
 - `remap_metric`
   - updates `MetricMapping`
   - reprocesses affected curated rows through the same correction/reprocessing path
@@ -40,7 +40,7 @@ This keeps curated data as the public source of truth while still using normaliz
 ### Reversal semantics
 
 - Reversal happens at the correction-service layer, not just by toggling a curation row.
-- A reversal must restore the prior curated state and record corresponding lineage plus audit entries.
+- A reversal must restore the prior state of each point and record the corresponding audit entries.
 
 ### Quality vocabulary
 
@@ -131,31 +131,35 @@ this section is the spec those commits must satisfy.
 
 ### Stable correction identity
 
-- Every `CurationAction` that mutates curated rows records, at apply time, a
-  `target_identity` for each affected row that does not depend on the row's UUID.
-- The primary identity is `(data_source_id, row_index, column_name)`, taken from
-  the raw lineage of the affected curated row. It is unique within one generation
-  of a data source (`uq_measurements_raw_generation_row`).
-- For rows without raw lineage, the secondary identity is
-  `(measurement_type_id, ts_utc)`. When `ts_utc` is null it falls back to
-  `(measurement_type_id, time_hours)`.
-- `time_hours` is never the primary identity, because the strict-origin work
+- A point is addressed by its source cell, `(data_source_id, column_name, row_index)`.
+  The curation requests take it as `points` (or `point` for a value edit, with the
+  point's metric and unit, "Value edit guard"), and the quality review listing returns
+  it on every point. A cell that names no stored point
+  of the caller's workspace is a `404`.
+- Every `CurationAction` on points records the cell of each as `target_identity`,
+  `{"kind": "measurement", "primary": {data_source_id, row_index, column_name}}`.
+  The cell is unique within one generation of a data source and names no generation.
+- `time_hours` is never part of the identity, because the strict-origin work
   rebases it and an identity keyed on it would break on the next backfill.
-- The identity is persisted on the ledger row so that replay can resolve targets
-  after the original row UUIDs have been deleted. `affected_measurement_ids`
-  keeps naming the rows the action touched at apply time and is not rewritten.
+- `before_state` and `after_state` hold, for each point, its cell, quality, numeric
+  value and metric. `affected_count` is the number of points. The action response
+  holds no row ids.
 
 ### Replay on reprocess
 
 - A reprocess replays every non-reversed action for the data source onto the new
   generation inside the same scientific transaction, after the canonical
-  generation is replaced and before the job is completed. Rows are resolved
-  through `target_identity`, primary first, then secondary.
+  generation is replaced and before the job is completed. Points are resolved
+  through `target_identity`. A replayed action writes its point overrides again
+  from its after-state.
+- A correction that waited behind a reprocess of the same data source applies to
+  the new generation when the cell is still there. A value edit also needs the cell's
+  metric and unit to be the ones it names ("Value edit guard").
 - Each replayed action appends one `curation_replayed` audit event. The audit key
   is `<job>:<attempt>:<event>`, so a retried attempt does not duplicate events.
 - `remap_metric` triggers this replay like any other reprocess and reports the
   replay summary in its result.
-- Reversal of a replayed action resolves the current rows through
+- Reversal of a replayed action resolves the current points through
   `target_identity`, so the ledger reverses cleanly across generations.
 
 ### Orphans
@@ -212,10 +216,9 @@ the existing append-only audit ledger. A request without a key is a new intent.
 ## Rejected target identity amendment (2026-09-20)
 
 A stored `target_identity` field that does not hold the value its shape requires —
-`primary.data_source_id`, `secondary.measurement_type_id` or
-`secondary.acquisition_id` that is not a UUID, or `secondary.ts_utc` that is not an
-ISO 8601 timestamp — is rejected with the field and the value named, not resolved
-to "no target found".
+`primary.data_source_id` that is not a UUID, `primary.row_index` that is not an
+integer or `primary.column_name` that is not a string — is rejected with the field
+and the value named, not resolved to "no target found".
 
 Resolving current targets for a reversal raises a curation validation error whose
 message names the field and the value, so the caller sees a `422` naming what was
@@ -224,6 +227,22 @@ reprocess over one bad ledger row, so it records the action as an orphan as
 before, and the `curation_orphaned` audit event's `after` payload gains
 `rejected_identity`: the same message, or null when the orphan is an ordinary
 missing target.
+
+Every `curation_orphaned` event also carries `orphan_reason`, so an orphan never reads as
+a vanished cell when it is not one:
+
+| `orphan_reason` | The action is an orphan because |
+| --- | --- |
+| `target_missing` | a target column or row holds no point in the new generation |
+| `identity_rejected` | a stored target identity is rejected; `rejected_identity` holds the message |
+| `after_state_names_no_cell` | the action was recorded when a snapshot named a measurement row id, so its after-state cannot be laid on a source cell |
+| `after_state_incomplete` | the after-state holds no snapshot, or no quality, for a target cell |
+
+An action with `after_state_names_no_cell` holds no override after the reprocess, so its
+points read as the generation stored them until a person applies the correction again.
+Its reversal still pairs each target identity with its before-state by position.
+Replay records the orphan and does not refuse: one unreadable ledger row must not fail
+every later reprocess of its source.
 
 ## Sample and assay immutability amendment (2026-10-14)
 
@@ -245,14 +264,14 @@ appended migration extending its `action_type` check.
 
 ## Quality review listing amendment (2026-10-17)
 
-Decided 2026-10-17 for issue #1286. The quality review listing,
-`GET /api/data/normalized`, reads `MeasurementNormalized` and returns each row's
-curated `Measurement` beside it: `measurement_id`, `curated_value_numeric` and
-`curated_quality`. The three are null for a normalized row with no curated row. The
-normalized `value_numeric`, `quality` and `validation_flags` stay on every row as rule
-output, and the `quality` filter applies to the normalized quality. A curation target
-picker labels each row with its curated value and quality, since curation writes the
-curated row.
+Decided 2026-10-17 for issue #1286, restated 2026-11-16 for #2205. The quality review
+listing, `GET /api/data/normalized`, returns the run's stored points: one entry for each
+point of each channel row, with its source cell. `value_numeric`, `quality` and
+`validation_flags` are what ingestion stored, and the `quality` filter applies to that
+quality. `curated_value_numeric` and `curated_quality` are the same point with its
+overrides applied. A curation target picker labels each point with its curated value and
+quality. A column that has no channel row, such as one whose unit did not resolve, has no
+entry. An unavailable point has a null `value_numeric` and `curated_value_numeric`.
 
 ## Queued remap and reversal amendment (2026-10-27)
 
@@ -291,10 +310,30 @@ action, so the reverse route has two success shapes, predictable from `action_ty
 
 ## Value-kind preservation amendment (2026-10-28)
 
-Decided 2026-10-28 for #1660. A curated value edit keeps the measurement's value kind
-(numeric, text or JSON). An edit that changes the kind is refused before mutation with
-`422 {"detail": {"code": "value_kind_change"}}`. An edit within the same kind uses the
-existing correction journal and reversal path.
+Decided 2026-10-28 for #1660. A value edit, `POST /api/curation/measurements/edit-value`,
+takes one finite `value_numeric`, and a stored point is numeric. An edit of an unavailable
+point is refused before mutation with `422 {"detail": {"code": "value_kind_change"}}`.
+An edit of an available point uses the existing correction journal and reversal path.
+
+## Value edit guard (2026-11-18)
+
+Decided 2026-11-18 for #2205. A source cell names no metric and no unit, and a remap
+gives the cell's column another metric or unit without changing the cell. So a value edit
+also sends `measurement_type_id` and `unit`, exactly as the quality review listing gave
+them for the point (`unit` may be null). The edit reads the point after it holds the data
+source. If the point's metric or unit is not the one sent, the edit is refused before
+mutation with
+
+`409 {"detail": {"code": "point_channel_changed", "message": ..., "measurement_type_id": ..., "unit": ...}}`
+
+where `measurement_type_id` and `unit` are the point's current ones. It records no action
+and writes no override. This covers an edit sent from a listing read before a remap, and
+an edit that waited behind the remap's reprocess. The status is `409` because the request
+is well formed and the stored state it was made against has changed, as for the other
+changed-state refusals; `412` is kept for an `If-Match` precondition.
+
+A quality mark, a restore and a deviation note carry no guard: they mean the same on the
+cell whatever its metric or unit.
 
 ## Single reversal amendment (2026-11-07)
 
@@ -362,26 +401,27 @@ ingestion wrote it. What curation did to a point is held apart, in
 ### What an override holds
 
 A row is what one curation action set on one source cell: `curation_action_id` and the
-cell `(data_source_id, column_name, row_index)`, the primary identity of "Stable
-correction identity". It names no generation, so it outlives a reprocess. A curated row
-with no source cell has no channel row and no override.
+cell `(data_source_id, column_name, row_index)`, the identity of "Stable correction
+identity". It names no generation, so it outlives a reprocess. Curation writes nothing
+else: a point's curated state is its channel row with these rows applied.
 
 Curation changes two fields of a point, and the row has one nullable column for each:
 
 | Column | Set by | Meaning of NULL |
 | --- | --- | --- |
-| `quality` | `mark_invalid` (`bad`), `mark_suspect` (`suspect`), `restore_quality`, `reverse_action` | the action left the quality alone |
-| `value` | `edit_value`, `reverse_action` | the action left the value alone |
+| `quality` | `mark_invalid` (`bad`), `mark_suspect` (`suspect`), `restore_quality`, and the `reverse_action` of one of them | the action left the quality alone |
+| `value` | `edit_value`, and the `reverse_action` of one | the action left the value alone |
 
-A row sets at least one of them. `value` is finite and in the channel's canonical unit.
-`reverse_action` sets both, from its after-state, because it restores both; it sets
-`value` only where the restored value is finite.
+A row sets one of them. `value` is finite and in the channel's canonical unit.
+A `reverse_action` sets the field the action it reversed set, to that action's
+before-state, and leaves the other field as later actions left it: the reversal of a
+quality mark does not undo a later value edit, and the reversal of a value edit does not
+undo a later quality mark. Its after-state records the point as the reversal left it.
 
 Nothing else is stored, because curation changes nothing else:
 
-- **Value condition.** An edit keeps the value kind and writes a finite number, and the
-  curated row pairs `finite` with a finite value, so an unavailable point cannot be edited
-  and a finite one stays finite. A point's value condition is always its channel's.
+- **Value condition.** An edit writes a finite number and an unavailable point cannot be
+  edited, so a finite point stays finite. A point's value condition is always its channel's.
 - **Exclusion.** A point is excluded by its quality: `bad` is outside the default quality
   set (`docs/contracts/run-data.md`, "Delivered quality semantics (2026-09-04)"). There is
   no second exclusion state.
@@ -394,10 +434,13 @@ An action holds at most one row per point; any number of actions may hold a row 
 same point. A reader takes the rows whose action is `applied`, in the order replay uses,
 `(curation_actions.created_at, curation_actions.id)`, and lets each non-NULL column
 replace what came before. So each field of a point is the one the latest applied action
-that set it left, and the channel's own where none did.
+that set it left, and the channel's own where none did. An action's `created_at` is the
+database wall clock at the moment the action is written, after its command holds the data
+sources of its points, and not the start of its transaction. So "latest" is the action
+that applied last, also when its command began first and waited.
 
 A `reversed` action's rows are not read; the `reverse_action` that retired it holds the
-restored fields. An orphan ("Orphans") replays none of its targets, so it holds no rows
+restored field. An orphan ("Orphans") replays none of its targets, so it holds no rows
 until a reprocess replays it again.
 
 ### Lineage

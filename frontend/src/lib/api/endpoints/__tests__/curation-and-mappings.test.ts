@@ -16,7 +16,11 @@ Object.defineProperty(window, 'location', {
 
 const runId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const mappingId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
-const measurementId = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
+const point = {
+  data_source_id: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
+  column_name: 'OD 600 (AU)',
+  row_index: 3,
+};
 const actionId = 'dddddddd-dddd-dddd-dddd-dddddddddddd';
 
 const actionResponse = {
@@ -27,7 +31,6 @@ const actionResponse = {
   reason: 'Review point',
   note: null,
   affected_count: 1,
-  affected_measurement_ids: [measurementId],
   selection_query: null,
   before_state: { measurements: [] },
   after_state: { measurements: [] },
@@ -98,7 +101,7 @@ describe('curation and metric mapping API clients', () => {
     mockFetch.mockResolvedValueOnce(jsonResponse(actionResponse));
 
     const result = await curationAPI.markSuspect(
-      { measurement_ids: [measurementId], reason: 'Review point' },
+      { points: [point], reason: 'Review point' },
       'ui-curation-key'
     );
 
@@ -106,7 +109,7 @@ describe('curation and metric mapping API clients', () => {
       'http://localhost:3100/api/curation/measurements/mark-suspect',
       expect.objectContaining({
         method: 'POST',
-        body: JSON.stringify({ measurement_ids: [measurementId], reason: 'Review point' }),
+        body: JSON.stringify({ points: [point], reason: 'Review point' }),
       })
     );
     expect(new Headers(mockFetch.mock.lastCall![1].headers).get('Idempotency-Key')).toBe(
@@ -116,23 +119,23 @@ describe('curation and metric mapping API clients', () => {
     expect(result.run_data_revisions).toEqual([{ run_id: runId, data_revision: '1' }]);
   });
 
-  it("reads a run's normalized measurements for curation selection", async () => {
+  it("reads a run's stored points for curation selection", async () => {
     mockFetch.mockResolvedValueOnce(
       jsonResponse({
         run_id: runId,
         total: 1,
         measurements: [
           {
-            id: '77777777-7777-7777-7777-777777777771',
-            measurement_id: measurementId,
+            ...point,
             run_id: runId,
             measurement_type_id: mappingResponse.current_metric.id,
             variable_name: 'od_600',
-            variable_display_name: 'OD 600 (AU)',
             unit: 'AU',
             time_hours: 1.5,
             value_numeric: 0.4,
             quality: 'good',
+            curated_value_numeric: 0.45,
+            curated_quality: 'suspect',
           },
         ],
       })
@@ -149,20 +152,49 @@ describe('curation and metric mapping API clients', () => {
       expect.objectContaining({ method: 'GET' })
     );
     expect(result.measurements).toEqual([
-      expect.objectContaining({
-        id: '77777777-7777-7777-7777-777777777771',
-        measurement_id: measurementId,
+      {
+        ...point,
+        measurement_type_id: mappingResponse.current_metric.id,
+        unit: 'AU',
         time_hours: 1.5,
         value_numeric: 0.4,
-      }),
+        curated_value_numeric: 0.45,
+        curated_quality: 'suspect',
+      },
     ]);
+  });
+
+  it('posts a value edit of one point', async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse({ ...actionResponse, action_type: 'edit_value' }));
+
+    const edit = {
+      point,
+      measurement_type_id: '99999999-9999-9999-9999-999999999991',
+      unit: null,
+      reason: 'Transcription error',
+      value_numeric: 1.5,
+    };
+    await curationAPI.editValue(edit, 'ui-edit-key');
+
+    expect(mockFetch).toHaveBeenCalledWith(
+      'http://localhost:3100/api/curation/measurements/edit-value',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify(edit),
+      })
+    );
   });
 
   it('rejects invalid edit-value requests before sending', async () => {
     expect(() =>
       curationAPI.editValue(
-        measurementId,
-        { reason: 'Bad payload', value_numeric: 1, value_text: 'one' },
+        {
+          point,
+          measurement_type_id: '99999999-9999-9999-9999-999999999991',
+          unit: 'AU',
+          reason: 'Bad payload',
+          value_numeric: Number.NaN,
+        },
         'ui-edit-key'
       )
     ).toThrow(ValidationError);

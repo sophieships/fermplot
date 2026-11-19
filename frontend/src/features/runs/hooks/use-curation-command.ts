@@ -38,9 +38,9 @@ export function useCurationCommand() {
       run(commandSignature('curation.deviation_note', body), (key) =>
         curationAPI.addDeviationNote(body, key)
       ),
-    editValue: (measurementId: string, body: EditValueRequest) =>
-      run(commandSignature('curation.edit_value', [measurementId, body]), (key) =>
-        curationAPI.editValue(measurementId, body, key)
+    editValue: (body: EditValueRequest) =>
+      run(commandSignature('curation.edit_value', body), (key) =>
+        curationAPI.editValue(body, key)
       ),
     reverseAction: (actionId: string, body: ReverseActionRequest) =>
       run(commandSignature('curation.reverse', [actionId, body]), (key) =>

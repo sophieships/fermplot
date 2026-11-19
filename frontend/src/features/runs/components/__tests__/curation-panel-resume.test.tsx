@@ -85,7 +85,6 @@ function action(id: string, actionType: string, replayOutcome: string | null) {
     replay_outcome: replayOutcome,
     actor: 'curator',
     affected_count: 1,
-    affected_measurement_ids: [],
     created_at: '2026-05-10T00:00:00Z',
   };
 }

@@ -27,7 +27,6 @@ from app.models.domain import (
     MeasurementRaw,
     Run,
 )
-from app.services.curation_target_identity import measurement_target_identities
 from app.services.ingestion_pipeline import CodedIngestionInputError
 from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
 from tests.unit_resolution_support import (
@@ -322,19 +321,39 @@ def test_duplicate_relative_rows_keep_distinct_curation_identities(
 ):
     accepted = _ingest(client, monkeypatch, "duplicate-identity.csv", DUPLICATE_RELATIVE_CSV)
 
-    with SessionLocal() as db:
-        duplicates = (
-            db.query(Measurement)
-            .filter(Measurement.run_id == accepted["run_id"], Measurement.time_hours == 0.5)
-            .order_by(Measurement.id)
-            .all()
-        )
-        assert len(duplicates) == 2
-        identities = measurement_target_identities(db, duplicates)
+    listing = client.get(
+        "/api/data/normalized",
+        params={"run_id": accepted["run_id"]},
+        headers={"X-Api-Key": API_KEY},
+    )
+    assert listing.status_code == 200, listing.text
+    duplicates = [row for row in listing.json()["measurements"] if row["time_hours"] == 0.5]
+    assert sorted(row["row_index"] for row in duplicates) == [1, 2]
 
-    row_indexes = sorted(identity["primary"]["row_index"] for identity in identities)
-    assert row_indexes == [1, 2]
-    assert len({identity["primary"]["row_index"] for identity in identities}) == 2
+    marked = client.post(
+        "/api/curation/measurements/mark-invalid",
+        json={
+            "points": [
+                {key: duplicates[0][key] for key in ("data_source_id", "column_name", "row_index")}
+            ],
+            "reason": "Second reading is the repeat",
+        },
+        headers=keyed({"X-Api-Key": API_KEY}),
+    )
+    assert marked.status_code == 200, marked.text
+    listing = client.get(
+        "/api/data/normalized",
+        params={"run_id": accepted["run_id"]},
+        headers={"X-Api-Key": API_KEY},
+    )
+    assert {
+        row["row_index"]: row["curated_quality"]
+        for row in listing.json()["measurements"]
+        if row["time_hours"] == 0.5
+    } == {
+        duplicates[0]["row_index"]: "bad",
+        duplicates[1]["row_index"]: duplicates[1]["curated_quality"],
+    }
 
 
 @pytest.mark.integration

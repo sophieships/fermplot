@@ -22,9 +22,6 @@ def action_response(
     replay_outcome: CurationReplayOutcome | None = None,
 ) -> CurationActionResponse:
     """Build the public response shape for one curation action."""
-    affected_ids = [
-        UUID(str(measurement_id)) for measurement_id in (action.affected_measurement_ids or [])
-    ]
     return CurationActionResponse(
         id=action.id,
         action_type=action.action_type,
@@ -33,8 +30,9 @@ def action_response(
         actor=action.actor,
         reason=action.reason,
         note=action.note,
-        affected_count=len(affected_ids),
-        affected_measurement_ids=affected_ids,
+        affected_count=sum(
+            identity.get("kind") == "measurement" for identity in action.target_identity or []
+        ),
         target_identity=action.target_identity,
         selection_query=action.selection_query,
         before_state=action.before_state,
