@@ -130,7 +130,7 @@ class KindLoop(JobLoop):
                         ),
                     )
                     logger.info(
-                        "Job %s ended with %s; state now %s", claimed.job_id, ended.code, state
+                        "Job %s body returned %s; state now %s", claimed.job_id, ended.code, state
                     )
             finally:
                 self.current = None
