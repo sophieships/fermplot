@@ -406,17 +406,14 @@ def _evidence(
                         block_label=contributor.block_label,
                     )
     if scalar_manifests:
-        sources.update(
-            db.execute(
-                select(
-                    ScientificManifestSource.data_source_id, ScientificManifestSource.sha256
-                ).where(
-                    ScientificManifestSource.manifest_id.in_(scalar_manifests),
-                    ScientificManifestSource.workspace_id == workspace_id,
-                    ScientificManifestSource.role == "original_upload",
-                )
-            ).all()
-        )
+        for data_source_id, sha256 in db.execute(
+            select(ScientificManifestSource.data_source_id, ScientificManifestSource.sha256).where(
+                ScientificManifestSource.manifest_id.in_(scalar_manifests),
+                ScientificManifestSource.workspace_id == workspace_id,
+                ScientificManifestSource.role == "original_upload",
+            )
+        ).tuples():
+            sources[data_source_id] = sha256
     unverified = sorted(str(source) for source, digest in sources.items() if digest is None)
     if unverified:
         raise PublicationRefused(409, "publication_source_unverified", data_source_ids=unverified)
