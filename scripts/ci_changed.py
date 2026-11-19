@@ -31,7 +31,14 @@ BACKEND_SCRIPTS = (
     "scripts/check_type_baseline.py",
     "scripts/layout_skeleton/",
     "scripts/pack_ambr_station.py",
+    "scripts/ops/alpha-deploy.sh",
+    "scripts/ops/alpha-slot.sh",
+    "scripts/ops/deploy-lock.sh",
+    "scripts/ops/deploy.sh",
+    "scripts/ops/detached.sh",
     "scripts/ops/pg-backup-to-s3.sh",
+    "scripts/ops/publish-images.sh",
+    "scripts/ops/undo-migration.sh",
     "infra/alpha/bootstrap-host.sh",
 )
 
