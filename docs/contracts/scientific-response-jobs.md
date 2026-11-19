@@ -287,7 +287,9 @@ milestones retain design export and explicitly refuse numerical matrix export.
 
 `POST /api/experiments/{experiment_id}/responses/preview` evaluates one explicitly
 selected run against an unsaved `ScientificSpecV1` and publishes nothing. It is a
-preparation, not a command: no authored receipt, no `If-Match`, no spec version, no job.
+preparation, not a command: no authored receipt, no `If-Match` and no spec version. The
+work is a `preview` job on `jobs` whose `receipt_id` is null, and `response_previews`
+holds its request and its bounded payload under the job's id.
 
 Authorisation is scientist authority, the responses capability and complete nested
 visibility. Every run named by the request or by an explicit acquisition, phase or event
@@ -298,9 +300,10 @@ registration; the request may not choose one.
 The budget is the interactive row: ten seconds total counted from admission — covering
 dispatch, the capped count, source hashing, extraction, computation and the final release
 of private output — five seconds per SQL statement, a 250 ms lock wait, 1,000,000 eligible
-input rows and a 5 MiB payload, with a 64 KiB request. There is exactly one ephemeral
-attempt: no retry, no lease renewal and no fallback onto the 300/600-second background
-job. Exceeding any limit is a structured refusal.
+input rows and a 5 MiB payload, with a 64 KiB request. The job has one attempt: no
+retry and no fallback onto the 300/600-second background job. The deadline is the
+admission's expiry, stored as the subject row's `deadline_at`, and nothing renews it; a
+heartbeat renews only the claim's 5 s lease. Exceeding any limit is a structured refusal.
 
 Both preparations run one shared streaming core. The durable path attaches its chunk
 writer and retains every observation and provenance record; the preview attaches none and
@@ -309,29 +312,33 @@ eligibility, acquisition choice, window resolution, unit identity, source integr
 all five scalar methods are that one code path, so a preview and a retained scalar computed
 from the same spec and input snapshot agree by construction.
 
-A dedicated preview thread in the worker runs beside the durable job threads and runs one
-preview at a time before claiming its next; it never claims a durable job. Its watch polls
-for a refusal and sets the body's stop event, and the body's guard refuses at its wall
-deadline. Before anything is stored the thread has seen the body return, has reread the
-recorded backend triple and has terminated any backend it names.
+The `preview` kind has one loop thread in the worker, which runs one preview at a time.
+The body rereads the subject row and refuses at once with `preview_deadline_exceeded`
+when `deadline_at` has passed. It restores the initiating authority from the job row and
+rechecks it live, then the capability, the request digest and the plan registration. It
+evaluates under the guard the response kind uses, which registers the read's backend on
+the job, and its deadline is the earlier of the claim's wall deadline and `deadline_at`.
 
-The admission slot is held until that physical proof exists, even after the logical
-deadline has passed. Occupancy requires a claimed preview that recorded a scientific
-backend; a request no consumer ever claimed started nothing and is
-deleted with its admission, so undispatched previews cannot exhaust a principal's
-preparation limit. The reaper recovers a preview whose worker died once its deadline has
-passed.
+Publication is one transaction: it locks the job under the claim's lease token, stores
+the payload on the subject row and ends the job `succeeded`. A claim whose lease was lost
+or has run out, whose deadline has passed or whose job was cancelled stores nothing. The
+database lets a payload be stored only while the job is `running`, and keeps every other
+column of the subject row fixed.
 
-Occupancy is freed as soon as the body has returned and backend absence is proven, which
-is before the caller has been handed anything, so delivery necessarily updates an already released
-preview. That row admits exactly one further mutation: taking its payload. Nothing else
-about it may change and a payload never returns, so a preview is delivered at most once.
+The route admits and commits, then polls the job until it is terminal or the deadline
+passes, and takes the payload once. A job the queue or the loop ended maps onto a preview
+code: `cancelled` is `preview_cancelled`, `deadline_exceeded` is
+`preview_deadline_exceeded`, `lease_expired` and `lease_lost` are
+`preview_runtime_unavailable`, and `internal_error` is `preview_internal_error`. A code
+the body gave the job is the preview's code.
 
-Caller disconnect sets a token-fenced cancellation, which is immutable once set and
-outranks every other release reason. Output is withheld unless the body has returned and
-the absence of its backend is proven, and the payload is cleared on release whether or
-not it is handed over, so a revoked, expired, replanned or unproven request can never
-receive private scientific output.
+On a caller disconnect, a busy poll or the deadline the route requests the job's
+cancellation, which outranks every other outcome, and clears a payload already
+published, since that caller never receives it. Release clears the payload whether or
+not it is handed over, and withholds it while the job has a backend registered, so a
+revoked, expired, replanned or unproven request can never receive private scientific
+output. Release also rechecks the capability, the caller's live authority, that the
+caller is the principal that asked in its workspace, the plan and the credential.
 
 ## Active analysis refresh and history amendment (2026-09-12)
 
@@ -561,15 +568,16 @@ unit declared on the column mapping.
 
 ## Preview slot occupancy
 
-A preview attempt holds its preparation slot through its admission, and past the
-admission's expiry only while it recorded a backend (`app/services/attempt_state.py`). The
-admission expires at the attempt's wall deadline and an unfinished admission is counted
-for 5 s more, because a body still running then ends its worker; after those 5 s only a
-registered backend can still be working. Expiry deletes an unoccupied preview row a minute
-after the admission expires. Admission counts and preparation expiry use this predicate.
-The reaper recovers every claimed preview not yet released, the condition the predicate is
-built on, so every preview admission counts as held is one the reaper recovers. A preview
-has no lease, so its only lapse is `preview_deadline_exceeded`.
+Admission takes the preview's preparation slot and charges it to the job. The slot is
+freed in the transaction that frees the job's slot: when the job ends with no backend
+registered, or when the reaper proves that backend absent. The admission expires at the
+preview's deadline, and an unfinished admission is counted for 5 s more; after those 5 s
+only a job with a registered backend still holds it.
+
+The reaper's sweep deletes an ended preview job, or one still queued because its caller
+went away, with its subject row, a minute after its caller's deadline, and never one
+with a backend registered. It deletes an expired
+admission a minute after its expiry unless a job with a registered backend holds it.
 
 ## Deferred work lives with its session (2026-11-07)
 
@@ -632,14 +640,13 @@ deactivation stays `logout`.
 
 ## Cancelling an unclaimed preview frees its slot (2026-11-07)
 
-`cancel_preview` (`app/services/response_preview.py`) finishes the preparation admission
-of a preview no consumer has claimed, in the transaction that records the cancel, so a
-caller who disconnects or whose wait ends gets the slot back at once instead of at the
-admission's expiry. A claimed preview keeps its admission until the preview thread has
-seen its body return and its backend absent. The cancel's `UPDATE` and the consumer's `FOR UPDATE SKIP
-LOCKED` claim take the same row lock: a consumer skips a preview whose cancel is in
-flight, and a cancel that waits on a claim sees it committed and leaves the admission
-to the consumer.
+`cancel_preview` (`app/services/response_preview.py`) cancels a queued preview job at
+once and finishes its preparation admission in the same transaction, so a caller who
+disconnects or whose wait ends gets the slot back at once instead of at the admission's
+expiry. A claimed preview keeps its admission until its loop has seen the body return and
+the backend absent. The cancel and the claim lock the job row: a claim skips a job whose
+cancel is in flight, and a cancel that waits on a claim sees it committed and leaves the
+admission to the loop.
 
 ## Closed failure codes
 
@@ -669,18 +676,10 @@ live.
 Decided for #1868 under ADR-0010 rule 6. `admit_preparation` reads the database clock
 after the principal's advisory lock and the workspace control row lock. The minute's
 rate, the live count and the new admission's `admitted_at` and `expires_at` all use that
-instant, and a preview takes its `deadline_at` and `created_at` from its admission. The
+instant, and a preview takes its `deadline_at` from its admission. The
 expiry sweep deletes an admission whose `expires_at` is more than a minute behind
 `statement_timestamp()`. An early release writes `finished_at` from the database clock
 too, because the table requires `finished_at >= admitted_at`.
-
-## The admission sweep keeps an admission a preview row names (2026-11-07)
-
-Decided for #1888. The expiry sweep deletes the expired previews that hold no slot, then
-the expired admissions that no preview row names and no job with a registered backend
-holds. A
-preview released between the two statements keeps its row and its admission until the
-next sweep, instead of failing the admission delete on its foreign key.
 
 ## A job's memory is the worker's
 
@@ -690,27 +689,25 @@ the worker, and its job is recovered like any other job of a lost worker.
 
 ## Remaining wall time on the database clock (2026-11-08)
 
-Decided for #1893. The job-kind and preview threads read
-the database clock once, right after the claim, and turn the claim's `wall_deadline_at`
-(a preview's `deadline_at`) into a `monotonic()` instant. The job body receives that
-instant (`wall_deadline_monotonic`, or `deadline_monotonic` for a preview) and its guard
-refuses from it; the watch's 5 s backstop counts from it too. No host wall clock enters
+Decided for #1893. A kind's loop reads the database clock once, right after the claim,
+and turns the claim's `wall_deadline_at` into a `monotonic()` instant. The job body
+receives that instant (`wall_deadline_monotonic`) and its guard refuses from it; the
+watch's 5 s backstop counts from it too. A preview's body turns its `deadline_at` into a
+`monotonic()` instant from the database clock in the same way. No host wall clock enters
 either. A host whose clock runs ahead of the database no longer refuses a fresh claim at
 once, and one running behind no longer lets a body outlive the database's deadline.
 
-## Preview stamps on the database clock (2026-11-08)
+## Pointer publication on the database clock (2026-11-08)
 
-Decided for #1907 under ADR-0010. A preview's `claimed_at`, its finish stamps and its
-`cancel_requested_at` come from the database clock, read after the preview row lock. The
-current pointer's `published_at` comes from the database clock read after the publication
-fence.
+Decided for #1907 under ADR-0010. The current pointer's `published_at` comes from the
+database clock read after the publication fence.
 
 ## The preview route waits on the database deadline (2026-11-08)
 
 Decided for #1916 under ADR-0010. This extends "Remaining wall time on the database
 clock" to the preview route. Inside the admission transaction, after the admission's
 locks, the route reads the database clock once and turns the preview's `deadline_at` into
-a `monotonic()` stop time. Its wait for the consumer gives up with
+a `monotonic()` stop time. Its wait for the job gives up with
 `preview_runtime_unavailable` at that stop time, and the release's transaction budget is
 the time left until it. A host whose clock runs ahead of the database no longer cancels a
 live preview or refuses a prepared one, and one running behind no longer waits past the
@@ -726,7 +723,8 @@ three attempts; a job with a cancellation request becomes `cancelled`, and a job
 already published keeps `succeeded`. While attempts remain, an unconfirmed backend keeps
 the job `running` for the reaper. On the last attempt the job ends `failed` with
 `worker_stopped` and keeps the backend registered, and with it the slot, until the reaper
-confirms the backend gone. A running preview is left to finish within its ten seconds.
+confirms the backend gone. A running preview is left to finish within its ten seconds:
+its kind sets `finishes_on_stop`.
 
 The worker's compose `stop_grace_period`, 75 s, outlasts a publication's 60 s lock bound
 and the release after it, so a redeploy releases a running job as `worker_stopped` instead

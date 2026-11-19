@@ -11,8 +11,9 @@ from app.core.authorization import require_workspace_role, require_workspace_sci
 from app.core.clock import utc_now
 from app.db.seeds.workspaces import DEVELOPER_USER_ID
 from app.models.domain import (
+    Job,
+    PreviewJob,
     ScientificPreparationAdmission,
-    ScientificPreviewAttempt,
     ScientificWorkspaceControl,
     UserSession,
 )
@@ -32,7 +33,7 @@ from tests.response_fixtures import responses as responses
 pytestmark = [pytest.mark.integration, pytest.mark.core]
 
 _admitted = require_workspace_role("scientist")
-CONTROL_ROWS = (ScientificPreparationAdmission, ScientificPreviewAttempt, ScientificWorkspaceControl)
+CONTROL_ROWS = (ScientificPreparationAdmission, Job, PreviewJob, ScientificWorkspaceControl)
 
 
 def _assert_hidden(response) -> None:

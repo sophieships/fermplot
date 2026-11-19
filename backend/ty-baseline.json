@@ -286,8 +286,8 @@
       },
       {
         "rule": "missing-attribute",
-        "startColumn": 36,
-        "endColumn": 60,
+        "startColumn": 25,
+        "endColumn": 49,
         "lineCount": 1
       },
       {
@@ -897,12 +897,6 @@
         "startColumn": 34,
         "endColumn": 67,
         "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 8,
-        "endColumn": 11,
-        "lineCount": 15
       }
     ],
     "app/db/test_database.py": [
@@ -2433,32 +2427,6 @@
         "lineCount": 1
       }
     ],
-    "app/workers/attempt_updates.py": [
-      {
-        "rule": "missing-attribute",
-        "startColumn": 15,
-        "endColumn": 23,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 39,
-        "endColumn": 50,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 61,
-        "endColumn": 78,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-assignment",
-        "startColumn": 15,
-        "endColumn": 38,
-        "lineCount": 1
-      }
-    ],
     "app/workers/ingestion.py": [
       {
         "rule": "invalid-parameter-default",
@@ -2488,20 +2456,6 @@
         "rule": "not-subscriptable",
         "startColumn": 38,
         "endColumn": 64,
-        "lineCount": 1
-      }
-    ],
-    "app/workers/preview_child.py": [
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 35,
-        "endColumn": 48,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 35,
-        "endColumn": 44,
         "lineCount": 1
       }
     ],

@@ -29,8 +29,6 @@ const REFUSAL_TEXT: Record<string, string> = {
     'The server refused this draft definition. Review the fields and preview again.',
   preview_cancelled: PREVIEW_CANCELLED,
   preview_capability_disabled: 'Response previews are unavailable. Reload the experiment.',
-  preview_containment_unproven:
-    'The preview finished, but the sandbox exit could not be confirmed, so its result was withheld. Preview again.',
   preview_plan_changed:
     'The approved plan changed while the preview ran. Reload the experiment and preview again.',
   preview_context_changed:

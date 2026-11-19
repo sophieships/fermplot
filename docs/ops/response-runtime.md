@@ -3,10 +3,10 @@
 The `worker` compose service (`python -m app.workers`) runs scientific jobs beside
 ingestion (`workers/job_threads.py`). Three loop threads, one each for response jobs,
 artifact materializations and response previews, each claim one job at a time and call
-its job body in the worker process. A response job and an artifact materialization are
-jobs of the `jobs` table, and each runs on the loop every job kind has
-(`docs/contracts/jobs.md`). A fourth thread, the reaper, recovers previews and jobs no
-loop of this process is running. SIGTERM stops all of them with ingestion.
+its job body in the worker process. All three are jobs of the `jobs` table, and each
+runs on the loop every job kind has (`docs/contracts/jobs.md`). A fourth thread, the
+reaper, recovers jobs no loop of this process is running and deletes ended preview jobs
+and expired preparation admissions. SIGTERM stops all of them with ingestion.
 
 ## What it needs
 
@@ -16,8 +16,9 @@ loop of this process is running. SIGTERM stops all of them with ingestion.
   cannot be admitted. The API, the worker and operator commands run in Linux containers
   sharing this parent; macOS processes must not share a configured capacity row with
   those services.
-- `FEATURE_RESPONSES_ENABLED=true`. With it off the worker claims no response job, so
-  queued jobs wait, and a job already running fails with `capability_disabled`.
+- `FEATURE_RESPONSES_ENABLED=true`. With it off the worker claims no response job and no
+  preview, so queued jobs wait, and a job already running fails with
+  `capability_disabled`.
 - An active registered pilot plan (`docs/ops/pilot-catalogue.md`), otherwise recompute
   admission refuses with `pilot_plan_inactive`.
 - Connection budget: thirteen unpooled connections beside the worker's pool. Each job
@@ -36,10 +37,10 @@ Settings (`.env.example`): `RESPONSE_SUPERVISOR_POLL_SECONDS`,
 `RESPONSE_WALL_DEADLINE_SECONDS`, `RESPONSE_MAX_RETAINED_BYTES`.
 The deadlines are absolute from the claim and are never renewed; the lease only detects
 a lost worker. The lease, heartbeat and deadline settings apply to response jobs; an
-artifact materialization has the same values, fixed in `core/attempt_policies.py`. The worker
+artifact materialization has the same values, fixed in `core/attempt_policies.py`, and a
+preview has a 5 s lease, a 0.5 s heartbeat and a 10 s wall deadline there. The worker
 also reads `ARTIFACT_SUPERVISOR_POLL_SECONDS` (default 2) and
-`RESPONSE_PREVIEW_POLL_SECONDS` (default 0.2); neither is in `.env.example` or a compose
-file.
+`RESPONSE_PREVIEW_POLL_SECONDS` (default 0.2); neither is in a compose file.
 
 The lease must be longer than the 60 s publication lock bound plus one
 `RESPONSE_HEARTBEAT_SECONDS`: a publication holds the job row for up to 60 s, and the
@@ -64,8 +65,9 @@ time and application name (`fermplot-response:<lease token>`).
 A body still running at its wall deadline plus 5 s ends the worker with exit code 70;
 Docker restarts it, and the reaper recovers the job once its lease or deadline has
 lapsed. A worker that dies for any other reason leaves its jobs to the same path: a
-response job requeues as `lease_expired` once its lease ends, and a preview is released
-at its deadline. The reaper leaves alone a job or preview one of its own loops is running.
+response job requeues as `lease_expired` once its lease ends, and a preview, which has
+one attempt, fails as `lease_expired`. The reaper leaves alone a job one of its own loops
+is running.
 
 A `Missed a heartbeat` warning means the heartbeat met a database error, most often a
 publication holding the job row past the 2 s lock timeout; the job keeps running and the

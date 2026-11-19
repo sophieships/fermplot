@@ -11,13 +11,6 @@ stuck row, each with its `machine` and `stuck`: `past_deadline` or `owner_absent
 - `storage_reservation`, `past_deadline`: active for longer than the owner sweep's age
   plus one interval (25 hours by default), so the sweep has run on it and left it, or
   the ingestion worker is not sweeping. The worker log names the reason.
-- `contained_attempt`, `past_deadline`: an unreleased preview attempt whose ten-second
-  deadline ended more than one reaper pass ago (`RESPONSE_WATCHDOG_INTERVAL_SECONDS` plus
-  15 s, 20 s by default). `terminal_reason`, `exit_confirmed` and `backend_registered` say
-  which proof is missing; the worker log names the attempt. The reaper acts on attempts
-  from any host or PID namespace, so with the worker running only an attempt whose backend
-  cannot be confirmed absent stays listed. A listed attempt holds its preparation slot
-  while it has a backend registered. Do not edit the rows by hand.
 - `corpus_load`, `owner_absent`: a corpus load ledger still `running` while no session
   holds its workspace's corpus lock, so no loader is working on it. The next load of that
   workspace and corpus takes it over. A load that stopped at its `--limit` ends its
@@ -42,8 +35,8 @@ stuck row, each with its `machine` and `stuck`: `past_deadline` or `owner_absent
   stays listed; `backend_registered` says so. A listed job holds its slot, and a listed
   materialization holds its preparation slot. Do not edit the rows by hand.
 - `preparation_admission`, `past_deadline`: an admission expired for longer than the
-  reaper's one-minute cleanup age plus one pass, and held by no backend of a preview or
-  a job, so the reaper's cleanup should have deleted it. The worker is
+  reaper's one-minute cleanup age plus one pass, and held by no backend of a job, so the
+  reaper's cleanup should have deleted it. The worker is
   not running its reaper.
 
 A machine adds its rows in `MACHINES` in `backend/app/db/stuck_states.py`.

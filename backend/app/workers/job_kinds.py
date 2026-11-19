@@ -34,6 +34,8 @@ class JobKind:
         poll_seconds: How long the kind's loop waits after a claim that found no job.
         poll_setting: Environment variable an operator sets to change ``poll_seconds``.
         enabled: False while the kind's feature is off; its jobs then stay queued.
+        finishes_on_stop: True when a claim is short enough to finish while the worker
+            stops; the loop then does not refuse it with ``worker_stopped``.
         configure: Returns the kind with the policy and body the environment sets, for
             the worker that runs it; it raises on a setting it refuses.
     """
@@ -50,6 +52,7 @@ class JobKind:
     poll_seconds: float = 5.0
     poll_setting: str | None = None
     enabled: Callable[[], bool] | None = None
+    finishes_on_stop: bool = False
     configure: Callable[[JobKind], JobKind] | None = None
 
     @property

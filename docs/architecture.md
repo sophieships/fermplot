@@ -336,11 +336,10 @@ Decisions: ADR-0010, `docs/contracts/jobs.md` and
 
 ## Every waiting state has an owner, and the report finds the ones without
 
-Preview attempts, sessions and delegated credentials have no move table. Each is one
-SQL predicate on the database clock that every reader uses (`services/attempt_state.py`,
-`session_live`, `delegated_credential_live`). A job holds its slot while it runs or while
-its backend is registered, until its job body has returned, or its worker is lost, and
-its backend is confirmed absent. A storage reservation it did not publish is abandoned by
+Sessions and delegated credentials have no move table. Each is one SQL predicate on the
+database clock that every reader uses (`session_live`, `delegated_credential_live`). A
+job holds its slot while it runs or while its backend is registered, until its job body
+has returned, or its worker is lost, and its backend is confirmed absent. A storage reservation it did not publish is abandoned by
 its own job body before that release, or by the reconciler after it when the worker died
 first (ADR-0010, "Release exceptions and clocks").
 `make stuck-states` lists, in one read-only transaction, the rows of each machine in

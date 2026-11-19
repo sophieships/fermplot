@@ -20,7 +20,7 @@ from time import monotonic
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
-from sqlalchemy import Connection, Engine, select
+from sqlalchemy import Engine, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
@@ -85,7 +85,7 @@ from app.workers.attempt_updates import (
     control_engine,
 )
 from app.workers.job_kinds import JobKind, register_kind
-from app.workers.job_queue import JobClaim, JobRefused, transact
+from app.workers.job_queue import ClaimGuard, JobClaim, JobRefused
 from app.workers.response_run import response_run_state
 
 logger = logging.getLogger(__name__)
@@ -109,13 +109,11 @@ def _refuse(code: ResponseFailureCode | JobRefusal, **detail: object) -> JobRefu
     return JobRefused(code, dict(detail) if detail else None)
 
 
-class ResponseGuard:
+class ResponseGuard(ClaimGuard):
     """The fence the retained-execution service calls at every checkpoint.
 
-    The watch renews the lease; a checkpoint reads only local bounds. While a backend is
-    registered, the claim's SQL deadline applies at every checkpoint. ``fence_publication``
-    locks response, job, subject, pointer and active plan after the caller's experiment
-    and run locks, and refuses a claim that may no longer publish.
+    ``fence_publication`` locks response, job, subject, pointer and active plan after the
+    caller's experiment and run locks, and refuses a claim that may no longer publish.
     """
 
     def __init__(
@@ -127,56 +125,19 @@ class ResponseGuard:
         stop: threading.Event,
         wall_deadline_monotonic: float,
     ) -> None:
-        self._control = control
-        self.claim = claim
+        super().__init__(
+            control,
+            claim,
+            stop=stop,
+            wall_deadline_monotonic=wall_deadline_monotonic,
+            application_prefix=BACKEND_APPLICATION_PREFIX,
+        )
         self.request = request
-        self._stop = stop
-        self._deadline = wall_deadline_monotonic
-        self._sql_deadline = wall_deadline_monotonic
-        if claim.sql_deadline_at is not None and claim.wall_deadline_at is not None:
-            self._sql_deadline -= (
-                claim.wall_deadline_at - claim.sql_deadline_at
-            ).total_seconds()
-        self._backend_registered = False
         self.job: Job | None = None
         self.subject: ResponseJob | None = None
         self.pointer: ExperimentResponseResult | None = None
         self.member = False
         self.editable = False
-
-    def check_active(self) -> None:
-        """Raise on a stop request, the wall deadline, or the SQL deadline while reading.
-
-        Raises:
-            JobRefused: The claim may not continue.
-        """
-        if self._stop.is_set():
-            raise _refuse(ResponseFailureCode.WORKER_STOPPED)
-        now = monotonic()
-        if now > self._deadline:
-            raise _refuse(ResponseFailureCode.DEADLINE_EXCEEDED)
-        if self._backend_registered and now > self._sql_deadline:
-            raise _refuse(ResponseFailureCode.SQL_DEADLINE_EXCEEDED)
-
-    def register_backend(self, connection: Connection) -> None:
-        """Name the scientific connection and record it on the job, so the reaper can end it.
-
-        Raises:
-            JobRefused: The claim no longer holds the lease.
-        """
-        name = f"{BACKEND_APPLICATION_PREFIX}:{self.claim.token}"
-        if not transact(
-            self._control,
-            lambda db: job_queue.register_backend(db, self.claim, connection, name),
-        ):
-            raise _refuse(ResponseFailureCode.LEASE_LOST)
-        self._backend_registered = True
-        self.check_active()
-
-    def clear_backend(self) -> None:
-        """Forget the backend once its snapshot connection has closed."""
-        self._backend_registered = False
-        transact(self._control, lambda db: job_queue.clear_backend(db, self.claim))
 
     def fence_publication(self, db: Session) -> None:
         """Lock response, job, subject, pointer and plan; refuse a claim that may not publish.

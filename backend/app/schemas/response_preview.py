@@ -1,6 +1,5 @@
-"""Closed requests, ephemeral results and containment messages for response previews."""
+"""Closed requests and ephemeral results of response previews."""
 
-from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
@@ -13,22 +12,6 @@ from app.schemas.retained_inputs import ScalarSnapshotContext, ScalarSourceEvide
 from app.schemas.scientific_specs import ScientificSpecV1
 
 PREVIEW_REQUEST_BYTES = 64 * 1024
-
-PreviewFailureCode = Literal[
-    "preview_deadline_exceeded",
-    "preview_cancelled",
-    "preview_runtime_unavailable",
-    "preview_input_limit",
-    "preview_payload_too_large",
-    "preview_busy",
-    "preview_authority_revoked",
-    "preview_capability_disabled",
-    "preview_plan_changed",
-    "preview_context_changed",
-    "preview_catalogue_changed",
-    "preview_containment_unproven",
-    "preview_internal_error",
-]
 
 
 class ResponsePreviewRequest(Closed):
@@ -63,39 +46,3 @@ class ResponsePreview(ClosedStrict):
     snapshot: ScalarSnapshotContext
     rate_interval: RateInterval | None = Field(default=None, exclude_if=lambda v: v is None)
     sources: tuple[ScalarSourceEvidence, ...] = Field(max_length=1024)
-
-
-class PreviewClaim(ClosedStrict):
-    """The sole real admission identity and original deadline sent to a contained child.
-
-    Attributes:
-        preview_id: Ephemeral control record the child reports its outcome against.
-        admission_id: Preparation admission whose slot this preview occupies.
-        token: Fence token every write about this preview must name.
-        workspace_id: Workspace whose data the child may read.
-        experiment_id: Study the caller named.
-        run_id: The single explicitly selected run.
-        deadline_at: Absolute deadline counted from admission, never renewed.
-    """
-
-    preview_id: UUID
-    admission_id: UUID
-    token: UUID
-    workspace_id: UUID
-    experiment_id: UUID
-    run_id: UUID
-    deadline_at: datetime
-
-
-class PreviewChildSuccess(ClosedStrict):
-    """A detached result that still requires authority fencing."""
-
-    outcome: Literal["prepared"] = "prepared"
-    preview: ResponsePreview
-
-
-class PreviewChildFailure(ClosedStrict):
-    """A closed refusal that carries no private scientific payload."""
-
-    outcome: Literal["refused"] = "refused"
-    code: PreviewFailureCode

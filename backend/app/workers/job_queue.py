@@ -7,9 +7,11 @@ transaction; ``transact`` is how a worker thread commits one.
 from __future__ import annotations
 
 import logging
+import threading
 from collections.abc import Callable, Container
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from time import monotonic
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -39,6 +41,8 @@ _TERMINATE_GRACE = timedelta(seconds=TERMINATE_GRACE_SECONDS)
 _NO_BACKEND = {"backend_pid": None, "backend_start": None, "backend_application_name": None}
 _OCCUPIES_SLOT = or_(Job.state == JobState.RUNNING, Job.backend_pid.is_not(None))
 CONTROL_FAULTS = (DBAPIError, CommandBusyError)
+WORKER_STOPPED = "worker_stopped"
+SQL_DEADLINE_EXCEEDED = "sql_deadline_exceeded"
 
 
 def transact[Result](engine: Engine, work: Callable[[Session], Result]) -> Result:
@@ -254,6 +258,69 @@ def stop_backend(db: Session, claim: JobClaim, *, terminate: bool) -> bool:
         select(Job).where(Job.id == claim.job_id, Job.lease_token == claim.token)
     ).scalar_one_or_none()
     return job is None or stop_registered_backend(db, job, terminate=terminate)
+
+
+class ClaimGuard:
+    """The fence a claim's scientific read calls at every checkpoint.
+
+    It registers the read's backend on the job, so the watch and the reaper can end it.
+    The watch renews the lease; a checkpoint reads only local bounds. While a backend is
+    registered, the claim's SQL deadline applies at every checkpoint.
+    """
+
+    def __init__(
+        self,
+        control: Engine,
+        claim: JobClaim,
+        *,
+        stop: threading.Event,
+        wall_deadline_monotonic: float,
+        application_prefix: str,
+    ) -> None:
+        self._control = control
+        self.claim = claim
+        self._stop = stop
+        self._deadline = wall_deadline_monotonic
+        self._sql_deadline = wall_deadline_monotonic
+        if claim.sql_deadline_at is not None and claim.wall_deadline_at is not None:
+            self._sql_deadline -= (
+                claim.wall_deadline_at - claim.sql_deadline_at
+            ).total_seconds()
+        self._application_name = f"{application_prefix}:{claim.token}"
+        self._backend_registered = False
+
+    def check_active(self) -> None:
+        """Raise on a stop request, the wall deadline, or the SQL deadline while reading.
+
+        Raises:
+            JobRefused: The claim may not continue.
+        """
+        if self._stop.is_set():
+            raise JobRefused(WORKER_STOPPED)
+        now = monotonic()
+        if now > self._deadline:
+            raise JobRefused(JobRefusal.DEADLINE_EXCEEDED)
+        if self._backend_registered and now > self._sql_deadline:
+            raise JobRefused(SQL_DEADLINE_EXCEEDED)
+
+    def register_backend(self, connection: Connection) -> None:
+        """Name the scientific connection and record it on the job, so the reaper can end it.
+
+        Raises:
+            JobRefused: The claim no longer holds the lease.
+        """
+        if not transact(
+            self._control,
+            lambda db: register_backend(db, self.claim, connection, self._application_name),
+        ):
+            raise JobRefused(JobRefusal.LEASE_LOST)
+        self._backend_registered = True
+        self.check_active()
+
+    def clear_backend(self) -> None:
+        """Forget the backend once its snapshot connection has closed."""
+        self._backend_registered = False
+        transact(self._control, lambda db: clear_backend(db, self.claim))
 
 
 def publishable(db: Session, claim: JobClaim) -> Job:

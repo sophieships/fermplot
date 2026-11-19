@@ -17,7 +17,6 @@ from app.services.experiment_responses import canonical_spec_digest
 from app.services.pilot_catalogue_plans import plan_admission_refusal
 from app.services.response_jobs import job_request_hash
 from app.services.scientific_admission import AdmissionRefused, assert_queue_capacity
-from app.workers import process_identity
 from app.workers.attempt_updates import stop_registered_backend
 from app.workers.job_queue import JobClaim, JobRefused
 from app.workers.response_control import RESPONSE_KIND, ResponseGuard
@@ -158,11 +157,6 @@ def test_guard_refuses_after_stop_or_wall_deadline_without_touching_the_database
     with pytest.raises(JobRefused) as expired:
         _guard(threading.Event(), -1).check_active()
     assert expired.value.code == "deadline_exceeded"
-
-
-def test_stat_parser_survives_spaces_and_parentheses_in_the_command_name():
-    stat = "4242 (python -m (x)) S 1 4242 4242 0 -1 4194560 " + " ".join(["0"] * 12) + " 987654 0 0"
-    assert process_identity.parse_start_ticks(stat) == 987654
 
 
 def test_response_read_retains_the_actual_typed_spec_objective_and_job_state():

@@ -375,161 +375,71 @@ class ScientificWorkspaceControl(Base):
     )
 
 
-class ScientificPreviewAttempt(Base):
-    """One contained evaluation of an unsaved response spec, bound to a real admission.
+class PreviewJob(Base):
+    """The subject row of one preview job: an unsaved response spec evaluated for one run.
 
-    The row is the whole durable trace of a preview: no definition, spec version,
-    execution, result, manifest or job is ever written for one. It occupies the
-    admission's execution slot until the child's exit and the absence of its registered
-    scientific backend are both proven, which outlasts the admission's logical expiry.
-    The payload is the bounded ephemeral output the route releases once and then clears.
+    The job row holds the state, the claim, the registered backend and the initiating
+    credential. This row holds the request and the bounded ephemeral output, which the
+    route releases once and then clears. ``fermplot_guard_response_preview`` keeps every
+    other column fixed and lets the payload be stored only while the job is running.
 
     Attributes:
-        id: Preview identity.
-        admission_id: Preparation admission whose slot this preview holds.
-        workspace_id: Workspace whose data the child may read.
-        principal_id: Principal that requested the preview.
-        principal_type: Whether that principal is a user or a service.
-        actor_name: Display name the request was made under.
-        credential_kind: Credential class the request was verified with.
-        session_id: Session the request was made from, for session credentials.
-        credential_expires_at: Expiry of that session credential.
-        api_key_fingerprint: Digest of the API key hash, for service credentials.
+        id: Identity of the preview and of its job.
+        workspace_id: Workspace whose data the evaluation may read.
         experiment_id: Study the request named.
         run_id: The single explicitly selected run.
-        token: Fence token every write about this preview must name.
-        request: The accepted request body, read once by the contained child.
+        request: The accepted request body, read once by the job's body.
         request_digest: Canonical digest of the accepted request body.
         spec_digest: Canonical digest of the effective specification.
         plan_registration_id: Trusted catalogue plan pinned at admission.
-        deadline_at: Absolute deadline from admission; never renewed.
-        created_at: When the request was admitted.
-        claimed_at: When the preview consumer took the request.
-        service_instance_id: Preview consumer service instance that claimed it.
-        host_boot_id: Kernel boot identity of the claiming host.
-        pid_namespace_inode: PID namespace of the claiming consumer.
-        supervisor_pid: Claiming preview supervisor process.
-        supervisor_start_ticks: Kernel start ticks of that supervisor.
-        child_pid: Contained child process, once its identity is verified.
-        child_start_ticks: Kernel start ticks of that child.
-        backend_pid: Registered scientific database backend, while a snapshot is open.
-        backend_start: Start time of that backend.
-        backend_application_name: Application name that backend carries.
-        cancel_requested_at: When caller disconnect or revocation reached this preview.
-        finished_at: When the preview stopped doing work.
-        terminal_reason: Closed reason the preview ended.
+        deadline_at: The caller's absolute deadline, from admission; never renewed.
         payload: Bounded ephemeral preview output, cleared once released to its caller.
         payload_bytes: Serialised length of that payload.
-        exit_confirmed_at: When the child's exit was verified through its pidfd.
-        released_at: When the admission slot was released.
     """
 
-    __tablename__ = "scientific_preview_attempts"
+    __tablename__ = "response_previews"
     __table_args__ = (
-        UniqueConstraint("token", name="uq_scientific_preview_attempts_token"),
-        UniqueConstraint("admission_id", name="uq_scientific_preview_attempts_admission"),
         CheckConstraint(
             "request_digest ~ '^[0-9a-f]{64}$' AND spec_digest ~ '^[0-9a-f]{64}$'",
-            name="chk_scientific_preview_attempts_digests",
+            name="chk_response_previews_digests",
         ),
         CheckConstraint(
             "jsonb_typeof(request) = 'object' AND octet_length(request::text) <= 65536",
-            name="chk_scientific_preview_attempts_request",
-        ),
-        CheckConstraint(
-            "deadline_at > created_at",
-            name="chk_scientific_preview_attempts_deadline",
-        ),
-        CheckConstraint(
-            "principal_type IN ('user','service')",
-            name="chk_scientific_preview_attempts_principal",
-        ),
-        CheckConstraint(
-            INITIATING_AUTHORITY_CHECK, name="chk_scientific_preview_attempts_authority"
-        ),
-        CheckConstraint(
-            "(claimed_at IS NULL) = (service_instance_id IS NULL) "
-            "AND (claimed_at IS NULL) = (host_boot_id IS NULL) "
-            "AND (claimed_at IS NULL) = (pid_namespace_inode IS NULL) "
-            "AND (claimed_at IS NULL) = (supervisor_pid IS NULL) "
-            "AND (claimed_at IS NULL) = (supervisor_start_ticks IS NULL) "
-            "AND (pid_namespace_inode IS NULL OR pid_namespace_inode > 0) "
-            "AND (supervisor_pid IS NULL OR supervisor_pid > 0) "
-            "AND (supervisor_start_ticks IS NULL OR supervisor_start_ticks >= 0) "
-            "AND (child_pid IS NULL) = (child_start_ticks IS NULL) "
-            "AND (child_pid IS NULL OR child_pid > 0) "
-            "AND (child_pid IS NULL OR claimed_at IS NOT NULL)",
-            name="chk_scientific_preview_attempts_process",
-        ),
-        CheckConstraint(
-            "(backend_pid IS NULL) = (backend_start IS NULL) "
-            "AND (backend_pid IS NULL) = (backend_application_name IS NULL)",
-            name="chk_scientific_preview_attempts_backend",
-        ),
-        CheckConstraint(
-            "(finished_at IS NULL) = (terminal_reason IS NULL) "
-            "AND (released_at IS NULL OR (finished_at IS NOT NULL "
-            "AND exit_confirmed_at IS NOT NULL AND backend_pid IS NULL)) "
-            "AND (exit_confirmed_at IS NULL OR finished_at IS NOT NULL)",
-            name="chk_scientific_preview_attempts_terminal",
+            name="chk_response_previews_request",
         ),
         CheckConstraint(
             "(payload IS NULL) = (payload_bytes IS NULL) "
             "AND (payload IS NULL OR (jsonb_typeof(payload) = 'object' "
             f"AND payload_bytes > 0 AND payload_bytes <= {SCIENTIFIC_PAYLOAD_BYTES} "
-            f"AND octet_length(payload::text) <= {SCIENTIFIC_PAYLOAD_BYTES})) "
-            "AND (payload IS NULL OR finished_at IS NOT NULL)",
-            name="chk_scientific_preview_attempts_payload",
+            f"AND octet_length(payload::text) <= {SCIENTIFIC_PAYLOAD_BYTES}))",
+            name="chk_response_previews_payload",
         ),
         ForeignKeyConstraint(
-            ["admission_id"],
-            ["scientific_preparation_admissions.id"],
-            name="scientific_preview_attempts_admission_id_fkey",
-            ondelete="RESTRICT",
+            ["id", "workspace_id"],
+            ["jobs.id", "jobs.workspace_id"],
+            name="response_previews_job_fkey",
+            ondelete="CASCADE",
         ),
         ForeignKeyConstraint(
             ["experiment_id", "workspace_id"],
             ["experiments.id", "experiments.workspace_id"],
-            name="scientific_preview_attempts_experiment_id_fkey",
+            name="response_previews_experiment_id_fkey",
             ondelete="CASCADE",
         ),
         ForeignKeyConstraint(
             ["run_id", "workspace_id"],
             ["runs.id", "runs.workspace_id"],
-            name="scientific_preview_attempts_run_id_fkey",
+            name="response_previews_run_id_fkey",
             ondelete="NO ACTION",
-        ),
-        Index(
-            "idx_scientific_preview_attempts_pending",
-            "created_at",
-            postgresql_where=text("claimed_at IS NULL AND finished_at IS NULL"),
-        ),
-        Index(
-            "idx_scientific_preview_attempts_unreleased",
-            "workspace_id",
-            postgresql_where=text("released_at IS NULL"),
         ),
     )
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
-    )
-    admission_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
     workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
     )
-    principal_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
-    principal_type: Mapped[str] = mapped_column(String(10), nullable=False)
-    actor_name: Mapped[str] = mapped_column(String(255), nullable=False)
-    credential_kind: Mapped[str] = mapped_column(String(12), nullable=False)
-    session_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
-    credential_expires_at: Mapped[datetime | None] = mapped_column(
-        TIMESTAMP(timezone=True), nullable=True
-    )
-    api_key_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
     experiment_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     run_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
-    token: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     request: Mapped[Any] = mapped_column(JSONB, nullable=False)
     request_digest: Mapped[str] = mapped_column(String(64), nullable=False)
     spec_digest: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -539,31 +449,8 @@ class ScientificPreviewAttempt(Base):
         nullable=False,
     )
     deadline_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)
-    created_at: Mapped[datetime] = mapped_column(
-        TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
-    )
-    claimed_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
-    service_instance_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
-    host_boot_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
-    pid_namespace_inode: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
-    supervisor_pid: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    supervisor_start_ticks: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
-    child_pid: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    child_start_ticks: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
-    backend_pid: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    backend_start: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
-    backend_application_name: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    cancel_requested_at: Mapped[datetime | None] = mapped_column(
-        TIMESTAMP(timezone=True), nullable=True
-    )
-    finished_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
-    terminal_reason: Mapped[str | None] = mapped_column(String(40), nullable=True)
     payload: Mapped[Any | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
     payload_bytes: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    exit_confirmed_at: Mapped[datetime | None] = mapped_column(
-        TIMESTAMP(timezone=True), nullable=True
-    )
-    released_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
 
 
 class ResponseJobBatch(Base):

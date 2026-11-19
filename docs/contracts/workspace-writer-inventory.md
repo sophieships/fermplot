@@ -148,10 +148,11 @@ that commit on their own:
   session, the read-only scientific snapshot and the command transaction. The row holds
   no scientific evidence and expires on its own.
 - **Response preview.** `POST /api/experiments/{experiment_id}/responses/preview`
-  (`app/api/endpoints/response_preview.py`) must commit its admission before the
-  worker's preview thread can claim it, so admit, release and cancel are separate bounded
-  transactions that each commit once. Admit and release re-check live workspace
-  authority; none writes a receipt or audit row. Release clears the payload and commits
+  (`app/api/endpoints/response_preview.py`) must commit its admission and its `preview`
+  job before the worker's preview loop can claim it, so admit, release and cancel are
+  separate bounded transactions that each commit once. Admit enqueues the job through
+  `enqueue_unreceipted` (`app/services/jobs.py`), with a null `receipt_id`. Admit and
+  release re-check live workspace authority; none writes a receipt or audit row. Release clears the payload and commits
   the clear with every refusal.
 - **Staged source file expiry.** `sweep_expired_staged_files`
   (`app/services/staged_source_files.py`), first in the ingestion worker's hourly
@@ -159,8 +160,8 @@ that commit on their own:
   file past its `expires_at` that no promotion has locked, in every workspace, in one
   `storage_transaction` with no receipt or audit row. It then removes each file and abandons its reservation; a failure
   there leaves the reservation to the upload reconciler.
-- **Scientific job workers.** The worker's response, preview and job-kind threads
-  (`app/workers/job_threads.py`, `job_loop.py`, `response_*`, `preview_*`,
+- **Scientific job workers.** The worker's job-kind threads
+  (`app/workers/job_threads.py`, `job_loop.py`, `response_*`, `preview_control.py`,
   `artifact_control.py`) commit their own transactions. A job kind's control writes go
   through `transact` (`app/workers/job_queue.py`), which uses the bounded command runner.
   Every write names the attempt's claim token, so a superseded owner matches no row; the

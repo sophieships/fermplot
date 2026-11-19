@@ -1,11 +1,12 @@
 """Preview control transactions: refusals, bounded waits, cancellation and no receipts."""
 
 from contextlib import ExitStack, contextmanager
+from datetime import timedelta
 from time import monotonic
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import event
+from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 from starlette.requests import Request
 
@@ -15,33 +16,37 @@ from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.models.domain import (
     AuditLog,
     CommandReceipt,
+    PreviewJob,
     ScientificPreparationAdmission,
-    ScientificPreviewAttempt,
 )
 from app.services import response_preview as service
 from app.services.scientific_admission import expire_preparations, lock_workspace_control
 
 from tests.preview_fixtures import (
-    HOLD_PREVIEW_ROWS,
+    HOLD_JOBS,
     _admit,
     _assert_busy,
     _age_admissions,
-    _claim_with_child,
+    _claim_with_backend,
     _consume,
     _consume_on_first_poll,
     _disconnect_when,
     _holding,
+    _on_first_poll,
     _only_preview,
     _post,
     _rows,
+    claim_preview,
+    preview_job,
     previewable as previewable,
+    publish_undecodable,
     unanswered_budget as unanswered_budget,
 )
 from tests.response_fixtures import _spec, responses as responses
 
 pytestmark = pytest.mark.integration
 
-PREVIEW_ROWS = (ScientificPreparationAdmission, ScientificPreviewAttempt)
+PREVIEW_ROWS = (ScientificPreparationAdmission, PreviewJob)
 
 
 def _disable_responses(monkeypatch):
@@ -70,15 +75,12 @@ def test_a_disabled_capability_at_release_withholds_the_payload(
 
 def test_an_exhausted_principal_allowance_is_a_429_without_a_preview(previewable):
     _admit(previewable, 2)
-    with Session(previewable.engine) as db:
-        _claim_with_child(db)
-        db.commit()
     response = _post(previewable)
     assert response.status_code == 429, response.text
     detail = response.json()["detail"]
     assert (detail["code"], detail["scope"]) == ("preparation_concurrency_exceeded", "principal")
     assert response.headers["Cache-Control"] == "private, no-store"
-    assert _rows(previewable.engine, ScientificPreviewAttempt) == 2
+    assert _rows(previewable.engine, PreviewJob) == 2
 
 
 def test_a_caller_disconnect_cancels_the_preview(previewable, monkeypatch):
@@ -86,8 +88,9 @@ def test_a_caller_disconnect_cancels_the_preview(previewable, monkeypatch):
     response = _post(previewable)
     assert response.status_code == 499, response.text
     assert response.json()["detail"] == {"code": "preview_cancelled"}
-    preview = _only_preview(previewable.engine)
-    assert preview.cancel_requested_at is not None and preview.claimed_at is None
+    job = preview_job(previewable.engine)
+    assert (job.state, job.attempt_count) == ("cancelled", 0)
+    assert job.cancel_requested_at is not None
 
 
 def test_a_cancelled_unclaimed_preview_frees_its_admission_slot(previewable, monkeypatch):
@@ -100,50 +103,54 @@ def test_a_cancelled_unclaimed_preview_frees_its_admission_slot(previewable, mon
 
 def test_a_cancelled_claimed_preview_keeps_its_admission_for_the_consumer(previewable):
     _admit(previewable, 1)
+    claim = claim_preview(previewable.engine)
     with Session(previewable.engine) as db:
-        _claim_with_child(db)
+        service.cancel_preview(db, claim.workspace_id, claim.job_id)
         db.commit()
-    preview = _only_preview(previewable.engine)
-    with Session(previewable.engine) as db:
-        service.cancel_preview(db, preview.id, preview.token)
-        db.commit()
-        admission = db.get(ScientificPreparationAdmission, preview.admission_id)
-        assert admission.finished_at is None
+        assert db.scalars(select(ScientificPreparationAdmission.finished_at)).one() is None
+    assert preview_job(previewable.engine).state == "running"
 
 
 def test_a_disconnect_whose_cancel_times_out_answers_the_cancel_refusal(previewable, monkeypatch):
     with ExitStack() as stack:
         _disconnect_when(
             monkeypatch,
-            first=lambda: stack.enter_context(_holding(previewable.engine, HOLD_PREVIEW_ROWS)),
+            first=lambda: stack.enter_context(_holding(previewable.engine, HOLD_JOBS)),
         )
         response = _post(previewable)
     assert response.status_code == 499, response.text
     assert response.json()["detail"] == {"code": "preview_cancelled"}
-    assert _only_preview(previewable.engine).cancel_requested_at is None
+    job = preview_job(previewable.engine)
+    assert (job.state, job.cancel_requested_at) == ("queued", None)
 
 
-def test_disconnect_after_child_completion_keeps_the_payload_until_the_sweep(
-    previewable, monkeypatch, tmp_path
+def test_disconnect_after_the_job_succeeded_clears_the_payload_it_never_received(
+    previewable, monkeypatch, tmp_path, backdate_row
 ):
     _disconnect_when(monkeypatch, first=lambda: _consume(previewable, tmp_path))
     response = _post(previewable)
     assert response.status_code == 499, response.text
     assert response.json()["detail"] == {"code": "preview_cancelled"}
-    preview = _only_preview(previewable.engine)
-    assert preview.cancel_requested_at is None and preview.payload is not None
+    job = preview_job(previewable.engine)
+    assert (job.state, job.cancel_requested_at) == ("succeeded", None)
+    assert _only_preview(previewable.engine).payload is None
+    backdate_row("response_previews", job.id, timedelta(minutes=10), "deadline_at")
     with Session(previewable.engine) as db:
         _age_admissions(db)
         expire_preparations(db)
         db.commit()
-    assert _rows(previewable.engine, ScientificPreviewAttempt) == 0
+    assert [_rows(previewable.engine, model) for model in PREVIEW_ROWS] == [0, 0]
 
 
-def test_a_withheld_release_commits_the_payload_clear(previewable, monkeypatch, tmp_path):
-    _consume_on_first_poll(monkeypatch, previewable, tmp_path, exit_confirmed=False)
+def test_a_withheld_release_commits_the_payload_clear(previewable, monkeypatch):
+    def publish_with_a_backend_registered():
+        (claim,) = _claim_with_backend(previewable.engine)
+        publish_undecodable(previewable.engine, claim, backend_confirmed=False)
+
+    _on_first_poll(monkeypatch, publish_with_a_backend_registered)
     response = _post(previewable)
-    assert response.status_code == 503, response.text
-    assert response.json()["detail"] == {"code": "preview_containment_unproven"}
+    assert response.status_code == 500, response.text
+    assert response.json()["detail"] == {"code": "preview_internal_error"}
     assert _only_preview(previewable.engine).payload is None
 
 
@@ -174,7 +181,7 @@ def test_preview_visibility_lock_wait_is_bounded(previewable):
 
 
 def test_preview_poll_lock_wait_is_bounded(previewable, monkeypatch):
-    lock = "LOCK TABLE scientific_preview_attempts IN ACCESS EXCLUSIVE MODE"
+    lock = "LOCK TABLE jobs IN ACCESS EXCLUSIVE MODE"
     held = []
     with ExitStack() as stack:
 

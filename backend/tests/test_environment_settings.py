@@ -161,11 +161,8 @@ def test_worker_job_setting_policy(monkeypatch, tmp_path, name, family, key, def
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     if raw is not None:
         monkeypatch.setenv(name, raw)
-    monkeypatch.setattr(job_threads, "local_identity", lambda: (MagicMock(), 0))
     monkeypatch.setattr(job_threads, "control_engine", MagicMock())
-    monkeypatch.setattr(job_threads, "PreviewWatchdog", MagicMock())
     monkeypatch.setattr(job_threads, "JobReaper", MagicMock())
-    monkeypatch.setattr(job_threads, "PreviewLoop", MagicMock())
     kind_loop = MagicMock()
     monkeypatch.setattr(job_threads, "KindLoop", kind_loop)
     monkeypatch.setattr(
@@ -180,7 +177,7 @@ def test_worker_job_setting_policy(monkeypatch, tmp_path, name, family, key, def
         if key == "poll_seconds":
             return thread.kwargs["poll_seconds"]
         if key == "interval":
-            return thread.args[2]
+            return thread.args[1]
         kinds = {call.args[1].name: call.args[1] for call in kind_loop.call_args_list}
         response = kinds["response"]
         if key == "max_retained_bytes":

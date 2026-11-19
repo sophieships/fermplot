@@ -73,7 +73,7 @@ def decide(policy: FamilyPolicy, attempt: int, *, retryable: bool = True) -> int
 
 
 # The lease is renewed every third of its length, so ingestion has no heartbeat of
-# its own. Preview runs once inside its admission deadline and holds no lease.
+# its own. A preview's heartbeat is short because it is also how its cancellation is seen.
 FAMILY_POLICIES: Mapping[str, FamilyPolicy] = MappingProxyType({
     "ingestion": FamilyPolicy(
         max_attempts=DEFAULT_MAX_ATTEMPTS,
@@ -96,7 +96,9 @@ FAMILY_POLICIES: Mapping[str, FamilyPolicy] = MappingProxyType({
         sql_deadline_seconds=300,
         wall_deadline_seconds=600,
     ),
-    "preview": FamilyPolicy(max_attempts=1, wall_deadline_seconds=10),
+    "preview": FamilyPolicy(
+        max_attempts=1, lease_seconds=5, heartbeat_seconds=0.5, wall_deadline_seconds=10
+    ),
 })
 
 

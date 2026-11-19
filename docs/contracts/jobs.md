@@ -10,9 +10,10 @@ A job is one piece of background work a command asked for. Every job is one row 
 `app/workers/job_queue.py` the worker side (claim, heartbeat, finish, release, reap).
 `app/workers/job_kinds.py` registers what each kind runs and its limits, and
 `app/workers/job_loop.py` runs each kind on a worker thread. The kinds are artifact
-materialization ([artifacts](artifacts.md), "Typed asynchronous materialization") and
-scalar response jobs ([scientific response jobs](scientific-response-jobs.md)); ingestion
-keeps its own table until it moves here.
+materialization ([artifacts](artifacts.md), "Typed asynchronous materialization"),
+scalar response jobs and response previews
+([scientific response jobs](scientific-response-jobs.md)); ingestion keeps its own table
+until it moves here.
 
 ## The row
 
@@ -35,7 +36,9 @@ keeps its own table until it moves here.
 `enqueue` and `enqueue_many` write on the command's transaction and never commit. The
 job names the command's receipt, and that reference is checked at commit, so the job and
 the receipt commit together or neither exists. A job goes when its receipt goes.
-A job enqueued outside a command has no receipt.
+A job enqueued outside a command has no receipt: `enqueue_unreceipted` writes it for the
+caller's principal on the caller's transaction. A response preview is the one such kind,
+and the reaper deletes its ended jobs.
 
 ## States
 
@@ -119,16 +122,17 @@ at a time and calls the kind's body in the worker process, with a watch thread b
   becomes the code of a body that did not publish.
 - When the worker stops, the watch sets the stop event with `worker_stopped`, and the
   loop cancels and then terminates the registered backend. A kind that lists
-  `worker_stopped` as retryable returns to the queue.
+  `worker_stopped` as retryable returns to the queue. A kind with `finishes_on_stop` is
+  left to finish its claim.
 - Once the lease or the wall deadline has run out by the database clock, `release` ends
   the job as `reap` would: the bound that ran out first replaces the body's code. A lapsed
   lease requeues the job whatever the kind lists, and a passed wall deadline fails it with
   `deadline_exceeded`.
 - A body still running one grace period after its wall deadline ends the worker process
   with exit code 70, and the reaper of the restarted worker recovers the job.
-- The reaper thread calls `reap` every pass, on its own connection, after the pass over
-  previews. It leaves the claims the loops of its own process are
-  running.
+- The reaper thread calls `reap` every pass, on its own connection, after its sweep of
+  expired preparation admissions and ended preview jobs. It leaves the claims the loops
+  of its own process are running.
 
 Each worker transaction goes through `transact` (`job_queue.py`), which runs it with the
 command statement and lock timeouts and commits it. A timeout skips that heartbeat or

@@ -35,11 +35,9 @@ from app.workers.attempt_updates import control_engine
 from app.workers.job_kinds import JobKind
 from app.workers.job_loop import KindLoop
 from app.workers.job_queue import JobClaim, JobRefused, transact
-from app.workers.process_identity import HostIdentity
 from app.workers.response_control import RESPONSE_KIND, ResponseGuard, run_attempt
 
 
-HOST = HostIdentity(boot_id=uuid4(), pid_namespace_inode=4026531836, service_instance_id=uuid4())
 IN_PROCESS_WALL_SECONDS = 600
 
 
@@ -291,8 +289,6 @@ def response_job_loop(engine, storage_root, body=None, kind: JobKind = RESPONSE_
                 max_retained_bytes=8 * 1024**2,
             ),
         ),
-        host=HOST,
-        start_ticks=0,
         **loop,
     )
 
@@ -373,8 +369,7 @@ def job_loop_kinds(monkeypatch, tmp_path) -> dict[str, JobKind]:
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     loop = mock.MagicMock()
     doubles = {
-        "local_identity": lambda: (mock.MagicMock(), 0), "control_engine": mock.MagicMock(),
-        "KindLoop": loop, "PreviewLoop": mock.MagicMock(), "PreviewWatchdog": mock.MagicMock(),
+        "control_engine": mock.MagicMock(), "KindLoop": loop,
         "JobReaper": mock.MagicMock(), "threading": mock.MagicMock(),
     }
     for name, double in doubles.items():

@@ -1,30 +1,33 @@
-"""Admission, nested visibility and fenced release of contained response previews."""
+"""Admission, nested visibility, outcome and fenced release of response preview jobs."""
 
 import json
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from pydantic import ValidationError
 from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
 
 from app.core.attempt_policies import FAMILY_POLICIES
-from app.core.clock import clock_time, database_now
+from app.core.clock import database_now
 from app.core.authorization import (
     active_workspace,
     assert_command_credential_current,
     assert_live_workspace_authority,
 )
 from app.core.capabilities import require_capability_enabled
+from app.core.job_status import JobRefusal, JobState
+from app.core.response_job_status import PREVIEW_JOB_KIND
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.kernel.wire import NO_STORE
 from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.models.domain import (
     Acquisition,
     ExperimentReferenceRun,
+    Job,
+    PreviewJob,
     ProcessPhase,
     Run,
     RunEvent,
-    ScientificPreviewAttempt,
 )
 from app.schemas.auth import Principal
 from app.schemas.rate_interval import rate_interval
@@ -33,16 +36,11 @@ from app.schemas.response_preview import (
     ResponsePreviewRequest,
 )
 from app.schemas.scientific_specs import ScientificSpecV1
-from app.services.attempt_state import lapse
 from app.services.experiment_responses import canonical_spec_digest
 from app.services.experiments import visible_experiment
-from app.services.initiating_authority import initiating_authority_fields
+from app.services.jobs import NewJob, enqueue_unreceipted, request_cancel
 from app.services.pilot_catalogue_plans import active_plan, plan_admission_refusal
-from app.services.scientific_admission import (
-    AdmissionRefused,
-    admit_preparation,
-    finish_admission,
-)
+from app.services.scientific_admission import AdmissionRefused, admit_preparation, release_job
 
 _POLICY = FAMILY_POLICIES["preview"]
 _REFUSAL_KINDS = {
@@ -55,7 +53,14 @@ _REFUSAL_KINDS = {
     "preview_plan_changed": RefusalKind.CONFLICT,
     "preview_context_changed": RefusalKind.CONFLICT,
     "preview_catalogue_changed": RefusalKind.CONFLICT,
-    "preview_containment_unproven": RefusalKind.UNAVAILABLE,
+}
+_JOB_OUTCOMES = {
+    JobState.SUCCEEDED: "prepared",
+    JobState.CANCELLED: "preview_cancelled",
+    JobRefusal.DEADLINE_EXCEEDED: "preview_deadline_exceeded",
+    JobRefusal.LEASE_EXPIRED: "preview_runtime_unavailable",
+    JobRefusal.LEASE_LOST: "preview_runtime_unavailable",
+    "internal_error": "preview_internal_error",
 }
 
 
@@ -137,12 +142,13 @@ def admit_preview(
     actor: Principal,
     experiment_id: UUID,
     request: ResponsePreviewRequest,
-) -> ScientificPreviewAttempt:
-    """Take one preparation slot and record the ephemeral control row for this request.
+) -> PreviewJob:
+    """Take one preparation slot and enqueue the preview job, with no receipt, for this request.
 
     The trusted plan must already cover the specification's metric and output identity,
-    exactly as it must for a durable recompute; refusing here saves a contained run that
-    would refuse for the same reason.
+    exactly as it must for a durable recompute; refusing here saves a job that would
+    refuse for the same reason. The admission is charged to the job, so the job's
+    release frees it.
 
     Raises:
         Refusal: 429 when the workspace or principal preparation limits are exhausted, or
@@ -170,103 +176,108 @@ def admit_preview(
     )
     if uncovered is not None:
         raise _conflict(uncovered)
-    preview = ScientificPreviewAttempt(
-        id=uuid4(),
-        admission_id=admission.id,
+    job_id = enqueue_unreceipted(
+        db, actor, NewJob(kind=PREVIEW_JOB_KIND, max_attempts=_POLICY.max_attempts)
+    )
+    admission.job_id = job_id
+    preview = PreviewJob(
+        id=job_id,
         workspace_id=workspace_id,
         experiment_id=experiment_id,
         run_id=request.run_id,
-        token=uuid4(),
         request=request.model_dump(mode="json"),
         request_digest=request_digest(request),
         spec_digest=canonical_spec_digest(request.spec.model_dump(mode="json")),
         plan_registration_id=plan.registration.id,
         deadline_at=admission.expires_at,
-        created_at=admission.admitted_at,
-        **initiating_authority_fields(actor),
     )
     db.add(preview)
     db.flush()
     return preview
 
 
-def cancel_preview(db: Session, preview_id: UUID, token: UUID):
-    """Mark an unreleased preview cancelled so its body stops and publishes nothing.
+def cancel_preview(db: Session, workspace_id: UUID, job_id: UUID) -> None:
+    """Request the preview job's cancellation, so its body stops and publishes nothing.
 
-    A released preview is left alone: its identity is closed and only its ephemeral
-    payload may still be cleared. A preview no loop claimed started nothing, so its
-    admission finishes here; a claimed one keeps it until its loop proves its exit.
+    A job no loop claimed started nothing, so its admission finishes here; a claimed one
+    keeps it until its loop frees the job's slot. A payload already published is cleared:
+    the caller that cancels never receives it. A job the sweep already removed needs
+    nothing.
     """
-    identity = (ScientificPreviewAttempt.id == preview_id, ScientificPreviewAttempt.token == token)
-    db.execute(select(ScientificPreviewAttempt.id).where(*identity).with_for_update())
-    cancelled = db.execute(
-        update(ScientificPreviewAttempt)
-        .where(
-            *identity,
-            ScientificPreviewAttempt.cancel_requested_at.is_(None),
-            ScientificPreviewAttempt.released_at.is_(None),
-        )
-        .values(cancel_requested_at=clock_time())
-        .returning(ScientificPreviewAttempt.admission_id, ScientificPreviewAttempt.claimed_at)
+    try:
+        job = request_cancel(db, workspace_id, job_id)
+    except NotVisible:
+        return
+    if job.state == JobState.CANCELLED and job.attempt_count == 0:
+        release_job(db, job)
+    db.execute(
+        update(PreviewJob)
+        .where(PreviewJob.id == job.id, PreviewJob.payload.is_not(None))
+        .values(payload=None, payload_bytes=None)
         .execution_options(synchronize_session=False)
-    ).one_or_none()
-    if cancelled is not None and cancelled.claimed_at is None:
-        finish_admission(db, cancelled.admission_id)
-
-
-def preview_terminal_reason(db: Session, preview_id: UUID, token: UUID) -> str | None:
-    """Return the closed reason this preview ended with, or None while it is still running."""
-    return db.scalar(
-        select(ScientificPreviewAttempt.terminal_reason).where(
-            ScientificPreviewAttempt.id == preview_id,
-            ScientificPreviewAttempt.token == token,
-        )
     )
 
 
+def preview_outcome(db: Session, workspace_id: UUID, job_id: UUID) -> str | None:
+    """Return ``prepared`` or the closed reason the preview job ended with, or None while live.
+
+    A failure code the queue or the loop gave the job maps onto its preview code; a
+    preview code the body gave it passes through. A job already swept also gives None:
+    the sweep waits a minute past the caller's deadline, so the route's own deadline
+    answers.
+    """
+    job = db.execute(
+        select(Job.state, Job.error_code).where(
+            Job.id == job_id, Job.workspace_id == workspace_id, Job.kind == PREVIEW_JOB_KIND
+        )
+    ).one_or_none()
+    if job is None or job.state in (JobState.QUEUED, JobState.RUNNING):
+        return None
+    reason = job.error_code if job.state == JobState.FAILED else job.state
+    if reason.startswith("preview_"):
+        return reason
+    return _JOB_OUTCOMES.get(reason, "preview_internal_error")
+
+
 def release_preview_payload(
-    db: Session, actor: Principal, preview_id: UUID, token: UUID
+    db: Session, actor: Principal, job_id: UUID
 ) -> tuple[ResponsePreview | None, str | None]:
-    """Hand a finished preview's payload to its caller once, or name why it is withheld.
+    """Hand a succeeded preview's payload to its caller once, or name why it is withheld.
 
     The payload is cleared whether or not it is handed over, so a revoked, expired or
     replanned request can never receive private scientific output on a later read. A row
-    with nothing left to clear is not written at all, so a second caller reads the empty
-    state instead of touching a preview whose identity is already closed.
-    Output of a preview whose exit and backend absence are not both proven is withheld:
-    an unproven preview may still be reading, and its result is not evidence.
+    with nothing left to clear is not written at all.
+    Output of a job that still has a backend registered is withheld: that backend may
+    still be reading, and its result is not evidence.
 
     Raises:
         HTTPException: The responses capability or the caller's live authority is gone, or
             the credential expired before publication.
+        NotVisible: The caller is not the principal that asked, in its workspace.
         Refusal: The stored payload no longer decodes strictly.
     """
     preview = db.execute(
-        select(ScientificPreviewAttempt)
-        .where(
-            ScientificPreviewAttempt.id == preview_id,
-            ScientificPreviewAttempt.token == token,
-        )
-        .with_for_update()
+        select(PreviewJob).where(PreviewJob.id == job_id).with_for_update()
     ).scalar_one_or_none()
-    if preview is None:
+    job = db.execute(
+        select(Job).where(Job.id == job_id).execution_options(populate_existing=True)
+    ).scalar_one_or_none()
+    if preview is None or job is None:
         return None, "preview_internal_error"
     payload = preview.payload
     if payload is not None:
         preview.payload = None
         preview.payload_bytes = None
         db.flush()
-    if preview.cancel_requested_at is not None:
+    if job.cancel_requested_at is not None:
         return None, "preview_cancelled"
-    if preview.finished_at is None or payload is None:
+    if job.state != JobState.SUCCEEDED or job.backend_pid is not None or payload is None:
         return None, "preview_internal_error"
-    if preview.exit_confirmed_at is None or preview.backend_pid is not None:
-        return None, "preview_containment_unproven"
-    if lapse(preview, database_now(db)) is not None:
+    if preview.deadline_at <= database_now(db):
         return None, "preview_deadline_exceeded"
     require_capability_enabled("responses")
     assert_live_workspace_authority(db, actor, "scientist")
-    if active_workspace(actor).id != preview.workspace_id or actor.id != preview.principal_id:
+    if active_workspace(actor).id != preview.workspace_id or actor.id != job.principal_id:
         raise NotVisible()
     plan = active_plan(db, lock=True)
     if plan is None or plan.registration.id != preview.plan_registration_id:

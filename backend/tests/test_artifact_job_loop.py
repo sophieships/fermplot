@@ -34,7 +34,7 @@ from tests.artifact_fixtures import (
     claim_materialization,
 )
 from tests.artifact_fixtures import series_study as series_study
-from tests.response_fixtures import HOST, started_thread
+from tests.response_fixtures import started_thread
 
 pytestmark = [pytest.mark.core, pytest.mark.integration]
 
@@ -55,7 +55,7 @@ def _loop(study, body=None) -> KindLoop:
         body=body or partial(run_attempt, database_url=_database_url(study.engine)),
         policy=replace(ARTIFACT_KIND.policy, heartbeat_seconds=0.05),
     )
-    return KindLoop(study.engine, kind, host=HOST, start_ticks=0, exit_process=lambda _code: None)
+    return KindLoop(study.engine, kind, exit_process=lambda _code: None)
 
 
 def _waiting(started: Event):
