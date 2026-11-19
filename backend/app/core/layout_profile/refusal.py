@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
 
 from app.kernel.refusals import CodedError
 
 ECHO_CHARS = 200
+REPORTED_ROW_LIMIT = 20
 
 LAYOUT_PROFILE_INVALID = "layout_profile_invalid"
 LAYOUT_BOUND_EXCEEDED = "layout_bound_exceeded"
 LAYOUT_HEADER_NOT_FOUND = "layout_header_not_found"
 LAYOUT_HEADER_CELL_UNNAMED = "layout_header_cell_unnamed"
+LAYOUT_HEADER_REPEATED = "layout_header_repeated"
 LAYOUT_HEADER_ROW_OUT_OF_RANGE = "layout_header_row_out_of_range"
 LAYOUT_ELAPSED_HMS_INVALID = "layout_elapsed_hms_invalid"
 LAYOUT_IDENTIFIER_CHANGED = "layout_identifier_changed"
@@ -49,6 +52,26 @@ class LayoutRefusal(CodedError, ValueError):
 def echo(text: str) -> str:
     """Return file or profile text cut to the length a refusal may repeat."""
     return text[:ECHO_CHARS]
+
+
+def listed_rows(rows: Sequence[int], count: int) -> str:
+    """Return one-based rows as prose, and how many of ``count`` rows the list leaves out."""
+    named = [str(row) for row in rows]
+    if count > len(named):
+        return f"{', '.join(named)} and {count - len(named)} more"
+    return f"{', '.join(named[:-1])} and {named[-1]}"
+
+
+def repeated_header(indices: Sequence[int], sheet: str | None = None) -> LayoutRefusal:
+    """Refuse a file that holds the profile's header at more than one row, naming the rows."""
+    rows = [index + 1 for index in indices[:REPORTED_ROW_LIMIT]]
+    where = "" if sheet is None else f" of sheet {sheet!r}"
+    located = {} if sheet is None else {"sheet": sheet}
+    return LayoutRefusal(
+        LAYOUT_HEADER_REPEATED,
+        f"Rows {listed_rows(rows, len(indices))}{where} hold the profile's header",
+        {**located, "rows": rows, "row_count": len(indices)},
+    )
 
 
 def bound_refusal(bound: str, limit: int, found: int, **extra: object) -> LayoutRefusal:

@@ -235,6 +235,7 @@ FAILURE_POLICIES: Mapping[str, RetryPolicy] = MappingProxyType({
     "layout_formula_uncached": MALFORMED_INPUT,
     "layout_header_cell_unnamed": MALFORMED_INPUT,
     "layout_header_not_found": MALFORMED_INPUT,
+    "layout_header_repeated": MALFORMED_INPUT,
     "layout_identifier_changed": MALFORMED_INPUT,
     "layout_merged_data_cell": MALFORMED_INPUT,
     "layout_sample_code_missing": MALFORMED_INPUT,
