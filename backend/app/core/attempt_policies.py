@@ -281,7 +281,7 @@ def policy_for(code: str | None) -> RetryPolicy:
 
 
 TERMINATE_GRACE_SECONDS = 5.0
-KILL_WAIT_SECONDS = 10.0
+TERMINATE_WAIT_SECONDS = 1.0
 
 
 def reaper_interval() -> float:
@@ -293,7 +293,7 @@ def reaper_interval() -> float:
 
 def reaper_pass() -> timedelta:
     """Return the longest one reaper pass takes to reach and end one job."""
-    return timedelta(seconds=reaper_interval() + TERMINATE_GRACE_SECONDS + KILL_WAIT_SECONDS)
+    return timedelta(seconds=reaper_interval() + TERMINATE_GRACE_SECONDS + TERMINATE_WAIT_SECONDS)
 
 
 def ingestion_attempt_ceiling(code: str | None = None) -> int:
