@@ -1,9 +1,10 @@
 """Metric snapshots shared by catalog endpoints and reviewed operational changes."""
 
 from fastapi.encoders import jsonable_encoder
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.domain import MeasurementType, MetricRevision
+from app.models.domain import MeasurementType, MetricHierarchy, MetricRevision
 from app.services.audit_context import resolve_audit_actor_name
 
 SNAPSHOT_FIELDS = (
@@ -32,9 +33,17 @@ SNAPSHOT_FIELDS = (
 )
 
 
-def metric_snapshot(metric: MeasurementType) -> dict[str, object]:
-    """Serialize every mutable catalog field captured in revision history."""
-    return jsonable_encoder({field: getattr(metric, field) for field in SNAPSHOT_FIELDS})
+def metric_snapshot(db: Session, metric: MeasurementType) -> dict[str, object]:
+    """Serialize the mutable catalog fields and sub-metric links captured in revision history."""
+    links = db.execute(
+        select(MeasurementType.code, MetricHierarchy.priority)
+        .join(MetricHierarchy, MetricHierarchy.child_metric_id == MeasurementType.id)
+        .where(MetricHierarchy.parent_metric_id == metric.id)
+        .order_by(MetricHierarchy.priority, MeasurementType.code)
+    ).all()
+    snapshot = {field: getattr(metric, field) for field in SNAPSHOT_FIELDS}
+    snapshot["sub_metrics"] = [{"code": code, "priority": priority} for code, priority in links]
+    return jsonable_encoder(snapshot)
 
 
 def stage_metric_revision(
