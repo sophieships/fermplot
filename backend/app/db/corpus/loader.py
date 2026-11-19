@@ -37,7 +37,7 @@ from app.db.corpus.assays import (
     ingest_assay_upload,
     write_retained_bytes,
 )
-from app.db.corpus.entry_run import build_corpus_run
+from app.db.corpus.entry_run import build_corpus_run, validate_adopted_run
 from app.db.corpus.fingerprint import (
     entry_fingerprint as _entry_fingerprint,
     manifest_fingerprint_payload as _manifest_fingerprint_payload,
@@ -796,28 +796,10 @@ def _adopted_assay_source(
     change does not refuse a loaded run. A run without one is warned about when its entry
     has assays: it was loaded before they were an upload of their own.
     """
-    assay_source = _validate_adopted_run(db, run, entry)
+    assay_source = validate_adopted_run(db, run, entry)
     if assay_source is None and derive_assay_csv(db, entry, *_entry_artifacts(base_dir, entry)):
         summary.warnings.append(_ASSAYS_BEFORE_UPLOAD.format(key=entry["corpus_run_key"]))
     return assay_source
-
-
-def _validate_adopted_run(db: Session, run: Run, entry: dict[str, Any]) -> DataSource | None:
-    """Refuse a run whose stored sources differ from its manifest entry; return its assays."""
-    key = entry["corpus_run_key"]
-    metadata = run.run_metadata or {}
-    if metadata.get("csv_sha256") != entry["csv_sha256"]:
-        raise RuntimeError(f"changed CSV checksum under corpus key {key}")
-    if metadata.get("truth_sha256") != entry.get("truth_sha256"):
-        raise RuntimeError(f"changed truth checksum under corpus key {key}")
-    sources: dict[str, list[DataSource]] = {}
-    for source in db.query(DataSource).filter(DataSource.run_id == run.id):
-        sources.setdefault(source.source_kind, []).append(source)
-    time_series = [source.checksum for source in sources.pop("timeseries", [])]
-    assays = sources.pop("assay", [])
-    if time_series != [entry["csv_sha256"]] or sources or len(assays) > 1:
-        raise RuntimeError(f"run/source checksum conflict under corpus key {key}")
-    return assays[0] if assays else None
 
 
 def _finalize_load_ledger(db: Session, ledger_id, *, expected: int) -> None:
