@@ -150,7 +150,7 @@ class SpecPin(Closed):
 
 
 class SourcePin(Closed):
-    """One retained source the series evidence was read from, by safe identity and digest."""
+    """One retained source a series or KPI was read from, by safe identity and digest."""
 
     data_source_id: UUID
     source_sha256: Digest
