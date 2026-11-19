@@ -190,6 +190,7 @@ its limits:
   migrated database as `fermplot_failed_<UTC time>`, so those rows can be read later.
 - The copy holds the database only. Files that the release wrote in
   `/srv/fermplot/storage` stay.
+- Results computed after the copy lose their retained inputs; the kept migrated database is for reading rows, not for replay.
 - The box keeps one copy. The next migration release replaces it.
 
 ```bash

@@ -63,6 +63,7 @@ def test_undo_without_yes_says_what_it_would_do_and_changes_nothing(host: Path):
 
     assert completed.returncode == 1
     assert f"{copy} holds fermplot at rev_01, as sha-old ran it." in completed.stdout
+    assert "Results computed after the copy lose their retained inputs" in completed.stdout
     assert "pass --yes" in completed.stderr
     assert calls(host) == []
     assert image_tag(host) == "sha-new"
