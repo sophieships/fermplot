@@ -6,7 +6,7 @@ import hashlib
 import json
 import re
 from contextlib import contextmanager
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
@@ -33,7 +33,6 @@ from app.models.experiments import Run
 from app.schemas.audit import AuditLogEntry
 from app.schemas.auth import Principal
 from app.schemas.runs import RunEventCreate
-import app.services.audit as audit_module
 from app.services.audit import (
     MAX_PAYLOAD_BYTES,
     _is_strict,
@@ -41,7 +40,6 @@ from app.services.audit import (
     log_event,
     resolve_audit_actor_name,
     stage_required_audit,
-    warn_if_audit_not_staged,
 )
 from app.services.audit_context import AuditContext
 from tests.unit_resolution_support import register_ingest_principal
@@ -436,44 +434,6 @@ def test_log_event_returns_true_on_success():
     )
 
     assert result is True
-
-
-def test_warn_if_audit_not_staged_logs_structured_warning():
-    with patch.object(audit_module.logger, "warning") as mock_warning:
-        warn_if_audit_not_staged(
-            False,
-            action=AuditAction.CREATE,
-            target_type=TargetType.UPLOAD,
-            target_id="upload-1",
-            operation="upload",
-            details={"filename": "sample.csv"},
-        )
-
-    assert mock_warning.call_count == 1
-    _, kwargs = mock_warning.call_args
-    assert kwargs["extra"]["audit_target_type"] == TargetType.UPLOAD.value
-    assert kwargs["extra"]["audit_target_id"] == "upload-1"
-    assert kwargs["extra"]["audit_drop_details"]["filename"] == "sample.csv"
-
-
-def test_warn_if_audit_not_staged_ignores_success():
-    with patch.object(audit_module.logger, "warning") as mock_warning:
-        warn_if_audit_not_staged(
-            True,
-            action=AuditAction.CREATE,
-            target_type=TargetType.UPLOAD,
-            target_id="upload-1",
-            operation="upload",
-        )
-        warn_if_audit_not_staged(
-            None,
-            action=AuditAction.CREATE,
-            target_type=TargetType.UPLOAD,
-            target_id="upload-1",
-            operation="upload",
-        )
-
-    mock_warning.assert_not_called()
 
 
 _VALID_ENTRY_KWARGS = {

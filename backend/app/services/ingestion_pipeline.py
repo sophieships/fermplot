@@ -87,7 +87,7 @@ from app.services.scientific_catalog import (
     unit_evidence_fingerprints,
 )
 from app.services.scientific_eligibility import record_normalization_unit_evidence
-from app.services.audit import log_event
+from app.services.audit import log_event, stage_required_audit
 from app.services.attempt_lease import AttemptProgress
 from app.services.audit_context import AuditContext, is_audit_strict
 from app.services.audit_snapshots import JobSnapshot, job_snapshot
@@ -1629,8 +1629,6 @@ class IngestionPipeline:
                 else:
                     sample = create_sample(
                         self._db,
-                        ctx=ctx,
-                        workspace_id=workspace_id,
                         run_id=run_id,
                         sample_code=row.sample_code,
                         sample_name=sample_metadata.sample_name,
@@ -1641,10 +1639,6 @@ class IngestionPipeline:
                         time_source="export",
                         source_type="csv_upload",
                         phase_label=sample_metadata.phase_label,
-                        audit_idempotency_key=self._worker_event_key(
-                            job, f"sample:{row.sample_code}"
-                        ),
-                        operation="assay_ingest_sample",
                     )
                     samples_created += 1
                 self._stage_sample_import(sample, job, data_source_id)
@@ -1661,7 +1655,6 @@ class IngestionPipeline:
             try:
                 create_assay_result(
                     self._db,
-                    ctx=ctx,
                     workspace_id=workspace_id,
                     sample=sample,
                     metric=metric,
@@ -1678,11 +1671,6 @@ class IngestionPipeline:
                     data_source_id=data_source_id,
                     ingestion_job_id=job.id,
                     acquisition_source_segment=segment,
-                    audit_idempotency_key=self._worker_event_key(
-                        job,
-                        f"assay:{row.sample_code}:{row.analyte}",
-                    ),
-                    operation="assay_ingest_result",
                 )
             except ConversionOverflowError as exc:
                 self._refuse_unconvertible(
@@ -1701,6 +1689,21 @@ class IngestionPipeline:
                 code="scientific_catalogue_changed",
             )
             raise CatalogueEpochChanged("Scientific catalog changed during assay conversion")
+        stage_required_audit(
+            self._db,
+            ctx=ctx,
+            action=AuditAction.INGEST,
+            target_type=TargetType.INGESTION_JOB,
+            target_id=str(job.id),
+            after={
+                "data_source_id": str(data_source_id),
+                "run_id": str(run_id),
+                "samples_created": samples_created,
+                "assay_results_created": result_count,
+            },
+            workspace_id=workspace_id,
+            idempotency_key=self._worker_event_key(job, "assay_generation"),
+        )
         self._record_step(
             job,
             step,

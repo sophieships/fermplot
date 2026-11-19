@@ -26,7 +26,6 @@ from app.models.domain import (
 )
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.acquisitions import ensure_source_segment
-from app.services.audit_context import AuditContext
 from app.services.sample_writes import create_assay_result, create_sample
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_eligibility import record_assay_unit_evidence
@@ -221,7 +220,6 @@ def _assay_source(db: Session, run: Run, root):
 
 
 def _analyser_results(fixture, values, *, source=True) -> list:
-    context = AuditContext(actor_name="Censoring test", source="test")
     with Session(fixture.engine) as db:
         run = db.get(Run, fixture.run_id)
         metric = db.get(MeasurementType, fixture.spec.input.metric_id)
@@ -230,8 +228,6 @@ def _analyser_results(fixture, values, *, source=True) -> list:
         for hours, value in values:
             sample = create_sample(
                 db,
-                ctx=context,
-                workspace_id=run.workspace_id,
                 run_id=run.id,
                 sample_code=f"analyser-{uuid4()}",
                 sample_time_hours=hours,
@@ -239,7 +235,6 @@ def _analyser_results(fixture, values, *, source=True) -> list:
             written.append(
                 create_assay_result(
                     db,
-                    ctx=context,
                     workspace_id=run.workspace_id,
                     sample=sample,
                     metric=metric,

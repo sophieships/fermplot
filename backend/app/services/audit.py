@@ -142,36 +142,6 @@ def _add_audit_log_row(db: Session, values: dict[str, Any]) -> Any:
     return False
 
 
-def warn_if_audit_not_staged(
-    result: bool | None,
-    *,
-    action: AuditAction,
-    target_type: TargetType,
-    target_id: str | None,
-    operation: str,
-    details: Mapping[str, Any] | None = None,
-) -> None:
-    """Warn at mutation call sites when non-strict audit mode drops an event."""
-    if result is not False:
-        return
-
-    target = TargetType(target_type)
-    logger.warning(
-        "Audit event was not staged for %s %s (%s) during %s",
-        action.value,
-        target.value,
-        target_id or "no-target-id",
-        operation,
-        extra={
-            "audit_action": action.value,
-            "audit_target_type": target.value,
-            "audit_target_id": target_id,
-            "audit_operation": operation,
-            "audit_drop_details": dict(details or {}),
-        },
-    )
-
-
 def log_event(
     db: Session,
     *,

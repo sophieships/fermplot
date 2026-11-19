@@ -70,9 +70,10 @@ workspace-owned resumable ledger, creates runs/data sources, retains source CSV/
 upload layout, ingests measurements, and materializes synthetic events and phases. A run's assay
 columns become an assay upload of their own: a second, `assay` source on the run, whose long CSV
 the loader writes beside the corpus CSV and ingests through the product assay path, so its samples
-and results sit on assay acquisitions and carry audit rows. The same values also stay in the
-corpus CSV's time-series channels. An assay column with no unit (the foam proxy) is not an assay
-upload, because the assay path refuses a result without a unit; it stays a time-series channel.
+and results sit on assay acquisitions and each generation writes one audit row. The same values
+also stay in the corpus CSV's time-series channels. An assay column with no unit (the foam proxy)
+is not an assay upload, because the assay path refuses a result without a unit; it stays a
+time-series channel.
 A run loaded before assays were an upload of their own is adopted with a warning and keeps its
 assays where the older loader wrote them; replacing the corpus reloads them.
 Re-running the same corpus is idempotent. An existing run under a stable key is adopted only

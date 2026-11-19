@@ -1,4 +1,4 @@
-"""Shared build-flush-audit helpers for samples and assay results; callers own the transaction."""
+"""Build-and-flush writers for samples and assay results; the caller commits and audits."""
 
 from __future__ import annotations
 
@@ -13,16 +13,12 @@ from app.core.elapsed import elapsed_hours
 from app.models.domain import (
     AcquisitionSourceSegment,
     AssayResult,
-    AuditAction,
     MeasurementType,
     Run,
     Sample,
-    TargetType,
     Unit,
 )
 from app.services.acquisitions import assay_result_origin, create_manual_acquisition
-from app.services.audit import log_event, warn_if_audit_not_staged
-from app.services.audit_context import AuditContext
 from app.services.scientific_eligibility import record_assay_unit_evidence
 from app.services.unit_resolution import UnitResolver, assay_canonical_value
 
@@ -45,8 +41,6 @@ def project_sample_hours(db: Session, sample: Sample) -> None:
 def create_sample(
     db: Session,
     *,
-    ctx: AuditContext,
-    workspace_id: UUID | None,
     run_id: UUID | str,
     sample_code: str,
     sample_name: str | None = None,
@@ -59,16 +53,9 @@ def create_sample(
     phase_label: str | None = None,
     data_source_id: UUID | str | None = None,
     ingestion_job_id: UUID | str | None = None,
-    audit_idempotency_key: str | None = None,
     metadata: dict[str, Any] | None = None,
-    operation: str = "create_run_sample",
-    strict: bool | None = None,
 ) -> Sample:
-    """Build, flush, and audit one run-scoped sample without committing.
-
-    ``strict`` is passed to the audit write; a command handler sets it so a dropped audit
-    row aborts the command instead of being logged.
-    """
+    """Build and flush one run-scoped sample without committing."""
     sample = Sample(
         run_id=run_id,
         data_source_id=data_source_id,
@@ -87,37 +74,12 @@ def create_sample(
     project_sample_hours(db, sample)
     db.add(sample)
     db.flush()
-    audit_written = log_event(
-        db,
-        ctx=ctx,
-        action=AuditAction.CREATE,
-        target_type=TargetType.SAMPLE,
-        target_id=str(sample.id),
-        after={
-            "run_id": str(run_id),
-            "sample_code": sample.sample_code,
-            "sample_time_hours": sample.sample_time_hours,
-            "time_source": sample.time_source,
-        },
-        workspace_id=workspace_id,
-        idempotency_key=audit_idempotency_key,
-        strict=strict,
-    )
-    warn_if_audit_not_staged(
-        audit_written,
-        action=AuditAction.CREATE,
-        target_type=TargetType.SAMPLE,
-        target_id=str(sample.id),
-        operation=operation,
-        details={"run_id": str(run_id), "sample_code": sample.sample_code},
-    )
     return sample
 
 
 def create_assay_result(
     db: Session,
     *,
-    ctx: AuditContext,
     workspace_id: UUID | None,
     sample: Sample,
     metric: MeasurementType,
@@ -137,11 +99,8 @@ def create_assay_result(
     data_source_id: UUID | str | None = None,
     ingestion_job_id: UUID | str | None = None,
     acquisition_source_segment: AcquisitionSourceSegment | None = None,
-    audit_idempotency_key: str | None = None,
-    operation: str = "create_assay_result",
-    strict: bool | None = None,
 ) -> AssayResult:
-    """Build, flush, and audit one offline assay result without committing.
+    """Build and flush one offline assay result without committing.
 
     The value is also stored in the analyte's canonical unit, so the assay reads and the
     chart overlay never depend on a conversion done later. The caller supplies the
@@ -210,29 +169,4 @@ def create_assay_result(
     )
     db.add(result)
     db.flush()
-    audit_written = log_event(
-        db,
-        ctx=ctx,
-        action=AuditAction.CREATE,
-        target_type=TargetType.ASSAY_RESULT,
-        target_id=str(result.id),
-        after={
-            "sample_id": str(sample.id),
-            "run_id": str(sample.run_id),
-            "measurement_type_id": str(metric.id),
-            "metric_code": metric.code,
-            "unit_id": str(unit.id) if unit is not None else None,
-        },
-        workspace_id=workspace_id,
-        idempotency_key=audit_idempotency_key,
-        strict=strict,
-    )
-    warn_if_audit_not_staged(
-        audit_written,
-        action=AuditAction.CREATE,
-        target_type=TargetType.ASSAY_RESULT,
-        target_id=str(result.id),
-        operation=operation,
-        details={"sample_id": str(sample.id), "metric_code": metric.code},
-    )
     return result

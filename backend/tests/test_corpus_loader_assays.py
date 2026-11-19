@@ -1,7 +1,6 @@
 """A corpus run's assays are an assay upload of their own, on assay acquisitions."""
 
 import hashlib
-from collections import Counter
 
 import pytest
 from sqlalchemy import create_engine
@@ -14,6 +13,7 @@ from app.models.domain import (
     AssayResult,
     AuditLog,
     DataSource,
+    IngestionJob,
     Measurement,
     MeasurementType,
     Run,
@@ -59,14 +59,25 @@ def test_loaded_assays_are_an_audited_assay_upload_of_the_run(guarded_database, 
             assert curated.value_numeric == pytest.approx(assay.value_numeric)
         samples = db.query(Sample).filter(Sample.run_id == run.id).all()
         assert {assay.sample_id for assay in assays} == {sample.id for sample in samples}
-        audited = Counter(
-            target_type
-            for (target_type,) in db.query(AuditLog.target_type).filter(
+        job = db.query(IngestionJob).filter_by(data_source_id=source.id).one()
+        audited = [
+            (row.target_type, row.target_id, row.after_json)
+            for row in db.query(AuditLog).filter(
                 AuditLog.workspace_id == workspace.id,
-                AuditLog.target_type.in_(["sample", "assay_result"]),
+                AuditLog.target_type.in_(["sample", "assay_result"])
+                | (AuditLog.action == "ingest"),
             )
-        )
-        assert audited == {"sample": len(samples), "assay_result": len(assays)}
+        ]
+        assert audited == [(
+            "ingestion_job",
+            str(job.id),
+            {
+                "data_source_id": str(source.id),
+                "run_id": str(run.id),
+                "samples_created": len(samples),
+                "assay_results_created": len(assays),
+            },
+        )]
 
         again = load_corpus(db, manifest_path, workspace=workspace, actor="acceptance-test")
 
