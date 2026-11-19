@@ -942,7 +942,8 @@ def test_the_listing_filters_by_kind_and_by_freshness_behind_its_own_cursor(arti
 
 def test_a_saved_chart_keeps_the_run_label_it_was_captured_under(series_study):
     artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
-    payload = _detail(series_study, artifact_id)["head_materialization"]["payload"]
+    captured = _detail(series_study, artifact_id)["head_materialization"]
+    payload = captured["payload"]
     labels = {UUID(item["run_id"]): item["run_label"] for item in payload["series"]}
     assert labels == {run_id: f"Artifact run {index}" for index, run_id in enumerate(series_study.run_ids)}
 
@@ -954,13 +955,17 @@ def test_a_saved_chart_keeps_the_run_label_it_was_captured_under(series_study):
         db.commit()
     after = _detail(series_study, artifact_id)["head_materialization"]["payload"]
     assert {item["run_label"] for item in after["series"]} == set(labels.values())
-    reused = series_study.client.post(
+    refreshed = series_study.client.post(
         f"/api/artifacts/{artifact_id}/refresh",
         headers={"Idempotency-Key": str(uuid4()), "If-Match": series_study.etag(artifact_id)},
         json={"preparation": "inline"},
     )
-    assert reused.status_code == 200, reused.text
-    assert _detail(series_study, artifact_id)["head_materialization"]["payload"] == after
+    assert refreshed.status_code == 200, refreshed.text
+    rebuilt = _detail(series_study, artifact_id)["head_materialization"]["payload"]
+    assert {item["run_label"] for item in rebuilt["series"]} == {"Renamed run", "Artifact run 1"}
+    kept = series_study.client.get(f"/api/artifact-materializations/{captured['id']}")
+    assert kept.status_code == 200, kept.text
+    assert kept.json()["payload"] == after
 
     versioned = series_study.client.post(
         f"/api/artifacts/{artifact_id}/versions",

@@ -212,7 +212,8 @@ def _prepared_fixture():
     from app.models.domain import ExperimentResponseResult, ResponseObjective
     from app.schemas.prepared_study import PreparedResponse, PreparedSpec
     from app.schemas.scientific_specs import ScientificSpecV1
-    from app.services.prepared_study import RetainedProjection, RESOLVER_IMPLEMENTATION_DIGEST
+    from app.services.prepared_study import RetainedProjection
+    from app.services.retained_execution import RESOLVER_IMPLEMENTATION_DIGEST
     from app.services.scientific_methods import IMPLEMENTATION_DIGEST
 
     response_id, version_id, run_id, plan_id = (uuid4() for _ in range(4))
@@ -847,7 +848,9 @@ def test_summary_plot_leaves_factor_free_kpi_payload_and_pins_unchanged(monkeypa
     prepared = study()
     workspace = uuid4()
     monkeypatch.setattr(artifact_kinds, "active_workspace", lambda actor: SimpleNamespace(id=workspace))
-    monkeypatch.setattr(artifact_kinds, "build_prepared_study", lambda *args: prepared)
+    monkeypatch.setattr(
+        artifact_kinds, "build_prepared_study_and_cohort", lambda *args: (prepared, prepared)
+    )
     monkeypatch.setattr(artifact_kinds, "_cohort_revisions", lambda *args: {
         run.id: int(run.data_revision) for run in prepared.rows
     })
@@ -1011,12 +1014,10 @@ def test_a_version_bump_invalidates_dependencies_and_freshness(monkeypatch, comp
     assert fresh.freshness_reasons == []
     if component == "evaluator":
         bumped = scientific_methods.version_digest("evaluator", scientific_methods.EVALUATOR_VERSION + 1)
-        for module in (scientific_methods, prepared_study):
-            monkeypatch.setattr(module, "IMPLEMENTATION_DIGEST", bumped)
+        monkeypatch.setattr(scientific_methods, "IMPLEMENTATION_DIGEST", bumped)
     else:
         bumped = scientific_methods.version_digest("resolver", retained_execution.RESOLVER_VERSION + 1)
-        for module in (retained_execution, prepared_study):
-            monkeypatch.setattr(module, "RESOLVER_IMPLEMENTATION_DIGEST", bumped)
+        monkeypatch.setattr(retained_execution, "RESOLVER_IMPLEMENTATION_DIGEST", bumped)
     assert current_response_dependencies(**arguments).digest != before.digest
     cell = prepared_study.prepared_cell(
         response, spec, spec, 7, 3, stored.pointer.plan_registration_id,
@@ -1314,8 +1315,7 @@ def test_table_artifact_pins_the_first_512_candidates_even_when_filter_matches_n
                 for run_id in run_ids
             )
             db.commit()
-            edges = artifact_kinds._prepared_edges(db, DEVELOPMENT_SANDBOX_ID, study,
-                                                   response_ids=None)
+            edges = artifact_kinds._prepared_edges(db, DEVELOPMENT_SANDBOX_ID, study, [])
     finally:
         engine.dispose()
 

@@ -68,7 +68,10 @@ from app.core.digests import (
     presentation_digest,
 )
 from app.services.cohort import resolve_cohort
-from app.services.scientific_queries import build_prepared_study, build_series_result
+from app.services.scientific_queries import (
+    build_prepared_study_and_cohort,
+    build_series_result,
+)
 from app.services.study_summary import summarize_study, summary_exclusion
 
 
@@ -77,6 +80,16 @@ class ArtifactPreparationError(HTTPException):
 
     def __init__(self, code: str, status: int = 422) -> None:
         super().__init__(status, detail={"code": code}, headers=NO_STORE)
+
+
+@dataclass(frozen=True)
+class FrozenCell:
+    """One response cell as preparation saw it: its result, if any, and why it was stale."""
+
+    response_id: UUID
+    run_id: UUID
+    analysis_result_id: UUID | None
+    reasons: frozenset[str]
 
 
 @dataclass(frozen=True)
@@ -102,6 +115,7 @@ class PreparedArtifact:
     input_vector_hash: str
     payload_hash: str
     captured_at: datetime
+    cells: tuple[FrozenCell, ...] = ()
 
     @property
     def renderer_profile(self) -> str:
@@ -303,14 +317,66 @@ def _cohort_revisions(db: Session, workspace_id: UUID, study: PreparedStudy) -> 
     return revisions
 
 
+def _deciding_responses(selection) -> set[UUID]:
+    """Name the responses whose values decide which runs the page shows."""
+    deciding = {selection.sort_response_id}
+    for control in (selection.value_filter, selection.sort):
+        if control is not None and control.kind == "response":
+            deciding.add(control.response_id)
+    return deciding - {None}
+
+
+def _pinned_cells(
+    study: PreparedStudy, cohort: PreparedStudy, response_ids: set[UUID] | None
+) -> list[tuple[PreparedRun, PreparedCell]]:
+    """Return every cell the evidence depends on: the displayed ones, then the deciding ones.
+
+    A value filter or a response sort reads one response's cell on every candidate run,
+    and a run it leaves out today enters the page when that cell gets a value. Those
+    cells are pinned for the whole cohort, displayed or not.
+    """
+    pinned = [
+        (row, cell)
+        for row in study.rows
+        for cell in row.cells
+        if response_ids is None or cell.response_id in response_ids
+    ]
+    seen = {(row.id, cell.response_id) for row, cell in pinned}
+    deciding = _deciding_responses(study.selection)
+    pinned.extend(
+        (row, cell)
+        for row in cohort.rows
+        for cell in row.cells
+        if cell.response_id in deciding and (row.id, cell.response_id) not in seen
+    )
+    return pinned
+
+
+def _frozen_cells(pinned: list[tuple[PreparedRun, PreparedCell]]) -> list[FrozenCell]:
+    """Freeze every pinned cell, computed or empty, with the matrix's own judgement."""
+    return [
+        FrozenCell(
+            response_id=cell.response_id,
+            run_id=row.id,
+            analysis_result_id=cell.analysis_result_id,
+            reasons=frozenset(cell.freshness_reasons),
+        )
+        for row, cell in pinned
+    ]
+
+
 def _prepared_edges(
-    db: Session, workspace_id: UUID, study: PreparedStudy, *, response_ids: set[UUID] | None
+    db: Session,
+    workspace_id: UUID,
+    study: PreparedStudy,
+    pinned: list[tuple[PreparedRun, PreparedCell]],
 ) -> list[dict]:
     """Pin the study context, every resolved run and every immutable scalar execution.
 
     A run is pinned whether or not it carried a retained scalar, because a cohort row
     whose cells were all missing is still part of what the evidence displays: without its
-    own edge nothing would ever report that run's data moving on.
+    own edge nothing would ever report that run's data moving on. A cell with no result
+    has no execution to pin; the manifest's selection names it instead.
     """
     edges: list[dict] = [
         {
@@ -330,30 +396,44 @@ def _prepared_edges(
         }
         for run_id in revisions
     )
-    for row in study.rows:
-        for cell in row.cells:
-            if response_ids is not None and cell.response_id not in response_ids:
-                continue
-            if cell.analysis_run_id is None or cell.analysis_result_id is None:
-                continue
-            edges.append(
-                {
-                    "edge_kind": ArtifactEdgeKind.RESPONSE_RESULT.value,
-                    "experiment_id": study.experiment_id,
-                    "response_id": cell.response_id,
-                    "spec_version_id": cell.spec_version_id,
-                    "analysis_run_id": cell.analysis_run_id,
-                    "analysis_result_id": cell.analysis_result_id,
-                    "scientific_input_manifest_id": cell.input_manifest_id,
-                    "run_id": row.id,
-                    "data_revision": int(cell.run_data_revision),
-                    "catalogue_epoch": int(cell.catalogue_epoch),
-                }
-            )
+    for row, cell in pinned:
+        if (
+            cell.analysis_run_id is None
+            or cell.analysis_result_id is None
+            or cell.run_data_revision is None
+            or cell.catalogue_epoch is None
+        ):
+            continue
+        edges.append(
+            {
+                "edge_kind": ArtifactEdgeKind.RESPONSE_RESULT.value,
+                "experiment_id": study.experiment_id,
+                "response_id": cell.response_id,
+                "spec_version_id": cell.spec_version_id,
+                "analysis_run_id": cell.analysis_run_id,
+                "analysis_result_id": cell.analysis_result_id,
+                "scientific_input_manifest_id": cell.input_manifest_id,
+                "run_id": row.id,
+                "data_revision": int(cell.run_data_revision),
+                "catalogue_epoch": int(cell.catalogue_epoch),
+            }
+        )
     return edges
 
 
-def _prepared_manifest(study: PreparedStudy) -> dict:
+def _uncomputed_cells(cells: list[FrozenCell]) -> list[dict]:
+    """Name every cell that had no result, grouped by response in display order."""
+    runs: dict[UUID, list[str]] = {}
+    for cell in cells:
+        if cell.analysis_result_id is None:
+            runs.setdefault(cell.response_id, []).append(str(cell.run_id))
+    return [
+        {"response_id": str(response_id), "run_ids": run_ids}
+        for response_id, run_ids in runs.items()
+    ]
+
+
+def _prepared_manifest(study: PreparedStudy, cells: list[FrozenCell]) -> dict:
     return {
         "manifest_kind": ArtifactManifestKind.PREPARED_STUDY.value,
         "selection": {
@@ -362,6 +442,7 @@ def _prepared_manifest(study: PreparedStudy) -> dict:
             "selection": study.selection.model_dump(mode="json"),
             "resolved_run_ids": [str(run_id) for run_id in study.resolved_run_ids],
             "cohort_complete": study.cohort_complete,
+            "uncomputed_cells": _uncomputed_cells(cells),
         },
         "catalog_fingerprint": None,
         "catalogue_epoch": int(study.catalogue_epoch),
@@ -377,16 +458,18 @@ def _prepare_response_table(
     db: Session, actor: Principal, spec: ResponseTableSpec
 ) -> tuple[dict, list[dict], dict, dict]:
     workspace_id = active_workspace(actor).id
-    study = build_prepared_study(db, actor, spec.query)
+    study, cohort = build_prepared_study_and_cohort(db, actor, spec.query)
     payload = ResponseTablePayload(kind="response_table:v1", matrix=study)
     warnings = [
         {"code": "prepared_cohort_incomplete", "message": "The selected cohort is truncated"}
     ] if not study.cohort_complete else []
+    pinned = _pinned_cells(study, cohort, None)
+    cells = _frozen_cells(pinned)
     return (
         payload.model_dump(mode="json"),
-        _prepared_edges(db, workspace_id, study, response_ids=None),
-        _prepared_manifest(study),
-        {"warnings": warnings},
+        _prepared_edges(db, workspace_id, study, pinned),
+        _prepared_manifest(study, cells),
+        {"warnings": warnings, "cells": cells},
     )
 
 
@@ -478,7 +561,7 @@ def _prepare_kpi(
     db: Session, actor: Principal, spec: KpiSpec
 ) -> tuple[dict, list[dict], dict, dict]:
     workspace_id = active_workspace(actor).id
-    study = build_prepared_study(db, actor, spec.query)
+    study, cohort = build_prepared_study_and_cohort(db, actor, spec.query)
     summary, response = _summary_for(study, spec.response_id)
     scope = _kpi_scope(study, spec.response_id, spec)
     value = _kpi_value(summary, spec, scope)
@@ -507,16 +590,18 @@ def _prepare_kpi(
             for row, cell in scope.entries
         ],
     )
-    manifest = _prepared_manifest(study)
+    pinned = _pinned_cells(study, cohort, {spec.response_id})
+    cells = _frozen_cells(pinned)
+    manifest = _prepared_manifest(study, cells)
     manifest["selection"]["response_id"] = str(spec.response_id)
     manifest["selection"]["statistic"] = spec.statistic
     manifest["selection"]["block_label"] = spec.block_label
     manifest["selection"]["sample_role"] = spec.sample_role
     return (
         payload.model_dump(mode="json"),
-        _prepared_edges(db, workspace_id, study, response_ids={spec.response_id}),
+        _prepared_edges(db, workspace_id, study, pinned),
         manifest,
-        {"warnings": []},
+        {"warnings": [], "cells": cells},
     )
 
 
@@ -703,9 +788,11 @@ def prepare_artifact(db: Session, actor: Principal, spec: ArtifactSpec) -> Prepa
         ),
         input_vector_hash=input_vector_digest(
             [_edge_identity(edge) for edge in ordered]
+            + manifest["selection"].get("uncomputed_cells", [])
         ),
         payload_hash=payload_digest(canonical_payload),
         captured_at=utc_now(),
+        cells=tuple(extra.get("cells", ())),
         **manifest,
     )
 

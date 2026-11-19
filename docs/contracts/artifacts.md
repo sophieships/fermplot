@@ -135,12 +135,14 @@ The backend owns four digests, all computed from those bytes:
 - `definition_hash` covers the kind, the title and the complete normalized specification.
 - `presentation_hash` covers the renderer profile and the display-only part of the
   definition.
-- `input_vector_hash` covers the ordered frozen input identities, and is also the
-  manifest's `root_sha256`.
+- `input_vector_hash` covers the ordered frozen input identities, including every
+  response cell that had no result at capture, and is also the manifest's `root_sha256`.
 - `payload_hash` covers the exact rendered evidence, including its frozen labels and
   warnings.
 
-`dedup_key` is the digest of definition, inputs and presentation together. It is the
+`dedup_key` is the digest of definition, inputs, presentation and `payload_hash`
+together, so equal keys always mean equal content: a rebuild never returns saved content
+for values that have changed, whatever the input identities fail to cover. It is the
 **semantic** reuse identity and is deliberately distinct from transport idempotency: two
 different requests that mean the same evidence reuse one materialization, while one
 request replayed after a lost response returns its original receipt. A client never
@@ -161,8 +163,17 @@ attribute.
 ## Freshness is three independent axes (2026-09-06)
 
 - `data_state` is `fresh`, `stale` or `unavailable`. It compares the frozen edges to the
-  current identities: a run's `data_revision`, a study's `context_revision`, a response's
-  active spec version, a cited artifact's state and the catalogue epoch. Archival makes
+  current identities: a run's `data_revision`, a study's `context_revision`, a cited
+  artifact's state and the catalogue epoch. A response cell of a table or KPI is judged
+  by `stale_reasons` (`services/response_dependencies.py`), the function the study
+  matrix uses, so the artifact is stale exactly when a cell it shows is: `spec_changed`,
+  `method_changed`, `resolver_changed`, `run_changed`, `catalogue_changed` or
+  `plan_changed`. Every displayed cell is judged, computed or empty. So is the cell a
+  response value filter or response sort reads on every candidate run, displayed or
+  not, because a first or new result there changes which runs the page shows. A computed cell is
+  a `response_result` edge; a cell with no result has no execution to pin and is named
+  in the manifest's `selection.uncomputed_cells`. A cell whose current result is not the
+  pinned one, or that now has a first result, is `result_changed`. Archival makes
   it `unavailable`: an archived run or study, a retired response, or a narrative whose
   cited evidence belongs to an archived artifact (`citation_removed`, the same sense in
   which a retired response is `source_removed`) blocks live refresh while the historical
@@ -174,7 +185,8 @@ attribute.
   input change.
 
 Every current-state read uses bounded indexed lookups keyed by identity — runs, studies,
-response spec versions and the single-row catalogue epoch. Nothing scans an observation
+response spec versions, the result pointers of the pinned cells, the active plan and the
+single-row catalogue epoch. Nothing scans an observation
 table, and no read enqueues work or refreshes anything.
 
 Reasons are reported only after the complete dependency chain is authorized, and that
@@ -211,7 +223,12 @@ Every mutation is one scoped command with a receipt.
    is the order `edit_reference` and `admit_recompute` already take them, so an artifact
    command and a membership edit queue behind each other instead of deadlocking.
    Every mutable identity the comparison reads is locked, so nothing it approved can be
-   retired, re-specified or re-catalogued between the fence and the commit. A cited
+   retired, re-specified or re-catalogued between the fence and the commit. A response
+   cell is fenced on its judgement, not on being fresh: the fence refuses a cell whose
+   result or stale reasons differ from the prepared ones, and publishes over a cell the
+   matrix already shows as stale; that evidence then reads `stale` itself. The result
+   pointers and the active plan are read without a lock, so one that moves after the
+   fence shows on the next freshness read. A cited
    materialization is the one exception and is read without a lock: it is an immutable
    row pinned by its payload digest, so archiving the artifact that owns it removes no
    evidence and never refuses publication. A narrative may cite already-archived

@@ -131,7 +131,7 @@ is a generic `404 not_found`. The detail returns the stored manifest and an `ETa
 `"report_publication:<id>:1"`; an edition has exactly one revision.
 
 Every read reports a separate `source_status` computed from bounded indexed lookups
-only: `source_state` is `current`, `newer` (a pinned run, study, response specification
+only: `source_state` is `current`, `newer` (a pinned run, study, response cell
 or the catalogue moved, with reasons) or `unavailable` (a pinned run or study was
 archived or a response retired); `definition_state` is `newer` when any pinned version
 is no longer its artifact's head; `evidence_state` is `newer` when any pinned

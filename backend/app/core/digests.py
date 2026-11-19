@@ -201,12 +201,15 @@ def input_vector_digest(edges: Any) -> str:
     return canonical_digest({"profile": ARTIFACT_V1.name, "inputs": edges}, ARTIFACT_V1)
 
 
-def dedup_key(*, definition_hash: str, input_vector_hash: str, presentation_hash: str) -> str:
-    """Return the semantic reuse identity: definition, inputs and frozen presentation.
+def dedup_key(
+    *, definition_hash: str, input_vector_hash: str, presentation_hash: str, payload_hash: str
+) -> str:
+    """Return the semantic reuse identity: definition, inputs, presentation and content.
 
     This is deliberately not the transport idempotency key. Two different requests that
     mean the same evidence reuse one materialization; one request replayed after a lost
-    response returns the same receipt.
+    response returns the same receipt. The payload hash is part of the key so that equal
+    keys always mean equal content, whatever the input identities fail to cover.
     """
     return canonical_digest(
         {
@@ -214,6 +217,7 @@ def dedup_key(*, definition_hash: str, input_vector_hash: str, presentation_hash
             "definition": definition_hash,
             "inputs": input_vector_hash,
             "presentation": presentation_hash,
+            "payload": payload_hash,
         },
         ARTIFACT_V1,
     )

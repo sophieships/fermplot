@@ -60,10 +60,10 @@ from app.services.experiment_refusals import ExperimentRefused
 from app.services.experiment_responses import latest_spec_versions
 from app.services.experiments import visible_experiment
 from app.services.scientific_catalog import read_catalog_epoch
-from app.services.scientific_methods import IMPLEMENTATION_DIGEST, REASON_OUTCOME, Outcome
-from app.services.retained_execution import RESOLVER_IMPLEMENTATION_DIGEST
+from app.services.scientific_methods import REASON_OUTCOME, Outcome
 from app.services.response_dependencies import (
-    current_response_dependencies, matching_response_jobs,
+    CurrentCellInputs, consumed_dependencies, current_response_dependencies,
+    matching_response_jobs, stale_reasons,
 )
 from app.services.pilot_catalogue_plans import current_schema, plan_admission_refusal
 
@@ -423,22 +423,18 @@ def prepared_cell(
         plan_digest=pointer.plan_digest,
         latest_job=job,
     )
-    reasons = []
-    if pointer.spec_version_id != active_spec.id or pointer.spec_version != active_spec.version:
-        reasons.append("spec_changed")
-    if (
-        pointer.method != active_spec.spec.calculation.method
-        or pointer.implementation_digest != IMPLEMENTATION_DIGEST
-    ):
-        reasons.append("method_changed")
-    if retained.manifest_resolver != RESOLVER_IMPLEMENTATION_DIGEST:
-        reasons.append("resolver_changed")
-    if pointer.run_data_revision != run_revision:
-        reasons.append("run_changed")
-    if pointer.catalogue_epoch != epoch:
-        reasons.append("catalogue_changed")
-    if pointer.plan_registration_id != plan_id or pointer.plan_digest != plan_digest:
-        reasons.append("plan_changed")
+    reasons = stale_reasons(
+        consumed_dependencies(pointer, retained.manifest_resolver),
+        CurrentCellInputs(
+            spec_version_id=active_spec.id,
+            spec_version=active_spec.version,
+            method=active_spec.spec.calculation.method,
+            run_data_revision=run_revision,
+            catalogue_epoch=epoch,
+            plan_registration_id=plan_id,
+            plan_digest=plan_digest,
+        ),
+    )
     try:
         scalar = RetainedScalarResult.model_validate_json(json.dumps(retained.scalar))
         evidence = PreparedEvidence.model_validate_json(json.dumps(retained.evidence))
@@ -726,12 +722,23 @@ def prepare_study(
     workspace_id: UUID,
     experiment_id: UUID,
     selection: PreparedSelection,
+) -> PreparedStudy:
+    """Read a complete supported cohort, filtered, sorted and grouped."""
+    return project_matrix(prepare_cohort(db, workspace_id, experiment_id, selection))
+
+
+def prepare_cohort(
+    db: Session,
+    workspace_id: UUID,
+    experiment_id: UUID,
+    selection: PreparedSelection,
     *,
     require_complete: bool = True,
 ) -> PreparedStudy:
-    """Read a complete supported cohort, or an explicitly incomplete bounded legacy page.
+    """Read every candidate run before any filter, sort or grouping.
 
-    The caller owns a scientific read-only snapshot, or the completion command's fenced
+    The cohort is complete, or an explicitly incomplete bounded legacy page. The caller
+    owns a scientific read-only snapshot, or the completion command's fenced
     transaction. Complete operations never silently accept a truncated cohort.
     """
     experiment = visible_experiment(db, workspace_id, experiment_id)
@@ -851,7 +858,7 @@ def prepare_study(
         if size > PREPARED_BYTES:
             raise ExperimentRefused("prepared_payload_too_large", RefusalKind.TOO_LARGE)
         rows.append(prepared)
-    result = PreparedStudy(
+    return PreparedStudy(
         experiment_id=experiment.id,
         experiment_name=experiment.name,
         record_revision=str(experiment.record_revision),
@@ -868,7 +875,6 @@ def prepare_study(
         specs=sorted(specs.values(), key=lambda spec: (spec.response_id, spec.version)),
         rows=rows,
     )
-    return project_matrix(result)
 
 
 def read_study_matrix(
@@ -878,5 +884,5 @@ def read_study_matrix(
     selection: PreparedSelection,
 ) -> PreparedStudy:
     """Return a bounded matrix page with complete scope identities and totals."""
-    prepared = prepare_study(db, workspace_id, experiment_id, selection, require_complete=False)
-    return page_matrix(prepared)
+    cohort = prepare_cohort(db, workspace_id, experiment_id, selection, require_complete=False)
+    return page_matrix(project_matrix(cohort))

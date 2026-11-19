@@ -1,15 +1,22 @@
 """Canonical numerical dependency identities for response admission and freshness."""
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_digest
 from app.core.job_status import JOB_TERMINAL
-from app.models.domain import Job, ResponseJob
+from app.models.domain import (
+    ExperimentResponseResult,
+    Job,
+    ResponseJob,
+    ScientificInputManifest,
+)
 from app.schemas.common import ClosedStrict, Digest, Revision
+from app.schemas.prepared_study import FreshnessReason
 from app.schemas.scientific_specs import MethodName
 from app.services import retained_execution, scientific_methods
 
@@ -104,3 +111,125 @@ def current_response_dependencies(
         evaluator_implementation_digest=scientific_methods.IMPLEMENTATION_DIGEST,
         resolver_implementation_digest=retained_execution.RESOLVER_IMPLEMENTATION_DIGEST,
     )
+
+
+@dataclass(frozen=True)
+class ConsumedDependencies:
+    """The numerical identities one retained result was computed against."""
+
+    spec_version_id: UUID
+    spec_version: int
+    method: str
+    evaluator_implementation_digest: str
+    resolver_implementation_digest: str | None
+    run_data_revision: int
+    catalogue_epoch: int
+    plan_registration_id: UUID
+    plan_digest: str
+
+
+@dataclass(frozen=True)
+class CurrentCellInputs:
+    """What one response cell would be computed against now."""
+
+    spec_version_id: UUID | None
+    spec_version: int | None
+    method: str | None
+    run_data_revision: int | None
+    catalogue_epoch: int
+    plan_registration_id: UUID | None
+    plan_digest: str | None
+
+
+def consumed_dependencies(
+    pointer: ExperimentResponseResult, resolver_implementation_digest: str | None
+) -> ConsumedDependencies:
+    """Return what a published pointer and its retained manifest say the result consumed."""
+    return ConsumedDependencies(
+        spec_version_id=pointer.spec_version_id,
+        spec_version=pointer.spec_version,
+        method=pointer.method,
+        evaluator_implementation_digest=pointer.implementation_digest,
+        resolver_implementation_digest=resolver_implementation_digest,
+        run_data_revision=pointer.run_data_revision,
+        catalogue_epoch=pointer.catalogue_epoch,
+        plan_registration_id=pointer.plan_registration_id,
+        plan_digest=pointer.plan_digest,
+    )
+
+
+def stale_reasons(
+    consumed: ConsumedDependencies, current: CurrentCellInputs
+) -> list[FreshnessReason]:
+    """Decide whether a response cell's result is fresh; no reason means it is.
+
+    The study matrix and every saved table or KPI judge a cell here, so a cell is never
+    stale in one place and current in the other.
+    """
+    reasons: list[FreshnessReason] = []
+    if (
+        consumed.spec_version_id != current.spec_version_id
+        or consumed.spec_version != current.spec_version
+    ):
+        reasons.append("spec_changed")
+    if (
+        consumed.method != current.method
+        or consumed.evaluator_implementation_digest != scientific_methods.IMPLEMENTATION_DIGEST
+    ):
+        reasons.append("method_changed")
+    if (
+        consumed.resolver_implementation_digest
+        != retained_execution.RESOLVER_IMPLEMENTATION_DIGEST
+    ):
+        reasons.append("resolver_changed")
+    if consumed.run_data_revision != current.run_data_revision:
+        reasons.append("run_changed")
+    if consumed.catalogue_epoch != current.catalogue_epoch:
+        reasons.append("catalogue_changed")
+    if (
+        consumed.plan_registration_id != current.plan_registration_id
+        or consumed.plan_digest != current.plan_digest
+    ):
+        reasons.append("plan_changed")
+    return reasons
+
+
+@dataclass(frozen=True)
+class PublishedResult:
+    """The result a cell's pointer names now, and what that result consumed."""
+
+    analysis_result_id: UUID
+    consumed: ConsumedDependencies
+
+
+def published_results(
+    db: Session, workspace_id: UUID, response_ids: Collection[UUID], run_ids: Collection[UUID]
+) -> dict[tuple[UUID, UUID], PublishedResult]:
+    """Read the current pointer of every named response and run, keyed by that pair."""
+    pointer, manifest = ExperimentResponseResult, ScientificInputManifest
+    rows = db.execute(
+        select(
+            pointer,
+            manifest.context["resolver_implementation_digest"].astext.label("resolver"),
+        )
+        .outerjoin(
+            manifest,
+            and_(
+                manifest.id == pointer.input_manifest_id,
+                manifest.workspace_id == workspace_id,
+                manifest.run_id == pointer.run_id,
+            ),
+        )
+        .where(
+            pointer.workspace_id == workspace_id,
+            pointer.response_id.in_(response_ids),
+            pointer.run_id.in_(run_ids),
+        )
+    )
+    return {
+        (row[0].response_id, row[0].run_id): PublishedResult(
+            analysis_result_id=row[0].analysis_result_id,
+            consumed=consumed_dependencies(row[0], row.resolver),
+        )
+        for row in rows
+    }

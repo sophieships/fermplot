@@ -241,9 +241,15 @@ def artifact_study(series_study, tmp_path):
 
 def prepare_artifact_study(series_study, tmp_path):
     """Author a primary mean response on the study and publish its scalars for both runs."""
+    author_response(series_study, tmp_path)
+    compute_responses(series_study, tmp_path, series_study.run_ids)
+    return series_study
+
+
+def author_response(series_study, tmp_path):
+    """Activate a plan and author a primary mean response, computing nothing."""
     client, engine = series_study.client, series_study.engine
     catalogue, experiment_id = series_study.catalogue, series_study.experiment_id
-    run_ids = series_study.run_ids
     with Session(engine) as db:
         digest = hashlib.sha256(b"Synthetic artifact test quota, not capacity approval").hexdigest()
         db.add(
@@ -292,22 +298,25 @@ def prepare_artifact_study(series_study, tmp_path):
     assert authored.status_code == 200, authored.text
     listed = client.get(f"/api/experiments/{experiment_id}/responses").json()["responses"]
     series_study.response_id = UUID(listed[0]["id"])
-    spec_version_id = listed[0]["active_spec"]["id"]
+    series_study.spec_version_id = listed[0]["active_spec"]["id"]
+    return series_study
 
-    admitted = client.post(
-        f"/api/experiments/{experiment_id}/responses/recompute",
+
+def compute_responses(study, tmp_path, run_ids):
+    """Admit the authored response for the named runs and publish their scalars."""
+    admitted = study.client.post(
+        f"/api/experiments/{study.experiment_id}/responses/recompute",
         headers={
             "Idempotency-Key": str(uuid4()),
-            "If-Match": _experiment_etag(client, experiment_id),
+            "If-Match": _experiment_etag(study.client, study.experiment_id),
         },
         json={
             "run_ids": [str(run_id) for run_id in run_ids],
-            "spec_version_ids": [spec_version_id],
+            "spec_version_ids": [study.spec_version_id],
         },
     )
     assert admitted.status_code == 202, admitted.text
-    run_all_attempts(engine, tmp_path)
-    return series_study
+    run_all_attempts(study.engine, tmp_path)
 
 
 def _timeseries_spec(study, **overrides):
