@@ -1,41 +1,92 @@
-"""Each curation action's outcome on the latest reprocess that replayed it."""
+"""Each curation action's outcome on the latest reprocess of each data source it targets."""
 
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import NamedTuple
 from uuid import UUID
 
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.models.domain import AuditLog, TargetType
-from app.schemas.curation import CurationReplayOutcome
+from app.models.domain import (
+    CurationAction,
+    CurationReplayOutcome,
+    IngestionJob,
+    OrphanReason,
+    ReplayOutcome,
+)
 
-REPLAY_OUTCOMES: dict[str, CurationReplayOutcome] = {
-    "curation_replayed": "replayed",
-    "curation_orphaned": "orphaned",
-}
+
+class SourceOutcome(NamedTuple):
+    """An action's outcome on the latest reprocess of one data source."""
+
+    data_source_id: UUID
+    outcome: ReplayOutcome
+    orphan_reason: OrphanReason | None
 
 
-def latest_replay_outcomes(
+def record_replay_outcome(
+    db: Session,
+    *,
+    action: CurationAction,
+    job: IngestionJob,
+    orphan_reason: OrphanReason | None,
+) -> None:
+    """Record the action's outcome on the job's data source, replacing an earlier one."""
+    statement = insert(CurationReplayOutcome).values(
+        curation_action_id=action.id,
+        workspace_id=action.workspace_id,
+        data_source_id=job.data_source_id,
+        ingestion_job_id=job.id,
+        outcome=ReplayOutcome.REPLAYED if orphan_reason is None else ReplayOutcome.ORPHANED,
+        orphan_reason=orphan_reason,
+    )
+    db.execute(
+        statement.on_conflict_do_update(
+            index_elements=[
+                CurationReplayOutcome.curation_action_id,
+                CurationReplayOutcome.data_source_id,
+            ],
+            set_={
+                "ingestion_job_id": statement.excluded.ingestion_job_id,
+                "outcome": statement.excluded.outcome,
+                "orphan_reason": statement.excluded.orphan_reason,
+                "recorded_at": statement.excluded.recorded_at,
+            },
+        )
+    )
+
+
+def replay_outcomes(
     db: Session,
     *,
     workspace_id: UUID,
     action_ids: Sequence[UUID],
-) -> dict[UUID, CurationReplayOutcome]:
-    """Return each action's outcome on the latest reprocess that replayed or orphaned it."""
+) -> dict[UUID, list[SourceOutcome]]:
+    """Return each action's outcomes ordered by data source id; one never replayed has none."""
     if not action_ids:
         return {}
-    event = AuditLog.after_json["event"].astext
-    rows = (
-        db.query(AuditLog.target_id, event)
-        .filter(
-            AuditLog.workspace_id == workspace_id,
-            AuditLog.target_type == TargetType.CURATION_ACTION.value,
-            AuditLog.target_id.in_([str(action_id) for action_id in action_ids]),
-            event.in_(REPLAY_OUTCOMES),
+    outcomes: dict[UUID, list[SourceOutcome]] = {}
+    for action_id, data_source_id, outcome, orphan_reason in db.execute(
+        select(
+            CurationReplayOutcome.curation_action_id,
+            CurationReplayOutcome.data_source_id,
+            CurationReplayOutcome.outcome,
+            CurationReplayOutcome.orphan_reason,
         )
-        .distinct(AuditLog.target_id)
-        .order_by(AuditLog.target_id, AuditLog.id.desc())
-        .all()
-    )
-    return {UUID(target_id): REPLAY_OUTCOMES[name] for target_id, name in rows}
+        .where(
+            CurationReplayOutcome.workspace_id == workspace_id,
+            CurationReplayOutcome.curation_action_id.in_(action_ids),
+        )
+        .order_by(CurationReplayOutcome.curation_action_id, CurationReplayOutcome.data_source_id)
+    ):
+        outcomes.setdefault(action_id, []).append(
+            SourceOutcome(
+                data_source_id,
+                ReplayOutcome(outcome),
+                None if orphan_reason is None else OrphanReason(orphan_reason),
+            )
+        )
+    return outcomes

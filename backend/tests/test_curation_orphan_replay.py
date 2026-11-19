@@ -30,6 +30,7 @@ from tests.unit_resolution_support import (
 
 WITHOUT_GLUCOSE_CSV = "Time (h),OD 600,pH\n0,0.10,7.0\n2,0.25,6.8\n"
 WITHOUT_PH_CSV = "Time (h),Glucose (g/L),OD 600\n0,13.0,0.10\n2,15.0,0.25\n"
+FIRST_ROW_ONLY_CSV = "Time (h),Glucose (g/L),OD 600,pH\n0,13.0,0.10,7.0\n"
 
 
 def _glucose_quality(source_id: str, row_index: int = 0) -> str:
@@ -66,6 +67,10 @@ def _history_entry(client, monkeypatch, run_id: str, action_id: str) -> dict:
     )
     assert response.status_code == 200, response.text
     return next(entry for entry in response.json()["actions"] if entry["id"] == action_id)
+
+
+def _outcome(source_id: str, outcome: str, orphan_reason: str | None = None) -> dict:
+    return {"data_source_id": source_id, "outcome": outcome, "orphan_reason": orphan_reason}
 
 
 def _orphan_event(action_id: str) -> dict:
@@ -126,7 +131,10 @@ def test_replay_orphans_an_action_whose_after_state_names_no_cell_and_says_so(
     _reprocess_with(source_id, SOURCE_CSV)
 
     entry = _history_entry(client, monkeypatch, payload["run_id"], action_id)
-    assert (entry["status"], entry["replay_outcome"]) == ("applied", "orphaned")
+    assert (entry["status"], entry["replay_outcomes"]) == (
+        "applied",
+        [_outcome(source_id, "orphaned", "after_state_names_no_cell")],
+    )
     event = _orphan_event(action_id)
     assert (event["orphan_reason"], event["rejected_identity"]) == (
         "after_state_names_no_cell",
@@ -136,7 +144,7 @@ def test_replay_orphans_an_action_whose_after_state_names_no_cell_and_says_so(
 
     response = _reverse(client, monkeypatch, action_id)
     assert response.status_code == 200, response.text
-    assert response.json()["affected_count"] == 1
+    assert response.json()["affected_count"] == 0
     assert _glucose_quality(source_id) == "good"
     with SessionLocal() as db:
         assert db.get(CurationAction, action_id).status == "reversed"
@@ -178,16 +186,22 @@ def test_orphaned_action_stays_applied_shows_orphaned_and_replays_when_its_row_r
         db.commit()
 
     entry = _history_entry(client, monkeypatch, payload["run_id"], action_id)
-    assert (entry["status"], entry["replay_outcome"]) == ("applied", None)
+    assert (entry["status"], entry["replay_outcomes"]) == ("applied", [])
 
     _reprocess_with(source_id, WITHOUT_GLUCOSE_CSV)
     entry = _history_entry(client, monkeypatch, payload["run_id"], action_id)
-    assert (entry["status"], entry["replay_outcome"]) == ("applied", "orphaned")
+    assert (entry["status"], entry["replay_outcomes"]) == (
+        "applied",
+        [_outcome(source_id, "orphaned", "target_missing")],
+    )
     assert _orphan_event(action_id)["orphan_reason"] == "target_missing"
 
     _reprocess_with(source_id, SOURCE_CSV)
     entry = _history_entry(client, monkeypatch, payload["run_id"], action_id)
-    assert (entry["status"], entry["replay_outcome"]) == ("applied", "replayed")
+    assert (entry["status"], entry["replay_outcomes"]) == (
+        "applied",
+        [_outcome(source_id, "replayed")],
+    )
     assert _glucose_quality(source_id) == marked_quality
 
 
@@ -240,7 +254,10 @@ def test_reversing_an_orphaned_remap_retires_it(
     remap_id = str(_remap_column(source_id, "The column is a temperature probe").id)
     _reprocess_with(source_id, WITHOUT_PH_CSV)
     entry = _history_entry(client, monkeypatch, payload["run_id"], remap_id)
-    assert (entry["status"], entry["replay_outcome"]) == ("applied", "orphaned")
+    assert (entry["status"], entry["replay_outcomes"]) == (
+        "applied",
+        [_outcome(source_id, "orphaned", "target_missing")],
+    )
 
     response = _reverse(client, monkeypatch, remap_id)
     assert response.status_code == 202, response.text
@@ -290,3 +307,48 @@ def test_reversing_a_multi_source_orphan_restores_the_other_source(
     assert _glucose_quality(source_b["data_source_id"], row_index=1) == original_quality
     with SessionLocal() as db:
         assert db.get(CurationAction, action_id).status == "reversed"
+
+
+@pytest.mark.integration
+def test_each_source_shows_its_outcome_and_a_reversal_restores_only_where_it_replayed(
+    requires_postgres,
+    client,
+    monkeypatch,
+    tmp_path: Path,
+):
+    source_a = _upload_and_ingest(client, monkeypatch, tmp_path, filename="source-a.csv")
+    source_b = _upload_and_ingest(client, monkeypatch, tmp_path, filename="source-b.csv")
+    a_id, b_id = source_a["data_source_id"], source_b["data_source_id"]
+    with SessionLocal() as db:
+        cells = [
+            _measurement_for_source_cell(
+                db, source_id=source_id, column_name="Glucose (g/L)", row_index=row_index
+            ).cell
+            for source_id, row_index in ((a_id, 0), (b_id, 0), (b_id, 1))
+        ]
+        action_id = str(
+            CorrectionService(db, workspace_id=INGEST_WORKSPACE_ID)
+            .mark_invalid(cells, ctx=_ctx(), reason="Three probe readings failed")
+            .id
+        )
+        db.commit()
+    _reprocess_with(a_id, SOURCE_CSV, filename="source-a.csv")
+    _reprocess_with(b_id, FIRST_ROW_ONLY_CSV, filename="source-b.csv")
+    with SessionLocal() as db:
+        CorrectionService(db, workspace_id=INGEST_WORKSPACE_ID).mark_suspect(
+            cells[1:2], ctx=_ctx(), reason="Reviewed after the reprocess"
+        )
+        db.commit()
+
+    entry = _history_entry(client, monkeypatch, source_a["run_id"], action_id)
+    assert entry["replay_outcomes"] == sorted(
+        [_outcome(a_id, "replayed"), _outcome(b_id, "orphaned", "target_missing")],
+        key=lambda outcome: outcome["data_source_id"],
+    )
+    assert (_glucose_quality(a_id), _glucose_quality(b_id)) == ("bad", "suspect")
+
+    response = _reverse(client, monkeypatch, action_id)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["affected_count"] == 1
+    assert (_glucose_quality(a_id), _glucose_quality(b_id)) == ("good", "suspect")

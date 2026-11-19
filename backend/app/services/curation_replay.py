@@ -15,6 +15,7 @@ from app.models.domain import (
     DataSource,
     IngestionJob,
     MeasurementChannel,
+    OrphanReason,
     TargetType,
     Unit,
 )
@@ -24,6 +25,7 @@ from app.services.audit_snapshots import MeasurementSnapshot
 from app.services.channel_fetch import CHANNEL_UNIT_SYMBOL
 from app.services.curation.points import channel_changed
 from app.services.curation_errors import CurationValidationError
+from app.services.curation_replay_outcomes import record_replay_outcome
 from app.services.curation_target_identity import SourceCell, TargetIdentity, identity_cell
 from app.services.point_overrides import (
     applied_action_type,
@@ -42,12 +44,6 @@ REPLAYABLE_ACTIONS = frozenset(
         "reverse_action",
     }
 )
-
-_TARGET_MISSING = "target_missing"
-_IDENTITY_REJECTED = "identity_rejected"
-_AFTER_STATE_NAMES_NO_CELL = "after_state_names_no_cell"
-_AFTER_STATE_INCOMPLETE = "after_state_incomplete"
-_CHANNEL_CHANGED = "channel_changed"
 
 
 class _GenerationColumn(NamedTuple):
@@ -104,7 +100,8 @@ def replay_curation_actions(
     replayed: its overrides of those cells are written again from its after-state. An
     action that sets a value also needs each cell's column to be on the metric and unit its
     after-state names. Any other action is an orphan and holds no override on this source.
-    Each outcome is audited, an orphan with the reason it could not be replayed.
+    Each outcome replaces the action's recorded outcome on this source and is audited, an
+    orphan with the reason it could not be replayed.
     """
     if not actions:
         return {"replayed_action_ids": [], "orphaned_action_ids": []}
@@ -115,10 +112,10 @@ def replay_curation_actions(
     for action in actions:
         identities = cast(list[TargetIdentity], action.target_identity or [])
         rejected_identity: str | None = None
-        orphan_reason: str | None = None
+        orphan_reason: OrphanReason | None = None
         if action.action_type == "remap_metric":
             if not _column_target_exists(identities, str(data_source.id), generation):
-                orphan_reason = _TARGET_MISSING
+                orphan_reason = OrphanReason.TARGET_MISSING
         else:
             targets = _source_targets(identities, data_source_id=str(data_source.id))
             if not targets:
@@ -128,7 +125,7 @@ def replay_curation_actions(
                 cells = [identity_cell(identity) for identity in targets]
             except CurationValidationError as exc:
                 rejected_identity = str(exc)
-                orphan_reason = _IDENTITY_REJECTED
+                orphan_reason = OrphanReason.IDENTITY_REJECTED
             else:
                 if all(
                     cell.column_name in generation
@@ -147,13 +144,14 @@ def replay_curation_actions(
                         for snapshot in snapshots
                     ):
                         snapshots = None
-                        orphan_reason = _CHANNEL_CHANGED
+                        orphan_reason = OrphanReason.CHANNEL_CHANGED
                 else:
-                    orphan_reason = _TARGET_MISSING
+                    orphan_reason = OrphanReason.TARGET_MISSING
             clear_source_overrides(db, action=action, data_source_id=data_source.id)
             if snapshots is not None:
                 write_point_overrides(db, action=action, snapshots=snapshots)
 
+        record_replay_outcome(db, action=action, job=job, orphan_reason=orphan_reason)
         replayed = orphan_reason is None
         event = "curation_replayed" if replayed else "curation_orphaned"
         destination = replayed_action_ids if replayed else orphaned_action_ids
@@ -244,7 +242,7 @@ def _after_snapshots(
     return cast(list[MeasurementSnapshot], snapshots)
 
 
-def _after_state_fault(action: CurationAction) -> str:
+def _after_state_fault(action: CurationAction) -> OrphanReason:
     """Name why the action's after-state cannot be replayed onto its cells.
 
     An action recorded before points were addressed by source cell keys each snapshot by
@@ -254,8 +252,8 @@ def _after_state_fault(action: CurationAction) -> str:
     if isinstance(recorded, list) and any(
         isinstance(snapshot, Mapping) and "row_index" not in snapshot for snapshot in recorded
     ):
-        return _AFTER_STATE_NAMES_NO_CELL
-    return _AFTER_STATE_INCOMPLETE
+        return OrphanReason.AFTER_STATE_NAMES_NO_CELL
+    return OrphanReason.AFTER_STATE_INCOMPLETE
 
 
 def _column_target_exists(

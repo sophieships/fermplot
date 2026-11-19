@@ -204,7 +204,9 @@ class CorrectionService:
             CurationAction.workspace_id == self._workspace_id,
         )
         if for_update:
-            query = query.with_for_update().populate_existing()
+            # FOR NO KEY UPDATE: a reprocess holding a source this action targets references the
+            # action by foreign key, and FOR UPDATE would deadlock it against the source lock.
+            query = query.with_for_update(key_share=True).populate_existing()
         action = query.first()
         if action is None:
             raise CurationNotFoundError("CurationAction", str(action_id))

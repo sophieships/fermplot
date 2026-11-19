@@ -8,6 +8,7 @@ const action = {
   id: ACTION_ID,
   action_type: 'mark_invalid',
   status: 'applied',
+  replay_outcomes: [],
   actor: 'curator',
   affected_count: 1,
 };

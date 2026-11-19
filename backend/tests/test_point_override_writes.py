@@ -10,7 +10,11 @@ from sqlalchemy import select
 
 from app.db.database import SessionLocal
 from app.models.domain import CurationAction, MeasurementPointOverride
-from tests.test_curation_orphan_replay import WITHOUT_GLUCOSE_CSV, _reprocess_with
+from tests.test_curation_orphan_replay import (
+    FIRST_ROW_ONLY_CSV,
+    WITHOUT_GLUCOSE_CSV,
+    _reprocess_with,
+)
 from tests.test_curation_reprocess import (
     SOURCE_CSV,
     _measurement_for_source_cell,
@@ -23,7 +27,6 @@ from tests.unit_resolution_support import authorize_ingest_api_key, keyed, seen_
 GLUCOSE = "Glucose (g/L)"
 OD = "OD 600"
 PH = "pH"
-FIRST_ROW_ONLY_CSV = "Time (h),Glucose (g/L),OD 600,pH\n0,13.0,0.10,7.0\n"
 SHIFTED_VALUES_CSV = "Time (h),Glucose (g/L),OD 600,pH\n0,20.0,0.30,7.1\n2,21.0,0.40,6.9\n"
 
 

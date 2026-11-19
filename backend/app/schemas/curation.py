@@ -7,6 +7,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.core.listing import OffsetPage
+from app.models.domain import OrphanReason, ReplayOutcome
 from app.schemas.common import CommandReceiptRead
 from app.services.run_data_revisions import RunDataRevision
 
@@ -20,7 +21,6 @@ CurationActionType = Literal[
     "reverse_action",
 ]
 CurationActionStatus = Literal["applied", "reversed", "failed"]
-CurationReplayOutcome = Literal["replayed", "orphaned"]
 
 
 class PointAddress(BaseModel):
@@ -108,13 +108,25 @@ class ReverseActionRequest(BaseModel):
     reason: str = Field(..., min_length=1)
 
 
+class CurationReplayOutcomeRead(BaseModel):
+    """A curation action's outcome on the latest reprocess of one data source it targets."""
+
+    data_source_id: UUID
+    outcome: ReplayOutcome
+    orphan_reason: OrphanReason | None
+
+
 class CurationActionResponse(BaseModel):
-    """Curation action returned by correction endpoints."""
+    """Curation action returned by correction endpoints.
+
+    ``replay_outcomes`` holds one outcome per data source reprocessed while the action was
+    applied, in ``data_source_id`` order, and is empty when none was.
+    """
 
     id: UUID
     action_type: CurationActionType
     status: CurationActionStatus
-    replay_outcome: CurationReplayOutcome | None = None
+    replay_outcomes: list[CurationReplayOutcomeRead]
     actor: str
     reason: str | None = None
     note: str | None = None

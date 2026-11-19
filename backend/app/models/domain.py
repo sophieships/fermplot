@@ -102,6 +102,11 @@ from app.models.channels import (
     MeasurementChannel as MeasurementChannel,
     MeasurementPointOverride as MeasurementPointOverride,
 )
+from app.models.curation_replay import (
+    CurationReplayOutcome as CurationReplayOutcome,
+    OrphanReason as OrphanReason,
+    ReplayOutcome as ReplayOutcome,
+)
 from app.models.analysis import (
     AnalysisResult as AnalysisResult,
     AnalysisRun as AnalysisRun,

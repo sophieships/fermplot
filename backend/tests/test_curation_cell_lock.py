@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.models.domain import CurationAction
 from app.services import correction_service
 from app.services.correction_service import CorrectionService
+from app.services.curation import reversal_targets
 from app.services.curation_target_identity import SourceCell
 from tests.postgres_session_barrier import PostgresSessionBarrier, SessionStep
 from tests.test_curation_reprocess import _ctx, _upload_and_ingest
@@ -141,5 +142,62 @@ def test_a_reprocess_writing_the_source_is_not_held_back_by_a_correction(
             barrier.session("correction").rollback()
 
         assert outcomes == ["written"]
+    finally:
+        engine.dispose()
+
+
+def _reference_action(session: Session, action_id: UUID) -> str:
+    """Take the lock on the action that a reprocess's foreign keys to it take."""
+    session.execute(text("SET LOCAL lock_timeout = '500ms'"))
+    try:
+        session.execute(
+            text("SELECT 1 FROM curation_actions WHERE id = :id FOR KEY SHARE"),
+            {"id": action_id},
+        )
+    except OperationalError as exc:
+        return type(exc.orig).__name__
+    finally:
+        session.rollback()
+    return "referenced"
+
+
+@pytest.mark.integration
+def test_a_reprocess_replaying_an_action_is_not_held_back_by_its_reversal(
+    guarded_database, client, monkeypatch, tmp_path: Path
+):
+    source_id = _upload_and_ingest(client, monkeypatch, tmp_path)["data_source_id"]
+    cell = SourceCell(UUID(source_id), GLUCOSE, 0)
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with PostgresSessionBarrier(
+            engine,
+            session_names=("reversal", "reprocess"),
+            steps=(SessionStep("reprocess", "reference-while-the-reversal-holds-it"),),
+        ) as barrier:
+            reversal = barrier.session("reversal")
+            action = _edit(reversal, cell, seen_channel(source_id, GLUCOSE), 14.0)
+            reversal.commit()
+            outcomes: list[str] = []
+            lock_cell_sources = reversal_targets.lock_cell_sources
+
+            def reference_the_action_before_the_sources(db, workspace_id, cells):
+                outcomes.append(
+                    barrier.step(
+                        "reprocess",
+                        "reference-while-the-reversal-holds-it",
+                        lambda reprocess: _reference_action(reprocess, action.id),
+                    )
+                )
+                return lock_cell_sources(db, workspace_id, cells)
+
+            monkeypatch.setattr(
+                reversal_targets, "lock_cell_sources", reference_the_action_before_the_sources
+            )
+            CorrectionService(reversal, workspace_id=INGEST_WORKSPACE_ID).reverse_action(
+                action.id, ctx=_ctx(), reason="Undo"
+            )
+            reversal.rollback()
+
+        assert outcomes == ["referenced"]
     finally:
         engine.dispose()

@@ -28,6 +28,7 @@ custom role administration are outside this series.
 | `MeasurementPointOverride` | Direct `workspace_id` |
 | `AnalysisRun` | Direct `workspace_id` |
 | `CurationAction` | Direct `workspace_id` |
+| `CurationReplayOutcome` | Direct `workspace_id` |
 | `AuditLog` | Nullable direct owner |
 | `CorpusLoad`, `CorpusLoadItem` | Direct owner |
 | Run metrics, analysis results, events, phases, ingestion jobs, mappings, raw/normalized measurements, samples, assays | Inherit through their direct-owner parent |
