@@ -1156,7 +1156,8 @@ class IngestionPipeline:
                     step,
                     exc,
                     row_index=raw.row_index,
-                    column=self._column_labels[raw.column_name],
+                    channel=self._column_labels[raw.column_name],
+                    time=raw.time_raw,
                     value=raw.value_raw,
                 )
             record_normalization_unit_evidence(

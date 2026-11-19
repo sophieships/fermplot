@@ -297,12 +297,13 @@ def test_a_repeated_relative_time_is_two_readings(write_csv):
             "non_finite_value",
             {
                 "row_index": 1,
-                "column": "Glc (g/L)",
+                "channel": "Glucose",
+                "time": "1",
                 "value": "1e308",
                 "unit": "g/L",
                 "canonical_unit": "mg/L",
             },
-            "Column 'Glc (g/L)': '1e308' g/L is too large to convert to mg/L.",
+            "Channel 'Glucose' at time '1': '1e308' g/L is too large to convert to mg/L.",
         ),
         (
             "non_finite_value",

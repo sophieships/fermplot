@@ -965,11 +965,13 @@ A finite value that is too large for a binary64 float once converted into its me
 or analyte's canonical unit, such as `1e308 g/L` for a metric whose canonical unit is
 `mg/L`, fails the job with `non_finite_value` on its first attempt and stores nothing.
 This holds for a time-series channel from every producer and for an assay result from
-every assay reader. The context names a time-series cell by `row_index`, `column` and
-`value`, and an assay cell by `row`, `column` and the value read, both with `field`,
-`unit` and `canonical_unit`. `POST /api/samples/{sample_id}/assay-results` refuses the
-same value with `422` and a detail of `code` `non_finite_value`, `message`, `unit` and
-`canonical_unit`.
+every assay reader. The context names an assay cell by `row`, `column` and the value
+read. It names a time-series reading by its `channel` (a wide table's header, a long
+table's tag), the text of its `time` cell and its `value`, and keeps the stored
+`row_index`, which counts rows differently for each reader and so is not shown as a row.
+Both carry `field`, `unit` and `canonical_unit`.
+`POST /api/samples/{sample_id}/assay-results` refuses the same value with `422` and a
+detail of `code` `non_finite_value`, `message`, `unit` and `canonical_unit`.
 
 ## File data read removed (2026-11-08)
 

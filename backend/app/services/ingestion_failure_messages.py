@@ -228,10 +228,17 @@ def _named_refusal_message(code: str, detail: Mapping[str, object]) -> str | Non
 
 
 def _unconvertible_message(detail: Mapping[str, object]) -> str:
-    """Name the cell whose value is too large to hold in its canonical unit."""
-    column = _quoted(detail.get("column"))
-    row = detail.get("row")
-    where = f"Column {column}" if row is None else f"Row {row}, column {column}"
+    """Name the cell, or the channel and time, whose value its canonical unit cannot hold.
+
+    A time-series reading has no row to name: its stored row index counts rows differently
+    for each reader, and a long table's channel is a tag, not a column.
+    """
+    if detail.get("row") is not None:
+        where = f"Row {detail['row']}, column {_quoted(detail.get('column'))}"
+    else:
+        time = detail.get("time")
+        at = "" if time is None else f" at time {_quoted(time)}"
+        where = f"Channel {_quoted(detail.get('channel'))}{at}"
     return (
         f"{where}: {_quoted(detail.get('value'))} {detail.get('unit')} is too large to "
         f"convert to {detail['canonical_unit']}."

@@ -330,7 +330,7 @@ def test_a_reading_too_large_for_the_metric_unit_fails_the_job_naming_the_cell(i
         "non_finite_value",
     )
     assert detail["safe_error_message"] == (
-        "Column 'Glucose (g/L)': '1e308' g/L is too large to convert to mg/L."
+        "Channel 'Glucose (g/L)' at time '1': '1e308' g/L is too large to convert to mg/L."
     )
     with SessionLocal() as db:
         assert db.get(IngestionJob, job_id).error_detail["row_index"] == 1
