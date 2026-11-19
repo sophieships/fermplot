@@ -30,6 +30,7 @@ from tests.unit_resolution_support import (
 
 WITHOUT_GLUCOSE_CSV = "Time (h),OD 600,pH\n0,0.10,7.0\n2,0.25,6.8\n"
 WITHOUT_PH_CSV = "Time (h),Glucose (g/L),OD 600\n0,13.0,0.10\n2,15.0,0.25\n"
+FIRST_ROW_ONLY_CSV = "Time (h),Glucose (g/L),OD 600,pH\n0,13.0,0.10,7.0\n"
 
 
 def _glucose_quality(source_id: str, row_index: int = 0) -> str:
@@ -143,7 +144,7 @@ def test_replay_orphans_an_action_whose_after_state_names_no_cell_and_says_so(
 
     response = _reverse(client, monkeypatch, action_id)
     assert response.status_code == 200, response.text
-    assert response.json()["affected_count"] == 1
+    assert response.json()["affected_count"] == 0
     assert _glucose_quality(source_id) == "good"
     with SessionLocal() as db:
         assert db.get(CurationAction, action_id).status == "reversed"
@@ -306,3 +307,48 @@ def test_reversing_a_multi_source_orphan_restores_the_other_source(
     assert _glucose_quality(source_b["data_source_id"], row_index=1) == original_quality
     with SessionLocal() as db:
         assert db.get(CurationAction, action_id).status == "reversed"
+
+
+@pytest.mark.integration
+def test_each_source_shows_its_outcome_and_a_reversal_restores_only_where_it_replayed(
+    requires_postgres,
+    client,
+    monkeypatch,
+    tmp_path: Path,
+):
+    source_a = _upload_and_ingest(client, monkeypatch, tmp_path, filename="source-a.csv")
+    source_b = _upload_and_ingest(client, monkeypatch, tmp_path, filename="source-b.csv")
+    a_id, b_id = source_a["data_source_id"], source_b["data_source_id"]
+    with SessionLocal() as db:
+        cells = [
+            _measurement_for_source_cell(
+                db, source_id=source_id, column_name="Glucose (g/L)", row_index=row_index
+            ).cell
+            for source_id, row_index in ((a_id, 0), (b_id, 0), (b_id, 1))
+        ]
+        action_id = str(
+            CorrectionService(db, workspace_id=INGEST_WORKSPACE_ID)
+            .mark_invalid(cells, ctx=_ctx(), reason="Three probe readings failed")
+            .id
+        )
+        db.commit()
+    _reprocess_with(a_id, SOURCE_CSV, filename="source-a.csv")
+    _reprocess_with(b_id, FIRST_ROW_ONLY_CSV, filename="source-b.csv")
+    with SessionLocal() as db:
+        CorrectionService(db, workspace_id=INGEST_WORKSPACE_ID).mark_suspect(
+            cells[1:2], ctx=_ctx(), reason="Reviewed after the reprocess"
+        )
+        db.commit()
+
+    entry = _history_entry(client, monkeypatch, source_a["run_id"], action_id)
+    assert entry["replay_outcomes"] == sorted(
+        [_outcome(a_id, "replayed"), _outcome(b_id, "orphaned", "target_missing")],
+        key=lambda outcome: outcome["data_source_id"],
+    )
+    assert (_glucose_quality(a_id), _glucose_quality(b_id)) == ("bad", "suspect")
+
+    response = _reverse(client, monkeypatch, action_id)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["affected_count"] == 1
+    assert (_glucose_quality(a_id), _glucose_quality(b_id)) == ("good", "suspect")

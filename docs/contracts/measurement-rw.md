@@ -183,13 +183,14 @@ this section is the spec those commits must satisfy.
 
 ### Replay outcomes
 
-`curation_replay_outcomes` holds one row per (curation action, data source) for each
-source reprocessed since the action: the ingestion job of the latest such reprocess,
-`outcome` (`replayed` or `orphaned`) and `orphan_reason`. `orphan_reason` is NULL
+`curation_replay_outcomes` holds one row for each curation action and each data source
+it targets that was reprocessed while the action was applied: the ingestion job of the
+latest such reprocess, `outcome` (`replayed` or `orphaned`) and `orphan_reason`. `orphan_reason` is NULL
 exactly when the action replayed, and otherwise one of the reasons in "Rejected target
 identity amendment". Replay writes the row in the transaction that writes the action's
 overrides, and a later reprocess of the source replaces it. A source not reprocessed
-since the action has no row.
+since the action has no row. A reprocess does not replay a reversed action, so a reversed
+action keeps the rows it had when it was reversed.
 
 The curation history and a reversal read these rows. The audit events stay as evidence;
 no product read uses them (ADR-0009).
@@ -365,8 +366,8 @@ the metric and unit it was recorded on:
 - Replay orphans an action that sets a value when a target's column is now on another
   metric or unit (`channel_changed`, "Rejected target identity amendment").
 - A reversal that restores a value refuses with the same `409 point_channel_changed` when
-  a target is now on another metric or unit. A reversal of an orphan restores no value to
-  such a point, as it restores nothing to a missing target, and restores the others.
+  a target is now on another metric or unit. A target on a source that orphaned the action
+  is skipped instead ("Orphaned action state amendment").
 
 A snapshot recorded before snapshots held `unit` names only the metric, so it is compared
 on the metric alone.
@@ -396,18 +397,23 @@ replays every non-reversed action, so a later reprocess whose file holds the tar
 replays the orphan and puts the correction back on its row; a terminal status would drop
 that correction for good. The curation history reports each action's `replay_outcomes`,
 read from its outcome rows ("Replay outcomes"): one `{data_source_id, outcome,
-orphan_reason}` for each data source reprocessed since the action, in `data_source_id`
-order. The list is empty when no reprocess has replayed the action. The history shows an
+orphan_reason}` for each data source reprocessed while the action was applied, in
+`data_source_id` order. The list is empty when no reprocess has replayed the action. The history shows an
 applied action with an `orphaned` outcome as applied and orphaned.
 
 An orphan can be reversed. The reversal goes through the ordinary reversal command: it
-records a `reverse_action`, and the orphan becomes `reversed` and names it. The reversal
-restores the before-state of each target that still resolves on its own, and skips each
-target that does not. An orphan whose targets are all gone is therefore reversed without
-changing any row. A reversed orphan is never replayed again, so it stays retired even when a
-later reprocess brings its targets back. An action that is not an orphan keeps the
-all-or-nothing rule: if any of its targets does not resolve, the reversal is refused as
-not found.
+records a `reverse_action`, and the orphan becomes `reversed` and names it. A reversal
+treats each target by the action's outcome on the target's data source:
+
+- `orphaned`: the target is skipped. The action replays none of its targets on that
+  source, so it holds no override there to undo.
+- `replayed`, or no outcome because the source was not reprocessed since the action: the
+  target must hold a point, or the reversal is refused as not found. A value is restored
+  only to a point on the metric and unit its before-state names ("Value edit guard").
+
+A reversal whose targets are all skipped still retires the action, without changing any
+point. A reversed orphan is never replayed again, so it stays retired even when a later
+reprocess brings its targets back.
 
 ## Terminal action status amendment (2026-11-08)
 

@@ -10,7 +10,6 @@ from app.models.domain import CurationAction, ReplayOutcome
 from app.services.audit_snapshots import MeasurementSnapshot
 from app.services.curation.points import (
     CurationPoint,
-    channel_changed,
     lock_cell_sources,
     read_points,
     refuse_changed_channel,
@@ -29,18 +28,17 @@ def reversal_targets(
 ) -> tuple[list[CurationPoint], list[MeasurementSnapshot]]:
     """Pair each point a reversal restores with its before-state.
 
-    An orphan restores only the targets that still hold a point, and a value only to a
-    point still on the metric and unit its before-state names; any other action needs all
-    of them.
+    A target on a data source whose latest reprocess orphaned the action restores nothing,
+    since the orphan holds no override there. Every other target must hold a point, and a
+    value is restored only to a point still on the metric and unit its before-state names.
 
     Raises:
         CurationValidationError: If the action records no before-state for its targets, or
             a stored target identity is rejected.
-        CurationNotFoundError: If a target of an action that is not an orphan holds no
-            point.
+        CurationNotFoundError: If a target on a source that did not orphan the action holds
+            no point.
         CurationConflictError: ``point_channel_changed`` if a value is restored to a point
-            of an action that is not an orphan, and the point is now on another metric or
-            unit.
+            now on another metric or unit.
     """
     if not restores_measurements:
         return [], []
@@ -55,23 +53,22 @@ def reversal_targets(
         )
     cells = [identity_cell(identity) for identity in identities]
     lock_cell_sources(db, action.workspace_id, cells)
-    points = read_points(db, action.workspace_id, cells)
-    orphan = any(
-        outcome.outcome is ReplayOutcome.ORPHANED
+    orphaned_on = {
+        outcome.data_source_id
         for outcome in replay_outcomes(
             db, workspace_id=action.workspace_id, action_ids=[action.id]
         ).get(action.id, [])
-    )
-    if not orphan and len(points) != len(set(cells)):
+        if outcome.outcome is ReplayOutcome.ORPHANED
+    }
+    targets = [
+        (cell, snapshot)
+        for cell, snapshot in zip(cells, snapshots, strict=True)
+        if cell.data_source_id not in orphaned_on
+    ]
+    points = read_points(db, action.workspace_id, [cell for cell, _ in targets])
+    if len(points) != len({cell for cell, _ in targets}):
         raise CurationNotFoundError("Measurement", "stable correction targets")
-    present: list[tuple[CurationPoint, MeasurementSnapshot]] = []
-    for cell, snapshot in zip(cells, snapshots, strict=True):
-        point = points.get(cell)
-        if point is None:
-            continue
-        if restores_value:
-            if orphan and channel_changed(snapshot, point.measurement_type_id, point.unit):
-                continue
-            refuse_changed_channel(point, snapshot)
-        present.append((point, snapshot))
-    return [point for point, _ in present], [snapshot for _, snapshot in present]
+    if restores_value:
+        for cell, snapshot in targets:
+            refuse_changed_channel(points[cell], snapshot)
+    return [points[cell] for cell, _ in targets], [snapshot for _, snapshot in targets]
