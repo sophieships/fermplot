@@ -112,7 +112,7 @@ Not: experiment (the table name is historical), campaign, project.
 ## Response
 
 A quantity computed from a study's runs by a declared method, for example a peak titer or a
-rate over a phase. A **response job** computes responses in a contained execution from
+rate over a phase. A **response job** is a job that computes responses from
 **retained inputs**: the exact observations, pinned by the run's **data revision** and the
 catalogue's **fingerprint**, so a result can be reproduced.
 

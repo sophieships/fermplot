@@ -346,7 +346,7 @@ first (ADR-0010, "Release exceptions and clocks").
 `db/stuck_states.py` that are past their deadline or whose owner is absent.
 
 The scheme is not extended to other state columns. A machine that exists only to guard
-job, attempt or containment machinery goes when that machinery goes.
+other machinery goes when that machinery goes.
 
 Decisions: ADR-0010 and `docs/ops/stuck-states.md`.
 
