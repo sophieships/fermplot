@@ -615,6 +615,14 @@ run rebase. Reprocessing preserves its stored rebased elapsed hours instead of
 comparing or restoring the retained file's old relative coordinates. Different
 absolute instants and conflicts in the remaining physical metadata still fail.
 
+An assay generation writes one audit row: action `ingest` on target
+`ingestion_job`, keyed `<job-id>:<attempt>:assay_generation`, whose `after` holds
+the `data_source_id`, the `run_id`, `samples_created` and `assay_results_created`.
+The row is required: a failed insert fails the generation and commits nothing. The
+samples and results it creates have no row of their own. Filling an existing
+sample's metadata writes one `update` row on that sample. A sample or assay result
+created through the API writes one `create` row on it.
+
 Generation reset and canonical replacement delete generation-owned assay results
 and import associations, never physical samples. Replacement also removes legacy
 source-owned assay results with no generation ID; source-less manual results are

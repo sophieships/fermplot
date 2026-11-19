@@ -23,7 +23,6 @@ from app.models.domain import Sample, RunEvent, ProcessPhase, Measurement, Measu
 from app.services.scientific_catalog import scientific_catalog_fingerprint, unit_evidence_fingerprints
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.services.run_data_revisions import bump_run_data_revisions
-from app.services.audit_context import AuditContext
 from app.services.sample_writes import create_assay_result
 from app.services.unit_resolution import UnitResolver
 from tests.scientific_read_fixtures import establish_scientific_read_fixture
@@ -373,8 +372,7 @@ def test_dataset_companions_share_curves_revision_and_new_revision_includes_all(
                 metric = writer.get(MeasurementType, metric_id)
                 unit = writer.get(Unit, metric.default_unit_id)
                 create_assay_result(
-                    writer, ctx=AuditContext(actor_name="Snapshot race fixture", source="test"),
-                    workspace_id=workspace_id, sample=sample, metric=metric, unit=unit,
+                    writer, workspace_id=workspace_id, sample=sample, metric=metric, unit=unit,
                     resolver=UnitResolver([unit]), catalogue_fingerprint=unit_evidence_fingerprints(writer)[str(metric.id)],
                     value_numeric=2, quality="good",
                 )

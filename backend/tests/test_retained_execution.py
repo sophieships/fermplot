@@ -1425,13 +1425,12 @@ def test_timestamp_only_assay_last_is_stable_when_origin_is_redeclared(scalar_fi
         run = db.get(Run, fixture.run_id)
         metric = db.get(MeasurementType, fixture.spec.input.metric_id)
         unit = db.get(Unit, metric.default_unit_id)
-        ctx = AuditContext(actor_name="sample timing test", source="system")
         sample = create_sample(
-            db, ctx=ctx, workspace_id=run.workspace_id, run_id=run.id,
+            db, run_id=run.id,
             sample_code="timestamp-only", sample_ts_utc=run.origin_ts_utc + timedelta(hours=2),
         )
         create_assay_result(
-            db, ctx=ctx, workspace_id=run.workspace_id, sample=sample, metric=metric,
+            db, workspace_id=run.workspace_id, sample=sample, metric=metric,
             unit=unit, resolver=load_unit_resolver(db),
             catalogue_fingerprint=unit_evidence_fingerprints(db)[str(metric.id)], value_numeric=7,
         )

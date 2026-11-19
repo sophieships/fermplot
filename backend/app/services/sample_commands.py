@@ -7,8 +7,9 @@ from sqlalchemy.orm import Session
 
 from app.core.authorization import workspace_not_found
 from app.kernel.refusals import Refusal, RefusalKind
-from app.models.domain import MeasurementType, Run, Sample, Unit
+from app.models.domain import AuditAction, MeasurementType, Run, Sample, TargetType, Unit
 from app.schemas.samples import AssayResultCreateRequest, SampleCreateRequest
+from app.services.audit import stage_required_audit
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.run_commands import locked_run
 from app.services.run_data_revisions import bump_run_data_revisions
@@ -78,8 +79,6 @@ def create_sample(
         raise SampleCodeExists(payload.sample_code)
     sample = write_sample(
         db,
-        ctx=context.audit,
-        workspace_id=run.workspace_id,
         run_id=run.id,
         sample_code=payload.sample_code,
         sample_name=payload.sample_name,
@@ -91,8 +90,20 @@ def create_sample(
         source_type=payload.source_type,
         phase_label=payload.phase_label,
         metadata=payload.metadata,
-        operation=context.request.operation,
-        strict=True,
+    )
+    stage_required_audit(
+        db,
+        ctx=context.audit,
+        action=AuditAction.CREATE,
+        target_type=TargetType.SAMPLE,
+        target_id=str(sample.id),
+        after={
+            "run_id": str(run.id),
+            "sample_code": sample.sample_code,
+            "sample_time_hours": sample.sample_time_hours,
+            "time_source": sample.time_source,
+        },
+        workspace_id=run.workspace_id,
     )
     return _created(db, run, "sample", sample.id)
 
@@ -154,7 +165,6 @@ def create_assay_result(
         result_metadata["note"] = payload.note
     result = write_assay_result(
         db,
-        ctx=context.audit,
         workspace_id=run.workspace_id,
         sample=sample,
         metric=metric,
@@ -170,9 +180,22 @@ def create_assay_result(
         dilution_factor=payload.dilution_factor,
         quality=payload.quality,
         result_metadata=result_metadata or None,
-        operation=context.request.operation,
-        strict=True,
     )
     if read_catalog_epoch(db) != catalogue_epoch:
         raise CatalogueEpochChanged("Scientific catalog changed during assay conversion")
+    stage_required_audit(
+        db,
+        ctx=context.audit,
+        action=AuditAction.CREATE,
+        target_type=TargetType.ASSAY_RESULT,
+        target_id=str(result.id),
+        after={
+            "sample_id": str(sample.id),
+            "run_id": str(sample.run_id),
+            "measurement_type_id": str(metric.id),
+            "metric_code": metric.code,
+            "unit_id": str(unit.id),
+        },
+        workspace_id=run.workspace_id,
+    )
     return _created(db, run, "assay_result", result.id)

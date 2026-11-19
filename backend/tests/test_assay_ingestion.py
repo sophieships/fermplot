@@ -96,11 +96,11 @@ def _fake_creators(monkeypatch):
     created_samples: list = []
     created_results: list = []
 
-    def fake_create_sample(db, *, ctx, run_id, sample_code, **kwargs):
+    def fake_create_sample(db, *, run_id, sample_code, **kwargs):
         created_samples.append((sample_code, kwargs))
         return SimpleNamespace(id=uuid4(), run_id=run_id, sample_code=sample_code)
 
-    def fake_create_assay_result(db, *, ctx, sample, metric, unit, **kwargs):
+    def fake_create_assay_result(db, *, sample, metric, unit, **kwargs):
         created_results.append((sample.sample_code, metric.code, unit.symbol, kwargs))
         return SimpleNamespace(id=uuid4())
 
@@ -513,23 +513,24 @@ def test_assay_upload_creates_linked_samples_and_results(
     assert s2_results[0]["value_numeric"] == 3.1
     assert s2_results[0]["dilution_factor"] == 2.0
 
-    sample_ids = [s["id"] for s in samples["samples"]]
-    result_ids = [r["id"] for r in results["assay_results"]]
+    created_ids = [s["id"] for s in samples["samples"]] + [
+        r["id"] for r in results["assay_results"]
+    ]
     with SessionLocal() as db:
         assert db.get(Run, run_id).data_revision == 1
-        sample_audits = (
+        assert db.query(AuditLog).filter(AuditLog.target_id.in_(created_ids)).count() == 0
+        (generation,) = (
             db.query(AuditLog)
-            .filter(AuditLog.target_type == "sample", AuditLog.target_id.in_(sample_ids))
+            .filter(AuditLog.target_id == payload["job_id"], AuditLog.action == "ingest")
             .all()
         )
-        result_audits = (
-            db.query(AuditLog)
-            .filter(AuditLog.target_type == "assay_result", AuditLog.target_id.in_(result_ids))
-            .all()
-        )
-    assert len(sample_audits) == 2
-    assert len(result_audits) == 3
-    assert all(str(audit.action) == "create" for audit in sample_audits + result_audits)
+    assert generation.target_type == "ingestion_job"
+    assert generation.after_json == {
+        "data_source_id": payload["data_source_id"],
+        "run_id": run_id,
+        "samples_created": 2,
+        "assay_results_created": 3,
+    }
 
 
 @pytest.mark.integration
@@ -662,7 +663,7 @@ def test_timestamp_only_csv_projects_new_and_reconciled_samples(
 ):
     from app.api.endpoints import upload as upload_endpoint
     from app.db.database import SessionLocal
-    from app.models.domain import Sample
+    from app.models.domain import AuditLog, Sample
 
     api_key = "timestamp-assay-projection"
     _set_api_key(monkeypatch, api_key)
@@ -691,3 +692,50 @@ def test_timestamp_only_csv_projects_new_and_reconciled_samples(
             "existing": 2.0, "new": 3.0,
         }
         assert db.get(Run, run_id).data_revision == 1
+        existing = next(sample for sample in samples if sample.sample_code == "existing")
+        (filled,) = db.query(AuditLog).filter(AuditLog.target_id == str(existing.id)).all()
+        (generation,) = (
+            db.query(AuditLog)
+            .filter(AuditLog.target_id == str(job.id), AuditLog.action == "ingest")
+            .all()
+        )
+    assert (filled.action, filled.target_type) == ("update", "sample")
+    assert (filled.before_json["sample_time_hours"], filled.after_json["sample_time_hours"]) == (
+        None, 2.0,
+    )
+    assert generation.after_json["samples_created"] == 1
+    assert generation.after_json["assay_results_created"] == 2
+
+
+@pytest.mark.integration
+def test_a_rejected_generation_audit_row_fails_the_generation_and_commits_nothing(
+    requires_postgres, client, monkeypatch, tmp_path, request
+):
+    from sqlalchemy.exc import DBAPIError
+
+    from app.api.endpoints import upload as upload_endpoint
+    from app.db.database import SessionLocal
+    from app.models.domain import AssayResult, Sample
+
+    api_key = "assay-generation-audit-required"
+    _set_api_key(monkeypatch, api_key)
+    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    run_id = create_run("assay generation audit refused")
+    response = _post_assay_upload(
+        client, api_key, "audit-refused.csv",
+        "sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,4.2,g/L\n",
+        run_id,
+    )
+    assert response.status_code == 202, response.text
+    request.getfixturevalue("rejecting_audit")
+    monkeypatch.setenv("AUDIT_STRICT", "false")
+
+    with SessionLocal() as db:
+        with pytest.raises(DBAPIError, match="forced audit failure"):
+            IngestionWorker(db, heartbeat_session_factory=None).run_once()
+
+    with SessionLocal() as db:
+        assert db.query(Sample).filter(Sample.run_id == run_id).count() == 0
+        assert db.query(AssayResult).filter(AssayResult.run_id == run_id).count() == 0
+        assert db.get(Run, run_id).data_revision == 0
+        assert db.get(IngestionJob, response.json()["job_id"]).status != "completed"

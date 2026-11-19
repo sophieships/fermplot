@@ -15,7 +15,6 @@ from app.models.domain import (
     ProcessPhase,
     Unit,
 )
-from app.services.audit_context import AuditContext
 from app.services.sample_writes import create_assay_result, create_sample
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_eligibility import record_assay_unit_evidence
@@ -78,11 +77,8 @@ def create_manual_edges(db, run, metric):
                 time_source="manual",
             )
         )
-    context = AuditContext(actor_name="scientific-regression", source="system")
     sample = create_sample(
         db,
-        ctx=context,
-        workspace_id=run.workspace_id,
         run_id=run.id,
         sample_code=definition["sample"]["code"],
         sample_time_hours=definition["sample"]["time_hours"],
@@ -93,7 +89,6 @@ def create_manual_edges(db, run, metric):
     for result in definition["manual_results"]:
         create_assay_result(
             db,
-            ctx=context,
             workspace_id=run.workspace_id,
             sample=sample,
             metric=metric,
