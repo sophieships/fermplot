@@ -13,6 +13,8 @@ from fractions import Fraction
 from typing import Optional
 from uuid import UUID
 
+from app.core.parse_refusal_codes import NON_FINITE_VALUE
+from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import Unit
 
 
@@ -30,7 +32,7 @@ class NonFiniteValueError(ValueError):
     """
 
 
-class ConversionOverflowError(OverflowError):
+class ConversionOverflowError(Refusal, OverflowError):
     """A finite value whose value in the target unit is too large for a binary64 float.
 
     Attributes:
@@ -39,8 +41,14 @@ class ConversionOverflowError(OverflowError):
     """
 
     def __init__(self, value: float, from_unit: Unit, to_unit: Unit) -> None:
+        message = f"{value!r} {from_unit.symbol} is too large to convert to {to_unit.symbol}"
         super().__init__(
-            f"{value!r} {from_unit.symbol} is too large to convert to {to_unit.symbol}"
+            RefusalKind.INVALID,
+            NON_FINITE_VALUE,
+            text=message,
+            message=message,
+            unit=from_unit.symbol,
+            canonical_unit=to_unit.symbol,
         )
         self.from_symbol = from_unit.symbol
         self.to_symbol = to_unit.symbol
