@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 import numpy as np
-from sqlalchemy import select, tuple_
+from sqlalchemy import select, text, tuple_
 from sqlalchemy.orm import Session
 
 from app.models.domain import (
@@ -18,8 +18,11 @@ from app.models.domain import (
 )
 from app.services.audit_snapshots import MeasurementSnapshot
 from app.services.channel_fetch import fetch_stored_channels
+from app.services.command_receipts import advisory_lock_key
 from app.services.curation_errors import CurationConflictError
 from app.services.curation_target_identity import SourceCell
+
+_CORRECTION_LOCK = "curation-source-correction"
 
 
 @dataclass(frozen=True)
@@ -143,8 +146,8 @@ def read_points(
 
 
 def lock_cell_sources(db: Session, workspace_id: UUID, cells: Sequence[SourceCell]) -> None:
-    """Hold the cells' data sources against a reprocess until the transaction ends."""
-    db.execute(
+    """Hold the cells' data sources against reprocesses and other corrections until commit."""
+    source_ids = db.scalars(
         select(DataSource.id)
         .where(
             DataSource.id.in_({cell.data_source_id for cell in cells}),
@@ -153,3 +156,11 @@ def lock_cell_sources(db: Session, workspace_id: UUID, cells: Sequence[SourceCel
         .order_by(DataSource.id)
         .with_for_update(read=True, of=DataSource)
     ).all()
+    # Corrections wait for each other on an advisory lock, not a stronger row lock: the
+    # measurements lineage trigger takes the source FOR SHARE, so a reprocess writing its
+    # generation would wait for every correction, and each correction for the whole reprocess.
+    for source_id in source_ids:
+        db.execute(
+            text("SELECT pg_advisory_xact_lock(:key)"),
+            {"key": advisory_lock_key(_CORRECTION_LOCK, source_id)},
+        )
