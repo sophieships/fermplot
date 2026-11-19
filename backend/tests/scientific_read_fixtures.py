@@ -219,7 +219,7 @@ def establish_scientific_read_fixture(
             assert len({row.ingestion_job_id for row in previous}) == 1
             first = db.get(AcquisitionSourceSegment, previous[0].acquisition_source_segment_id)
             source = _source(db, first.data_source_id)
-            job = db.get(IngestionJob, previous[0].ingestion_job_id)
+            job_id = previous[0].ingestion_job_id
             frame = db.get(Acquisition, first.acquisition_id).native_origin["kind"]
             for row in previous:
                 known.setdefault(
@@ -228,7 +228,7 @@ def establish_scientific_read_fixture(
                 )
             origin_offset = max(row.observation_origin["row_index"] for row in previous) + 1
         else:
-            # A Core insert names only these columns and the load defers the later ones, so the
+            # Core inserts name only these columns and the load defers the later ones, so the
             # fixture still loads at migration revisions before they exist.
             source_id = uuid4()
             db.execute(
@@ -245,14 +245,15 @@ def establish_scientific_read_fixture(
             )
             source = _source(db, source_id)
             frame = coordinate_frame
-            job = IngestionJob(
-                id=uuid4(),
-                data_source_id=source.id,
-                status="completed",
-                completed_at=datetime.now(timezone.utc),
+            job_id = uuid4()
+            db.execute(
+                insert(IngestionJob).values(
+                    id=job_id,
+                    data_source_id=source.id,
+                    status="completed",
+                    completed_at=datetime.now(timezone.utc),
+                )
             )
-            db.add(job)
-            db.flush()
             origin_offset = 0
         by_column = defaultdict(list)
         for row in observations:
@@ -274,7 +275,7 @@ def establish_scientific_read_fixture(
                 raws.append(
                     MeasurementRaw(
                         id=raw_id,
-                        job_id=job.id,
+                        job_id=job_id,
                         data_source_id=source.id,
                         acquisition_id=segment.acquisition_id,
                         acquisition_source_segment_id=segment.id,
@@ -298,7 +299,7 @@ def establish_scientific_read_fixture(
                 MeasurementNormalized(
                     id=normalized_id,
                     raw_measurement_id=raw_id,
-                    job_id=job.id,
+                    job_id=job_id,
                     data_source_id=source.id,
                     acquisition_id=segment.acquisition_id,
                     acquisition_source_segment_id=segment.id,
@@ -320,7 +321,7 @@ def establish_scientific_read_fixture(
         insert_models_in_batches(db, normalized)
         for row, ordinal, segment, column_name, _raw_id, normalized_id in lineage:
             row.normalized_measurement_id = normalized_id
-            row.ingestion_job_id = job.id
+            row.ingestion_job_id = job_id
             row.acquisition_id = segment.acquisition_id
             row.acquisition_source_segment_id = segment.id
             row.observation_origin = source_cell_origin(source.id, ordinal, column_name)

@@ -31,6 +31,7 @@ from app.core.layout_profile.refusal import LayoutRefusal
 from app.core.parse_refusal_codes import DUPLICATE_TIMESTAMP_CODE, NON_FINITE_VALUE
 from app.core.performance import performance_timing_enabled, process_memory_bytes
 from app.core.quality import build_validation_flag
+from app.core.release import running_release
 from app.core.record_producer_registry import (
     is_current,
     record_producer,
@@ -389,6 +390,7 @@ class IngestionPipeline:
                 ),
                 started_at=database_now(self._db),
                 actor=actor,
+                release=running_release(),
             )
             self._db.add(job)
         else:

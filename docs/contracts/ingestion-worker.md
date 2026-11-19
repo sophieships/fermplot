@@ -5,8 +5,10 @@ Locked 2026-08-29. Amendments are append-only.
 ## Lease and claim
 
 - A worker claims one eligible job with `FOR UPDATE SKIP LOCKED`, writes the
-  lease owner and timestamps, increments the attempt, and commits that claim
-  before scientific processing starts.
+  lease owner, the release and timestamps, increments the attempt, and commits
+  that claim before scientific processing starts. The release is the process's
+  `IMAGE_TAG`, null outside a deployed container; an inline pipeline run records
+  it on the job it creates. It is a label and decides nothing.
 - A lease is active only while `status = 'running'` and `lease_expires_at` is
   in the future. The owner renews it through a separate database session so a
   heartbeat is visible while the scientific transaction remains uncommitted.

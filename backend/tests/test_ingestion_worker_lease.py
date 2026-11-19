@@ -51,49 +51,54 @@ def _write_timeseries(path: Path) -> None:
     )
 
 
+def _add_timeseries_source(db: Session, file_path: Path, label: str) -> tuple[UUID, UUID]:
+    run_id, source_id, uploaded_file_id = uuid4(), uuid4(), uuid4()
+    db.add(
+        Run(
+            id=run_id,
+            workspace_id=LEGACY_QUARANTINE_ID,
+            name=f"lease-{label}",
+            status="draft",
+            timezone="UTC",
+        )
+    )
+    db.flush()
+    db.add(
+        UploadedFile(
+            id=uploaded_file_id,
+            workspace_id=LEGACY_QUARANTINE_ID,
+            filename=file_path.name,
+            file_path=str(file_path),
+            file_size=file_path.stat().st_size,
+            status="processing",
+        )
+    )
+    db.flush()
+    db.add(
+        DataSource(
+            id=source_id,
+            workspace_id=LEGACY_QUARANTINE_ID,
+            run_id=run_id,
+            uploaded_file_id=uploaded_file_id,
+            source_type="csv_upload",
+            source_kind="timeseries",
+            source_name=file_path.name,
+            checksum=sha256_hex(file_path.read_bytes()),
+        )
+    )
+    db.commit()
+    return run_id, source_id
+
+
 def _enqueue_timeseries_job(
     database_url: str,
     file_path: Path,
     label: str,
 ) -> tuple[UUID, UUID, UUID]:
     engine = create_engine(database_url)
-    run_id, source_id, uploaded_file_id = uuid4(), uuid4(), uuid4()
     try:
         with Session(engine) as db:
-            db.add(
-                Run(
-                    id=run_id,
-                    workspace_id=LEGACY_QUARANTINE_ID,
-                    name=f"lease-{label}",
-                    status="draft",
-                    timezone="UTC",
-                )
-            )
-            db.flush()
-            db.add(
-                UploadedFile(
-                    id=uploaded_file_id,
-                    workspace_id=LEGACY_QUARANTINE_ID,
-                    filename=file_path.name,
-                    file_path=str(file_path),
-                    file_size=file_path.stat().st_size,
-                    status="processing",
-                )
-            )
-            db.flush()
-            db.add(
-                DataSource(
-                    id=source_id,
-                    workspace_id=LEGACY_QUARANTINE_ID,
-                    run_id=run_id,
-                    uploaded_file_id=uploaded_file_id,
-                    source_type="csv_upload",
-                    source_kind="timeseries",
-                    source_name=file_path.name,
-                    checksum=sha256_hex(file_path.read_bytes()),
-                )
-            )
-            db.commit()
+            run_id, source_id = _add_timeseries_source(db, file_path, label)
             job = enqueue_ingestion_job(
                 db,
                 file_path=str(file_path),
@@ -713,6 +718,42 @@ def test_an_attached_attempt_completes_under_the_terminal_completion_rule(
         assert persisted.completed_at is not None
         with Session(engine) as db:
             assert db.get(Run, run_id).data_revision == 0
+    finally:
+        engine.dispose()
+
+
+def test_a_claimed_and_an_inline_attempt_record_the_release_that_ran_them(
+    guarded_database,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    queued_path, inline_path = tmp_path / "queued.csv", tmp_path / "inline.csv"
+    _write_timeseries(queued_path)
+    _write_timeseries(inline_path)
+    monkeypatch.delenv("IMAGE_TAG", raising=False)
+    _, _, job_id = _enqueue_timeseries_job(guarded_database.database_url, queued_path, "queued")
+    engine = create_engine(guarded_database.database_url)
+    try:
+        assert _job_row(engine, job_id).release is None
+        monkeypatch.setenv("IMAGE_TAG", "sha-worker")
+        with Session(engine) as db:
+            IngestionWorker(db, lease_seconds=_UNRENEWED_LEASE_SECONDS).run_once()
+        claimed = _job_row(engine, job_id)
+        assert (claimed.status, claimed.release) == ("completed", "sha-worker")
+
+        def run_inline(label: str) -> IngestionJob:
+            with Session(engine) as db:
+                run_id, source_id = _add_timeseries_source(db, inline_path, label)
+                job_id = IngestionPipeline(db).run(
+                    file_path=str(inline_path), data_source_id=str(source_id), run_id=str(run_id),
+                    timezone="UTC", actor="release-test", workspace_id=LEGACY_QUARANTINE_ID,
+                ).id
+                db.commit()
+            return _job_row(engine, job_id)
+
+        assert run_inline("tagged").release == "sha-worker"
+        monkeypatch.delenv("IMAGE_TAG")
+        assert run_inline("untagged").release is None
     finally:
         engine.dispose()
 

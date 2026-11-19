@@ -45,6 +45,7 @@ class AnalysisRun(Base):
         status: Execution status, one of ``AnalysisRunStatus``.
         created_at: Timestamp of analysis execution.
         created_by: Actor who created the analysis run.
+        release: Image tag of the release that computed it; null outside a container.
     """
 
     __tablename__ = "analysis_runs"
@@ -102,6 +103,7 @@ class AnalysisRun(Base):
         server_default=text("CURRENT_TIMESTAMP"),
     )
     created_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    release: Mapped[str | None] = mapped_column(String(128), nullable=True)
 
     results = relationship(
         "AnalysisResult",
