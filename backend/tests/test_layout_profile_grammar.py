@@ -68,8 +68,9 @@ def _with(**fields):
             ),
             "columns.2.analyte.metric",
         ),
+        (_with(unread_rows={"column": 1, "texts": ["Feed\x00"]}), "unread_rows.texts"),
     ],
-    ids=["header", "missing", "analyte"],
+    ids=["header", "missing", "analyte", "unread"],
 )
 def test_a_nul_character_in_any_text_refuses_and_names_its_field(changed, loc):
     (problem,) = _refused(changed)["problems"]
