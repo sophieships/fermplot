@@ -3,7 +3,9 @@
 ``assay_results`` gains ``censoring``, text, nullable. ``left`` means the true value is
 below ``value_numeric`` (``< 10.04``) and ``right`` that it is above it (``> 0.264``).
 The check ``chk_assay_results_censoring`` allows only those two values, and only on a
-row that holds a ``value_numeric``. Every existing row gets NULL, an uncensored result,
+row that holds a ``value_numeric`` and is not the projection of a curated measurement
+(``measurement_id`` NULL): the measurement holds that observation's value and has no
+censoring of its own. Every existing row gets NULL, an uncensored result,
 so nothing is lost, no retained result goes stale and alpha needs no corpus reload.
 
 The downgrade drops the check and the column, and with them any censoring a row held.
@@ -32,7 +34,8 @@ def upgrade() -> None:
     op.create_check_constraint(
         _CHECK,
         _TABLE,
-        "censoring IS NULL OR (censoring IN ('left', 'right') AND value_numeric IS NOT NULL)",
+        "censoring IS NULL OR (censoring IN ('left', 'right') AND value_numeric IS NOT NULL "
+        "AND measurement_id IS NULL)",
     )
 
 

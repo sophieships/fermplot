@@ -16,8 +16,11 @@ from app.db.database import SessionLocal
 from app.models.domain import (
     AssayResult,
     DataSource,
+    Measurement,
+    MeasurementNormalized,
     MeasurementType,
     Run,
+    Sample,
     Unit,
     UploadedFile,
 )
@@ -26,6 +29,7 @@ from app.services.acquisitions import ensure_source_segment
 from app.services.audit_context import AuditContext
 from app.services.sample_writes import create_assay_result, create_sample
 from app.services.scientific_catalog import unit_evidence_fingerprints
+from app.services.scientific_eligibility import record_assay_unit_evidence
 from app.services.unit_resolution import load_unit_resolver
 from tests.retained_execution_fixtures import prepare, scalar_fixture as scalar_fixture
 from tests.unit_resolution_support import create_run, ingest, keyed, prepare_ingest_env
@@ -263,3 +267,47 @@ def test_a_censored_result_never_enters_the_mean_or_decides_the_acquisition(scal
 
     assert prepared.context.result.value is None
     assert prepared.context.result.reason == "acquisition_ambiguous"
+
+
+def test_a_projection_of_a_curated_measurement_is_never_censored(scalar_fixture):
+    fixture = scalar_fixture
+    with Session(fixture.engine) as db:
+        run = db.get(Run, fixture.run_id)
+        metric = db.get(MeasurementType, fixture.spec.input.metric_id)
+        unit = db.get(Unit, metric.default_unit_id)
+        measurement = db.scalar(
+            select(Measurement).where(Measurement.run_id == run.id).order_by(Measurement.time_hours)
+        )
+        normalized = db.get(MeasurementNormalized, measurement.normalized_measurement_id)
+        sample = Sample(id=uuid4(), run_id=run.id, sample_code="projection", sample_time_hours=0)
+        db.add(sample)
+        db.flush()
+        projection = AssayResult(
+            id=uuid4(),
+            run_id=run.id,
+            sample_id=sample.id,
+            data_source_id=normalized.data_source_id,
+            acquisition_id=measurement.acquisition_id,
+            acquisition_source_segment_id=measurement.acquisition_source_segment_id,
+            observation_origin=measurement.observation_origin,
+            measurement_id=measurement.id,
+            measurement_type_id=metric.id,
+            measurement_type_version=metric.current_version,
+            unit_id=unit.id,
+            canonical_unit_id=unit.id,
+            value_numeric=measurement.value_numeric,
+            canonical_value_numeric=measurement.value_numeric,
+            method="projection",
+            quality="good",
+        )
+        fingerprint = unit_evidence_fingerprints(db)[str(metric.id)]
+        record_assay_unit_evidence(
+            projection, metric, unit, unit, catalogue_fingerprint=fingerprint
+        )
+        db.add(projection)
+        db.commit()
+        projection_id = projection.id
+
+    with pytest.raises(IntegrityError) as refused:
+        _censor(projection_id, "left", session=partial(Session, fixture.engine))
+    assert refused.value.orig.diag.constraint_name == "chk_assay_results_censoring"

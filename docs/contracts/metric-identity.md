@@ -271,7 +271,9 @@ unset together.
 bound, not a measured value: `left` when the true value is below it (`< 10.04`),
 `right` when it is above it (`> 0.264`), and NULL for a measured value. The check
 `chk_assay_results_censoring` allows a non-null `censoring` only on a row that holds a
-`value_numeric`. The bound converts to the canonical value like any other value. A
+`value_numeric` and does not project a curated measurement (`measurement_id` NULL): a
+measurement has no censoring, and its channel would read the same observation as
+exact. The bound converts to the canonical value like any other value. A
 censored result is stored, and the assay read APIs return it with its `censoring`, but
 it is never used as a number: run reads, run exports and input resolution withhold it
 under `result_censored` (`run-data.md`, `scientific-specifications.md`).
