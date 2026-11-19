@@ -92,6 +92,7 @@ def test_every_file_the_hand_kept_list_selected_still_runs_the_scientific_regres
 
 @pytest.mark.parametrize("path", [
     "backend/app/services/boards.py",
+    "backend/app/api/endpoints/upload.py",
     "backend/app/api/endpoints/runs.py",
 ])
 def test_a_module_neither_imports_leaves_the_scientific_regression_to_the_import_graph(

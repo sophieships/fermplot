@@ -34,8 +34,8 @@ verify it complete; it is not scale-marked. The pull-request gate runs only the 
 selects, and it selects the profile for a diff that can change a scientific result
 (`scientific_regression_tests` in `scripts/test_sets.py`): a module that one of
 `SCIENTIFIC_ROOTS` imports, directly or through other modules (the evaluator, the
-resolver, the public read path and the scientific services no other root imports), or a
-case input (`SCIENTIFIC_CASE_INPUTS` in
+resolver, the public read path and the scientific services no other root imports),
+`services/scientific_readiness.py` itself, or a case input (`SCIENTIFIC_CASE_INPUTS` in
 `scripts/ci_changed.py`: the corpus loader, the fixtures, this harness and
 `sample-data/`). Every push to main runs the profile. Draft PRs keep the existing no-jobs
 policy. `make ci-fast` remains the no-services subset and does not run the profile.

@@ -20,8 +20,8 @@ SCIENTIFIC_ROOTS = (
     "app.services.scientific_admission",
     "app.services.growth_window",
     "app.services.scientific_balance",
-    "app.services.scientific_readiness",
 )
+SCIENTIFIC_DIRECT = ("app.services.scientific_readiness",)
 GOLDEN_OPENAPI = REPO_ROOT / "docs/contracts/fixtures/golden/openapi.json"
 CONFORMANCE = BACKEND / "tests" / "contract_conformance"
 CONFORMANCE_SELECTION_CAP = 6
@@ -56,19 +56,24 @@ def core_backend_tests() -> list[str]:
 
 
 def scientific_modules(graph: dict[str, set[str]]) -> set[str]:
-    """Return the app modules ``SCIENTIFIC_ROOTS`` import, directly or through others.
+    """Return the app modules whose change runs the scientific regression.
 
-    ``scientific_methods`` and ``retained_execution`` are the evaluator and the resolver;
-    they hold ``EVALUATOR_VERSION`` and ``RESOLVER_VERSION``. ``scientific_queries`` and
+    They are the modules ``SCIENTIFIC_ROOTS`` import, directly or through others, and the
+    ``SCIENTIFIC_DIRECT`` modules themselves. ``scientific_methods`` and
+    ``retained_execution`` are the evaluator and the resolver; they hold
+    ``EVALUATOR_VERSION`` and ``RESOLVER_VERSION``. ``scientific_queries`` and
     ``scientific_admission`` are the public read path whose answers the regression records
-    in each baseline's ``reads`` section. ``growth_window``, ``scientific_balance`` and
-    ``scientific_readiness`` are scientific services no other root imports; the hand-kept
-    list this set replaced selected them, and the set never selects less than that list.
+    in each baseline's ``reads`` section. ``growth_window`` and ``scientific_balance`` are
+    scientific services no other root imports; the hand-kept list this set replaced
+    selected them, and the set never selects less than that list. That list selected
+    ``scientific_readiness`` too, so the module stays, but its imports do not follow it:
+    they reach the upload API and the layout readers, which change no regression result
+    and would run the regression on most backend pull requests.
     """
     return {
         name for root in SCIENTIFIC_ROOTS
         for name in closure(graph, root) if name.split(".")[0] == "app"
-    }
+    } | set(SCIENTIFIC_DIRECT)
 
 
 def scientific_regression_tests(paths: list[str], graph: dict[str, set[str]]) -> list[str]:
