@@ -338,13 +338,17 @@ The rules below hold for both containers.
 
 ### Listing series
 
-`list_series(data, profile)` returns, for a profile with a `series_key` column or series
+`list_series(data, profile, read)` returns, for a profile with a `series_key` column or series
 labels and no `select`, each series in file order with its row count. Unread rows count
 toward none. A series key counts the data rows that name it; a label counts the data rows
 in which any of its value columns holds content, so every declared label is listed, with a
 count of 0 when its columns are empty. It runs the executor's container rules and its identifier and series key checks
 over every row, so it refuses as the executor would, with the same code and context, and
-reads no time or value cell.
+parses no time or value cell. A workbook's error value, formula with no cached value or
+scaled number refuses in any cell of a row that is not unread; under series labels, though,
+not in the time and value columns no label in `read` reads, as an execution selecting a
+label leaves those of the other labels unchecked. The series listing route names no label;
+a split names the labels its rows name.
 
 ### Records
 
