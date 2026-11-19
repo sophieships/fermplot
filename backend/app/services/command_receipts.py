@@ -295,32 +295,38 @@ def replay_command(
     minimum_role: str,
     capability: CapabilityName | None,
     request: CommandRequest,
+    check_visibility: Callable[[], None] = lambda: None,
 ) -> CommandOutcome | None:
     """Return an already-committed outcome for this scoped key, before any preparation.
 
     A command whose preparation costs a scientific read resolves its capability gate and
     its retained receipt first, so a disabled capability or a repeated key never pays for
-    work the command would discard. Nothing is committed here and every gate is taken
-    again inside the command transaction, which is what serializes two live callers. A
-    null capability is only for ``UNGATED_OPERATIONS``.
+    work the command would discard. Its gates are the command's, in the command's order
+    and under the command's budget, so a replay answers what the command would. Nothing is
+    committed here and every gate is taken again inside the command transaction, which is
+    what serializes two live callers. A null capability is only for
+    ``UNGATED_OPERATIONS``.
 
     Raises:
         IdempotencyKeyMismatchError: The key was committed for a different request.
-        HTTPException: Live authority no longer covers the command (403/404), or the
-            capability is disabled (404).
+        CommandBusyError: A lock or statement timeout or a deadlock ended the transaction.
+        HTTPException: Live authority no longer covers the command (403/404), the target
+            is not visible (404), or the capability is disabled (404).
     """
     if capability is None and request.operation not in UNGATED_OPERATIONS:
         raise ValueError(f"{request.operation} must name its capability gate")
     workspace = active_workspace(actor)
     try:
-        assert_live_workspace_authority(db, actor, minimum_role)
-        if capability is not None:
-            require_capability_enabled(capability)
-        existing = _committed_receipt(db, workspace.id, actor, request)
-        if existing is None:
-            return None
-        references = receipt_experiment_references(db, existing)
-        db.expunge(existing)
+        with command_budget(db, request.operation):
+            assert_live_workspace_authority(db, actor, minimum_role)
+            check_visibility()
+            if capability is not None:
+                require_capability_enabled(capability)
+            existing = _committed_receipt(db, workspace.id, actor, request)
+            if existing is None:
+                return None
+            references = receipt_experiment_references(db, existing)
+            db.expunge(existing)
     finally:
         db.rollback()
     return CommandOutcome(receipt=existing, replayed=True, experiments=references)
@@ -335,6 +341,7 @@ def replay_retry(
     operation: str,
     idempotency_key: str,
     request: Callable[[], CommandRequest],
+    check_visibility: Callable[[], None] = lambda: None,
 ) -> CommandOutcome | None:
     """Return the committed outcome of a retry before a preparation its request depends on.
 
@@ -343,8 +350,9 @@ def replay_retry(
     through the preparation to the command, which answers it.
 
     Raises:
-        HTTPException: Live authority no longer covers the command (403/404), or the
-            capability is disabled (404).
+        CommandBusyError: A lock or statement timeout or a deadlock ended the transaction.
+        HTTPException: Live authority no longer covers the command (403/404), the target
+            is not visible (404), or the capability is disabled (404).
     """
     try:
         committed = (
@@ -365,7 +373,12 @@ def replay_retry(
     if retried.request_hash != committed:
         return None
     return replay_command(
-        db, actor=actor, minimum_role=minimum_role, capability=capability, request=retried
+        db,
+        actor=actor,
+        minimum_role=minimum_role,
+        capability=capability,
+        request=retried,
+        check_visibility=check_visibility,
     )
 
 

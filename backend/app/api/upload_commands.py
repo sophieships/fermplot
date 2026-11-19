@@ -81,6 +81,11 @@ def _plain_request(
     )
 
 
+def _check_run_visible(db: Session, workspace_id: uuid.UUID, run_id: uuid.UUID | None) -> None:
+    if run_id is not None and get_run_or_404(db, str(run_id)).workspace_id != workspace_id:
+        raise workspace_not_found()
+
+
 def replay_plain_upload(
     *,
     response: Response,
@@ -107,6 +112,7 @@ def replay_plain_upload(
             run_id=run_id,
             force_reprocess=force_reprocess,
         ),
+        check_visibility=lambda: _check_run_visible(db, active_workspace(actor).id, run_id),
     )
     if outcome is None:
         return None
@@ -137,10 +143,6 @@ def queue_plain_upload(
     command = _plain_request(
         staged, idempotency_key=idempotency_key, run_id=run_id, force_reprocess=force_reprocess
     )
-
-    def check_visibility() -> None:
-        if run_id is not None and get_run_or_404(db, str(run_id)).workspace_id != workspace_id:
-            raise workspace_not_found()
 
     def completed_duplicate(source: DataSource, run: Run, log_message: str) -> CommandResult:
         answers.append(
@@ -325,7 +327,7 @@ def queue_plain_upload(
             actor,
             command,
             handler=handler,
-            check_visibility=check_visibility,
+            check_visibility=lambda: _check_run_visible(db, workspace_id, run_id),
             minimum_role="technician",
             capability=None,
         )

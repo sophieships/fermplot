@@ -152,6 +152,9 @@ def replay_destination_upload(
         request=lambda: _destination_request(
             upload(), destination=destination, idempotency_key=idempotency_key, if_match=if_match
         ),
+        check_visibility=lambda: check_destination_visibility(
+            db, active_workspace(actor).id, destination
+        ),
     )
     return None if outcome is None else _accepted(response, outcome, destination)
 
