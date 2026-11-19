@@ -46,6 +46,7 @@ from app.services.retained_storage import (
     RetainedStorageError,
     abandon_retained_upload,
     reserve_retained_upload,
+    staged_copy_path,
 )
 from app.services.source_file_inspection import staged_fingerprint
 from app.services.staged_source_files import (
@@ -171,7 +172,7 @@ def stage_source_file(
     workspace_id = active_workspace(actor).id
     staged_id = uuid.uuid4()
     safe_name = Path(original_name).name
-    path = root / f"{staged_id}_staged"
+    path = staged_copy_path(root, staged_id)
     created: list[Path] = []
     stored: list[Path] = []
     temp_path: Path | None = None

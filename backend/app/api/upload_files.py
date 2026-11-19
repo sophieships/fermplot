@@ -153,10 +153,13 @@ def validate_zip_upload(file: UploadFile) -> None:
 
 def cleanup_upload_file(
     path: Path | None, workspace_id: uuid.UUID, file_id: str, storage_root: Path
-) -> None:
-    """Unlink a temporary or failed upload file and its empty owner directory."""
+) -> bool:
+    """Unlink a temporary or failed upload file and its empty owner directory.
+
+    Returns False when the file stays, after a ``cleanup_failed`` audit row records why.
+    """
     if path is None:
-        return
+        return True
 
     try:
         path.unlink(missing_ok=True)
@@ -181,17 +184,37 @@ def cleanup_upload_file(
             audit_db.commit()
         finally:
             audit_db.close()
-        return
+        return False
 
     owner = path.parent
     if owner.parent.resolve() != storage_root.resolve():
-        return
+        return True
     try:
         owner.rmdir()
     except OSError:
         # The reconciler treats a leftover owner directory as cleaned up, and raising here
         # would replace the failed upload's own error.
-        return
+        pass
+    return True
+
+
+def remove_promoted_staged_copy(
+    path: Path, workspace_id: uuid.UUID, file_id: str, storage_root: Path
+) -> bool:
+    """Unlink a promoted upload's staged copy under its file lock, returning whether it is gone.
+
+    A copy that stays keeps the upload's reservation active, and the upload reconciler
+    removes it before it publishes.
+    """
+    try:
+        with retained_file_exclusion(storage_root, (path,)):
+            if not cleanup_upload_file(path, workspace_id, file_id, storage_root):
+                return False
+            fsync_directory(path.parent)
+    except (OSError, RetainedStorageError):
+        logger.warning("Staged copy of upload %s requires reconciliation", file_id, exc_info=True)
+        return False
+    return True
 
 
 class _HashingWriter:
@@ -295,7 +318,7 @@ def promote_upload[Payload](
     ``queue`` runs the command and returns its answer with the path it published, if any.
     A new file reserves its bytes first and returns the reservation when nothing is
     published; a staged source keeps the reservation it was staged under, and its staged
-    copy is removed once the command publishes.
+    copy is removed once the command publishes, before the reservation is published.
 
     Raises:
         HTTPException: ``409`` with the volume's code, a refusal of the command, or ``500``
@@ -326,11 +349,12 @@ def promote_upload[Payload](
             sync_staged_upload(temp_path)
             payload, stored_path = queue(StreamedUpload(temp_path, checksum, created_paths))
             published = stored_path is not None
-            if stored_path is not None:
-                if staged_source is not None:
-                    cleanup_upload_file(
-                        storage_root / staged_source.file_path, workspace_id, file_id, storage_root
-                    )
+            if stored_path is not None and (
+                staged_source is None
+                or remove_promoted_staged_copy(
+                    storage_root / staged_source.file_path, workspace_id, file_id, storage_root
+                )
+            ):
                 finish_upload_accounting(db, reservation_id, stored_path, storage_root)
             return payload
         except RetainedStorageError as exc:

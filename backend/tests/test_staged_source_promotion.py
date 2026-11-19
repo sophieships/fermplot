@@ -1,5 +1,8 @@
 """Promoting a staged source file into an upload and its ingestion job (#2035)."""
 
+import errno
+from datetime import timedelta
+from pathlib import Path
 from uuid import UUID
 
 import pytest
@@ -14,6 +17,7 @@ from app.models.domain import (
     StagedSourceFile,
     UploadedFile,
 )
+from app.services.retained_storage import reconcile_upload_reservations
 from tests.upload_fixtures import (
     PLAIN_CSV,
     _ingest,
@@ -191,6 +195,84 @@ def test_a_refused_promotion_leaves_the_staged_file_charged_and_in_place(
         **({"layout_profile": canonical_json(ELAPSED)} if filename.endswith(".xlsx") else {}),
     )
     assert retried.status_code == 202, retried.text
+
+
+@pytest.fixture
+def staged_unlink_fault(monkeypatch):
+    unlink = Path.unlink
+    fault: list[BaseException] = []
+
+    def faulty(path, *args, **kwargs):
+        if fault and path.name.endswith("_staged"):
+            raise fault[0]
+        return unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", faulty)
+    return fault
+
+
+def _reconciled(tmp_path, *, apply=True):
+    return [
+        (result.outcome, result.reason, result.removed_paths)
+        for result in reconcile_upload_reservations(
+            engine, storage_root=tmp_path, older_than=timedelta(0), apply=apply
+        )
+    ]
+
+
+def _promoted_with_staged_copy_left(client, headers, tmp_path, fault, staged_unlink_fault):
+    staged_id = _staged(client, headers, "export.csv", PLAIN_CSV)
+    staged_unlink_fault.append(fault)
+    _promote(client, headers, staged_id, create_run("promoted"))
+    durable = [staged_id, f"{staged_id}/export.csv"]
+    assert _staged_row(staged_id) is None
+    with Session(engine) as db:
+        assert db.get(UploadedFile, UUID(staged_id)).file_path == durable[1]
+    assert _stored_files(tmp_path) == sorted([*durable, f"{staged_id}_staged"])
+    assert _staged_reservation(engine, staged_id) == ("active", len(PLAIN_CSV), len(PLAIN_CSV))
+    return staged_id, durable
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        RuntimeError("stopped between the commit and the unlink"),
+        PermissionError(errno.EACCES, "Permission denied"),
+    ],
+    ids=["stopped", "unlink-refused"],
+)
+def test_reconciliation_removes_a_promotions_staged_copy_before_it_publishes(
+    promoting, client, tmp_path, staged_unlink_fault, fault
+):
+    staged_id, durable = _promoted_with_staged_copy_left(
+        client, promoting, tmp_path, fault, staged_unlink_fault
+    )
+    staged_unlink_fault.clear()
+    removal = ("published", None, (f"{staged_id}_staged",))
+
+    assert _reconciled(tmp_path, apply=False) == [removal]
+    assert f"{staged_id}_staged" in _stored_files(tmp_path)
+    assert _reconciled(tmp_path) == [removal]
+    assert _stored_files(tmp_path) == durable
+    assert (tmp_path / durable[1]).read_bytes() == PLAIN_CSV
+    assert _staged_reservation(engine, staged_id) == ("published", 0, 0)
+    assert _reconciled(tmp_path) == []
+
+
+def test_a_staged_copy_reconciliation_cannot_remove_keeps_the_reservation_active(
+    promoting, client, tmp_path, staged_unlink_fault
+):
+    staged_id, durable = _promoted_with_staged_copy_left(
+        client, promoting, tmp_path, PermissionError(errno.EACCES, "denied"), staged_unlink_fault
+    )
+
+    assert _reconciled(tmp_path) == [("needs_operator", "retained_cleanup_incomplete", ())]
+    assert _staged_reservation(engine, staged_id) == ("active", len(PLAIN_CSV), len(PLAIN_CSV))
+    assert _stored_files(tmp_path) == sorted([*durable, f"{staged_id}_staged"])
+    staged_unlink_fault.clear()
+    assert _reconciled(tmp_path) == [("published", None, (f"{staged_id}_staged",))]
+    assert _stored_files(tmp_path) == durable
+    assert (tmp_path / durable[1]).read_bytes() == PLAIN_CSV
 
 
 @pytest.mark.parametrize(
