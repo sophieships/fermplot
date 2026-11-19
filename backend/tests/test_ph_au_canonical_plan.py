@@ -1,12 +1,15 @@
 """The 2026-10-27 bootstrap plan gives a catalogue the pH and AU units a pilot plan adopts."""
 
+import json
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 from sqlalchemy import select
 
-from app.db.adopt_canonical_units import CanonicalUnitPlan, adopt_canonical_units
+from app.db.adopt_canonical_units import CanonicalUnitPlan, adopt_canonical_units, main
 from app.db.database import SessionLocal
 from app.db.seeds.runner import seed_metrics
 from app.models.domain import MeasurementType, Unit, UnitAlias
@@ -61,6 +64,78 @@ def test_the_plans_apply_in_bootstrap_order_and_the_second_repeats_as_a_no_op(re
     ]
     assert _defaults("ph", "od_600") == {"od_600": "AU", "ph": "pH"}
     assert _adopt(_file(PLAN))["catalog_changes"] == []
+
+
+def _catalogue() -> dict[str, tuple[UUID | None, int]]:
+    with SessionLocal() as db:
+        return {
+            metric.code: (metric.default_unit_id, metric.current_version)
+            for metric in db.scalars(select(MeasurementType))
+        }
+
+
+def _start(monkeypatch, *plans: Path) -> None:
+    for plan in plans:
+        monkeypatch.setattr(sys, "argv", [
+            "adopt_canonical_units", "--plan", str(plan), "--actor", "Dev", "--apply", "--fill",
+        ])
+        main()
+
+
+@pytest.mark.integration
+def test_filling_the_plans_on_every_start_changes_the_catalogue_once(
+    requires_postgres, monkeypatch
+):
+    with SessionLocal() as db:
+        seed_metrics(db)
+    starts = []
+    for _ in range(2):
+        _start(monkeypatch, PREVIOUS_PLAN, PLAN)
+        starts.append(_catalogue())
+
+    assert starts[0] == starts[1]
+    assert [code for code, (unit, _) in starts[0].items() if unit is None] == ["foam_proxy"]
+    with pytest.raises(ValueError, match="airflow_lpm already has another canonical unit"):
+        _adopt(_file(PREVIOUS_PLAN))
+
+
+@pytest.mark.integration
+def test_filling_keeps_a_unit_set_before_the_plans_and_makes_the_replacements_they_name(
+    requires_postgres, monkeypatch
+):
+    with SessionLocal() as db:
+        seed_metrics(db)
+    _adopt(CanonicalUnitPlan(
+        workspace_scope="all", units={"airflow_lpm": "L/min", "od_600": "1", "ph": "1"}
+    ))
+
+    _start(monkeypatch, PREVIOUS_PLAN, PLAN)
+
+    assert _defaults("airflow_lpm", "glucose", "od_600", "ph") == {
+        "airflow_lpm": "L/min", "glucose": "g/L", "od_600": "AU", "ph": "pH",
+    }
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("units", "replaces", "refusal"),
+    [
+        ({"not_a_metric": "g/L"}, {}, "Unknown metric codes: not_a_metric"),
+        ({"glucose": "g/L"}, {"glocuse": "1"}, "Replacements need a target unit: glocuse"),
+    ],
+    ids=["unknown-metric", "replacement-without-target"],
+)
+def test_filling_still_refuses_a_plan_the_adoption_refuses(
+    requires_postgres, monkeypatch, tmp_path, units, replaces, refusal
+):
+    with SessionLocal() as db:
+        seed_metrics(db)
+    plan = tmp_path / "plan.json"
+    plan.write_text(json.dumps({"workspace_scope": "all", "units": units, "replaces": replaces}))
+
+    with pytest.raises(ValueError, match=refusal):
+        _start(monkeypatch, plan)
+    assert _defaults("glucose") == {}
 
 
 @pytest.mark.integration

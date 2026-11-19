@@ -18,8 +18,8 @@ function unitLabel(unit: UnitSummary): string {
 }
 
 /**
- * The units that convert to a metric's canonical unit. While the metric offers none, the
- * chosen unit is shown as it stands.
+ * The units that convert to a metric's canonical unit, or every unit for a metric with
+ * none. Until the metric loads, the chosen unit is shown as it stands.
  */
 export function UnitPicker({
   metricCode,

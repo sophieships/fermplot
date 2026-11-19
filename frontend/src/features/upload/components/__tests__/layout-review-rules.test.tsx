@@ -52,6 +52,7 @@ const STAGED = '11111111-1111-4111-8111-111111111111';
 const GLUCOSE = { id: '88888888-8888-4888-8888-888888888888', code: 'glucose', name: 'Glucose' };
 const GRAMS = '22222222-2222-4222-8222-222222222222';
 const MILLIGRAMS = '33333333-3333-4333-8333-333333333333';
+const PERCENT = '44444444-4444-4444-8444-444444444444';
 
 const inspection = {
   schema_version: 1,
@@ -131,6 +132,7 @@ beforeEach(() => {
 const UNITS = [
   { id: GRAMS, symbol: 'g/L', name: 'grams per liter', unit_type: 'mass', base_unit_id: null },
   { id: MILLIGRAMS, symbol: 'mg/L', name: 'milligrams per liter', unit_type: 'mass', base_unit_id: GRAMS },
+  { id: PERCENT, symbol: '%', name: 'percent', unit_type: 'dimensionless', base_unit_id: null },
 ];
 
 function boundToGrams() {
@@ -182,18 +184,33 @@ it('holds Approve on the unit a preview binds until the unit is shown', async ()
   await waitFor(() => expect(approveButton()).toBeEnabled());
 });
 
-it('shows the bound unit of a metric that offers no units to pick', async () => {
+it('offers every unit for a metric with no canonical unit and approves under the one chosen', async () => {
   catalogue.metric.mockResolvedValue({
     id: GLUCOSE.id,
     code: 'glucose',
     display_name: 'Glucose',
     default_unit_id: null,
   });
-  api.preview.mockResolvedValue(boundToGrams());
+  const user = await openReview();
 
-  await openReview();
+  await user.click(screen.getByRole('button', { name: 'Glucose' }));
 
-  expect(screen.getByLabelText('Unit for GLC')).toHaveTextContent('g/L');
+  expect(approveButton()).toHaveAccessibleDescription('Choose a unit for “GLC”.');
+  await user.click(await screen.findByRole('combobox', { name: 'Unit for GLC' }));
+  expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual([
+    'g/L (grams per liter)',
+    'mg/L (milligrams per liter)',
+    '% (percent)',
+  ]);
+  await user.click(screen.getByRole('option', { name: '% (percent)' }));
+
+  const rule = { action: 'metric', metric_id: GLUCOSE.id, unit_id: PERCENT };
+  await waitFor(() => expect(lastChannels()).toEqual({ GLC: rule }));
+  await waitFor(() => expect(approveButton()).toBeEnabled());
+  await user.click(approveButton());
+
+  await waitFor(() => expect(onUpload).toHaveBeenCalled());
+  expect(profiles.create.mock.calls[0][0].channels).toEqual({ GLC: rule });
 });
 
 it('ignores a channel for its reason and approves the profile with that rule', async () => {

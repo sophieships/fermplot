@@ -10,6 +10,7 @@ import pytest
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 ENTRYPOINT = BACKEND_ROOT / "docker-entrypoint.sh"
+PLANS = ("/plans/first.json", "/plans/second.json")
 
 
 def _failing_python(tmp_path: Path) -> Path:
@@ -91,6 +92,7 @@ def test_entrypoint_seeds_metric_catalog_outside_development(
         "MIGRATION_DATABASE_URL": "postgresql://owner@database/fermplot",
         "DATABASE_URL": "postgresql://app@database/fermplot",
         "ENV": environment_name,
+        "DEV_CANONICAL_UNIT_PLANS": " ".join(PLANS),
         "PYTHON_CALL_LOG": str(call_log),
     }
 
@@ -169,6 +171,7 @@ def test_entrypoint_runs_exact_development_data_profile(
         "MIGRATION_DATABASE_URL": "postgresql://owner@database/fermplot",
         "DATABASE_URL": "postgresql://app@database/fermplot",
         "DEV_DATA_PROFILE": profile,
+        "DEV_CANONICAL_UNIT_PLANS": " ".join(PLANS),
         "ENV": "development",
         "PYTHON_CALL_LOG": str(call_log),
     }
@@ -189,6 +192,10 @@ def test_entrypoint_runs_exact_development_data_profile(
         "-m alembic upgrade head",
         "-m app.db.seeds.runner metrics",
         "-m app.db.workspace_readiness",
+        *(
+            f"-m app.db.adopt_canonical_units --plan {plan} --actor Dev --apply --fill"
+            for plan in PLANS
+        ),
         "-m app.db.seeds.runner development",
         *corpus_calls,
     ]

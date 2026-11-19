@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from app.core.digests import ASCII_SPACED, Sha256Stream, canonical_bytes, sha256_hex
 from app.core.csv_processor import CSVProcessor
 from app.models.domain import (
-    AssayResult, AuditAction, IngestionJob, MeasurementType, Run, TargetType,
+    AssayResult, AuditAction, IngestionJob, MeasurementType, Run, TargetType, Unit,
 )
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
@@ -39,6 +39,36 @@ class CanonicalUnitPlan(BaseModel):
     workspace_scope: Literal["all"]
     units: dict[str, str | None]
     replaces: dict[str, str] = Field(default_factory=dict, exclude_if=lambda v: not v)
+
+
+def unfilled_part(db: Session, plan: CanonicalUnitPlan) -> CanonicalUnitPlan | None:
+    """Narrow the plan to the units a metric lacks or may replace; None when nothing is left.
+
+    A null entry, a metric that already has the plan's unit and a metric holding a unit the
+    plan does not name in ``replaces`` drop out. An unknown metric, an empty plan and a
+    replacement with no target unit stay, so the adoption refuses them as usual.
+    """
+    if not plan.units or any(plan.units.get(code) is None for code in plan.replaces):
+        return plan
+    current = dict(
+        db.execute(
+            select(MeasurementType.code, Unit.symbol)
+            .outerjoin(Unit, Unit.id == MeasurementType.default_unit_id)
+            .where(MeasurementType.code.in_(plan.units))
+        )
+        .tuples()
+        .all()
+    )
+    units = {
+        code: symbol
+        for code, symbol in plan.units.items()
+        if code not in current
+        or (symbol is not None and current[code] in (None, plan.replaces.get(code)))
+    }
+    if not units:
+        return None
+    replaces = {code: symbol for code, symbol in plan.replaces.items() if code in units}
+    return CanonicalUnitPlan(workspace_scope=plan.workspace_scope, units=units, replaces=replaces)
 
 
 def adopt_canonical_units(
@@ -208,6 +238,11 @@ def main() -> None:
     parser.add_argument("--plan", type=Path, required=True)
     parser.add_argument("--actor", required=True)
     parser.add_argument("--apply", action="store_true")
+    parser.add_argument(
+        "--fill",
+        action="store_true",
+        help="adopt only the units a metric lacks and the replacements the plan names",
+    )
     args = parser.parse_args()
     database_url = os.environ.get("MIGRATION_DATABASE_URL")
     if not database_url:
@@ -215,8 +250,14 @@ def main() -> None:
     plan = CanonicalUnitPlan.model_validate_json(args.plan.read_text())
     engine = create_engine(database_url, isolation_level="REPEATABLE READ")
     try:
-        with Session(engine) as db, db.begin():
-            report = adopt_canonical_units(db, plan, actor=args.actor, apply=args.apply)
+        # Its own transaction: the adoption locks the catalogue before its snapshot is taken.
+        with Session(engine) as db:
+            narrowed = unfilled_part(db, plan) if args.fill else plan
+        if narrowed is None:
+            report = {"apply": args.apply, "skipped": True}
+        else:
+            with Session(engine) as db, db.begin():
+                report = adopt_canonical_units(db, narrowed, actor=args.actor, apply=args.apply)
         print(json.dumps(report, indent=2, sort_keys=True))
     finally:
         engine.dispose()
