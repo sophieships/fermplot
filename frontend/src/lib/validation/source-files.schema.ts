@@ -145,7 +145,11 @@ export const SourceFilePreviewSchema = z.object({
       rows_unread: CountSchema,
       blank_rows: CountSchema,
       unread_row_numbers: z.array(RowSchema),
-      unread_sample: z.array(SampleRowSchema),
+      unread_sample: z
+        .array(SampleRowSchema)
+        .refine((lines) => lines.every((line, i) => i === 0 || line.row > lines[i - 1].row), {
+          message: 'unread_sample rows must be in file order, each once',
+        }),
     })
     .nullable(),
   refusal: RefusalSchema.nullable(),
