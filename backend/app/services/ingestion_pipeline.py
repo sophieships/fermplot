@@ -105,7 +105,7 @@ from app.services.ingestion_artifacts import (
 from app.services.measurement_channels import write_generation_channels
 from app.services.metric_resolver import MetricResolver
 from app.services.quality_rules import RuleEngine, RulePoints
-from app.services.run_temporal_boundaries import publish_run_time_frame
+from app.services.run_time_frame_publication import publish_run_time_frame
 from app.services.sample_writes import create_assay_result, create_sample, project_sample_hours
 from app.services.source_kinds import is_assay_source
 from app.services.unit_conversion import (

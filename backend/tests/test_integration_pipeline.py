@@ -14,7 +14,7 @@ from app.models.domain import (
     Run,
 )
 from app.services.ingestion_pipeline import IngestionPipeline
-from app.services.run_temporal_boundaries import RunTimeFramePublication
+from app.services.run_time_frame_publication import RunTimeFramePublication
 
 
 class TestFullPipelineFlow:

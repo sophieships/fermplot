@@ -28,7 +28,7 @@ from app.models.domain import (
     UploadedFile,
 )
 from app.services.ingestion_pipeline import CodedIngestionInputError, IngestionPipeline
-from app.services.run_temporal_boundaries import RunTimeFramePublication
+from app.services.run_time_frame_publication import RunTimeFramePublication
 from app.services.unit_resolution import UnitResolver
 from app.services.audit_context import AuditContext
 
