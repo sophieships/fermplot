@@ -4,11 +4,9 @@ from datetime import timedelta
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db import stuck_states
-from app.models.domain import ScientificPreviewAttempt
 from app.services.scientific_admission import admit_preparation
 from app.workers import job_queue
 from tests.artifact_fixtures import (
@@ -19,8 +17,7 @@ from tests.artifact_fixtures import (
     release_materialization,
 )
 from tests.artifact_fixtures import series_study as series_study
-from tests.preview_fixtures import _admit, _backdate_admissions, _claim_with_backend
-from tests.preview_fixtures import previewable as previewable
+from tests.preview_fixtures import _backdate_admissions
 from tests.response_fixtures import responses as responses
 
 pytestmark = [pytest.mark.core, pytest.mark.integration]
@@ -31,27 +28,6 @@ HOUR_AGO = timedelta(hours=1)
 def _stuck(database_url, machine):
     report = stuck_states.stuck_states(database_url)
     return [row for row in report["rows"] if row["machine"] == machine]
-
-
-def test_a_claimed_preview_past_its_deadline_with_a_backend_is_listed(
-    previewable, guarded_database, backdate_row
-):
-    _admit(previewable)
-    with Session(previewable.engine) as db:
-        _claim_with_backend(db)
-        db.commit()
-        preview_id = db.scalars(select(ScientificPreviewAttempt.id)).one()
-    backdate_row(
-        "scientific_preview_attempts", preview_id, HOUR_AGO,
-        "created_at", "claimed_at", "deadline_at",
-    )
-
-    attempts = _stuck(guarded_database.database_url, "contained_attempt")
-
-    assert [
-        (row["attempt_id"], row["family"], row["stuck"], row["backend_registered"])
-        for row in attempts
-    ] == [(str(preview_id), "preview", "past_deadline", True)]
 
 
 def test_a_preparation_admission_the_sweep_left_past_its_expiry_is_listed(

@@ -4,27 +4,23 @@ from dataclasses import replace
 from datetime import timedelta
 from functools import partial
 from threading import Event
-from time import monotonic
+from time import sleep
 from uuid import UUID
 
 import pytest
-from sqlalchemy import select
-from sqlalchemy.orm import Session
 
 from app.core.attempt_policies import FAMILY_POLICIES
 from app.kernel.refusals import Refusal
-from app.models.domain import Job, ScientificPreviewAttempt
-from app.schemas.response_preview import PreviewChildFailure
+from app.models.domain import Job
 from app.services import response_preview
-from app.workers import job_queue, preview_child
+from app.workers import job_queue
 from app.workers.job_loop import JobReaper
-from app.workers.job_queue import transact
-from app.workers.job_threads import PreviewLoop
-from app.workers.preview_watchdog import PreviewWatchdog
-from tests.preview_fixtures import _admit, _post
+from app.workers.job_queue import JobRefused, transact
+from app.workers.job_watch import WATCH_POLL_SECONDS
+from app.workers.preview_control import run_attempt
+from tests.preview_fixtures import _admit, _only_preview, _post, preview_job, preview_loop
 from tests.preview_fixtures import previewable as previewable
 from tests.response_fixtures import (
-    HOST,
     _queued_jobs,
     claimed_job,
     computing_job,
@@ -75,10 +71,10 @@ def test_the_reaper_leaves_its_own_loops_lapsed_job_and_frees_any_other_for_anot
     owner = response_job_loop(engine, tmp_path)
     owner.current = claimed.token
 
-    JobReaper(PreviewWatchdog(engine), engine, [owner]).run_once()
+    JobReaper(engine, [owner]).run_once()
     assert response_job(engine)[1].state == "running"
 
-    JobReaper(PreviewWatchdog(engine), engine, []).run_once()
+    JobReaper(engine, []).run_once()
     assert response_job(engine)[1].state == "queued"
     retained_allowance(engine, tmp_path)
     assert response_job_loop(engine, tmp_path).run_once()
@@ -121,11 +117,7 @@ def test_a_reaper_leaves_a_cancelled_job_inside_its_lease_to_its_owner(responses
 
 
 def test_a_preview_the_route_admits_is_answered_by_the_preview_thread(previewable, tmp_path):
-    url = previewable.engine.url.render_as_string(hide_password=False)
-    loop = PreviewLoop(
-        previewable.engine, host=HOST, start_ticks=0,
-        body=partial(preview_child.run_preview, database_url=url, storage_root=tmp_path),
-    )
+    loop = preview_loop(previewable.engine, tmp_path)
     stopping = Event()
     running = started_thread(loop.run_until_stopped, stopping, poll_seconds=0.05)
     try:
@@ -136,9 +128,35 @@ def test_a_preview_the_route_admits_is_answered_by_the_preview_thread(previewabl
 
     assert response.status_code == 200, response.text
     assert response.json()["kind"] == "response_preview"
-    with Session(previewable.engine) as db:
-        preview = db.scalars(select(ScientificPreviewAttempt)).one()
-    assert preview.terminal_reason == "prepared" and preview.released_at is not None
+    assert preview_job(previewable.engine).state == "succeeded"
+    assert _only_preview(previewable.engine).payload is None
+
+
+def test_a_stopping_worker_lets_its_running_preview_finish(previewable, tmp_path):
+    engine = previewable.engine
+    (job_id,) = _admit(previewable)
+    started, stopping = Event(), Event()
+    url = engine.url.render_as_string(hide_password=False)
+    evaluate = partial(run_attempt, database_url=url, storage_root=tmp_path)
+
+    def body(claim, **bounds):
+        started.set()
+        assert stopping.wait(30)
+        sleep(2 * WATCH_POLL_SECONDS)
+        return evaluate(claim, **bounds)
+
+    running = started_thread(
+        preview_loop(engine, tmp_path, body).run_until_stopped, stopping, poll_seconds=0.05
+    )
+    try:
+        assert started.wait(30)
+    finally:
+        stopping.set()
+        running.join(FAMILY_POLICIES["preview"].wall_deadline_seconds)
+
+    assert not running.is_alive()
+    assert preview_job(engine, job_id).state == "succeeded"
+    assert _only_preview(engine).payload is not None
 
 
 def test_previews_running_past_their_deadline_still_hold_their_preparation_slots(
@@ -151,19 +169,13 @@ def test_previews_running_past_their_deadline_still_hold_their_preparation_slots
     finish = Event()
     overdue = [Event(), Event()]
 
-    def body(index, claim, *, stop, deadline_monotonic):
-        stop.wait(max(deadline_monotonic - monotonic(), 0) + 0.2)
+    def body(index, _claim, *, stop, wall_deadline_monotonic):
+        stop.wait(1.2)
         overdue[index].set()
         assert finish.wait(30)
-        return PreviewChildFailure(code="preview_deadline_exceeded")
+        raise JobRefused("preview_deadline_exceeded")
 
-    loops = [
-        PreviewLoop(
-            previewable.engine, host=HOST, start_ticks=0,
-            body=partial(body, index), exit_process=lambda code: None,
-        )
-        for index in range(2)
-    ]
+    loops = [preview_loop(previewable.engine, tmp_path, partial(body, index)) for index in range(2)]
     running = [started_thread(loop.run_once) for loop in loops]
     try:
         assert all(event.wait(30) for event in overdue)

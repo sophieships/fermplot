@@ -1,8 +1,9 @@
-"""The public states of a response job and the closed set of codes it fails with."""
+"""The response and preview job kinds, a response job's public states and its failure codes."""
 
 from enum import StrEnum
 
 RESPONSE_JOB_KIND = "response"
+PREVIEW_JOB_KIND = "preview"
 
 
 class ResponseJobState(StrEnum):

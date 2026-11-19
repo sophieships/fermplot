@@ -7,13 +7,13 @@ from time import monotonic
 import pytest
 
 from app.core import clock
-from app.schemas.response_preview import PreviewChildFailure
 from app.services import response_preview
+from app.services.retained_storage import RetainedStorageError
+from app.workers import preview_control
 from app.workers.job_queue import JobRefused
-from app.workers.job_threads import PreviewLoop
-from tests.preview_fixtures import _admit
+from tests.preview_fixtures import _admit, preview_loop
 from tests.preview_fixtures import previewable as previewable
-from tests.response_fixtures import HOST, _queued_jobs, response_job_loop, response_kind
+from tests.response_fixtures import _queued_jobs, response_job_loop, response_kind
 from tests.response_fixtures import responses as responses
 
 pytestmark = [pytest.mark.core, pytest.mark.integration]
@@ -54,16 +54,17 @@ def test_a_response_job_runs_for_the_database_remaining_time(responses, monkeypa
     assert WALL_SECONDS - 30 < _remaining_seconds(monkeypatch, loop, seen) <= WALL_SECONDS
 
 
-def test_a_preview_runs_for_the_database_remaining_time(previewable, monkeypatch):
+def test_a_preview_evaluates_for_the_database_remaining_time(previewable, monkeypatch, tmp_path):
     budget = replace(response_preview._POLICY, wall_deadline_seconds=WALL_SECONDS)
     monkeypatch.setattr(response_preview, "_POLICY", budget)
     _admit(previewable)
     seen = []
 
-    def body(_claim, *, stop, deadline_monotonic):
+    def evaluate(*_args, deadline_monotonic, **_kwargs):
         seen.append(deadline_monotonic - monotonic())
-        return PreviewChildFailure(code="preview_cancelled")
+        raise RetainedStorageError("retained_observation_limit")
 
-    loop = PreviewLoop(previewable.engine, host=HOST, start_ticks=0, body=body)
+    monkeypatch.setattr(preview_control, "prepare_scalar_preview", evaluate)
+    loop = preview_loop(previewable.engine, tmp_path, wall_deadline_seconds=WALL_SECONDS)
 
     assert WALL_SECONDS - 30 < _remaining_seconds(monkeypatch, loop, seen) <= WALL_SECONDS

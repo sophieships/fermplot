@@ -22,8 +22,7 @@ from app.core.attempt_policies import FAMILY_POLICIES, watchdog_pass
 from app.core.ingestion_status import INGESTION_ACTIVE
 from app.db.corpus.workspace_lock import workspace_lock_key
 from app.db.operator_read import bounded_read_cursor
-from app.models.domain import IngestionJob, ScientificPreviewAttempt
-from app.services.attempt_state import occupies_slot
+from app.models.domain import IngestionJob
 from app.services.reservation_sweep import reservation_deadline
 from app.services.scientific_admission import EXPIRY_SWEEP_AGE
 
@@ -94,23 +93,6 @@ def _storage_reservations(cursor: psycopg.Cursor) -> list[dict[str, object]]:
             remaining, created_at,
         ) in cursor.fetchall()
     ]
-
-
-def _contained_attempts(cursor: psycopg.Cursor) -> list[dict[str, object]]:
-    cursor.execute(
-        """
-        SELECT 'past_deadline' AS stuck, 'preview' AS family, id AS attempt_id,
-               admission_id AS owner_id, workspace_id, claimed_at, deadline_at AS deadline,
-               finished_at, terminal_reason, exit_confirmed_at IS NOT NULL AS exit_confirmed,
-               backend_pid IS NOT NULL AS backend_registered
-        FROM scientific_preview_attempts
-        WHERE released_at IS NULL AND claimed_at IS NOT NULL
-          AND deadline_at < now() - %(grace)s
-        ORDER BY claimed_at, id
-        """,
-        {"grace": watchdog_pass()},
-    )
-    return _records(cursor)
 
 
 def _corpus_loads(cursor: psycopg.Cursor) -> list[dict[str, object]]:
@@ -242,16 +224,11 @@ def _jobs(cursor: psycopg.Cursor) -> list[dict[str, object]]:
 
 def _preparation_admissions(cursor: psycopg.Cursor) -> list[dict[str, object]]:
     cursor.execute(
-        f"""
+        """
         SELECT 'past_deadline' AS stuck, p.id AS admission_id, p.workspace_id, p.principal_id,
                p.expires_at AS deadline
         FROM scientific_preparation_admissions AS p
         WHERE p.expires_at < now() - %(grace)s
-          AND NOT EXISTS (
-              SELECT 1 FROM scientific_preview_attempts
-              WHERE scientific_preview_attempts.admission_id = p.id
-                AND {_compiled(occupies_slot(ScientificPreviewAttempt))}
-          )
           AND NOT EXISTS (
               SELECT 1 FROM jobs AS j WHERE j.id = p.job_id AND j.backend_pid IS NOT NULL
           )
@@ -264,7 +241,6 @@ def _preparation_admissions(cursor: psycopg.Cursor) -> list[dict[str, object]]:
 
 MACHINES: tuple[tuple[str, Finder], ...] = (
     ("storage_reservation", _storage_reservations),
-    ("contained_attempt", _contained_attempts),
     ("corpus_load", _corpus_loads),
     ("ingestion_job", _ingestion_jobs),
     ("uploaded_file", _uploaded_files),

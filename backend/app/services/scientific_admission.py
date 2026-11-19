@@ -19,15 +19,14 @@ from sqlalchemy.orm import Session
 from app.core.attempt_policies import TERMINATE_GRACE_SECONDS
 from app.core.clock import statement_time, database_now
 from app.core.job_status import JobState
-from app.core.response_job_status import RESPONSE_JOB_KIND
+from app.core.response_job_status import PREVIEW_JOB_KIND, RESPONSE_JOB_KIND
 from app.db.results import affected_rows
 from app.models.domain import (
     Job,
+    PreviewJob,
     ScientificPreparationAdmission,
-    ScientificPreviewAttempt,
     ScientificWorkspaceControl,
 )
-from app.services.attempt_state import occupies_slot
 from app.services.command_receipts import advisory_lock_key
 
 QUEUE_LIMIT_PER_WORKSPACE = 500
@@ -48,21 +47,6 @@ class AdmissionRefused(Exception):
         super().__init__(code)
         self.code = code
         self.detail = {"code": code, **detail}
-
-
-def _held_preview(admission_id):
-    return (
-        select(ScientificPreviewAttempt.id)
-        .where(
-            ScientificPreviewAttempt.admission_id == admission_id,
-            occupies_slot(ScientificPreviewAttempt),
-        )
-        .exists()
-    )
-
-
-def _references(model, admission_id):
-    return select(model.id).where(model.admission_id == admission_id).exists()
 
 
 def _held_job():
@@ -162,7 +146,6 @@ def admit_preparation(
                 predicate,
                 or_(
                     and_(model.finished_at.is_(None), model.expires_at > moment - _OVERRUN),
-                    _held_preview(model.id),
                     _held_job(),
                 ),
             )
@@ -204,29 +187,29 @@ def finish_preparation(db: Session, token: UUID) -> bool:
 
 
 def expire_preparations(db: Session) -> int:
-    """Delete long-expired admissions that no live preview process still occupies.
+    """Delete ended preview jobs with their admissions, then other long-expired admissions.
 
-    A preview still occupying its slot, and a job with a backend registered, keep their
-    admission until that occupancy is proven released, so cleanup can never erase an
-    unconfirmed backend. A preview no loop claimed started nothing and is deleted with
-    its admission. An admission keeps its row while any preview row still
-    names it, so a release committed between the two deletes leaves both rows for the
-    next sweep.
+    An ended preview job goes, with its subject row and its admission, a minute after its
+    caller's deadline. A job with a backend registered keeps its row and its admission
+    until that backend is proven absent, so cleanup can never erase an unconfirmed backend.
+    Jobs go first, as finishing and cancelling lock a job before its admission. The count
+    returned is of the other admissions only.
     """
-    stale = ScientificPreparationAdmission.expires_at < statement_time() - EXPIRY_SWEEP_AGE
+    horizon = statement_time() - EXPIRY_SWEEP_AGE
+    awaited = select(PreviewJob.id).where(
+        PreviewJob.id == Job.id, PreviewJob.deadline_at >= horizon
+    )
     db.execute(
-        delete(ScientificPreviewAttempt).where(
-            ~occupies_slot(ScientificPreviewAttempt),
-            ScientificPreviewAttempt.admission_id.in_(
-                select(ScientificPreparationAdmission.id).where(stale)
-            ),
+        delete(Job).where(
+            Job.kind == PREVIEW_JOB_KIND,
+            Job.finished_at.is_not(None),
+            Job.backend_pid.is_(None),
+            ~awaited.exists(),
         )
     )
     result = db.execute(
         delete(ScientificPreparationAdmission).where(
-            stale,
-            ~_references(ScientificPreviewAttempt, ScientificPreparationAdmission.id),
-            ~_held_job(),
+            ScientificPreparationAdmission.expires_at < horizon, ~_held_job()
         )
     )
     return affected_rows(result)
@@ -257,13 +240,3 @@ def release_job(db: Session, job: Job) -> None:
         .values(finished_at=statement_time())
         .execution_options(synchronize_session=False)
     )
-
-
-def finish_admission(db: Session, admission_id: UUID) -> bool:
-    """Release the slot an attempt holds by admission identity rather than by token."""
-    token = db.execute(
-        select(ScientificPreparationAdmission.token).where(
-            ScientificPreparationAdmission.id == admission_id
-        )
-    ).scalar_one_or_none()
-    return False if token is None else finish_preparation(db, token)

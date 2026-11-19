@@ -30,13 +30,11 @@ from app.services.pilot_catalogue_plans import register_pilot_plan
 from app.workers import job_queue
 from app.workers.artifact_control import ARTIFACT_KIND, run_attempt as run_materialization
 from app.workers.job_queue import JobRefused, transact
-from app.workers.process_identity import HostIdentity
 from tests.response_fixtures import (
     IN_PROCESS_WALL_SECONDS, _plan, _spec, claim_response, run_claimed,
 )
 from tests.scientific_read_fixtures import establish_scientific_read_fixture
 
-HOST = HostIdentity(boot_id=uuid4(), pid_namespace_inode=4026531836, service_instance_id=uuid4())
 ORIGIN = datetime(2026, 1, 1, tzinfo=timezone.utc)
 RUN_VALUES = ((1.0, 3.0, 5.0), (2.0, 6.0, 10.0))
 

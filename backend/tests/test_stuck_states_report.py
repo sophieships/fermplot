@@ -94,7 +94,6 @@ def test_report_lists_an_overdue_reservation_and_leaves_a_claim_inside_its_bound
     ]
     assert report["counts"] == {
         "storage_reservation": 1,
-        "contained_attempt": 0,
         "corpus_load": 0,
         "ingestion_job": 0,
         "uploaded_file": 0,

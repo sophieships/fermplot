@@ -15,17 +15,13 @@ from app.models.domain import (
     ArtifactMaterializationRequest,
     Job,
     ScientificPreparationAdmission,
-    ScientificPreviewAttempt,
 )
-from app.schemas.response_preview import PreviewChildFailure
 from app.services.response_preview import cancel_preview
 from app.workers import job_queue
 from app.workers.artifact_control import ARTIFACT_KIND, run_attempt
 from app.workers.attempt_updates import control_engine
 from app.workers.job_loop import KindLoop
-from app.workers.job_queue import JobRefused
-from app.workers.job_threads import PreviewLoop
-from app.workers.preview_control import AttemptRefused, PreviewGuard
+from app.workers.job_queue import ClaimGuard, JobRefused
 from app.workers.response_control import ResponseGuard
 from tests.artifact_fixtures import (
     _async_refresh,
@@ -35,10 +31,9 @@ from tests.artifact_fixtures import (
     _timeseries_spec,
 )
 from tests.artifact_fixtures import series_study as series_study
-from tests.preview_fixtures import _admit
+from tests.preview_fixtures import _admit, _only_preview, preview_job, preview_loop
 from tests.preview_fixtures import previewable as previewable
 from tests.response_fixtures import (
-    HOST,
     _queued_jobs,
     backend_alive,
     response_job,
@@ -82,7 +77,7 @@ def _registered_sql_work(guard_for, connection, registered: Event, refused, fail
             while True:
                 connection.execute(text("SELECT pg_sleep(0.05)"))
                 guard.check_active()
-        except (AttemptRefused, JobRefused) as exc:
+        except JobRefused as exc:
             return refused(exc.code)
         except DBAPIError:
             return refused(failed_code)
@@ -129,7 +124,7 @@ def _blocked_sql_work(
             if cancel_sent is not None:
                 assert cancel_sent.wait(30)
             connection.execute(text("SELECT pg_sleep(30)"))
-        except (AttemptRefused, JobRefused) as exc:
+        except JobRefused as exc:
             return refused(exc.code)
         except DBAPIError as exc:
             ended.append(exc.orig.sqlstate)
@@ -147,8 +142,8 @@ def _blocked_response_work(connection, registered: Event, ended: list, **options
     )
 
 
-def _preview_refused(code: str) -> PreviewChildFailure:
-    return PreviewChildFailure(code=code)
+def _preview_guard(control, claim, **bounds) -> ClaimGuard:
+    return ClaimGuard(control, claim, application_prefix="fermplot-response-preview", **bounds)
 
 
 def _backend_pid(connection) -> int:
@@ -229,7 +224,7 @@ def test_artifact_work_registers_its_backend_and_leaves_none_behind(series_study
     head = _detail(series_study, artifact_id)["head_materialization"]["id"]
     _async_refresh(series_study, artifact_id)
     kind = replace(ARTIFACT_KIND, body=partial(run_attempt, database_url=_database_url(engine)))
-    loop = KindLoop(engine, kind, host=HOST, start_ticks=0)
+    loop = KindLoop(engine, kind)
 
     def registered():
         with Session(engine) as db:
@@ -262,6 +257,14 @@ def test_artifact_work_registers_its_backend_and_leaves_none_behind(series_study
     assert _detail(series_study, artifact_id)["head_materialization"]["id"] == head
 
 
+def _assert_preview_cancelled(engine) -> None:
+    job = preview_job(engine)
+    assert (job.state, job.backend_pid) == ("cancelled", None)
+    assert _only_preview(engine).payload is None
+    with Session(engine) as db:
+        assert db.query(ScientificPreparationAdmission).filter_by(finished_at=None).count() == 0
+
+
 def test_cancelling_running_preview_work_ends_its_backend_and_releases_without_payload(
     previewable,
 ):
@@ -270,17 +273,17 @@ def test_cancelling_running_preview_work_ends_its_backend_and_releases_without_p
     registered = Event()
     with engine.connect() as connection:
         body = _registered_sql_work(
-            PreviewGuard, connection, registered, _preview_refused, "preview_busy"
+            _preview_guard, connection, registered, _job_refused, "preview_busy"
         )
-        loop = PreviewLoop(engine, host=HOST, start_ticks=0, body=body)
+        loop = preview_loop(engine, None, body)
         running = started_thread(loop.run_once)
         try:
             assert registered.wait(30)
+            job = preview_job(engine)
+            identity = _identity(job)
+            assert backend_alive(engine, **identity)
             with Session(engine) as db:
-                preview = db.scalars(select(ScientificPreviewAttempt)).one()
-                preview_id, identity = preview.id, _identity(preview)
-                assert backend_alive(engine, **identity)
-                cancel_preview(db, preview_id, preview.token)
+                cancel_preview(db, job.workspace_id, job.id)
                 db.commit()
         finally:
             running.join(30)
@@ -288,11 +291,7 @@ def test_cancelling_running_preview_work_ends_its_backend_and_releases_without_p
         with pytest.raises(DBAPIError):
             connection.execute(text("SELECT 1"))
     assert not backend_alive(engine, **identity)
-    with Session(engine) as db:
-        final = db.get(ScientificPreviewAttempt, preview_id)
-    assert final.terminal_reason == "preview_cancelled"
-    assert final.exit_confirmed_at is not None and final.released_at is not None
-    assert final.backend_pid is None and final.payload is None
+    _assert_preview_cancelled(engine)
 
 
 def test_cancelling_a_job_proves_its_backend_absent_before_release(
@@ -408,16 +407,16 @@ def test_cancelling_a_preview_blocked_in_one_statement_cancels_that_statement(pr
     with engine.connect() as connection:
         pid = _backend_pid(connection)
         body = _blocked_sql_work(
-            PreviewGuard, connection, registered, _preview_refused, "preview_busy", ended
+            _preview_guard, connection, registered, _job_refused, "preview_busy", ended
         )
-        loop = PreviewLoop(engine, host=HOST, start_ticks=0, body=body)
+        loop = preview_loop(engine, None, body)
         running = started_thread(loop.run_once)
         try:
             _wait_until_sleeping(engine, pid)
+            job = preview_job(engine)
+            identity = _identity(job)
             with Session(engine) as db:
-                preview = db.scalars(select(ScientificPreviewAttempt)).one()
-                preview_id, identity = preview.id, _identity(preview)
-                cancel_preview(db, preview_id, preview.token)
+                cancel_preview(db, job.workspace_id, job.id)
                 db.commit()
             cancelled_at = monotonic()
         finally:
@@ -426,10 +425,7 @@ def test_cancelling_a_preview_blocked_in_one_statement_cancels_that_statement(pr
         _assert_disconnected(connection)
     assert ended == ["57014"]
     assert not backend_alive(engine, **identity)
-    with Session(engine) as db:
-        final = db.get(ScientificPreviewAttempt, preview_id)
-    assert final.terminal_reason == "preview_cancelled"
-    assert final.released_at is not None and final.payload is None
+    _assert_preview_cancelled(engine)
 
 
 def test_a_statement_started_after_the_cancel_ends_with_its_backend_after_the_grace(

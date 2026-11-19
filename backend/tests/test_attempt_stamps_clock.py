@@ -1,11 +1,11 @@
-"""Materialization and preview attempts stamp their finish and cancel on the database clock."""
+"""Materialization and preview jobs stamp their finish and cancel on the database clock."""
 
 from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy.orm import Session
 
-from app.models.domain import Job, ScientificPreviewAttempt
+from app.models.domain import Job
 from app.services import response_preview as preview_service
 from tests.artifact_fixtures import (
     _async_refresh,
@@ -16,7 +16,7 @@ from tests.artifact_fixtures import (
 )
 from tests.artifact_fixtures import claim_materialization as _claim
 from tests.artifact_fixtures import series_study as series_study
-from tests.preview_fixtures import _admit, _claim_with_child, _consume, _only_preview
+from tests.preview_fixtures import _admit, _consume, claim_preview, preview_job
 from tests.preview_fixtures import previewable as previewable
 from tests.response_fixtures import database_clock, skewed_application_clock
 from tests.response_fixtures import responses as responses
@@ -86,36 +86,31 @@ def test_cancelled_materializations_stamp_the_database_clock(series_study, monke
     assert before <= _job(engine, claim.job_id).cancel_requested_at <= after
 
 
-def test_a_consumed_preview_is_claimed_and_finished_on_the_database_clock(
-    previewable, monkeypatch, tmp_path
-):
+def test_a_consumed_preview_finishes_on_the_database_clock(previewable, monkeypatch, tmp_path):
     engine = previewable.engine
     _admit(previewable)
     before = database_clock(engine)
     with monkeypatch.context() as patch:
         skewed_application_clock(patch)
-        _consume(previewable, tmp_path)
+        finished = _consume(previewable, tmp_path)
     after = database_clock(engine)
 
-    preview = _only_preview(engine)
-    assert before <= preview.claimed_at <= preview.finished_at <= after
-    assert preview.released_at == preview.finished_at
+    assert finished.state == "succeeded"
+    assert before <= finished.finished_at <= after
 
 
-def test_a_cancelled_preview_stamps_the_database_clock(previewable, monkeypatch):
+def test_cancelled_previews_stamp_the_database_clock(previewable, monkeypatch):
     engine = previewable.engine
-    _admit(previewable)
-    with Session(engine) as db:
-        _claim_with_child(db)
-        db.commit()
-    preview = _only_preview(engine)
+    claimed, queued = _admit(previewable, 2)
+    assert claim_preview(engine).job_id == claimed
     before = database_clock(engine)
     with monkeypatch.context() as patch, Session(engine) as db:
         skewed_application_clock(patch)
-        preview_service.cancel_preview(db, preview.id, preview.token)
+        for job_id in (claimed, queued):
+            preview_service.cancel_preview(db, previewable.actor.active_workspace.id, job_id)
         db.commit()
     after = database_clock(engine)
 
-    with Session(engine) as db:
-        cancelled = db.get_one(ScientificPreviewAttempt, preview.id)
-    assert before <= cancelled.cancel_requested_at <= after
+    unclaimed = preview_job(engine, queued)
+    assert before <= unclaimed.cancel_requested_at == unclaimed.finished_at <= after
+    assert before <= preview_job(engine, claimed).cancel_requested_at <= after

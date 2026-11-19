@@ -21,9 +21,12 @@ from tests.preview_fixtures import (
     _await_lock_waiter,
     _consume_on_first_poll,
     _holding,
+    _on_first_poll,
     _only_preview,
     _post,
+    claim_preview,
     previewable as previewable,
+    publish_undecodable,
     unanswered_budget as unanswered_budget,
 )
 from tests.response_fixtures import _activate_plan, responses as responses
@@ -77,7 +80,7 @@ def test_release_serializes_with_plan_activation(previewable, monkeypatch, tmp_p
     assert replanned.json()["detail"] == {"code": "preview_plan_changed"}
     with Session(previewable.engine) as db:
         assert db.execute(
-            text("SELECT count(*) FROM scientific_preview_attempts WHERE payload IS NOT NULL")
+            text("SELECT count(*) FROM response_previews WHERE payload IS NOT NULL")
         ).scalar_one() == 0
 
 
@@ -131,21 +134,10 @@ def test_release_timeouts_after_the_clear_roll_it_back(
 
 
 def test_release_of_an_invalid_stored_payload_commits_the_clear(previewable, monkeypatch):
-    def prepared_with_an_invalid_payload(db, preview_id, token):
-        with Session(previewable.engine) as control:
-            control.execute(
-                text(
-                    "UPDATE scientific_preview_attempts SET finished_at = now(),"
-                    " terminal_reason = 'prepared', exit_confirmed_at = now(),"
-                    " payload = cast(:payload AS jsonb), payload_bytes = 30"
-                    " WHERE id = :id AND finished_at IS NULL"
-                ),
-                {"payload": '{"kind": "response_preview"}', "id": preview_id},
-            )
-            control.commit()
-        return service.preview_terminal_reason(db, preview_id, token)
-
-    monkeypatch.setattr(endpoint, "preview_terminal_reason", prepared_with_an_invalid_payload)
+    _on_first_poll(
+        monkeypatch,
+        lambda: publish_undecodable(previewable.engine, claim_preview(previewable.engine)),
+    )
     response = _post(previewable)
     assert response.status_code == 500, response.text
     assert response.json()["detail"] == {"code": "preview_internal_error"}

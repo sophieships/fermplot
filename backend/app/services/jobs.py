@@ -1,4 +1,4 @@
-"""Enqueue a job with its command, request its cancellation, and read it in its workspace."""
+"""Enqueue a job, request its cancellation, and read it in its workspace."""
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -10,11 +10,13 @@ from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app.core.authorization import active_workspace
 from app.core.clock import statement_time
 from app.core.job_status import JOB, JOB_LIVE, JOB_TERMINAL, JobActor, JobState
 from app.core.state_machine import move_locked
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.models.domain import Job
+from app.schemas.auth import Principal
 from app.services.command_receipts import CommandContext
 from app.services.initiating_authority import initiating_authority_fields
 
@@ -55,20 +57,19 @@ class JobAlreadyLive(Refusal):
         )
 
 
-def enqueue_many(db: Session, context: CommandContext, jobs: Sequence[NewJob]) -> list[UUID]:
-    """Stage every job on the command's transaction, or refuse them all.
-
-    Nothing is committed: the rows commit or roll back with the command's receipt.
-
-    Raises:
-        JobAlreadyLive: A live job, or an earlier job of this call, holds a dedupe key.
-    """
+def _stage(
+    db: Session,
+    workspace_id: UUID,
+    actor: Principal,
+    receipt_id: UUID | None,
+    jobs: Sequence[NewJob],
+) -> list[UUID]:
     if not jobs:
         return []
     shared = {
-        "workspace_id": context.workspace_id,
-        "receipt_id": context.receipt_id,
-        **initiating_authority_fields(context.actor),
+        "workspace_id": workspace_id,
+        "receipt_id": receipt_id,
+        **initiating_authority_fields(actor),
     }
     rows = [
         {
@@ -100,7 +101,7 @@ def enqueue_many(db: Session, context: CommandContext, jobs: Sequence[NewJob]) -
     if refused is not None:
         holder = db.execute(
             select(Job.id).where(
-                Job.workspace_id == context.workspace_id,
+                Job.workspace_id == workspace_id,
                 Job.kind == refused.kind,
                 Job.dedupe_key == refused.dedupe_key,
                 JOB_LIVE.sql(Job.state),
@@ -108,6 +109,28 @@ def enqueue_many(db: Session, context: CommandContext, jobs: Sequence[NewJob]) -
         ).scalar_one()
         raise JobAlreadyLive(refused, holder)
     return [job.id for job in jobs]
+
+
+def enqueue_many(db: Session, context: CommandContext, jobs: Sequence[NewJob]) -> list[UUID]:
+    """Stage every job on the command's transaction, or refuse them all.
+
+    Nothing is committed: the rows commit or roll back with the command's receipt.
+
+    Raises:
+        JobAlreadyLive: A live job, or an earlier job of this call, holds a dedupe key.
+    """
+    return _stage(db, context.workspace_id, context.actor, context.receipt_id, jobs)
+
+
+def enqueue_unreceipted(db: Session, actor: Principal, job: NewJob) -> UUID:
+    """Stage one job no command asked for, in the actor's active workspace, with no receipt.
+
+    Nothing is committed.
+
+    Raises:
+        JobAlreadyLive: A live job of the kind holds the dedupe key.
+    """
+    return _stage(db, active_workspace(actor).id, actor, None, [job])[0]
 
 
 def enqueue(db: Session, context: CommandContext, job: NewJob) -> UUID:

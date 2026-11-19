@@ -6,7 +6,6 @@ from uuid import uuid4
 import pytest
 
 from app.services import prepared_study
-from app.workers.process_identity import HostIdentity
 from tests.artifact_fixtures import (
     _async_refresh,
     _created_artifact,
@@ -28,7 +27,6 @@ from tests.response_fixtures import (
 pytestmark = pytest.mark.integration
 
 PRIVATE = "private, no-store"
-HOST = HostIdentity(boot_id=uuid4(), pid_namespace_inode=4026531836, service_instance_id=uuid4())
 
 
 def _headers(client, experiment_id):

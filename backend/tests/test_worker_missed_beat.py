@@ -8,15 +8,10 @@ import pytest
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from app.models.domain import Job, ScientificPreviewAttempt
-from app.schemas.response_preview import PreviewChildFailure
+from app.models.domain import Job
 from app.workers.attempt_updates import CONTROL_LOCK_TIMEOUT_MS
 from app.workers.job_queue import JobRefused
-from app.workers.job_threads import PreviewLoop
-from tests.preview_fixtures import _admit
-from tests.preview_fixtures import previewable as previewable
 from tests.response_fixtures import (
-    HOST,
     _queued_jobs,
     response_job,
     response_job_loop,
@@ -81,27 +76,3 @@ def test_heartbeat_blocked_by_a_held_job_row_is_a_missed_beat(responses, tmp_pat
         assert running.result(timeout=30) is True
     assert _job(client, job_id) == ("failed", "storage_refused", 1)
 
-
-def test_a_held_preview_row_keeps_the_preview_running_and_its_outcome(previewable):
-    _admit(previewable)
-    started, finish = Event(), Event()
-    body = _held_until_finished(
-        started, finish, lambda: PreviewChildFailure(code="preview_input_limit")
-    )
-    loop = PreviewLoop(previewable.engine, host=HOST, start_ticks=0, body=body)
-    with ThreadPoolExecutor(max_workers=1) as workers:
-        running = workers.submit(loop.run_once)
-        try:
-            assert started.wait(30)
-            with Session(previewable.engine) as holder:
-                holder.execute(select(ScientificPreviewAttempt.id).with_for_update()).scalar_one()
-                sleep(CONTROL_LOCK_TIMEOUT_MS / 1000 + 0.5)
-                assert not running.done()
-                holder.commit()
-        finally:
-            finish.set()
-        assert running.result(timeout=30) is True
-    with Session(previewable.engine) as db:
-        preview = db.scalars(select(ScientificPreviewAttempt)).one()
-    assert preview.terminal_reason == "preview_input_limit"
-    assert preview.exit_confirmed_at is not None and preview.released_at is not None

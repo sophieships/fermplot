@@ -10,8 +10,8 @@ from app.schemas.series import SourceCellOrigin
 from app.services import response_history
 from app.services.response_dependencies import ResponseDependencies
 from app.services.retained_execution import _observation as observation_of
-from app.workers.preview_child import _context_digest as preview_context_digest
-from app.workers.preview_child import _input_digest as preview_input_digest
+from app.workers.preview_control import _context_digest as preview_context_digest
+from app.workers.preview_control import _input_digest as preview_input_digest
 from tests.test_stored_digests import IDENTITY, _Document, _observation
 
 pytestmark = pytest.mark.core

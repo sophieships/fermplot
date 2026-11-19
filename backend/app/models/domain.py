@@ -151,8 +151,8 @@ from app.models.responses import (
     ExperimentResponseDefinition as ExperimentResponseDefinition,
     ExperimentResponseSpecVersion as ExperimentResponseSpecVersion,
     ScientificWorkspaceControl as ScientificWorkspaceControl,
-    ScientificPreviewAttempt as ScientificPreviewAttempt,
     ResponseJobBatch as ResponseJobBatch,
+    PreviewJob as PreviewJob,
     ResponseJob as ResponseJob,
     ExperimentResponseResult as ExperimentResponseResult,
 )
