@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import and_, func
+from sqlalchemy import and_, func, true
 from sqlalchemy.orm import Session
 
 from app.core.authorization import (
@@ -157,12 +157,19 @@ def lock_destination(
 def _bound_siblings(db: Session, intent: IngestionUploadDestination) -> int:
     """Count the other intents of this intent's command already bound in its study.
 
-    A split queues several intents into one study at one revision, and each binding
-    advances the study's revision by one, so an intent expects its study past the
+    A split or a batch queues several intents into one study at one revision, and each
+    binding advances the study's revision by one, so an intent expects its study past the
     bindings of its own command and no other change. The study is locked first, so a
     sibling binding committed while this worker waited is counted.
     """
     visible_experiment(db, intent.workspace_id, intent.experiment_id, lock=True)
+    return bound_intents(db, intent.receipt_id, intent.experiment_id, other_than=intent.id)
+
+
+def bound_intents(
+    db: Session, receipt_id: UUID, experiment_id: UUID, *, other_than: UUID | None = None
+) -> int:
+    """Count the intents of one command already bound in a study, but ``other_than``."""
     return (
         db.query(func.count(IngestionUploadDestination.id))
         .join(
@@ -174,9 +181,9 @@ def _bound_siblings(db: Session, intent: IngestionUploadDestination) -> int:
             ),
         )
         .filter(
-            IngestionUploadDestination.receipt_id == intent.receipt_id,
-            IngestionUploadDestination.experiment_id == intent.experiment_id,
-            IngestionUploadDestination.id != intent.id,
+            IngestionUploadDestination.receipt_id == receipt_id,
+            IngestionUploadDestination.experiment_id == experiment_id,
+            IngestionUploadDestination.id != other_than if other_than else true(),
         )
         .scalar()
     )

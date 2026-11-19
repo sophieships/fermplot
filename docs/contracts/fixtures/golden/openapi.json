@@ -49060,7 +49060,7 @@
     },
     "/api/source-file-batches": {
       "post": {
-        "description": "Record where each staged file of a batch goes, under one approved revision.\n\nEach row sends one staged file the revision matches exactly to an existing run, a\nplanned unit or a new run. Every row is checked before anything is written, and a\nrefusal names each failing row. A file whose bytes are already in the workspace is\nskipped. Nothing is ingested yet.",
+        "description": "Record where each staged file of a batch goes, under one approved revision.\n\nEach row sends one staged file the revision matches exactly to an existing run, a\nplanned unit or a new run. Every row is checked before anything is written, and a\nrefusal names each failing row. A file whose bytes are already in the workspace is\nskipped. Nothing is ingested until the batch's ingest steps run.",
         "operationId": "plan_source_file_batch",
         "parameters": [
           {
@@ -49565,6 +49565,183 @@
           }
         },
         "summary": "Get Source File Batch",
+        "tags": [
+          "upload"
+        ]
+      }
+    },
+    "/api/source-file-batches/{batch_id}/ingest": {
+      "post": {
+        "description": "Run the upload command of each of the batch's next pending files, then read it.\n\nEach file is its own upload command, receipt and ingestion job, so one refused file\nis recorded with its code and the others go on. Call again while files are pending.",
+        "operationId": "ingest_source_file_batch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "batch_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Batch Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceFileBatchRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "not_found",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Not in the active workspace"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The upload volume cannot hold a file"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "invalid_source_file_batch_request",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ingest Source File Batch",
         "tags": [
           "upload"
         ]

@@ -76,6 +76,7 @@
   "POST /api/source-files/{source_file_id}/split": "workspace_technician",
   "GET /api/source-file-splits/{split_id}": "workspace_technician",
   "POST /api/source-file-batches": "workspace_technician",
+  "POST /api/source-file-batches/{batch_id}/ingest": "workspace_technician",
   "GET /api/source-file-batches/{batch_id}": "workspace_technician",
   "GET /api/source-profiles": "workspace_viewer",
   "POST /api/source-profiles": "workspace_technician",

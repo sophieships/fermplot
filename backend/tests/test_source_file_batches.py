@@ -1,19 +1,37 @@
-"""Planning where each of many staged files of one approved layout goes (#2046)."""
+"""Ingesting many staged files of one approved layout, each under its own upload command (#2046)."""
 
+import hashlib
 import json
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.api.endpoints import upload
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
-from app.models.domain import CommandReceipt, Experiment, Run, SourceFileBatchFile
+from app.models.domain import (
+    CommandReceipt,
+    Experiment,
+    ExperimentDesignUnit,
+    MeasurementChannel,
+    Run,
+    SourceFileBatchFile,
+)
+from app.services.ingestion_pipeline import CodedIngestionInputError
+from app.workers.ingestion import IngestionWorker
 from tests.delegated_fixtures import _bearer, _mint, delegated as delegated
+from tests.migration_fixtures import _refused
 from tests.planning_fixtures import _design_seed, planning as planning
 from tests.unit_resolution_support import keyed
-from tests.upload_fixtures import _approved_revision, _stage, _upload_capacity
+from tests.upload_fixtures import (
+    _approved_revision,
+    _plain_upload,
+    _stage,
+    _upload_capacity,
+    ingested_channel_source,
+    other_workspace,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -63,12 +81,29 @@ def _plan(client, revision_id: str, rows: list[dict], *, key=None, etags=None):
     )
 
 
+def _ingest(client, batch_id: str) -> dict:
+    response = client.post(f"/api/source-file-batches/{batch_id}/ingest")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
 def _run(engine, name: str) -> str:
     with Session(engine) as db:
         run = Run(workspace_id=DEVELOPMENT_SANDBOX_ID, name=name, status="completed", timezone="UTC")
         db.add(run)
         db.commit()
         return str(run.id)
+
+
+def _drain(engine, jobs: int, *, refused: int = 0) -> None:
+    raised = 0
+    for _ in range(jobs):
+        with Session(engine) as db:
+            try:
+                assert IngestionWorker(db, heartbeat_session_factory=None).run_once() is not None
+            except CodedIngestionInputError:
+                raised += 1
+    assert raised == refused
 
 
 def _upload_receipts(engine) -> int:
@@ -80,7 +115,7 @@ def _upload_receipts(engine) -> int:
         )
 
 
-def test_a_batch_records_each_files_place_and_skips_a_duplicate(batching):
+def test_a_batch_ingests_each_file_to_a_run_a_new_run_or_a_planned_unit(batching):
     client, engine = batching
     revision_id = _revision(client)
     existing = _run(engine, "Vessel 1")
@@ -118,13 +153,42 @@ def test_a_batch_records_each_files_place_and_skips_a_duplicate(batching):
     ]["id"] == batch_id
     assert _upload_receipts(engine) == 0
 
-    planned = client.get(f"/api/source-file-batches/{batch_id}").json()
-    assert [entry["status"] for entry in planned["files"]] == ["pending"] * 4 + ["skipped"]
-    assert planned["files"][1]["new_run_name"] == "Vessel 2"
-    assert planned["files"][2]["destination"] == unit
-    assert planned["reasons"] == [{"status": "skipped", "code": "duplicate_staged", "count": 1}]
+    stepped = _ingest(client, batch_id)
+    assert [entry["status"] for entry in stepped["files"]] == ["ingesting"] * 4 + ["skipped"]
+    assert _upload_receipts(engine) == 4
+    assert _ingest(client, batch_id) == stepped
+    assert _upload_receipts(engine) == 4
+    _drain(engine, 4, refused=1)
+
+    outcome = client.get(f"/api/source-file-batches/{batch_id}").json()
+    assert [entry["status"] for entry in outcome["files"]] == [
+        "ingested", "ingested", "ingested", "failed", "skipped"
+    ]
+    assert (outcome["ingested"], outcome["failed"], outcome["skipped"], outcome["pending"]) == (
+        3, 1, 1, 0
+    )
+    assert outcome["files"][0]["run"]["id"] == existing
+    assert outcome["files"][1]["run"]["name"] == "Vessel 2"
+    failed = outcome["files"][3]["reason"]
+    assert failed["code"] == "value_not_numeric"
+    assert "'x' is not a number" in failed["message"]
+    assert outcome["files"][4]["reason"]["code"] == "duplicate_staged"
+    assert outcome["reasons"] == [
+        {"status": "failed", "code": "value_not_numeric", "count": 1},
+        {"status": "skipped", "code": "duplicate_staged", "count": 1},
+    ]
     with Session(engine) as db:
-        assert db.get(Experiment, UUID(experiment_id)).record_revision == revision
+        bound = db.get(ExperimentDesignUnit, UUID(units[0]["id"])).current_run_id
+        assert str(bound) == outcome["files"][2]["run"]["id"]
+        assert db.get(Experiment, UUID(experiment_id)).record_revision == revision + 1
+        channels = db.scalars(
+            select(MeasurementChannel.value).where(MeasurementChannel.run_id == UUID(existing))
+        ).all()
+        readings = [value for values in channels for value in values]
+        assert sorted(readings) == pytest.approx([0.1, 0.2])
+    assert set(_listed(client, revision_id)) == {"example.csv", "V1_copy.csv"}
+    assert _listed(client, revision_id)["V1_copy.csv"]["duplicate"] == "ingested"
+
 
 def test_a_batch_with_a_bad_row_is_refused_whole_naming_each_row(batching):
     client, engine = batching
@@ -164,6 +228,200 @@ def test_a_batch_with_a_bad_row_is_refused_whole_naming_each_row(batching):
     assert hidden.status_code == 404, hidden.text
 
 
+def test_a_file_refused_at_ingest_is_recorded_and_the_others_go_on(batching):
+    client, engine = batching
+    revision_id = _revision(client)
+    gone, renamed, kept = (
+        _staged(client, _readings(0.1 * index), f"R{index}.csv") for index in (1, 2, 3)
+    )
+    plan = _plan(
+        client,
+        revision_id,
+        [
+            {"source_file_id": gone, "new_run_name": "Gone"},
+            {"source_file_id": renamed, "new_run_name": "Claimed later"},
+            {"source_file_id": kept, "new_run_name": "Kept"},
+        ],
+    )
+    assert plan.status_code == 201, plan.text
+    assert client.delete(f"/api/source-files/{gone}", headers=keyed({})).status_code == 200
+    _run(engine, "Claimed later")
+
+    outcome = _ingest(client, plan.json()["result"]["id"])
+
+    assert [(entry["status"], (entry["reason"] or {}).get("code")) for entry in outcome["files"]] == [
+        ("failed", "staged_file_missing"),
+        ("failed", "run_name_taken"),
+        ("ingesting", None),
+    ]
+    assert _upload_receipts(engine) == 3
+
+
+def _codes(outcome: dict) -> list[tuple[str, str | None]]:
+    return [(entry["status"], (entry["reason"] or {}).get("code")) for entry in outcome["files"]]
+
+
+def test_a_file_whose_run_or_unit_was_deleted_is_refused_and_the_others_go_on(batching):
+    client, engine = batching
+    revision_id = _revision(client)
+    run_id = _run(engine, "Deleted later")
+    experiment_id, _, units = _design_seed(client)
+    etag = client.get(f"/api/experiments/{experiment_id}").headers["ETag"]
+    to_run, to_unit, kept = (
+        _staged(client, _readings(0.1 * index), f"R{index}.csv") for index in (1, 2, 3)
+    )
+    plan = _plan(
+        client,
+        revision_id,
+        [
+            {"source_file_id": to_run, "run_id": run_id},
+            {
+                "source_file_id": to_unit,
+                "destination": {"experiment_id": experiment_id, "unit_id": units[0]["id"]},
+            },
+            {"source_file_id": kept, "new_run_name": "Kept"},
+        ],
+        etags={experiment_id: etag},
+    )
+    assert plan.status_code == 201, plan.text
+    with engine.begin() as connection:
+        connection.execute(text("DELETE FROM runs WHERE id = :id"), {"id": run_id})
+        connection.execute(
+            text("DELETE FROM experiment_design_units WHERE id = :id"), {"id": units[0]["id"]}
+        )
+
+    outcome = _ingest(client, plan.json()["result"]["id"])
+
+    assert [entry["position"] for entry in outcome["files"]] == [0, 1, 2]
+    refused = ("failed", "not_found")
+    assert _codes(outcome) == [refused, refused, ("ingesting", None)]
+
+
+def test_a_file_whose_bytes_were_ingested_after_planning_is_skipped(batching):
+    client, engine = batching
+    revision_id = _revision(client)
+    copied, elsewhere = _readings(0.1), _readings(0.2)
+    plan = _plan(
+        client,
+        revision_id,
+        [
+            {"source_file_id": _staged(client, copied, "copied.csv"), "new_run_name": "Copied"},
+            {"source_file_id": _staged(client, elsewhere, "other.csv"), "new_run_name": "Other"},
+        ],
+    )
+    assert plan.status_code == 201, plan.text
+    uploaded = _plain_upload(client, content=copied, filename="copy.csv")
+    assert uploaded.status_code == 202, uploaded.text
+    _drain(engine, 1)
+    other = other_workspace()
+    with Session(engine) as db:
+        ingested_channel_source(db, other).source.checksum = hashlib.sha256(elsewhere).hexdigest()
+        db.commit()
+
+    outcome = _ingest(client, plan.json()["result"]["id"])
+
+    assert _codes(outcome) == [("skipped", "duplicate_ingested"), ("ingesting", None)]
+    assert outcome["files"][0]["job_id"] is None
+
+
+def test_a_run_a_batch_refused_or_skipped_a_file_for_can_be_deleted(batching):
+    client, engine = batching
+    revision_id = _revision(client)
+    refused_into, skipped_into = _run(engine, "Refused into"), _run(engine, "Skipped into")
+    gone = _staged(client, _readings(0.1), "gone.csv")
+    copied = _readings(0.2)
+    plan = _plan(
+        client,
+        revision_id,
+        [
+            {"source_file_id": gone, "run_id": refused_into},
+            {"source_file_id": _staged(client, copied, "copied.csv"), "run_id": skipped_into},
+        ],
+    )
+    assert plan.status_code == 201, plan.text
+    batch_id = plan.json()["result"]["id"]
+    assert client.delete(f"/api/source-files/{gone}", headers=keyed({})).status_code == 200
+    uploaded = _plain_upload(client, content=copied, filename="copy.csv")
+    assert uploaded.status_code == 202, uploaded.text
+    stopped = [("failed", "staged_file_missing"), ("skipped", "duplicate_ingested")]
+    assert _codes(_ingest(client, batch_id)) == stopped
+
+    with engine.begin() as connection:
+        connection.execute(
+            text("DELETE FROM runs WHERE id IN (:refused, :skipped)"),
+            {"refused": refused_into, "skipped": skipped_into},
+        )
+
+    outcome = client.get(f"/api/source-file-batches/{batch_id}").json()
+    assert _codes(outcome) == stopped
+    assert [entry["run_id"] for entry in outcome["files"]] == [None, None]
+    pointed = "UPDATE source_file_batch_files SET run_id = :run WHERE receipt_id = :batch"
+    another = _run(engine, "Another")
+    assert _refused(engine, pointed, {"run": another, "batch": batch_id})[0] == "23514"
+    recoded = "UPDATE source_file_batch_files SET code = 'changed' WHERE receipt_id = :batch"
+    assert _refused(engine, recoded, {"batch": batch_id})[0] == "23514"
+
+
+def test_the_database_refuses_a_batch_file_with_a_foreign_staged_file_or_no_run(batching):
+    client, engine = batching
+    revision_id = _revision(client)
+    first, second = (_staged(client, _readings(0.1 * index), f"R{index}.csv") for index in (1, 2))
+    plan = _plan(client, revision_id, [{"source_file_id": first, "new_run_name": "First"}])
+    assert plan.status_code == 201, plan.text
+    batch_id = plan.json()["result"]["id"]
+    foreign = uuid4()
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO staged_source_files "
+                "(id, workspace_id, original_name, file_path, size_bytes, sha256, media_type, "
+                "staged_by, expires_at) "
+                "SELECT :foreign, :other, original_name, 'foreign.csv', size_bytes, sha256, "
+                "media_type, staged_by, expires_at FROM staged_source_files WHERE id = :second"
+            ),
+            {"foreign": foreign, "other": other_workspace(), "second": second},
+        )
+    insert = (
+        "INSERT INTO source_file_batch_files "
+        "(workspace_id, receipt_id, position, source_file_id, filename, "
+        "source_profile_revision_id, place, new_run_name) "
+        "SELECT workspace_id, receipt_id, 1, :staged, 'R2.csv', source_profile_revision_id, "
+        ":place, :name FROM source_file_batch_files WHERE receipt_id = :batch"
+    )
+    row = {"staged": second, "batch": batch_id, "place": "new_run", "name": "Second"}
+
+    assert _refused(engine, insert, {**row, "staged": foreign})[0] == "23514"
+    assert _refused(engine, insert, {**row, "place": "run", "name": None})[0] == "23514"
+    with engine.begin() as connection:
+        connection.execute(text(insert), row)
+    planned = client.get(f"/api/source-file-batches/{batch_id}").json()
+    assert [entry["source_file_id"] for entry in planned["files"]] == [first, second]
+
+
+def test_the_database_refuses_a_queued_batch_file_without_its_data_source(batching):
+    client, engine = batching
+    revision_id = _revision(client)
+    staged = _staged(client, _readings(0.1), "R1.csv")
+    plan = _plan(client, revision_id, [{"source_file_id": staged, "new_run_name": "Queued"}])
+    assert plan.status_code == 201, plan.text
+    batch_id = plan.json()["result"]["id"]
+    other = other_workspace()
+    with Session(engine) as db:
+        job_id = ingested_channel_source(db, other).job.id
+        db.commit()
+
+    refused = _refused(
+        engine,
+        "UPDATE source_file_batch_files SET outcome = 'queued', job_id = :job "
+        "WHERE receipt_id = :batch",
+        {"job": job_id, "batch": batch_id},
+    )
+
+    assert refused[0] == "23514"
+    pending = client.get(f"/api/source-file-batches/{batch_id}").json()
+    assert [entry["status"] for entry in pending["files"]] == ["pending"]
+
+
 def test_the_batch_routes_are_denied_to_a_delegated_credential(delegated):
     client, _ = delegated
     secret, _ = _mint(client)
@@ -172,6 +430,7 @@ def test_the_batch_routes_are_denied_to_a_delegated_credential(delegated):
 
     for method, path, body in (
         ("POST", "/api/source-file-batches", {"source_profile_revision_id": str(batch), "rows": []}),
+        ("POST", f"/api/source-file-batches/{batch}/ingest", None),
         ("GET", f"/api/source-file-batches/{batch}", None),
     ):
         denied = client.request(

@@ -462,8 +462,8 @@ frequent first, each with its labels. A split in another workspace is the generi
 
 Decided for #2046. Moving a team off spreadsheets means ingesting hundreds of files of one
 reviewed layout. `POST /api/source-file-batches` runs the command `source_files.batch`
-with the staged routes' role and visibility; it and the batch read are denied to
-delegated credentials. It takes one approved `source_profile_revision_id`, `rows` and
+with the staged routes' role and visibility; it and the two batch routes below are denied
+to delegated credentials. It takes one approved `source_profile_revision_id`, `rows` and
 `experiment_etags`. A row names one staged file, a `timezone`, and at most one of
 `run_id`, `destination` (a planned unit) and `new_run_name`; the server never derives a
 place from a file name. It takes at most 1,000 rows; more is
@@ -483,13 +483,32 @@ whose bytes are a duplicate, as the listing names them, needs no place and is re
 skipped with code `duplicate_ingested` or `duplicate_staged`.
 
 The command records each row in `source_file_batch_files` under its receipt, whose id is
-the batch id, and ingests nothing. A row's plan never changes and its outcome is written
-once, and the database requires its receipt to be a `source_files.batch` receipt of its
-workspace.
+the batch id, with its place, `run`, `unit` or `new_run` (none for a skipped duplicate),
+and ingests nothing. Deleting a row's run, or its unit or that unit's study, clears the
+row's reference and keeps the row and its place. A queued row goes with its data source,
+so deleting the run its file was read into deletes it.
 
-`GET /api/source-file-batches/{batch_id}` returns each row in order with its place, run,
-job and status (`pending`, `ingesting`, `ingested`, `failed` or `skipped`) and, for a
-failed or skipped row, its reason: the code, and for a failed job the message the job
-detail shows and the row, column and cell it names. It counts each status and groups the
-reasons by status and code, the most frequent first. A batch in another workspace is the
-generic `404`.
+`POST /api/source-file-batches/{batch_id}/ingest` runs the next 25 pending rows in row
+order, each as its own `uploads.create` command with its own receipt (key
+`<batch>:<position>`) that promotes the staged file as `POST /api/upload` does and queues
+its own ingestion job. That command first repeats the plan's duplicate check: a file whose
+bytes a data source in the workspace now holds is recorded as skipped with
+`duplicate_ingested`. It then checks the row's place again; a refusal records the row as
+refused with the refusal's code (`not_found` when its run or unit is gone,
+`staged_file_missing` when the staged bytes are gone) and the next row runs. A unit row's
+job carries a destination intent under the batch's receipt, so an intent expects its study
+at the revision the batch saw plus the bindings of its own batch already published, as a
+split's do. The client calls the route again while rows are pending.
+
+A row's plan never changes, except that a deleted run's or unit's reference becomes null,
+and its outcome is written once. The database requires a row's receipt to be a
+`source_files.batch` receipt of its workspace, its staged file to be in its workspace when
+it is planned, a queued row to name its data source, and a batch's intent to name a job its
+batch recorded.
+
+`GET /api/source-file-batches/{batch_id}`, as the ingest route also answers, returns each
+row in order with its place, run, job and status (`pending`, `ingesting`, `ingested`,
+`failed` or `skipped`) and, for a failed or skipped row, its reason: the code, and for a
+failed job the message the job detail shows and the row, column and cell it names. It
+counts each status and groups the reasons by status and code, the most frequent first. A
+batch in another workspace is the generic `404`.

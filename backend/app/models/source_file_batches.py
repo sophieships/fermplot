@@ -32,6 +32,7 @@ class BatchFileOutcome(StrEnum):
 
     QUEUED = "queued"
     SKIPPED = "skipped"
+    REFUSED = "refused"
 
 
 def _same_workspace(

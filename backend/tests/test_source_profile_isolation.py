@@ -128,6 +128,7 @@ def test_another_workspaces_revision_and_batch_are_not_found_to_list_plan_or_ing
         ),
         plan(stranger, own),
         client.get(f"/api/source-file-batches/{batch_id}", headers=stranger),
+        client.post(f"/api/source-file-batches/{batch_id}/ingest", headers=stranger),
     ]
 
     assert [(row.status_code, row.json()) for row in hidden] == [NOT_FOUND] * len(hidden)

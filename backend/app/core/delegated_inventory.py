@@ -236,6 +236,7 @@ DENIED_OPERATIONS: frozenset[str] = frozenset(
         "POST /api/source-files/{source_file_id}/split",
         "GET /api/source-file-splits/{split_id}",
         "POST /api/source-file-batches",
+        "POST /api/source-file-batches/{batch_id}/ingest",
         "GET /api/source-file-batches/{batch_id}",
         "GET /api/source-profiles",
         "POST /api/source-profiles",

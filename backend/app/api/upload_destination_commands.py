@@ -50,10 +50,14 @@ def queue_destination_ingestion(
     timezone: str | None,
     experiment: Experiment,
     unit_id: uuid.UUID,
+    receipt_id: uuid.UUID | None = None,
+    expected_record_revision: int | None = None,
 ) -> IngestionJob:
     """Queue a new source's ingestion with the intent its worker binds to a planned unit.
 
-    The intent expects the experiment at its revision when the command commits.
+    The intent names the command's receipt and expects the experiment at its revision
+    when the command commits, unless it is given the receipt of the batch that planned it
+    and the revision the batch saw.
     """
     intent_id = uuid.uuid4()
     job = queue_ingestion(
@@ -74,8 +78,12 @@ def queue_destination_ingestion(
             run_id=source.run_id,
             experiment_id=experiment.id,
             unit_id=unit_id,
-            receipt_id=context.receipt_id,
-            expected_record_revision=experiment.record_revision,
+            receipt_id=receipt_id or context.receipt_id,
+            expected_record_revision=(
+                experiment.record_revision
+                if expected_record_revision is None
+                else expected_record_revision
+            ),
             **initiating_authority_fields(context.actor),
         )
     )

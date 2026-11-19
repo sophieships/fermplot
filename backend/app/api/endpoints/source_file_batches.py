@@ -1,4 +1,4 @@
-"""Planning a batch of staged files and reading what became of each."""
+"""Planning a batch of staged files, ingesting it a step at a time, and reading what became."""
 
 from uuid import UUID
 
@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.api.command_routes import BodyLimit, no_store_route
 from app.api.refusals import coded_refusal, refusal_responses, validation_responses
 from app.api.source_file_batch_commands import BATCH_INVALID, plan_batch
+from app.api.source_file_batch_ingest import ingest_step
 from app.core.authorization import active_workspace, require_workspace_technician
 from app.core.commands import require_idempotency_key
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
@@ -89,7 +90,7 @@ def plan_source_file_batch(
     Each row sends one staged file the revision matches exactly to an existing run, a
     planned unit or a new run. Every row is checked before anything is written, and a
     refusal names each failing row. A file whose bytes are already in the workspace is
-    skipped. Nothing is ingested yet.
+    skipped. Nothing is ingested until the batch's ingest steps run.
     """
     if len(body.rows) > BATCH_ROWS_MAX:
         raise Refusal(
@@ -103,6 +104,33 @@ def plan_source_file_batch(
         idempotency_key=idempotency_key,
         body=body,
     )
+
+
+@router.post(
+    "/source-file-batches/{batch_id}/ingest",
+    response_model=SourceFileBatchRead,
+    operation_id="ingest_source_file_batch",
+    responses={
+        **_NOT_FOUND,
+        **refusal_responses(409, "The upload volume cannot hold a file", _CODED),
+        **validation_responses(coded_refusal(INVALID_REQUEST)),
+    },
+    dependencies=[Depends(require_workspace_technician)],
+)
+@limiter.limit(WRITE_LIMIT)
+def ingest_source_file_batch(
+    request: Request,
+    batch_id: UUID,
+    actor: Principal = Depends(require_workspace_technician),
+    db: Session = Depends(get_db),
+):
+    """Run the upload command of each of the batch's next pending files, then read it.
+
+    Each file is its own upload command, receipt and ingestion job, so one refused file
+    is recorded with its code and the others go on. Call again while files are pending.
+    """
+    ingest_step(request, db, actor, batch_id)
+    return batch_outcome(db, active_workspace(actor).id, batch_id)
 
 
 @router.get(
