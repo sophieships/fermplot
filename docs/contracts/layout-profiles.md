@@ -588,13 +588,14 @@ first, or an error or a formula with no cached value, and no other row past the 
 holds a reading with a blank time. Its `columns` holds the label column: the first whose
 cell in every such row is a text that reads as no number or time and is the text the
 executor compares (a typed workbook cell, such as a duration, is compared by its stored
-text, not as it is shown), and that holds none of those texts, compared the same way, in a
-row of the table with a time in any time column, in another row past the drafted table
-with a cell outside that column and the unread columns, or, when rows past the table are
-labelled, in a row above the drafted header, which the executor reads when it finds the
-header earlier. Leaving the rows unread so drops no reading the draft sees. When no column
-labels the rows past the table with the table's own, the label column is sought for the
-table's own alone, and a row past the table still refuses. Its `unread` option sets
+text, not as it is shown, and an error cell by its error text), and that holds none of
+those texts, compared the same way, in a row of the table with a time in any time column,
+in another row past the drafted table with a cell outside that column and the unread
+columns, or, when rows past the table are labelled, in a row above the drafted header,
+which the executor reads when it finds the header earlier. Leaving the rows unread so
+drops no reading the draft sees. When no column labels the rows past the table with the
+table's own, the label column is sought for the table's own alone, and a row past the
+table still refuses. Its `unread` option sets
 `unread_rows` to that column and those texts; its `read` option keeps the rows and has no
 `sets`. Its evidence is the label cells of the first five such rows. When no column labels
 them so, no question is asked and the file refuses with `time_missing`. Such a row is
