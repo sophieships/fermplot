@@ -9,11 +9,12 @@ This inventory places every machine in
 hand-written guard, or left implicit. Paths are relative to `backend/app/`; migrations are named by number in
 `backend/alembic/versions/`.
 
-The evidence's 42 that remain are 5 declared, 17 enforced by a hand-written guard and 20
+The evidence's 40 that remain are 4 declared, 16 enforced by a hand-written guard and 20
 left implicit (11 backend, and 9 frontend in "Frontend client machines"); the census's
-seven that remain are 2 enforced by a hand-written guard and 5 left implicit, 49 in all. Source
-profile revisions, added since, are enforced by a hand-written guard, and the job is declared, 51 in
-all. A materialization request is a job, and its row has no states of its own. The analysis run row is
+seven that remain are 2 enforced by a hand-written guard and 5 left implicit, 47 in all. Source
+profile revisions, added since, are enforced by a hand-written guard, and the job is declared, 49 in
+all. A materialization request and a response job are jobs, and their subject rows have no
+states of their own. The analysis run row is
 not a machine, and states computed on read (artifact data, definition and render state,
 report source and pin state, board citation state, prepared refresh status,
 readiness status) have no stored moves and are not placed.
@@ -25,9 +26,8 @@ readiness status) have no stored moves and are not placed.
 | Run | `RUN_STATUS` (`core/run_status.py`) | `fermplot_guard_run_status` (0052) |
 | Ingestion job, uploaded file | `INGESTION_JOB`, `UPLOADED_FILE` (`core/ingestion_status.py`) | `fermplot_guard_ingestion_job_status`, `fermplot_guard_uploaded_file_status` (0057) |
 | Study | `EXPERIMENT_STATUS` (`core/experiment_status.py`) | `fermplot_guard_experiment_status` (0060) |
-| Response job | `RESPONSE_JOB` (`core/response_job_status.py`) | `fermplot_guard_response_job` (0023, 0064, 0068), queued-row CHECK (0071) |
-| Job | `JOB` (`core/job_status.py`) | `fermplot_guard_job` (0093); [jobs](jobs.md). A materialization request is the subject row of a job: `fermplot_guard_artifact_request` and `fermplot_check_artifact_request_outcome` (0094) keep it immutable and published exactly when its job succeeded |
-| Contained attempt, session, delegated credential | predicates only: `services/attempt_state.py`, `session_live`, `delegated_credential_live` | hand-written guards, below |
+| Job | `JOB` (`core/job_status.py`) | `fermplot_guard_job` (0093); [jobs](jobs.md). A materialization request is the subject row of a job: `fermplot_guard_artifact_request` and `fermplot_check_artifact_request_outcome` (0094) keep it immutable and published exactly when its job succeeded. A response job's `response_jobs` row is too: `fermplot_guard_response_job` and `fermplot_check_response_job_outcome` (0096) keep it immutable but for its result, set once, and with a result exactly when its job succeeded |
+| Preview attempt, session, delegated credential | predicates only: `services/attempt_state.py`, `session_live`, `delegated_credential_live` | hand-written guards, below |
 
 `backend/tests/test_status_machines.py` makes every listed and unlisted move of each
 declared machine against the database.
@@ -36,7 +36,7 @@ declared machine against the database.
 
 A machine has a `StateMachine` declaration when its catalogue entry had no move check in
 the database and several writers move it: runs, ingestion jobs, uploaded files, studies
-and response jobs. A machine whose rows a hand-written trigger already compared old with
+and jobs. A machine whose rows a hand-written trigger already compared old with
 new kept that trigger, because each one also checks what literal pairs cannot (identity
 that never changes, a revision that advances, exit proof written once, a finished row
 frozen), and a generated pair guard beside it would be a second copy of the same moves.
@@ -44,7 +44,6 @@ A machine with neither is under "Left implicit".
 
 | Machine | Guard (migration) | What it refuses beyond a move |
 |---|---|---|
-| Contained attempt (response) | `fermplot_guard_response_job_attempt` (0023) | changed identity or child, a lease or heartbeat moved back, cancellation or exit proof rewritten, a finished attempt changed, any edit after release |
 | Preview attempt | `fermplot_guard_scientific_preview_attempt` (0026, 0027) | changed identity, a finished preview changed, any edit after release |
 | Preview payload delivery | `fermplot_guard_scientific_preview_attempt` (0027) | a payload written back onto a finished preview, any edit of a released preview but clearing its payload and size; `release_preview_payload` (`services/response_preview.py`) clears it on the first read, so a payload is delivered at most once |
 | Active pilot catalogue plan | `fermplot_guard_active_pilot_plan`, singleton CHECK (0023); registrations are immutable (`fermplot_refuse_change`, 0023) | a delete, an update whose `control_revision` does not advance by one, a second control row; `activate_registration` (`services/pilot_catalogue_plans.py`) moves the pointer under the row lock and audits it |
@@ -92,7 +91,7 @@ paths are relative to `frontend/src/`.
 
 | Machine | What enforces it | Why it has no declaration | Tracking |
 |---|---|---|---|
-| Response job cancel request: `running` with `cancel_requested_at` | `fermplot_guard_response_job` keeps the marker once set; the queued-row CHECK (0071) refuses it on a `queued` job; the claims, `finalize_attempt` and the publication fence read it | `RESPONSE_JOB` declares `state` only; `cancel_job` (`services/response_jobs.py`) sets the marker under the row lock | none |
+| Job cancel request: `running` with `cancel_requested_at` | `fermplot_guard_job` keeps the marker once set; `chk_jobs_outcome` (0093) refuses it on a `queued` job; the heartbeat, `release` and `finish` read it | `JOB` declares `state` only; `request_cancel` (`services/jobs.py`) sets the marker under the row lock | none |
 | Ingestion failure flag and kind | application code; no CHECK on `terminal_failure` or `failure_kind` | `terminal_failure` repeats `status = 'dead_letter'`; `failure_kind` reaches the API as an open string | none |
 | Upload failure cause | application code: `upload_metadata.ingestion_error` and `ingestion_error_code` | a sub-state of `UPLOADED_FILE`, set by the worker and the demotion and cleared in two places | none |
 | Operator-retried flag | application code: `step_details.worker.operator_retry` | set once by `operator_retry` (`workers/ingestion.py`), never cleared, read when a later attempt publishes | none |
@@ -104,7 +103,7 @@ paths are relative to `frontend/src/`.
 | Machine | Holder | What enforces it | Tracking |
 |---|---|---|---|
 | Job thread set | `workers/job_threads.py` | the worker's `stopping` event; a thread's death ends the process | none |
-| Reaper ownership | `workers/response_watchdog.py` | token fences and the attempts its own job threads run | none |
+| Reaper ownership | `JobReaper` (`workers/job_loop.py`), `workers/preview_watchdog.py` | lease token fences, and the claims and previews its own loops run | none |
 | Ingestion worker thread set | `workers/__main__.py` | one `stopping` event; a thread's death ends the process (`workers/thread_death.py`) | #1943 |
 | Ingestion lease heartbeat | `workers/ingestion.py` | the fenced final write | none |
 | Ingestion queue wakeup | `workers/ingestion.py` | every state has an exit | none |

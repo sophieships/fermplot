@@ -432,6 +432,6 @@ The ruff allowlist, by reason:
   `app/services/pilot_catalogue_plans.py`, `app/services/prepared_study.py`,
   `app/services/response_history.py`, `app/services/response_input_discovery.py`,
   `app/services/response_preview.py`, `app/services/retained_execution.py`,
-  `app/workers/response_child.py`.
+  `app/workers/response_control.py`.
 - HTTP transport: `app/mcp/client.py`, `app/mcp/tools.py`.
 - Log lines and spreadsheet cells: `app/core/performance.py`, `app/services/csv_safety.py`.

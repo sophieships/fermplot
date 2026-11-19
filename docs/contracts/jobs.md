@@ -9,9 +9,10 @@ A job is one piece of background work a command asked for. Every job is one row 
 `app/services/jobs.py` the request side (enqueue, cancel, read) and
 `app/workers/job_queue.py` the worker side (claim, heartbeat, finish, release, reap).
 `app/workers/job_kinds.py` registers what each kind runs and its limits, and
-`app/workers/job_loop.py` runs each kind on a worker thread. Artifact materialization is
-the first kind ([artifacts](artifacts.md), "Typed asynchronous materialization");
-response jobs and ingestion keep their own tables until each moves here.
+`app/workers/job_loop.py` runs each kind on a worker thread. The kinds are artifact
+materialization ([artifacts](artifacts.md), "Typed asynchronous materialization") and
+scalar response jobs ([scientific response jobs](scientific-response-jobs.md)); ingestion
+keeps its own table until it moves here.
 
 ## The row
 
@@ -25,7 +26,7 @@ response jobs and ingestion keep their own tables until each moves here.
 - `dedupe_key` names the work. A workspace holds at most one `queued` or `running` job
   of a kind with the same key; a second enqueue answers `409 job_already_live` with the
   holder's id. Once the holder ends, the key is free again.
-- The job records the principal and credential that asked for it, as response jobs do.
+- The job records the principal and credential that asked for it.
 - `control_revision` advances by one on each state change and when cancellation is
   requested. Heartbeats do not touch it.
 
@@ -123,12 +124,16 @@ at a time and calls the kind's body in the worker process, with a watch thread b
 - A body still running one grace period after its wall deadline ends the worker process
   with exit code 70, and the reaper of the restarted worker recovers the job.
 - The reaper thread calls `reap` every pass, on its own connection, after the pass over
-  response attempts and previews. It leaves the claims the loops of its own process are
+  previews. It leaves the claims the loops of its own process are
   running.
 
 Each worker transaction goes through `transact` (`job_queue.py`), which runs it with the
 command statement and lock timeouts and commits it. A timeout skips that heartbeat or
 loop pass; the lease bounds what a missed heartbeat can cost.
+
+A kind may say it is disabled; a claim then takes none of its jobs, and they wait
+`queued`. A kind may configure its policy and body from the environment when the worker
+starts, and a setting it refuses stops the worker from starting.
 
 A kind may register three hooks. `admit` runs in the claim's transaction with the locked
 job and may refuse it; the claim then tries the workspace's next due job, up to 16 of
