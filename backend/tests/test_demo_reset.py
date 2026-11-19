@@ -9,18 +9,24 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from unittest.mock import MagicMock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.db.corpus.workspace_lock import workspace_corpus_lock
+from app.db.seeds.workspaces import (
+    COMPANY_HISTORY_ID,
+    COMPANY_SCIENTIST_USER_ID,
+    DEVELOPMENT_SANDBOX_ID,
+)
 from app.models.domain import (
     AnalysisResult,
     AnalysisRun,
     Run,
     ScientificInputManifest,
+    UploadedFile,
     Workspace,
 )
 from app.services import retained_storage
@@ -28,6 +34,13 @@ from app.services.retained_storage import RetainedStorageError, retained_file_ex
 from scripts.synth_data.demo_reset import (
     _workspace_orphan_directories,
     reset_workspace,
+)
+from tests.planning_fixtures import planning as planning
+from tests.source_file_split_fixtures import (
+    _plate,
+    _split,
+    _staged,
+    splitting as splitting,
 )
 
 
@@ -178,3 +191,45 @@ def test_reset_refuses_a_workspace_whose_runs_pin_retained_evidence(requires_pos
     finally:
         db.close()
         engine.dispose()
+
+
+@pytest.mark.integration
+def test_reset_removes_a_split_uploads_original_and_no_other_workspaces_file(
+    planning, splitting, api_client, principal_factory, tmp_path
+):
+    _, engine, developer = planning
+    company = principal_factory(
+        "scientist",
+        id=COMPANY_SCIENTIST_USER_ID,
+        display_name="Company Scientist",
+        principal_type="user",
+        roles=["scientist"],
+        workspace_id=COMPANY_HISTORY_ID,
+        workspace_slug="fictional-company-history",
+        workspace_name="Company",
+    )
+    originals = {}
+    for principal, wells in ((company, ["B01", "B02"]), (developer, ["A01", "A02"])):
+        client = api_client(principal=principal)
+        staged_id = _staged(client, _plate(wells))
+        rows = [{"series": well, "new_run_name": f"Plate {well}"} for well in wells]
+        split = _split(client, staged_id, rows)
+        assert split.status_code == 202, split.text
+        with Session(engine) as db:
+            originals[principal.active_workspace.id] = (
+                tmp_path / db.get(UploadedFile, UUID(staged_id)).file_path
+            )
+    other = originals[COMPANY_HISTORY_ID]
+    other_bytes = other.read_bytes()
+    assert originals[DEVELOPMENT_SANDBOX_ID].is_file()
+
+    with Session(engine) as db:
+        workspace = db.get(Workspace, DEVELOPMENT_SANDBOX_ID)
+        inventory = reset_workspace(
+            db, workspace=workspace, confirmation=f"RESET {workspace.slug}", storage_root=tmp_path
+        )
+
+    assert inventory.counts["data_sources"] == 2
+    assert inventory.cleanup_errors == []
+    assert not originals[DEVELOPMENT_SANDBOX_ID].exists()
+    assert other.read_bytes() == other_bytes
