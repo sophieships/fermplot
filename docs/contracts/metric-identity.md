@@ -53,7 +53,9 @@ workspace ingestion path does not introduce a private `MeasurementType` family.
 ### Versioning strategy
 
 - Use mutable `MeasurementType` rows plus a `MetricRevision` history table.
-- Every metric edit writes a revision snapshot before the change is applied.
+- Every metric edit writes a revision snapshot before the change is applied. The snapshot
+  holds the sub-metric links (child code and priority), so a hierarchy-only edit shows what
+  changed.
 - `#188` must reuse this revision mechanism instead of introducing a second `MetricVersion` system.
 
 ### Historical references

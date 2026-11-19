@@ -216,13 +216,13 @@ def adopt_canonical_units(
             metric = metrics[change["code"]]
             target = targets[metric.id][1]
             assert target is not None, "a plan only changes a metric to a unit it names"
-            before = metric_snapshot(metric)
+            before = metric_snapshot(db, metric)
             stage_metric_revision(db, metric, actor, before, change_note=f"Canonical plan {digest}")
             metric.default_unit_id = target.id
             if not log_event(
                 db, ctx=ctx, action=AuditAction.UPDATE, target_type=TargetType.METRIC,
                 target_id=str(metric.id), before=before,
-                after={**metric_snapshot(metric), "plan_sha256": digest},
+                after={**metric_snapshot(db, metric), "plan_sha256": digest},
             ):
                 raise RuntimeError("Canonical catalog audit was not staged")
         db.flush()

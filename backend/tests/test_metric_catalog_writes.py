@@ -181,6 +181,29 @@ def test_update_replaces_sub_metrics(client):
     _audit(after, "update")
 
 
+def test_a_sub_metric_only_edit_records_the_hierarchy_before_and_after(client):
+    parent = create_metric("cw_parent")
+    link_sub_metric(parent, create_metric("cw_child"), 1)
+    create_metric("cw_other")
+
+    response = client.put(
+        "/api/metrics/cw_parent",
+        json={"sub_metrics": [{"code": "cw_other", "priority": 1}, {"code": "cw_child", "priority": 2}]},
+    )
+
+    assert response.status_code == 200, response.text
+    (revision,) = client.get("/api/metrics/cw_parent/history").json()
+    (row,) = _audit(catalog_state(), "update")
+    assert revision["snapshot"]["sub_metrics"] == [{"code": "cw_child", "priority": 1}]
+    assert row.before_json == revision["snapshot"]
+    assert row.after_json["sub_metrics"] == [
+        {"code": "cw_other", "priority": 1}, {"code": "cw_child", "priority": 2}
+    ]
+    assert {k: v for k, v in row.after_json.items() if k != "sub_metrics"} == {
+        k: v for k, v in row.before_json.items() if k != "sub_metrics"
+    }
+
+
 def test_update_resending_the_stored_sub_metrics_writes_nothing(client):
     parent = create_metric("cw_parent")
     link_sub_metric(parent, create_metric("cw_child"), 1)

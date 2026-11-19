@@ -159,7 +159,7 @@ def _record_metric_change(
         target_type=TargetType.METRIC,
         target_id=str(metric.id),
         before=before,
-        after=metric_snapshot(metric),
+        after=metric_snapshot(db, metric),
         strict=True,
     )
 
@@ -257,7 +257,7 @@ def update_metric_quality_rules(
         if canonical_bytes(metric.quality_rules, UTF8_COMPACT) != canonical_bytes(
             rules, UTF8_COMPACT
         ):
-            before = metric_snapshot(metric)
+            before = metric_snapshot(db, metric)
             metric.quality_rules = rules
             stage_metric_revision(db, metric, actor, before)
             log_event(
@@ -342,7 +342,7 @@ def create_metric(
             action=AuditAction.CREATE,
             target_type=TargetType.METRIC,
             target_id=str(metric.id),
-            after=metric_snapshot(metric),
+            after=metric_snapshot(db, metric),
             strict=True,
         )
         db.refresh(metric)
@@ -363,7 +363,7 @@ def _stage_metric_update(
     db: Session, actor: Principal, audit: AuditContext, code: str, metric_data: MetricUpdate
 ) -> MetricResponse:
     metric = get_metric_or_404(code, db)
-    pre_change_snapshot = metric_snapshot(metric)
+    pre_change_snapshot = metric_snapshot(db, metric)
     update_data = metric_data.model_dump(exclude_unset=True)
     update_data.pop("sub_metrics", None)
     skipped_fields: list[tuple[str, str]] = []
@@ -440,7 +440,7 @@ def delete_metric(
         metric = get_metric_or_404(code, db)
         if not metric.is_active:
             return
-        before = metric_snapshot(metric)
+        before = metric_snapshot(db, metric)
         metric.is_active = False
         _record_metric_change(
             db, actor, audit, metric, before, AuditAction.DELETE,
@@ -470,7 +470,7 @@ def review_metric(
     def stage() -> MetricResponse:
         metric = get_metric_or_404(code, db)
         if not metric.is_reviewed:
-            before = metric_snapshot(metric)
+            before = metric_snapshot(db, metric)
             metric.is_reviewed = True
             _record_metric_change(
                 db, actor, audit, metric, before, AuditAction.REVIEW,
