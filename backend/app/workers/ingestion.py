@@ -1278,10 +1278,8 @@ class IngestionWorker:
         )
 
     def _commit(self) -> None:
-        """Commit when backed by a real session; lightweight doubles may only flush."""
-        commit = getattr(self._db, "commit", None)
-        if callable(commit):
-            commit()
+        """Commit the worker session."""
+        self._db.commit()
 
     def _rollback(self) -> None:
         """End the read transaction a control read leaves open when it finds no work.
@@ -1541,8 +1539,6 @@ class IngestionWorker:
             self._commit()
             return
         persistent_job = get(IngestionJob, job_id)
-        if persistent_job is None and not callable(getattr(self._db, "commit", None)):
-            persistent_job = job
         if persistent_job is None:
             logger.error(
                 "Cannot persist failure for ingestion job %s after rollback; row missing",
