@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy.orm import Session
 
+from app.core.assay_rows import Censoring
 from app.core.elapsed import elapsed_hours
 from app.models.domain import (
     AcquisitionSourceSegment,
@@ -125,6 +126,7 @@ def create_assay_result(
     catalogue_fingerprint: str,
     measurement_type_version: int | None = None,
     value_numeric: float | None = None,
+    censoring: Censoring | None = None,
     value_text: str | None = None,
     value_json: dict[str, Any] | list[Any] | None = None,
     method: str | None = None,
@@ -193,6 +195,7 @@ def create_assay_result(
             else None
         ),
         value_numeric=value_numeric,
+        censoring=censoring,
         canonical_value_numeric=canonical_value,
         value_text=value_text,
         value_json=value_json,

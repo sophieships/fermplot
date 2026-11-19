@@ -1656,6 +1656,7 @@ class IngestionPipeline:
                 resolver=resolver,
                 catalogue_fingerprint=unit_fingerprints[str(metric.id)],
                 value_numeric=row.value,
+                censoring=row.censoring,
                 method=row.method,
                 preparation=row.preparation,
                 dilution_factor=row.dilution_factor,

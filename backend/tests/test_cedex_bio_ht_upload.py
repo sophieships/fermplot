@@ -29,6 +29,10 @@ V5_TESTS = (
 ).split()
 V6 = "roche_cedex_bioht_example04.txt"
 V7 = "roche_cedex_bioht_v7_example_01.txt"
+V7_TESTS = (
+    "GLN2B AC2B ASPB GLC3B GLU2B IGGHB LAC2B LDH2D NAB NH3B PHO2B PYRB KB FE2D TP2B GLYB CA2B "
+    "MG2B ASNLB LDH2B"
+).split()
 V7_DILUTION = "roche_cedex_bioht_v7_dilution_and_replicates.txt"
 V6_MAP = {"ODB": "od_600", "AC2B": "acetate_conc", "GLC3B": None}
 
@@ -71,8 +75,10 @@ def _job(client, api_key, job_id) -> dict:
     return response.json()
 
 
-def _ingest(client, api_key, run_id, name, analytes, *, refusal=None) -> dict:
-    response = _upload(client, api_key, run_id, name, assay_reader=_reader(analytes))
+def _ingest(client, api_key, run_id, name, analytes, *, refusal=None, payload=None) -> dict:
+    response = _upload(
+        client, api_key, run_id, name, payload=payload, assay_reader=_reader(analytes)
+    )
     assert response.status_code == 202, response.text
     _run_worker(refusal)
     return _job(client, api_key, response.json()["job_id"])
@@ -152,7 +158,7 @@ def test_a_v6_export_creates_untimed_samples_whose_results_keep_their_measuremen
     (source,) = _sources(run_id)
     assert (source.source_kind, source.parser_version, source.interpretation_timezone) == (
         "assay",
-        "fermplot_cedex_bio_ht_v1",
+        "fermplot_cedex_bio_ht_v2",
         "Europe/Berlin",
     )
     assert json.loads(source.interpretation_options) == {
@@ -287,13 +293,6 @@ def test_the_same_export_under_a_changed_analyte_map_on_the_same_run_conflicts(i
     ("name", "analytes", "refusal", "code", "message"),
     [
         (
-            V7,
-            {"GLN2B": "glutamine_conc", "AC2B": "acetate_conc"},
-            "is not a number",
-            "value_not_numeric",
-            "Row 3, column 'result': '< 10.04' is not a number.",
-        ),
-        (
             V6,
             {**V6_MAP, "GLC3B": "glucose"},
             "not convertible",
@@ -328,6 +327,99 @@ def test_an_export_the_run_cannot_take_fails_the_job_naming_the_row(
         code,
     )
     assert detail["safe_error_message"] == message
+    assert _read_back(client, ingest_env, run_id) == ({}, [])
+
+
+def _edited(name: str, edits: dict[tuple[int, int], str]) -> bytes:
+    lines = (ANALYSERS / name).read_bytes().split(b"\n")
+    for (line, position), text in edits.items():
+        cells = lines[line - 1].split(b"\t")
+        cells[position] = text.encode()
+        lines[line - 1] = b"\t".join(cells)
+    return b"\n".join(lines)
+
+
+def test_a_censored_result_is_stored_as_its_converted_bound_and_withheld_from_run_reads(
+    ingest_env, client
+):
+    adopt_default_units(
+        {
+            "glutamine_conc": "mM",
+            "acetate_conc": "g/L",
+            "product_concentration": "g/L",
+            "glucose": "g/L",
+            "lactate_conc": "g/L",
+        }
+    )
+    run_id = create_run("cedex-bio-ht-censored")
+    read = {
+        "GLN2B": "glutamine_conc",
+        "AC2B": "acetate_conc",
+        "IGGHB": "product_concentration",
+        "TP2B": "glucose",
+        "ASNLB": "lactate_conc",
+    }
+    payload = _edited(V7, {(2, 9): "> TEST RNG", (7, 10): "≤ 80", (16, 10): "≥ 4.00"})
+    unread = dict.fromkeys(V7_TESTS)
+
+    detail = _ingest(client, ingest_env, run_id, V7, unread | read, payload=payload)
+
+    assert detail["status"] == "completed", detail
+    headers = {"X-Api-Key": ingest_env}
+    listed = client.get(f"/api/runs/{run_id}/assay-results", headers=headers).json()
+    assert sorted(
+        (
+            result["metadata"]["source_row_number"],
+            result["metric_code"],
+            result["value_numeric"],
+            result["unit_symbol"],
+            result["canonical_value_numeric"],
+            result["censoring"],
+            result["quality"],
+        )
+        for result in listed["assay_results"]
+    ) == [
+        (2, "glutamine_conc", 0.241, "mM", 0.241, None, "suspect"),
+        (3, "acetate_conc", 10.04, "mg/L", 10.04 / 1000, "left", "suspect"),
+        (7, "product_concentration", 80.0, "mg/L", 80 / 1000, "left", "suspect"),
+        (16, "glucose", 4.0, "g/L", 4.0, "right", "suspect"),
+        (20, "lactate_conc", 0.264, "g/L", 0.264, "right", "suspect"),
+    ]
+    data = client.get(
+        f"/api/runs/{run_id}/data",
+        params={"series_representation": "acquisition-v1", "metrics": list(read.values())},
+        headers=headers,
+    )
+    assert data.status_code == 200, data.text
+    assert sorted(
+        (row["variable_name"], row["ineligibility_reason"], row["count"])
+        for row in data.json()["assay_eligibility_exclusions"]
+    ) == [
+        ("acetate_conc", "result_censored", 1),
+        ("glucose", "result_censored", 1),
+        ("lactate_conc", "result_censored", 1),
+        ("product_concentration", "result_censored", 1),
+    ]
+
+
+def test_a_sign_before_anything_but_a_number_still_fails_the_job_naming_the_cell(
+    ingest_env, client
+):
+    run_id = create_run("cedex-bio-ht-not-a-bound")
+    payload = _edited(V7, {(3, 10): "<< 10.04"})
+
+    detail = _ingest(
+        client,
+        ingest_env,
+        run_id,
+        V7,
+        dict.fromkeys(V7_TESTS) | {"AC2B": "acetate_conc"},
+        refusal="is not a number",
+        payload=payload,
+    )
+
+    assert (detail["status"], detail["error_code"]) == ("dead_letter", "value_not_numeric")
+    assert detail["safe_error_message"] == "Row 3, column 'result': '<< 10.04' is not a number."
     assert _read_back(client, ingest_env, run_id) == ({}, [])
 
 

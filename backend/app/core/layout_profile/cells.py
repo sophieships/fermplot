@@ -6,6 +6,7 @@ import math
 import re
 from datetime import UTC, datetime, timedelta
 
+from app.core.assay_rows import Censoring
 from app.core.layout_profile.grammar import (
     Elapsed,
     ElapsedHms,
@@ -45,6 +46,7 @@ TIMESTAMP_PATTERNS: dict[TimestampFormat, re.Pattern[str]] = {
     "mm/dd/yyyy hh:mm": re.compile(rf"{_MONTH}/{_DAY}/{_YEAR}{_CLOCK}", re.ASCII),
 }
 _BRACKETS = {")": "(", "]": "["}
+_BOUNDS: dict[str, Censoring] = {"<": "left", "≤": "left", ">": "right", "≥": "right"}
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
 
@@ -100,6 +102,23 @@ def read_value(text: str, decimal: str) -> float:
     if value is None:
         raise CellRejected(VALUE_NOT_NUMERIC, "is not a number")
     return value
+
+
+def read_result(text: str, decimal: str, *, censored: bool) -> tuple[float, Censoring | None]:
+    """Return the number a non-missing result cell writes, and its censoring.
+
+    With ``censored``, a leading ``<`` or ``≤`` makes the number after it a reporting
+    bound the true value is below (``left``), and ``>`` or ``≥`` one it is above
+    (``right``). The number reads as :func:`read_value` reads a cell.
+
+    Raises:
+        CellRejected: ``non_finite_value`` or ``value_not_numeric``.
+    """
+    token = text.strip()
+    censoring = _BOUNDS.get(token[:1]) if censored else None
+    if censoring is None:
+        return read_value(text, decimal), None
+    return read_value(token[1:], decimal), censoring
 
 
 def elapsed_in_hours(value: float, unit: ElapsedUnit) -> float:

@@ -1,4 +1,4 @@
-"""Assay reader for Roche Cedex Bio HT result exports (``fermplot_cedex_bio_ht_v1``)."""
+"""Assay reader for Roche Cedex Bio HT result exports (``fermplot_cedex_bio_ht_v2``)."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from pydantic import AfterValidator, Field, StringConstraints
 
 from app.core.assay_reader_options import MAX_ANALYTES, MetricCode, ReaderOptions, stored_options
 from app.core.assay_rows import AssayRead, ParsedAssayRow
-from app.core.layout_profile.cells import CellRejected, read_value
+from app.core.layout_profile.cells import CellRejected, read_result
 from app.core.layout_profile.container import NUL, decode, nul_refusal, split_lines
 from app.core.layout_profile.executor import MAX_RECORDS
 from app.core.layout_profile.refusal import (
@@ -25,7 +25,8 @@ from app.core.layout_profile.samples import SAMPLE_CODE_CHARS
 from app.core.source_interpretation import CURRENT_TIMESTAMP_POLICY, SourceInterpretation
 from app.core.strict_timestamp import parse_iso, place_timestamp
 
-PARSER_VERSION = "fermplot_cedex_bio_ht_v1"
+PARSER_VERSION = "fermplot_cedex_bio_ht_v2"
+V1_PARSER_VERSION = "fermplot_cedex_bio_ht_v1"
 # The width of assay_results.method, which keeps the test code.
 TEST_CODE_CHARS = 100
 
@@ -66,6 +67,10 @@ class CedexBioHtOptions(ReaderOptions):
 
     reader: Literal["cedex_bio_ht"]
     analytes: dict[TestCode, MetricCode | None] = Field(min_length=1, max_length=MAX_ANALYTES)
+
+
+class _V1Options(CedexBioHtOptions):
+    parser_version: ClassVar[str] = V1_PARSER_VERSION
 
 
 @dataclass(frozen=True)
@@ -224,10 +229,13 @@ def _check_width(cells: list[str], index: int, width: int) -> None:
 class _Read:
     """One pass over the result rows of a file whose title row named its layout."""
 
-    def __init__(self, layout: _Layout, options: CedexBioHtOptions, zone: str | None) -> None:
+    def __init__(
+        self, layout: _Layout, options: CedexBioHtOptions, zone: str | None, *, censored: bool
+    ) -> None:
         self.layout = layout
         self.analytes = options.analytes
         self.zone = zone
+        self.censored = censored
         self.batch: tuple[str, int] | None = None
         self.rows: list[ParsedAssayRow] = []
 
@@ -303,7 +311,7 @@ class _Read:
             column_name=name,
         )
         try:
-            value = read_value(cells[layout.result], ".")
+            value, censoring = read_result(cells[layout.result], ".", censored=self.censored)
         except CellRejected as exc:
             raise self.refuse(
                 exc.code, exc.rule, index, layout.result, cells[layout.result]
@@ -323,6 +331,7 @@ class _Read:
             analyte=metric,
             value=value,
             unit=unit,
+            censoring=censoring,
             method=test,
             preparation=preparation,
             dilution_factor=None if dilution is None else float(dilution[2:]),
@@ -390,6 +399,8 @@ class CedexBioHtReader:
 
     parser_version = PARSER_VERSION
     timestamp_policy = CURRENT_TIMESTAMP_POLICY
+    options: ClassVar[type[CedexBioHtOptions]] = CedexBioHtOptions
+    censored: ClassVar[bool] = True
 
     @classmethod
     def read(cls, data: bytes, interpretation: SourceInterpretation) -> AssayRead:
@@ -403,15 +414,23 @@ class CedexBioHtReader:
                 interpretation is not one this reader reproduces, or the code of the
                 first rule the file breaks.
         """
-        options = stored_options(CedexBioHtOptions, interpretation)
+        options = stored_options(cls.options, interpretation)
         lines = split_lines(decode(data, "utf-8"))
         if any(NUL in line for line in lines):
             refusal = nul_refusal(((i, line.split("\t")) for i, line in enumerate(lines)), ())
             if refusal is not None:
                 raise refusal
         layout = _layout(lines)
-        read = _Read(layout, options, interpretation.timezone)
+        read = _Read(layout, options, interpretation.timezone, censored=cls.censored)
         for index, line in enumerate(lines[1:], start=1):
             if line.strip():
                 read.row(index, line.split("\t"))
         return AssayRead(columns=layout.fields, rows=read.rows)
+
+
+class CedexBioHtV1Reader(CedexBioHtReader):
+    """Read a source stored under ``fermplot_cedex_bio_ht_v1``, which refuses ``< 10.04``."""
+
+    parser_version = V1_PARSER_VERSION
+    options = _V1Options
+    censored = False

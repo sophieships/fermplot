@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Literal
+
+Censoring = Literal["left", "right"]
 
 
 @dataclass
@@ -15,6 +18,7 @@ class ParsedAssayRow:
     analyte: str
     value: float
     unit: str
+    censoring: Censoring | None = None
     sample_name: str | None = None
     sample_time_hours: float | None = None
     sample_ts_utc: datetime | None = None

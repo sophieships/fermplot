@@ -292,17 +292,65 @@ def test_a_file_that_breaks_a_rule_is_refused_naming_where(data, code, context, 
     assert safe_failure_message(refused, detail) == message
 
 
-def test_a_censored_result_refuses_the_file_at_its_row():
-    analytes: dict[str, str | None] = {code: code.lower() for code in V7_READ.split()}
+def test_a_censored_result_reads_as_its_bound_and_a_range_flag_alone_censors_nothing():
+    analytes = {code: code.lower() for code in (*V7_READ.split(), *V7_CENSORED)}
+    data = _edited(V7, 2, 9, "> TEST RNG")
 
-    code, detail = _refusal(_bytes(V7), {**analytes, **{c: c.lower() for c in V7_CENSORED}})
+    read = _read(data, analytes)
 
-    assert (code, detail["row"], detail["column"], detail["value"]) == (
-        "value_not_numeric",
-        3,
-        "result",
-        "< 10.04",
+    assert [
+        (row.row_number, row.value, row.censoring, row.quality, row.deviation_note)
+        for row in read.rows
+        if row.quality == "suspect"
+    ] == [
+        (2, 0.241, None, "suspect", "Cedex Bio HT flag '> TEST RNG'"),
+        (3, 10.04, "left", "suspect", "Cedex Bio HT flag '< TEST RNG'"),
+        (7, 80.0, "left", "suspect", "Cedex Bio HT flag '< TEST RNG'"),
+        (16, 4.0, "left", "suspect", "Cedex Bio HT flag '< TEST RNG'"),
+        (20, 0.264, "right", "suspect", "Cedex Bio HT flag '> TEST RNG'"),
+        (21, 2812.19, None, "suspect", "Cedex Bio HT flag 'v'"),
+    ]
+    assert {row.censoring for row in read.rows if row.quality == "good"} == {None}
+
+
+@pytest.mark.parametrize(
+    ("text", "value", "censoring"),
+    [
+        ("< 3.5", 3.5, "left"),
+        ("≤3.5E1", 35.0, "left"),
+        ("  >  0.25 ", 0.25, "right"),
+        ("≥ -1", -1.0, "right"),
+    ],
+)
+def test_a_leading_sign_makes_the_result_a_bound(text, value, censoring):
+    read = _read(_edited(V6, 2, 10, text), V6_MAP)
+
+    assert (read.rows[0].row_number, read.rows[0].value, read.rows[0].censoring) == (
+        2,
+        value,
+        censoring,
     )
+
+
+@pytest.mark.parametrize("text", ["<abc", "< ", "<<1", "~5", "<=5", "> 1,5", "≥"])
+def test_a_sign_before_anything_but_a_number_is_not_a_number(text):
+    refused, detail = _refusal(_edited(V6, 2, 10, text), V6_MAP)
+
+    assert (refused, detail["row"], detail["column"], detail["value"]) == (
+        "value_not_numeric",
+        2,
+        "result",
+        text,
+    )
+    assert safe_failure_message(refused, detail) == (
+        f"Row 2, column 'result': {text!r} is not a number."
+    )
+
+
+def test_a_bound_that_is_not_finite_refuses_as_a_value_does():
+    refused, detail = _refusal(_edited(V6, 2, 10, "> inf"), V6_MAP)
+
+    assert (refused, detail["row"], detail["value"]) == ("non_finite_value", 2, "> inf")
 
 
 def test_a_row_cut_short_is_refused():
