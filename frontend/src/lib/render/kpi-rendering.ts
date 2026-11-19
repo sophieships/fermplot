@@ -1,4 +1,4 @@
-import { SAMPLE_ROLE_LABELS } from '@/lib/results-display';
+import { blockLabel, SAMPLE_ROLE_LABELS } from '@/lib/results-display';
 import { formatMeasurement, formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
 import { humanizeCode } from '@/lib/status';
 import { formatUnitSymbol } from '@/lib/units';
@@ -75,7 +75,15 @@ export function kpiContributorTable(payload: KpiPayload): RenderTable {
     rows: payload.contributors.map((contributor) => ({
       key: contributor.analysis_result_id,
       cells: [
-        { text: contributor.run_id, value: null, detail: null, status: null },
+        {
+          text: contributor.run_id,
+          value: null,
+          detail:
+            contributor.sample_role === null
+              ? 'No planned unit'
+              : `${SAMPLE_ROLE_LABELS[contributor.sample_role]} - ${blockLabel(contributor.block_label)}`,
+          status: null,
+        },
         {
           text: formatMeasurementValue(contributor.value),
           value: contributor.value,
