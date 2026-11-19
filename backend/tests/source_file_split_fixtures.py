@@ -41,8 +41,8 @@ def _plate(wells, *, hours=3, bad=None) -> bytes:
     return ("\n".join(lines) + "\n").encode()
 
 
-def _staged(client, content: bytes, headers=None) -> str:
-    response = _stage(client, headers or {}, content=content, filename="plate.csv")
+def _staged(client, content: bytes, headers=None, filename="plate.csv") -> str:
+    response = _stage(client, headers or {}, content=content, filename=filename)
     assert response.status_code == 201, response.text
     return response.json()["result"]["id"]
 

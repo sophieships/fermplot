@@ -1,6 +1,6 @@
 """Reading a staged file in full under a layout profile, writing nothing."""
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, BinaryIO
@@ -454,17 +454,22 @@ def read_staged_file(
     return Previewed(preview, signature)
 
 
-def staged_series(size: int, source: BinaryIO, profile: LayoutProfile) -> list[tuple[str, int]]:
+def staged_series(
+    size: int, source: BinaryIO, profile: LayoutProfile, read: Collection[str] = ()
+) -> list[tuple[str, int]]:
     """Return the series a staged file holds under a profile that selects none, in file order.
+
+    Under series labels, a workbook's time and value cells are checked only in the columns of
+    the series in ``read``, as :func:`list_series` checks them.
 
     Raises:
         Refusal: ``preview_bound_exceeded`` when the file is over the preview's byte bound
             for its container.
-        LayoutRefusal: When the file, or a row's identifier or series key, is refused, with
-            the code and cell ingestion would record.
+        LayoutRefusal: When the file, a row's identifier or series key, or a checked cell, is
+            refused, with the code and cell ingestion would record.
     """
     _admit(size, PREVIEW_BYTES[profile.container.kind])
-    return list_series(source.read(), profile)
+    return list_series(source.read(), profile, read)
 
 
 def series_listing(

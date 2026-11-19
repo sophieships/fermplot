@@ -68,9 +68,11 @@ class _Execution:
         self.find = profile.header.find
         self.missing = frozenset(marker.casefold() for marker in profile.number.missing)
         self.long = profile.shape == "long"
-        unselected = profile.outside_selection()
-        self.times = [index for index in profile.positions("time") if index not in unselected]
-        self.values = [index for index in profile.positions("value") if index not in unselected]
+        self.unselected = profile.outside_selection()
+        self.times = [index for index in profile.positions("time") if index not in self.unselected]
+        self.values = [
+            index for index in profile.positions("value") if index not in self.unselected
+        ]
         self.identifier_positions = profile.positions("identifier")
         self.key_position = next(iter(profile.positions("series_key")), None)
         self.tag_position = next(iter(profile.positions("tag")), None)
@@ -140,7 +142,7 @@ class _Execution:
                     "first_value": echo(first[1]),
                 },
             )
-        for index, cells in self.table.rows(len(self.find)):
+        for index, cells in self.table.rows(len(self.find), self.unselected):
             if cells is None:
                 self.counts["blank_rows"] += 1
             elif self.unread.holds(index, cells):

@@ -9,6 +9,7 @@ from app.core.layout_profile.series_listing import list_series
 from app.core.layout_profile.grammar import parse_profile
 from app.core.layout_profile.refusal import LayoutRefusal
 from tests.layout_profile_fixtures import HOURS, SERIES_KEY, TAG, document, labelled, value
+from tests.workbook_fixtures import Cell, one_sheet, sheet_profile
 
 LONG = ["Time (h)", "Well", "Channel", "Value"]
 LONG_COLUMNS = [HOURS, SERIES_KEY, TAG, value()]
@@ -49,6 +50,27 @@ def test_labels_list_every_declared_series_with_the_rows_their_columns_fill():
     data = b"Time (h),pH R1,DO R1,pH R2,pH R3\n0,7,-,6.8,\n1,,50,6.9,\n2,-,-,7.0,-\n"
 
     assert list_series(data, layout) == [("R1", 2), ("R2", 3), ("R3", 0)]
+
+
+def test_a_workbook_cell_is_checked_only_in_the_columns_of_a_series_the_listing_reads():
+    rows = [
+        ["Time (h)", "pH R1", "pH R2"],
+        [0, 7.0, Cell("#DIV/0!", formula="1/0", error=True)],
+        [1, 7.1, 6.9],
+    ]
+    layout = sheet_profile(rows[0], [HOURS, labelled("R1"), labelled("R2")], units="none")
+    data = one_sheet(rows)
+
+    unread = list_series(data, layout)
+    one = list_series(data, layout, {"R1"})
+    with pytest.raises(LayoutRefusal) as caught:
+        list_series(data, layout, {"R1", "R2"})
+
+    assert unread == one == [("R1", 2), ("R2", 2)]
+    assert (caught.value.code, caught.value.context["cell"]) == (
+        "layout_cell_error",
+        "'Vessel 1'!C2",
+    )
 
 
 def test_labels_without_a_selection_refuse_execution_as_several_series():

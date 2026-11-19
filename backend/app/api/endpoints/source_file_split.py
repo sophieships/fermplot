@@ -112,14 +112,14 @@ def _split_layout(
 
 
 def _interpretations(
-    staged: StagedBytes, file: UploadFile, profile: LayoutProfile, timezone: str | None
+    staged: StagedBytes, file: UploadFile, profile: LayoutProfile, body: SourceFileSplitRequest
 ) -> dict[str, SourceInterpretation]:
     file.file.seek(0)
-    labels = staged_series(staged.size, file.file, profile)
+    labels = staged_series(staged.size, file.file, profile, {row.series for row in body.rows})
     found = {}
     for label, _ in labels:
         try:
-            found[label] = profiled_interpretation(select_series(profile, label), timezone)
+            found[label] = profiled_interpretation(select_series(profile, label), body.timezone)
         except ValidationError as exc:
             raise LayoutRefusal(
                 LAYOUT_PROFILE_INVALID,
@@ -203,7 +203,7 @@ def split_source_file(
                 validate_zip_upload(file)
             else:
                 validate_mime_type(file, upload_endpoint.LAYOUT_PROFILE_MIME_TYPES)
-            interpretations = _interpretations(staged_source, file, profile, body.timezone)
+            interpretations = _interpretations(staged_source, file, profile, body)
         except LayoutRefusal as exc:
             raise upload_options.coded_refusal(exc) from exc
         plan = SplitPlan(
