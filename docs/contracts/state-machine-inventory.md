@@ -14,7 +14,7 @@ left implicit (11 backend, and 9 frontend in "Frontend client machines"); the ce
 seven that remain are 2 enforced by a hand-written guard and 5 left implicit, 46 in all. Source
 profile revisions, added since, are enforced by a hand-written guard, and the job is declared, 48 in
 all. A materialization request, a response job and a preview are jobs. Their subject rows
-have no states of their own but a preview's payload delivery. The analysis run row is
+have no states of their own, except a preview's payload delivery (below). The analysis run row is
 not a machine, and states computed on read (artifact data, definition and render state,
 report source and pin state, board citation state, prepared refresh status,
 readiness status) have no stored moves and are not placed.
