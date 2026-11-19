@@ -13,7 +13,11 @@ from sqlalchemy.orm import Session
 
 from app.models.domain import DataSource, UploadedFile
 from app.schemas.auth import Principal
-from app.services.retained_storage import RetainedStorageError, reserve_scientific_storage
+from app.services.retained_storage import (
+    MAX_RETAINED_BYTES,
+    RetainedStorageError,
+    reserve_scientific_storage,
+)
 
 # Every identity set, every number at its longest and the longest enum values encode an
 # observation's fixed fields to 1,375 bytes and a provenance record's wrapper to 203.
@@ -83,6 +87,11 @@ class ScalarReservation:
     attempt_id: UUID
     limit_bytes: int
     reservation_id: UUID | None = None
+
+    def __post_init__(self) -> None:
+        """Refuse a configured limit outside 1..2 GiB, whatever the attempt would need."""
+        if type(self.limit_bytes) is not int or not 0 < self.limit_bytes <= MAX_RETAINED_BYTES:
+            raise ValueError("scientific reservation must be in 1..2GiB")
 
     @property
     def held(self) -> UUID:

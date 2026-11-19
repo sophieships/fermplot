@@ -6,7 +6,7 @@ from threading import Barrier
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
@@ -18,6 +18,7 @@ from app.models.domain import (
     RetainedStorageCapacity,
     Run,
     Sample,
+    ScientificBlob,
     ScientificStorageBudget,
     ScientificStorageReservation,
     Unit,
@@ -25,6 +26,7 @@ from app.models.domain import (
 )
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.acquisitions import create_manual_acquisition
+from app.services.retained_reservation import ScalarReservation
 from app.services.retained_storage import MAX_RETAINED_BYTES
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_eligibility import record_assay_unit_evidence
@@ -176,24 +178,59 @@ def test_five_concurrent_small_attempts_fit_one_workspace_allowance(
         assert db.scalar(select(ScientificStorageBudget.reserved_bytes)) == 0
 
 
-def test_an_attempt_whose_estimate_exceeds_the_limit_is_refused_as_before(history_fixture):
-    fixture = history_fixture
+def _run(fixture, limit_bytes=8 * 1024**2):
     _admit(fixture)
     claim = claim_response(fixture.engine)
-
     refused = run_claimed(
-        claim, database_url=fixture.database_url, storage_root=fixture.root, max_retained_bytes=4096
+        claim,
+        database_url=fixture.database_url,
+        storage_root=fixture.root,
+        max_retained_bytes=limit_bytes,
     )
-    release_claim(fixture.engine, claim, refused.code)
-
-    assert (refused.code, refused.detail["refusal"]) == (
-        "storage_refused",
-        "retained_reservation_exhausted",
-    )
+    if refused is not None:
+        release_claim(fixture.engine, claim, refused.code)
     with Session(fixture.engine) as db:
         reservation = db.scalar(
             select(ScientificStorageReservation).where(
                 ScientificStorageReservation.request_id == claim.job_id
             )
         )
+        stored = db.scalar(select(func.coalesce(func.sum(ScientificBlob.byte_length), 0)))
+    return refused, reservation, stored
+
+
+def test_an_attempt_whose_chunks_exceed_the_limit_is_refused_as_before(history_fixture):
+    refused, reservation, _stored = _run(history_fixture, limit_bytes=4096)
+
+    assert (refused.code, refused.detail["refusal"]) == (
+        "storage_refused",
+        "retained_reservation_exhausted",
+    )
     assert reservation.byte_ceiling == 4096
+
+
+def test_an_estimate_one_byte_over_the_limit_reserves_the_limit_and_publishes(
+    history_fixture, monkeypatch
+):
+    estimates = []
+    reserve = ScalarReservation.reserve
+
+    def limit_one_byte_short(self, bind, actor, estimated_bytes, *, storage_root):
+        estimates.append(estimated_bytes)
+        self.limit_bytes = estimated_bytes - 1
+        return reserve(self, bind, actor, estimated_bytes, storage_root=storage_root)
+
+    monkeypatch.setattr(ScalarReservation, "reserve", limit_one_byte_short)
+
+    refused, reservation, stored = _run(history_fixture)
+
+    assert refused is None
+    assert (reservation.state, reservation.byte_ceiling) == ("published", estimates[0] - 1)
+    assert 0 < stored < reservation.byte_ceiling
+
+
+def test_a_limit_above_two_gib_fails_even_a_small_attempt_before_it_reserves(history_fixture):
+    refused, reservation, stored = _run(history_fixture, limit_bytes=MAX_RETAINED_BYTES + 1)
+
+    assert refused.code == "internal_error"
+    assert (reservation, stored) == (None, 0)
