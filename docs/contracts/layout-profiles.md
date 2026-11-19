@@ -211,6 +211,9 @@ after its ZIP signature is checked. A `delimited` profile reads only `.csv`, `.t
   names no part, or a sheet calamine cannot read refuses with `layout_workbook_invalid`; its `failure` is `zip`, `zip64`,
   `member_missing`, `member_duplicate`, `encrypted`, `xml`, `dtd`, `structure`,
   `reference`, `attribute`, `sheet_part` or `calamine`.
+- A worksheet whose name is empty or over 31 characters, which no layout can name,
+  refuses with `layout_workbook_invalid` (`failure` `sheet_name`). The survey lists it as
+  unread with that refusal, and a draft is taken from another sheet.
 - A text cell anywhere in the sheet that holds a NUL character once calamine decodes it,
   as Excel's `_x0000_` escape does, refuses with `layout_workbook_invalid` (`failure`
   `nul_character`) naming the cell: no stored text can hold one. The refusal never

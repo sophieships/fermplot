@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from python_calamine import CalamineError, CalamineWorkbook
 
 from app.core.layout_profile.container import MAX_BYTES, NUL
+from app.core.layout_profile.grammar import MAX_SHEET_NAME_CHARS
 from app.core.layout_profile.refusal import LayoutRefusal, bound_refusal, echo
 from app.core.layout_profile.workbook_cells import TypedValue
 from app.core.layout_profile.xlsx_bounds import check, check_area, invalid
@@ -74,6 +75,16 @@ def read_grid(data: bytes, sheet: str) -> tuple[Parts, Grid]:
     return parts, _grid(calamine, sheet)
 
 
+def _nameable(sheet: str) -> None:
+    if not 0 < len(sheet) <= MAX_SHEET_NAME_CHARS:
+        raise invalid(
+            "sheet_name",
+            f"Sheet {echo(sheet)!r} has a name of {len(sheet)} characters; a layout names"
+            f" a sheet of 1 to {MAX_SHEET_NAME_CHARS}, as Excel does",
+            sheet=echo(sheet),
+        )
+
+
 class Grids:
     """Every worksheet of a workbook, each scanned before one calamine workbook reads them.
 
@@ -95,6 +106,7 @@ class Grids:
         for entry in sorted(self.sheets, key=lambda entry: entry.name != first):
             if entry.kind == "worksheet" and entry.name not in self._refusals:
                 try:
+                    _nameable(entry.name)
                     extent = book.scan(entry.name).facts.extent
                     area = 0 if extent is None else (extent[0] + 1) * (extent[1] + 1)
                     check("survey_cells", cells + area, sheet=entry.name)
