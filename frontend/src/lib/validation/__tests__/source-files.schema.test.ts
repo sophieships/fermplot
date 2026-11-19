@@ -52,6 +52,10 @@ it('reads the rows a preview leaves unread', () => {
     rows_unread: 2,
     blank_rows: 0,
     unread_row_numbers: [5, 8],
+    unread_sample: [
+      { row: 5, cells: ['', 'BC12_Feed', '', '400'] },
+      { row: 8, cells: ['', 'BC12_Feed', '', '410'] },
+    ],
     sheet: 'Sheet1',
   };
   const preview = { schema_version: 1, preview_digest: PREVIEW_DIGEST, series: [], refusal: null };
@@ -59,6 +63,7 @@ it('reads the rows a preview leaves unread', () => {
   const parsed = SourceFilePreviewSchema.parse({ ...preview, accounting });
 
   expect(parsed.accounting?.unread_row_numbers).toEqual([5, 8]);
+  expect(parsed.accounting?.unread_sample.map((line) => line.row)).toEqual([5, 8]);
 });
 
 it.each([

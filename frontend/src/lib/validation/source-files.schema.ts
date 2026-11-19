@@ -21,6 +21,7 @@ const RefusalSchema = z.object({
 });
 
 const CellSchema = z.object({ row: RowSchema, column: CountSchema, text: z.string() });
+const SampleRowSchema = z.object({ row: RowSchema, cells: z.array(z.string()) });
 
 const HeaderRowsSchema = z.union([z.literal(1), z.literal(2)]);
 
@@ -104,7 +105,7 @@ export const SourceFileInspectionSchema = z.object({
   header_row: RowSchema.nullable(),
   sheets: z.array(SheetSchema),
   groups: z.array(z.array(z.string())),
-  sample: z.array(z.object({ row: RowSchema, cells: z.array(z.string()) })),
+  sample: z.array(SampleRowSchema),
   proposal: ProposalSchema.nullable(),
   channels: z.array(ChannelCandidatesSchema),
   refusal: RefusalSchema.nullable(),
@@ -144,6 +145,7 @@ export const SourceFilePreviewSchema = z.object({
       rows_unread: CountSchema,
       blank_rows: CountSchema,
       unread_row_numbers: z.array(RowSchema),
+      unread_sample: z.array(SampleRowSchema),
     })
     .nullable(),
   refusal: RefusalSchema.nullable(),

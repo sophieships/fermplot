@@ -12,23 +12,30 @@ function rowLabel(
   return unread.has(row) ? 'Unread' : null;
 }
 
-/** The file's own first rows, with the header, units and unread rows and the time columns marked. */
+/**
+ * The file's own first rows, with the header, units and unread rows and the time columns marked,
+ * then each unread row past them under its row number.
+ */
 export function LayoutReviewCells({
   sample,
   headerRow,
   unitsRow,
   unreadRows,
+  unreadSample,
   timeColumns,
 }: {
   sample: SourceFileInspection['sample'];
   headerRow: number | null;
   unitsRow: number | null;
   unreadRows: ReadonlySet<number>;
+  unreadSample: SourceFileInspection['sample'];
   timeColumns: ReadonlySet<number>;
 }) {
   const header = sample[0];
   if (!header) return null;
   const preamble = (headerRow ?? header.row) - 1;
+  const sampled = new Set(sample.map((line) => line.row));
+  const past = unreadSample.filter((line) => !sampled.has(line.row));
   return (
     <div className="max-h-96 overflow-auto rounded-md border">
       <table className="w-full border-collapse font-mono text-xs">
@@ -43,9 +50,10 @@ export function LayoutReviewCells({
               </td>
             </tr>
           )}
-          {sample.map((line) => {
-            const label = rowLabel(line.row, header.row, unitsRow, unreadRows);
-            const unread = label === 'Unread';
+          {[...sample, ...past].map((line) => {
+            const inSample = sampled.has(line.row);
+            const label = inSample ? rowLabel(line.row, header.row, unitsRow, unreadRows) : null;
+            const unread = !inSample || label === 'Unread';
             return (
               <tr
                 key={line.row}
@@ -62,6 +70,7 @@ export function LayoutReviewCells({
                   )}
                 >
                   {label ?? line.row}
+                  {!inSample && <span className="sr-only"> Unread</span>}
                 </th>
                 {line.cells.map((cell, position) => (
                   <td
