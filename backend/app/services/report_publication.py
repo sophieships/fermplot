@@ -689,7 +689,6 @@ def publish(
             "manifest_hash": publication.manifest_hash,
         },
         workspace_id=workspace_id,
-        idempotency_key=context.request.idempotency_key,
         strict=True,
     )
     return CommandResult(

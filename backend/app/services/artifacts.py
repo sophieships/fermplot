@@ -1011,7 +1011,6 @@ def _artifact_audit(
         target_id=str(artifact.id),
         after=after,
         workspace_id=context.workspace_id,
-        idempotency_key=context.request.idempotency_key,
         strict=True,
     )
 
