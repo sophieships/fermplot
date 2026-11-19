@@ -7,7 +7,7 @@ from tests.migration_fixtures import _alembic, prepared_target
 
 pytestmark = pytest.mark.integration
 
-PREVIOUS_REVISION = "drop_legacy_analysis_20261116_01"
+PREVIOUS_REVISION = "response_job_kind_20261118_01"
 REVISION = "drop_affected_ids_20261116_01"
 
 _ROW_ID = "00000000-0000-0000-0000-000000000001"

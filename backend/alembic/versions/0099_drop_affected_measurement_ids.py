@@ -12,7 +12,7 @@ The downgrade adds the column back as nullable ``jsonb``; the dropped values do 
 back.
 
 Revision ID: drop_affected_ids_20261116_01
-Revises: drop_legacy_analysis_20261116_01
+Revises: response_job_kind_20261118_01
 Create Date: 2026-11-16
 """
 
@@ -21,7 +21,7 @@ from alembic import op
 from sqlalchemy.dialects.postgresql import JSONB
 
 revision = "drop_affected_ids_20261116_01"
-down_revision = "drop_legacy_analysis_20261116_01"
+down_revision = "response_job_kind_20261118_01"
 branch_labels = None
 depends_on = None
 
