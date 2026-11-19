@@ -13,7 +13,6 @@ from app.models.domain import Run
 from tests.contract_conformance._harness import (
     authorized_headers,
     cases,
-    body_is_invalid,
     check_case,
     operations,
     operation_key,
@@ -191,20 +190,9 @@ def _custom_validation(case, response):
 BATCH_VALIDATION_OPERATIONS = {
     operation_key(op) for op in OPERATIONS if op.method in {"put", "post"}
 }
-def _malformed_json(case, response):
-    return (
-        operation_key(case.operation) in BATCH_VALIDATION_OPERATIONS
-        and isinstance(case.body, bytes)
-        and body_is_invalid(case)
-        and response.status_code == 400
-        and response.json() == {"detail": "There was an error parsing the body"}
-    )
 
 
-KNOWN = (
-    ("undeclared-status", _malformed_json),
-    ("body-schema", _custom_validation),
-)
+KNOWN = (("body-schema", _custom_validation),)
 
 
 def _pin_case(operation, series_study, design_world, *, query=None, body=None, missing=False):
@@ -296,13 +284,6 @@ def test_pin_design_reference_remove_validation(series_study, design_world):
     operation = next(op for op in OPERATIONS if op.path.endswith("/{run_id}/remove"))
     case, client = _pin_case(operation, series_study, design_world, body={"unknown": True})
     check_case(case, client)
-
-
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: malformed JSON parser returns 400; #1561")
-@pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS if operation_key(op) in BATCH_VALIDATION_OPERATIONS])
-def test_pin_design_malformed_json(operation, series_study, design_world):
-    case, client = _pin_case(operation, series_study, design_world, body=b"\x80")
-    check_case(case, client, invalid_body=True)
 
 
 @pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: unselected sort response detail is an object; #1570")

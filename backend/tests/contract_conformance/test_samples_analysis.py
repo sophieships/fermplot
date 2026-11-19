@@ -85,15 +85,6 @@ def _duplicate_sample(case, response):
             and response.json().get("detail", {}).get("code") == "sample_code_exists")
 
 
-def _invalid_utf8(case, response):
-    return (operation_key(case.operation) in {
-                "POST /api/samples/{sample_id}/assay-results",
-                "POST /api/runs/{run_id}/samples",
-            } and isinstance(case.body, bytes)
-            and response.status_code == 400
-            and response.json() == {"detail": "There was an error parsing the body"})
-
-
 def _sample_time_source_length(case, response):
     return (operation_key(case.operation) == "POST /api/runs/{run_id}/samples"
             and isinstance(case.body, dict)
@@ -113,7 +104,6 @@ def _sample_numeric_timestamp(case, response):
 
 KNOWN = (
     ("accepts-invalid", _sample_numeric_timestamp),
-    ("undeclared-status", _invalid_utf8),
     ("server-error", _sample_time_source_length),
     ("undeclared-status", _sample_time_source_length),
     ("body-schema", _known_error),
@@ -168,7 +158,6 @@ PIN_CASES = [
 PIN_CASES += [
     ("sample-numeric-timestamp", "POST /api/runs/{run_id}/samples", {},
      {"sample_code": "numeric-timestamp", "sample_ts_utc": 81}),
-    ("sample-invalid-json", "POST /api/runs/{run_id}/samples", {}, b"\x00" * 13),
     ("sample-name-nul", "POST /api/runs/{run_id}/samples", {},
      {"sample_code": "nul-name", "sample_time_hours": 0, "sample_name": "\x00"}),
     ("sample-metadata-key-nul", "POST /api/runs/{run_id}/samples", {},
@@ -177,7 +166,6 @@ PIN_CASES += [
      {"sample_code": "time-source-limit", "sample_time_hours": 0, "time_source": "a" * 21}),
     ("sample-offset-overflow", "GET /api/runs/{run_id}/samples", {"offset": 9223372036854775808}, None),
     ("analysis-offset-overflow", "GET /api/analysis-runs", {"offset": 9223372036854775808}, None),
-    ("assay-invalid-utf8", "POST /api/samples/{sample_id}/assay-results", {}, b"\x80"),
 ]
 
 PIN_CASES += [
@@ -197,7 +185,6 @@ NUL_LOCATIONS = {
 }
 PIN_REASONS = {
     "sample-numeric-timestamp": "contract-conformance accepts-invalid: #1717",
-    "sample-invalid-json": "contract-conformance undeclared-status: malformed JSON; #1561",
     'assay-cursor-error': "contract-conformance body-schema: #1621",
     'sample-cursor-error': "contract-conformance body-schema: #1627",
     'assay-quality-error': "contract-conformance body-schema: #1621",
@@ -210,7 +197,6 @@ PIN_REASONS = {
     'missing-get_sample_api_samples__sample_id__get': "contract-conformance undeclared-status: #1630",
     'missing-list_sample_assay_results_api_samples__sample_id__assay_results_get': "contract-conformance undeclared-status: #1630",
     'missing-create_assay_result_api_samples__sample_id__assay_results_post': "contract-conformance undeclared-status: #1631",
-    'assay-invalid-utf8': "contract-conformance undeclared-status: #1561",
 }
 
 
@@ -229,7 +215,7 @@ def test_pin_samples_analysis(pin, key, query, body, lane_world):
     headers = {**headers, "Idempotency-Key": str(uuid4())}
     kwargs = {"path_parameters": path_parameters, "query": query, "headers": headers}
     if body is not None:
-        kwargs["body"] = dict(body) if isinstance(body, dict) else body
+        kwargs["body"] = dict(body)
         kwargs["media_type"] = "application/json"
     if pin == "sample-numeric-timestamp":
         kwargs["body"]["sample_code"] = f"numeric-ts-{uuid4().hex}"

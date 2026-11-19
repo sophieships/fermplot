@@ -10,7 +10,7 @@ from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID, WORKSPACE_ADMIN_USER
 from tests.artifact_fixtures import build_study
 from tests.contract_conformance._experiments_core_cases import (
     KNOWN, _not_found, FINAL_BRANCH_REQUESTS,
-    MALFORMED_JSON_PINS, OFFSET_PINS, NOT_FOUND_PINS, BATCH_VALIDATION_PINS, COMMAND_STATUS_PINS, STORAGE_NUL_PINS, MALFORMED_COMMANDS_PINS,
+    OFFSET_PINS, NOT_FOUND_PINS, BATCH_VALIDATION_PINS, COMMAND_STATUS_PINS, STORAGE_NUL_PINS,
 )
 from tests.contract_conformance._harness import (
     assert_nul_refused,
@@ -110,19 +110,6 @@ def test_experiments_core(operation, series_study, authed_client, ids, principal
         missing()
     if any(body.is_negatable for body in operation.body):
         invalid()
-
-
-@pytest.mark.parametrize('method', MALFORMED_JSON_PINS)
-def test_pin_experiments_core_malformed_json(method, series_study, authed_client):
-    """Pin the parser's undeclared status for malformed JSON bytes."""
-    operation = next(op for op in OPERATIONS if op.method.upper() == method
-                     and op.path == ("/api/experiments" if method == "POST" else "/api/experiments/{experiment_id}"))
-    case = operation.Case(
-        body=b"\x80", media_type="application/json",
-        path_parameters={"experiment_id": str(series_study.experiment_id)},
-        headers={**authorized_headers(series_study.actor), "Idempotency-Key": str(uuid4())},
-    )
-    check_case(case, authed_client(series_study), invalid_body=True)
 
 
 @pytest.mark.parametrize('path', OFFSET_PINS)
@@ -294,18 +281,6 @@ def test_pin_experiments_core_export_selection(series_study, authed_client):
         query={"factor_version_ids": ""}, headers=authorized_headers(series_study.actor),
     )
     check_case(case, authed_client(series_study))
-
-
-@pytest.mark.parametrize('path', MALFORMED_COMMANDS_PINS)
-def test_pin_experiments_core_malformed_commands(path, series_study, authed_client):
-    """Confirm each command router's malformed JSON parser response."""
-    operation = next(op for op in OPERATIONS if op.path == path)
-    case = operation.Case(
-        body=b"\x80", media_type="application/json",
-        path_parameters={"experiment_id": str(series_study.experiment_id), "run_id": str(series_study.run_ids[0])},
-        headers={**authorized_headers(series_study.actor), "Idempotency-Key": str(uuid4())},
-    )
-    check_case(case, authed_client(series_study), invalid_body=True)
 
 
 @pytest.mark.xfail(strict=True, reason='#1591')

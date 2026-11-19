@@ -1,7 +1,5 @@
 """Golden-contract requests for run discovery, reads and scoped commands."""
 
-import base64
-
 from uuid import uuid4
 
 import pytest
@@ -151,8 +149,6 @@ def _matches_pin(pin, case, response, missing_run_id, existing_run_id, acquisiti
                      or body["result"].get("id") == (case.path_parameters or {}).get("phase_id")))
     if pin["status"] == 409:
         return body.get("detail", {}).get("code") == expected["detail"]["code"]
-    if pin["status"] == 400:
-        return isinstance(case.body, bytes) and body == expected
     if pin["status"] == 422 and isinstance(expected.get("detail"), str):
         if expected["detail"].startswith("quality must be one of:"):
             return isinstance(body.get("detail"), str) and body["detail"].startswith("quality must be one of: good, suspect, bad (got ")
@@ -205,10 +201,7 @@ def test_pin_runs(pin, series_study, authed_client, principal_factory):
         headers["Idempotency-Key"] = str(uuid4())
     kwargs = {"path_parameters": parameters, "headers": headers, "query": dict(pin["query"])}
     if pin["body"] is not None:
-        body = pin["body"]
-        if isinstance(body, dict) and body.get("encoding") == "base64":
-            body = base64.b64decode(body["data"])
-        kwargs.update(body=body, media_type="application/json")
+        kwargs.update(body=pin["body"], media_type="application/json")
     case = schema[pin["path"]][pin["method"].lower()].Case(**kwargs)
     response = check_case(case, client, invalid_body=pin.get("failure_class") == "accepts-invalid")
     if pin["id"] in VALIDATION_PINS:

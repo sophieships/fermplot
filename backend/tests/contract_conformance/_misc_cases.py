@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.models.domain import Experiment, Role, Run, WorkspaceMembership
 
-from tests.contract_conformance._harness import authorized_headers, body_is_invalid, registered, schema
+from tests.contract_conformance._harness import authorized_headers, registered, schema
 from tests.factories.platform_admins import commit_platform_admin
 
 
@@ -79,15 +79,6 @@ def _missing_query_resource(case, response, study):
         if body.get("kind") == "series":
             return any(db.get(Run, UUID(run_id)) is None for run_id in body["run_ids"])
     return False
-
-
-def _body_parser(case, response):
-    return ((case.method, case.operation.path) in {
-                ("PUT", "/api/settings/{key}"), ("POST", "/api/templates/{key}/instantiate"),
-                ("POST", "/api/templates/{key}/preview"), ("POST", "/api/scientific-queries"),
-                ("POST", "/api/scientific-queries/estimate")}
-            and isinstance(case.body, bytes) and body_is_invalid(case) and response.status_code == 400
-            and response.json() == {"detail": "There was an error parsing the body"})
 
 
 def _missing_key(case, response):

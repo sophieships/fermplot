@@ -11,7 +11,6 @@ from app.schemas.source_files import PREVIEW_BODY_BYTES
 from app.services import source_file_preview
 from tests.contract_conformance._harness import (
     authorized_headers,
-    body_is_invalid,
     cases,
     check_case,
     operations,
@@ -87,25 +86,11 @@ def test_upload(operation, series_study, upload_environment, ids, request):
         client = request.getfixturevalue("uploaded_sources")
     headers = authorized_headers(series_study.actor)
 
-    def known_status(case, response):
-        if response.status_code not in (400, 404, 409):
-            return False
-        detail = response.json().get("detail")
-        malformed = (case.media_type == "multipart/form-data" and body_is_invalid(case)
-                     and response.status_code == 400 and detail == "There was an error parsing the body")
-        if operation.path == "/api/upload/file-kind":
-            return malformed
-        if operation.path.startswith("/api/source-profiles"):
-            return (isinstance(case.body, bytes) and body_is_invalid(case)
-                    and response.status_code == 400 and detail == "There was an error parsing the body")
-        if operation.path.startswith("/api/source-file-batches"):
-            return isinstance(case.body, bytes) and response.status_code == 400 and (
-                detail == "There was an error parsing the body")
-        return operation.path == "/api/upload" and (malformed or (
-            response.status_code == 400
-            and detail == "Only CSV files are supported" and isinstance(case.body, dict)
-            and case.body.get("file_kind", "timeseries") != "ambr250_station"
-            and "file" in case.body))
+    def known_extension(case, response):
+        return (operation.path == "/api/upload" and response.status_code == 400
+                and response.json().get("detail") == "Only CSV files are supported"
+                and isinstance(case.body, dict) and "file" in case.body
+                and case.body.get("file_kind", "timeseries") != "ambr250_station")
 
     def known_body(case, response):
         if response.status_code != 422:
@@ -124,7 +109,7 @@ def test_upload(operation, series_study, upload_environment, ids, request):
             return case.body.get("file_kind") == "ambr250_station" and not case.body.get("timezone")
         return "ambr_options" in case.body
 
-    known = (("undeclared-status", known_status), ("body-schema", known_body))
+    known = (("body-schema", known_extension), ("body-schema", known_body))
 
     def prepare(case, client):
         case.headers = keyed(case.headers or {})
@@ -155,7 +140,7 @@ def test_upload(operation, series_study, upload_environment, ids, request):
 
 @pytest.mark.parametrize("body", [
     pytest.param({"file": b""}, id="extension", marks=pytest.mark.xfail(
-        strict=True, reason="contract-conformance undeclared-status: upload extension; #1680")),
+        strict=True, reason="contract-conformance body-schema: upload extension; #1680")),
     pytest.param({"file": b"", "destination": "0"}, id="destination", marks=pytest.mark.xfail(
         strict=True, reason="contract-conformance body-schema: upload destination; #1681")),
     pytest.param({"file": b"", "ambr_options": "0"}, id="ambr-options-timeseries", marks=pytest.mark.xfail(
@@ -169,15 +154,6 @@ def test_upload(operation, series_study, upload_environment, ids, request):
 def test_pin_upload_refusals(upload_environment, body):
     operation = next(op for op in OPERATIONS if op.path == "/api/upload")
     check_case(operation.Case(body=body, media_type="multipart/form-data", headers=keyed({})), upload_environment)
-
-
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: malformed multipart; #1561")
-@pytest.mark.parametrize("path", ["/api/upload/file-kind", "/api/upload"])
-def test_pin_malformed_multipart(upload_environment, series_study, path):
-    operation = next(op for op in OPERATIONS if op.path == path)
-    check_case(operation.Case(
-        headers=keyed(authorized_headers(series_study.actor)),
-        body=[], media_type="multipart/form-data"), upload_environment, invalid_body=True)
 
 
 STAGED_PINS = {

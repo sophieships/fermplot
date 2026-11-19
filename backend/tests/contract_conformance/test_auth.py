@@ -1,6 +1,5 @@
 """Golden auth requests through persisted accounts and real session credentials."""
 
-import json
 from uuid import UUID, uuid4
 
 import pytest
@@ -24,7 +23,6 @@ SESSION_PATHS = {
     "/api/auth/accept-invite", "/api/auth/demo", "/api/auth/forgot-password",
     "/api/auth/invite", "/api/auth/login", "/api/auth/password-reset", "/api/auth/refresh",
 }
-BODY_OPERATIONS = [op for op in OPERATIONS if op.body]
 SESSION_OPERATIONS = [op for op in OPERATIONS if op.path in SESSION_PATHS
                       and not (op.path == "/api/auth/demo" and op.method == "get")]
 
@@ -33,16 +31,6 @@ def _detail(response, status, detail):
     return (response.status_code == status
             and "application/json" in response.headers.get("content-type", "")
             and response.json().get("detail") == detail)
-
-
-def _malformed_json(case, response):
-    if case.operation not in BODY_OPERATIONS or not isinstance(case.body, bytes):
-        return False
-    try:
-        json.loads(case.body)
-    except (ValueError, UnicodeDecodeError):
-        return _detail(response, 400, "There was an error parsing the body")
-    return False
 
 
 def _workspace_error(case, response):
@@ -71,9 +59,8 @@ def _known(mode):
     def disabled_session(case, response):
         return (mode == "disabled" and case.operation in SESSION_OPERATIONS
                 and _detail(response, 503, {"code": "session_login_unavailable"}))
-    return (("undeclared-status", _malformed_json), ("body-schema", _workspace_error),
-            ("body-schema", _password_policy), ("server-error", disabled_session),
-            ("undeclared-status", disabled_session))
+    return (("body-schema", _workspace_error), ("body-schema", _password_policy),
+            ("server-error", disabled_session), ("undeclared-status", disabled_session))
 
 
 def _session_context(engine, user_id):
@@ -156,17 +143,6 @@ def test_auth(operation, mode, auth_world, api_client, monkeypatch):
     valid()
     if any(body.is_negatable for body in operation.body):
         invalid()
-
-
-@pytest.mark.xfail(strict=True, reason="#1561: malformed JSON returns undeclared 400")
-@pytest.mark.parametrize("operation", [registered(op) for op in BODY_OPERATIONS])
-@pytest.mark.parametrize("mode", ["jwt", "disabled"])
-def test_pin_malformed_json(operation, mode, auth_world, api_client, monkeypatch):
-    """Malformed JSON reaches the shared parser's undeclared 400 response."""
-    monkeypatch.setenv("AUTH_MODE", mode)
-    monkeypatch.setenv("ENV", "development" if mode == "disabled" else "production")
-    case = operation.Case(body=b"\x80", media_type="application/json")
-    check_case(case, api_client(raise_server_exceptions=False), invalid_body=True)
 
 
 @pytest.mark.xfail(strict=True, reason="#1562: disabled session endpoint returns undeclared 503")

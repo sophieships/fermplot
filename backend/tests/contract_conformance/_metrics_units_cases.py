@@ -31,16 +31,7 @@ def _empty_slug(case, response):
             and response.json() == {"detail": "Cannot generate metric code: display_name produced an empty slug"})
 
 
-def _malformed_json(case, response):
-    return (operation_key(case.operation) in {"POST /api/metrics/resolve", "PUT /api/metric-types/{metric_id}/quality-rules",
-                                            "PUT /api/units/{unit_id}", "PUT /api/metrics/{code}", "POST /api/metrics"}
-            and response.status_code == 400
-            and isinstance(case.body, bytes)
-            and response.json() == {"detail": "There was an error parsing the body"})
-
-
-KNOWN = (("undeclared-status", missing_catalogue),
-         ("undeclared-status", _empty_slug), ("undeclared-status", _malformed_json))
+KNOWN = (("undeclared-status", missing_catalogue), ("body-schema", _empty_slug))
 
 
 def known_conditions(series_study, missing_ids):

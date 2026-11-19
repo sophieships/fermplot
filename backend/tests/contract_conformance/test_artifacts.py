@@ -235,14 +235,6 @@ def test_pin_preview_empty_factors(artifact_study, authed_client):
     check_case(case, authed_client(artifact_study))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: non-UTF8 refresh body returns 400; #1561")
-def test_pin_refresh_non_utf8(artifact_study, authed_client):
-    """A non-UTF8 JSON refresh body returns an undeclared parsing refusal."""
-    artifact_id = _created_artifact(artifact_study, _markdown_spec())
-    case = schema["/api/artifacts/{artifact_id}/refresh"]["post"].Case(path_parameters={"artifact_id": str(artifact_id)}, body=b"\x80", media_type="application/json", headers={**authorized_headers(artifact_study.actor), "Idempotency-Key": str(uuid4()), "If-Match": artifact_study.etag(artifact_id)})
-    check_case(case, authed_client(artifact_study))
-
-
 @pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: treatment grouping without condition returns object detail; #1606")
 def test_pin_version_treatment_without_condition(artifact_study, authed_client):
     """A table version grouping treatment without condition kind returns object detail."""
@@ -276,12 +268,3 @@ def test_pin_validation_refusal(example, artifact_study, authed_client):
     response = check_case(case, authed_client(artifact_study), invalid_body=example in {"refresh-invalid-preparation", "refresh-empty-preparation", "refresh-zero-preparation", "refresh-empty-field"})
     if example == "version-markdown-nul-title":
         assert_nul_refused(response, "body", "spec", "title")
-
-
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: preview JSON parser400; #1561")
-def test_pin_preview_parser(artifact_study, authed_client):
-    """Undecodable preview JSON returns the parser's undeclared refusal."""
-    case = schema["/api/artifacts/preview"]["post"].Case(
-        body=b"\0" * 5, media_type="application/json", headers=authorized_headers(artifact_study.actor),
-    )
-    check_case(case, authed_client(artifact_study), invalid_body=True)

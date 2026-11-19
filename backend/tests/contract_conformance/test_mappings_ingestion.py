@@ -133,21 +133,9 @@ def _known(identifiers):
         return (expected is not None and response.status_code == 409
                 and response.json().get("detail", {}).get("code") == expected)
 
-    def parser_error(case, response):
-        return (operation_key(case.operation) in {
-            "PATCH /api/metric-mappings/{mapping_id}",
-            "POST /api/metric-mappings/{mapping_id}/confirm",
-            "PUT /api/data-sources/{data_source_id}/clock-alignment",
-            "POST /api/data-sources/{data_source_id}/channel-rules",
-        } and isinstance(case.body, bytes)
-            and _invalid_utf8(case.body)
-            and response.status_code == 400
-            and response.json() == {"detail": "There was an error parsing the body"})
-
     return (
         ("undeclared-status", missing_resource), ("body-schema", quality_filter),
         ("body-schema", mapping_identity), ("undeclared-status", ingestion_conflict),
-        ("undeclared-status", parser_error),
     )
 
 
@@ -236,28 +224,6 @@ def test_pin_reprocess_active(ingestion_study, authed_client):
     assert first.status_code == 202, first.text
     case.headers["Idempotency-Key"] = str(uuid4())
     check_case(case, client)
-
-
-
-def _invalid_utf8(body):
-    try:
-        body.decode("utf-8")
-    except UnicodeDecodeError:
-        return True
-    return False
-
-
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: invalid UTF-8 JSON parser 400; #1561")
-@pytest.mark.parametrize("operation", [registered(schema[path][method]) for path, method in (
-    ("/api/metric-mappings/{mapping_id}", "patch"),
-    ("/api/metric-mappings/{mapping_id}/confirm", "post"),
-)])
-def test_pin_mapping_utf8(operation, ingestion_study, authed_client):
-    study = ingestion_study
-    check_case(operation.Case(
-        path_parameters={"mapping_id": str(study.mapping_id)}, body=b"\x80", media_type="application/json",
-        headers={**authorized_headers(study.actor), "Idempotency-Key": str(uuid4())},
-    ), authed_client(study), invalid_body=True)
 
 
 def test_pin_ingestion_status_nul(ingestion_study, authed_client):

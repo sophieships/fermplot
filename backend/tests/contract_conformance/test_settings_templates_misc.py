@@ -22,7 +22,6 @@ from tests.contract_conformance._misc_cases import (
     AUDIT_OPERATIONS,
     QUERY_OPERATIONS,
     TEMPLATE_OPERATIONS,
-    _body_parser,
     _missing_key,
     _missing_query_resource,
     _principal,
@@ -51,7 +50,7 @@ def preparation_budget(monkeypatch):
 
 
 KNOWN = (("undeclared-status", _missing_key), ("body-schema", _template_slots),
-         ("undeclared-status", _body_parser), ("body-schema", _query_validation))
+         ("body-schema", _query_validation))
 
 
 @pytest.fixture
@@ -259,10 +258,8 @@ def test_pin_query_factor_filter(operation, series_study, authed_client):
                  marks=pytest.mark.xfail(strict=True, reason="body-schema: invalid experiment binding; #1606")),
     pytest.param("preview", {"bindings": {"acquisition_ids": False, "experiment_id": False}}, id="boolean-bindings",
                  marks=pytest.mark.xfail(strict=True, reason="body-schema: boolean binding types; #1606")),
-    pytest.param("preview", b"\x80", id="malformed-preview",
-                 marks=pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: preview parser400; #1561")),
 ])
-def test_pin_template_binding_and_parser(suffix, body, series_study, authed_client):
+def test_pin_template_binding(suffix, body, series_study, authed_client):
     case = template_case(schema[f"/api/templates/{{key}}/{suffix}"]["post"], series_study, body)
     check_case(case, authed_client(series_study), invalid_body=True)
 
