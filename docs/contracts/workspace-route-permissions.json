@@ -67,6 +67,7 @@
   "GET /api/data/normalized": "workspace_viewer",
   "POST /api/upload": "workspace_technician",
   "GET /api/source-files": "workspace_technician",
+  "GET /api/source-files/count": "workspace_technician",
   "POST /api/source-files": "workspace_technician",
   "GET /api/source-files/{source_file_id}": "workspace_technician",
   "DELETE /api/source-files/{source_file_id}": "workspace_technician",

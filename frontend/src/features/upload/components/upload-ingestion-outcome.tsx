@@ -1,27 +1,50 @@
 'use client';
 
+import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { batchHref } from '@/features/upload-batch/lib/batch-rows';
+import { sourceFilesAPI } from '@/lib/api/endpoints/source-files';
+import { countLabel, pluralize } from '@/lib/count-label';
+import { retryUnlessRefused } from '@/lib/query-client';
 import { humanizeCode } from '@/lib/status';
 import type { IngestionJobDetail } from '@/lib/validation/ingestion.schema';
 import type { SourceProfileReference } from '@/lib/validation/source-profiles.schema';
+import { useCurrentUser } from '@/providers/auth-provider';
 import type { QueuedUpload } from '../hooks/use-upload-ingestion';
+
+function ProfileLine({ profile }: { profile: SourceProfileReference }) {
+  const { scopeKey, isSwitching } = useCurrentUser();
+  const revisionId = profile.revision.id;
+  const staged = useQuery({
+    queryKey: ['source-file-count', scopeKey, revisionId],
+    enabled: !isSwitching,
+    staleTime: 0,
+    queryFn: ({ signal }) =>
+      sourceFilesAPI.count({ source_profile_revision_id: revisionId }, { signal }),
+    retry: retryUnlessRefused,
+  });
+  const count = staged.data?.count;
+  return (
+    <p className="mt-2 text-xs">
+      <span>
+        Profile {profile.name}, revision {profile.revision.revision_number}
+      </span>{' '}
+      {count !== undefined && (
+        <span>
+          · {countLabel(count, 'staged file')} {pluralize(count, 'matches', 'match')}
+        </span>
+      )}{' '}
+      <Link className="underline" href={batchHref(profile.id, revisionId)}>
+        Batch ingest
+      </Link>
+    </p>
+  );
+}
 
 /** The source profile and revision an upload is read under, nothing for one under none. */
 export function SourceProfileLine({ profile }: { profile?: SourceProfileReference | null }) {
-  return (
-    profile && (
-      <p className="mt-2 text-xs">
-        <span>
-          Profile {profile.name}, revision {profile.revision.revision_number}
-        </span>{' '}
-        <Link className="underline" href={batchHref(profile.id, profile.revision.id)}>
-          Batch ingest
-        </Link>
-      </p>
-    )
-  );
+  return profile && <ProfileLine profile={profile} />;
 }
 
 export function UploadQueuedAlert({

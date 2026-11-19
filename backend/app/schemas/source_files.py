@@ -50,6 +50,12 @@ class SourceFilePage(Closed):
     next_cursor: str | None
 
 
+class SourceFileCount(Closed):
+    """How many unexpired staged source files a profile revision reads exactly."""
+
+    count: int = Field(ge=0)
+
+
 class SourceFileResultRead(Closed):
     """Reference to the staged source file a command staged or deleted."""
 

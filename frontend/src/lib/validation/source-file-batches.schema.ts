@@ -12,6 +12,8 @@ export const StagedSourceFilePageSchema = z.object({
   next_cursor: z.string().nullable(),
 });
 
+export const StagedSourceFileCountSchema = z.object({ count: CountSchema });
+
 export const SourceFileBatchReceiptSchema = z.object({
   receipt_id: UuidSchema,
   operation: z.literal('source_files.batch'),
@@ -59,6 +61,7 @@ export const BatchRowsRefusalSchema = z.object({
 
 export type StagedSourceFilePage = z.infer<typeof StagedSourceFilePageSchema>;
 export type StagedSourceFile = StagedSourceFilePage['items'][number];
+export type StagedSourceFileCount = z.infer<typeof StagedSourceFileCountSchema>;
 export type SourceFileBatchReceipt = z.infer<typeof SourceFileBatchReceiptSchema>;
 export type SourceFileBatch = z.infer<typeof SourceFileBatchSchema>;
 export type BatchFile = z.infer<typeof BatchFileSchema>;

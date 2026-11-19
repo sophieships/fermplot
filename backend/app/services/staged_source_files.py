@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import Connection, Engine, delete, false, select
+from sqlalchemy import ColumnElement, Connection, Engine, delete, false, func, select
 from sqlalchemy.orm import Session
 
 from app.core.clock import statement_time, transaction_time
@@ -68,6 +68,36 @@ def matches_revision(row: StagedSourceFile, revision: SourceProfileRevision) -> 
     )
 
 
+def _listed(
+    db: Session, workspace_id: UUID, revision_id: UUID | None
+) -> list[ColumnElement[bool]]:
+    """Return the filter of the workspace's unexpired staged files, of a revision's layout if named.
+
+    Raises:
+        NotVisible: No revision in the workspace has ``revision_id``.
+    """
+    criteria = [
+        StagedSourceFile.workspace_id == workspace_id,
+        StagedSourceFile.expires_at > statement_time(),
+    ]
+    if revision_id is None:
+        return criteria
+    revision = db.scalar(
+        select(SourceProfileRevision).where(
+            SourceProfileRevision.id == revision_id,
+            SourceProfileRevision.workspace_id == workspace_id,
+        )
+    )
+    if revision is None:
+        raise NotVisible()
+    return [
+        *criteria,
+        StagedSourceFile.layout_fingerprint == revision.layout_fingerprint
+        if revision.layout_fingerprint is not None
+        else false(),
+    ]
+
+
 def read_staged_files(
     db: Session,
     workspace_id: UUID,
@@ -84,35 +114,28 @@ def read_staged_files(
     Raises:
         NotVisible: No revision in the workspace has ``revision_id``.
     """
-    statement = select(StagedSourceFile).where(
-        StagedSourceFile.workspace_id == workspace_id,
-        StagedSourceFile.expires_at > statement_time(),
-    )
     scope = f"source_files:{workspace_id}"
-    if revision_id is not None:
-        revision = db.scalar(
-            select(SourceProfileRevision).where(
-                SourceProfileRevision.id == revision_id,
-                SourceProfileRevision.workspace_id == workspace_id,
-            )
-        )
-        if revision is None:
-            raise NotVisible()
-        statement = statement.where(
-            StagedSourceFile.layout_fingerprint == revision.layout_fingerprint
-            if revision.layout_fingerprint is not None
-            else false()
-        )
-        scope = f"{scope}:{revision_id}"
     return keyset_page(
         db,
-        statement,
-        scope=scope,
+        select(StagedSourceFile).where(*_listed(db, workspace_id, revision_id)),
+        scope=scope if revision_id is None else f"{scope}:{revision_id}",
         cursor=cursor,
         limit=limit,
         moment=StagedSourceFile.created_at,
         identity=StagedSourceFile.id,
     )
+
+
+def count_staged_files(db: Session, workspace_id: UUID, revision_id: UUID) -> int:
+    """Count the staged files :func:`read_staged_files` lists for ``revision_id``.
+
+    Raises:
+        NotVisible: No revision in the workspace has ``revision_id``.
+    """
+    criteria = _listed(db, workspace_id, revision_id)
+    return db.execute(
+        select(func.count()).select_from(StagedSourceFile).where(*criteria)
+    ).scalar_one()
 
 
 def staged_duplicates(

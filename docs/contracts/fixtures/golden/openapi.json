@@ -25565,6 +25565,22 @@
         "title": "SourceFileBatchResultRead",
         "type": "object"
       },
+      "SourceFileCount": {
+        "additionalProperties": false,
+        "description": "How many unexpired staged source files a profile revision reads exactly.",
+        "properties": {
+          "count": {
+            "minimum": 0.0,
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count"
+        ],
+        "title": "SourceFileCount",
+        "type": "object"
+      },
       "SourceFileInspection": {
         "additionalProperties": false,
         "description": "A staged file's table, its draft layout profile, the profiles it matches and suggestions.\n\nA workbook lists every sheet and the sets of sheets that share one layout;\n``header_row`` is the one-based row the drafted header starts at.\n``layout_fingerprint`` is the fingerprint of the table an exact match reads, else of\nthe drafted table. ``matches`` lists the live profiles whose latest approved revision\nthe file matches; ``matches_limited`` is true when more profiles were left uncompared.",
@@ -50472,6 +50488,153 @@
           }
         },
         "summary": "Stage Source File",
+        "tags": [
+          "upload"
+        ]
+      }
+    },
+    "/api/source-files/count": {
+      "get": {
+        "description": "Count the staged source files the listing holds for ``source_profile_revision_id``.\n\nThese are this workspace's unexpired staged files whose layout fingerprint, stored\nwhen each was staged, is that revision's.",
+        "operationId": "count_source_files",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "source_profile_revision_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Source Profile Revision Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceFileCount"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "not_found",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "No profile revision in the active workspace has this id"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "invalid_source_file_request",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Count Source Files",
         "tags": [
           "upload"
         ]
