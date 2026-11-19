@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Collection
 from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
@@ -291,15 +292,22 @@ class LayoutProfile(_Closed):
     def outside_selection(self) -> frozenset[int]:
         """Return the positions of the time and value columns the selected series does not read.
 
+        A profile that selects no series reads every column.
+        """
+        return frozenset() if self.series is None else self.outside_series({self.series.select})
+
+    def outside_series(self, series: Collection[str]) -> frozenset[int]:
+        """Return the positions of the time and value columns no series in ``series`` reads.
+
         Under value column labels, these are the value columns of other series and the time
-        columns no selected value column reads; any other profile reads every column.
+        columns none of their value columns reads; any other profile reads every column.
         """
         labels = self.labels()
-        if self.series is None or not labels:
+        if not labels:
             return frozenset()
         read: set[int] = set()
         for index, column in enumerate(self.columns):
-            if isinstance(column, ValueColumn) and column.series == self.series.select:
+            if isinstance(column, ValueColumn) and column.series in series:
                 read.update((index, column.time_column))
         measured = (*self.positions("time"), *labels)
         return frozenset(index for index in measured if index not in read)

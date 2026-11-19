@@ -57,8 +57,13 @@ class Table:
         """Return the number of physical lines."""
         return len(self.lines)
 
-    def rows(self, width: int) -> Iterator[tuple[int, list[str] | None]]:
-        """Yield each data row's index with its cells, or None for a blank row."""
+    def rows(
+        self, width: int, unselected: frozenset[int]
+    ) -> Iterator[tuple[int, list[str] | None]]:
+        """Yield each data row's index with its cells, or None for a blank row.
+
+        Every cell is text that only the executor checks, so ``unselected`` changes nothing.
+        """
         return data_rows(self.lines, self.data_start, self.delimiter, width)
 
     def where(self, index: int, position: int) -> dict[str, str]:

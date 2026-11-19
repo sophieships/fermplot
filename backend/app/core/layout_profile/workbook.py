@@ -115,7 +115,6 @@ class SheetTable:
             check("merged_cells", filled, sheet=self.sheet)
         self.fallbacks = _fallbacks(self.find)
         self.columns = profile.columns
-        self.unselected = profile.outside_selection()
         self.unread = profile.unread_rows
         self.flagged: dict[int, set[int]] = {}
         for row, column in [*self.facts.errors, *self.facts.uncached]:
@@ -297,8 +296,8 @@ class SheetTable:
                     {"sheet": self.sheet, "cell": cell, "range": span, "row": top + 1},
                 )
 
-    def _cell(self, row: int, position: int) -> Cell:
-        if position in self.unselected:
+    def _cell(self, row: int, position: int, unselected: frozenset[int]) -> Cell:
+        if position in unselected:
             return self._text(row, self.left + position)
         column = self.columns[position]
         text = self._checked(row, position, _field(column))
@@ -319,10 +318,13 @@ class SheetTable:
             )
         return typed(value)
 
-    def rows(self, width: int) -> Iterator[tuple[int, list[Cell] | None]]:
+    def rows(
+        self, width: int, unselected: frozenset[int]
+    ) -> Iterator[tuple[int, list[Cell] | None]]:
         """Yield each data row's sheet index with its cells, or None for a blank row.
 
-        A row ``unread_rows`` names yields its cells' text, unchecked.
+        A row ``unread_rows`` names yields its cells' text, unchecked, and so does every row
+        at the ``unselected`` positions, the columns the reading leaves unread.
 
         Raises:
             LayoutRefusal: At the first row with content outside the profile's columns, or
@@ -338,7 +340,7 @@ class SheetTable:
                     self._text(row, self.left + position) for position in range(width)
                 ]
             else:
-                cells = [self._cell(row, position) for position in range(width)]
+                cells = [self._cell(row, position, unselected) for position in range(width)]
             blank = all(isinstance(cell, str) and not cell.strip() for cell in cells)
             yield row, None if blank else cells
 

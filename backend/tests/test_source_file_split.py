@@ -34,9 +34,17 @@ from tests.source_file_split_fixtures import (
     _staged,
     splitting as splitting,
 )
-from tests.upload_fixtures import _plain_upload
+from tests.layout_profile_fixtures import HOURS, document, labelled
+from tests.upload_fixtures import _approved_revision, _plain_upload
+from tests.workbook_fixtures import Cell, one_sheet
 
 pytestmark = pytest.mark.integration
+
+VESSELS = ["Time (h)", "OD 600", "OD 600"]
+VESSELS_LAYOUT = {
+    **document(VESSELS, [HOURS, labelled("A01"), labelled("A02")]),
+    "container": {"kind": "workbook", "sheet": "Vessel 1", "header_rows": 1},
+}
 
 
 def _run(engine, name: str) -> str:
@@ -218,6 +226,47 @@ def test_a_series_that_fails_a_check_fails_alone_and_the_outcome_groups_it(split
     assert "'x' is not a number" in again.json()["warnings"][0]
 
 
+@pytest.mark.parametrize("read_under", ["inline", "revision"])
+def test_a_workbook_error_cell_refuses_a_split_only_when_a_row_names_its_series(
+    splitting, read_under
+):
+    client, engine = splitting
+    error = Cell("#DIV/0!", formula="1/0", error=True)
+    workbook = one_sheet([VESSELS, [0, 0.1, error], [1, 0.3, 0.4]])
+    staged_id = _staged(client, workbook, filename="vessels.xlsx")
+    layout = {"layout_profile": VESSELS_LAYOUT}
+    if read_under == "revision":
+        example = _staged(client, one_sheet([VESSELS, [0, 0.5, 0.6]]), filename="example.xlsx")
+        reviewed = {**VESSELS_LAYOUT, "series": {"select": "A01"}}
+        _, revision_id = _approved_revision(client, {}, example, reviewed)
+        layout = {"source_profile_revision_id": revision_id}
+    rows = [{"series": well, "new_run_name": f"Vessel {well}"} for well in ("A01", "A02")]
+    before = _counts(engine)
+
+    refused = _split(client, staged_id, rows, layout=layout)
+    assert refused.status_code == 422, refused.text
+    assert (refused.json()["detail"]["code"], refused.json()["detail"]["cell"]) == (
+        "layout_cell_error",
+        "'Vessel 1'!C2",
+    )
+    assert _counts(engine) == before
+
+    split = _split(client, staged_id, rows[:1], layout=layout)
+    assert split.status_code == 202, split.text
+    _drain(engine, 1)
+    outcome = _outcome(client, split.json()["result"]["id"])
+    assert [(entry["series"], entry["status"]) for entry in outcome["series"]] == [
+        ("A01", "completed")
+    ]
+    with Session(engine) as db:
+        readings = db.scalars(
+            select(Measurement.value_numeric).where(
+                Measurement.run_id == UUID(outcome["series"][0]["run"]["id"])
+            )
+        ).all()
+    assert sorted(readings) == pytest.approx([0.1, 0.3])
+
+
 def test_a_split_that_loses_its_staged_file_to_another_split_is_refused_as_consumed(
     splitting, monkeypatch
 ):
@@ -225,11 +274,11 @@ def test_a_split_that_loses_its_staged_file_to_another_split_is_refused_as_consu
     staged_id = _staged(client, _plate(["A01", "A02"]))
     enumerate_series = source_file_split.staged_series
 
-    def consumed_first(size, source, profile):
+    def consumed_first(size, source, profile, read):
         monkeypatch.setattr(source_file_split, "staged_series", enumerate_series)
         first = _split(client, staged_id, [{"series": "A01", "new_run_name": "First"}])
         assert first.status_code == 202, first.text
-        return enumerate_series(size, source, profile)
+        return enumerate_series(size, source, profile, read)
 
     monkeypatch.setattr(source_file_split, "staged_series", consumed_first)
     lost = _split(client, staged_id, [{"series": "A02", "new_run_name": "Second"}])

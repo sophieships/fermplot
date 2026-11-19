@@ -2,28 +2,34 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
+
 from app.core.layout_profile.cells import is_missing
 from app.core.layout_profile.executor import _Execution, read_file
 from app.core.layout_profile.grammar import LayoutProfile
 from app.core.layout_profile.workbook_cells import cell_text
 
 
-def list_series(data: bytes, profile: LayoutProfile) -> list[tuple[str, int]]:
+def list_series(
+    data: bytes, profile: LayoutProfile, read: Collection[str] = ()
+) -> list[tuple[str, int]]:
     """Return the series a file holds under a profile that selects none, with their row counts.
 
     The container's rules, the unread rows, the identifier columns and the series key are
-    checked over every row, as the executor checks them; no time or value cell is read. A
-    series key counts the rows that name it; a label counts the rows in which any of its value
-    columns holds content.
+    checked over every row, as the executor checks them, and no time or value is parsed. A
+    workbook's cell checks cover every column, but under series labels not the time and value
+    columns of the series outside ``read``, as a reading that selects one series leaves those
+    of the others unchecked. A series key counts the rows that name it; a label counts the rows
+    in which any of its value columns holds content.
 
     Raises:
-        LayoutRefusal: When the file, an unread text, or a row's identifier or series key, is
-            refused.
+        LayoutRefusal: When the file, an unread text, a row's identifier or series key, or a
+            workbook cell those checks cover, is refused.
     """
     execution = _Execution(profile, read_file(data, profile), None)
     labels = profile.labels()
     counts = dict.fromkeys(labels.values(), 0)
-    for index, cells in execution.table.rows(len(execution.find)):
+    for index, cells in execution.table.rows(len(execution.find), profile.outside_series(read)):
         if cells is None or execution.unread.holds(index, cells):
             continue
         key = execution.series_key(index, cells)
