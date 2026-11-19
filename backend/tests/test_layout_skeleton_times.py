@@ -13,6 +13,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts/layout_skeleton"))
 import skeleton_cli  # noqa: E402
 import skeleton_rewrite  # noqa: E402
+from skeleton_reading import SkeletonRefused  # noqa: E402
 
 SEEDS = (0, 1, 2, 3, 4)
 SLASHED = re.compile(r"(\d{1,2})/(\d{1,2})/(\d{4}) (\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?)")
@@ -140,3 +141,10 @@ def test_a_duration_shift_inside_a_narrow_room_moves_the_seconds_under_some_seed
     seconds = {_times(data, seed)[0][0].split(":")[2].split(".")[0] for seed in SEEDS}
 
     assert seconds - {"57"}
+
+
+def test_dates_no_shift_can_move_are_refused():
+    data = b"Stamp,pH\n0001-01-01,7.0\n9999-12-31,7.1\n"
+
+    with pytest.raises(SkeletonRefused, match="no shift moves every timestamp"):
+        skeleton_rewrite.skeletonize(data, seed=0)

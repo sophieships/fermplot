@@ -26,11 +26,12 @@ DELIMITER_SAMPLE = 2000
 
 @dataclass
 class Layout:
-    """Where the header, units row, preamble and table rows are."""
+    """Where the header, its group labels, units row, preamble and table rows are."""
 
     header: int | None
     units: int | None
     data_start: int
+    groups: int | None = None
 
 
 def is_cleanly_split(cell: Cell, delimiter: str) -> bool:

@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import random
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from decimal import localcontext
 
-from skeleton_layout import detect_delimiter, find_layout, is_key, kind, split_key
+from skeleton_layout import Layout, detect_delimiter, find_layout, is_key, kind, split_key
 from skeleton_reading import (
     BOMS,
     DELIMITERS,
@@ -96,36 +97,95 @@ def rewrite(data: bytes, mask_headers: bool, rng: random.Random) -> Skeleton:
     delimiter = detect_delimiter(text)
     records = split_records(text, delimiter)
     layout = find_layout(records)
-    report = Report()
+    table = [[cell.value.strip(SPACE) for cell in record.cells] for record in records]
+    planned, report = plan(table, layout, mask_headers, rng, set(input_values(table, layout)))
 
-    preamble_plan: dict[tuple[int, int], tuple[str, str] | None] = {}
+    out: list[str] = []
+    for row, record in enumerate(records):
+        cells = []
+        for column, cell in enumerate(record.cells):
+            lead, core, trail = SPACED_RE.fullmatch(cell.value).groups()
+            if not core:
+                cells.append(cell.raw)
+                continue
+            value = lead + planned[row][column] + trail
+            cells.append('"' + value.replace('"', '""') + '"' if cell.quoted else value)
+        out.append(delimiter.join(cells) + record.terminator)
+    return Skeleton(bom + "".join(out).encode(codec), codec, report)
+
+
+def preamble_end(layout: Layout) -> int:
+    """Return the first row of the header: its group labels when it has them."""
+    return layout.groups if layout.groups is not None else layout.header or 0
+
+
+def plan_preamble(
+    table: Sequence[Sequence[str]], layout: Layout
+) -> tuple[dict[tuple[int, int], tuple[str, str] | None], list[str]]:
+    """Return how each filled preamble cell is rewritten, and the preamble's values.
+
+    A cell maps to its kept key and its value, to itself as a kept key with no value,
+    or to None when the whole cell is a value.
+    """
+    preamble: dict[tuple[int, int], tuple[str, str] | None] = {}
     values: list[str] = []
-    preamble_end = layout.header or 0
-    for row in range(preamble_end):
-        filled = [i for i, cell in enumerate(records[row].cells) if cell.value.strip(SPACE)]
+    for row in range(preamble_end(layout)):
+        filled = [i for i, core in enumerate(table[row]) if core]
         for position, column in enumerate(filled):
-            core = records[row].cells[column].value.strip(SPACE)
+            core = table[row][column]
             split = split_key(core) if kind(core) == "text" else None
             if position == 0 and split:
-                preamble_plan[(row, column)] = split
+                preamble[(row, column)] = split
                 values.append(split[1].strip(SPACE))
             elif position == 0 and len(filled) > 1 and kind(core) == "text" and is_key(core):
-                preamble_plan[(row, column)] = (core, "")
+                preamble[(row, column)] = (core, "")
             else:
-                preamble_plan[(row, column)] = None
+                preamble[(row, column)] = None
                 values.append(core)
+    return preamble, values
+
+
+def input_values(table: Sequence[Sequence[str]], layout: Layout) -> list[str]:
+    """Return every value of a table of stripped cells: its preamble values and table cells."""
+    values = plan_preamble(table, layout)[1]
+    for row in range(layout.data_start, len(table)):
+        values += [core for core in table[row] if core]
+    return values
+
+
+def header_texts(table: Sequence[Sequence[str]], layout: Layout) -> set[str]:
+    """Return the text of every header and group label cell, which a masked cell never takes."""
+    rows = [row for row in (layout.groups, layout.header) if row is not None]
+    return {core for row in rows for core in table[row] if core}
+
+
+def plan(
+    table: Sequence[Sequence[str]],
+    layout: Layout,
+    mask_headers: bool,
+    rng: random.Random,
+    exclude: set[str],
+) -> tuple[list[list[str]], Report]:
+    """Return each stripped cell's replacement, row by row, and the text kept.
+
+    Header, group and units cells and preamble keys are kept unless headers are masked;
+    every other cell is replaced by one no text in `exclude` equals. An empty cell
+    stays empty.
+    """
+    report = Report()
+    preamble = plan_preamble(table, layout)[0]
     columns: dict[int, list[str]] = {}
-    for row in range(layout.data_start, len(records)):
-        for column, cell in enumerate(records[row].cells):
-            core = cell.value.strip(SPACE)
+    for row in range(layout.data_start, len(table)):
+        for column, core in enumerate(table[row]):
             if core:
                 columns.setdefault(column, []).append(core)
-                values.append(core)
 
-    exclude = set(values)
     shifter = TimeShifter((core for core in exclude if kind(core) == "time"), rng, exclude)
     numbers: dict[str, NumberColumn] = {"preamble": NumberColumn(rng, exclude)}
-    texts = {scope: TextColumn(rng, exclude) for scope in ("preamble", "header")}
+    texts = {
+        "preamble": TextColumn(rng, exclude),
+        "header": TextColumn(rng, type(exclude)(exclude | header_texts(table, layout))),
+    }
     for column, tokens in sorted(columns.items()):
         numbers[f"column {column}"] = NumberColumn(rng, exclude)
         numbers[f"column {column}"].prepare([t for t in tokens if kind(t) == "number"])
@@ -144,34 +204,29 @@ def rewrite(data: bytes, mask_headers: bool, rng: random.Random) -> Skeleton:
         report.keep("unchanged cell", core)
         return core
 
-    out: list[str] = []
-    for row, record in enumerate(records):
-        cells = []
-        for column, cell in enumerate(record.cells):
-            lead, core, trail = SPACED_RE.fullmatch(cell.value).groups()
+    kept_rows = {layout.groups: "group label", layout.header: "header", layout.units: "units"}
+    planned: list[list[str]] = []
+    for row, cores in enumerate(table):
+        new_row = []
+        for column, core in enumerate(cores):
+            role = kept_rows.get(row)
             if not core:
-                cells.append(cell.raw)
-                continue
-            if row == layout.header:
-                if mask_headers:
-                    new = texts["header"].get(core)
-                else:
-                    report.keep("header", core)
-                    new = core
-            elif row == layout.units:
-                report.keep("units", core)
                 new = core
-            elif row < preamble_end:
-                plan = preamble_plan[(row, column)]
-                if plan is None:
+            elif role == "units" or (role is not None and not mask_headers):
+                report.keep(role, core)
+                new = core
+            elif role is not None:
+                new = texts["header"].get(core)
+            elif row < preamble_end(layout):
+                split = preamble[(row, column)]
+                if split is None:
                     new = replace(core, "preamble")
                 else:
-                    prefix, value = plan
+                    prefix, value = split
                     report.keep("preamble key", prefix.rstrip(" :=\t") or prefix)
                     new = prefix + (replace(value.strip(SPACE), "preamble") if value else "")
             else:
                 new = replace(core, f"column {column}")
-            value = lead + new + trail
-            cells.append('"' + value.replace('"', '""') + '"' if cell.quoted else value)
-        out.append(delimiter.join(cells) + record.terminator)
-    return Skeleton(bom + "".join(out).encode(codec), codec, report)
+            new_row.append(new)
+        planned.append(new_row)
+    return planned, report

@@ -8,6 +8,7 @@ from collections.abc import Iterable
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
+from skeleton_reading import SkeletonRefused
 from skeleton_values import ATTEMPTS
 
 ISO_RE = re.compile(
@@ -108,9 +109,22 @@ class TimeShifter:
                 shifted = {self.shift(token) for token in self.matches}
             except OverflowError:
                 continue
-            if not shifted & exclude:
+            # Not `shifted & exclude`: set intersection skips the `in` of a set subclass.
+            if not any(text in exclude for text in shifted) and not self._keeps_day():
                 return
-        raise RuntimeError("could not shift the timestamps away from every input value")
+        raise SkeletonRefused(
+            "no shift moves every timestamp off its own date and every input value"
+        )
+
+    def _keeps_day(self) -> bool:
+        """Tell whether the date shift keeps some date's month and day."""
+        for family, match in self.matches.values():
+            if self._group(family) == "date":
+                moment = self._parse(family, match)
+                shifted = moment + self.offset
+                if (shifted.month, shifted.day) == (moment.month, moment.day):
+                    return True
+        return False
 
     def _padding(self) -> dict[tuple[str, str], bool]:
         padding: dict[tuple[str, str], bool] = {}
