@@ -1,171 +1,81 @@
-"""Tests for seed runner functionality."""
+"""The metric seed inserts the missing seeded metrics and never changes an existing one."""
 
-from unittest.mock import MagicMock, patch
+import pytest
+from sqlalchemy import select, text
 
+from app.db.database import SessionLocal
+from app.db.seeds.metrics import get_metrics
 from app.db.seeds.runner import seed_metrics
 from app.models.domain import MeasurementType
+from tests.factories.catalogue_metrics import catalog_state
+from tests.factories.platform_admins import commit_platform_admin
+
+pytestmark = pytest.mark.integration
 
 
-class TestSeedMetrics:
-    """Tests for seed_metrics function."""
+def _seed(dry_run: bool = False) -> None:
+    with SessionLocal() as db:
+        seed_metrics(db, dry_run)
 
-    def _create_mock_metric(self, code: str, name: str):
-        """Create a mock MeasurementType."""
-        metric = MagicMock()
-        metric.code = code
-        metric.name = name
-        return metric
 
-    @patch("app.db.seeds.runner.get_metrics")
-    @patch("app.db.seeds.runner.click.echo")
-    def test_seed_metrics_creates_new(self, mock_echo, mock_get_metrics):
-        mock_get_metrics.return_value = [
-            {
-                "code": "new_metric",
-                "name": "New Metric",
-                "is_timeseries": True,
-            }
-        ]
+def _empty_the_metric_catalog() -> None:
+    with SessionLocal() as db:
+        db.execute(text("DELETE FROM metric_mappings"))
+        db.execute(text("DELETE FROM measurement_types"))
+        db.commit()
 
-        mock_db = MagicMock()
-        mock_query = MagicMock()
-        mock_query.filter.return_value.first.return_value = None
-        mock_db.query.return_value = mock_query
 
-        seed_metrics(mock_db, dry_run=False)
+def _stored(code: str) -> MeasurementType:
+    with SessionLocal() as db:
+        return db.execute(select(MeasurementType).where(MeasurementType.code == code)).scalar_one()
 
-        mock_db.add.assert_called_once()
-        mock_db.commit.assert_called_once()
 
-        echo_calls = [str(c) for c in mock_echo.call_args_list]
-        assert any("[CREATE]" in c for c in echo_calls)
+def test_an_admin_edit_of_a_seeded_metric_survives_the_seed(requires_postgres, api_client):
+    client = api_client(principal=commit_platform_admin("Seed Admin"))
+    response = client.put(
+        "/api/metrics/ph",
+        json={
+            "display_name": "Culture pH",
+            "description": "Edited by an administrator",
+            "alternative_names": ["pH"],
+        },
+    )
+    assert response.status_code == 200, response.text
+    edited = catalog_state()
 
-    @patch("app.db.seeds.runner.get_metrics")
-    @patch("app.db.seeds.runner.click.echo")
-    def test_seed_metrics_updates_existing(self, mock_echo, mock_get_metrics):
-        mock_get_metrics.return_value = [
-            {
-                "code": "existing_metric",
-                "name": "Updated Name",
-                "description": "Updated description",
-                "is_timeseries": True,
-            }
-        ]
+    _seed()
 
-        mock_db = MagicMock()
-        existing_metric = self._create_mock_metric("existing_metric", "Old Name")
+    assert catalog_state().revisions == edited.revisions
+    metric = _stored("ph")
+    assert (metric.name, metric.description, metric.alternative_names) == (
+        "Culture pH",
+        "Edited by an administrator",
+        ["pH"],
+    )
+    assert metric.current_version == edited.metrics["ph"].current_version
+    assert metric.updated_at == edited.metrics["ph"].updated_at
 
-        mock_query = MagicMock()
-        mock_query.filter.return_value.first.return_value = existing_metric
-        mock_db.query.return_value = mock_query
 
-        seed_metrics(mock_db, dry_run=False)
+def test_the_seed_inserts_every_seeded_metric_into_an_empty_catalog(requires_postgres):
+    _empty_the_metric_catalog()
 
-        assert existing_metric.name == "Updated Name"
-        assert existing_metric.description == "Updated description"
-        mock_db.commit.assert_called_once()
+    _seed()
 
-        echo_calls = [str(c) for c in mock_echo.call_args_list]
-        assert any("[UPDATE]" in c for c in echo_calls)
+    with SessionLocal() as db:
+        stored = {
+            row.code: (row.name, row.description, row.alternative_names, row.current_version)
+            for row in db.scalars(select(MeasurementType))
+        }
+    assert stored == {
+        metric["code"]: (metric["name"], metric["description"], metric["alternative_names"], 1)
+        for metric in get_metrics()
+    }
+    assert catalog_state().revisions == ()
 
-    @patch("app.db.seeds.runner.get_metrics")
-    @patch("app.db.seeds.runner.click.echo")
-    def test_seed_metrics_dry_run_no_changes(self, mock_echo, mock_get_metrics):
-        mock_get_metrics.return_value = [
-            {
-                "code": "new_metric",
-                "name": "New Metric",
-                "is_timeseries": True,
-            }
-        ]
 
-        mock_db = MagicMock()
-        mock_query = MagicMock()
-        mock_query.filter.return_value.first.return_value = None
-        mock_db.query.return_value = mock_query
+def test_a_dry_run_writes_nothing(requires_postgres):
+    _empty_the_metric_catalog()
 
-        seed_metrics(mock_db, dry_run=True)
+    _seed(dry_run=True)
 
-        mock_db.add.assert_not_called()
-        mock_db.commit.assert_not_called()
-
-        echo_calls = [str(c) for c in mock_echo.call_args_list]
-        assert any("dry-run" in c for c in echo_calls)
-
-    @patch("app.db.seeds.runner.get_metrics")
-    @patch("app.db.seeds.runner.click.echo")
-    def test_seed_metrics_summary_output(self, mock_echo, mock_get_metrics):
-        mock_get_metrics.return_value = [
-            {"code": "metric_1", "name": "Metric 1", "is_timeseries": True},
-            {"code": "metric_2", "name": "Metric 2", "is_timeseries": True},
-        ]
-
-        mock_db = MagicMock()
-        existing_metric = self._create_mock_metric("metric_1", "Old Name")
-
-        def filter_side_effect(code_filter):
-            mock_result = MagicMock()
-            if "metric_1" in str(code_filter):
-                mock_result.first.return_value = existing_metric
-            else:
-                mock_result.first.return_value = None
-            return mock_result
-
-        mock_query = MagicMock()
-        mock_query.filter.side_effect = filter_side_effect
-        mock_db.query.return_value = mock_query
-
-        seed_metrics(mock_db, dry_run=False)
-
-        echo_calls = [str(c) for c in mock_echo.call_args_list]
-        assert any("Summary" in c for c in echo_calls)
-
-    @patch("app.db.seeds.runner.get_metrics")
-    @patch("app.db.seeds.runner.click.echo")
-    def test_seed_metrics_fills_only_empty_quality_rules(self, mock_echo, mock_get_metrics):
-        default_rules = [{"rule": "impossible", "params": {"hard_min": 0}, "severity": "warn"}]
-        configured_rules = [{"rule": "range", "params": {}, "severity": "error"}]
-        mock_get_metrics.return_value = [
-            {"code": "empty_rules", "name": "Empty", "quality_rules": default_rules},
-            {"code": "configured_rules", "name": "Configured", "quality_rules": default_rules},
-        ]
-        empty = self._create_mock_metric("empty_rules", "Empty")
-        empty.quality_rules = []
-        configured = self._create_mock_metric("configured_rules", "Configured")
-        configured.quality_rules = configured_rules
-
-        mock_db = MagicMock()
-        mock_db.query.return_value.filter.return_value.first.side_effect = [empty, configured]
-
-        seed_metrics(mock_db, dry_run=False)
-
-        assert empty.quality_rules == [
-            {"rule": "impossible", "params": {"hard_min": 0}, "severity": "warn"}
-        ]
-        assert configured.quality_rules == [{"rule": "range", "params": {}, "severity": "error"}]
-
-    @patch("app.db.seeds.runner.get_metrics")
-    @patch("app.db.seeds.runner.click.echo")
-    def test_seed_metrics_keeps_configured_range_and_fills_unset_bound(
-        self, mock_echo, mock_get_metrics
-    ):
-        mock_get_metrics.return_value = [
-            {
-                "code": "temperature",
-                "name": "Temperature",
-                "valid_range_min": 10.0,
-                "valid_range_max": 40.0,
-            }
-        ]
-        existing = MeasurementType(
-            code="temperature", name="Old", valid_range_min=None, valid_range_max=55.0
-        )
-
-        mock_db = MagicMock()
-        mock_db.query.return_value.filter.return_value.first.return_value = existing
-
-        seed_metrics(mock_db, dry_run=False)
-
-        assert existing.name == "Temperature"
-        assert existing.valid_range_min == 10.0
-        assert existing.valid_range_max == 55.0
+    assert catalog_state().metrics == {}

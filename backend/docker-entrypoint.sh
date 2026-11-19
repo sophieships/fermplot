@@ -74,7 +74,7 @@ fi
 # against it. Seeding it only under ENV=development left production with an empty
 # `measurement_types`, so normalize skipped every parsed row while the job still
 # reported success. Runs through the owner DSN when one is configured, matching
-# migrations; the seed itself is an idempotent upsert.
+# migrations. The seed inserts missing metrics and never changes an existing one.
 echo "Ensuring the global bioprocess metric catalog..."
 if [ -n "${MIGRATION_DATABASE_URL:-}" ]; then
   DATABASE_URL="$MIGRATION_DATABASE_URL" python -m app.db.seeds.runner metrics

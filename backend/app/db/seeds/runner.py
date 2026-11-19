@@ -4,6 +4,7 @@ import os
 from uuid import UUID
 
 import click
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db.seeds.metrics import get_metrics
@@ -253,39 +254,25 @@ def seed_development(db: Session, dry_run: bool = False) -> None:
         click.echo("(dry-run mode - no changes made)")
 
 
-_DEFAULT_ONLY_FIELDS = frozenset({"quality_rules", "valid_range_min", "valid_range_max"})
-
-
 def seed_metrics(db: Session, dry_run: bool = False) -> None:
-    """Insert or update metrics with idempotent upsert."""
-    created = 0
-    updated = 0
+    """Insert the seeded metrics that are missing; leave every existing metric unchanged."""
+    existing = set(db.scalars(select(MeasurementType.code)))
+    created = kept = 0
 
     for metric_data in get_metrics():
         code = metric_data["code"]
-        existing = db.query(MeasurementType).filter(MeasurementType.code == code).first()
-
-        if existing:
-            updated += 1
-            action = "UPDATE"
-            if not dry_run:
-                for key, value in metric_data.items():
-                    # Rule defaults fill unset fields only, so an operator's ranges and rules stay.
-                    if key in _DEFAULT_ONLY_FIELDS and getattr(existing, key) not in (None, []):
-                        continue
-                    setattr(existing, key, value)
-        else:
-            created += 1
-            action = "CREATE"
-            if not dry_run:
-                db.add(MeasurementType(**metric_data))
-
-        click.echo(f"  [{action}] {code}")
+        if code in existing:
+            kept += 1
+            continue
+        created += 1
+        click.echo(f"  [CREATE] {code}")
+        if not dry_run:
+            db.add(MeasurementType(**metric_data))
 
     if not dry_run:
         db.commit()
 
-    click.echo(f"\nSummary: {created} created, {updated} updated")
+    click.echo(f"\nSummary: {created} created, {kept} already present and left unchanged")
     if dry_run:
         click.echo("(dry-run mode - no changes made)")
 
