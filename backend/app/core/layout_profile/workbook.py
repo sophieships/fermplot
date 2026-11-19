@@ -324,7 +324,8 @@ class SheetTable:
         """Yield each data row's sheet index with its cells, or None for a blank row.
 
         A row ``unread_rows`` names yields its cells' text, unchecked, and so does every row
-        at the ``unselected`` positions, the columns the reading leaves unread.
+        at the ``unselected`` positions, the columns the reading leaves unread. A row holding
+        an error value or a formula with no cached value is not blank, read or not.
 
         Raises:
             LayoutRefusal: At the first row with content outside the profile's columns, or
@@ -341,7 +342,9 @@ class SheetTable:
                 ]
             else:
                 cells = [self._cell(row, position, unselected) for position in range(width)]
-            blank = all(isinstance(cell, str) and not cell.strip() for cell in cells)
+            blank = row not in self.flagged_cells and all(
+                isinstance(cell, str) and not cell.strip() for cell in cells
+            )
             yield row, None if blank else cells
 
     def flagged(self, index: int, position: int) -> bool:

@@ -111,7 +111,8 @@ the units row, `identifier` columns and the row accounting still cover the whole
 do the workbook checks made before any column is read, because calamine reads the whole
 sheet: a NUL, a bound, or a date or duration serial calamine cannot convert refuses every
 series, naming its cell. A
-data row is read when any of its cells holds content, whichever series it belongs to. The
+data row is read when any of its cells holds content, an error value or a formula with no
+cached value included, whichever series it belongs to. The
 records, clocks and refusals of the selected series are those of any wide profile.
 
 ### Unread rows
