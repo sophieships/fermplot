@@ -103,6 +103,10 @@ def _lapse(backdate_row, request_id):
     backdate_row("jobs", request_id, timedelta(seconds=121), *_CLAIM_STAMPS)
 
 
+def _refused(_claim, *, stop, wall_deadline_monotonic):
+    raise JobRefused("internal_error")
+
+
 def test_the_loop_runs_a_request_to_its_published_materialization(series_study):
     artifact_id, request_id = _queued(series_study)
     loop = _loop(series_study)
@@ -118,6 +122,32 @@ def test_the_loop_runs_a_request_to_its_published_materialization(series_study):
     with Session(series_study.engine) as db:
         job = db.get_one(Job, request_id)
         assert (job.lease_token, job.backend_pid) == (None, None)
+
+
+@pytest.mark.parametrize(
+    ("body", "state"), [(None, "succeeded"), (_refused, "failed")], ids=["succeeded", "failed"]
+)
+def test_each_audit_row_of_a_job_names_the_principal_and_receipt_that_queued_it(
+    series_study, body, state
+):
+    artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
+    accepted = _async_refresh(series_study, artifact_id)
+    assert accepted.status_code == 202, accepted.text
+    request_id = accepted.json()["result"]["id"]
+    queued_by = (series_study.actor.id, UUID(accepted.headers["Command-Receipt-ID"]))
+
+    assert _loop(series_study, body).run_once() is True
+
+    assert _read(series_study, request_id)["state"] == state
+    with Session(series_study.engine) as db:
+        rows = db.execute(
+            select(AuditLog.after_json, AuditLog.principal_id, AuditLog.receipt_id)
+            .where(AuditLog.request_id == f"worker:{request_id}")
+            .order_by(AuditLog.id)
+        ).all()
+    assert [(after["state"], principal, receipt) for after, principal, receipt in rows] == [
+        (state, *queued_by)
+    ]
 
 
 def test_a_cancelled_queued_request_is_never_run(series_study):

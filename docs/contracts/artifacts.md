@@ -358,7 +358,9 @@ ones every job kind has ([jobs](jobs.md), "The worker loop"). The preparation sn
 registers its database backend on the job by PID, start time and application name
 (`fermplot-artifact-science:<lease token>`). Every move the worker makes on a request
 (to `queued`, `failed` or `cancelled`) stages a strict `artifact_request` audit row by
-`job-worker` with the state before and after and the code the claim ended with.
+`job-worker` with the state before and after and the code the claim ended with. These rows
+and the publication's carry `request_id` `worker:<job id>` and the job's `principal_id` and
+`receipt_id`: the principal and the command receipt that queued it.
 
 ## What a listed artifact covers (2026-10-10)
 
