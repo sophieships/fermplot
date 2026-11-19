@@ -77,7 +77,9 @@ def test_sample_create_answers_a_receipt_that_replays_and_refuses_a_reused_key(c
     assert {k: sample[k] for k in body} == body
     assert sample["time_source"] == "manual"
 
-    replay = client.post(f"/api/runs/{run_id}/samples", json=body, headers=key)
+    replay = client.post(
+        f"/api/runs/{run_id}/samples", json={**body, "time_source": "manual"}, headers=key
+    )
     assert replay.status_code == 201, replay.text
     assert replay.json()["receipt_id"] == receipt["receipt_id"]
     assert replay.headers[REPLAYED_HEADER] == "true"
@@ -136,29 +138,29 @@ def test_a_write_without_a_key_changes_nothing(client, headers):
 def test_assay_create_stores_the_canonical_value_and_bumps_the_revision(client, headers):
     run_id = create_run("manual assay")
     sample_id = _sample(client, headers, run_id)
+    path = f"/api/samples/{sample_id}/assay-results"
+    key = keyed(headers)
+    body = {
+        "measurement_type_code": "glucose",
+        "unit_symbol": "mg/L",
+        "value_numeric": 1000,
+        "method": "HPLC",
+        "dilution_factor": 5,
+        "note": "diluted",
+        "metadata": {"instrument": "hplc-01"},
+    }
 
-    created = client.post(
-        f"/api/samples/{sample_id}/assay-results",
-        json={
-            "measurement_type_code": "glucose",
-            "unit_symbol": "mg/L",
-            "value_numeric": 1000,
-            "method": "HPLC",
-            "dilution_factor": 5,
-            "note": "diluted",
-            "metadata": {"instrument": "hplc-01"},
-        },
-        headers=keyed(headers),
-    )
+    created = client.post(path, json=body, headers=key)
 
     assert created.status_code == 201, created.text
     receipt = created.json()
     assert receipt["operation"] == "assay_result.create"
     assert receipt["result"]["kind"] == "assay_result"
     assert receipt["result"]["data_revision"] == "2"
-    (row,) = client.get(f"/api/samples/{sample_id}/assay-results", headers=headers).json()[
-        "assay_results"
-    ]
+    replay = client.post(path, json={**body, "quality": "good"}, headers=key)
+    assert replay.status_code == 201, replay.text
+    assert replay.headers[REPLAYED_HEADER] == "true"
+    (row,) = client.get(path, headers=headers).json()["assay_results"]
     assert row["id"] == receipt["result"]["id"]
     assert (row["value_numeric"], row["unit_symbol"]) == (1000, "mg/L")
     assert (row["canonical_value_numeric"], row["canonical_unit_symbol"]) == (1.0, "g/L")

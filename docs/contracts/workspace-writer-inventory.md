@@ -40,6 +40,13 @@ through `run_scoped_command` (`app/api/command_routes.py`), directly or through
 6. runs the handler, which stages its rows and its strict audit row and never commits;
 7. writes the receipt, checks the credential is still current, and commits once.
 
+The request a receipt is compared against is the path parameters, the `If-Match`
+precondition and the validated body with its defaults filled and aware datetimes in UTC
+(`command_body`). A retry that sends a default or writes the same instant with another
+offset therefore replays. A partial body, whose handler reads which fields were sent,
+keeps only those fields, so an explicit `null` is a different request from an omitted
+field.
+
 The budget is `COMMAND_STATEMENT_TIMEOUT_MS` (default 15 s) and `COMMAND_LOCK_TIMEOUT_MS`
 (default 5 s). A lock or statement timeout, a deadlock or an exhausted budget rolls back
 and answers `409 command_busy` with `Retry-After: 1`.
