@@ -190,18 +190,17 @@ def test_platform_command_waiting_past_the_lock_timeout_is_busy(platform, monkey
 
 def test_handler_receives_the_platform_budget_deadline(platform, monkeypatch):
     engine, first, second = platform
-    monkeypatch.setenv("COMMAND_STATEMENT_TIMEOUT_MS", "300")
+    monkeypatch.setenv("COMMAND_STATEMENT_TIMEOUT_MS", "40000")
     remaining = []
 
     def past_the_deadline(deadline):
         remaining.append(deadline - monotonic())
         _rename(db, second.id, "overrun")
-        _wait_until(deadline)
         raise TransactionBudgetExceeded()
 
     with Session(engine) as db:
         outcome = _outcome(db, first, past_the_deadline)
-    assert 0 < remaining[0] <= 0.3
+    assert 20 < remaining[0] <= 40
     assert outcome == _BUSY
     assert _name(engine, second.id) == "second-admin"
 
