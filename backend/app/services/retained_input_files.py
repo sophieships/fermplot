@@ -6,6 +6,7 @@ import os
 import re
 import stat
 import tempfile
+import zlib
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,6 +21,9 @@ from app.services.retained_storage import (
 )
 
 MAX_CHUNK_BYTES = 4 * 1024**2
+MAX_CHUNKS = 512
+CHUNK_FORMAT_VERSION = 2
+CHUNK_COMPRESSION_LEVEL = 6
 COPY_BYTES = 64 * 1024
 
 
@@ -91,14 +95,50 @@ def verify_retained_file(
         os.close(descriptor)
 
 
+def encode_chunk(records: bytes) -> tuple[int, bytes]:
+    """Return the format version and the bytes that store a chunk of canonical records."""
+    return CHUNK_FORMAT_VERSION, zlib.compress(records, CHUNK_COMPRESSION_LEVEL)
+
+
+def stored_bound(record_bytes: int) -> int:
+    """Return the most an attempt's chunks can store for ``record_bytes`` of records.
+
+    Each chunk stores at most zlib's ``compressBound`` of its records, which holds for the
+    default window and memory level ``zlib.compress`` uses.
+    """
+    proportional = (record_bytes >> 12) + (record_bytes >> 14) + (record_bytes >> 25)
+    return record_bytes + proportional + 13 * MAX_CHUNKS
+
+
+def _decode_chunk(stored: bytes, format_version: int) -> bytes:
+    if format_version == 1:
+        return stored
+    decoder = zlib.decompressobj()
+    try:
+        # One byte past the ceiling: output that fills it exactly can stop short of the end.
+        records = decoder.decompress(stored, MAX_CHUNK_BYTES + 1)
+    except zlib.error:
+        raise RetainedStorageError("retained_chunk_encoding") from None
+    if len(records) > MAX_CHUNK_BYTES:
+        raise RetainedStorageError("retained_chunk_size")
+    if not decoder.eof or decoder.unused_data:
+        raise RetainedStorageError("retained_chunk_encoding")
+    return records
+
+
 def read_retained_chunk(
     storage_root: Path,
     storage_key: str,
     expected_sha256: str,
+    format_version: int,
     *,
     checkpoint: Callable[[], None],
 ) -> bytes:
-    """Read and authenticate one bounded chunk without following a substituted path."""
+    """Read, authenticate and decode one chunk without following a substituted path.
+
+    The digest covers the stored bytes, so a chunk is authenticated before it is decoded,
+    and decoding refuses records past ``MAX_CHUNK_BYTES`` before it produces them.
+    """
     if Path(storage_key).is_absolute():
         raise RetainedStorageError("retained_path_invalid")
     path = _safe_path(storage_root / storage_key, storage_root)
@@ -121,7 +161,7 @@ def read_retained_chunk(
             raise RetainedStorageError("retained_file_changed")
         if sha256_hex(payload) != expected_sha256:
             raise RetainedStorageError("retained_digest_mismatch")
-        return bytes(payload)
+        return _decode_chunk(bytes(payload), format_version)
     finally:
         os.close(descriptor)
 

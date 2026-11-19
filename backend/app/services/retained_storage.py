@@ -320,16 +320,23 @@ def store_scientific_chunk(
     bind: Engine,
     actor: Principal,
     reservation_id: UUID,
-    payload: bytes,
+    records: bytes,
     *,
     storage_root: Path,
     checkpoint: Callable[[], None],
 ) -> tuple[UUID, RetainedFile]:
-    """Durably install and charge one chunk while its outstanding reservation protects it."""
-    from app.services.retained_input_files import MAX_CHUNK_BYTES, install_retained_chunk
+    """Encode and durably install one chunk while its reservation protects its stored bytes."""
+    from app.services.retained_input_files import (
+        MAX_CHUNK_BYTES,
+        encode_chunk,
+        install_retained_chunk,
+    )
 
-    if not 0 < len(payload) <= MAX_CHUNK_BYTES:
+    if not 0 < len(records) <= MAX_CHUNK_BYTES:
         raise RetainedStorageError("retained_record_limit")
+    format_version, payload = encode_chunk(records)
+    if len(payload) > MAX_CHUNK_BYTES:
+        raise RetainedStorageError("retained_chunk_limit")
     workspace_id = active_workspace(actor).id
     namespace = storage_root / ".scientific-inputs"
     digest = sha256_hex(payload)
@@ -365,7 +372,7 @@ def store_scientific_chunk(
                 sha256=digest,
                 byte_length=len(payload),
                 storage_key=proof.storage_key,
-                format_version=1,
+                format_version=format_version,
                 creating_reservation_id=reservation_id,
             )
         )

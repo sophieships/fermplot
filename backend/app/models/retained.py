@@ -308,10 +308,11 @@ class ScientificBlob(Base):
     Attributes:
         id: Server-authored blob identity.
         workspace_id: Workspace owning these bytes.
-        sha256: Digest of the complete canonical chunk bytes.
+        sha256: Digest of the stored chunk file's bytes.
         byte_length: Bounded physical file length.
         storage_key: Relative private content-addressed path.
-        format_version: Retained record encoding version.
+        format_version: 1 when the file holds the canonical records, 2 when it holds them
+            zlib-compressed.
         creating_reservation_id: Admission charged for the first durable copy.
         created_at: Ledger registration timestamp.
     """
@@ -323,7 +324,7 @@ class ScientificBlob(Base):
         UniqueConstraint("workspace_id", "storage_key", name="uq_scientific_blob_key"),
         CheckConstraint("sha256 ~ '^[0-9a-f]{64}$'", name="chk_scientific_blob_digest"),
         CheckConstraint(
-            "byte_length > 0 AND byte_length <= 4194304 AND format_version = 1",
+            "byte_length > 0 AND byte_length <= 4194304 AND format_version IN (1, 2)",
             name="chk_scientific_blob_size",
         ),
         ForeignKeyConstraint(

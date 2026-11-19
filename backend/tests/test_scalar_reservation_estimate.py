@@ -200,13 +200,13 @@ def _run(fixture, limit_bytes=8 * 1024**2):
 
 
 def test_an_attempt_whose_chunks_exceed_the_limit_is_refused_as_before(history_fixture):
-    refused, reservation, _stored = _run(history_fixture, limit_bytes=4096)
+    refused, reservation, _stored = _run(history_fixture, limit_bytes=512)
 
     assert (refused.code, refused.detail["refusal"]) == (
         "storage_refused",
         "retained_reservation_exhausted",
     )
-    assert reservation.byte_ceiling == 4096
+    assert reservation.byte_ceiling == 512
 
 
 def test_an_estimate_one_byte_over_the_limit_reserves_the_limit_and_publishes(

@@ -68,6 +68,7 @@ from app.services.audit_context import AuditContext
 from app.services.audit_snapshots import AnalysisWarning, AnalysisWarningCode
 from app.services.retained_input_files import (
     MAX_CHUNK_BYTES,
+    MAX_CHUNKS,
     RetainedFile,
     assert_retained_file_unchanged,
     retained_relative_key,
@@ -161,7 +162,6 @@ RETAINED_BUDGET = SnapshotBudget(
     row_limit=25_000_000,
     count_before_extraction=False,
 )
-MAX_CHUNKS = 512
 # The smallest observation the schema accepts encodes to more bytes than this, so the
 # chunk ceiling refuses any input of more observations and the count can refuse it first.
 LEAST_OBSERVATION_BYTES = 700
