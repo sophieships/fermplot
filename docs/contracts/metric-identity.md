@@ -282,7 +282,12 @@ measurement has no censoring, and its channel would read the same observation as
 exact. The bound converts to the canonical value like any other value. A
 censored result is stored, and the assay read APIs return it with its `censoring`, but
 it is never used as a number: run reads, run exports and input resolution withhold it
-under `result_censored` (`run-data.md`, `scientific-specifications.md`).
+under `result_censored` (`run-data.md`, `scientific-specifications.md`). A run read
+returns it apart from the eligible results, so a plot draws it at its bound with the
+open censored marker. Wherever an assay value is shown as text, a censored one is its
+bound behind the sign, `< 10.04` or `> 0.264`, in the same number format as a measured
+value. The run export's `assays.csv` carries `censoring` (`left`, `right` or empty)
+beside the reported value.
 
 The assay read APIs return both, plus `canonical_status`, which separates the
 reasons a canonical value can be missing: `no_canonical_unit` when the analyte
