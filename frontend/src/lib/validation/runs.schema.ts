@@ -5,7 +5,7 @@ import {
   SeriesRepresentationSchema,
 } from './series.schema';
 import { MeasurementCategorySchema } from './metrics.schema';
-import { SampleReadSchema, AssayResultReadSchema } from './samples.schema';
+import { SampleReadSchema, AssayResultReadSchema, CensoringSchema } from './samples.schema';
 import { z } from 'zod';
 import { RunStatus } from '@/lib/run-status';
 import {
@@ -646,6 +646,12 @@ export const ProcessPhaseSchema = z.object({
   description: z.string().nullable().optional(),
 });
 
+const RunAssayResultSchema = AssayResultReadSchema.extend({
+  acquisition_id: UuidSchema,
+  descriptor: SeriesDescriptorSchema,
+  observation_origin: ObservationOriginSchema,
+});
+
 export const RunDataResponseSchema = z
   .object({
     series_representation: SeriesRepresentationSchema,
@@ -656,15 +662,17 @@ export const RunDataResponseSchema = z
     ),
     catalog_fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
     samples: z.array(SampleReadSchema),
-    assay_results: z.array(
-      AssayResultReadSchema.extend({
-        acquisition_id: UuidSchema,
-        descriptor: SeriesDescriptorSchema,
-        observation_origin: ObservationOriginSchema,
+    assay_results: z.array(RunAssayResultSchema.extend({ censoring: z.null().optional() })),
+    assay_censored_results: z.array(
+      RunAssayResultSchema.extend({
+        censoring: CensoringSchema,
+        value_numeric: z.number(),
+        measurement_id: z.null().optional(),
       })
     ),
     sample_total: CountSchema,
     assay_result_total: CountSchema,
+    assay_censored_total: CountSchema,
     assay_projection_count: CountSchema,
     assay_eligibility_exclusions: z.array(RunEligibilityExclusionSchema),
     assay_quality_exclusions: z.array(RunQualityExclusionSchema),
@@ -700,27 +708,30 @@ export const RunDataResponseSchema = z
       }
     });
 
-    data.assay_results.forEach((result, index) => {
-      if (result.descriptor.view.frame !== 'run_relative') {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['assay_results', index, 'descriptor', 'view', 'frame'],
-          message: 'Run assay snapshots require a run-relative view.',
-        });
-      }
-      if (
-        result.run_id !== data.run_id ||
-        result.descriptor.acquisition.run_id !== data.run_id ||
-        result.acquisition_id !== result.descriptor.acquisition.id ||
-        result.descriptor.catalog_fingerprint !== data.catalog_fingerprint
-      ) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['assay_results', index, 'descriptor'],
-          message: 'An assay descriptor must belong to this acquisition, run and catalog snapshot.',
-        });
-      }
-    });
+    for (const list of ['assay_results', 'assay_censored_results'] as const) {
+      data[list].forEach((result, index) => {
+        if (result.descriptor.view.frame !== 'run_relative') {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: [list, index, 'descriptor', 'view', 'frame'],
+            message: 'Run assay snapshots require a run-relative view.',
+          });
+        }
+        if (
+          result.run_id !== data.run_id ||
+          result.descriptor.acquisition.run_id !== data.run_id ||
+          result.acquisition_id !== result.descriptor.acquisition.id ||
+          result.descriptor.catalog_fingerprint !== data.catalog_fingerprint
+        ) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: [list, index, 'descriptor'],
+            message:
+              'An assay descriptor must belong to this acquisition, run and catalog snapshot.',
+          });
+        }
+      });
+    }
     const unifiedTimes = new Set(data.unified_time);
     data.variables.forEach((variable, idx) => {
       if (

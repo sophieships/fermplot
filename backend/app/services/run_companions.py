@@ -19,7 +19,7 @@ from app.models.domain import (
 from app.schemas.series import AcquisitionRead, SeriesDescriptor, SeriesView
 from app.services.assay_reads import assay_result_query, assay_result_read, sample_read
 from app.services.scientific_catalog import unit_evidence_fingerprints
-from app.services.scientific_eligibility import run_assay_ineligibility_reason
+from app.services.scientific_eligibility import RESULT_CENSORED, run_assay_ineligibility_reason
 from app.services.series_queries import read_cohort_events, read_cohort_phases
 
 COMPANION_ROW_LIMIT = 5000
@@ -36,7 +36,11 @@ def read_run_companions(
     start_hours: float | None,
     end_hours: float | None,
 ) -> dict:
-    """Read independent assay observations and chart annotations in the same snapshot."""
+    """Read independent assay observations and chart annotations in the same snapshot.
+
+    A censored result is counted under ``result_censored`` and returned only on
+    ``assay_censored_results``, apart from the eligible ``assay_results``.
+    """
     samples = db.query(Sample).filter(Sample.run_id == run_id)
     reason = run_assay_ineligibility_reason(
         AssayResult, MeasurementType, unit_fingerprints=unit_evidence_fingerprints(db)
@@ -107,10 +111,15 @@ def read_run_companions(
     )
     admitted = independent.filter(reason.is_(None), AssayResult.quality.in_(qualities))
     assay_total = admitted.count()
+    censored = independent.filter(reason == RESULT_CENSORED, AssayResult.quality.in_(qualities))
+    assay_censored_total = censored.count()
     assay_rows = (
         admitted.add_columns(Acquisition).order_by(AssayResult.id).limit(COMPANION_ROW_LIMIT).all()
     )
-    unit_ids = {row[1].default_unit_id for row in assay_rows}
+    censored_rows = (
+        censored.add_columns(Acquisition).order_by(AssayResult.id).limit(COMPANION_ROW_LIMIT).all()
+    )
+    unit_ids = {row[1].default_unit_id for row in [*assay_rows, *censored_rows]}
     unit_ids.update(row.unit_id for row in quality_groups)
     unit_ids.update(row["unit_id"] for row in eligibility_exclusions)
     units = (
@@ -135,17 +144,22 @@ def read_run_companions(
             view=view,
         )
 
-    assay_results = []
-    for result, metric, unit, canonical_unit, acquisition in assay_rows:
-        result_read = assay_result_read(result, metric, unit, canonical_unit)
-        result_read.descriptor = descriptor(
-            acquisition,
-            metric,
-            result.measurement_type_version,
-            result.canonical_unit_id or metric.default_unit_id,
-            result.method or metric.method,
-        )
-        assay_results.append(result_read)
+    def described(rows):
+        reads = []
+        for result, metric, unit, canonical_unit, acquisition in rows:
+            result_read = assay_result_read(result, metric, unit, canonical_unit)
+            result_read.descriptor = descriptor(
+                acquisition,
+                metric,
+                result.measurement_type_version,
+                result.canonical_unit_id or metric.default_unit_id,
+                result.method or metric.method,
+            )
+            reads.append(result_read)
+        return reads
+
+    assay_results = described(assay_rows)
+    assay_censored_results = described(censored_rows)
     quality_exclusions = [
         {
             "descriptor": descriptor(acquisition, metric, version, unit_id, effective_method),
@@ -173,11 +187,13 @@ def read_run_companions(
             for row in samples.order_by(Sample.id).limit(COMPANION_ROW_LIMIT).all()
         ],
         "assay_results": assay_results,
+        "assay_censored_results": assay_censored_results,
         "assay_projection_count": projected_count,
         "assay_eligibility_exclusions": eligibility_exclusions,
         "assay_quality_exclusions": quality_exclusions,
         "sample_total": samples.count(),
         "assay_result_total": assay_total,
+        "assay_censored_total": assay_censored_total,
         "events": read_cohort_events(db, [str(run_id)])[str(run_id)],
         "phases": read_cohort_phases(db, [str(run_id)])[str(run_id)],
     }

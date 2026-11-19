@@ -20,6 +20,8 @@ function dataset(revision: string): RunDataResponse {
     assay_results: [{ id: revision }] as never,
     sample_total: 1,
     assay_result_total: 1,
+    assay_censored_results: [{ id: `${revision}-censored` }] as never,
+    assay_censored_total: 1,
     events: [{ id: revision }] as never,
     phases: [{ id: revision }] as never,
   };
@@ -66,7 +68,7 @@ describe('atomic scientific datasets', () => {
     await waitFor(() => expect(pending.has('2')).toBe(true));
     expect(result.current.data).toBe(old);
     expect(result.current.overlay.samples).toBe(old.samples);
-    expect(result.current.overlay.results).toBe(old.assay_results);
+    expect(result.current.overlay.results.map((assay) => assay.id)).toEqual(['0', '0-censored']);
     const current = dataset('2');
     if (order === 'older-first') {
       await act(async () => pending.get('1')?.(dataset('1')));
@@ -76,7 +78,7 @@ describe('atomic scientific datasets', () => {
     await waitFor(() => expect(result.current.data?.data_revision).toBe('2'));
     if (order === 'newer-first') await act(async () => pending.get('1')?.(dataset('1')));
     expect(result.current.overlay.samples).toBe(result.current.data?.samples);
-    expect(result.current.overlay.results).toBe(result.current.data?.assay_results);
+    expect(result.current.overlay.results.map((assay) => assay.id)).toEqual(['2', '2-censored']);
     expect(result.current.data?.events[0].id).toBe('2');
     expect(result.current.data?.phases[0].id).toBe('2');
     expect(result.current.data?.data_revision).toBe('2');

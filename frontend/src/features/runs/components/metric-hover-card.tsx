@@ -8,10 +8,11 @@ import {
   type RunTimeAxisMode,
   zonedClockLabel,
 } from '@/components/charts/metric-panel-option';
-import { formatElapsedHours, formatMeasurementValue } from '@/lib/format-measurement';
+import { formatAssayValue, formatElapsedHours } from '@/lib/format-measurement';
 import { QUALITY_META } from '@/lib/status';
 import { formatUnitSymbol } from '@/lib/units';
 import type { Quality } from '@/lib/validation/common.schema';
+import type { Censoring } from '@/lib/validation/samples.schema';
 
 export interface MetricHoverRow {
   code: string;
@@ -25,6 +26,7 @@ export interface MetricHoverRow {
   /** The condition the row's run belongs to; consecutive rows of one condition share a heading. */
   group?: string;
   quality?: Quality;
+  censoring?: Censoring;
   /** An assay result's value and unit as reported, when `value` is a converted one. */
   reported?: { value: number; unit: string | null };
   /** The sample a matched assay point was measured on. */
@@ -188,7 +190,7 @@ export function MetricHoverCard({
           // never opens, and #637 asks for the reported value to be shown.
           const reportedLabel =
             row.nearby && row.value !== null && row.reported && reportedUnit !== unit
-              ? `reported ${formatMeasurementValue(row.reported.value)}${
+              ? `reported ${formatAssayValue(row.reported.value, row.censoring)}${
                   reportedUnit ? ` ${reportedUnit}` : ''
                 }`
               : null;
@@ -243,7 +245,7 @@ export function MetricHoverCard({
                     <span className="sr-only">no nearby observation</span>
                   </span>
                 )}
-                {row.nearby && formatMeasurementValue(row.value)}
+                {row.nearby && formatAssayValue(row.value, row.censoring)}
                 {row.nearby && row.value !== null && unit && (
                   <span className="text-xs text-muted-foreground"> {unit}</span>
                 )}

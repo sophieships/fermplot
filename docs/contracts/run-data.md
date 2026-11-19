@@ -600,7 +600,7 @@ from nor written into a default read's entry.
 | Frontend validation | `frontend/src/lib/validation/runs.schema.ts` | Requires both fields and re-checks the `qualities` length on arrival. |
 | Frontend mirror | `frontend/src/lib/quality.ts` (`DEFAULT_QUALITY_FILTER`, `DIAGNOSTIC_QUALITY_FILTER`) | The one client-side copy of the default set. The analysis controls and the run-data diagnostic query value both read it, so widening the server constant leaves exactly one file to follow. |
 | Run detail UI | `frontend/src/features/runs/components/data-tab.tsx` | Labels a diagnostic read and drives one selection into the panel chart, hover card and table sheet. |
-| Flag markers | `frontend/src/components/charts/flagged-markers.ts` | One marker set for every plotting surface: a hollow circle for `suspect`, a hollow diamond for `bad`. The run panels, both overlays and the panel PNG draw it, so no surface shows a non-good point as ordinary data. |
+| Flag markers | `frontend/src/components/charts/flagged-markers.ts` | One marker set for every plotting surface: a hollow circle for `suspect`, a hollow diamond for `bad`, and for a censored assay at its bound a hollow triangle that points down for `left` and up for `right`. The run panels, both overlays and the panel PNG draw it, so no surface shows a non-good point or a bound as ordinary data. |
 
 ### Run-list coverage
 
@@ -691,8 +691,8 @@ field to appear there; adding a field requires declaring its freshness owner.
 Free-form metadata inside samples, assay results, and phases belongs to those
 revision-owned records, never to the descriptive run resource.
 
-The dataset includes up to 5,000 samples and 5,000 assay results in stable UUID
-order, with exact total counts so truncation remains visible. Events and phases
+The dataset includes up to 5,000 samples, 5,000 eligible assay results and 5,000
+censored ones in stable UUID order, with exact total counts so truncation remains visible. Events and phases
 are included in full with stable ordering. The client keeps or replaces this
 entire dataset atomically, including during revision and selection changes.
 Chart exports use the displayed dataset rather than independently reloading
@@ -774,14 +774,20 @@ aliases. Eligibility exclusions precede quality exclusions, and each has its own
 counted response field. A censored assay (`metric-identity.md`) is an eligibility
 exclusion, `result_censored`, when no acquisition or unit reason already withholds
 it. `assay_result_total` counts eligible selected independent
-assays before the existing 5,000-result limit. Standalone assay reads retain
-projection provenance so callers can identify it.
+assays before the existing 5,000-result limit. A censored assay withheld for
+`result_censored` alone is returned on `assay_censored_results`, under the same
+selection and with its descriptor and `censoring`, and `assay_censored_total` counts
+those before the limit. It stays counted under `result_censored`; `assay_results` and
+`assay_result_total` never hold it, so no reader of the eligible results reads a bound
+as a number. The run panels and the overlay draw it at its bound with the censored
+marker. Standalone assay reads retain projection provenance so callers can identify it.
 
 Run bundle format 2 records `scientific-dataset-v2`, `acquisition-v1`, the run
 revision, catalog fingerprint, and explicit selection in its manifest. Timeseries
 and independent-assay CSV rows carry the full series descriptor, acquisition ID,
 observation origin, and any ineligibility reason. Ineligible scientific values are
-blank; assays additionally preserve their reported value and unit as provenance.
+blank; assays additionally preserve their reported value and unit as provenance, and
+`censoring` (`left`, `right` or empty) beside them.
 The bundle selects full-resolution data with all three qualities and a
 run-relative view. Assay aliases are counted in the manifest and never duplicated
 in the independent-assay CSV.

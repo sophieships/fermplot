@@ -337,7 +337,8 @@ export function DataTab({
   });
   const flagged = panels.some(
     (panel) =>
-      panel.flaggedPoints.length > 0 || panel.assayPoints.some((point) => point.quality !== 'good')
+      panel.flaggedPoints.length > 0 ||
+      panel.assayPoints.some((point) => !point.censoring && point.quality !== 'good')
   );
   const invalidatedDrawn = panels.some((panel) =>
     panel.flaggedPoints.some((point) => point.quality === 'bad')
@@ -347,6 +348,8 @@ export function DataTab({
   const gridNotes = plotted && plot.layoutMode === 'panels';
   // Both layouts draw the hollow markers, so both need the note that reads them.
   const flagNote = plotted && flagged;
+  const censoredNote =
+    plotted && panels.some((panel) => panel.assayPoints.some((point) => point.censoring));
 
   return (
     <FeatureErrorBoundary featureName="Chart">
@@ -536,7 +539,7 @@ export function DataTab({
           </div>
         )}
 
-        {(gridNotes || flagNote || cappedOut > 0) && (
+        {(gridNotes || flagNote || censoredNote || cappedOut > 0) && (
           <p className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
             {gridNotes && domain && (
               <>
@@ -559,6 +562,11 @@ export function DataTab({
                 {invalidatedDrawn
                   ? 'Hollow circles are suspect points, hollow diamonds invalidated ones; the hover card and the table name each one.'
                   : 'Hollow markers are points whose quality is not good; the hover card and the table name each one.'}
+              </span>
+            )}
+            {censoredNote && (
+              <span data-testid="censored-marker-note">
+                Hollow triangles are censored results, drawn at their bound.
               </span>
             )}
             {cappedOut > 0 && (

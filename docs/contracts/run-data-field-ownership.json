@@ -97,6 +97,8 @@
     "units": "data_revision+catalog_fingerprint"
   },
   "RunDataResponse": {
+    "assay_censored_results": "data_revision+catalog_fingerprint+request",
+    "assay_censored_total": "data_revision+catalog_fingerprint+request",
     "assay_eligibility_exclusions": "data_revision+catalog_fingerprint+request",
     "assay_projection_count": "data_revision+catalog_fingerprint+request",
     "assay_quality_exclusions": "data_revision+catalog_fingerprint+request",

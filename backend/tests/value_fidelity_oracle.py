@@ -288,8 +288,10 @@ def observe_file(client: Any, filename: str, *, setenv: SetEnv = None) -> dict[s
             "metric_definitions",
             "samples",
             "assay_results",
+            "assay_censored_results",
             "sample_total",
             "assay_result_total",
+            "assay_censored_total",
             "events",
             "phases",
         }

@@ -21299,6 +21299,19 @@
       "RunDataResponse": {
         "description": "Run time-series response with global and per-variable time grids.",
         "properties": {
+          "assay_censored_results": {
+            "items": {
+              "$ref": "#/components/schemas/AssayResultRead"
+            },
+            "title": "Assay Censored Results",
+            "type": "array"
+          },
+          "assay_censored_total": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Assay Censored Total",
+            "type": "integer"
+          },
           "assay_eligibility_exclusions": {
             "items": {
               "$ref": "#/components/schemas/RunEligibilityExclusion"

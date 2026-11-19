@@ -37,10 +37,11 @@ import {
   samplesAPI,
 } from '@/lib/api/endpoints/samples';
 import { getApiErrorMessage } from '@/lib/error-utils';
-import { formatMeasurementValue } from '@/lib/format-measurement';
+import { formatAssayValue } from '@/lib/format-measurement';
 import { formatTimestamp } from '@/lib/format-timestamp';
 import { cn } from '@/lib/utils';
 import type { DataRevision, Quality } from '@/lib/validation/common.schema';
+import type { Censoring } from '@/lib/validation/samples.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { runKeys } from '../lib/query-keys';
 import { permitsWorkspaceWrite } from '../lib/workspace-role';
@@ -79,6 +80,7 @@ interface AssayRow {
   sampleTime: number | null;
   analyte: string;
   valueNumeric: number | null;
+  censoring: Censoring | null;
   valueText: string | null;
   unit: string | null;
   canonicalValue: number | null;
@@ -90,8 +92,8 @@ interface AssayRow {
 }
 
 function displayValue(row: AssayRow): string {
-  if (row.canonicalValue != null) return formatMeasurementValue(row.canonicalValue);
-  if (row.valueNumeric != null) return formatMeasurementValue(row.valueNumeric);
+  if (row.canonicalValue != null) return formatAssayValue(row.canonicalValue, row.censoring);
+  if (row.valueNumeric != null) return formatAssayValue(row.valueNumeric, row.censoring);
   if (row.valueText != null) return row.valueText;
   return '--';
 }
@@ -110,7 +112,7 @@ function hasReportedProvenance(row: AssayRow): boolean {
 
 function reportedProvenance(row: AssayRow): string {
   if (!hasReportedProvenance(row)) return '--';
-  return `${formatMeasurementValue(row.valueNumeric)} ${row.unit ?? ''}`.trim();
+  return `${formatAssayValue(row.valueNumeric, row.censoring)} ${row.unit ?? ''}`.trim();
 }
 
 function compareRows(a: AssayRow, b: AssayRow, key: SortKey): number {
@@ -203,6 +205,7 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
         sampleTime: sample?.sample_time_hours ?? null,
         analyte: result.metric_display_name,
         valueNumeric: result.value_numeric ?? null,
+        censoring: result.censoring ?? null,
         valueText: result.value_text ?? null,
         unit: result.unit_symbol ?? null,
         canonicalValue: result.canonical_value_numeric ?? null,

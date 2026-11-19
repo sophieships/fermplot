@@ -175,6 +175,7 @@ export function MetricPanelGrid({
                 ? observation.quality
                 : panel.qualities[match.observationIndex],
             reported: match.withinTolerance && isAssay ? observation.reported : undefined,
+            censoring: match.withinTolerance && isAssay ? observation.censoring : undefined,
           };
         });
 

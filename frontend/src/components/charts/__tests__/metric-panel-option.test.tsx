@@ -373,6 +373,29 @@ describe('buildMetricPanelOption', () => {
     expect(scatters[1].symbolSize).toBeGreaterThan(Number(scatters[0].symbolSize));
   });
 
+  it('draws a censored assay result at its bound on an open triangle', () => {
+    const option = buildMetricPanelOption(
+      input({
+        assayPoints: [
+          { hours: 0, value: 7, quality: 'good' },
+          { hours: 24, value: 10.04, quality: 'good', censoring: 'left' },
+          { hours: 48, value: 0.264, quality: 'suspect', censoring: 'right' },
+        ],
+      })
+    );
+    const scatters = seriesOf(option).filter(
+      (entry): entry is ScatterSeriesOption => entry.type === 'scatter'
+    );
+
+    expect(scatters.map((entry) => entry.data)).toEqual([[[0, 7]], [[24, 10.04]], [[48, 0.264]]]);
+    const [, below, above] = scatters;
+    for (const marker of [below, above]) {
+      expect(marker.symbol).toBe('triangle');
+      expect(marker.itemStyle).toMatchObject({ color: 'transparent' });
+    }
+    expect(below.symbolRotate).not.toBe(above.symbolRotate);
+  });
+
   it('draws a good assay point as large as Overlay does, 10 px across', () => {
     const option = buildMetricPanelOption(
       input({ assayPoints: [{ hours: 6, value: 7, quality: 'good' }] })

@@ -124,6 +124,7 @@ ASSAYS_HEADER = (
     "ineligibility_reason",
     "reported_unit",
     "reported_value",
+    "censoring",
 )
 EVENTS_HEADER = (
     "id",
@@ -786,6 +787,7 @@ def _assay_rows(db: Session, run: Run) -> Iterator[tuple[Any, ...]]:
             reason,
             reported_unit.symbol if reported_unit else None,
             result.value_numeric if result.value_numeric is not None else result.value_text,
+            result.censoring,
         )
 
 

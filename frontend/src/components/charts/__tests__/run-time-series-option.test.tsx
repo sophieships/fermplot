@@ -559,6 +559,34 @@ describe('buildRunTimeSeriesOption flagged points', () => {
     expect(legendNames).not.toContain(hollow[1].name);
   });
 
+  it('draws a censored assay result at its bound on an open triangle and signs it in the tooltip', () => {
+    const overlay = assayOverlay([
+      [0, 7.1, 'good'],
+      [1, 6.2, 'good'],
+    ]);
+    overlay.results = [overlay.results[0], { ...overlay.results[1], censoring: 'left' }];
+    const group = assaySeriesForSnapshot(overlay.results, overlay.samples).series[0];
+    const layout = defaultAxisAssignment(fourUnitRun.variables);
+    layout.axes[1].variables.push(group.key);
+    const option = buildRunTimeSeriesOption(fourUnitRun, layout, {
+      theme: TEST_CHART_THEME,
+      width: RENDER_WIDTH,
+      overlay,
+    });
+    const scatters = scatterSeries(option);
+    const filled = scatters.filter((entry) => entry.itemStyle?.color !== 'transparent');
+    const [bound] = scatters.filter((entry) => entry.itemStyle?.color === 'transparent');
+    const { formatter } = option.tooltip as { formatter: (params: unknown) => string };
+    const tooltip = document.createElement('div');
+    tooltip.innerHTML = formatter([
+      { axisValue: 1, seriesId: bound.id, seriesName: 'pH', value: [1, 6.2], dataIndex: 0 },
+    ]);
+
+    expect(filled.map((entry) => entry.data)).toEqual([[[0, 7.1]]]);
+    expect(bound).toMatchObject({ data: [[1, 6.2]], symbol: 'triangle', yAxisIndex: 1 });
+    expect(tooltip.textContent).toContain('pH · S-1: < 6.2 pH');
+  });
+
   it('names the sample of the hovered point when two share a time and value', () => {
     const overlay = assayOverlay([
       [24, 7, 'good'],

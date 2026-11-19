@@ -474,8 +474,10 @@ class RunDataResponse(BaseModel):
     metric_definitions: list[ScientificMetricDefinition]
     samples: list[SampleRead]
     assay_results: list[AssayResultRead]
+    assay_censored_results: list[AssayResultRead] = Field(default_factory=list)
     sample_total: int
     assay_result_total: int
+    assay_censored_total: int = Field(default=0, ge=0)
     assay_projection_count: int = Field(default=0, ge=0)
     assay_eligibility_exclusions: list[RunEligibilityExclusion] = Field(default_factory=list)
     assay_quality_exclusions: list[RunQualityExclusion] = Field(default_factory=list)

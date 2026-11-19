@@ -8,6 +8,7 @@ import type { RunDataResponse, RunDataVariable } from '@/lib/validation/runs.sch
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
 import {
   ASSAY_GOOD_MARKER_PX,
+  censoredAssaySeries,
   FLAGGED_MARKER_SERIES_ID,
   type FlaggedMarkerSeries,
   type FlaggedPoint,
@@ -168,6 +169,7 @@ export function buildRunAssayScatterSeries(
     const good: [number, number][] = [];
     const flagged: FlaggedPoint[] = [];
     for (const point of group.points) {
+      if (point.censoring) continue;
       if (point.quality === 'good') good.push([point.hours, point.value]);
       else flagged.push(point);
     }
@@ -185,7 +187,10 @@ export function buildRunAssayScatterSeries(
         emphasis: { focus: 'series' },
       });
     series.push(
-      ...flaggedAssaySeries(name, flagged, color, group.key).map((entry) => ({
+      ...[
+        ...flaggedAssaySeries(name, flagged, color, group.key),
+        ...censoredAssaySeries(name, group.points, color, group.key),
+      ].map((entry) => ({
         ...entry,
         yAxisIndex: axisIndex,
         tooltip: { show: true },
