@@ -39,7 +39,12 @@ from app.services.command_receipts import (
     ExperimentResultReference,
 )
 from app.services.source_profiles import approved_revision
-from app.services.staged_source_files import StagedDuplicate, staged_duplicates
+from app.services.staged_source_files import (
+    LAYOUT_NOT_MATCHED,
+    StagedDuplicate,
+    matches_revision,
+    staged_duplicates,
+)
 
 BATCH_OPERATION = "source_files.batch"
 BATCH_RESULT_KIND = "source_file_batch"
@@ -83,9 +88,8 @@ def _problems(
         if ("file", row.source_file_id) in seen:
             return "source_file_repeated"
         seen.add(("file", row.source_file_id))
-        fingerprint = staged[row.source_file_id].layout_fingerprint
-        if fingerprint is None or fingerprint != revision.layout_fingerprint:
-            return "layout_not_matched"
+        if not matches_revision(staged[row.source_file_id], revision):
+            return LAYOUT_NOT_MATCHED
         if row.source_file_id in duplicates or row.run_id is not None:
             return None
         if row.destination is not None:

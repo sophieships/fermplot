@@ -30,6 +30,7 @@ from app.services.retained_storage import (
 logger = logging.getLogger(__name__)
 
 STAGED_FILE_LIFETIME = timedelta(days=7)
+LAYOUT_NOT_MATCHED = "layout_not_matched"
 
 StagedDuplicate = Literal["staged", "ingested"]
 
@@ -58,6 +59,13 @@ def visible_staged_file(
     if row is None:
         raise NotVisible()
     return row
+
+
+def matches_revision(row: StagedSourceFile, revision: SourceProfileRevision) -> bool:
+    """Return whether the staged file's stored layout fingerprint is the revision's."""
+    return row.layout_fingerprint is not None and row.layout_fingerprint == (
+        revision.layout_fingerprint
+    )
 
 
 def read_staged_files(
