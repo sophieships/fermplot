@@ -6,6 +6,7 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy.exc import DBAPIError
 
 from app.core.clock import transaction_now
 from app.db.database import SessionLocal
@@ -193,17 +194,21 @@ def test_reversal_refuses_a_change_that_recorded_no_before_state(source):
             service.reverse_action(action.id, ctx=_ctx(), reason="Undo")
 
 
-def test_a_failed_audit_write_leaves_the_point_unchanged(source, monkeypatch):
+@pytest.mark.parametrize("strict", ["true", "false"], ids=["strict", "non-strict"])
+def test_a_correction_whose_audit_fails_commits_nothing(
+    source, rejecting_audit, monkeypatch, strict
+):
+    monkeypatch.setenv("AUDIT_STRICT", strict)
     cell = _glucose(source)
-    monkeypatch.setattr(
-        "app.services.correction_service.log_event", lambda *args, **kwargs: False
-    )
     with SessionLocal() as db:
-        with pytest.raises(RuntimeError, match="audit log write failed"):
+        with pytest.raises(DBAPIError, match="forced audit failure"):
             _edit(db, cell, 2.0, "Audit failure")
+        db.commit()
 
+    with SessionLocal() as db:
         assert _state(db, cell) == ("good", 13.0)
         assert _override_count(db) == 0
+        assert db.query(CurationAction).count() == 0
 
 
 def test_restore_quality_refuses_a_quality_outside_the_vocabulary(source):

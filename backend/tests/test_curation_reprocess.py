@@ -12,6 +12,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import create_engine
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.api.endpoints import upload as upload_endpoint
@@ -38,6 +39,7 @@ from app.services.curation_errors import (
     CurationNotFoundError, CurationValidationError,
 )
 from app.services.curation.remap_handler import RemapTarget
+from app.services.curation_replay import load_replay_actions, replay_curation_actions
 from app.services.ingestion_pipeline import CodedIngestionInputError, IngestionPipeline
 from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
 from tests.unit_resolution_support import INGEST_WORKSPACE_ID, keyed, register_ingest_principal
@@ -661,6 +663,36 @@ def test_replay_twice_after_partial_flush_is_idempotent(
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize("strict", ["true", "false"], ids=["strict", "non-strict"])
+def test_a_replay_whose_audit_fails_raises_the_database_error(
+    requires_postgres,
+    client,
+    monkeypatch,
+    tmp_path: Path,
+    request,
+    strict,
+):
+    payload = _upload_and_ingest(client, monkeypatch, tmp_path)
+    with SessionLocal() as db:
+        _mark_first_glucose_invalid(db, payload["data_source_id"])
+        db.commit()
+    request.getfixturevalue("rejecting_audit")
+    monkeypatch.setenv("AUDIT_STRICT", strict)
+
+    with SessionLocal() as db:
+        source = db.get(DataSource, UUID(payload["data_source_id"]))
+        job = db.query(IngestionJob).filter(IngestionJob.data_source_id == source.id).one()
+        with pytest.raises(DBAPIError, match="forced audit failure"):
+            replay_curation_actions(
+                db,
+                job=job,
+                data_source=source,
+                actions=load_replay_actions(db, data_source=source),
+                ctx=_ctx(),
+            )
+
+
+@pytest.mark.integration
 def test_multi_source_action_replays_only_one_source_and_reverses_both(
     requires_postgres,
     client,
@@ -938,10 +970,6 @@ def test_correction_committed_before_replay_lock_is_replayed(
 ):
     payload = _upload_and_ingest(client, monkeypatch, tmp_path)
     replacement_job_id = _enqueue_reprocess(payload["data_source_id"])
-    monkeypatch.setattr(
-        "app.services.correction_service.log_event",
-        lambda *args, **kwargs: True,
-    )
     lock_requested = Event()
     lock_acquired = Event()
 
