@@ -20,6 +20,10 @@ def _blank(text: str) -> bool:
     return is_missing(text, _NO_MARKERS)
 
 
+def _holds_more(cells: list[str], quiet: Collection[int]) -> bool:
+    return any(not _blank(text) for position, text in enumerate(cells) if position not in quiet)
+
+
 def _labels(column: int, untimed: Rows, timed: Rows) -> list[str] | None:
     texts = [cells[column].strip() for _, cells in untimed]
     if any(_blank(text) or looks_valued(text) or len(text) > UNREAD_TEXT_CHARS for text in texts):
@@ -32,17 +36,22 @@ def _labels(column: int, untimed: Rows, timed: Rows) -> list[str] | None:
 
 
 def unread_question(
-    rows: Rows, settled: Mapping[int, Mapping[str, Any]], clocks: Collection[int]
+    rows: Rows,
+    settled: Mapping[int, Mapping[str, Any]],
+    clocks: Collection[int],
+    trailing: Rows = (),
 ) -> Question | None:
     """Return the question rows holding a reading and no time raise, or None when none do.
 
     A row is untimed when a value column that ``settled`` gives, and no question leaves
-    open, holds a reading while its time column is blank, so every answer refuses the
-    file with ``time_missing``. The label column is the first whose cell in every untimed
-    row is a text that reads as no number or time, none of which a row with a time in a
-    ``clocks`` column holds. Its ``unread`` option lists those texts in ``unread_rows``;
-    ``read`` keeps the rows and has no profile. With no untimed row, or no label column,
-    no question is asked.
+    open, holds a reading while its time column is blank, so the draft refuses the file with
+    ``time_missing`` unless another answer keeps the row from being read. The label column
+    is the first whose cell in every untimed row is a text that reads as no number or time,
+    none of which a row with a time in a ``clocks`` column holds, nor a ``trailing`` row
+    past the table that the executor still reads and that holds a cell outside that column
+    and the unread columns. Its ``unread`` option lists those texts in ``unread_rows``;
+    ``read`` keeps the rows and has no profile. With no untimed row, or no label column, no
+    question is asked.
     """
     pairs = [(p, role["time_column"]) for p, role in settled.items() if role["role"] == "value"]
     untimed = [
@@ -53,8 +62,10 @@ def unread_question(
     if not untimed:
         return None
     timed = [(index, cells) for index, cells in rows if any(not _blank(cells[c]) for c in clocks)]
+    unread = {p for p, role in settled.items() if role["role"] == "unread"}
     for column in range(len(untimed[0][1])):
-        labels = _labels(column, untimed, timed)
+        late = [(i, cells) for i, cells in trailing if _holds_more(cells, unread | {column})]
+        labels = _labels(column, untimed, [*timed, *late])
         if labels is None:
             continue
         named = ", ".join(labels)

@@ -535,13 +535,16 @@ none does, it offers the pairs that do and each column alone, with the breaks ea
 explains. Its `none` reads the file as one series when no clock restarts, and has no
 `sets` when one does. A replicate kind is never inferred.
 
-An `unread_rows` question is asked only where every answer would refuse the file with
-`time_missing`. Its `columns` holds the label column: the first whose cell in every such
-row is a text that reads as no number or time, and that holds none of those texts in a
-row with a time in any time column, so leaving the rows unread drops no reading. Its
-`unread` option sets `unread_rows` to that column and those texts; its `read` option keeps
-the rows and has no `sets`. Its evidence is the label cells of the first five such rows.
-When no column labels them so, no question is asked and the file refuses with
+An `unread_rows` question is asked when a row holds a reading in a value column that no
+other question leaves open while that column's time cell is blank. The draft then refuses
+the file with `time_missing` unless another answer keeps the row from being read. Its
+`columns` holds the label column: the first whose cell in every such row is a text that
+reads as no number or time, and that holds none of those texts in a row with a time in any
+time column or in a row a workbook holds past the drafted table with a cell outside that
+column and the unread columns, so leaving the rows unread drops no reading the draft sees.
+Its `unread` option sets `unread_rows` to that column and those texts; its `read` option
+keeps the rows and has no `sets`. Its evidence is the label cells of the first five such
+rows. When no column labels them so, no question is asked and the file refuses with
 `time_missing`. Such a row is never drafted as an untimed sample.
 
 `answer(proposal, answers)` returns the profile once every question is answered. An

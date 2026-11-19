@@ -345,6 +345,37 @@ def test_the_label_column_is_the_first_with_a_text_in_each_untimed_row_and_no_ti
     ]
 
 
+@pytest.mark.parametrize("past_the_table", [False, True])
+def test_no_label_is_offered_that_a_row_past_the_workbook_table_holds(past_the_table):
+    table = [
+        ["Sample", "Time (h)", "pH", "OD"],
+        ["S0", 0, 7.0, 5],
+        ["S1", 1, 7.1, 6],
+        ["Feed", None, 40, 50],
+        ["S2", 2, 7.2, 7],
+        ["S3", 3, 7.3, 8],
+    ]
+    second_block = [["Feed", "Time (h)", "pH", "OD"], [" Feed ", 4, 7.4, 9], ["S5", 5, 7.5, 10]]
+    data = one_sheet([*table, *(second_block if past_the_table else [])])
+
+    question = _unread_question(_drafted("xlsx", data))
+
+    assert (question is None) == past_the_table
+
+
+def test_a_note_past_the_workbook_table_that_repeats_the_label_still_lets_it_be_offered():
+    header = ["Sample", "Time (h)", "pH", "OD", "Note"]
+    body = [["S0", 0, 7.0, 5], ["S1", 1, 7.1, 6], ["Feed", None, 40, 50], ["S2", 2, 7.2, 7]]
+    footer = [[], ["  Feed ", None, None, None, "End of run"]]
+    data = one_sheet([header, *body, ["S3", 3, 7.3, 8], *footer])
+    proposal = _drafted("xlsx", data)
+
+    result = execute(data, _answered(proposal, "unread"), timezone=None)
+
+    assert _unread_question(proposal) is not None
+    assert result["metadata"]["accounting"]["unread_row_numbers"] == [4, 8]
+
+
 @pytest.mark.integration
 def test_an_inspection_asks_to_leave_out_the_feed_rows_it_shows(previewing, client):
     staged_id = _staged(client, previewing, "fedbatch.xlsx", _xlsx())

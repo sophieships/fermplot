@@ -62,6 +62,8 @@ class Sheet:
         typed: The lines of each header position's cells a workbook stores as numbers.
         times: The time encoding of each column whose stored cell types settle it.
         groups: A two-row header's group label over each position.
+        trailing: Each filled row a workbook holds past the table's end, which the
+            executor still reads, with its cells' text.
     """
 
     container: DelimitedContainer | WorkbookContainer
@@ -72,6 +74,7 @@ class Sheet:
     typed: Mapping[int, frozenset[int]] = field(default_factory=dict)
     times: Mapping[int, TimeEncoding] = field(default_factory=dict)
     groups: tuple[str, ...] | None = None
+    trailing: tuple[tuple[int, list[str]], ...] = ()
 
     def cells(self, position: int) -> list[tuple[int, str]]:
         """Return one column's line and text in every data row."""
