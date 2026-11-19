@@ -20,7 +20,7 @@ def list_series(
     workbook's cell checks cover every column, but under series labels not the time and value
     columns of the series outside ``read``, as a reading that selects one series leaves those
     of the others unchecked. A series key counts the rows that name it; a label counts the rows
-    in which any of its value columns holds content.
+    in which any of its value columns holds content, an error value counting as content.
 
     Raises:
         LayoutRefusal: When the file, an unread text, a row's identifier or series key, or a
@@ -39,6 +39,7 @@ def list_series(
             label
             for position, label in labels.items()
             if not is_missing(cell_text(cells[position]), execution.missing)
+            or execution.table.flagged(index, position)
         }
         for label in filled:
             counts[label] += 1

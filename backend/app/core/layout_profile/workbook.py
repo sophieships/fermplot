@@ -116,9 +116,9 @@ class SheetTable:
         self.fallbacks = _fallbacks(self.find)
         self.columns = profile.columns
         self.unread = profile.unread_rows
-        self.flagged: dict[int, set[int]] = {}
+        self.flagged_cells: dict[int, set[int]] = {}
         for row, column in [*self.facts.errors, *self.facts.uncached]:
-            self.flagged.setdefault(row, set()).add(column)
+            self.flagged_cells.setdefault(row, set()).add(column)
         self.unit_rows = int(profile.units == "row_below_header")
         self.header_index, self.left, self.groups = self._find_header()
         for row in range(self.header_index, self.header_index + self.header_rows):
@@ -143,7 +143,7 @@ class SheetTable:
         return value if isinstance(value, str) else raw_text(value)
 
     def _present(self, row: int, column: int) -> bool:
-        return bool(self._text(row, column).strip()) or column in self.flagged.get(row, ())
+        return bool(self._text(row, column).strip()) or column in self.flagged_cells.get(row, ())
 
     def _texts(self, row: int) -> list[str]:
         return [self._text(row, column).strip() for column in range(self.width)]
@@ -343,6 +343,10 @@ class SheetTable:
                 cells = [self._cell(row, position, unselected) for position in range(width)]
             blank = all(isinstance(cell, str) and not cell.strip() for cell in cells)
             yield row, None if blank else cells
+
+    def flagged(self, index: int, position: int) -> bool:
+        """Return whether one data cell holds an error value or a formula with no cached value."""
+        return self.left + position in self.flagged_cells.get(index, ())
 
     def where(self, index: int, position: int) -> dict[str, str]:
         """Return the sheet and cell reference a refusal at one data cell names."""

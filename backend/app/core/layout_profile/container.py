@@ -66,6 +66,10 @@ class Table:
         """
         return data_rows(self.lines, self.data_start, self.delimiter, width)
 
+    def flagged(self, index: int, position: int) -> bool:
+        """Return False: a delimited cell is text and holds no error value."""
+        return False
+
     def where(self, index: int, position: int) -> dict[str, str]:
         """Return nothing: a line and a header position name a delimited cell."""
         return {}

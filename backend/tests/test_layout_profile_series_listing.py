@@ -66,7 +66,7 @@ def test_a_workbook_cell_is_checked_only_in_the_columns_of_a_series_the_listing_
     with pytest.raises(LayoutRefusal) as caught:
         list_series(data, layout, {"R1", "R2"})
 
-    assert [label for label, _ in unread] == [label for label, _ in one] == ["R1", "R2"]
+    assert unread == one == [("R1", 2), ("R2", 2)]
     assert (caught.value.code, caught.value.context["cell"]) == (
         "layout_cell_error",
         "'Vessel 1'!C2",
