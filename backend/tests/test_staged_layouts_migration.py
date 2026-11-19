@@ -56,8 +56,6 @@ def test_a_staged_file_from_before_holds_no_table_and_a_held_table_is_checked(gu
 
         upgrade = _alembic(target, "upgrade", LAYOUTS_REVISION)
         assert upgrade.returncode == 0, upgrade.stderr
-        checked = _alembic(target, "check")
-        assert checked.returncode == 0, checked.stdout + checked.stderr
         assert _held(engine, before) == 0
 
         table = {"id": after, "workspace": None, "sheet": "Data", "fingerprint": FINGERPRINT}
@@ -95,5 +93,9 @@ def test_a_staged_file_from_before_holds_no_table_and_a_held_table_is_checked(gu
         with engine.connect() as connection:
             assert connection.execute(_PRESENT).one() == (True, False)
         assert _held(engine, before) == 0
+        head = _alembic(target, "upgrade", "head")
+        assert head.returncode == 0, head.stderr
+        checked = _alembic(target, "check")
+        assert checked.returncode == 0, checked.stdout + checked.stderr
     finally:
         engine.dispose()
