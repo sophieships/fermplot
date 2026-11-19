@@ -389,6 +389,18 @@ TIDY_TAB = document(["Time (h)", "T"], [HOURS, value()], delimiter="tab", units=
         ('{"grammar_version": 1}', {}, 422, "layout_profile_invalid"),
         ("x" * (512 * 1024 + 1), {}, 422, "layout_profile_invalid"),
         (TIDY_TAB, {"file_kind": "assay"}, 422, "layout_profile_invalid"),
+        (
+            {**TIDY_TAB, "header": {"find": ["Time (h)", "T\x00"]}},
+            {},
+            422,
+            "layout_profile_invalid",
+        ),
+        (
+            {**TIDY_TAB, "number": {"decimal": ".", "missing": ["n/a\x00"]}},
+            {},
+            422,
+            "layout_profile_invalid",
+        ),
     ],
 )
 def test_a_profile_that_cannot_be_read_is_refused_before_anything_is_stored(

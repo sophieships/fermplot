@@ -60,6 +60,8 @@ carry a fraction of one to six digits after `.`. `am/pm` is a space and then `AM
 
 A profile also refuses when:
 
+- Any text in it holds a NUL character, which no stored JSON or text column can hold.
+  The refusal names the field.
 - `columns` and `header.find` differ in length.
 - No column is a time column, or a value column names a position that is not one.
 - Time columns mix `timestamp` with `elapsed` or `elapsed_hms`, which share no zero.

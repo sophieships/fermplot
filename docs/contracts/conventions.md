@@ -90,7 +90,10 @@ NUL itself.
 - `["body", ...]` followed by the keys and integer list indices down to the JSON string
   that holds the NUL, ending at the key itself when the NUL is in an object key.
 
-Uploaded file contents are not checked; ingestion parses them.
+Uploaded file contents are not checked; ingestion parses them. A form field that carries
+a JSON document, such as an upload's inline layout profile, holds an escaped `\u0000`
+only as text, so its parser refuses the NUL (`layout_profile_invalid` for a layout
+profile).
 
 ## Vocabulary (2026-09-11)
 
