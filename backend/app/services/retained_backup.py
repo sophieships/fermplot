@@ -408,6 +408,7 @@ def build_identity() -> dict:
         "python": sys.version.split()[0],
         "platform": platform.platform(),
         "scientific_methods_digest": IMPLEMENTATION_DIGEST,
+        "image_digest": os.environ.get("IMAGE_DIGEST") or None,
     }
 
 

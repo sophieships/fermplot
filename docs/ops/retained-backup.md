@@ -128,6 +128,12 @@ volume. With `DATABASE_URL` and `MIGRATION_DATABASE_URL` already set privately:
 make retained-linux RETAINED_LINUX_ARGS='backup --app-image BACKEND_IMAGE --pg-image postgres:16-alpine --storage-volume RETAINED_VOLUME --evidence /private/retained-evidence --window-seconds 600 -- --output /evidence/bundle'
 ```
 
+Pass the backend image of the running release as `--app-image`
+(`ghcr.io/sophieships/fermplot-backend:sha-<short>` from `.env.prod`). The launcher gives
+the backup its registry digest, and the bundle records it as `build.image_digest` in
+`backup.json`. An image that was not pulled from a registry, or that has digests in more
+than one registry, gives `null`.
+
 The separator `--` introduces the existing operator's arguments. Paths under `/evidence`
 are inside the private host evidence mount. Use the same launcher with operation `storage`
 for measurement/apply. For restore, set both explicit test DSNs to the intended **new**

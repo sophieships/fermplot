@@ -165,6 +165,27 @@ def image_identity(reference: str) -> str:
     return inspected
 
 
+def registry_digest(reference: str) -> str | None:
+    """The repo@sha256 reference Docker pulled the image by, or None when no one exists."""
+    repo_digests = json.loads(
+        subprocess.run(
+            ["docker", "image", "inspect", "--format", "{{json .RepoDigests}}", reference],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        ).stdout
+    )
+    digests = [
+        digest
+        for digest in repo_digests or []
+        if re.fullmatch(r"[^\s@]+@sha256:[a-f0-9]{64}", digest)
+    ]
+    if reference in digests:
+        return reference
+    return digests[0] if len(digests) == 1 else None
+
+
 def run_linux(
     *,
     module: str,
@@ -194,6 +215,7 @@ def run_linux(
     if evidence.stat().st_mode & 0o077:
         raise ValueError("evidence directory must be private (mode 0700)")
     app_identity, pg_identity = image_identity(app_image), image_identity(pg_image)
+    app_digest = registry_digest(app_image)
     run_id = uuid4().hex
     name = f"fermplot-retained-{run_id}"
     command = [
@@ -233,6 +255,8 @@ def run_linux(
         "PYTHONUNBUFFERED": "1",
         "FEATURE_RESPONSES_ENABLED": "false",
     }
+    if app_digest is not None:
+        child_environment["IMAGE_DIGEST"] = app_digest
     for key in sorted(child_environment):
         command += ["-e", key]
     command += [app_identity, "python", "-m", module, *arguments]
@@ -342,6 +366,7 @@ def run_linux(
             "app_image": app_image,
             "pg_image": pg_image,
             "app_image_id": app_identity,
+            "app_image_digest": app_digest,
             "pg_image_id": pg_identity,
             "filesystem": "tmpfs (nondurable fixture)" if tmpfs else "Docker named volume",
             "clients": client_records,
