@@ -18,7 +18,7 @@ from app.models.domain import (
     TargetType,
     Unit,
 )
-from app.services.audit import log_event
+from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
 from app.services.audit_snapshots import MeasurementSnapshot
 from app.services.channel_fetch import CHANNEL_UNIT_SYMBOL
@@ -158,7 +158,7 @@ def replay_curation_actions(
         event = "curation_replayed" if replayed else "curation_orphaned"
         destination = replayed_action_ids if replayed else orphaned_action_ids
         destination.append(str(action.id))
-        audit_written = log_event(
+        stage_required_audit(
             db,
             ctx=ctx,
             action=AuditAction.UPDATE,
@@ -175,8 +175,6 @@ def replay_curation_actions(
             workspace_id=data_source.workspace_id,
             idempotency_key=_replay_event_key(job, event, action),
         )
-        if not audit_written:
-            raise RuntimeError(f"{event} audit log write failed for {action.id}")
 
     db.flush()
     return {

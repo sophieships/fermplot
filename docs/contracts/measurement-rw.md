@@ -160,7 +160,9 @@ this section is the spec those commits must satisfy.
   names. Otherwise it is an orphan with `channel_changed`. A quality mark, a restore and
   their reversals replay whatever the column's metric or unit.
 - Each replayed action appends one `curation_replayed` audit event. The audit key
-  is `<job>:<attempt>:<event>`, so a retried attempt does not duplicate events.
+  is `<job>:<attempt>:<event>:<action>`, so replaying an action again within one
+  attempt leaves one event. The event is required: when its insert fails, the
+  replay fails with the database error, whatever `AUDIT_STRICT` is.
 - `remap_metric` triggers this replay like any other reprocess and reports the
   replay summary in its result.
 - Reversal of a replayed action resolves the current points through

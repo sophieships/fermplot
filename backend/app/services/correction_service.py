@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.core.quality import validate_quality_value
 from app.models.domain import CurationAction, DataSource, IngestionJob, MetricMapping
-from app.services.audit import log_event, savepoint
+from app.services.audit import savepoint
 from app.services.audit_context import AuditContext
 from app.services.audit_snapshots import (
     JsonValue,
@@ -130,7 +130,6 @@ class CorrectionService:
                 after_state=state,
                 selection_query=selection_query,
                 workspace_id=self._workspace_id,
-                log_event_fn=log_event,
             )
 
     def edit_value(
@@ -321,7 +320,6 @@ class CorrectionService:
                 reversed_action_id=reversed_action_id,
                 audit_metadata_extra={"changed_run_ids": changed_run_ids},
                 workspace_id=self._workspace_id,
-                log_event_fn=log_event,
             )
             write_point_overrides(self._db, action=action, snapshots=after)
             return action

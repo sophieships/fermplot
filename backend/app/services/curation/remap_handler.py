@@ -79,12 +79,10 @@ class RemapHandler:
         db: Session,
         *,
         pipeline_cls: type[IngestionPipeline] = IngestionPipeline,
-        log_event_fn=log_event,
         workspace_id: UUID | None = None,
     ):
         self._db = db
         self._pipeline_cls = pipeline_cls
-        self._log_event = log_event_fn
         if workspace_id is None:
             raise CurationValidationError("Workspace context is required for remap")
         self._workspace_id = workspace_id
@@ -154,7 +152,6 @@ class RemapHandler:
                         affected_counts=after_counts,
                     ),
                     workspace_id=self._workspace_id,
-                    log_event_fn=self._log_event,
                 )
         except Exception as exc:
             if job is None:
@@ -203,7 +200,6 @@ class RemapHandler:
                     affected_counts=before_counts,
                 ),
                 workspace_id=self._workspace_id,
-                log_event_fn=self._log_event,
             )
             raise RemapMetricError(
                 REPROCESS_FAILED_MESSAGE,
@@ -284,7 +280,6 @@ class RemapHandler:
                         affected_counts=after_counts,
                     ),
                     workspace_id=self._workspace_id,
-                    log_event_fn=self._log_event,
                 )
                 action.reversed_by_action_id = reversal.id
                 self._db.flush()
@@ -331,7 +326,6 @@ class RemapHandler:
                     affected_counts=mapping_counts(self._db, mapping),
                 ),
                 workspace_id=self._workspace_id,
-                log_event_fn=self._log_event,
             )
             raise RemapMetricError(
                 REPROCESS_FAILED_MESSAGE,
@@ -468,7 +462,7 @@ class RemapHandler:
         job.completed_at = now
         job.actor = ctx.actor_name
         self._db.flush()
-        self._log_event(
+        log_event(
             self._db,
             ctx=ctx,
             action=AuditAction.CREATE,

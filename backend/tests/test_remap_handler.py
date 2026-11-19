@@ -22,7 +22,6 @@ def _handler(fixture) -> RemapHandler:
     return RemapHandler(
         fixture.db,
         pipeline_cls=FakePipeline,
-        log_event_fn=lambda *args, **kwargs: True,
         workspace_id=fixture.data_source.workspace_id,
     )
 

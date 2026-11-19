@@ -265,6 +265,8 @@ class FakeRemapSession(DatabaseClockDouble):
 
     def execute(self, statement):
         self.added.append(statement)
+        inserted_id = len(self.added)
+        return SimpleNamespace(scalar_one_or_none=lambda: inserted_id)
 
     def flush(self):
         self.flush_count += 1

@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.core.clock import clock_time
 from app.models.domain import AuditAction, CurationAction, TargetType
-from app.services.audit import log_event
+from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
 from app.services.audit_snapshots import (
     CurationAfterState,
@@ -36,7 +36,6 @@ def record_curation_action(
     reversed_action_id: UUID | None = None,
     audit_metadata_extra: Mapping[str, JsonValue] | None = None,
     workspace_id: UUID | None = None,
-    log_event_fn=log_event,
 ) -> CurationAction:
     """Persist and audit one curation action.
 
@@ -70,7 +69,7 @@ def record_curation_action(
     )
     db.add(action)
     db.flush()
-    audit_written = log_event_fn(
+    stage_required_audit(
         db,
         ctx=ctx,
         action=AuditAction.CREATE,
@@ -95,6 +94,4 @@ def record_curation_action(
         },
         workspace_id=workspace_id,
     )
-    if not audit_written:
-        raise RuntimeError("Curation action audit log write failed")
     return action
