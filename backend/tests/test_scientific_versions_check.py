@@ -21,15 +21,21 @@ RESOLVER = "backend/app/services/retained_execution.py"
 CASE = "backend/tests/fixtures/scientific_regression/rate-contracts.json"
 
 
-def _case(value="0x1p+0", *, digest="aa", ingested=3, extra_response=False):
+def _case(
+    value="0x1p+0", *, digest="aa", ingested=3, extra_response=False, source="cc", fit="linear"
+):
     responses = {
-        "linear-rate": {"prepared_input_digest": digest, "result": {"value": value}},
+        "linear-rate": {
+            "spec": {"fit": fit},
+            "prepared_input_digest": digest,
+            "result": {"value": value},
+        },
     }
     if extra_response:
         responses["log-rate"] = {"prepared_input_digest": "bb", "result": {"value": "0x1p+1"}}
     return json.dumps({
         "case": "rate-contracts",
-        "sources": [{"sha256": "cc"}],
+        "sources": [{"sha256": source}],
         "ingestion": {"measurements": ingested},
         "catalogue": {"seed": ingested},
         "responses": responses,
@@ -120,6 +126,15 @@ def test_a_new_case_and_a_new_response_pass(repository):
         CASE: _case(extra_response=True),
         "backend/tests/fixtures/scientific_regression/edge-contracts.json": _case("0x1p+5"),
     })
+
+    assert repository.check() == 0
+
+
+@pytest.mark.parametrize(
+    "inputs", [{"source": "ee"}, {"fit": "log"}], ids=["source", "response-spec"]
+)
+def test_a_response_whose_inputs_changed_is_skipped_like_a_new_one(repository, inputs):
+    repository.commit({CASE: _case("0x1p+2", digest="dd", **inputs)})
 
     assert repository.check() == 0
 

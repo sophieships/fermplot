@@ -2,11 +2,15 @@
 """Fail when a scientific-regression response changes and no implementation version moves.
 
 A baseline is a JSON file in ``backend/tests/fixtures/scientific_regression`` that holds
-``responses``. A response that the base has and the head records differently is changed
-science, and stored results stay fresh unless ``EVALUATOR_VERSION`` or
-``RESOLVER_VERSION`` moves with it. A new case or a new response passes. The
-``sources``, ``ingestion``, ``catalogue`` and ``reads`` sections are not compared:
-neither version describes them.
+``responses``. A response is compared when both sides record it with the same inputs:
+the case's ``sources`` section and the response's ``spec``. A case or response whose
+inputs changed is skipped like a new one, because a different input is a different
+question and no stored result is stale. With the same inputs, a different resolved input
+(everything in the response except ``result``) points at ``RESOLVER_VERSION``, and a
+different ``result`` over the same resolved input points at ``EVALUATOR_VERSION``. Stored
+results stay fresh unless one of the two moves, so the check fails when neither does.
+The ``ingestion``, ``catalogue`` and ``reads`` sections are not compared: neither version
+describes them.
 
 The base is the merge base with ``--base-ref`` and the head is the working tree. A hosted
 pull-request run compares the merge base of ``PR_BASE_SHA`` and ``PR_HEAD_SHA`` with
@@ -62,8 +66,8 @@ class Tree:
             names = [PurePosixPath(line).name for line in listed.splitlines()]
         return sorted(f"{BASELINES}/{name}" for name in names if name.endswith(".json"))
 
-    def responses(self) -> dict[str, dict]:
-        """Map ``<case>/<response>`` to the recorded response of every baseline."""
+    def cases(self) -> dict[str, dict]:
+        """Map each case key to its baseline record."""
         found: dict[str, dict] = {}
         for path in self.baseline_paths():
             try:
@@ -73,10 +77,8 @@ class Tree:
                     f"scientific versions: {path} at {self.ref or 'the working tree'} "
                     f"is not JSON: {error}"
                 ) from error
-            responses = record.get("responses") if isinstance(record, dict) else None
-            if isinstance(responses, dict):
-                case = PurePosixPath(path).stem
-                found.update({f"{case}/{key}": value for key, value in responses.items()})
+            if isinstance(record, dict) and isinstance(record.get("responses"), dict):
+                found[PurePosixPath(path).stem] = record
         return found
 
     def version(self, name: str) -> int | str | None:
@@ -118,18 +120,22 @@ def _resolved(response: dict) -> dict:
 
 
 def changed_responses(base: Tree, head: Tree) -> dict[str, str]:
-    """Map each response both sides record differently to the constant its change points at."""
-    after = head.responses()
-    # The prepared-input digest covers every observation the evaluator was given, so a
-    # result that moves over an unchanged resolved input is the evaluator's doing.
-    return {
-        name: (
-            "EVALUATOR_VERSION" if _resolved(before) == _resolved(after[name])
-            else "RESOLVER_VERSION"
-        )
-        for name, before in base.responses().items()
-        if name in after and after[name] != before
-    }
+    """Map each ``<case>/<response>`` that changed over equal inputs to the constant to bump."""
+    after = head.cases()
+    changed: dict[str, str] = {}
+    for case, before in base.cases().items():
+        if case not in after or after[case].get("sources") != before.get("sources"):
+            continue
+        for key, old in before["responses"].items():
+            new = after[case]["responses"].get(key)
+            if new is None or new == old or new.get("spec") != old.get("spec"):
+                continue
+            # The prepared-input digest covers every observation the evaluator was given,
+            # so a result that moves over an unchanged resolved input is the evaluator's doing.
+            changed[f"{case}/{key}"] = (
+                "EVALUATOR_VERSION" if _resolved(old) == _resolved(new) else "RESOLVER_VERSION"
+            )
+    return changed
 
 
 def main(argv: list[str] | None = None) -> int:
