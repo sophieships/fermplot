@@ -24,13 +24,12 @@ from sqlalchemy.orm import Session
 from app.core.clock import database_now
 from app.workers import job_queue
 from app.workers.job_kinds import JobKind
-from app.workers.job_queue import CONTROL_FAULTS, JobClaim, JobRefused, transact
+from app.workers.job_queue import CONTROL_FAULTS, WORKER_STOPPED, JobClaim, JobRefused, transact
 from app.workers.job_watch import ExitProcess, run_watched
 from app.workers.process_identity import HostIdentity
 from app.workers.preview_watchdog import PreviewWatchdog
 
 logger = logging.getLogger(__name__)
-WORKER_STOPPED = "worker_stopped"
 
 
 class JobLoop:
