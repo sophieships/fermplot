@@ -6,12 +6,13 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, text
+from sqlalchemy.exc import IntegrityError
 
 from app.db.database import SessionLocal
 from app.db.seeds.runner import seed_development
 from app.main import app
-from app.models.domain import AuditLog
+from app.models.domain import AuditLog, Unit
 from tests.factories.catalogue_units import (
     add_rate_output,
     create_unit,
@@ -91,6 +92,26 @@ def test_update_unit_rejects_invalid_base_chains(admin, base, links, cross_type,
     assert response.json()["detail"]["code"] == code
     assert unit_state(ids["edited"]) == before
     assert before.audit_rows == 0
+
+
+@pytest.mark.parametrize("numerator", [0, -1])
+def test_database_refuses_a_unit_whose_factor_is_not_positive(requires_postgres, numerator):
+    root = create_unit("e-db-root")
+
+    with pytest.raises(IntegrityError) as refused, SessionLocal() as db:
+        db.execute(
+            text(
+                "INSERT INTO units (symbol, name, unit_type, base_unit_id, "
+                "conversion_factor_numerator, conversion_factor_denominator) "
+                "VALUES ('e-db', 'e-db', 'edit_test', :root, :numerator, 1)"
+            ),
+            {"root": root, "numerator": numerator},
+        )
+        db.commit()
+
+    assert refused.value.orig.diag.constraint_name == "chk_units_factor_ratio"
+    with SessionLocal() as db:
+        assert db.scalar(select(Unit.id).where(Unit.symbol == "e-db")) is None
 
 
 def test_update_unit_requires_factor_when_base_unit_set(admin):

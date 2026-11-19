@@ -252,8 +252,8 @@ class Unit(Base):
         symbol: Short unit symbol (e.g., '°C', '%', 'g/L'). Must be unique.
         name: Full unit name (e.g., 'degrees Celsius', 'percent', 'grams per liter').
         unit_type: Category of unit (e.g., 'temperature', 'concentration', 'time').
-        conversion_factor_numerator: Numerator of the exact multiplier applied before
-            converting to the base unit; set together with its denominator.
+        conversion_factor_numerator: Positive numerator of the exact multiplier applied
+            before converting to the base unit; set together with its denominator.
         conversion_factor_denominator: Positive denominator of the multiplier; the pair
             is stored in lowest terms.
         conversion_offset_numerator: Numerator of the exact additive offset applied after
@@ -271,7 +271,8 @@ class Unit(Base):
         Index("idx_units_type", "unit_type"),
         CheckConstraint(
             "(conversion_factor_numerator IS NULL) = (conversion_factor_denominator IS NULL) "
-            "AND (conversion_factor_numerator IS NULL OR (conversion_factor_denominator > 0 "
+            "AND (conversion_factor_numerator IS NULL OR (conversion_factor_numerator > 0 "
+            "AND conversion_factor_denominator > 0 "
             "AND gcd(conversion_factor_numerator, conversion_factor_denominator) = 1))",
             name="chk_units_factor_ratio",
         ),
