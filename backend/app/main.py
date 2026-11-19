@@ -3,6 +3,7 @@
 import logging
 import math
 import os
+import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -140,18 +141,33 @@ def _declare_nul_refusal(schemas: dict) -> None:
     }]}
 
 
+BODY_PARSE_ERROR = "There was an error parsing the body"
+MULTIPART_PARSE_ERRORS = (
+    r"Missing boundary in multipart\.",
+    r'The Content-Disposition header field "name" must be provided\.',
+    r"Too many (fields|files)\. Maximum number of (fields|files) is \d+\.",
+    r"(Part|Field) exceeded maximum size of \d+KB\.",
+)
+
+
 def _declare_body_parse_refusal(document: dict) -> None:
     """Declare the 400 for a request body that does not parse on every operation with one.
 
-    FastAPI answers one fixed detail. Starlette's multipart parser refuses a body it cannot
-    split with its own detail, so a multipart operation declares any text.
+    FastAPI answers one fixed detail. Starlette's form parser refuses a multipart body it
+    cannot split with a detail of its own, which a multipart operation also declares.
     """
     schemas = document["components"]["schemas"]
+    multipart_pattern = "|".join([re.escape(BODY_PARSE_ERROR), *MULTIPART_PARSE_ERRORS])
     for name, detail in (
-        ("BodyParseError", {"type": "string", "const": "There was an error parsing the body"}),
-        ("MultipartParseError", {"type": "string"}),
+        ("BodyParseError", {"type": "string", "const": BODY_PARSE_ERROR}),
+        ("MultipartParseError", {"type": "string", "pattern": f"^({multipart_pattern})$"}),
     ):
-        schemas[name] = {"type": "object", "required": ["detail"], "properties": {"detail": detail}}
+        schemas[name] = {
+            "type": "object",
+            "required": ["detail"],
+            "properties": {"detail": detail},
+            "additionalProperties": False,
+        }
     for path_item in document["paths"].values():
         for operation in path_item.values():
             if "requestBody" not in operation:
@@ -159,14 +175,13 @@ def _declare_body_parse_refusal(document: dict) -> None:
             multipart = "multipart/form-data" in operation["requestBody"]["content"]
             name = "MultipartParseError" if multipart else "BodyParseError"
             reference = {"$ref": f"#/components/schemas/{name}"}
-            responses = operation["responses"]
-            if "400" not in responses:
-                responses["400"] = {
-                    "description": "The request body cannot be parsed",
-                    "content": {"application/json": {"schema": reference}},
-                }
+            response = operation["responses"].setdefault(
+                "400", {"description": "The request body cannot be parsed"}
+            )
+            media = response.setdefault("content", {}).setdefault("application/json", {})
+            if "schema" not in media:
+                media["schema"] = reference
                 continue
-            media = responses["400"]["content"]["application/json"]
             branches = media["schema"].get("anyOf", [media["schema"]])
             media["schema"] = {"anyOf": [*branches, reference]}
 

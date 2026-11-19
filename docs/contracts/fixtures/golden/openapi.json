@@ -4179,6 +4179,7 @@
         "type": "object"
       },
       "BodyParseError": {
+        "additionalProperties": false,
         "properties": {
           "detail": {
             "const": "There was an error parsing the body",
@@ -13179,8 +13180,10 @@
         "type": "object"
       },
       "MultipartParseError": {
+        "additionalProperties": false,
         "properties": {
           "detail": {
+            "pattern": "^(There\\ was\\ an\\ error\\ parsing\\ the\\ body|Missing boundary in multipart\\.|The Content-Disposition header field \"name\" must be provided\\.|Too many (fields|files)\\. Maximum number of (fields|files) is \\d+\\.|(Part|Field) exceeded maximum size of \\d+KB\\.)$",
             "type": "string"
           }
         },
