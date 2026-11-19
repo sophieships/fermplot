@@ -34,6 +34,11 @@ REPLAYABLE_ACTIONS = frozenset(
     }
 )
 
+_TARGET_MISSING = "target_missing"
+_IDENTITY_REJECTED = "identity_rejected"
+_AFTER_STATE_NAMES_NO_CELL = "after_state_names_no_cell"
+_AFTER_STATE_INCOMPLETE = "after_state_incomplete"
+
 
 class CurationReplaySummary(TypedDict):
     """Action identifiers replayed or orphaned during one replacement attempt."""
@@ -82,7 +87,7 @@ def replay_curation_actions(
     An action whose target cells of this source all hold a point in the generation is
     replayed: its overrides of those cells are written again from its after-state. Any
     other action is an orphan and holds no override on this source. Each outcome is
-    audited.
+    audited, an orphan with the reason it could not be replayed.
     """
     if not actions:
         return {"replayed_action_ids": [], "orphaned_action_ids": []}
@@ -93,8 +98,10 @@ def replay_curation_actions(
     for action in actions:
         identities = cast(list[TargetIdentity], action.target_identity or [])
         rejected_identity: str | None = None
+        orphan_reason: str | None = None
         if action.action_type == "remap_metric":
-            replayed = _column_target_exists(identities, str(data_source.id), generation)
+            if not _column_target_exists(identities, str(data_source.id), generation):
+                orphan_reason = _TARGET_MISSING
         else:
             targets = _source_targets(identities, data_source_id=str(data_source.id))
             if not targets:
@@ -104,14 +111,19 @@ def replay_curation_actions(
                 cells = [identity_cell(identity) for identity in targets]
             except CurationValidationError as exc:
                 rejected_identity = str(exc)
+                orphan_reason = _IDENTITY_REJECTED
             else:
                 if all(cell.row_index in generation.get(cell.column_name, ()) for cell in cells):
                     snapshots = _after_snapshots(action, cells)
-            replayed = snapshots is not None
+                    if snapshots is None:
+                        orphan_reason = _after_state_fault(action)
+                else:
+                    orphan_reason = _TARGET_MISSING
             clear_source_overrides(db, action=action, data_source_id=data_source.id)
             if snapshots is not None:
                 write_point_overrides(db, action=action, snapshots=snapshots)
 
+        replayed = orphan_reason is None
         event = "curation_replayed" if replayed else "curation_orphaned"
         destination = replayed_action_ids if replayed else orphaned_action_ids
         destination.append(str(action.id))
@@ -126,6 +138,7 @@ def replay_curation_actions(
                 "event": event,
                 "curation_action_id": str(action.id),
                 "ingestion_job_id": str(job.id),
+                "orphan_reason": orphan_reason,
                 "rejected_identity": rejected_identity,
             },
             workspace_id=data_source.workspace_id,
@@ -193,6 +206,20 @@ def _after_snapshots(
     ):
         return None
     return cast(list[MeasurementSnapshot], snapshots)
+
+
+def _after_state_fault(action: CurationAction) -> str:
+    """Name why the action's after-state cannot be replayed onto its cells.
+
+    An action recorded before points were addressed by source cell keys each snapshot by
+    the id of a row that no longer exists.
+    """
+    recorded = (action.after_state or {}).get("measurements")
+    if isinstance(recorded, list) and any(
+        isinstance(snapshot, Mapping) and "row_index" not in snapshot for snapshot in recorded
+    ):
+        return _AFTER_STATE_NAMES_NO_CELL
+    return _AFTER_STATE_INCOMPLETE
 
 
 def _column_target_exists(

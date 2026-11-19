@@ -9,7 +9,7 @@ import pytest
 
 from app.api.endpoints import upload as upload_endpoint
 from app.db.database import SessionLocal
-from app.models.domain import CurationAction, IngestionJob
+from app.models.domain import AuditLog, CurationAction, IngestionJob
 from app.services.correction_service import CorrectionService
 from app.workers.ingestion import IngestionWorker
 from tests.test_curation_reprocess import (
@@ -68,6 +68,100 @@ def _history_entry(client, monkeypatch, run_id: str, action_id: str) -> dict:
     return next(entry for entry in response.json()["actions"] if entry["id"] == action_id)
 
 
+def _orphan_event(action_id: str) -> dict:
+    """Return what the latest orphan event of the action recorded."""
+    with SessionLocal() as db:
+        return (
+            db.query(AuditLog)
+            .filter(
+                AuditLog.after_json["event"].astext == "curation_orphaned",
+                AuditLog.target_id == action_id,
+            )
+            .order_by(AuditLog.id.desc())
+            .first()
+            .after_json
+        )
+
+
+def _keyed_by_row_id(state: dict) -> dict:
+    """Return a ledger state as actions stored it when a snapshot named a row id, not a cell."""
+    return {
+        "measurements": [
+            {
+                "id": str(uuid4()),
+                "quality": snapshot["quality"],
+                "value_numeric": snapshot["value_numeric"],
+                "value_text": None,
+                "value_json": None,
+                "measurement_metadata": None,
+                "measurement_type_id": snapshot["measurement_type_id"],
+                "measurement_type_version": snapshot["measurement_type_version"],
+            }
+            for snapshot in state["measurements"]
+        ]
+    }
+
+
+def _mark_invalid_keyed_by_row_id(source_id: str) -> str:
+    with SessionLocal() as db:
+        action = _mark_first_glucose_invalid(db, source_id)
+        action.before_state = _keyed_by_row_id(action.before_state)
+        action.after_state = _keyed_by_row_id(action.after_state)
+        db.commit()
+        return str(action.id)
+
+
+@pytest.mark.integration
+def test_replay_orphans_an_action_whose_after_state_names_no_cell_and_says_so(
+    requires_postgres,
+    client,
+    monkeypatch,
+    tmp_path: Path,
+):
+    payload = _upload_and_ingest(client, monkeypatch, tmp_path)
+    source_id = payload["data_source_id"]
+    action_id = _mark_invalid_keyed_by_row_id(source_id)
+    assert _glucose_quality(source_id) == "bad"
+
+    _reprocess_with(source_id, SOURCE_CSV)
+
+    entry = _history_entry(client, monkeypatch, payload["run_id"], action_id)
+    assert (entry["status"], entry["replay_outcome"]) == ("applied", "orphaned")
+    event = _orphan_event(action_id)
+    assert (event["orphan_reason"], event["rejected_identity"]) == (
+        "after_state_names_no_cell",
+        None,
+    )
+    assert _glucose_quality(source_id) == "good"
+
+    response = _reverse(client, monkeypatch, action_id)
+    assert response.status_code == 200, response.text
+    assert response.json()["affected_count"] == 1
+    assert _glucose_quality(source_id) == "good"
+    with SessionLocal() as db:
+        assert db.get(CurationAction, action_id).status == "reversed"
+
+
+@pytest.mark.integration
+def test_reversal_restores_the_point_of_an_action_whose_states_name_no_cell(
+    requires_postgres,
+    client,
+    monkeypatch,
+    tmp_path: Path,
+):
+    payload = _upload_and_ingest(client, monkeypatch, tmp_path)
+    source_id = payload["data_source_id"]
+    action_id = _mark_invalid_keyed_by_row_id(source_id)
+
+    response = _reverse(client, monkeypatch, action_id)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["affected_count"] == 1
+    assert _glucose_quality(source_id) == "good"
+    with SessionLocal() as db:
+        assert db.get(CurationAction, action_id).status == "reversed"
+
+
 @pytest.mark.integration
 def test_orphaned_action_stays_applied_shows_orphaned_and_replays_when_its_row_returns(
     requires_postgres,
@@ -89,6 +183,7 @@ def test_orphaned_action_stays_applied_shows_orphaned_and_replays_when_its_row_r
     _reprocess_with(source_id, WITHOUT_GLUCOSE_CSV)
     entry = _history_entry(client, monkeypatch, payload["run_id"], action_id)
     assert (entry["status"], entry["replay_outcome"]) == ("applied", "orphaned")
+    assert _orphan_event(action_id)["orphan_reason"] == "target_missing"
 
     _reprocess_with(source_id, SOURCE_CSV)
     entry = _history_entry(client, monkeypatch, payload["run_id"], action_id)

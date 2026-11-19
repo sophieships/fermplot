@@ -226,6 +226,22 @@ before, and the `curation_orphaned` audit event's `after` payload gains
 `rejected_identity`: the same message, or null when the orphan is an ordinary
 missing target.
 
+Every `curation_orphaned` event also carries `orphan_reason`, so an orphan never reads as
+a vanished cell when it is not one:
+
+| `orphan_reason` | The action is an orphan because |
+| --- | --- |
+| `target_missing` | a target column or row holds no point in the new generation |
+| `identity_rejected` | a stored target identity is rejected; `rejected_identity` holds the message |
+| `after_state_names_no_cell` | the action was recorded when a snapshot named a measurement row id, so its after-state cannot be laid on a source cell |
+| `after_state_incomplete` | the after-state holds no snapshot, or no quality, for a target cell |
+
+An action with `after_state_names_no_cell` holds no override after the reprocess, so its
+points read as the generation stored them until a person applies the correction again.
+Its reversal still pairs each target identity with its before-state by position.
+Replay records the orphan and does not refuse: one unreadable ledger row must not fail
+every later reprocess of its source.
+
 ## Sample and assay immutability amendment (2026-10-14)
 
 Decided 2026-10-14 for issue #383. No user command edits or deletes an individual

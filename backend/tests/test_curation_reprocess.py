@@ -1143,4 +1143,5 @@ def test_replay_orphans_a_rejected_identity_and_records_the_value(
             )
             .one()
         )
+        assert orphan.after_json["orphan_reason"] == "identity_rejected"
         assert "'row 7'" in orphan.after_json["rejected_identity"]
