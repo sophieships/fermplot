@@ -286,6 +286,7 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
                       ) : (
                         canReview && (
                           <UnitConfirm
+                            key={mapping.current_metric?.id ?? ''}
                             mapping={mapping}
                             disabled={pendingId !== null}
                             onConfirm={(unitId) => void confirmAndReprocess(mapping, unitId)}
