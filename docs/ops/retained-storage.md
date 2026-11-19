@@ -131,11 +131,11 @@ Each upload reservation is traced through the id it reserved with:
   volume lock exclusively (a writer still running makes this refuse with
   `retained_storage_busy`) and after re-checking that no uploaded-file row has the id or names
   any of the paths (relative, or absolute under any mount point) and no data source has
-  the id; then the writer's own abandon re-checks that every path, and any file named
-  by a `cleanup_failed` upload audit event for `<id>`, is gone.
+  the id; then the writer's own abandon re-checks that every path, and any path a
+  failed cleanup recorded on the reservation (`upload_cleanup_failures`), is gone.
 - `needs_operator`, with a `reason`: `writer_files_present` (something there is not
   plainly the writer's: a dotfile such as the corpus loader's `.fermplot-source.json`,
-  a symlink, a nested directory, or a `cleanup_failed` file outside those paths),
+  a symlink, a nested directory, or a recorded failed-cleanup path outside those paths),
   `retained_cleanup_referenced` (a row or data source owns the files),
   `retained_file_missing` (the row exists but a file it names does not), or the refusal
   code from the removal, finish or abandon. Nothing is deleted and the reservation

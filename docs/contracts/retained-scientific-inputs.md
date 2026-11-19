@@ -320,8 +320,9 @@ consumed id is refused before the command looks for a duplicate, and deletes the
 inside the savepoint that inserts the upload, whose id is the staged file's id. After the
 commit the promotion removes `<request>_staged` under that path's file exclusion, and only
 then publishes the staged reservation with the upload's durable path. When the removal
-fails the reservation stays active, and a failed unlink also writes a `cleanup_failed`
-audit row naming the path. The upload reconciler, finding the committed upload, removes
+fails the reservation stays active, and a failed unlink also records the path on the
+reservation (`upload_cleanup_failures`) in the transaction that writes a `cleanup_failed`
+audit row naming it. The upload reconciler, finding the committed upload, removes
 exactly `<request>_staged` under the same exclusion before it publishes, and lists it in
 `removed_paths`. A removal that fails there is `needs_operator` with
 `retained_cleanup_incomplete`, and a `<request>_staged` that is not a regular file is

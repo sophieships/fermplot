@@ -15,7 +15,8 @@ from time import monotonic, sleep
 from typing import TYPE_CHECKING, Literal
 from uuid import UUID, uuid4
 
-from sqlalchemy import Connection, Engine, exists, or_, select
+from sqlalchemy import Connection, Engine, exists, literal, or_, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.core.clock import clock_time, transaction_time
@@ -24,14 +25,13 @@ from app.core.authorization import active_workspace, assert_live_workspace_autho
 from app.core.capabilities import configured_capabilities, require_capability_enabled
 from app.db.transaction_budget import transaction_budget
 from app.models.domain import (
-    AuditLog,
     DataSource,
     RetainedStorageCapacity,
     ScientificBlob,
     ScientificStorageBudget,
     ScientificStorageReservation,
     StagedSourceFile,
-    TargetType,
+    UploadCleanupFailure,
     UploadedFile,
 )
 from app.schemas.auth import Principal
@@ -649,6 +649,25 @@ def remove_staged_copy(storage_root: Path, path: Path) -> None:
             raise RetainedStorageError("retained_cleanup_incomplete") from exc
 
 
+def record_failed_cleanup(db: Session, workspace_id: UUID, request_id: UUID, path: str) -> None:
+    """Record a root-relative path an upload writer failed to unlink on its request's reservation.
+
+    A request that reserved nothing, because no capacity is configured, records nothing.
+    """
+    reservations = select(
+        ScientificStorageReservation.id, ScientificStorageReservation.workspace_id, literal(path)
+    ).where(
+        ScientificStorageReservation.workspace_id == workspace_id,
+        ScientificStorageReservation.request_id == request_id,
+        ScientificStorageReservation.purpose == "upload",
+    )
+    db.execute(
+        insert(UploadCleanupFailure)
+        .from_select(["reservation_id", "workspace_id", "path"], reservations)
+        .on_conflict_do_nothing()
+    )
+
+
 def _plan_upload_reconciliation(
     db: Session, reservation: ScientificStorageReservation, storage_root: Path
 ) -> tuple[
@@ -687,10 +706,8 @@ def _plan_upload_reconciliation(
         return "published", None, paths, (staged,) if staged.exists() else ()
     request = str(reservation.request_id)
     failed_cleanups = db.scalars(
-        select(AuditLog.after_json["path"].astext).where(
-            AuditLog.target_type == TargetType.UPLOAD,
-            AuditLog.target_id == request,
-            AuditLog.after_json["outcome"].astext == "cleanup_failed",
+        select(UploadCleanupFailure.path).where(
+            UploadCleanupFailure.reservation_id == reservation.id
         )
     ).all()
     leftovers = _row_less_writer_leftovers(storage_root, request)

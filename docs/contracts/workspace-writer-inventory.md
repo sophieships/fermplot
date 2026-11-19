@@ -194,6 +194,11 @@ that commit on their own:
   file past its `expires_at` that no promotion has locked, in every workspace, in one
   `storage_transaction` with no receipt or audit row. It then removes each file and abandons its reservation; a failure
   there leaves the reservation to the upload reconciler.
+- **Upload cleanup failures.** When `cleanup_upload_file` (`app/api/upload_files.py`)
+  cannot unlink an upload writer's file, one transaction of its own records the path on
+  the request's upload reservation (`upload_cleanup_failures`) and writes the strict
+  `cleanup_failed` audit row, with no receipt. If the audit row cannot be written,
+  neither commits and the cleanup raises, whatever `AUDIT_STRICT` is.
 - **Scientific job workers.** The worker's job-kind threads
   (`app/workers/job_threads.py`, `job_loop.py`, `response_*`, `preview_control.py`,
   `artifact_control.py`) commit their own transactions. A job kind's control writes go
