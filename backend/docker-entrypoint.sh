@@ -121,4 +121,4 @@ if [ "${ENV:-production}" = "development" ]; then
 fi
 
 echo "Starting app: $@"
-exec "$@"
+exec "$(dirname "$0")/drop-owner-credentials.sh" "$@"

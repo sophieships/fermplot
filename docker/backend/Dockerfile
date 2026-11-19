@@ -41,7 +41,7 @@ RUN --mount=type=cache,target=/home/appuser/.cache/uv,mode=0777 \
 ENV PATH="/opt/fermplot-venv/bin:$PATH"
 
 COPY --chown=appuser:appgroup . .
-RUN chmod +x docker-entrypoint.sh
+RUN chmod +x docker-entrypoint.sh drop-owner-credentials.sh
 
 EXPOSE 8000
 
@@ -64,9 +64,9 @@ ENV PATH="/app/.venv/bin:$PATH"
 COPY --chown=appuser:appgroup app/ ./app/
 COPY --chown=appuser:appgroup alembic/ ./alembic/
 COPY --chown=appuser:appgroup alembic.ini .
-COPY --chown=appuser:appgroup docker-entrypoint.sh .
+COPY --chown=appuser:appgroup docker-entrypoint.sh drop-owner-credentials.sh ./
 
-RUN chmod +x docker-entrypoint.sh \
+RUN chmod +x docker-entrypoint.sh drop-owner-credentials.sh \
   && mkdir -p /app/uploads \
   && chown -R appuser:appgroup /app/uploads
 

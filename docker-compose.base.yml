@@ -83,7 +83,7 @@ services:
     volumes:
       - fermplot_storage:/app/storage
     entrypoint: []
-    command: ["python", "-m", "app.workers"]
+    command: ["/app/drop-owner-credentials.sh", "python", "-m", "app.workers"]
 
   frontend:
     build:

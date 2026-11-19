@@ -18,6 +18,7 @@ WORKER_JOB_CONNECTIONS = 13
 # The parent, not `uploads`: the retained-file exclusion locks are created beside
 # `uploads`, so a service mounting only `uploads` holds locks nothing else can see.
 STORAGE_PARENT = "/app/storage"
+DROP_OWNER_CREDENTIALS = "/app/drop-owner-credentials.sh"
 
 
 def _render_compose(
@@ -126,7 +127,14 @@ def verify(config: dict[str, object], *, production: bool = True) -> str:
     worker = selected["worker"]
 
     assert worker.get("image") == backend.get("image")
-    assert worker.get("command") == ["python", "-m", "app.workers"]
+    assert worker.get("command") == [DROP_OWNER_CREDENTIALS, "python", "-m", "app.workers"], (
+        f"the worker must start through {DROP_OWNER_CREDENTIALS} or it keeps the owner's "
+        "database credentials"
+    )
+    assert backend.get("entrypoint") == ["/app/docker-entrypoint.sh"], (
+        "the backend must start through docker-entrypoint.sh or it keeps the owner's "
+        "database credentials"
+    )
     assert worker.get("restart") == "unless-stopped"
     assert worker.get("depends_on", {}).get("backend", {}).get("condition") == (
         "service_healthy"

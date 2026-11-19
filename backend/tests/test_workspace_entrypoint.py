@@ -282,3 +282,66 @@ def test_entrypoint_rejects_unknown_data_profile_before_startup(
     assert completed.returncode == 1
     assert "must be one of: none, minimal, demo, scale" in completed.stderr
     assert not call_log.exists()
+
+
+OWNER_NAMES = ("POSTGRES_USER", "POSTGRES_PASSWORD", "MIGRATION_DATABASE_URL")
+DROP_OWNER_CREDENTIALS = BACKEND_ROOT / "drop-owner-credentials.sh"
+
+
+def _owner_environment(tmp_path: Path) -> dict[str, str]:
+    return {
+        **os.environ,
+        "PATH": f"{tmp_path}:{os.environ['PATH']}",
+        "POSTGRES_USER": "fermplot",
+        "POSTGRES_PASSWORD": "owner-secret",
+        "MIGRATION_DATABASE_URL": "postgresql://fermplot:owner-secret@database/fermplot",
+        "DATABASE_URL": "postgresql://app@database/fermplot",
+    }
+
+
+def _environment_lines(stdout: str) -> dict[str, str]:
+    return dict(line.split("=", 1) for line in stdout.splitlines() if "=" in line)
+
+
+@pytest.mark.parametrize("environment_name", ["production", "development"])
+def test_entrypoint_starts_the_app_without_the_owner_credentials(
+    tmp_path: Path, environment_name: str
+):
+    executable = _failing_python(tmp_path)
+    executable.write_text(executable.read_text().replace("exit 17", "exit 0"))
+    call_log = tmp_path / "python-calls.log"
+    environment = _owner_environment(tmp_path) | {
+        "ENV": environment_name,
+        "PYTHON_CALL_LOG": str(call_log),
+    }
+
+    completed = subprocess.run(
+        [str(ENTRYPOINT), "env"],
+        cwd=BACKEND_ROOT,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    assert "-m alembic upgrade head" in call_log.read_text().splitlines()
+    started = _environment_lines(completed.stdout)
+    assert not set(OWNER_NAMES) & started.keys()
+    assert started["DATABASE_URL"] == "postgresql://app@database/fermplot"
+
+
+def test_dropping_the_owner_credentials_execs_the_command_in_place(tmp_path: Path):
+    process = subprocess.Popen(
+        [str(DROP_OWNER_CREDENTIALS), "sh", "-c", 'echo "pid=$$"; env'],
+        env=_owner_environment(tmp_path),
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    stdout, _ = process.communicate()
+
+    assert process.returncode == 0
+    started = _environment_lines(stdout)
+    assert started["pid"] == str(process.pid)
+    assert not set(OWNER_NAMES) & started.keys()
+    assert started["DATABASE_URL"] == "postgresql://app@database/fermplot"
