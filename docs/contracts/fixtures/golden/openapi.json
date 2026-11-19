@@ -5738,7 +5738,7 @@
         "type": "object"
       },
       "CurationActionResponse": {
-        "description": "Curation action returned by correction endpoints.",
+        "description": "Curation action returned by correction endpoints.\n\n``replay_outcomes`` holds one outcome per data source reprocessed while the action was\napplied, in ``data_source_id`` order, and is empty when none was.",
         "properties": {
           "action_type": {
             "enum": [
@@ -5837,20 +5837,12 @@
             ],
             "title": "Reason"
           },
-          "replay_outcome": {
-            "anyOf": [
-              {
-                "enum": [
-                  "replayed",
-                  "orphaned"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Replay Outcome"
+          "replay_outcomes": {
+            "items": {
+              "$ref": "#/components/schemas/CurationReplayOutcomeRead"
+            },
+            "title": "Replay Outcomes",
+            "type": "array"
           },
           "reversed_action_id": {
             "anyOf": [
@@ -5929,6 +5921,7 @@
           "id",
           "action_type",
           "status",
+          "replay_outcomes",
           "actor",
           "affected_count"
         ],
@@ -6139,20 +6132,12 @@
             ],
             "title": "Reason"
           },
-          "replay_outcome": {
-            "anyOf": [
-              {
-                "enum": [
-                  "replayed",
-                  "orphaned"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Replay Outcome"
+          "replay_outcomes": {
+            "items": {
+              "$ref": "#/components/schemas/CurationReplayOutcomeRead"
+            },
+            "title": "Replay Outcomes",
+            "type": "array"
           },
           "reversed_action_id": {
             "anyOf": [
@@ -6238,11 +6223,42 @@
           "id",
           "action_type",
           "status",
+          "replay_outcomes",
           "actor",
           "affected_count",
           "run_data_revisions"
         ],
         "title": "CurationMutationResponse",
+        "type": "object"
+      },
+      "CurationReplayOutcomeRead": {
+        "description": "A curation action's outcome on the latest reprocess of one data source it targets.",
+        "properties": {
+          "data_source_id": {
+            "format": "uuid",
+            "title": "Data Source Id",
+            "type": "string"
+          },
+          "orphan_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OrphanReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/ReplayOutcome"
+          }
+        },
+        "required": [
+          "data_source_id",
+          "outcome",
+          "orphan_reason"
+        ],
+        "title": "CurationReplayOutcomeRead",
         "type": "object"
       },
       "DataSourceColumnMetricRemapRequest": {
@@ -13215,6 +13231,18 @@
         "title": "OptionRead",
         "type": "object"
       },
+      "OrphanReason": {
+        "description": "Why a reprocess could not replay a curation action on its data source.",
+        "enum": [
+          "target_missing",
+          "identity_rejected",
+          "after_state_names_no_cell",
+          "after_state_incomplete",
+          "channel_changed"
+        ],
+        "title": "OrphanReason",
+        "type": "string"
+      },
       "Outcome": {
         "description": "What one evaluation produced; only ``VALUE`` carries a number.",
         "enum": [
@@ -17195,6 +17223,15 @@
         ],
         "title": "RelativeOrigin",
         "type": "object"
+      },
+      "ReplayOutcome": {
+        "description": "Whether a reprocess replayed a curation action on its data source.",
+        "enum": [
+          "replayed",
+          "orphaned"
+        ],
+        "title": "ReplayOutcome",
+        "type": "string"
       },
       "ReportPublicationDetail": {
         "additionalProperties": false,

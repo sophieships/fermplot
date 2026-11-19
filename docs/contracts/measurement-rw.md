@@ -159,7 +159,8 @@ this section is the spec those commits must satisfy.
   only when the column of each target cell is on the metric and unit its after-state
   names. Otherwise it is an orphan with `channel_changed`. A quality mark, a restore and
   their reversals replay whatever the column's metric or unit.
-- Each replayed action appends one `curation_replayed` audit event. The audit key
+- Replay records each action's outcome on the source ("Replay outcomes"). Each
+  replayed action also appends one `curation_replayed` audit event. The audit key
   is `<job>:<attempt>:<event>:<action>`, so replaying an action again within one
   attempt leaves one event. The event is required: when its insert fails, the
   replay fails with the database error, whatever `AUDIT_STRICT` is.
@@ -171,13 +172,31 @@ this section is the spec those commits must satisfy.
 ### Orphans
 
 - An action whose target no longer exists in the new generation (the column or
-  row is gone from the re-uploaded file) is an orphan. Orphans are recorded with a
-  `curation_orphaned` audit event naming the action id, and the job result
-  carries a coded warning listing the orphaned action ids.
+  row is gone from the re-uploaded file) is an orphan on that data source. Its
+  outcome on the source is `orphaned` ("Replay outcomes"). It is also audited with a
+  `curation_orphaned` event naming the action id, and the job result carries a coded
+  warning listing the orphaned action ids.
 - An orphan is never silently skipped, and a reprocess is never refused because
   corrections exist. Refusing reprocess while corrections exist (a `409`) is an
   acceptable interim guard only if replay cannot land before the stable-samples
   work, and it must not be the end state.
+
+### Replay outcomes
+
+`curation_replay_outcomes` holds one row per (curation action, data source) for each
+source reprocessed since the action: the ingestion job of the latest such reprocess,
+`outcome` (`replayed` or `orphaned`) and `orphan_reason`. `orphan_reason` is NULL
+exactly when the action replayed, and otherwise one of the reasons in "Rejected target
+identity amendment". Replay writes the row in the transaction that writes the action's
+overrides, and a later reprocess of the source replaces it. A source not reprocessed
+since the action has no row.
+
+The curation history and a reversal read these rows. The audit events stay as evidence;
+no product read uses them (ADR-0009).
+
+The row's `workspace_id` is part of its reference to the action and to the data source,
+and its job is one of the source's jobs, so all four are in one workspace. Deleting the
+action, the source or the job deletes the row.
 
 ### Crash boundary
 
@@ -234,8 +253,8 @@ before, and the `curation_orphaned` audit event's `after` payload gains
 `rejected_identity`: the same message, or null when the orphan is an ordinary
 missing target.
 
-Every `curation_orphaned` event also carries `orphan_reason`, so an orphan never reads as
-a vanished cell when it is not one:
+Every orphan records `orphan_reason`, on its outcome row ("Replay outcomes") and in its
+`curation_orphaned` event, so an orphan never reads as a vanished cell when it is not one:
 
 | `orphan_reason` | The action is an orphan because |
 | --- | --- |
@@ -375,10 +394,11 @@ the reprocess and record the reverser after it, within one transaction.
 Decided 2026-11-07 for #1840. An orphan keeps its `applied` status. "Replay on reprocess"
 replays every non-reversed action, so a later reprocess whose file holds the target again
 replays the orphan and puts the correction back on its row; a terminal status would drop
-that correction for good. The curation history reports each action's `replay_outcome`,
-read from its latest `curation_replayed` or `curation_orphaned` audit event: `replayed`,
-`orphaned`, or null when no reprocess has replayed it. The history shows an orphan as
-applied and orphaned.
+that correction for good. The curation history reports each action's `replay_outcomes`,
+read from its outcome rows ("Replay outcomes"): one `{data_source_id, outcome,
+orphan_reason}` for each data source reprocessed since the action, in `data_source_id`
+order. The list is empty when no reprocess has replayed the action. The history shows an
+applied action with an `orphaned` outcome as applied and orphaned.
 
 An orphan can be reversed. The reversal goes through the ordinary reversal command: it
 records a `reverse_action`, and the orphan becomes `reversed` and names it. The reversal
@@ -465,8 +485,8 @@ the measurement lineage trigger, does not wait for a correction. So "latest" is 
 action that applied last, also when its command began first and waited.
 
 A `reversed` action's rows are not read; the `reverse_action` that retired it holds the
-restored field. An orphan ("Orphans") replays none of its targets, so it holds no rows
-until a reprocess replays it again.
+restored field. An orphan ("Orphans") replays none of its targets on its source, so it
+holds no rows there until a reprocess of the source replays it again.
 
 ### Lineage
 

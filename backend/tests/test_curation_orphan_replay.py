@@ -68,6 +68,10 @@ def _history_entry(client, monkeypatch, run_id: str, action_id: str) -> dict:
     return next(entry for entry in response.json()["actions"] if entry["id"] == action_id)
 
 
+def _outcome(source_id: str, outcome: str, orphan_reason: str | None = None) -> dict:
+    return {"data_source_id": source_id, "outcome": outcome, "orphan_reason": orphan_reason}
+
+
 def _orphan_event(action_id: str) -> dict:
     """Return what the latest orphan event of the action recorded."""
     with SessionLocal() as db:
@@ -126,7 +130,10 @@ def test_replay_orphans_an_action_whose_after_state_names_no_cell_and_says_so(
     _reprocess_with(source_id, SOURCE_CSV)
 
     entry = _history_entry(client, monkeypatch, payload["run_id"], action_id)
-    assert (entry["status"], entry["replay_outcome"]) == ("applied", "orphaned")
+    assert (entry["status"], entry["replay_outcomes"]) == (
+        "applied",
+        [_outcome(source_id, "orphaned", "after_state_names_no_cell")],
+    )
     event = _orphan_event(action_id)
     assert (event["orphan_reason"], event["rejected_identity"]) == (
         "after_state_names_no_cell",
@@ -178,16 +185,22 @@ def test_orphaned_action_stays_applied_shows_orphaned_and_replays_when_its_row_r
         db.commit()
 
     entry = _history_entry(client, monkeypatch, payload["run_id"], action_id)
-    assert (entry["status"], entry["replay_outcome"]) == ("applied", None)
+    assert (entry["status"], entry["replay_outcomes"]) == ("applied", [])
 
     _reprocess_with(source_id, WITHOUT_GLUCOSE_CSV)
     entry = _history_entry(client, monkeypatch, payload["run_id"], action_id)
-    assert (entry["status"], entry["replay_outcome"]) == ("applied", "orphaned")
+    assert (entry["status"], entry["replay_outcomes"]) == (
+        "applied",
+        [_outcome(source_id, "orphaned", "target_missing")],
+    )
     assert _orphan_event(action_id)["orphan_reason"] == "target_missing"
 
     _reprocess_with(source_id, SOURCE_CSV)
     entry = _history_entry(client, monkeypatch, payload["run_id"], action_id)
-    assert (entry["status"], entry["replay_outcome"]) == ("applied", "replayed")
+    assert (entry["status"], entry["replay_outcomes"]) == (
+        "applied",
+        [_outcome(source_id, "replayed")],
+    )
     assert _glucose_quality(source_id) == marked_quality
 
 
@@ -240,7 +253,10 @@ def test_reversing_an_orphaned_remap_retires_it(
     remap_id = str(_remap_column(source_id, "The column is a temperature probe").id)
     _reprocess_with(source_id, WITHOUT_PH_CSV)
     entry = _history_entry(client, monkeypatch, payload["run_id"], remap_id)
-    assert (entry["status"], entry["replay_outcome"]) == ("applied", "orphaned")
+    assert (entry["status"], entry["replay_outcomes"]) == (
+        "applied",
+        [_outcome(source_id, "orphaned", "target_missing")],
+    )
 
     response = _reverse(client, monkeypatch, remap_id)
     assert response.status_code == 202, response.text

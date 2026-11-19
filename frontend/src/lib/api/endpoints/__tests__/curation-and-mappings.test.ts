@@ -27,6 +27,7 @@ const actionResponse = {
   id: actionId,
   action_type: 'mark_suspect',
   status: 'applied',
+  replay_outcomes: [],
   actor: 'curator',
   reason: 'Review point',
   note: null,

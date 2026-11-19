@@ -219,14 +219,14 @@ const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
     field('CurationMutationResponse', 'status'),
   ],
   [
-    'curation action replay outcome',
-    fieldSchema(CurationActionSchema, 'replay_outcome'),
-    field('CurationActionResponse', 'replay_outcome'),
+    'curation replay outcome',
+    fieldSchema(CurationActionSchema, 'replay_outcomes', 'outcome'),
+    field('CurationReplayOutcomeRead', 'outcome'),
   ],
   [
-    'curation mutation replay outcome',
-    fieldSchema(CurationMutationResponseSchema, 'replay_outcome'),
-    field('CurationMutationResponse', 'replay_outcome'),
+    'curation orphan reason',
+    fieldSchema(CurationActionSchema, 'replay_outcomes', 'orphan_reason'),
+    field('CurationReplayOutcomeRead', 'orphan_reason'),
   ],
   ['artifact state', fieldSchema(ArtifactReadSchema, 'state'), field('ArtifactRead', 'state')],
   [

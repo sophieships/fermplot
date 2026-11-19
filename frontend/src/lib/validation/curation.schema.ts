@@ -19,11 +19,25 @@ const CurationActionTypeSchema = z.enum([
 
 const CurationActionStatusSchema = z.enum(['applied', 'reversed', 'failed']);
 
+const CurationReplayOutcomeSchema = z.object({
+  data_source_id: UuidSchema,
+  outcome: z.enum(['replayed', 'orphaned']),
+  orphan_reason: z
+    .enum([
+      'target_missing',
+      'identity_rejected',
+      'after_state_names_no_cell',
+      'after_state_incomplete',
+      'channel_changed',
+    ])
+    .nullable(),
+});
+
 export const CurationActionSchema = z.object({
   id: UuidSchema,
   action_type: CurationActionTypeSchema,
   status: CurationActionStatusSchema,
-  replay_outcome: z.enum(['replayed', 'orphaned']).nullable().optional(),
+  replay_outcomes: z.array(CurationReplayOutcomeSchema),
   actor: z.string().min(1),
   reason: z.string().nullable().optional(),
   note: z.string().nullable().optional(),

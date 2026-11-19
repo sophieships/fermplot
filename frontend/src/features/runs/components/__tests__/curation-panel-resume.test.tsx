@@ -5,6 +5,7 @@ import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { curationAPI } from '@/lib/api/endpoints/curation';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { APIError } from '@/lib/api/errors';
+import type { CurationAction } from '@/lib/validation/curation.schema';
 import { CurationPanel } from '../curation-panel';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
@@ -23,6 +24,8 @@ vi.mock('@/lib/api/endpoints/ingestions', () => ({
 
 const RUN_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const JOB_ID = '12121212-1212-1212-1212-121212121212';
+const SOURCE_A = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+const SOURCE_B = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
 
 beforeEach(() => vi.clearAllMocks());
 afterEach(() => vi.useRealTimers());
@@ -38,6 +41,7 @@ function mountWithOpenReversal() {
         id: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
         action_type: 'remap_metric',
         status: 'applied',
+        replay_outcomes: [],
         actor: 'curator',
         affected_count: 1,
         created_at: '2026-05-10T00:00:00Z',
@@ -77,27 +81,40 @@ it('resumes the reversal the server holds open after a remount', async () => {
   expect(curationAPI.reverseAction).not.toHaveBeenCalled();
 });
 
-function action(id: string, actionType: string, replayOutcome: string | null) {
+type ReplayOutcome = CurationAction['replay_outcomes'][number];
+
+const replayed: ReplayOutcome = {
+  data_source_id: SOURCE_A,
+  outcome: 'replayed',
+  orphan_reason: null,
+};
+const orphaned: ReplayOutcome = {
+  data_source_id: SOURCE_B,
+  outcome: 'orphaned',
+  orphan_reason: 'target_missing',
+};
+
+function action(id: string, actionType: string, replayOutcomes: ReplayOutcome[]) {
   return {
     id,
     action_type: actionType,
     status: 'applied',
-    replay_outcome: replayOutcome,
+    replay_outcomes: replayOutcomes,
     actor: 'curator',
     affected_count: 1,
     created_at: '2026-05-10T00:00:00Z',
   };
 }
 
-it('marks an applied action that its last reprocess orphaned and lets it be reversed', async () => {
+it('marks an applied action that a reprocess orphaned on one of its sources and lets it be reversed', async () => {
   vi.mocked(curationAPI.listRunActions).mockResolvedValue({
     run_id: RUN_ID,
     total: 2,
     limit: 50,
     offset: 0,
     actions: [
-      action('dddddddd-dddd-dddd-dddd-dddddddddddd', 'mark_suspect', 'replayed'),
-      action('eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', 'edit_value', 'orphaned'),
+      action('dddddddd-dddd-dddd-dddd-dddddddddddd', 'mark_suspect', [replayed]),
+      action('eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', 'edit_value', [replayed, orphaned]),
     ],
   } as never);
   vi.mocked(curationAPI.listRunCurationMetrics).mockResolvedValue({ metrics: [] });

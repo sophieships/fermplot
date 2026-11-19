@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -10,23 +11,30 @@ from app.models.domain import CurationAction, Run
 from app.schemas.curation import (
     CurationActionResponse,
     CurationMutationResponse,
-    CurationReplayOutcome,
+    CurationReplayOutcomeRead,
 )
-from app.services.curation_replay_outcomes import latest_replay_outcomes
+from app.services.curation_replay_outcomes import SourceOutcome, replay_outcomes
 from app.services.run_data_revisions import RunDataRevision, bump_run_data_revisions
 from app.services.run_temporal_boundaries import refresh_run_temporal_boundaries
 
 
 def action_response(
     action: CurationAction,
-    replay_outcome: CurationReplayOutcome | None = None,
+    outcomes: Sequence[SourceOutcome] = (),
 ) -> CurationActionResponse:
     """Build the public response shape for one curation action."""
     return CurationActionResponse(
         id=action.id,
         action_type=action.action_type,
         status=action.status,
-        replay_outcome=replay_outcome,
+        replay_outcomes=[
+            CurationReplayOutcomeRead(
+                data_source_id=outcome.data_source_id,
+                outcome=outcome.outcome,
+                orphan_reason=outcome.orphan_reason,
+            )
+            for outcome in outcomes
+        ],
         actor=action.actor,
         reason=action.reason,
         note=action.note,
@@ -74,9 +82,9 @@ def replayed_response(db: Session, action_id: UUID) -> CurationMutationResponse:
     action = db.get_one(CurationAction, action_id)
     run_ids = _changed_run_ids(action)
     rows = db.query(Run.id, Run.data_revision).filter(Run.id.in_(run_ids)).all()
-    outcomes = latest_replay_outcomes(db, workspace_id=action.workspace_id, action_ids=[action.id])
+    outcomes = replay_outcomes(db, workspace_id=action.workspace_id, action_ids=[action.id])
     return CurationMutationResponse(
-        **action_response(action, outcomes.get(action.id)).model_dump(),
+        **action_response(action, outcomes.get(action.id, ())).model_dump(),
         run_data_revisions=[
             RunDataRevision(run_id=run_id, data_revision=revision)
             for run_id, revision in sorted(rows, key=lambda row: row[0].int)

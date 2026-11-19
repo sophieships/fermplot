@@ -6,7 +6,7 @@ from typing import cast
 
 from sqlalchemy.orm import Session
 
-from app.models.domain import CurationAction
+from app.models.domain import CurationAction, ReplayOutcome
 from app.services.audit_snapshots import MeasurementSnapshot
 from app.services.curation.points import (
     CurationPoint,
@@ -16,7 +16,7 @@ from app.services.curation.points import (
     refuse_changed_channel,
 )
 from app.services.curation_errors import CurationNotFoundError, CurationValidationError
-from app.services.curation_replay_outcomes import latest_replay_outcomes
+from app.services.curation_replay_outcomes import replay_outcomes
 from app.services.curation_target_identity import identity_cell
 
 
@@ -56,10 +56,12 @@ def reversal_targets(
     cells = [identity_cell(identity) for identity in identities]
     lock_cell_sources(db, action.workspace_id, cells)
     points = read_points(db, action.workspace_id, cells)
-    outcomes = latest_replay_outcomes(
-        db, workspace_id=action.workspace_id, action_ids=[action.id]
+    orphan = any(
+        outcome.outcome is ReplayOutcome.ORPHANED
+        for outcome in replay_outcomes(
+            db, workspace_id=action.workspace_id, action_ids=[action.id]
+        ).get(action.id, [])
     )
-    orphan = outcomes.get(action.id) == "orphaned"
     if not orphan and len(points) != len(set(cells)):
         raise CurationNotFoundError("Measurement", "stable correction targets")
     present: list[tuple[CurationPoint, MeasurementSnapshot]] = []

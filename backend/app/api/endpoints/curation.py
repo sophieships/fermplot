@@ -59,7 +59,7 @@ from app.services.command_receipts import (
     CommandResult,
 )
 from app.services.correction_service import CorrectionService
-from app.services.curation_replay_outcomes import latest_replay_outcomes
+from app.services.curation_replay_outcomes import replay_outcomes
 from app.services.curation.remap_handler import RemapTarget
 from app.services.curation_target_identity import SourceCell
 
@@ -486,7 +486,7 @@ def list_run_curation_actions(
         .limit(limit)
         .all()
     )
-    outcomes = latest_replay_outcomes(
+    outcomes = replay_outcomes(
         db,
         workspace_id=run.workspace_id,
         action_ids=[action.id for action in actions],
@@ -496,7 +496,7 @@ def list_run_curation_actions(
         total=total,
         limit=limit,
         offset=offset,
-        actions=[action_response(action, outcomes.get(action.id)) for action in actions],
+        actions=[action_response(action, outcomes.get(action.id, ())) for action in actions],
     )
 
 
