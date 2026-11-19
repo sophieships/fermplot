@@ -609,6 +609,57 @@ describe('buildRunTimeSeriesOption flagged points', () => {
 
     expect(html).toContain('pH · S-1: 7 pH');
   });
+
+  describe('on a log axis, after a zero it cannot draw (#2353)', () => {
+    const overlay = assayOverlay([
+      [1.5, 0, 'good'],
+      [2.5, 6.2, 'good'],
+    ]);
+    const reported = [
+      ['g/L', 0],
+      ['mg/L', 6200],
+    ] as const;
+    overlay.results = overlay.results.map((result, index) => ({
+      ...result,
+      descriptor: fixtureDescriptor(fourUnitRun.run_id, { unit_symbol: 'g/L' }),
+      metric_display_name: 'Titer',
+      unit_symbol: reported[index][0],
+      value_numeric: reported[index][1],
+      canonical_status: 'converted' as const,
+      canonical_value_numeric: result.value_numeric,
+    }));
+    const group = assaySeriesForSnapshot(overlay.results, overlay.samples).series[0];
+    const layout = defaultAxisAssignment(fourUnitRun.variables);
+    layout.axes[1].variables.push(group.key);
+
+    function tooltipAt(hours: number, axisScales?: ReadonlyMap<AxisId, YAxisScale>): string {
+      const option = buildRunTimeSeriesOption(fourUnitRun, layout, {
+        theme: TEST_CHART_THEME,
+        width: RENDER_WIDTH,
+        overlay,
+        axisScales,
+      });
+      const chart = echarts.getInstanceByDom(renderExpectingNoMissingModules(option))!;
+      const [x, y] = chart.convertToPixel({ seriesId: group.key }, [hours, 6.2]);
+      chart.dispatchAction({ type: 'showTip', x, y });
+      return chart.getDom().lastElementChild?.textContent ?? '';
+    }
+
+    const log = new Map<AxisId, YAxisScale>([[2, 'log']]);
+
+    it('names the hovered point’s own sample and reported value, as the linear axis does', () => {
+      const linear = tooltipAt(2.5);
+
+      expect(linear).toContain('S-1: 6.2 g/L (reported 6200 mg/L)');
+      expect(tooltipAt(2.5, log)).toBe(linear);
+    });
+
+    it('leaves the dropped point out of the tooltip, as it is left out of the plot', () => {
+      for (const hours of [1.5, 2, 2.5]) {
+        expect(tooltipAt(hours, log)).not.toMatch(/S-0|not drawn/);
+      }
+    });
+  });
 });
 
 describe('buildRunTimeSeriesOption series names', () => {
