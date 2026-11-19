@@ -92,5 +92,7 @@ def test_an_earlier_admission_takes_the_pointer_only_while_it_runs_under_the_act
     upgraded = _alembic(guarded_database, "upgrade", revision)
     assert upgraded.returncode == 0, upgraded.stderr
     assert _refusal(migrated_engine, running) is None
+    head = _alembic(guarded_database, "upgrade", "head")
+    assert head.returncode == 0, head.stderr
     checked = _alembic(guarded_database, "check")
     assert checked.returncode == 0, checked.stdout + checked.stderr

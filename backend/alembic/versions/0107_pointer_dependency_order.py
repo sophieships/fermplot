@@ -13,14 +13,14 @@ No row changes and alpha needs no corpus reload. Downgrade restores the rule tha
 every move by admission.
 
 Revision ID: pointer_order_20261119_01
-Revises: assay_censoring_20261118_01
+Revises: cleanup_failures_20261119_01
 Create Date: 2026-11-19
 """
 
 from alembic import op
 
 revision = "pointer_order_20261119_01"
-down_revision = "assay_censoring_20261118_01"
+down_revision = "cleanup_failures_20261119_01"
 branch_labels = None
 depends_on = None
 
