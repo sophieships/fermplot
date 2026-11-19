@@ -16,6 +16,7 @@ from app.core.authorization import (
 from app.core.commands import require_idempotency_key
 from app.core.quality import parse_quality_filter
 from app.core.listing import Offset
+from app.core.parse_refusal_codes import NON_FINITE_VALUE
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import AssayResult, MeasurementType, Run, Sample
@@ -36,6 +37,7 @@ from app.services.sample_commands import (
     create_sample as create_sample_command,
     visible_sample,
 )
+from app.services.unit_conversion import ConversionOverflowError
 from app.services.unit_resolution import AssayUnitIncompatibleError
 
 router = APIRouter(dependencies=[Depends(require_auth)])
@@ -317,4 +319,14 @@ def create_assay_result(
         raise HTTPException(
             status_code=422,
             detail={"code": exc.code, "message": str(exc), **exc.context},
+        ) from exc
+    except ConversionOverflowError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": NON_FINITE_VALUE,
+                "message": str(exc),
+                "unit": exc.from_symbol,
+                "canonical_unit": exc.to_symbol,
+            },
         ) from exc

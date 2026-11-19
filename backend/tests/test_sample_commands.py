@@ -10,7 +10,12 @@ from app.db.database import SessionLocal
 from app.kernel.wire import RECEIPT_ID_HEADER, REPLAYED_HEADER
 from app.models.domain import AssayResult, AuditLog, CommandReceipt, Run, Sample, Workspace
 from app.services import sample_writes
-from tests.unit_resolution_support import create_run, keyed, prepare_ingest_env
+from tests.unit_resolution_support import (
+    adopt_default_units,
+    create_run,
+    keyed,
+    prepare_ingest_env,
+)
 
 pytestmark = [pytest.mark.core, pytest.mark.integration]
 
@@ -213,6 +218,29 @@ def test_assay_refusals_write_nothing(client, headers, body, status, detail):
         assert answered == detail
     else:
         assert {key: answered[key] for key in detail} == detail
+    assert _rows(AssayResult, run_id) == 0
+    assert _receipts("assay_result.create") == before
+    assert _revision(run_id) == 1
+
+
+def test_an_assay_value_too_large_for_the_canonical_unit_is_refused(client, headers):
+    adopt_default_units({"glucose": "mg/L"})
+    run_id = create_run("overflowing assay")
+    sample_id = _sample(client, headers, run_id)
+    body = {"measurement_type_code": "glucose", "unit_symbol": "g/L", "value_numeric": 1e308}
+    before = _receipts("assay_result.create")
+
+    refused = client.post(
+        f"/api/samples/{sample_id}/assay-results", json=body, headers=keyed(headers)
+    )
+
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["detail"] == {
+        "code": "non_finite_value",
+        "message": "1e+308 g/L is too large to convert to mg/L",
+        "unit": "g/L",
+        "canonical_unit": "mg/L",
+    }
     assert _rows(AssayResult, run_id) == 0
     assert _receipts("assay_result.create") == before
     assert _revision(run_id) == 1
