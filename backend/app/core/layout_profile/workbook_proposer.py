@@ -18,14 +18,9 @@ from app.core.layout_profile.refusal import (
 )
 from app.core.layout_profile.sniff import Sheet, header_row_refusal
 from app.core.layout_profile.time_typing import EVIDENCE_CELLS
+from app.core.layout_profile.workbook_cells import shown
 from app.core.layout_profile.xlsx_grid import read_grid
-from app.core.layout_profile.workbook_survey import (
-    Candidate,
-    SheetCells,
-    SheetSurvey,
-    Survey,
-    shown,
-)
+from app.core.layout_profile.workbook_survey import Candidate, SheetCells, SheetSurvey, Survey
 from app.core.layout_profile.xlsx_parts import REPORTED_SHEET_LIMIT
 from app.core.layout_profile.xlsx_sheet import column_letters
 
