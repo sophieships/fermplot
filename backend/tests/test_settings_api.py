@@ -1,7 +1,7 @@
 """Tests for system settings endpoints."""
 
 import pytest
-from sqlalchemy import create_engine, delete, select, text
+from sqlalchemy import delete, select
 from sqlalchemy.exc import DBAPIError
 
 from app.db.database import SessionLocal
@@ -126,27 +126,6 @@ def test_registered_non_admin_cannot_update_setting(requires_postgres, api_clien
     assert response.json() == {"detail": {"code": "platform_admin_required"}}
     assert _stored() == "UTC"
     assert _setting_audit_rows() == []
-
-
-@pytest.fixture
-def rejecting_audit(guarded_database):
-    owner = create_engine(guarded_database.migration_database_url)
-    with owner.begin() as connection:
-        connection.execute(text("""
-            CREATE FUNCTION reject_setting_audit() RETURNS trigger LANGUAGE plpgsql AS $$
-            BEGIN RAISE EXCEPTION 'forced audit failure'; END $$;
-            CREATE TRIGGER reject_setting_audit BEFORE INSERT ON audit_logs
-            FOR EACH ROW EXECUTE FUNCTION reject_setting_audit();
-        """))
-    try:
-        yield
-    finally:
-        with owner.begin() as connection:
-            connection.execute(text(
-                "DROP TRIGGER reject_setting_audit ON audit_logs; "
-                "DROP FUNCTION reject_setting_audit()"
-            ))
-        owner.dispose()
 
 
 @pytest.mark.parametrize("strict", ["true", "false"], ids=["strict", "non-strict"])
