@@ -56,6 +56,12 @@ workspace ingestion path does not introduce a private `MeasurementType` family.
 - Every metric edit writes a revision snapshot before the change is applied. The snapshot
   holds the sub-metric links (child code and priority), so a hierarchy-only edit shows what
   changed.
+- The metric seed (`db/seeds/runner.py`, run at every container start) inserts the seeded
+  metrics that are missing and never changes one that exists, so a restart keeps an
+  administrator's edit. A change to an existing seeded metric ships as an Alembic revision
+  in plain SQL, with no `app` import, that writes the metric and its `metric_revisions`
+  row. On an empty database that revision finds no row, and the seed then inserts the
+  current values.
 - `#188` must reuse this revision mechanism instead of introducing a second `MetricVersion` system.
 
 ### Historical references

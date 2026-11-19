@@ -7,7 +7,8 @@ skips every parsed row, curate writes nothing, and `POST /api/runs/compare` retu
 `series: []`.
 
 The container seeds the catalog on every start, through `MIGRATION_DATABASE_URL` when
-one is configured, before the readiness probe, and `app.db.workspace_readiness` refuses
+one is configured, before the readiness probe. The seed inserts only the seeded metrics
+that are missing and never changes an existing one. `app.db.workspace_readiness` refuses
 to boot on an empty catalog and prints the row count. The steps below are the recovery
 path for a database that took uploads against an empty catalog.
 
@@ -43,7 +44,7 @@ dcp logs backend | grep -E 'metric catalog|Metric catalog'
 
 ## 2. Seed the catalog
 
-Idempotent upsert; safe to re-run. `fermplot_app` holds write privileges on
+The seed inserts the missing metrics and leaves existing ones unchanged; safe to re-run. `fermplot_app` holds write privileges on
 `measurement_types` once `REPAIR_APP_DB_ROLE=1` has run, but seed through the owner DSN
 so the command does not depend on that repair:
 
