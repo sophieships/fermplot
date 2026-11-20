@@ -250,3 +250,12 @@ def test_pin_token_nul_name(access_world):
                                                "scopes": ["data:read"]}, media_type="application/json"),
                           access_world.client)
     assert_nul_refused(response, "body", "name")
+
+
+def test_pin_approve_invalid_key(access_world):
+    """A malformed idempotency key on an approval is a declared 422 refusal."""
+    operation = next(op for op in OPERATIONS if op.path == "/api/access-requests/{request_id}/approve")
+    response = check_case(operation.Case(headers={**access_world.headers, "Idempotency-Key": "null"},
+                                         path_parameters={"request_id": str(access_world.target_request())}),
+                          access_world.client)
+    assert (response.status_code, response.json()) == (422, {"detail": {"code": "idempotency_key_invalid"}})
