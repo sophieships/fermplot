@@ -80,7 +80,8 @@ def test_upload(operation, series_study, upload_environment, ids, request):
         revision_id = _profile(client, {}, profile_id)["revisions"][0]["id"]
         profiled = {"profile_id": profile_id, "revision_id": revision_id}
     identifiers = ids(
-        series_study, source_file_id=staged, entry="chibio-40-columns", batch_id=uuid4(), **profiled
+        series_study, source_file_id=staged, entry="chibio-40-columns", batch_id=uuid4(),
+        split_id=uuid4(), **profiled,
     )
     if operation.path == "/api/upload":
         client = request.getfixturevalue("uploaded_sources")
