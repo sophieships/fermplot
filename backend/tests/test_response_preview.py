@@ -548,14 +548,14 @@ def test_a_preview_claim_that_lost_its_lease_publishes_nothing(
     _consume_on_first_poll(monkeypatch, previewable, tmp_path, then=end_successor)
     response = _post(previewable)
 
-    assert refusals == ["lease_lost"]
+    job, preview = preview_job(engine), _only_preview(engine)
+    assert refusals == ["lease_lost"], f"the job ended {job.state} with {job.error_code}"
     if superseded:
         assert response.status_code == 500, response.text
         assert response.json() == {"detail": {"code": "preview_internal_error"}}
     else:
         assert response.status_code == 503, response.text
         assert response.json() == {"detail": {"code": "preview_runtime_unavailable"}}
-    job, preview = preview_job(engine), _only_preview(engine)
     assert job.state == "failed"
     assert preview.payload is None and preview.payload_bytes is None
     assert _release(previewable, job.id) == (None, "preview_internal_error")
