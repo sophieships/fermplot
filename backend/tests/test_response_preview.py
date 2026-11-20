@@ -1,5 +1,6 @@
 """Preview contracts: bounds, closed DTOs, admission and zero writes."""
 
+import threading
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from time import monotonic, sleep
@@ -522,10 +523,19 @@ def test_a_preview_claim_that_lost_its_lease_publishes_nothing(
     previewable, backdate_row, monkeypatch, tmp_path, superseded
 ):
     engine = previewable.engine
-    publish = preview_control.publish_preview
+    publish, beat = preview_control.publish_preview, job_queue.heartbeat
     refusals, successors = [], []
+    beating, stalled = threading.Lock(), threading.Event()
+
+    def beat_until_stalled(db, claim):
+        with beating:
+            return None if stalled.is_set() else beat(db, claim)
 
     def lose_lease_first(db, claim, preview):
+        # A heartbeat holding the job row deadlocks the backdate's trigger lift or hides
+        # the row from the reaper, so the worker stops beating first (#2373).
+        with beating:
+            stalled.set()
         backdate_row("jobs", claim.job_id, HOUR, *_CLAIM_TIMES)
         assert transact(engine, job_queue.reap) == 1
         if superseded:
@@ -541,6 +551,7 @@ def test_a_preview_claim_that_lost_its_lease_publishes_nothing(
         for successor in successors:
             assert _fail(engine, successor) == "failed"
 
+    monkeypatch.setattr(job_queue, "heartbeat", beat_until_stalled)
     monkeypatch.setattr(preview_control, "publish_preview", lose_lease_first)
     monkeypatch.setattr(
         service, "_POLICY", replace(FAMILY_POLICIES["preview"], max_attempts=2 if superseded else 1)
