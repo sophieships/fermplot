@@ -157,6 +157,16 @@ def test_pin_upload_refusals(upload_environment, body):
     check_case(operation.Case(body=body, media_type="multipart/form-data", headers=keyed({})), upload_environment)
 
 
+def test_pin_upload_layout_refusal(upload_environment):
+    operation = next(op for op in OPERATIONS if op.path == "/api/upload")
+    case = operation.Case(body={"file": PLAIN_CSV, "layout_profile": "null"},
+                          media_type="multipart/form-data", headers=keyed({}))
+
+    response = check_case(case, upload_environment)
+
+    assert (response.status_code, response.json()["detail"]["code"]) == (422, "layout_profile_invalid")
+
+
 STAGED_PINS = {
     "stage-type": ("POST", "/api/source-files", {"file": b"%PDF-1.7"}, 422, "source_file_type_unsupported"),
     "stage-signature": ("POST", "/api/source-files", {"file": b"PK\x03\x04 not a zip"}, 415, None),
