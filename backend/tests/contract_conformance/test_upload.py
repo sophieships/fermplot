@@ -80,7 +80,8 @@ def test_upload(operation, series_study, upload_environment, ids, request):
         revision_id = _profile(client, {}, profile_id)["revisions"][0]["id"]
         profiled = {"profile_id": profile_id, "revision_id": revision_id}
     identifiers = ids(
-        series_study, source_file_id=staged, entry="chibio-40-columns", batch_id=uuid4(), **profiled
+        series_study, source_file_id=staged, entry="chibio-40-columns", batch_id=uuid4(),
+        split_id=uuid4(), **profiled,
     )
     if operation.path == "/api/upload":
         client = request.getfixturevalue("uploaded_sources")
@@ -154,6 +155,16 @@ def test_upload(operation, series_study, upload_environment, ids, request):
 def test_pin_upload_refusals(upload_environment, body):
     operation = next(op for op in OPERATIONS if op.path == "/api/upload")
     check_case(operation.Case(body=body, media_type="multipart/form-data", headers=keyed({})), upload_environment)
+
+
+def test_pin_upload_layout_refusal(upload_environment):
+    operation = next(op for op in OPERATIONS if op.path == "/api/upload")
+    case = operation.Case(body={"file": PLAIN_CSV, "layout_profile": "null"},
+                          media_type="multipart/form-data", headers=keyed({}))
+
+    response = check_case(case, upload_environment)
+
+    assert (response.status_code, response.json()["detail"]["code"]) == (422, "layout_profile_invalid")
 
 
 STAGED_PINS = {

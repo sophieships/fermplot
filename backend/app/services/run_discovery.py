@@ -27,7 +27,7 @@ from sqlalchemy.orm import Session
 
 from app.core.authorization import scope_workspace_query
 from app.core.duplicate_timestamps import DUPLICATE_TIME_DETAIL_LIMIT
-from app.core.elapsed import parse_day_bound
+from app.core.elapsed import InvalidRunFilter, parse_day_bound
 from app.core.listing import escape_like
 from app.core.run_status import ARCHIVED_RUN_STATUS, RunStatus
 from app.models.domain import DataSource, Experiment, IngestionJob, Run
@@ -42,7 +42,6 @@ from app.schemas.runs import (
     RunSortOrder,
 )
 from app.services.flagged_channel_points import holds_flagged_point
-from app.services.run_bounds import InvalidRunFilter
 
 DISCOVERY_STRING_FIELDS = (
     "program",

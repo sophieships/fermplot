@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.authorization import workspace_not_found
 from app.core.run_status import ARCHIVED_RUN_STATUS, RUN_ARCHIVED, RUN_STATUS, RunStatusActor
 from app.core.state_machine import MoveRefused
+from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import AuditAction, ProcessPhase, Run, RunEvent, TargetType
 from app.schemas.runs import ProcessPhaseCreate, ProcessPhaseUpdate, RunEventCreate, RunUpdate
 from app.services.audit import stage_required_audit
@@ -205,6 +206,18 @@ def phase_audit_payload(phase: ProcessPhase) -> dict:
     }
 
 
+INVALID_PROCESS_PHASE = "invalid_process_phase"
+
+
+class InvalidProcessPhase(Refusal):
+    """A process phase names an event of another run or an interval it cannot have."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(
+            RefusalKind.INVALID, INVALID_PROCESS_PHASE, text=message, message=message
+        )
+
+
 def process_phase_or_404(db: Session, run_id: UUID, phase_id: UUID) -> ProcessPhase:
     """Return the phase of this run, or 404."""
     phase = db.get(ProcessPhase, phase_id)
@@ -220,7 +233,7 @@ def _validate_phase_event(
         return
     event = db.query(RunEvent).filter(RunEvent.id == event_id, RunEvent.run_id == run_id).first()
     if event is None:
-        raise HTTPException(status_code=422, detail=f"{field_name} not found")
+        raise InvalidProcessPhase(f"{field_name} not found")
 
 
 def _validate_phase_interval(
@@ -232,23 +245,18 @@ def _validate_phase_interval(
     end_time_hours: float | None,
 ) -> None:
     if start_event_id is None and start_ts_utc is None and start_time_hours is None:
-        raise HTTPException(
-            status_code=422,
-            detail="process phase requires start_event_id, start_ts_utc, or start_time_hours",
+        raise InvalidProcessPhase(
+            "process phase requires start_event_id, start_ts_utc, or start_time_hours"
         )
     if start_ts_utc is not None and end_ts_utc is not None and end_ts_utc < start_ts_utc:
-        raise HTTPException(
-            status_code=422,
-            detail="end_ts_utc must be greater than or equal to start_ts_utc",
-        )
+        raise InvalidProcessPhase("end_ts_utc must be greater than or equal to start_ts_utc")
     if (
         start_time_hours is not None
         and end_time_hours is not None
         and end_time_hours < start_time_hours
     ):
-        raise HTTPException(
-            status_code=422,
-            detail="end_time_hours must be greater than or equal to start_time_hours",
+        raise InvalidProcessPhase(
+            "end_time_hours must be greater than or equal to start_time_hours"
         )
 
 

@@ -64,7 +64,13 @@ from app.core.layout_profile.admission import (
     WORKBOOK_EXTENSIONS,
     admit_name,
 )
-from app.core.layout_profile.refusal import LAYOUT_PROFILE_INVALID, LayoutRefusal
+from app.core.layout_profile.refusal import (
+    LAYOUT_CONTAINER_MISMATCH,
+    LAYOUT_PROFILE_INVALID,
+    LAYOUT_WORKBOOK_FORMAT_UNSUPPORTED,
+    LAYOUT_WORKBOOK_PROFILE_REQUIRED,
+    LayoutRefusal,
+)
 from app.core.profiled_samples import samples_interpretation
 from app.core.profiled_table import profiled_interpretation
 from app.core.rate_limit import DATA_LIMIT, UPLOAD_LIMIT, limiter
@@ -111,6 +117,7 @@ LAYOUT_PROFILE_EXTENSIONS = DELIMITED_EXTENSIONS + WORKBOOK_EXTENSIONS
 LAYOUT_PROFILE_MIME_TYPES = ALLOWED_MIME_TYPES | {"text/tab-separated-values"}
 _PROFILE_FILE_KINDS = {"timeseries": "timeseries", "samples": "assay"}
 UploadFileKind = Literal["timeseries", "assay", "ambr250_station"]
+_TEXT: dict[str, object] = {"type": "string"}
 
 
 def resolve_upload_path(relative_path: str) -> Path:
@@ -251,6 +258,13 @@ def _upload_source(
         **validation_responses(
             refusals.coded_refusal("upload_source_invalid"),
             refusals.coded_refusal(LAYOUT_CONFLICT),
+            refusals.coded_refusal(LAYOUT_PROFILE_INVALID, message=_TEXT),
+            refusals.coded_refusal(LAYOUT_CONTAINER_MISMATCH, message=_TEXT, container=_TEXT),
+            refusals.coded_refusal(
+                LAYOUT_WORKBOOK_FORMAT_UNSUPPORTED, message=_TEXT, extension=_TEXT
+            ),
+            refusals.coded_refusal(LAYOUT_WORKBOOK_PROFILE_REQUIRED, message=_TEXT),
+            refusals.coded_refusal("assay_reader_invalid", message=_TEXT),
         ),
     },
     dependencies=[

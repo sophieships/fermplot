@@ -1,4 +1,4 @@
-"""Run list and facet filters refuse invalid combinations with their literal 422 detail."""
+"""Run list and facet filters refuse invalid combinations with a coded 422 that says why."""
 
 from unittest.mock import MagicMock
 
@@ -30,5 +30,7 @@ def test_run_discovery_refuses_invalid_filters(path, query, detail, api_client, 
 
     response = client.get(f"{path}?{query}")
 
-    assert (response.status_code, response.json()) == (422, {"detail": detail})
+    assert (response.status_code, response.json()) == (
+        422, {"detail": {"code": "invalid_run_filter", "message": detail}}
+    )
     db.query.assert_not_called()

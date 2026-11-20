@@ -5,9 +5,9 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from fastapi import HTTPException
 
 from app.api.endpoints import runs
+from app.kernel.refusals import Refusal
 from app.models.domain import ProcessPhase, Run, RunEvent
 from app.schemas.runs import ProcessPhaseCreate, ProcessPhaseUpdate
 from app.services import run_commands
@@ -181,7 +181,7 @@ def test_update_run_phase_hides_foreign_event_existence(
     monkeypatch.setattr(run_commands, "stage_required_audit", lambda *args, **kwargs: None)
     actor = principal_factory("technician", workspace_id=run.workspace_id)
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(Refusal) as exc_info:
         run_commands.update_run_phase(
             db,
             _context(run, actor, http_request, f"/api/runs/{run.id}/phases/{phase.id}"),
@@ -190,8 +190,11 @@ def test_update_run_phase_hides_foreign_event_existence(
             ProcessPhaseUpdate(start_event_id=event.id),
         )
 
-    assert exc_info.value.status_code == 422
-    assert exc_info.value.detail == "start_event_id not found"
+    assert exc_info.value.status == 422
+    assert exc_info.value.detail == {
+        "code": "invalid_process_phase",
+        "message": "start_event_id not found",
+    }
 
 
 def test_update_run_phase_audits_description_and_metadata(monkeypatch, principal_factory, http_request):

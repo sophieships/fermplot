@@ -212,6 +212,40 @@ def test_events_and_phases_publish_data_revisions_only_when_the_plot_changes(
     assert client.get(f"/api/runs/{run_id}", headers=_headers()).json()["data_revision"] == "3"
 
 
+@pytest.mark.parametrize(
+    ("method", "body", "message"),
+    [
+        ("POST", {"phase_type": "production", "end_event_id": str(uuid4()), "start_time_hours": 0},
+         "end_event_id not found"),
+        ("PUT", {"start_time_hours": None},
+         "process phase requires start_event_id, start_ts_utc, or start_time_hours"),
+        ("PUT", {"end_time_hours": -1},
+         "end_time_hours must be greater than or equal to start_time_hours"),
+    ],
+)
+def test_a_refused_phase_answers_a_coded_422_and_changes_nothing(
+    requires_postgres, client, monkeypatch, method, body, message
+):
+    authorize_ingest_api_key(monkeypatch, API_KEY)
+    run_id = _run("phased")
+    phase = client.post(
+        f"/api/runs/{run_id}/phases",
+        json={"phase_type": "production", "start_time_hours": 0},
+        headers=_headers(f"phase-{uuid4()}"),
+    )
+    assert phase.status_code == 201, phase.text
+    path = f"/api/runs/{run_id}/phases"
+    if method == "PUT":
+        path = f"{path}/{phase.json()['result']['id']}"
+
+    refused = client.request(method, path, json=body, headers=_headers(f"refused-{uuid4()}"))
+
+    assert (refused.status_code, refused.json()) == (
+        422, {"detail": {"code": "invalid_process_phase", "message": message}}
+    )
+    assert client.get(f"/api/runs/{run_id}", headers=_headers()).json()["data_revision"] == "1"
+
+
 def test_an_event_retry_with_a_sent_default_or_another_offset_replays(
     requires_postgres, client, monkeypatch
 ):

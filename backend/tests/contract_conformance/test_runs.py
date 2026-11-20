@@ -26,7 +26,7 @@ from tests.contract_conformance._runs_invalid_cases import PINS as INVALID_BODY_
 
 PINS = sorted([
     *RESPONSE_PINS, *INVALID_BODY_PINS,
-    {'id': 'runs-75', 'method': 'GET', 'path': '/api/runs/facets', 'query': [['scale_l_min', 1], ['scale_l_max', 0]], 'body': None, 'status': 422, 'response': {'detail': 'scale_l_min must be less than or equal to scale_l_max'}, 'missing': False, 'issue': 1667, 'failure_class': 'body-schema'},
+    {'id': 'runs-75', 'method': 'GET', 'path': '/api/runs/facets', 'query': [['scale_l_min', 1], ['scale_l_max', 0]], 'body': None, 'status': 422, 'response': {'detail': {'code': 'invalid_run_filter', 'message': 'scale_l_min must be less than or equal to scale_l_max'}}, 'missing': False},
     {'id': 'runs-76', 'method': 'POST', 'path': '/api/runs/{run_id}/events', 'query': [], 'body': {'event_type': '000000000000000000000000000000000000000000000000000'}, 'status': 500, 'response': 'Internal Server Error', 'missing': False, 'issue': 1676, 'failure_class': 'server-error'},
     {'id': 'runs-77', 'method': 'PUT', 'path': '/api/runs/{run_id}/phases/{phase_id}', 'query': [], 'body': {'metadata': {'\x00': None}}, 'location': ['body', 'metadata', '\x00'], 'missing': False},
 ], key=lambda pin: int(pin["id"].split("-")[1]))
@@ -122,11 +122,6 @@ def _matches_pin(pin, case, response, missing_run_id, existing_run_id, acquisiti
         value = case.body.get(field) if isinstance(case.body, dict) else None
         return isinstance(value, str) and len(value) > maximum and response.text == pin["response"]
 
-    if pin["id"] == "runs-75":
-        query = case.query or {}
-        if ("scale_l_min" not in query or "scale_l_max" not in query
-                or float(query["scale_l_min"]) <= float(query["scale_l_max"])):
-            return False
     body = response.json()
     expected = pin["response"]
     if pin["failure_class"] == "accepts-invalid":
@@ -163,7 +158,7 @@ def _known(identifiers, acquisition_ids):
             pin, case, response, identifiers["run_id"][1], identifiers["run_id"][0], acquisition_ids,
         ))
         for pin in PINS
-        if pin["id"] not in VALIDATION_PINS
+        if "issue" in pin and pin["id"] not in VALIDATION_PINS
         for cls in (("server-error", "undeclared-status") if pin["status"] == 500 else
                     (pin["failure_class"],))
     )
@@ -172,7 +167,7 @@ def _known(identifiers, acquisition_ids):
 @pytest.mark.parametrize("pin", [
     pytest.param(pin, id=pin["id"], marks=pytest.mark.xfail(
         strict=True, reason=f"#{pin['issue']} contract-conformance {pin['failure_class']}: {pin['method']} {pin['path']}",
-    ) if pin["id"] not in VALIDATION_PINS else ()) for pin in PINS
+    ) if "issue" in pin and pin["id"] not in VALIDATION_PINS else ()) for pin in PINS
 ])
 def test_pin_runs(pin, series_study, authed_client, principal_factory):
     actor = principal_factory(
@@ -206,5 +201,7 @@ def test_pin_runs(pin, series_study, authed_client, principal_factory):
     response = check_case(case, client, invalid_body=pin.get("failure_class") == "accepts-invalid")
     if pin["id"] in VALIDATION_PINS:
         assert response.status_code == 422
+    elif "issue" not in pin:
+        assert (response.status_code, response.json()) == (pin["status"], pin["response"])
     if "location" in pin:
         assert_nul_refused(response, *pin["location"])

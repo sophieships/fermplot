@@ -29,9 +29,10 @@ from app.core.authorization import (
     workspace_not_found,
 )
 from app.api.command_routes import run_command
+from app.api.refusals import coded_refusal, coded_validation_responses, refusal_responses
 from app.core.commands import require_idempotency_key
 from app.core.digests import ASCII_COMPACT, canonical_digest, sha256_hex
-from app.core.elapsed import validate_hour_window
+from app.core.elapsed import INVALID_RUN_FILTER, validate_hour_window
 from app.core.performance import performance_phase
 from app.core.quality import (
     DEFAULT_QUALITY_FILTER,
@@ -108,6 +109,7 @@ from app.services.series_queries import (
     run_event_summary,
 )
 from app.services.run_commands import (
+    INVALID_PROCESS_PHASE,
     archive_run as archive_run_command,
     create_run_event as create_run_event_command,
     create_run_phase as create_run_phase_command,
@@ -148,6 +150,9 @@ router = APIRouter()
 RUN_DATA_PRIVATE_VARY = "Authorization, Cookie, X-Workspace-ID"
 RUN_DATA_IMMUTABLE_CACHE_CONTROL = "private, max-age=31536000, immutable"
 RUN_DETAIL_CACHE_CONTROL = "private, no-cache"
+_TEXT: dict[str, object] = {"type": "string"}
+_FILTER_REFUSED = coded_validation_responses(INVALID_RUN_FILTER, message=_TEXT)
+_PHASE_REFUSED = coded_validation_responses(INVALID_PROCESS_PHASE, message=_TEXT)
 STRICT_COMPATIBILITY_WARNING_CODES = {
     AnalysisWarningCode.UNIT_MISMATCH.value,
     AnalysisWarningCode.BASIS_MISMATCH.value,
@@ -260,6 +265,7 @@ def _get_scoped_run_or_404(
 @router.get(
     "/runs",
     response_model=RunListResponse,
+    responses=_FILTER_REFUSED,
     dependencies=[Depends(require_workspace_viewer)],
 )
 @limiter.limit(DATA_LIMIT)
@@ -312,6 +318,7 @@ def list_runs(
 @router.get(
     "/runs/facets",
     response_model=RunFacetsResponse,
+    responses=_FILTER_REFUSED,
     dependencies=[Depends(require_workspace_viewer)],
 )
 @limiter.limit(DATA_LIMIT)
@@ -622,6 +629,12 @@ def get_run(
 @router.patch(
     "/runs/{run_id}",
     response_model=RunCommandReceiptRead,
+    responses=refusal_responses(
+        409,
+        "The status move is not one a command may make, or the key was reused",
+        coded_refusal("run_status_move_refused", **{"from": _TEXT, "to": _TEXT}),
+        coded_refusal("idempotency_key_mismatch"),
+    ),
     dependencies=[Depends(require_workspace_scientist)],
 )
 @limiter.limit(WRITE_LIMIT)
@@ -1061,6 +1074,7 @@ def list_run_phases(
     "/runs/{run_id}/phases",
     response_model=RunCommandReceiptRead,
     status_code=status.HTTP_201_CREATED,
+    responses=_PHASE_REFUSED,
     dependencies=[Depends(require_workspace_technician)],
 )
 @limiter.limit(WRITE_LIMIT)
@@ -1088,6 +1102,7 @@ def create_run_phase(
 @router.put(
     "/runs/{run_id}/phases/{phase_id}",
     response_model=RunCommandReceiptRead,
+    responses=_PHASE_REFUSED,
     dependencies=[Depends(require_workspace_technician)],
 )
 @limiter.limit(WRITE_LIMIT)
