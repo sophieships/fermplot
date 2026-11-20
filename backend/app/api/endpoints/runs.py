@@ -29,6 +29,7 @@ from app.core.authorization import (
     workspace_not_found,
 )
 from app.api.command_routes import run_command
+from app.api.refusals import coded_refusal, refusal_responses
 from app.core.commands import require_idempotency_key
 from app.core.digests import ASCII_COMPACT, canonical_digest, sha256_hex
 from app.core.elapsed import validate_hour_window
@@ -148,6 +149,7 @@ router = APIRouter()
 RUN_DATA_PRIVATE_VARY = "Authorization, Cookie, X-Workspace-ID"
 RUN_DATA_IMMUTABLE_CACHE_CONTROL = "private, max-age=31536000, immutable"
 RUN_DETAIL_CACHE_CONTROL = "private, no-cache"
+_TEXT: dict[str, object] = {"type": "string"}
 STRICT_COMPATIBILITY_WARNING_CODES = {
     AnalysisWarningCode.UNIT_MISMATCH.value,
     AnalysisWarningCode.BASIS_MISMATCH.value,
@@ -622,6 +624,12 @@ def get_run(
 @router.patch(
     "/runs/{run_id}",
     response_model=RunCommandReceiptRead,
+    responses=refusal_responses(
+        409,
+        "The status move is not one a command may make, or the key was reused",
+        coded_refusal("run_status_move_refused", **{"from": _TEXT, "to": _TEXT}),
+        coded_refusal("idempotency_key_mismatch"),
+    ),
     dependencies=[Depends(require_workspace_scientist)],
 )
 @limiter.limit(WRITE_LIMIT)

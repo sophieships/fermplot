@@ -163,7 +163,7 @@ def _known(identifiers, acquisition_ids):
             pin, case, response, identifiers["run_id"][1], identifiers["run_id"][0], acquisition_ids,
         ))
         for pin in PINS
-        if pin["id"] not in VALIDATION_PINS
+        if "issue" in pin and pin["id"] not in VALIDATION_PINS
         for cls in (("server-error", "undeclared-status") if pin["status"] == 500 else
                     (pin["failure_class"],))
     )
@@ -172,7 +172,7 @@ def _known(identifiers, acquisition_ids):
 @pytest.mark.parametrize("pin", [
     pytest.param(pin, id=pin["id"], marks=pytest.mark.xfail(
         strict=True, reason=f"#{pin['issue']} contract-conformance {pin['failure_class']}: {pin['method']} {pin['path']}",
-    ) if pin["id"] not in VALIDATION_PINS else ()) for pin in PINS
+    ) if "issue" in pin and pin["id"] not in VALIDATION_PINS else ()) for pin in PINS
 ])
 def test_pin_runs(pin, series_study, authed_client, principal_factory):
     actor = principal_factory(
@@ -206,5 +206,7 @@ def test_pin_runs(pin, series_study, authed_client, principal_factory):
     response = check_case(case, client, invalid_body=pin.get("failure_class") == "accepts-invalid")
     if pin["id"] in VALIDATION_PINS:
         assert response.status_code == 422
+    elif "issue" not in pin:
+        assert (response.status_code, response.json()) == (pin["status"], pin["response"])
     if "location" in pin:
         assert_nul_refused(response, *pin["location"])
