@@ -59,6 +59,7 @@ def test_pending_revision_drains_writers_then_copies_and_migrates_once_before_re
         "up --no-start --no-recreate --remove-orphans",
         "ps --status running --services backend worker",
         "copy fermplot_premigration_<time>",
+        "health fermplot-db",
         UPGRADE,
         "run alembic current",
         "up -d --remove-orphans",

@@ -122,10 +122,15 @@ unfinished() {
     [[ "$1" == *" state=pending" && "$1" != *" from=$current "* && "$1" != *" to=$current "* ]]
 }
 
-running_tag() {
-    local prefix image
+container() {
+    local prefix
     prefix="$(env_value CONTAINER_PREFIX)"
-    image="$(docker inspect --format '{{.Config.Image}}' "${prefix:-fermplot}-backend" 2> /dev/null || true)"
+    echo "${prefix:-fermplot}-$1"
+}
+
+running_tag() {
+    local image
+    image="$(docker inspect --format '{{.Config.Image}}' "$(container backend)" 2> /dev/null || true)"
     echo "${image##*:}"
 }
 
@@ -223,6 +228,28 @@ take_copy() {
             echo "Dropped the older copy $old"
         fi
     done
+}
+
+# New connections to the database wait for the whole copy, so the db health check can fail
+# until Docker marks the container unhealthy. compose run then fails at once on that
+# dependency instead of waiting for its next probe.
+wait_for_healthy_db() {
+    local attempt name status started=$SECONDS
+    name="$(container db)"
+    for attempt in {1..30}; do
+        status="$(docker inspect --format '{{.State.Health.Status}}' "$name" 2> /dev/null || true)"
+        if [ "$status" = healthy ]; then
+            return 0
+        fi
+        if [ "$attempt" = 1 ]; then
+            echo "Waiting for $name to report healthy after the copy; it reports '$status'."
+        fi
+        if [ "$attempt" -lt 30 ]; then
+            sleep 2
+        fi
+    done
+    echo "Refusing to migrate: $name still reports '$status' $((SECONDS - started)) s after the copy, and the migration cannot start without a healthy db. The writers stay stopped and nothing was migrated; $copy stays state=pending. When $name is healthy, run deploy.sh again, or deploy $previous_tag, which needs no migration." >&2
+    exit 1
 }
 
 # One run deploys one tag, also when the env file changes while it runs.
@@ -336,6 +363,7 @@ if [ "$head" != "$current" ]; then
     fi
     if [ -n "$current" ] && [ -z "$copy" ]; then
         take_copy
+        wait_for_healthy_db
     fi
     alembic upgrade head
     current="$(revision current)"

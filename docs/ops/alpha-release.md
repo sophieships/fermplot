@@ -158,9 +158,16 @@ scripts/ops/alpha-deploy.sh --allow-migration sha-<short>
    of these can run again, and the copy cannot start while one is connected.
 4. It copies the database inside PostgreSQL to `fermplot_premigration_<UTC time>`. The
    copy carries a note: the tag that ran before, the revision before, the revision after
-   and `state=pending`. A copy of about 1 GB takes a few seconds.
+   and `state=pending`. The copy takes about 15 s per GB of database.
 5. It drops older copies. The box keeps only the newest copy.
-6. It migrates one time, checks the revision, sets the note to `state=migrated`, and
+6. It waits up to about 60 s until the `db` container reports `healthy`. While the copy
+   runs, new connections to the database wait, so the health check can fail and Docker
+   can mark `db` unhealthy. The migration container does not start while `db` is
+   unhealthy. If `db` is not healthy in time, `deploy.sh` stops: the writers stay
+   stopped, nothing is migrated and the copy stays `state=pending`. The database is
+   still at the revision before, so the previous tag can go back without an undo, and a
+   rerun takes a new copy.
+7. It migrates one time, checks the revision, sets the note to `state=migrated`, and
    starts the stack.
 
 A migration can stop partway, with the database at a revision between the two. The copy
