@@ -109,6 +109,7 @@ from app.services.series_queries import (
     run_event_summary,
 )
 from app.services.run_commands import (
+    INVALID_PROCESS_PHASE,
     archive_run as archive_run_command,
     create_run_event as create_run_event_command,
     create_run_phase as create_run_phase_command,
@@ -151,6 +152,7 @@ RUN_DATA_IMMUTABLE_CACHE_CONTROL = "private, max-age=31536000, immutable"
 RUN_DETAIL_CACHE_CONTROL = "private, no-cache"
 _TEXT: dict[str, object] = {"type": "string"}
 _FILTER_REFUSED = coded_validation_responses(INVALID_RUN_FILTER, message=_TEXT)
+_PHASE_REFUSED = coded_validation_responses(INVALID_PROCESS_PHASE, message=_TEXT)
 STRICT_COMPATIBILITY_WARNING_CODES = {
     AnalysisWarningCode.UNIT_MISMATCH.value,
     AnalysisWarningCode.BASIS_MISMATCH.value,
@@ -1072,6 +1074,7 @@ def list_run_phases(
     "/runs/{run_id}/phases",
     response_model=RunCommandReceiptRead,
     status_code=status.HTTP_201_CREATED,
+    responses=_PHASE_REFUSED,
     dependencies=[Depends(require_workspace_technician)],
 )
 @limiter.limit(WRITE_LIMIT)
@@ -1099,6 +1102,7 @@ def create_run_phase(
 @router.put(
     "/runs/{run_id}/phases/{phase_id}",
     response_model=RunCommandReceiptRead,
+    responses=_PHASE_REFUSED,
     dependencies=[Depends(require_workspace_technician)],
 )
 @limiter.limit(WRITE_LIMIT)
