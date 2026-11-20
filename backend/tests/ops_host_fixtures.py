@@ -23,6 +23,14 @@ digest_of() {
     if [ -e "$state/digest-$1" ]; then cat "$state/digest-$1"; return; fi
     printf 'sha256:%s\n' "$(printf '%-64s' "$(printf '%s' "$1" | od -An -tx1 | tr -d ' \n')" | tr ' ' 0)"
 }
+if [ "$1" = inspect ] && [ "${3:-}" = "{{.State.Health.Status}}" ]; then
+    echo "health $4" >> "$state/calls"
+    if [ ! -s "$state/db-health" ]; then echo healthy; exit 0; fi
+    head -n 1 "$state/db-health"
+    rest="$(tail -n +2 "$state/db-health")"
+    if [ -n "$rest" ]; then printf '%s\n' "$rest" > "$state/db-health"; fi
+    exit 0
+fi
 if [ "$1" = inspect ]; then
     cat "$state/running-image"
     exit 0
@@ -199,6 +207,14 @@ def stub_host(tmp_path: Path) -> Path:
 def set_revisions(host: Path, *, head: str, current: str) -> None:
     (host / "state" / "head").write_text(head)
     (host / "state" / "current").write_text(current)
+
+
+def set_db_health(host: Path, *statuses: str) -> None:
+    """Make the db report ``statuses`` in turn, keeping the last, and make sleep return at once."""
+    (host / "state" / "db-health").write_text("".join(f"{status}\n" for status in statuses))
+    sleep = host / "bin" / "sleep"
+    sleep.write_text('#!/usr/bin/env bash\necho sleep >> "$STUB_STATE/calls"\n')
+    sleep.chmod(0o755)
 
 
 def run_script(

@@ -230,6 +230,26 @@ take_copy() {
     done
 }
 
+# New connections to the database wait for the whole copy, so the db health check can fail
+# until Docker marks the container unhealthy. compose run then fails at once on that
+# dependency instead of waiting for its next probe.
+wait_for_healthy_db() {
+    local attempt name status started=$SECONDS
+    name="$(container db)"
+    for attempt in {1..30}; do
+        status="$(docker inspect --format '{{.State.Health.Status}}' "$name" 2> /dev/null || true)"
+        if [ "$status" = healthy ]; then
+            return 0
+        fi
+        if [ "$attempt" = 1 ]; then
+            echo "Waiting for $name to report healthy after the copy; it reports '$status'."
+        fi
+        sleep 2
+    done
+    echo "Refusing to migrate: $name still reports '$status' $((SECONDS - started)) s after the copy, and the migration cannot start without a healthy db. The writers stay stopped and nothing was migrated; $copy stays state=pending. When $name is healthy, run deploy.sh again, or deploy $previous_tag, which needs no migration." >&2
+    exit 1
+}
+
 # One run deploys one tag, also when the env file changes while it runs.
 if [ -z "${IMAGE_TAG:-}" ]; then
     IMAGE_TAG="$(env_value IMAGE_TAG)"
@@ -341,6 +361,7 @@ if [ "$head" != "$current" ]; then
     fi
     if [ -n "$current" ] && [ -z "$copy" ]; then
         take_copy
+        wait_for_healthy_db
     fi
     alembic upgrade head
     current="$(revision current)"
