@@ -122,10 +122,15 @@ unfinished() {
     [[ "$1" == *" state=pending" && "$1" != *" from=$current "* && "$1" != *" to=$current "* ]]
 }
 
-running_tag() {
-    local prefix image
+container() {
+    local prefix
     prefix="$(env_value CONTAINER_PREFIX)"
-    image="$(docker inspect --format '{{.Config.Image}}' "${prefix:-fermplot}-backend" 2> /dev/null || true)"
+    echo "${prefix:-fermplot}-$1"
+}
+
+running_tag() {
+    local image
+    image="$(docker inspect --format '{{.Config.Image}}' "$(container backend)" 2> /dev/null || true)"
     echo "${image##*:}"
 }
 
