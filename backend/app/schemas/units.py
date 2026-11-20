@@ -80,8 +80,6 @@ class UnitUpdate(BaseModel):
             raise ValueError("At least one conversion field must be provided")
         if self.conversion_factor is not None:
             self._factor_ratio = self._parse("conversion_factor", self.conversion_factor)
-            if self._factor_ratio == 0:
-                raise ValueError("conversion_factor must be non-zero")
         if self.conversion_offset is not None:
             self._offset_ratio = self._parse("conversion_offset", self.conversion_offset)
         if (

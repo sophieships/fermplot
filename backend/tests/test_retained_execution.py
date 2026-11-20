@@ -541,7 +541,7 @@ def test_output_conversion_uses_frozen_exact_affine_chain(scalar_fixture, overfl
             unit_type="concentration",
             base_unit_id=fixture.spec.output.unit_id,
         )
-        unit.set_conversion_factor(Fraction(-1, 10**18) if overflow else Fraction(1, 2))
+        unit.set_conversion_factor(Fraction(1, 10**18) if overflow else Fraction(1, 2))
         unit.set_conversion_offset(Fraction(0) if overflow else Fraction(10))
         db.add(unit)
         db.flush()

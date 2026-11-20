@@ -6,12 +6,13 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, text
+from sqlalchemy.exc import IntegrityError
 
 from app.db.database import SessionLocal
 from app.db.seeds.runner import seed_development
 from app.main import app
-from app.models.domain import AuditLog
+from app.models.domain import AuditLog, Unit
 from tests.factories.catalogue_units import (
     add_rate_output,
     create_unit,
@@ -91,6 +92,46 @@ def test_update_unit_rejects_invalid_base_chains(admin, base, links, cross_type,
     assert response.json()["detail"]["code"] == code
     assert unit_state(ids["edited"]) == before
     assert before.audit_rows == 0
+
+
+@pytest.mark.parametrize("factor", [0, "0/5", -1, "-5/9"])
+@pytest.mark.parametrize("existing", [None, Fraction(1, 1000)], ids=["new", "edited"])
+def test_update_unit_refuses_a_factor_that_is_not_positive(admin, factor, existing):
+    root = create_unit("e-positive-root")
+    unit = create_unit("e-positive", base=root if existing else None, factor=existing)
+    before = unit_state(unit)
+    body = {"conversion_factor": factor}
+    if existing is None:
+        body["base_unit_id"] = str(root)
+
+    response = admin.put(f"/api/units/{unit}", json=body)
+
+    assert response.status_code == 422, response.text
+    assert response.json() == {
+        "detail": {"code": "conversion_factor_not_positive", "field": "conversion_factor"}
+    }
+    assert unit_state(unit) == before
+    assert before.audit_rows == 0
+
+
+@pytest.mark.parametrize("numerator", [0, -1])
+def test_database_refuses_a_unit_whose_factor_is_not_positive(requires_postgres, numerator):
+    root = create_unit("e-db-root")
+
+    with pytest.raises(IntegrityError) as refused, SessionLocal() as db:
+        db.execute(
+            text(
+                "INSERT INTO units (symbol, name, unit_type, base_unit_id, "
+                "conversion_factor_numerator, conversion_factor_denominator) "
+                "VALUES ('e-db', 'e-db', 'edit_test', :root, :numerator, 1)"
+            ),
+            {"root": root, "numerator": numerator},
+        )
+        db.commit()
+
+    assert refused.value.orig.diag.constraint_name == "chk_units_factor_ratio"
+    with SessionLocal() as db:
+        assert db.scalar(select(Unit.id).where(Unit.symbol == "e-db")) is None
 
 
 def test_update_unit_requires_factor_when_base_unit_set(admin):

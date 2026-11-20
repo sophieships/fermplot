@@ -361,16 +361,23 @@ representation in which exact ratios could not be expressed at all.
   conversion_factor_denominator` and `conversion_offset_numerator /
   conversion_offset_denominator`, both `bigint`. The database enforces that the
   numerator and denominator of a ratio are set together, that the denominator is
-  positive, and that the pair is in lowest terms. The API refuses to write a zero
-  factor and the conversion service refuses to use one. A unit with no offset
-  ratio has an offset of zero.
+  positive, and that the pair is in lowest terms. A factor is positive: the
+  database refuses a zero or negative factor numerator (`chk_units_factor_ratio`),
+  because a negative factor reverses every ordering a conversion carries (a
+  censored `< 10.04` becomes a bound on the wrong side, a minimum a maximum) and a
+  zero factor maps every value to the offset. The units API refuses such a factor
+  with `422 {"code": "conversion_factor_not_positive", "field": "conversion_factor"}`
+  and writes nothing, and the conversion service refuses a zero factor. A unit
+  with no offset ratio has an offset of zero.
 - Conversion arithmetic is exact. The source value, a binary64, is taken as the
   rational it exactly is; every step of the base-unit chain applies its factor
   and offset in rational arithmetic; the result is rounded to binary64 once.
   68 °F is exactly 20 °C, and a value converted and converted back is exactly
   itself whenever the source value is representable in the target unit.
 - Legacy values were migrated exactly, not reinterpreted: a stored decimal `d`
-  became `d × 10^6 / 10^6` in lowest terms, a zero factor included (0/1). A
+  became `d × 10^6 / 10^6` in lowest terms, a zero factor included (0/1); the
+  later revision `positive_unit_factor_20261119_01` does not run while a unit
+  holds a factor that is not positive, and names the unit. A
   factor that was `0.555556` is still 0.555556 (138889/250000), not 5/9. Making
   it 5/9 is a catalog edit by a platform administrator, recorded like any other
   unit edit. `numeric` could hold `NaN` and the old API accepted one; no ratio
