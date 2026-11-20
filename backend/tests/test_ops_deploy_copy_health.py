@@ -81,6 +81,7 @@ def test_a_db_that_stays_unhealthy_after_the_copy_is_refused_with_writers_stoppe
     assert "writers stay stopped and nothing was migrated" in completed.stderr
     assert "deploy sha-old, which needs no migration" in completed.stderr
     assert calls(host).count("health fermplot-db") > 1
+    assert calls(host)[-1] == "health fermplot-db"
     assert UPGRADE not in calls(host)
     assert "up -d --remove-orphans" not in calls(host)
     assert running(host) == ["db", "frontend", "nginx"]

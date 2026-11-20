@@ -244,7 +244,9 @@ wait_for_healthy_db() {
         if [ "$attempt" = 1 ]; then
             echo "Waiting for $name to report healthy after the copy; it reports '$status'."
         fi
-        sleep 2
+        if [ "$attempt" -lt 30 ]; then
+            sleep 2
+        fi
     done
     echo "Refusing to migrate: $name still reports '$status' $((SECONDS - started)) s after the copy, and the migration cannot start without a healthy db. The writers stay stopped and nothing was migrated; $copy stays state=pending. When $name is healthy, run deploy.sh again, or deploy $previous_tag, which needs no migration." >&2
     exit 1
