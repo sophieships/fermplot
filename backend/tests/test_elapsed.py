@@ -95,7 +95,10 @@ def test_an_unparseable_day_bound_is_refused_with_its_field_name():
         parse_day_bound("last tuesday", "started_after")
 
     assert refused.value.status == 422
-    assert refused.value.detail == "started_after must be an ISO 8601 date or datetime"
+    assert refused.value.detail == {
+        "code": "invalid_run_filter",
+        "message": "started_after must be an ISO 8601 date or datetime",
+    }
 
 
 @pytest.mark.parametrize(

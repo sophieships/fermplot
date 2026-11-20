@@ -26,7 +26,7 @@ from tests.contract_conformance._runs_invalid_cases import PINS as INVALID_BODY_
 
 PINS = sorted([
     *RESPONSE_PINS, *INVALID_BODY_PINS,
-    {'id': 'runs-75', 'method': 'GET', 'path': '/api/runs/facets', 'query': [['scale_l_min', 1], ['scale_l_max', 0]], 'body': None, 'status': 422, 'response': {'detail': 'scale_l_min must be less than or equal to scale_l_max'}, 'missing': False, 'issue': 1667, 'failure_class': 'body-schema'},
+    {'id': 'runs-75', 'method': 'GET', 'path': '/api/runs/facets', 'query': [['scale_l_min', 1], ['scale_l_max', 0]], 'body': None, 'status': 422, 'response': {'detail': {'code': 'invalid_run_filter', 'message': 'scale_l_min must be less than or equal to scale_l_max'}}, 'missing': False},
     {'id': 'runs-76', 'method': 'POST', 'path': '/api/runs/{run_id}/events', 'query': [], 'body': {'event_type': '000000000000000000000000000000000000000000000000000'}, 'status': 500, 'response': 'Internal Server Error', 'missing': False, 'issue': 1676, 'failure_class': 'server-error'},
     {'id': 'runs-77', 'method': 'PUT', 'path': '/api/runs/{run_id}/phases/{phase_id}', 'query': [], 'body': {'metadata': {'\x00': None}}, 'location': ['body', 'metadata', '\x00'], 'missing': False},
 ], key=lambda pin: int(pin["id"].split("-")[1]))
@@ -122,11 +122,6 @@ def _matches_pin(pin, case, response, missing_run_id, existing_run_id, acquisiti
         value = case.body.get(field) if isinstance(case.body, dict) else None
         return isinstance(value, str) and len(value) > maximum and response.text == pin["response"]
 
-    if pin["id"] == "runs-75":
-        query = case.query or {}
-        if ("scale_l_min" not in query or "scale_l_max" not in query
-                or float(query["scale_l_min"]) <= float(query["scale_l_max"])):
-            return False
     body = response.json()
     expected = pin["response"]
     if pin["failure_class"] == "accepts-invalid":

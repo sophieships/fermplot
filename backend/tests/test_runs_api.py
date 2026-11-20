@@ -32,7 +32,7 @@ from app.schemas.runs import (
     RunUpdate,
 )
 from app.api.endpoints.runs import get_run
-from app.services.run_bounds import InvalidRunFilter
+from app.core.elapsed import InvalidRunFilter
 from app.services.run_data_revisions import parse_data_revision_wire
 from app.models.domain import CHANNEL_QUALITY_CODES
 from app.services.channel_fetch import NO_INSTANT

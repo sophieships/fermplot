@@ -42,6 +42,16 @@ def elapsed_origin(
     return base
 
 
+INVALID_RUN_FILTER = "invalid_run_filter"
+
+
+class InvalidRunFilter(Refusal):
+    """A run discovery filter value was refused; the message says which and why."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(RefusalKind.INVALID, INVALID_RUN_FILTER, text=message, message=message)
+
+
 def parse_day_bound(value: str | None, field: str, *, end_of_day: bool = False) -> datetime | None:
     """Parse a ``started_*`` bound as UTC, treating a date-only value as a whole day.
 
@@ -53,9 +63,7 @@ def parse_day_bound(value: str | None, field: str, *, end_of_day: bool = False) 
     try:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError as exc:
-        raise Refusal(
-            RefusalKind.INVALID, text=f"{field} must be an ISO 8601 date or datetime"
-        ) from exc
+        raise InvalidRunFilter(f"{field} must be an ISO 8601 date or datetime") from exc
     date_only = len(value.strip()) == 10
     if date_only and end_of_day:
         parsed += timedelta(days=1)
