@@ -1,5 +1,6 @@
 """Preview contracts: bounds, closed DTOs, admission and zero writes."""
 
+import threading
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from time import monotonic, sleep
@@ -522,10 +523,19 @@ def test_a_preview_claim_that_lost_its_lease_publishes_nothing(
     previewable, backdate_row, monkeypatch, tmp_path, superseded
 ):
     engine = previewable.engine
-    publish = preview_control.publish_preview
+    publish, beat = preview_control.publish_preview, job_queue.heartbeat
     refusals, successors = [], []
+    beating, stalled = threading.Lock(), threading.Event()
+
+    def beat_until_stalled(db, claim):
+        with beating:
+            return None if stalled.is_set() else beat(db, claim)
 
     def lose_lease_first(db, claim, preview):
+        # A heartbeat holding the job row deadlocks the backdate's trigger lift or hides
+        # the row from the reaper, so the worker stops beating first (#2373).
+        with beating:
+            stalled.set()
         backdate_row("jobs", claim.job_id, HOUR, *_CLAIM_TIMES)
         assert transact(engine, job_queue.reap) == 1
         if superseded:
@@ -541,6 +551,7 @@ def test_a_preview_claim_that_lost_its_lease_publishes_nothing(
         for successor in successors:
             assert _fail(engine, successor) == "failed"
 
+    monkeypatch.setattr(job_queue, "heartbeat", beat_until_stalled)
     monkeypatch.setattr(preview_control, "publish_preview", lose_lease_first)
     monkeypatch.setattr(
         service, "_POLICY", replace(FAMILY_POLICIES["preview"], max_attempts=2 if superseded else 1)
@@ -548,14 +559,14 @@ def test_a_preview_claim_that_lost_its_lease_publishes_nothing(
     _consume_on_first_poll(monkeypatch, previewable, tmp_path, then=end_successor)
     response = _post(previewable)
 
-    assert refusals == ["lease_lost"]
+    job, preview = preview_job(engine), _only_preview(engine)
+    assert refusals == ["lease_lost"], f"the job ended {job.state} with {job.error_code}"
     if superseded:
         assert response.status_code == 500, response.text
         assert response.json() == {"detail": {"code": "preview_internal_error"}}
     else:
         assert response.status_code == 503, response.text
         assert response.json() == {"detail": {"code": "preview_runtime_unavailable"}}
-    job, preview = preview_job(engine), _only_preview(engine)
     assert job.state == "failed"
     assert preview.payload is None and preview.payload_bytes is None
     assert _release(previewable, job.id) == (None, "preview_internal_error")
