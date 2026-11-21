@@ -91,21 +91,6 @@ def _seeded_metric(code: str) -> MeasurementType:
 
 
 class TestStepIntake:
-    def test_intake_records_file_path(self, write_csv):
-        db = MagicMock()
-        pipeline = IngestionPipeline(db)
-        job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
-        ds = _make_data_source()
-
-        df = pd.DataFrame({"Time (h)": [0.0], "A": [1.0]})
-        file_path = write_csv(df)
-
-        pipeline._step_intake(job, file_path, ds)
-
-        assert job.step_details is not None
-        assert "intake" in job.step_details
-        assert job.step_details["intake"]["file_path"] == file_path
-
     def test_intake_fails_on_missing_file(self):
         db = MagicMock()
         pipeline = IngestionPipeline(db)

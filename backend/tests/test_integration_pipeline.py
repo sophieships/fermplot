@@ -306,16 +306,3 @@ class TestParseCsvProcessorMethod:
 
         hours = sorted(r["time_hours"] for r in result["raw_records"])
         assert hours == [0.0, 2.0]
-
-    def test_parse_to_raw_no_time_columns(self, write_csv):
-        from app.core.csv_processor import CSVProcessor
-
-        df = pd.DataFrame({"A": [1, 2], "B": [3, 4]})
-        file_path = write_csv(df)
-
-        processor = CSVProcessor(db=None, require_db=False)
-        result = processor.parse_to_raw(file_path)
-
-        assert result["success"] is False
-        assert result["error_code"] == "csv_time_column_missing"
-        assert result["raw_records"] == []

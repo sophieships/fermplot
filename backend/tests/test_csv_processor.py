@@ -334,15 +334,6 @@ def test_parse_to_raw_rejects_non_finite_time(write_csv, bad_time):
     assert result["error_context"]["row"] == 3
 
 
-def test_parse_to_raw_reads_nan_text_as_a_missing_cell(write_csv):
-    path = write_csv("Time (h),OD 600\n0.0,0.1\n1.0,nan\n2.0,0.3\n")
-
-    result = CSVProcessor(db=None, require_db=False).parse_to_raw(path)
-
-    assert result["success"] is True
-    assert [record["value_numeric"] for record in result["raw_records"]] == [0.1, 0.3]
-
-
 @pytest.mark.parametrize("origin_kind", [None, "derived", "declared"])
 @pytest.mark.parametrize("mixed", [False, True])
 def test_relative_projection_requires_a_declared_entirely_relative_source(

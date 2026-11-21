@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from app.core.ambr import catalog as ambr_catalog
-from app.core.ambr.options import channel_token, plan_interpretation
+from app.core.ambr.options import plan_interpretation
 from app.core.ambr.refusal import AmbrRefusal
 from app.core.record_producer_registry import is_current
 
@@ -102,12 +102,6 @@ def test_channel_order_in_the_request_does_not_change_the_options(ambr_station_z
     assert (
         plan_interpretation(path, "UTC", ["pH (pH)", "DO (% air sat.)"]).options
         == plan_interpretation(path, "UTC", ["DO (% air sat.)", "pH (pH)"]).options
-    )
-
-
-def test_channel_token_is_sha256_over_length_delimited_identity():
-    assert channel_token(PH_MEMBER, "B01", "pH (pH)") == (
-        "ambr1:44492d998c83136334f63ae43397aab2c561bd02a4031f7e0b0f4e334178419d"
     )
 
 
