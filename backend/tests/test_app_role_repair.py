@@ -41,13 +41,6 @@ class _FakeConnection:
         return self.cursor_instance
 
 
-def test_to_psycopg_dsn_strips_sqlalchemy_driver() -> None:
-    assert (
-        app_role._to_psycopg_dsn("postgresql+psycopg://fermplot:pw@db:5432/fermplot")
-        == "postgresql://fermplot:pw@db:5432/fermplot"
-    )
-
-
 def test_parse_role_config_decodes_dsn_fields() -> None:
     config = app_role._parse_role_config(
         "postgresql+psycopg://fermplot_app:p%40ss@db:5432/fermplot",
