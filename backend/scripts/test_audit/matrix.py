@@ -8,6 +8,8 @@ function id.
 
 from __future__ import annotations
 
+from collections import Counter
+
 import json
 import sqlite3
 import xml.etree.ElementTree as ElementTree
@@ -120,7 +122,7 @@ def read_core(path: Path | None) -> set[str]:
     """Return the node ids in a ``pytest --collect-only -q`` listing."""
     if path is None:
         return set()
-    return {line.strip() for line in path.read_text().splitlines() if "::" in line}
+    return {line.strip() for line in path.read_text().split("\n") if "::" in line}
 
 
 def relative_path(path: str, root: Path) -> str:
@@ -148,7 +150,11 @@ def _boolean_csr(rows: np.ndarray, cols: np.ndarray, shape: tuple[int, int]) -> 
 def _select_tests(
     run_contexts: dict[int, str], cases: list[JunitCase], have_junit: bool, root: Path
 ) -> tuple[dict[str, float], dict[int, str], dict[str, list[str]]]:
-    by_key = {(case.classname, case.name): case for case in cases}
+    by_key: dict[tuple[str, str], JunitCase] = {}
+    for case in cases:
+        seen = by_key.get((case.classname, case.name))
+        if seen is None or seen.outcome == "passed":
+            by_key[case.classname, case.name] = case
     durations: dict[str, float] = {}
     kept: dict[int, str] = {}
     dropped: dict[str, list[str]] = {}
@@ -281,6 +287,9 @@ def frontend_suite(records: Sequence[dict]) -> Suite:
     """Build the frontend suite from per-test coverage records; only passing tests count."""
     dropped: dict[str, list[str]] = {}
     passing: dict[str, dict] = {}
+    repeated = {
+        test_id for test_id, count in Counter(r["id"] for r in records).items() if count > 1
+    }
     for record in records:
         if record.get("state") != "pass":
             dropped.setdefault(str(record.get("state")), []).append(record["id"])
@@ -306,7 +315,8 @@ def frontend_suite(records: Sequence[dict]) -> Suite:
             [float(passing[t].get("duration_ms") or 0.0) / 1000 for t in ids], dtype=np.float64
         ),
         core=np.zeros(len(ids), dtype=bool),
-        protected=np.diff(matrix.indptr) == 0,
+        protected=(np.diff(matrix.indptr) == 0)
+        | np.array([passing[t]["id"] in repeated for t in ids], dtype=bool),
         units=units,
         matrix=matrix,
         dropped=dropped,

@@ -16,8 +16,10 @@ def _parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
     run = commands.add_parser("report", help="coverage matrix, set cover and clusters")
     run.add_argument("--coverage", type=Path, required=True, help="coverage.py data file")
-    run.add_argument("--junit", type=Path, action="append", default=[])
-    run.add_argument("--core-tests", type=Path, help="output of pytest --collect-only -q -m core")
+    run.add_argument("--junit", type=Path, action="append", required=True)
+    run.add_argument(
+        "--core-tests", type=Path, required=True, help="output of pytest --collect-only -q -m core"
+    )
     run.add_argument("--frontend", type=Path, action="append", default=[], help="frontend JSONL")
     run.add_argument("--out", type=Path, required=True)
     run.add_argument("--similarity", type=float, default=0.9)

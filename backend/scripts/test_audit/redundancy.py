@@ -12,6 +12,7 @@ from scipy.sparse.csgraph import connected_components
 from scripts.test_audit.matrix import Suite
 
 DURATION_FLOOR = 0.01
+SIMILARITY_TOLERANCE = 1e-9
 
 
 @dataclass
@@ -124,7 +125,7 @@ def similar_pairs(
         rows = np.arange(start, min(start + block, count))
         similarity = _similarity(weighted, transposed, totals, rows)
         upper = np.arange(count)[None, :] > rows[:, None]
-        local_i, cols = np.nonzero(upper & (similarity >= threshold))
+        local_i, cols = np.nonzero(upper & (similarity >= threshold - SIMILARITY_TOLERANCE))
         found_i.append(rows[local_i])
         found_j.append(cols)
         found_s.append(similarity[local_i, cols])
