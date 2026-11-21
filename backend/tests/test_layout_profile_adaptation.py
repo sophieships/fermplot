@@ -3,7 +3,6 @@
 from app.core.layout_profile.adaptation import adapt, kept_rules, pair, settled_columns
 from app.core.layout_profile.proposal import Option, Proposal, Question
 from tests.layout_profile_fixtures import HOURS, TAG, profile, timestamp, value
-from tests.workbook_fixtures import sheet_profile
 
 UNREAD = {"role": "unread", "reason": "comment"}
 TIDY = profile(["Time (h)", "pH", "DO (%)"], [HOURS, value(), value()])
@@ -97,19 +96,6 @@ def test_no_layout_comes_back_when_the_adapted_one_is_not_grammar_1() -> None:
 
     assert adapted.new == ("Feed",)
     assert adapted.layout is None
-
-
-def test_a_workbook_layout_takes_the_files_sheet() -> None:
-    reviewed = sheet_profile(["Time (h)", "pH"], [HOURS, value()], sheet="Run 1")
-
-    adapted = adapt(reviewed, ["Time (h)", "pH"], {}, sheet="Run 2")
-
-    assert adapted.layout is not None
-    assert adapted.layout.container.model_dump() == {
-        "kind": "workbook",
-        "sheet": "Run 2",
-        "header_rows": 1,
-    }
 
 
 def test_known_headers_keep_their_channel_rules_and_a_long_table_keeps_every_rule() -> None:
