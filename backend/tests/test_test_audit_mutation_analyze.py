@@ -64,6 +64,52 @@ def test_a_test_with_a_failing_baseline_is_dropped_and_proves_nothing():
     assert report["removable"] == ["r2"]
 
 
+def test_a_candidate_with_an_error_a_missing_planned_run_or_no_runs_is_unverified():
+    rows = [
+        ("m1", "complete", "survived"),
+        ("m2", "complete", "killed"),
+        ("m1", "errored", "error"),
+        ("m2", "errored", "survived"),
+        ("m1", "partial", "survived"),
+        ("m1", "keeper", "killed"),
+        ("m2", "keeper", "killed"),
+    ]
+    baselines = {t: "passed" for t in ("complete", "errored", "partial", "idle", "keeper")}
+    built = results(rows, baselines)
+    mutants = {m: mutant(m) for m in ("m1", "m2")}
+    remove = ["complete", "errored", "partial", "idle", "absent"]
+    planned = {test: {"m1", "m2"} for test in remove}
+
+    checked = ablation_report(mutants, built, remove, ["keeper"], {}, planned)
+    unchecked = ablation_report(mutants, built, remove, ["keeper"], {})
+
+    assert checked["removable"] == ["complete"]
+    assert [e["id"] for e in checked["unverified"]] == ["absent", "errored", "idle", "partial"]
+    assert unchecked["removable"] == ["complete", "partial"]
+    assert [e["id"] for e in unchecked["unverified"]] == ["absent", "errored", "idle"]
+
+
+def test_cli_ablation_counts_planned_runs_without_a_result(tmp_path):
+    (tmp_path / "mutants.jsonl").write_text(json.dumps(mutant("m1")) + "\n")
+    (tmp_path / "candidates.json").write_text(json.dumps({"remove": ["r1"], "keep": []}))
+    (tmp_path / "plan.json").write_text(
+        json.dumps({"runs": [{"test": "r1", "duration": 1.0, "mutants": ["m1", "m2"]}]})
+    )
+    (tmp_path / "results.jsonl").write_text(
+        '{"mutant":"baseline","test":"r1","outcome":"passed"}\n'
+        '{"mutant":"m1","test":"r1","outcome":"survived"}\n'
+    )
+    common = ["analyze", "ablation", "--mutants", str(tmp_path / "mutants.jsonl")]
+    common += ["--results", str(tmp_path / "results.jsonl")]
+    common += ["--candidates", str(tmp_path / "candidates.json")]
+
+    main([*common, "--plan", str(tmp_path / "plan.json"), "--out", str(tmp_path / "a.json")])
+
+    report = json.loads((tmp_path / "a.json").read_text())
+    assert report["removable"] == []
+    assert [e["id"] for e in report["unverified"]] == ["r1"]
+
+
 def test_pseudo_report_separates_pseudo_partial_and_tested_functions():
     mutants = {
         "a_none": mutant("a_none", "unchecked", "extreme", 1),

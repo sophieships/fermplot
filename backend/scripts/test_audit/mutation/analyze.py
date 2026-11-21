@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 KILLS = frozenset({"killed", "timeout"})
+FINISHED = KILLS | {"survived"}
 
 
 @dataclass
@@ -55,6 +56,15 @@ def load_results(paths: Iterable[Path]) -> Results:
             tests = results.runs.setdefault(row["mutant"], {})
             tests.setdefault(row["test"], set()).add(row["outcome"])
     return results
+
+
+def load_planned(paths: Iterable[Path]) -> dict[str, set[str]]:
+    """Merge plan files into the mutant ids planned against each test."""
+    planned: dict[str, set[str]] = {}
+    for path in paths:
+        for run in json.loads(Path(path).read_text(encoding="utf-8"))["runs"]:
+            planned.setdefault(run["test"], set()).update(run["mutants"])
+    return planned
 
 
 def load_mutants(paths: Iterable[Path]) -> dict[str, dict]:
@@ -112,10 +122,13 @@ def ablation_report(
     remove: list[str],
     keep: list[str],
     durations: dict[str, float],
+    planned: dict[str, set[str]] | None = None,
 ) -> dict:
     """Find the mutants only removal candidates kill and the cheapest candidates that cover them.
 
-    A killer outside ``remove`` stays in the suite, so it counts as kept.
+    A killer outside ``remove`` stays in the suite, so it counts as kept. A candidate not
+    added back is removable only when its evidence is complete; otherwise it is unverified,
+    with the reason. ``planned`` (from the plan files) makes a missing planned run count.
     """
     valid = results.valid()
     remove_set = set(remove)
@@ -138,6 +151,19 @@ def ablation_report(
             unique[only] = unique.get(only, 0) + 1
     exercised = {t for tests in results.runs.values() for t in tests}
     roles = {test: "keep" for test in keep} | {test: "remove" for test in remove}
+    finished: dict[str, set[str]] = {}
+    errored: set[str] = set()
+    for mutant_id, tests in results.runs.items():
+        for test, outcomes in tests.items():
+            if "error" in outcomes:
+                errored.add(test)
+            if outcomes & FINISHED:
+                finished.setdefault(test, set()).add(mutant_id)
+    unverified = {}
+    for test in remove_set - chosen:
+        reason = _unverified(test, results.baseline, valid, finished, errored, planned or {})
+        if reason is not None:
+            unverified[test] = reason
     return {
         "dropped_tests": sorted(dropped),
         "lost_mutants": [
@@ -145,8 +171,8 @@ def ablation_report(
             for mutant_id, killers in sorted(lost.items())
         ],
         "add_back": add_back,
-        "removable": sorted(remove_set - chosen - dropped),
-        "unexercised": sorted(remove_set - exercised),
+        "removable": sorted(remove_set - chosen - set(unverified)),
+        "unverified": [{"id": t, "reason": r} for t, r in sorted(unverified.items())],
         "tests": [
             {
                 "id": test,
@@ -197,6 +223,7 @@ def ablation_markdown(report: dict) -> str:
             f"{len(report['lost_mutants'])} mutants only removal candidates kill; "
             f"{len(report['add_back'])} candidates added back; "
             f"{len(report['removable'])} removable; "
+            f"{len(report['unverified'])} unverified; "
             f"{len(report['dropped_tests'])} tests dropped for a failing baseline."
         ),
         "",
@@ -209,8 +236,35 @@ def ablation_markdown(report: dict) -> str:
         "## Removable",
         "",
         *(f"- `{test}`" for test in report["removable"]),
+        "",
+        "## Unverified",
+        "",
+        *(f"- `{e['id']}`: {e['reason']}" for e in report["unverified"]),
     ]
     return "\n".join(lines) + "\n"
+
+
+def _unverified(
+    test: str,
+    baseline: dict[str, set[str]],
+    valid: set[str],
+    finished: dict[str, set[str]],
+    errored: set[str],
+    planned: dict[str, set[str]],
+) -> str | None:
+    """Return why ``test``'s results cannot show it is redundant, or ``None`` if they can."""
+    if test not in baseline and test not in finished and test not in errored:
+        return "not run"
+    if test not in valid:
+        return "baseline failed"
+    if test in errored:
+        return "a mutant run ended in error"
+    if test not in finished:
+        return "no mutant run finished"
+    missing = planned.get(test, set()) - finished[test]
+    if missing:
+        return f"{len(missing)} planned mutant runs have no result"
+    return None
 
 
 def _cover(lost: dict[str, set[str]], durations: dict[str, float]) -> list[dict]:

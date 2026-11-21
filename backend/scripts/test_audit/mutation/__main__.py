@@ -73,8 +73,9 @@ def _analyze(args: argparse.Namespace) -> int:
     else:
         candidates = json.loads(args.candidates.read_text(encoding="utf-8"))
         durations = plan.load_line_tests(args.line_tests, ()).durations if args.line_tests else {}
+        planned = analyze.load_planned(args.plan) if args.plan else None
         report = analyze.ablation_report(
-            mutants, results, candidates["remove"], candidates["keep"], durations
+            mutants, results, candidates["remove"], candidates["keep"], durations, planned
         )
         markdown = analyze.ablation_markdown(report)
     args.out.parent.mkdir(parents=True, exist_ok=True)
@@ -117,6 +118,9 @@ def _parser() -> argparse.ArgumentParser:
     analyze_parser.add_argument("--results", type=Path, nargs="+", required=True)
     analyze_parser.add_argument("--candidates", type=Path)
     analyze_parser.add_argument("--line-tests", type=Path)
+    analyze_parser.add_argument(
+        "--plan", type=Path, nargs="+", help="ablation: plan files whose runs must all finish"
+    )
     analyze_parser.add_argument("--out", type=Path, required=True)
     analyze_parser.add_argument("--markdown", type=Path)
     return parser
