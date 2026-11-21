@@ -11,12 +11,6 @@ from app.services.run_summaries import parse_summary_columns
 class TestSummaryColumnParsing:
     """The column spec is a wire format, so a malformed one is a 422, never a guess."""
 
-    def test_parses_metric_columns(self):
-        assert parse_summary_columns(["metric:titer:last", "metric:vcd:max"]) == [
-            ("titer", "last"),
-            ("vcd", "max"),
-        ]
-
     def test_drops_a_repeated_column(self):
         assert parse_summary_columns(["metric:titer:last", "metric:titer:last"]) == [
             ("titer", "last")

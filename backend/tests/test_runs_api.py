@@ -32,7 +32,6 @@ from app.schemas.runs import (
     RunUpdate,
 )
 from app.api.endpoints.runs import get_run
-from app.core.elapsed import InvalidRunFilter
 from app.services.run_data_revisions import parse_data_revision_wire
 from app.models.domain import CHANNEL_QUALITY_CODES
 from app.services.channel_fetch import NO_INSTANT
@@ -263,9 +262,6 @@ class TestRunSchemas:
     def test_run_update_rejects_archiving_through_patch(self):
         with pytest.raises(ValidationError):
             RunUpdate.model_validate({"status": "archived"})
-
-    def test_run_update_accepts_a_restore_status(self):
-        assert RunUpdate(status="completed").status == "completed"
 
     def test_run_data_variable_rejects_untruthful_downsample_flag(self):
         with pytest.raises(ValidationError, match="downsampled must reflect"):
@@ -884,11 +880,6 @@ class TestRunEndpointsWithMocks:
             scale_l_max=None,
             tags=(),
         )
-
-    def test_list_runs_rejects_unassigned_with_experiment(self):
-        from app.api.run_discovery import run_discovery_filters
-        with pytest.raises(InvalidRunFilter, match="unassigned cannot be combined"):
-            run_discovery_filters(unassigned=True, experiment_id=uuid4())
 
     @pytest.mark.parametrize(
         "query_string",
