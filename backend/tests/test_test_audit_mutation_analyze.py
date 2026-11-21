@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from scripts.test_audit.mutation.__main__ import main
 from scripts.test_audit.mutation.analyze import Results, ablation_report, pseudo_report
 
@@ -11,6 +13,13 @@ def results(rows, baselines):
     for mutant, test, outcome in rows:
         built.runs.setdefault(mutant, {}).setdefault(test, set()).add(outcome)
     return built
+
+
+def planned_from(rows):
+    planned = {}
+    for mutant_id, test, _ in rows:
+        planned.setdefault(test, set()).add(mutant_id)
+    return planned
 
 
 def mutant(mutant_id, function="f", kind="operator", line=1):
@@ -40,9 +49,10 @@ def test_ablation_adds_back_the_cheapest_tests_that_alone_kill_some_mutant():
     durations = {"r1": 1.0, "r2": 1.0, "r3": 0.6, "r4": 9.0, "r5": 0.1, "r6": 1.0, "k1": 1.0}
     mutants = {m: mutant(m) for m in ("m1", "m2", "m3", "m4", "m5")}
 
-    report = ablation_report(
-        mutants, results(rows, baselines), ["r1", "r2", "r3", "r4", "r5", "r6"], ["k1"], durations
-    )
+    remove = ["r1", "r2", "r3", "r4", "r5", "r6"]
+    built = results(rows, baselines)
+
+    report = ablation_report(mutants, built, remove, ["k1"], durations, planned_from(rows))
 
     assert sorted(entry["id"] for entry in report["add_back"]) == ["r1", "r5"]
     assert report["removable"] == ["r2", "r3", "r4", "r6"]
@@ -56,7 +66,9 @@ def test_a_test_with_a_failing_baseline_is_dropped_and_proves_nothing():
     rows = [("m1", "r1", "killed"), ("m1", "r2", "survived")]
     baselines = {"r1": "failed", "r2": "passed"}
 
-    report = ablation_report({"m1": mutant("m1")}, results(rows, baselines), ["r1", "r2"], [], {})
+    built = results(rows, baselines)
+
+    report = ablation_report({"m1": mutant("m1")}, built, ["r1", "r2"], [], {}, planned_from(rows))
 
     assert report["dropped_tests"] == ["r1"]
     assert report["lost_mutants"] == []
@@ -64,29 +76,36 @@ def test_a_test_with_a_failing_baseline_is_dropped_and_proves_nothing():
     assert report["removable"] == ["r2"]
 
 
-def test_a_candidate_with_an_error_a_missing_planned_run_or_no_runs_is_unverified():
+def test_a_candidate_is_removable_only_when_each_planned_mutant_is_killed_or_run_through():
     rows = [
-        ("m1", "complete", "survived"),
-        ("m2", "complete", "killed"),
-        ("m1", "errored", "error"),
-        ("m2", "errored", "survived"),
-        ("m1", "partial", "survived"),
         ("m1", "keeper", "killed"),
-        ("m2", "keeper", "killed"),
+        ("m2", "complete", "survived"),
+        ("m3", "complete", "survived"),
+        ("m2", "errored", "error"),
+        ("m3", "errored", "survived"),
+        ("m1", "kept_error", "error"),
+        ("m2", "kept_error", "survived"),
+        ("m3", "kept_error", "survived"),
+        ("m2", "partial", "survived"),
+        ("m2", "unplanned", "survived"),
     ]
-    baselines = {t: "passed" for t in ("complete", "errored", "partial", "idle", "keeper")}
-    built = results(rows, baselines)
-    mutants = {m: mutant(m) for m in ("m1", "m2")}
-    remove = ["complete", "errored", "partial", "idle", "absent"]
-    planned = {test: {"m1", "m2"} for test in remove}
+    tests = ("keeper", "complete", "errored", "kept_error", "partial", "idle", "unplanned")
+    built = results(rows, {t: "passed" for t in tests})
+    mutants = {m: mutant(m) for m in ("m1", "m2", "m3")}
+    remove = [*tests[1:], "absent", "covered"]
+    planned = {test: {"m1", "m2", "m3"} for test in remove if test not in ("covered", "unplanned")}
+    planned["covered"] = {"m1"}
 
-    checked = ablation_report(mutants, built, remove, ["keeper"], {}, planned)
-    unchecked = ablation_report(mutants, built, remove, ["keeper"], {})
+    report = ablation_report(mutants, built, remove, ["keeper"], {}, planned)
 
-    assert checked["removable"] == ["complete"]
-    assert [e["id"] for e in checked["unverified"]] == ["absent", "errored", "idle", "partial"]
-    assert unchecked["removable"] == ["complete", "partial"]
-    assert [e["id"] for e in unchecked["unverified"]] == ["absent", "errored", "idle"]
+    assert report["removable"] == ["complete", "covered", "kept_error"]
+    assert {e["id"]: e["reason"] for e in report["unverified"]} == {
+        "absent": "not run",
+        "errored": "a mutant run ended in error",
+        "idle": "2 planned mutant runs have no result",
+        "partial": "1 planned mutant runs have no result",
+        "unplanned": "no planned mutant",
+    }
 
 
 def test_cli_ablation_counts_planned_runs_without_a_result(tmp_path):
@@ -108,6 +127,8 @@ def test_cli_ablation_counts_planned_runs_without_a_result(tmp_path):
     report = json.loads((tmp_path / "a.json").read_text())
     assert report["removable"] == []
     assert [e["id"] for e in report["unverified"]] == ["r1"]
+    with pytest.raises(SystemExit):
+        main([*common, "--out", str(tmp_path / "b.json")])
 
 
 def test_pseudo_report_separates_pseudo_partial_and_tested_functions():

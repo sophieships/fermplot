@@ -122,13 +122,14 @@ def ablation_report(
     remove: list[str],
     keep: list[str],
     durations: dict[str, float],
-    planned: dict[str, set[str]] | None = None,
+    planned: dict[str, set[str]],
 ) -> dict:
     """Find the mutants only removal candidates kill and the cheapest candidates that cover them.
 
     A killer outside ``remove`` stays in the suite, so it counts as kept. A candidate not
-    added back is removable only when its evidence is complete; otherwise it is unverified,
-    with the reason. ``planned`` (from the plan files) makes a missing planned run count.
+    added back is removable only when every mutant ``planned`` (from the plan files) runs
+    it against was killed by a kept test or run to the end by the candidate; otherwise it
+    is unverified, with the reason.
     """
     valid = results.valid()
     remove_set = set(remove)
@@ -151,17 +152,19 @@ def ablation_report(
             unique[only] = unique.get(only, 0) + 1
     exercised = {t for tests in results.runs.values() for t in tests}
     roles = {test: "keep" for test in keep} | {test: "remove" for test in remove}
+    kept_kills = {m for m in results.runs if results.killers(m, valid) - remove_set}
     finished: dict[str, set[str]] = {}
-    errored: set[str] = set()
+    errored: dict[str, set[str]] = {}
     for mutant_id, tests in results.runs.items():
         for test, outcomes in tests.items():
             if "error" in outcomes:
-                errored.add(test)
+                errored.setdefault(test, set()).add(mutant_id)
             if outcomes & FINISHED:
                 finished.setdefault(test, set()).add(mutant_id)
     unverified = {}
     for test in remove_set - chosen:
-        reason = _unverified(test, results.baseline, valid, finished, errored, planned or {})
+        needed = planned.get(test, set()) - kept_kills
+        reason = _unverified(test, planned, needed, results.baseline, valid, finished, errored)
         if reason is not None:
             unverified[test] = reason
     return {
@@ -246,22 +249,25 @@ def ablation_markdown(report: dict) -> str:
 
 def _unverified(
     test: str,
+    planned: dict[str, set[str]],
+    needed: set[str],
     baseline: dict[str, set[str]],
     valid: set[str],
     finished: dict[str, set[str]],
-    errored: set[str],
-    planned: dict[str, set[str]],
+    errored: dict[str, set[str]],
 ) -> str | None:
     """Return why ``test``'s results cannot show it is redundant, or ``None`` if they can."""
-    if test not in baseline and test not in finished and test not in errored:
-        return "not run"
+    if not planned.get(test):
+        return "no planned mutant"
+    if not needed:
+        return None
+    if test not in baseline:
+        return "not run" if test not in finished and test not in errored else "no baseline"
     if test not in valid:
         return "baseline failed"
-    if test in errored:
+    if errored.get(test, set()) & needed:
         return "a mutant run ended in error"
-    if test not in finished:
-        return "no mutant run finished"
-    missing = planned.get(test, set()) - finished[test]
+    missing = needed - finished.get(test, set())
     if missing:
         return f"{len(missing)} planned mutant runs have no result"
     return None

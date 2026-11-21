@@ -74,9 +74,11 @@ def _analyze(args: argparse.Namespace) -> int:
         report = analyze.pseudo_report(mutants, results)
         markdown = analyze.pseudo_markdown(report)
     else:
+        if not args.plan:
+            raise SystemExit("analyze ablation needs --plan with every plan file of every round")
         candidates = json.loads(args.candidates.read_text(encoding="utf-8"))
         durations = plan.load_line_tests(args.line_tests, ()).durations if args.line_tests else {}
-        planned = analyze.load_planned(args.plan) if args.plan else None
+        planned = analyze.load_planned(args.plan)
         report = analyze.ablation_report(
             mutants, results, candidates["remove"], candidates["keep"], durations, planned
         )
