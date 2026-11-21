@@ -79,6 +79,35 @@ def test_restored():
     assert calc.spin(2) == 2
 """
 
+EXTRA = """
+import pytest
+
+import calc
+
+calls = []
+
+
+@pytest.fixture
+def breaks_after_first_use():
+    calls.append(1)
+    if len(calls) > 1:
+        raise RuntimeError("setup broke for a reason unrelated to the mutant")
+
+
+def test_setup_breaks(breaks_after_first_use):
+    assert calc.add(2, 3) == 5
+
+
+def test_skips_on_a_wrong_sum():
+    if calc.add(1, 1) != 2:
+        pytest.skip("sum is off")
+
+
+def test_xfails_on_a_wrong_sum():
+    if calc.add(1, 1) != 2:
+        pytest.xfail("sum is off")
+"""
+
 COVERAGE = {
     "add": ["test_add", "test_add_twice[1]", "test_add_twice[2]", "test_restored"],
     "unchecked": ["test_unchecked_runs"],
@@ -134,6 +163,18 @@ def run(pytester, monkeypatch, plan, *args, subprocess=False):
     return outcome, rows
 
 
+def add_mutants_against(project, pytester, tests):
+    """A plan that runs every operator mutant of ``add`` against each of ``tests``."""
+    plan = ablation_plan(project, {"remove": ["test_calc.py::test_add"], "keep": []}, pytester.path)
+    plan.runs = {test: sorted(plan.mutants) for test in tests}
+    plan.durations = dict.fromkeys(tests, 0.01)
+    return plan
+
+
+def outcomes(rows):
+    return {(row["mutant"] == "baseline", row["outcome"]) for row in rows}
+
+
 def by_function(rows, mutants, function):
     return Counter(
         row["outcome"]
@@ -185,10 +226,36 @@ def test_a_method_using_super_mutates_during_fixtures_and_the_call(project, pyte
     )
 
     _, rows = run(pytester, monkeypatch, plan)
-    outcomes = Counter(row["outcome"] for row in rows if row["mutant"] != "baseline")
+    mutants = load_mutants([pytester.path / "mutants.jsonl"])
+    child = by_function(rows, mutants, "Child.size")
 
-    assert outcomes["killed"] == sum(outcomes.values())
-    assert outcomes["killed"] > 0
+    assert child["killed"] == sum(child.values()) > 0
+    assert "survived" not in Counter(row["outcome"] for row in rows)
+
+
+def test_a_setup_failure_while_a_mutant_runs_is_an_error_not_a_kill(project, pytester, monkeypatch):
+    pytester.makepyfile(test_extra=EXTRA)
+    plan = add_mutants_against(project, pytester, ["test_extra.py::test_setup_breaks"])
+
+    _, rows = run(pytester, monkeypatch, plan)
+
+    assert outcomes(rows) == {(True, "passed"), (False, "error")}
+
+
+def test_a_skip_or_xfail_while_a_mutant_runs_is_an_error_not_a_survival(
+    project, pytester, monkeypatch
+):
+    pytester.makepyfile(test_extra=EXTRA)
+    tests = [
+        "test_extra.py::test_skips_on_a_wrong_sum",
+        "test_extra.py::test_xfails_on_a_wrong_sum",
+    ]
+    plan = add_mutants_against(project, pytester, tests)
+
+    _, rows = run(pytester, monkeypatch, plan)
+
+    assert {row["test"] for row in rows} == set(tests)
+    assert outcomes(rows) == {(True, "passed"), (False, "error")}
 
 
 def test_bracketed_node_ids_select_only_the_planned_parameter(project, pytester, monkeypatch):

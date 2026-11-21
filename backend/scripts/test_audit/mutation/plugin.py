@@ -150,6 +150,8 @@ class MutationRunner:
     def pytest_runtest_call(self, item: pytest.Item):
         """Run the test body with the mutant active, then restore the original code."""
         self._activate()
+        if self.activation is not None:
+            item.user_properties.append((FLAG, "active"))
         try:
             return (yield)
         finally:
@@ -172,11 +174,8 @@ class MutationRunner:
         parsed = split_nodeid(report.nodeid)
         if parsed is None:
             return
-        state = self.pending.setdefault(
-            report.nodeid, {"failed": False, "skipped": False, "flags": set()}
-        )
-        state["failed"] = state["failed"] or report.failed
-        state["skipped"] = state["skipped"] or report.skipped
+        state = self.pending.setdefault(report.nodeid, {"phases": {}, "flags": set()})
+        state["phases"][report.when] = report.outcome
         state["flags"].update(value for name, value in report.user_properties if name == FLAG)
         if report.when not in ("teardown", "???"):
             return
@@ -185,18 +184,11 @@ class MutationRunner:
         mutant = self.by_param.get(run)
         if run == BASELINE:
             mutant_id = BASELINE
-            outcome = "failed" if state["failed"] or state["skipped"] else "passed"
+            clean = set(state["phases"].values()) == {"passed"} and "call" in state["phases"]
+            outcome = "passed" if clean else "failed"
         elif mutant is not None:
             mutant_id = mutant.id
-            outcome = (
-                "error"
-                if "error" in state["flags"]
-                else "timeout"
-                if "timeout" in state["flags"]
-                else "killed"
-                if state["failed"]
-                else "survived"
-            )
+            outcome = _mutant_outcome(state["phases"], state["flags"])
         else:
             return
         self.counts[outcome] += 1
@@ -262,6 +254,23 @@ class MutationRunner:
         if self.item is not None and (FLAG, "timeout") not in self.item.user_properties:
             self.item.user_properties.append((FLAG, "timeout"))
         raise MutantTimeout("mutant ran past its deadline")
+
+
+def _mutant_outcome(phases: dict[str, str], flags: set[str]) -> str:
+    """Judge a mutant run by its call phase alone, and only if the mutant was live in it.
+
+    A failure before the call (a session fixture on another worker, a broken setup) says
+    nothing about the mutant, and neither does a skip, so both are ``error``.
+    """
+    if "error" in flags or "active" not in flags or phases.get("setup") != "passed":
+        return "error"
+    if "timeout" in flags:
+        return "timeout"
+    if phases.get("call") == "failed":
+        return "killed"
+    if phases.get("call") == "passed" and phases.get("teardown") == "passed":
+        return "survived"
+    return "error"
 
 
 def _unbracketed(args: list[str]) -> list[str]:
