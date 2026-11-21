@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,7 @@ from scripts.test_audit.redundancy import (
     ranked_candidates,
     unique_unit_counts,
 )
+from scripts.test_audit.signals import SourceFunction, WeakTest
 
 TOP = 50
 LONGEST_SHOWN_ID = 300
@@ -89,6 +91,31 @@ def _suite_document(
             }
             for cluster in found
         ],
+    }
+
+
+def static_document(
+    backend: dict[str, list[WeakTest]], frontend: list[str] | None
+) -> dict[str, Any]:
+    """Return the static test signals as JSON-ready data."""
+    document: dict[str, Any] = {
+        kind: [asdict(finding) for finding in findings] for kind, findings in backend.items()
+    }
+    if frontend is not None:
+        document["frontend_no_assertion"] = frontend
+    return document
+
+
+def production_document(
+    unexecuted: list[SourceFunction], duplicates: list[list[SourceFunction]]
+) -> dict[str, Any]:
+    """Return the production-code signals as JSON-ready data."""
+    return {
+        "unexecuted_functions": [
+            asdict(item)
+            for item in sorted(unexecuted, key=lambda f: (-f.statements, f.file, f.line))
+        ],
+        "duplicate_functions": [[asdict(item) for item in group] for group in duplicates],
     }
 
 
@@ -220,4 +247,51 @@ def markdown(document: dict[str, Any]) -> str:
     lines = ["# Test audit report", "", f"Wall time: {document['wall_seconds']:.1f} s.", ""]
     for name, suite in document["suites"].items():
         lines += _suite_markdown(name, suite)
+    static = document["static"]
+    lines += ["## Static test signals", ""]
+    titles = {
+        "no_assertion": "No visible assertion",
+        "mock_only": "Only mock assertions",
+        "skipped": "Unconditional skip or xfail",
+    }
+    for kind, title in titles.items():
+        findings = static.get(kind, [])
+        lines += [f"### {title}", "", f"{len(findings)} tests.", ""]
+        rows = [[f["test"], f["line"], f["kind"]] for f in findings]
+        lines += _table(["Test", "Line", "Kind"], rows)
+    if "frontend_no_assertion" in static:
+        findings = static["frontend_no_assertion"]
+        lines += ["### Frontend tests with no expect call", "", f"{len(findings)} tests.", ""]
+        lines += _table(["Test"], [[test_id] for test_id in findings])
+    production = document["production"]
+    unexecuted = production["unexecuted_functions"]
+    lines += [
+        "## Production signals",
+        "",
+        "### Functions no test executed",
+        "",
+        f"{len(unexecuted)} functions, {sum(f['statements'] for f in unexecuted)} statements.",
+        "",
+        *_table(
+            ["File", "Line", "Function", "Statements"],
+            [[f["file"], f["line"], f["qualname"], f["statements"]] for f in unexecuted],
+        ),
+    ]
+    duplicates = production["duplicate_functions"]
+    lines += [
+        "### Duplicate function bodies",
+        "",
+        f"{len(duplicates)} groups.",
+        "",
+        *_table(
+            ["Statements", "Functions"],
+            [
+                [
+                    group[0]["statements"],
+                    ", ".join(f"{f['file']}:{f['line']} {f['qualname']}" for f in group),
+                ]
+                for group in duplicates
+            ],
+        ),
+    ]
     return "\n".join(lines).rstrip() + "\n"

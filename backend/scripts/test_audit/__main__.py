@@ -8,13 +8,13 @@ import time
 from collections.abc import Sequence
 from pathlib import Path
 
-from scripts.test_audit import matrix, report
+from scripts.test_audit import matrix, report, signals
 
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m scripts.test_audit")
     commands = parser.add_subparsers(dest="command", required=True)
-    run = commands.add_parser("report", help="coverage matrix, set cover and clusters")
+    run = commands.add_parser("report", help="coverage matrix, set cover, clusters and signals")
     run.add_argument("--coverage", type=Path, required=True, help="coverage.py data file")
     run.add_argument("--junit", type=Path, action="append", required=True)
     run.add_argument(
@@ -55,6 +55,16 @@ def run_report(arguments: argparse.Namespace) -> dict:
             matrix.frontend_suite(records), arguments.similarity
         )
         mark = lap("frontend", mark)
+    static = report.static_document(
+        signals.static_test_signals(root),
+        signals.frontend_without_assertions(records) if records is not None else None,
+    )
+    mark = lap("static_signals", mark)
+    production = report.production_document(
+        signals.unexecuted_functions(root, backend.executed), signals.duplicate_functions(root)
+    )
+    mark = lap("production_signals", mark)
+
     out: Path = arguments.out
     out.mkdir(parents=True, exist_ok=True)
     report.write_line_tests(out / "line-tests.json", backend)
@@ -72,6 +82,8 @@ def run_report(arguments: argparse.Namespace) -> dict:
             "wall_seconds": round(time.perf_counter() - started, 2),
             "timings": timings,
             "suites": suites,
+            "static": static,
+            "production": production,
         }
     )
     report.write_json(out / "report.json", document)
