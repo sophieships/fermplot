@@ -84,7 +84,8 @@ def test_report_command_writes_every_output(tmp_path):
         "tests/test_x.py::test_two",
     }
     document = json.loads((out / "report.json").read_text())
-    assert document["suites"]["frontend"]["cover"]["keep"] == ["src/a.test.ts::a"]
+    assert [f["qualname"] for f in document["production"]["unexecuted_functions"]] == ["g"]
+    assert document["static"]["frontend_no_assertion"] == ["src/a.test.ts::a"]
     assert "Set cover" in (out / "report.md").read_text()
 
 
