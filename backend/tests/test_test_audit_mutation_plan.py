@@ -25,13 +25,30 @@ SOURCE = textwrap.dedent("""
         return "small"
 """)
 
+DISTINCT = textwrap.dedent("""
+    def shared(value):
+        return value + 1
 
-def line_tests(tmp_path, coverage, durations):
+
+    def only_a(value):
+        return value * 2
+
+
+    def only_b(value):
+        return value - 3
+
+
+    def also_b(value):
+        return value / 4
+""")
+
+
+def line_tests(tmp_path, coverage, durations, source=SOURCE):
     """Write ``mod.py`` and per-line coverage where ``coverage`` maps a function to its tests."""
-    (tmp_path / "mod.py").write_text(SOURCE)
+    (tmp_path / "mod.py").write_text(source)
     tests = sorted(durations)
     lines = {}
-    for node in ast.parse(SOURCE).body:
+    for node in ast.parse(source).body:
         for line in range(node.body[0].lineno, node.end_lineno + 1):
             lines[line] = tuple(tests.index(t) for t in coverage.get(node.name, []))
     return LineTests(tests, durations, {"mod.py": lines})
@@ -91,6 +108,26 @@ def test_ablation_runs_every_remove_test_and_a_sample_of_keep_tests(tmp_path):
     assert {plan.mutants[m].function for m in plan.mutants} == {"scale"}
     assert set(plan.runs) == {"r1", "r2", "k1", "k2"}
     assert all(set(ids) == set(plan.mutants) for ids in plan.runs.values())
+
+
+def test_lines_per_test_mutates_the_union_of_each_remove_tests_rarest_lines(tmp_path):
+    durations = {"r1": 1.0, "r2": 1.0, "k1": 1.0}
+    coverage = {
+        "shared": ["r1", "r2", "k1"],
+        "only_a": ["r1"],
+        "only_b": ["r2"],
+        "also_b": ["r2"],
+    }
+    tests = line_tests(tmp_path, coverage, durations, DISTINCT)
+    candidates = {"remove": ["r1", "r2"], "keep": ["k1"]}
+
+    def functions(**options):
+        plan = ablation_plan(tests, candidates, tmp_path, **options)
+        return {mutant.function for mutant in plan.mutants.values()}
+
+    assert functions() == {"shared", "only_a", "only_b", "also_b"}
+    assert functions(lines_per_test=1) == {"only_a", "only_b"}
+    assert functions(lines_per_test=2) == {"shared", "only_a", "only_b", "also_b"}
 
 
 def test_ablation_round_two_gives_lost_mutants_the_remaining_keep_tests(tmp_path):

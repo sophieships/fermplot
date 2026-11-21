@@ -120,19 +120,23 @@ def ablation_plan(
     *,
     keep_sample: int = 5,
     per_line: int = 2,
+    lines_per_test: int | None = None,
     survivors: Results | None = None,
     cap: int = 100,
 ) -> Plan:
     """Plan operator mutants on the lines that removal candidates execute.
 
     Round one runs each mutant against every ``remove`` test covering it and the
-    ``keep_sample`` fastest ``keep`` tests covering it. With ``survivors``, mutants that only
-    ``remove`` tests killed get the remaining covering ``keep`` tests, at most ``cap``.
+    ``keep_sample`` fastest ``keep`` tests covering it. With ``lines_per_test``, only the
+    lines that are among some ``remove`` test's most distinctive are mutated. With
+    ``survivors``, mutants that only ``remove`` tests killed get the remaining covering
+    ``keep`` tests, at most ``cap``.
     """
     plan = Plan("ablation")
     remove, keep = set(candidates["remove"]), set(candidates["keep"])
     remove_indices = {i for i, test in enumerate(line_tests.ids) if test in remove}
     valid = survivors.valid() if survivors is not None else set()
+    by_file: dict[str, list[Mutant]] = {}
     for file in sorted(line_tests.lines):
         reached = {
             line
@@ -140,23 +144,60 @@ def ablation_plan(
             if not remove_indices.isdisjoint(tests)
         }
         source = _source(root, file, plan) if reached else None
-        if source is None:
-            continue
-        for mutant in operator_mutants(file, source, per_line):
-            if reached.isdisjoint(mutant.lines):
-                continue
+        if source is not None:
+            mutants = operator_mutants(file, source, per_line)
+            by_file[file] = [m for m in mutants if not reached.isdisjoint(m.lines)]
+    if lines_per_test is not None:
+        chosen = distinctive_lines(line_tests, remove_indices, by_file, lines_per_test)
+        by_file = {
+            file: [m for m in mutants if not chosen.get(file, set()).isdisjoint(m.lines)]
+            for file, mutants in by_file.items()
+        }
+    for file, mutants in by_file.items():
+        for mutant in mutants:
             covering = line_tests.covering(file, mutant.lines)
             keeps = [test for test in covering if test in keep]
             if survivors is None:
-                chosen = [test for test in covering if test in remove] + keeps[:keep_sample]
+                chosen_tests = [test for test in covering if test in remove] + keeps[:keep_sample]
             else:
                 killers = survivors.killers(mutant.id, valid)
                 if not killers or not killers <= remove:
                     continue
                 ran = survivors.tested(mutant.id) | set(survivors.dropped())
-                chosen = [test for test in keeps if test not in ran][:cap]
-            plan.add(mutant, chosen, line_tests.durations)
+                chosen_tests = [test for test in keeps if test not in ran][:cap]
+            plan.add(mutant, chosen_tests, line_tests.durations)
     return plan
+
+
+def distinctive_lines(
+    line_tests: LineTests,
+    tests: set[int],
+    mutants: dict[str, list[Mutant]],
+    per_test: int,
+) -> dict[str, set[int]]:
+    """Return the union over ``tests`` of each one's ``per_test`` most distinctive lines.
+
+    A line is more distinctive the fewer tests executed it, ties by path and line. Only
+    lines that carry a mutant compete, so no test spends its share on lines with nothing
+    to mutate.
+    """
+    candidates = sorted(
+        (len(line_tests.lines[file].get(line, ())), file, line)
+        for file, found in mutants.items()
+        for line in {line for mutant in found for line in mutant.lines}
+    )
+    taken = dict.fromkeys(tests, 0)
+    open_tests = len(taken)
+    chosen: dict[str, set[int]] = {}
+    for _, file, line in candidates:
+        if not open_tests:
+            break
+        for test in line_tests.lines[file].get(line, ()):
+            if taken.get(test, per_test) < per_test:
+                taken[test] += 1
+                open_tests -= taken[test] == per_test
+                chosen.setdefault(file, set()).add(line)
+    return chosen
 
 
 def split(plan: Plan, shards: int) -> list[Plan]:

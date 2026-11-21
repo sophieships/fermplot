@@ -15,6 +15,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.mode == "ablation" and args.candidates is None:
         parser.error("ablation needs --candidates")
+    if args.command == "plan" and args.lines_per_test is not None and args.lines_per_test < 1:
+        parser.error("--lines-per-test must be at least 1")
     if args.command == "plan":
         return _plan(args)
     return _analyze(args)
@@ -35,21 +37,31 @@ def _plan(args: argparse.Namespace) -> int:
             args.root,
             keep_sample=args.keep_sample,
             per_line=args.per_line,
+            lines_per_test=args.lines_per_test,
             survivors=survivors,
             cap=args.cap or 100,
         )
     built.timeout = {"factor": args.timeout_factor, "floor": args.timeout_floor}
-    for path in plan.write_plan(built, args.out, args.shards):
-        written = json.loads(path.read_text(encoding="utf-8"))
-        runs = sum(len(run["mutants"]) for run in written["runs"])
-        seconds = sum(run["duration"] * (len(run["mutants"]) + 1) for run in written["runs"])
-        print(
-            f"{path}: {len(written['mutants'])} mutants, {len(written['runs'])} tests, "
-            f"{runs} mutant runs, about {seconds:.0f} s of test time"
-        )
+    paths = plan.write_plan(built, args.out, args.shards)
+    print(_summary(str(args.out) if len(paths) == 1 else "total", built.to_json()))
+    if len(paths) > 1:
+        for path in paths:
+            print(_summary(str(path), json.loads(path.read_text(encoding="utf-8"))))
     for file in built.unreadable:
         print(f"skipped unreadable source {file}", file=sys.stderr)
     return 0
+
+
+def _summary(name: str, written: dict) -> str:
+    runs = written["runs"]
+    mutant_runs = sum(len(run["mutants"]) for run in runs)
+    baseline = sum(run["duration"] for run in runs)
+    seconds = sum(run["duration"] * (len(run["mutants"]) + 1) for run in runs)
+    return (
+        f"{name}: {len(written['mutants'])} mutants, {len(runs)} tests, "
+        f"{mutant_runs} mutant runs + {len(runs)} baselines, baselines {baseline:.0f} s, "
+        f"about {seconds:.0f} s of test time"
+    )
 
 
 def _analyze(args: argparse.Namespace) -> int:
@@ -87,6 +99,11 @@ def _parser() -> argparse.ArgumentParser:
     plan_parser.add_argument("--first", type=int, default=5)
     plan_parser.add_argument("--keep-sample", type=int, default=5)
     plan_parser.add_argument("--per-line", type=int, default=2)
+    plan_parser.add_argument(
+        "--lines-per-test",
+        type=int,
+        help="ablation: mutate only each remove test's K lines run by the fewest tests",
+    )
     plan_parser.add_argument("--survivors", type=Path, nargs="+")
     plan_parser.add_argument("--cap", type=int, help="round-two tests per mutant (200 or 100)")
     plan_parser.add_argument("--shards", type=int, default=1)
