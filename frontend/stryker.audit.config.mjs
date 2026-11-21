@@ -25,7 +25,8 @@ function linkSharedFixtures() {
 const config = {
   plugins: ['@stryker-mutator/vitest-runner'],
   testRunner: 'vitest',
-  vitest: { configFile: 'vitest.config.ts' },
+  // Tests set process.env.TZ, which a worker thread keeps to itself; Vitest's own runs use forks.
+  vitest: { configFile: 'vitest.config.ts', pool: 'forks' },
   coverageAnalysis: 'perTest',
   disableBail: true,
   ignoreStatic: true,
