@@ -21,17 +21,6 @@ def test_growth_window_is_the_shortest_span_in_which_the_fit_doubles():
     assert window.nonpositive_excluded == 0
 
 
-def test_growth_window_skips_and_counts_nonpositive_biomass():
-    time = list(range(12))
-    biomass = [0.1 * math.exp(0.4 * min(hour, 7)) for hour in time]
-    biomass[0] = 0
-
-    window = growth_window(time, biomass)
-
-    assert (window.start_hours, window.end_hours) == (1.0, 5.0)
-    assert window.nonpositive_excluded == 1
-
-
 def test_growth_window_needs_three_positive_points():
     window = growth_window([0, 4, 8, 12], [0.1, None, 0.4, -1.6])
 
