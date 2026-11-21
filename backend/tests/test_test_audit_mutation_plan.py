@@ -1,5 +1,6 @@
 import ast
 import json
+import re
 import textwrap
 
 from scripts.test_audit.mutation.__main__ import main
@@ -202,6 +203,36 @@ def test_cli_plans_from_line_tests_json(tmp_path, monkeypatch, capsys):
     assert {m["file"] for m in plan["mutants"]} == {"app/mod.py"}
     assert [run["test"] for run in plan["runs"]] == ["tests/test_mod.py::test_scale"]
     assert "plan.json" in capsys.readouterr().out
+
+
+def test_cli_sharded_total_counts_every_shards_baselines(tmp_path, monkeypatch, capsys):
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "mod.py").write_text(SOURCE)
+    covered = {str(line): [0] for line in range(1, SOURCE.count("\n") + 1)}
+    test = "tests/test_mod.py::test_heavy"
+    (tmp_path / "line-tests.json").write_text(
+        json.dumps(
+            {
+                "tests": [{"id": test, "duration": 6.0, "core": False}],
+                "lines": {"app/mod.py": covered},
+            }
+        )
+    )
+    (tmp_path / "candidates.json").write_text(json.dumps({"remove": [test], "keep": []}))
+    monkeypatch.chdir(tmp_path)
+
+    main(
+        ["plan", "ablation", "--line-tests", "line-tests.json", "--candidates", "candidates.json"]
+        + ["--shards", "3", "--out", "plan.json"]
+    )
+
+    numbers = [
+        [float(n) for n in re.findall(r"(\d+(?:\.\d+)?) (?:mutant runs|baselines|s)\b", line)]
+        for line in capsys.readouterr().out.splitlines()
+    ]
+    total, *shards = numbers
+    assert len(shards) > 1
+    assert total == [sum(column) for column in zip(*shards, strict=True)]
 
 
 def test_results_from_shards_and_rounds_merge(tmp_path):

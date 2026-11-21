@@ -43,22 +43,25 @@ def _plan(args: argparse.Namespace) -> int:
         )
     built.timeout = {"factor": args.timeout_factor, "floor": args.timeout_floor}
     paths = plan.write_plan(built, args.out, args.shards)
-    print(_summary(str(args.out) if len(paths) == 1 else "total", built.to_json()))
-    if len(paths) > 1:
-        for path in paths:
-            print(_summary(str(path), json.loads(path.read_text(encoding="utf-8"))))
+    parts = [json.loads(path.read_text(encoding="utf-8")) for path in paths]
+    print(_summary(str(args.out) if len(parts) == 1 else "total", parts))
+    if len(parts) > 1:
+        for path, part in zip(paths, parts, strict=True):
+            print(_summary(str(path), [part]))
     for file in built.unreadable:
         print(f"skipped unreadable source {file}", file=sys.stderr)
     return 0
 
 
-def _summary(name: str, written: dict) -> str:
-    runs = written["runs"]
+def _summary(name: str, parts: list[dict]) -> str:
+    runs = [run for part in parts for run in part["runs"]]
+    mutants = {entry["id"] for part in parts for entry in part["mutants"]}
+    tests = {run["test"] for run in runs}
     mutant_runs = sum(len(run["mutants"]) for run in runs)
     baseline = sum(run["duration"] for run in runs)
     seconds = sum(run["duration"] * (len(run["mutants"]) + 1) for run in runs)
     return (
-        f"{name}: {len(written['mutants'])} mutants, {len(runs)} tests, "
+        f"{name}: {len(mutants)} mutants, {len(tests)} tests, "
         f"{mutant_runs} mutant runs + {len(runs)} baselines, baselines {baseline:.0f} s, "
         f"about {seconds:.0f} s of test time"
     )
