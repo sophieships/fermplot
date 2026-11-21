@@ -75,6 +75,7 @@ class MutationRunner:
         self.mutant: Mutant | None = None
         self.activation: Activation | None = None
         self.armed = False
+        self.in_phase = False
         self.previous_handler: object = None
         self.counts: Counter[str] = Counter()
         self.pending: dict[str, dict] = {}
@@ -128,7 +129,11 @@ class MutationRunner:
                 self.swapper.prepare(self.mutant)
             except MutantError as exc:
                 self._unusable(exc)
-        return (yield)
+        self.in_phase = True
+        try:
+            return (yield)
+        finally:
+            self.in_phase = False
 
     @pytest.hookimpl(wrapper=True)
     def pytest_fixture_setup(self, fixturedef, request):
@@ -152,9 +157,11 @@ class MutationRunner:
         self._activate()
         if self.activation is not None:
             item.user_properties.append((FLAG, "active"))
+        self.in_phase = True
         try:
             return (yield)
         finally:
+            self.in_phase = False
             self._deactivate()
 
     @pytest.hookimpl(wrapper=True, tryfirst=True)
@@ -249,7 +256,7 @@ class MutationRunner:
         signal.setitimer(signal.ITIMER_REAL, deadline, 1.0)
 
     def _alarm(self, signum: int, frame: object) -> None:
-        if not self.armed:
+        if not (self.armed and self.in_phase):
             return
         if self.item is not None and (FLAG, "timeout") not in self.item.user_properties:
             self.item.user_properties.append((FLAG, "timeout"))

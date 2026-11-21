@@ -258,6 +258,44 @@ def test_a_skip_or_xfail_while_a_mutant_runs_is_an_error_not_a_survival(
     assert outcomes(rows) == {(True, "passed"), (False, "error")}
 
 
+def test_a_deadline_passing_between_setup_and_call_does_not_end_the_session(
+    project, pytester, monkeypatch
+):
+    pytester.makepyfile(
+        test_gap="""
+import pytest
+
+import calc
+
+
+@pytest.fixture
+def total():
+    return calc.add(2, 3)
+
+
+def test_total(total):
+    assert total == 5
+"""
+    )
+    pytester.makeconftest(
+        """
+import time
+
+
+def pytest_runtest_logreport(report):
+    if report.when == "setup" and "baseline" not in report.nodeid:
+        time.sleep(1.2)
+"""
+    )
+    test = "test_gap.py::test_total"
+    plan = add_mutants_against(project, pytester, [test])
+
+    outcome, rows = run(pytester, monkeypatch, plan, test)
+
+    assert outcome.ret != pytest.ExitCode.INTERNAL_ERROR
+    assert len(rows) == len(plan.runs[test]) + 1
+
+
 def test_bracketed_node_ids_select_only_the_planned_parameter(project, pytester, monkeypatch):
     plan = pseudo_plan(project, pytester.path, first=5)
     plan.runs = {
