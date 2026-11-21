@@ -94,13 +94,14 @@ def test_every_killing_test_is_killed_and_other_covering_tests_survived(tmp_path
     }
 
 
-def test_every_listed_test_gets_a_passing_baseline_row(tmp_path):
-    _, results = _run(tmp_path, _report(), AUDIT_ROWS)
+def test_the_baseline_row_follows_the_recorded_state(tmp_path):
+    rows = [*AUDIT_ROWS[:2], {**AUDIT_ROWS[2], "state": "skip"}]
+    _, results = _run(tmp_path, _report(), rows)
 
-    assert _outcomes(results, "baseline") == {QUOTES: "passed", KEEPS: "passed", TOP: "passed"}
+    assert _outcomes(results, "baseline") == {QUOTES: "passed", KEEPS: "passed", TOP: "failed"}
 
 
-def test_a_timeout_names_its_tests_or_falls_back_to_every_covering_test(tmp_path):
+def test_a_timeout_credits_only_the_tests_it_names(tmp_path):
     _, results = _run(
         tmp_path,
         _report(
@@ -111,7 +112,7 @@ def test_a_timeout_names_its_tests_or_falls_back_to_every_covering_test(tmp_path
     )
 
     assert _outcomes(results, "src/lib/a.ts#1") == {KEEPS: "timeout"}
-    assert _outcomes(results, "src/lib/a.ts#2") == {QUOTES: "timeout", KEEPS: "timeout"}
+    assert _outcomes(results, "src/lib/a.ts#2") == {QUOTES: "error", KEEPS: "error"}
 
 
 def test_uncovered_mutants_have_no_results_and_static_mutants_are_left_out(tmp_path):
@@ -144,13 +145,10 @@ def test_a_name_without_an_audit_match_keeps_the_stryker_form(tmp_path):
     }
 
 
-def test_two_audit_ids_that_join_to_the_same_name_are_not_guessed(tmp_path):
-    colliding = [
-        _audit_row("src/lib/__tests__/a.test.ts::formulaSafe > keeps a number"),
-        _audit_row("src/lib/__tests__/a.test.ts::formulaSafe keeps > a number"),
-    ]
-    _, results = _run(tmp_path, _report(_mutant("1", "Survived", covered=["1"])), colliding)
+def test_a_kill_under_a_name_two_audit_ids_share_credits_both(tmp_path):
+    first = "src/lib/__tests__/a.test.ts::formulaSafe > keeps a number"
+    second = "src/lib/__tests__/a.test.ts::formulaSafe keeps > a number"
+    report = _report(_mutant("1", "Killed", covered=["1"], killed=["1"]))
+    _, results = _run(tmp_path, report, [_audit_row(first), _audit_row(second)])
 
-    assert _outcomes(results, "src/lib/a.ts#1") == {
-        "src/lib/__tests__/a.test.ts::formulaSafe keeps a number": "survived"
-    }
+    assert _outcomes(results, "src/lib/a.ts#1") == {first: "killed", second: "killed"}

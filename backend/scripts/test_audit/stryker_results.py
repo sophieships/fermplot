@@ -1,10 +1,11 @@
 """Convert a Stryker ``mutation.json`` into the audit's ``mutants.jsonl`` and ``results.jsonl``.
 
-Every test the report lists passed Stryker's dry run and gets a ``baseline``/``passed`` row.
-A mutant's killing tests (``killedBy``, complete when Stryker ran with ``disableBail``) get
-``killed`` and its other covering tests ``survived``. For a ``Timeout`` mutant the tests
-Stryker names get ``timeout``; when it names none, every covering test gets ``timeout``,
-because the run stopped and which test hung is unknown, and a false kill only keeps a test.
+Every test gets a ``baseline`` row: ``passed`` unless the per-test coverage recorded another
+state for it. A mutant's killing tests (``killedBy``, complete when Stryker ran with
+``disableBail``) get ``killed`` and its other covering tests ``survived``. For a ``Timeout``
+mutant the tests Stryker names get ``timeout``; when it names none, which test hung is
+unknown, and crediting every covering test would let a test that ignored the mutant stand in
+for the one that caught it, so the covering tests get ``error``, which counts as neither.
 A ``CompileError`` or ``RuntimeError`` mutant gives its covering tests ``error``.
 ``NoCoverage`` mutants appear in ``mutants.jsonl`` with no result rows; ``Ignored`` (static)
 and ``Pending`` mutants are left out. Stryker does not report the enclosing function, so
@@ -12,8 +13,9 @@ and ``Pending`` mutants are left out. Stryker does not report the enclosing func
 
 Stryker names a Vitest 4 test by its describe chain joined with spaces, which cannot be
 split back. With ``--tests-dir`` (the per-test coverage JSONL directory) each name is matched
-to the ``<file>::<a > b > name>`` id recorded there; an unmatched or ambiguous name becomes
-``<file>::<stryker name>`` and is counted on stderr.
+to the ``<file>::<a > b > name>`` ids recorded there. A name that matches several ids credits
+every one of them, so an ambiguous kill keeps tests rather than losing one; an unmatched name
+becomes ``<file>::<stryker name>`` and is counted on stderr.
 
 Run as ``python -m scripts.test_audit.stryker_results IN_JSON OUT_DIR [--tests-dir DIR]``.
 """
@@ -41,18 +43,30 @@ class Conversion:
     unmatched_tests: list[str] = field(default_factory=list)
 
 
-def audit_test_ids(tests_dir: Path) -> dict[tuple[str, str], str | None]:
-    """Map ``(file, space-joined name)`` to the recorded test id, ``None`` when two ids collide."""
-    ids: dict[tuple[str, str], str | None] = {}
+@dataclass
+class AuditTests:
+    """The per-test coverage ids by ``(file, space-joined name)``, and each id's state."""
+
+    ids: dict[tuple[str, str], list[str]] = field(default_factory=dict)
+    states: dict[str, str] = field(default_factory=dict)
+
+
+def audit_test_ids(tests_dir: Path) -> AuditTests:
+    """Read the per-test coverage ids and states recorded in ``tests_dir``."""
+    known = AuditTests()
     for path in sorted(tests_dir.glob("*.jsonl")):
         for line in path.read_text(encoding="utf-8").splitlines():
             if not line.strip():
                 continue
-            test_id = json.loads(line)["id"]
+            record = json.loads(line)
+            test_id = record["id"]
             file, _, name = test_id.partition("::")
-            key = (file, " ".join(name.split(" > ")))
-            ids[key] = test_id if ids.get(key, test_id) == test_id else None
-    return ids
+            matches = known.ids.setdefault((file, " ".join(name.split(" > "))), [])
+            if test_id not in matches:
+                matches.append(test_id)
+            if known.states.get(test_id, "pass") == "pass":
+                known.states[test_id] = record.get("state", "pass")
+    return known
 
 
 def _relative(path: str, project_root: str | None) -> str:
@@ -63,19 +77,22 @@ def _relative(path: str, project_root: str | None) -> str:
 
 
 def _test_ids(
-    report: dict[str, Any], known: dict[tuple[str, str], str | None], conversion: Conversion
-) -> dict[str, str]:
+    report: dict[str, Any], known: AuditTests, conversion: Conversion
+) -> dict[str, list[str]]:
     root = report.get("projectRoot")
-    by_stryker_id: dict[str, str] = {}
+    by_stryker_id: dict[str, list[str]] = {}
     for path, test_file in (report.get("testFiles") or {}).items():
         file = _relative(path, root)
         for test in test_file.get("tests", []):
             name = test["name"]
-            matched = known.get((file, name))
-            if matched is None:
-                matched = f"{file}::{name}"
-                conversion.unmatched_tests.append(matched)
-            by_stryker_id[test["id"]] = matched
+            matched = known.ids.get((file, name))
+            if not matched:
+                matched = [f"{file}::{name}"]
+                conversion.unmatched_tests.extend(matched)
+            by_stryker_id.setdefault(test["id"], [])
+            by_stryker_id[test["id"]].extend(
+                t for t in matched if t not in by_stryker_id[test["id"]]
+            )
     return by_stryker_id
 
 
@@ -94,10 +111,10 @@ def _mutant_row(file: str, mutant: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _outcomes(mutant: dict[str, Any], tests: dict[str, str]) -> dict[str, str]:
+def _outcomes(mutant: dict[str, Any], tests: dict[str, list[str]]) -> dict[str, str]:
     status = mutant["status"]
-    covered = [tests[t] for t in mutant.get("coveredBy") or [] if t in tests]
-    named = [tests[t] for t in mutant.get("killedBy") or [] if t in tests]
+    covered = [i for t in mutant.get("coveredBy") or [] for i in tests.get(t, [])]
+    named = [i for t in mutant.get("killedBy") or [] for i in tests.get(t, [])]
     if status == "Killed":
         outcomes = dict.fromkeys(covered, "survived")
         outcomes.update(dict.fromkeys(named, "killed"))
@@ -105,19 +122,23 @@ def _outcomes(mutant: dict[str, Any], tests: dict[str, str]) -> dict[str, str]:
     if status == "Survived":
         return dict.fromkeys(covered, "survived")
     if status == "Timeout":
-        return dict.fromkeys(named or covered, "timeout")
+        return dict.fromkeys(named, "timeout") if named else dict.fromkeys(covered, "error")
     if status in {"CompileError", "RuntimeError"}:
         return dict.fromkeys(covered, "error")
     return {}
 
 
-def convert(report: dict[str, Any], known: dict[tuple[str, str], str | None]) -> Conversion:
+def convert(report: dict[str, Any], known: AuditTests) -> Conversion:
     """Build the mutant and result rows for one Stryker report."""
     conversion = Conversion()
     tests = _test_ids(report, known, conversion)
     conversion.results.extend(
-        {"mutant": "baseline", "test": test_id, "outcome": "passed"}
-        for test_id in dict.fromkeys(tests.values())
+        {
+            "mutant": "baseline",
+            "test": test_id,
+            "outcome": "passed" if known.states.get(test_id, "pass") == "pass" else "failed",
+        }
+        for test_id in dict.fromkeys(i for ids in tests.values() for i in ids)
     )
     root = report.get("projectRoot")
     for path, source in report["files"].items():
@@ -166,7 +187,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     report = json.loads(args.in_json.read_text(encoding="utf-8"))
-    known = audit_test_ids(args.tests_dir) if args.tests_dir else {}
+    known = audit_test_ids(args.tests_dir) if args.tests_dir else AuditTests()
     conversion = convert(report, known)
     args.out_dir.mkdir(parents=True, exist_ok=True)
     _write_jsonl(args.out_dir / "mutants.jsonl", conversion.mutants)
