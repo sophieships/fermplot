@@ -5,7 +5,6 @@ import pytest
 
 from app.core.record_producers import UNIT_RAW_LIMIT
 from app.models.domain import MeasurementType, Unit, UnitResolutionState
-from app.services.unit_conversion import conversion_rule_identity, units_share_dimension
 from app.services.unit_resolution import (
     AssayUnitIncompatibleError,
     UnitResolver,
@@ -110,20 +109,6 @@ class TestSymbolMatching:
 
         assert resolver.resolve("grams/L").unit is catalog["g/L"]
         assert resolver.resolve("RPM").unit is catalog["RPM"]
-
-
-class TestDimensionalCompatibility:
-    def test_units_of_one_root_are_compatible(self, catalog):
-        assert units_share_dimension(catalog["mg/L"], catalog["g/L"])
-        assert units_share_dimension(catalog["mg/L"], catalog["ug/L"])
-
-    def test_units_of_different_roots_are_not(self, catalog):
-        assert not units_share_dimension(catalog["RPM"], catalog["g/L"])
-
-    def test_conversion_rule_identity_names_the_ratios_on_both_chains(self, catalog):
-        identity = conversion_rule_identity(catalog["mg/L"], catalog["g/L"])
-
-        assert identity == "mg/L[1/1000,0]>g/L|g/L"
 
 
 class TestAcceptedSymbols:

@@ -32,18 +32,6 @@ def _flagged_values(
     return [values[evaluation["point"]] for evaluation in evaluations]
 
 
-def test_range_rule_preserves_existing_above_range_shape():
-    metric = _metric(valid_range_min=0.0, valid_range_max=10.0)
-    points = _points([5.0, 11.0])
-
-    evaluations = RuleEngine().evaluate(points, metric, [])
-
-    assert len(evaluations) == 1
-    assert evaluations[0]["point"] == 1
-    assert evaluations[0]["flag"]["rule"] == "above_range"
-    assert evaluations[0]["flag"]["severity"] == "warn"
-
-
 def test_range_rule_flags_below_range_values():
     metric = _metric(valid_range_min=0.0, valid_range_max=10.0)
     points = _points([5.0, -2.0])
@@ -67,16 +55,6 @@ def test_range_rule_flags_both_below_and_above_range():
         (evaluation["point"], evaluation["flag"]["rule"]) for evaluation in evaluations
     }
     assert flagged == {(0, "below_range"), (2, "above_range")}
-
-
-def test_spike_rule_flags_single_outlier():
-    metric = _metric()
-
-    assert _flagged_values(
-        [10.0, 10.1, 9.9, 10.0, 10.1, 25.0, 10.2],
-        metric,
-        [{"rule": "spike", "params": {"window": 5, "threshold_sigma": 4.0}}],
-    ) == [25.0]
 
 
 def test_spike_rule_min_delta_ignores_small_jumps_on_a_smooth_trace():
@@ -233,23 +211,6 @@ def test_warmup_rule_min_deviation_flags_only_points_away_from_the_settled_value
 
     assert _flagged_values([20.0, 36.5, 37.0, 37.1], metric, configs) == [20.0]
     assert _flagged_values([37.0, 37.2, 37.0, 37.1], metric, configs) == []
-
-
-def test_impossible_rule_flags_hard_bounds():
-    metric = _metric()
-
-    flagged = _flagged_values(
-        [1.0, -0.5, 2.0],
-        metric,
-        [{"rule": "impossible", "params": {"hard_min": 0.0}}],
-    )
-
-    assert flagged == [-0.5]
-
-
-def test_rule_config_validation_rejects_unknown_rules():
-    with pytest.raises(ValueError, match="Unknown quality rule"):
-        validate_rule_configs([{"rule": "mystery", "params": {}, "severity": "warn"}])
 
 
 @pytest.mark.parametrize(

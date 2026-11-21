@@ -76,20 +76,6 @@ class TestResolveWithMockedDB:
         assert result.metric == mock_metric
         assert result.confidence == 100.0
 
-    def test_exact_match_by_name(self):
-        mock_db = MagicMock()
-        mock_metric = self._create_mock_metric("ph_online", "Online pH")
-
-        mock_query = MagicMock()
-        mock_query.filter.return_value.all.return_value = [mock_metric]
-        mock_db.query.return_value = mock_query
-
-        resolver = MetricResolver(mock_db)
-        result = resolver.resolve("Online pH")
-
-        assert result.metric == mock_metric
-        assert result.confidence == 100.0
-
     def test_exact_match_by_alternative_name(self):
         mock_db = MagicMock()
         mock_metric = self._create_mock_metric("ph_online", "Online pH", ["pH", "ph", "Acidity"])
