@@ -1,4 +1,5 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": ["vitest.audit.config.ts", "scripts/test-audit/*.ts"],
   "ignoreDependencies": ["madge"]
 }
