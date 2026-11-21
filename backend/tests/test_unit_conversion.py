@@ -10,7 +10,6 @@ from app.services.unit_conversion import (
     ConversionOverflowError,
     NonFiniteValueError,
     _lineage_to_root,
-    denormalize_value,
     normalize_value,
 )
 
@@ -54,7 +53,7 @@ def test_normalize_value_factor_and_offset_conversion():
     assert normalize_value(212.0, fahrenheit, celsius) == 100.0
 
 
-def test_denormalize_value_inverts_normalization():
+def test_normalize_value_converts_a_root_value_to_a_derived_unit():
     celsius = _make_unit("°C")
     fahrenheit = _make_unit(
         "°F",
@@ -63,7 +62,7 @@ def test_denormalize_value_inverts_normalization():
         base_unit=celsius,
     )
 
-    assert denormalize_value(100.0, celsius, fahrenheit) == 212.0
+    assert normalize_value(100.0, celsius, fahrenheit) == 212.0
 
 
 def test_conversion_edge_cases():
@@ -160,13 +159,13 @@ def test_normalize_value_converts_three_step_chain_to_root():
     assert normalize_value(3.0, leaf, base) == 60.0
 
 
-def test_normalize_and_denormalize_round_trip_three_step_chain():
+def test_round_trip_three_step_chain():
     base = _make_unit("base")
     mid = _make_unit("mid", conversion_factor=Fraction(10), base_unit=base)
     leaf = _make_unit("leaf", conversion_factor=Fraction(2), base_unit=mid)
 
     normalized = normalize_value(3.0, leaf, base)
-    assert denormalize_value(normalized, base, leaf) == 3.0
+    assert normalize_value(normalized, base, leaf) == 3.0
 
 
 def test_round_trip_three_step_chain_with_offsets_at_two_levels():
@@ -180,7 +179,7 @@ def test_round_trip_three_step_chain_with_offsets_at_two_levels():
 
     root_value = normalize_value(7.0, leaf, base)
     assert root_value == 45.0
-    assert denormalize_value(root_value, base, leaf) == 7.0
+    assert normalize_value(root_value, base, leaf) == 7.0
 
 
 def test_convert_between_two_branches_sharing_a_root():
@@ -203,7 +202,7 @@ def test_offset_conversion_is_exact_at_the_reference_points():
     assert normalize_value(68.0, fahrenheit, celsius) == 20.0
     assert normalize_value(-40.0, fahrenheit, celsius) == -40.0
     assert normalize_value(98.6, fahrenheit, celsius) == 37.0
-    assert denormalize_value(37.0, celsius, fahrenheit) == 98.6
+    assert normalize_value(37.0, celsius, fahrenheit) == 98.6
 
 
 def test_chain_rounds_once_not_per_step():
@@ -230,4 +229,4 @@ def test_conversion_rejects_non_finite_values():
     with pytest.raises(ValueError, match="finite"):
         normalize_value(float("nan"), None, liters)
     with pytest.raises(ValueError, match="finite"):
-        denormalize_value(float("-inf"), liters, milliliters)
+        normalize_value(float("-inf"), liters, milliliters)

@@ -178,19 +178,3 @@ def normalize_value(
     if _unit_key(from_unit) == _unit_key(to_unit):
         return numeric_value
     return _convert_value(numeric_value, from_unit, to_unit)
-
-
-def denormalize_value(
-    value: float | int | None,
-    normalized_unit: Unit | None,
-    original_unit: Unit | None,
-) -> float | None:
-    """Convert a normalized value back into the original source unit."""
-    numeric_value = _as_float(value)
-    if numeric_value is None:
-        return None
-    if normalized_unit is None or original_unit is None:
-        return numeric_value
-    if _unit_key(normalized_unit) == _unit_key(original_unit):
-        return numeric_value
-    return _convert_value(numeric_value, normalized_unit, original_unit)
