@@ -71,7 +71,7 @@ needs fixing.
   the pull request body says what is loosened and why. A label does not rerun CI; push
   afterwards.
 - Each CI job has a time budget in `.repo-gates.toml` (`[ci_budget.jobs."ci.yml"]`),
-  audited weekly. When the `CI over budget` issue is open, fix the job that got slower.
+  audited daily. When the `CI over budget` issue is open, fix the job that got slower.
   Raising a budget needs `ratchet-loosen`;
   `repo-gates ci-audit --workflow ci.yml --update` lowers budgets to 1.25 times the
   current medians and needs no label.
