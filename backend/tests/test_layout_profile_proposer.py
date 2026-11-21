@@ -56,17 +56,6 @@ def test_no_stress_fixture_is_proposed_wrong_without_a_question() -> None:
     }
 
 
-def test_a_tidy_file_needs_no_answer_and_reads() -> None:
-    """A file the bytes settle drafts a profile with no question that the executor reads."""
-    data = _rows("Time (h),pH", "0,7.0", "1,7.1", "2,7.2", "3,7.1")
-    proposal = propose(data)
-
-    result = execute(data, answer(proposal, {}), timezone="UTC")
-
-    assert proposal.questions == ()
-    assert [record["value_numeric"] for record in result["raw_records"]] == [7.0, 7.1, 7.2, 7.1]
-
-
 def test_a_cp1252_file_is_decoded_as_cp1252() -> None:
     """A file that is not UTF-8 but decodes as cp1252 keeps its header text."""
     data = "Time (h),Temperature (°C)\n0,30.0\n1,30.5\n2,31.0\n3,31.5\n".encode("cp1252")

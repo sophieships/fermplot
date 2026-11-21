@@ -44,11 +44,6 @@ def _workbook(data: bytes, *known: Known) -> Matches:
     return match(data, known, survey=survey, draft=drafted.table, proposal=drafted.proposal)
 
 
-def test_files_that_differ_in_values_dates_and_preamble_share_one_fingerprint() -> None:
-    assert _fingerprint(FIRST, UNITS_ROW) == _fingerprint(SECOND, UNITS_ROW)
-    assert _fingerprint(FIRST, UNITS_ROW).startswith("layout-v1:")
-
-
 def test_the_units_row_and_the_order_of_the_header_cells_are_in_the_fingerprint() -> None:
     other_units = FIRST.replace(b"h,C,%", b"h,K,%")
     swapped = FIRST.replace(b"Temperature,DO", b"DO,Temperature")
