@@ -302,6 +302,7 @@ def test_a_header_on_many_rows_names_the_first_rows_and_counts_them_all():
         (b"Time (h),T\n" + b"1" * (MAX_LINE_CHARS + 1) + b"\n", "line_chars"),
         (b"Time (h),T\n" + b"," * MAX_COLUMNS + b"\n", "columns"),
     ],
+    ids=["bytes", "line_chars", "columns"],
 )
 def test_a_file_past_a_bound_refuses(data, bound):
     code, context = _refusal(data, TIDY)
@@ -374,6 +375,7 @@ def test_an_elapsed_time_too_large_for_hours_is_not_finite():
         (ISO, "0001-01-01T00:00:00+01:00", None, "timestamp_format_invalid"),
         (PLAIN, "1e20", datetime(2026, 1, 1, tzinfo=UTC), "time_not_numeric"),
     ],
+    ids=["hms_309_digits", "hms_5000_digits", "iso_year_one_offset", "plain_1e20"],
 )
 def test_a_time_past_the_range_of_numbers_or_dates_refuses_at_its_cell(layout, cell, origin, code):
     result = execute(
