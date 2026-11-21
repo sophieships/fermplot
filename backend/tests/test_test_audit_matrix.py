@@ -70,7 +70,9 @@ def test_protected_directories_are_protected(tmp_path):
         coverage,
         root,
         {
-            "tests/scientific_regression/test_s.py::test_case|run": {"app/x.py": [(-1, 1)]},
+            "tests/test_scientific_regression.py::test_case[preview-1]|run": {
+                "app/x.py": [(-1, 1)]
+            },
             "tests/contract_conformance/test_c.py::test_route|run": {"app/x.py": [(-1, 1)]},
             "tests/test_plain.py::test_plain|run": {"app/x.py": [(-1, 1)]},
         },
@@ -80,7 +82,7 @@ def test_protected_directories_are_protected(tmp_path):
 
     protected = {test_id for test_id, flag in zip(suite.ids, suite.protected, strict=True) if flag}
     assert protected == {
-        "tests/scientific_regression/test_s.py::test_case",
+        "tests/test_scientific_regression.py::test_case[preview-1]",
         "tests/contract_conformance/test_c.py::test_route",
     }
 

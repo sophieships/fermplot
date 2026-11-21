@@ -21,7 +21,12 @@ import numpy as np
 import scipy.sparse as sp
 from coverage.numbits import numbits_to_nums
 
-PROTECTED_PREFIXES = ("tests/scientific_regression/", "tests/contract_conformance/")
+PROTECTED_PREFIXES = (
+    "tests/test_scientific_regression",
+    "tests/test_analysis_scoring.py",
+    "tests/test_synth_analysis_scoring.py",
+    "tests/contract_conformance/",
+)
 RUN_SUFFIX = "|run"
 _LINE_OFFSET = 1 << 20
 _ARC_DTYPE = np.dtype([("c", np.int64), ("f", np.int64), ("a", np.int64), ("b", np.int64)])
