@@ -149,7 +149,9 @@ adoption and the catalogue operator commands rely on the unique constraints inst
 
 Access-request approval accepts an optional `Idempotency-Key`. The request row is its
 receipt: approval stores the key and request hash on it, so the same decider sending the
-same key and options again answers the original body with `Command-Replayed: true`.
+same key and options again answers the original decision (the same request, account and
+invite) with `Command-Replayed: true`. The account in that answer is read again, so it
+shows the account's current profile.
 
 ## Credential commands
 
