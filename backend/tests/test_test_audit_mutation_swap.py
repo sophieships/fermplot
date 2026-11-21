@@ -148,6 +148,48 @@ def test_a_retained_function_from_an_older_body_keeps_its_code(synthetic, tmp_pa
     assert all(new != 20003 for _, new in observed)
 
 
+def test_caches_stacked_over_other_decorators_are_cleared_on_apply_and_on_restore(
+    synthetic, tmp_path
+):
+    module, file, source = synthetic("""
+        import functools
+
+
+        def logged(fn):
+            @functools.wraps(fn)
+            def wrapper(*args):
+                return fn(*args)
+            return wrapper
+
+
+        @functools.cache
+        @logged
+        def double(x):
+            return x * 2
+
+
+        class Shapes:
+            @staticmethod
+            @functools.cache
+            @logged
+            def area(side):
+                return side * side
+    """)
+
+    def probe():
+        return module.double(2), module.Shapes.area(3)
+
+    assert probe() == (4, 9)
+    swapper = Swapper(tmp_path)
+
+    doubles = under_each(swapper, mutants_of(file, source, "double"), probe)
+    areas = under_each(swapper, mutants_of(file, source, "Shapes.area"), probe)
+
+    assert all(double != 4 for double, _ in doubles)
+    assert all(area != 9 for _, area in areas)
+    assert probe() == (4, 9)
+
+
 def test_cached_results_are_cleared_on_apply_and_on_restore(synthetic, tmp_path):
     module, file, source = synthetic("""
         import functools

@@ -76,7 +76,8 @@ class Swapper:
     def activate(self, mutant: Mutant) -> Activation:
         """Swap ``mutant`` into every live function built from its target.
 
-        Closures that the target created get the mutated nested code too.
+        Closures that the target created get the mutated nested code too, and every cache
+        wrapper reachable from the target's module is cleared.
 
         Raises:
             MutantError: The live code does not match the source, or a swap is impossible.
@@ -104,7 +105,9 @@ class Swapper:
         except ValueError as exc:
             activation.restore()
             raise MutantError(f"cannot swap {mutant.function}: {exc}") from exc
-        activation.caches = [c for f, _, _ in plan for c in index.caches.get(id(f), [])]
+        caches = {id(c): c for f, _, _ in plan for c in index.caches.get(id(f), [])}
+        caches.update((id(c), c) for c in _namespace_caches(module))
+        activation.caches = list(caches.values())
         _clear(activation.caches)
         return activation
 
@@ -309,6 +312,29 @@ def _closure_swaps(
                 raise MutantError(f"free variables of {nested.co_qualname} differ")
             swaps.append((obj, nested, replacement))
     return swaps
+
+
+def _namespace_caches(module: types.ModuleType) -> list[object]:
+    """Return the cache wrappers reachable from the module's globals and its own classes."""
+    found: dict[int, object] = {}
+    seen: set[int] = set()
+    pending = list(vars(module).values())
+    while pending:
+        obj = pending.pop()
+        if id(obj) in seen:
+            continue
+        seen.add(id(obj))
+        kind = type(obj)
+        if issubclass(kind, (staticmethod, classmethod)):
+            pending.append(obj.__func__)
+        elif issubclass(kind, type):
+            if obj.__module__ == module.__name__:
+                pending.extend(vars(obj).values())
+        elif callable(getattr(kind, "cache_clear", None)) or (
+            kind is types.FunctionType and callable(obj.__dict__.get("cache_clear"))
+        ):
+            found[id(obj)] = obj
+    return list(found.values())
 
 
 def _module_name(file: str) -> str:
