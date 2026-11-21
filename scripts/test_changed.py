@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from backend_import_graph import backend_graph, closure, module_name  # noqa: E402
+from backend_import_graph import backend_graph, closure, dependents, module_name  # noqa: E402
 from ci_changed import (  # noqa: E402
     DEPENDENCY_FILES,
     classify_paths,
@@ -55,8 +55,8 @@ FRONTEND_GLOBAL_INPUTS = (
 def select_backend_tests(paths: list[str], graph: dict[str, set[str]]) -> tuple[list[str], bool]:
     """Return (test files, fail_open) for a list of changed backend paths."""
     selected: set[str] = set()
-    closures = {
-        name: closure(graph, name) - {name} for name in graph
+    tests = {
+        name for name in graph
         if ":" not in name and name.startswith("tests.") and name.split(".")[-1].startswith("test_")
     }
     for raw in paths:
@@ -64,19 +64,19 @@ def select_backend_tests(paths: list[str], graph: dict[str, set[str]]) -> tuple[
         name = module_name(path)
         if name is None:
             return [], True
-        if name.startswith("tests."):
-            if Path(raw).name.startswith("test_") and raw.endswith(".py"):
-                if name not in graph:
-                    return [], True
-                selected.add(raw)
-                continue
-            # pytest hands a conftest's fixtures to tests that never import it.
-            shared = {name for name in graph if name.split(".")[-1] == "conftest"}
-            if name in shared or any(name in closure(graph, conftest) for conftest in shared):
+        if name.startswith("tests.") and Path(raw).name.startswith("test_") and raw.endswith(".py"):
+            if name not in graph:
                 return [], True
+            selected.add(raw)
+            continue
+        importers = dependents(graph, name)
+        # pytest hands a conftest's fixtures to tests that never import it.
+        if name.startswith("tests.") and any(
+            importer.split(".")[-1] == "conftest" and importer in graph for importer in importers
+        ):
+            return [], True
         affected = {
-            f"backend/{test_name.replace('.', '/')}.py"
-            for test_name, imports in closures.items() if name in imports
+            f"backend/{test_name.replace('.', '/')}.py" for test_name in tests & (importers - {name})
         }
         if not affected:
             return [], True
@@ -135,9 +135,7 @@ def is_frontend_test(path: str) -> bool:
 def select_frontend_tests(paths: list[str], graph: dict[str, set[str]]) -> tuple[list[str], bool]:
     """Return (test files, fail_open) for a list of changed frontend paths."""
     selected: set[str] = set()
-    closures = {
-        test: closure(graph, test) - {test} for test in graph if is_frontend_test(test)
-    }
+    tests = {test for test in graph if is_frontend_test(test)}
     for raw in paths:
         if raw in FRONTEND_GLOBAL_INPUTS or not raw.startswith("frontend/src/"):
             return [], True
@@ -149,9 +147,7 @@ def select_frontend_tests(paths: list[str], graph: dict[str, set[str]]) -> tuple
         if not raw.endswith((".ts", ".tsx", ".js", ".jsx")):
             # Styles, JSON fixtures, images: nothing here maps them to tests.
             return [], True
-        affected = {
-            test_path for test_path, imports in closures.items() if raw in imports
-        }
+        affected = tests & (dependents(graph, raw) - {raw})
         if not affected:
             return [], True
         selected.update(affected)
