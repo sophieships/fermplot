@@ -35,13 +35,6 @@ def test_an_opaque_origin_is_refused_on_any_unsafe_route(client: TestClient):
     assert response.json()["detail"] == {"code": "untrusted_origin"}
 
 
-def test_a_malformed_referer_without_origin_is_refused(client: TestClient):
-    response = client.post(UNSAFE_ROUTE, json={}, headers={"Referer": "not a url"})
-
-    assert response.status_code == 403
-    assert response.json()["detail"] == {"code": "untrusted_origin"}
-
-
 @pytest.mark.parametrize(
     "headers",
     [

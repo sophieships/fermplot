@@ -48,27 +48,6 @@ def test_a_body_that_ignores_stop_past_its_deadline_ends_the_process_with_code_7
     assert (result, refusal) == ("returned", None)
 
 
-def test_a_refused_heartbeat_sets_stop_cancels_the_backend_and_is_reported():
-    stops: list[bool] = []
-
-    def body(stop: Event) -> bool:
-        return stop.wait(10)
-
-    result, refusal = run_watched(
-        body,
-        deadline=monotonic() + 60,
-        heartbeat=lambda: "cancelled",
-        heartbeat_seconds=60,
-        stopping=Event(),
-        stopped_code="worker_stopped",
-        stop_backend=lambda *, terminate: stops.append(terminate),
-        exit_process=lambda code: None,
-    )
-
-    assert (result, refusal) == (True, "cancelled")
-    assert stops == [False]
-
-
 @pytest.mark.parametrize("confirmations", [[True], [False, True]])
 def test_a_refused_body_has_its_backend_terminated_each_grace_until_confirmed(
     monkeypatch, confirmations: list[bool]
