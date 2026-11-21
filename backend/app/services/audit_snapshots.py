@@ -7,7 +7,6 @@ from enum import StrEnum
 from typing import NotRequired, TypeAlias, TypedDict, cast
 from uuid import UUID
 
-import numpy as np
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -26,17 +25,6 @@ from app.models.domain import (
 JsonValue: TypeAlias = (
     str | int | float | bool | None | Mapping[str, "JsonValue"] | Sequence["JsonValue"]
 )
-
-
-def json_safe(value: object) -> JsonValue:
-    """Convert mappings, tuples and numpy scalars to plain JSON values."""
-    if isinstance(value, Mapping):
-        return {str(key): json_safe(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [json_safe(item) for item in value]
-    if isinstance(value, np.generic):
-        return cast(JsonValue, value.item())
-    return cast(JsonValue, value)
 
 
 class MeasurementSnapshot(TypedDict):
