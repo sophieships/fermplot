@@ -26,11 +26,14 @@ jobs:
           POSTGRES_PASSWORD: fermplot_ci_9f8a2b3c7d
         ports:
           - 5432
+        # The job starts when the first probe passes, so a short interval keeps the
+        # wait for the container short. The probe uses TCP because the image's first-start
+        # server, which stops again, listens on the socket only.
         options: >-
-          --health-cmd "pg_isready -U fermplot -d fermplot_test"
-          --health-interval 10s
+          --health-cmd "pg_isready -h 127.0.0.1 -U fermplot -d fermplot_test"
+          --health-interval 1s
           --health-timeout 5s
-          --health-retries 5
+          --health-retries 30
     env:
       CONTRACT_EXAMPLES: "100"
       CI_INTEGRATION_WORKERS: ${{ vars.CI_HOSTED == 'true' && '2' || '4' }}
