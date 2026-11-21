@@ -65,6 +65,27 @@ def closure(graph: dict[str, set[str]], start: str) -> set[str]:
     return seen
 
 
+def dependents(graph: dict[str, set[str]], target: str) -> set[str]:
+    """Return every module whose ``closure`` contains ``target``, ``target`` included."""
+    reverse: dict[str, set[str]] = {}
+    for name, imports in graph.items():
+        for imported in imports:
+            reverse.setdefault(imported, set()).add(name)
+    for name in {*graph, *(imported for imports in graph.values() for imported in imports)}:
+        while "." in name:
+            parent = name.rsplit(".", 1)[0]
+            reverse.setdefault(parent, set()).add(name)
+            name = parent
+    seen = {target}
+    stack = [target]
+    while stack:
+        for importer in reverse.get(stack.pop(), ()):
+            if importer not in seen:
+                seen.add(importer)
+                stack.append(importer)
+    return seen
+
+
 def backend_graph() -> dict[str, set[str]]:
     """Map backend modules and pytest fixtures to their tracked dependencies."""
     graph: dict[str, set[str]] = {}
