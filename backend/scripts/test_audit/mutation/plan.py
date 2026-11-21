@@ -185,9 +185,10 @@ def split(plan: Plan, shards: int) -> list[Plan]:
 
 
 def write_plan(plan: Plan, out: Path, shards: int = 1) -> list[Path]:
-    """Write the plan (or its shards), a pytest ``.args`` file for each, and ``mutants.jsonl``.
+    """Write the plan (or its shards) and a pytest ``.args`` file for each.
 
-    Shards of ``plan.json`` are ``plan.0.json``, ``plan.1.json``, and so on.
+    Shards of ``plan.json`` are ``plan.0.json``, ``plan.1.json``, and so on. The plugin
+    writes ``mutants.jsonl`` beside each run's results.
     """
     out.parent.mkdir(parents=True, exist_ok=True)
     parts = split(plan, shards) if shards > 1 else [plan]
@@ -199,10 +200,6 @@ def write_plan(plan: Plan, out: Path, shards: int = 1) -> list[Path]:
         functions = sorted({test.partition("[")[0] for test in part.runs})
         path.with_suffix(".args").write_text("".join(f"{f}\n" for f in functions), "utf-8")
         written.append(path)
-    with out.with_name(f"{out.stem}.mutants.jsonl").open("w", encoding="utf-8") as handle:
-        for mutant_id in sorted(plan.mutants):
-            json.dump(plan.mutants[mutant_id].record(), handle, separators=(",", ":"))
-            handle.write("\n")
     return written
 
 

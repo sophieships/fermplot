@@ -139,13 +139,9 @@ def test_written_shards_carry_their_mutants_and_pytest_arguments(tmp_path):
     args = {line for path in written for line in path.with_suffix(".args").read_text().split()}
     referenced = {m for part in loaded for run in part["runs"] for m in run["mutants"]}
     mutants = {row["id"] for part in loaded for row in part["mutants"]}
-    listed = [
-        json.loads(line)["id"]
-        for line in (tmp_path / "out" / "plan.mutants.jsonl").read_text().splitlines()
-    ]
     assert len(written) == 2
     assert args == {"tests/test_a.py::test_x", "tests/test_a.py::test_y"}
-    assert referenced == mutants == set(plan.mutants) == set(listed)
+    assert referenced == mutants == set(plan.mutants)
 
 
 def test_cli_plans_from_line_tests_json(tmp_path, monkeypatch, capsys):
