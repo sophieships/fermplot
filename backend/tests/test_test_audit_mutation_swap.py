@@ -111,6 +111,24 @@ def test_closures_built_before_the_swap_run_the_mutated_code(synthetic, tmp_path
     assert module.add_three(1) == 4
 
 
+def test_closures_made_after_the_first_activation_run_the_mutated_code(synthetic, tmp_path):
+    module, file, source = synthetic("""
+        def make_adder(n):
+            def add(x):
+                return x + n
+            return add
+    """)
+    swapper = Swapper(tmp_path)
+    mutants = mutants_of(file, source, "make_adder")
+    swapper.activate(mutants[0]).restore()
+    add_three = module.make_adder(3)
+
+    observed = under_each(swapper, mutants, lambda: add_three(1))
+
+    assert -2 in observed
+    assert add_three(1) == 4
+
+
 def test_a_retained_function_from_an_older_body_keeps_its_code(synthetic, tmp_path):
     module, file, source = synthetic("""
         def bump(value):

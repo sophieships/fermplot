@@ -76,7 +76,7 @@ class Swapper:
     def activate(self, mutant: Mutant) -> Activation:
         """Swap ``mutant`` into every live function built from its target.
 
-        Closures that the target created before the swap get the mutated nested code too.
+        Closures that the target created get the mutated nested code too.
 
         Raises:
             MutantError: The live code does not match the source, or a swap is impossible.
@@ -94,18 +94,8 @@ class Swapper:
         if not live:
             raise MutantError(f"no live function matches {mutant.function} in the source")
         index = self._current_index()
-        mutated_nested = _nested_codes(compiled.mutated)
-        plan: list[tuple[types.FunctionType, types.CodeType, types.CodeType]] = []
-        for code in live:
-            plan.extend((f, code, compiled.mutated) for f in _alive(index, code))
-            for nested_key, nested in _nested_codes(code).items():
-                closures = _alive(index, nested)
-                replacement = mutated_nested.get(nested_key)
-                if not closures or replacement is None:
-                    continue
-                if replacement.co_freevars != nested.co_freevars:
-                    raise MutantError(f"free variables of {nested.co_qualname} differ")
-                plan.extend((f, nested, replacement) for f in closures)
+        plan = [(f, code, compiled.mutated) for code in live for f in _alive(index, code)]
+        plan.extend(_closure_swaps(live, compiled))
         activation = Activation([])
         try:
             for function, original, replacement in plan:
@@ -294,6 +284,31 @@ def _nested_codes(code: types.CodeType) -> dict[tuple[str, int, int], types.Code
                 found[(const.co_qualname, const.co_firstlineno, ordinal)] = const
                 pending.append(const)
     return found
+
+
+def _closure_swaps(
+    live: list[types.CodeType], compiled: _Compiled
+) -> list[tuple[types.FunctionType, types.CodeType, types.CodeType]]:
+    """Return a swap for every live closure whose nested code the mutation changed.
+
+    Closures come and go between runs, so they are looked up now and not in the index.
+    """
+    before = _nested_codes(compiled.original)
+    after = _nested_codes(compiled.mutated)
+    changed: dict[int, tuple[types.CodeType, types.CodeType]] = {}
+    for code in live:
+        for key, nested in _nested_codes(code).items():
+            replacement = after.get(key)
+            if replacement is not None and replacement != before.get(key):
+                changed[id(nested)] = (nested, replacement)
+    swaps = []
+    for obj in gc.get_objects() if changed else []:
+        if type(obj) is types.FunctionType and id(obj.__code__) in changed:
+            nested, replacement = changed[id(obj.__code__)]
+            if replacement.co_freevars != nested.co_freevars:
+                raise MutantError(f"free variables of {nested.co_qualname} differ")
+            swaps.append((obj, nested, replacement))
+    return swaps
 
 
 def _module_name(file: str) -> str:
