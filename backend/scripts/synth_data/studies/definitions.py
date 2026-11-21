@@ -2,7 +2,7 @@
 
 Each study lists its factors (with the ``RunRecipe`` field a factor drives), the unit grid
 with roles, replicate groups and blocks, planned values, references, responses and the
-lifecycle target. ``sidecar_studies()`` renders the same data as ``studies.json`` models
+lifecycle target. ``sidecar_study()`` renders one study as its ``studies.json`` model
 (``app.db.corpus.studies``), with ``recorded`` left null until generation fills it.
 
 Calendar: ``run_start_day`` is an offset the corpus loader places on the calendar; day 0
@@ -973,11 +973,6 @@ STUDY_CONSTANTS: dict[str, dict[str, Any]] = {
     CHO_FEED_DOE.key: CHO_FEED_CONSTANTS,
     ECOLI_SCALE_UP.key: SCALE_UP_CONSTANTS,
 }
-
-
-def sidecar_studies() -> list[StudyDefinition]:
-    """Render every study as ``studies.json`` models with ``recorded`` still null."""
-    return [sidecar_study(spec) for spec in STUDIES]
 
 
 def sidecar_study(spec: StudySpec) -> StudyDefinition:
