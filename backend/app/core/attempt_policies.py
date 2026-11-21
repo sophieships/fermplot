@@ -60,18 +60,6 @@ def capped_backoff(attempt: int, *, base: int, factor: int, cap: int) -> int:
     return min(base * factor ** max(attempt - 1, 0), cap)
 
 
-def decide(policy: FamilyPolicy, attempt: int, *, retryable: bool = True) -> int | None:
-    """Return the seconds to wait before the attempt after ``attempt``, or None when none runs."""
-    if not retryable or attempt >= policy.max_attempts:
-        return None
-    return capped_backoff(
-        attempt,
-        base=policy.backoff_base_seconds,
-        factor=policy.backoff_factor,
-        cap=policy.backoff_cap_seconds,
-    )
-
-
 # The lease is renewed every third of its length, so ingestion has no heartbeat of
 # its own. A preview's heartbeat is short because it is also how its cancellation is seen.
 FAMILY_POLICIES: Mapping[str, FamilyPolicy] = MappingProxyType({
