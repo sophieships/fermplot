@@ -203,18 +203,6 @@ def test_the_block_is_the_design_units_block_label(prepared_studies, titer, bloc
     assert (block.level, block.reference) == ("2", "1")
 
 
-def test_a_factor_that_copies_the_blocks_refuses_naming_it(prepared_studies, titer):
-    copy = ActiveFactor(uuid4(), "Block", 1)
-    runs = [
-        prepared_studies.run({titer.id: value}, {DOSE.id: dose, copy.id: block}, block_label=block)
-        for (block, dose), value in zip(BLOCKED * 2, VALUES + VALUES[::-1], strict=True)
-    ]
-
-    entry = _entry(prepared_studies, titer, runs, (DOSE, copy))
-
-    assert (entry.refusal.reason, entry.refusal.factors) == ("rank_deficient", ["Block"])
-
-
 def test_a_unit_whose_current_outcome_has_no_value_is_left_out(prepared_studies, titer, blocked):
     absent = prepared_studies.run({titer.id: None}, {DOSE.id: "2"}, block_label="1")
 

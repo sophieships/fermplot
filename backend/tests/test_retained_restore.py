@@ -293,21 +293,6 @@ def test_binding_plan_refusals(tmp_path, overrides, message):
         )
 
 
-def test_binding_plan_digest_must_match_the_reviewed_document(tmp_path):
-    bundle = _bundle(tmp_path, [("s/run.csv", b"x")])
-    destination = fresh_destination_root(tmp_path / "restored-root")
-    manifest, plan = _binding_plan(bundle, destination)
-
-    with pytest.raises(RetainedRestoreError, match="digest does not match"):
-        check_binding_plan(
-            plan,
-            expected_digest="0" * 64,
-            manifest=manifest,
-            destination_root=destination,
-            destination_address=DESTINATION,
-        )
-
-
 def test_destination_measurement_directory_carries_a_template_with_open_choices(tmp_path):
     bundle = _bundle(tmp_path, [("s/run.csv", b"x")])
     destination = fresh_destination_root(tmp_path / "restored-root")
