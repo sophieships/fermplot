@@ -24,11 +24,6 @@ class RunSummaryQuality(BaseModel):
     suspect: int = Field(ge=0)
     bad: int = Field(ge=0)
 
-    @property
-    def total(self) -> int:
-        """Every curated measurement the run holds."""
-        return self.good + self.suspect + self.bad
-
 
 class RunSummarySparkline(BaseModel):
     """One run's headline-metric trend, decimated for a 40x16 mark."""
