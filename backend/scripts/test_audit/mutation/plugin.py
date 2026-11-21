@@ -277,8 +277,9 @@ def _unbracketed(args: list[str]) -> list[str]:
     """Drop parameter ids from node-id arguments, since every run gains another parameter."""
     seen: dict[str, None] = {}
     for arg in args:
-        if "::" in arg and arg.endswith("]") and "[" in arg.rpartition("::")[2]:
-            arg = arg[: arg.rindex("::") + 2] + arg.rpartition("::")[2].partition("[")[0]
+        node, bracket, _ = arg.partition("[")
+        if bracket and "::" in node and arg.endswith("]"):
+            arg = node
         seen.setdefault(arg, None)
     return list(seen)
 

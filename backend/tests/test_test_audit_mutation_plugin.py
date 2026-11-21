@@ -270,6 +270,28 @@ def test_bracketed_node_ids_select_only_the_planned_parameter(project, pytester,
     assert len(rows) == len(plan.runs["test_calc.py::test_add_twice[1]"]) + 1
 
 
+def test_a_node_id_whose_parameter_holds_a_double_colon_still_runs(project, pytester, monkeypatch):
+    pytester.makepyfile(
+        test_ids="""
+import pytest
+
+import calc
+
+
+@pytest.mark.parametrize("spec", ["metric::last"])
+def test_spec(spec):
+    assert calc.add(1, 1) == 2
+"""
+    )
+    test = "test_ids.py::test_spec[metric::last]"
+    plan = add_mutants_against(project, pytester, [test])
+
+    _, rows = run(pytester, monkeypatch, plan, test)
+
+    assert {row["test"] for row in rows} == {test}
+    assert len(rows) == len(plan.runs[test]) + 1
+
+
 def test_runs_under_xdist_write_every_row_once(project, pytester, monkeypatch):
     monkeypatch.setenv("PYTHONPATH", str(BACKEND))
     plan = pseudo_plan(project, pytester.path, first=5)
