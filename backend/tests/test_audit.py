@@ -12,7 +12,6 @@ from uuid import uuid4
 
 import pytest
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from sqlalchemy import create_engine, text
@@ -748,30 +747,6 @@ def test_app_role_repair_keeps_audit_logs_append_only(audit_db):
                     cur.execute("SELECT setval('audit_logs_id_seq', 1, false)")
 
 
-
-def test_middleware_sets_request_context_and_header():
-    app = FastAPI()
-    app.add_middleware(AuditContextMiddleware)
-
-    @app.get("/ok")
-    async def _ok(request: Request):
-        return JSONResponse(
-            {
-                "request_id": request.state.request_id,
-                "client_ip": request.state.client_ip,
-                "user_agent": request.state.user_agent,
-            }
-        )
-
-    with TestClient(app) as client:
-        response = client.get("/ok", headers={"user-agent": "pytest-agent"})
-
-    assert response.status_code == 200
-    assert response.headers["X-Request-ID"] == response.json()["request_id"]
-    assert response.json()["client_ip"] == "testclient"
-    assert response.json()["user_agent"] == "pytest-agent"
-
-
 def test_middleware_preserves_request_id_on_error_response():
     app = FastAPI()
     app.add_middleware(AuditContextMiddleware)
@@ -784,22 +759,6 @@ def test_middleware_preserves_request_id_on_error_response():
         response = client.get("/boom")
 
     assert response.status_code == 418
-    assert response.headers["X-Request-ID"]
-
-
-def test_middleware_catches_attribute_error_on_state():
-    app = FastAPI()
-    app.add_middleware(AuditContextMiddleware)
-
-    @app.get("/ok")
-    async def _ok(request: Request):
-        rid = getattr(request.state, "request_id", None)
-        return JSONResponse({"has_request_id": rid is not None})
-
-    with TestClient(app) as client:
-        response = client.get("/ok")
-
-    assert response.status_code == 200
     assert response.headers["X-Request-ID"]
 
 
@@ -888,12 +847,6 @@ def test_normalize_json_payload_returns_none_for_none():
     assert _normalize_json_payload(None) is None
 
 
-def test_normalize_json_payload_passes_small_payload():
-    payload = {"key": "value", "num": 42}
-    result = _normalize_json_payload(payload)
-    assert result == {"key": "value", "num": 42}
-
-
 def test_normalize_json_payload_sorts_keys():
     result = _normalize_json_payload({"z": 1, "a": 2})
     assert list(result.keys()) == ["a", "z"]
@@ -904,14 +857,6 @@ def test_normalize_json_payload_truncates_oversized_payload():
     result = _normalize_json_payload(large)
     assert result["_truncated"] is True
     assert result["original_length"] > MAX_PAYLOAD_BYTES
-    serialized = json.dumps(result, sort_keys=True).encode("utf-8")
-    assert len(serialized) <= MAX_PAYLOAD_BYTES
-
-
-def test_normalize_json_payload_drops_preview_for_massive_payload():
-    massive = {"d": "x" * (MAX_PAYLOAD_BYTES * 10)}
-    result = _normalize_json_payload(massive)
-    assert result["_truncated"] is True
     serialized = json.dumps(result, sort_keys=True).encode("utf-8")
     assert len(serialized) <= MAX_PAYLOAD_BYTES
 

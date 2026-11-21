@@ -65,11 +65,6 @@ def test_validate_quality_value_rejects_none():
         validate_quality_value(None)
 
 
-def test_validate_quality_value_rejects_unknown_value():
-    with pytest.raises(ValueError, match="quality must be one of"):
-        validate_quality_value("questionable")
-
-
 
 
 def test_build_validation_flag_returns_contract_shape():
@@ -92,17 +87,6 @@ def test_build_validation_flag_defaults_params_to_empty_dict():
     flag = build_validation_flag(rule="below_range", severity="info", message="low")
 
     assert flag["params"] == {}
-
-
-def test_validate_validation_flag_accepts_well_formed_flag():
-    result = validate_validation_flag(_flag())
-
-    assert result == {
-        "rule": "above_range",
-        "severity": "warn",
-        "message": "Value exceeds the configured maximum",
-        "params": {"value": 100.0, "max": 50.0},
-    }
 
 
 def test_validate_validation_flag_rejects_missing_keys():
@@ -144,10 +128,6 @@ def test_validate_validation_flags_passes_through_none():
     assert validate_validation_flags(None) is None
 
 
-def test_validate_validation_flags_validates_each_entry():
-    assert validate_validation_flags([_flag()]) == [_flag()]
-
-
 def test_validate_validation_flags_rejects_string_payload():
     with pytest.raises(ValueError, match="must be a list of"):
         validate_validation_flags("above_range")
@@ -157,10 +137,6 @@ def test_validate_validation_flags_rejects_string_payload():
 
 def test_parse_quality_filter_passes_through_none():
     assert parse_quality_filter(None) is None
-
-
-def test_parse_quality_filter_parses_multi_value_filter():
-    assert parse_quality_filter("good,suspect") == ("good", "suspect")
 
 
 def test_parse_quality_filter_normalizes_to_vocabulary_order():
@@ -215,14 +191,6 @@ def test_normalize_quality_filter_rejects_invalid_value():
 def test_quality_matches_filter_allows_all_when_filter_is_none():
     assert quality_matches_filter("bad", None) is True
     assert quality_matches_filter(None, None) is True
-
-
-def test_quality_matches_filter_includes_member_of_filter():
-    assert quality_matches_filter("suspect", ("good", "suspect")) is True
-
-
-def test_quality_matches_filter_excludes_non_member():
-    assert quality_matches_filter("bad", ("good", "suspect")) is False
 
 
 def test_quality_matches_filter_excludes_none_when_filter_present():

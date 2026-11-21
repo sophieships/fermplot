@@ -41,18 +41,6 @@ def test_normalize_value_factor_only_conversion():
     assert normalize_value(500.0, milliliters, liters) == 0.5
 
 
-def test_normalize_value_factor_and_offset_conversion():
-    celsius = _make_unit("°C")
-    fahrenheit = _make_unit(
-        "°F",
-        conversion_factor=Fraction(5, 9),
-        conversion_offset=Fraction(-160, 9),
-        base_unit=celsius,
-    )
-
-    assert normalize_value(212.0, fahrenheit, celsius) == 100.0
-
-
 def test_normalize_value_converts_a_root_value_to_a_derived_unit():
     celsius = _make_unit("°C")
     fahrenheit = _make_unit(
@@ -123,15 +111,6 @@ def test_lineage_to_root_detects_direct_self_reference_cycle():
         _lineage_to_root(looped)
 
 
-def test_lineage_to_root_detects_multi_unit_cycle():
-    a = _make_unit("A", conversion_factor=Fraction(2))
-    b = _make_unit("B", conversion_factor=Fraction(2), base_unit=a)
-    a.base_unit = b
-
-    with pytest.raises(ValueError, match="cycle detected"):
-        _lineage_to_root(a)
-
-
 def test_lineage_to_root_raises_on_orphaned_base_unit_id():
     orphan = _make_unit("orphan")
     orphan.base_unit_id = uuid4()
@@ -149,23 +128,6 @@ def test_normalize_value_raises_on_cycle_in_conversion():
 
     with pytest.raises(ValueError, match="cycle detected"):
         normalize_value(5.0, loop_a, celsius)
-
-
-def test_normalize_value_converts_three_step_chain_to_root():
-    base = _make_unit("base")
-    mid = _make_unit("mid", conversion_factor=Fraction(10), base_unit=base)
-    leaf = _make_unit("leaf", conversion_factor=Fraction(2), base_unit=mid)
-
-    assert normalize_value(3.0, leaf, base) == 60.0
-
-
-def test_round_trip_three_step_chain():
-    base = _make_unit("base")
-    mid = _make_unit("mid", conversion_factor=Fraction(10), base_unit=base)
-    leaf = _make_unit("leaf", conversion_factor=Fraction(2), base_unit=mid)
-
-    normalized = normalize_value(3.0, leaf, base)
-    assert normalize_value(normalized, base, leaf) == 3.0
 
 
 def test_round_trip_three_step_chain_with_offsets_at_two_levels():

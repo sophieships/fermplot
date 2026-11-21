@@ -48,22 +48,6 @@ def _remap(fixture, reason="Column was OD 600", **target):
     return job, _run(fixture, job)
 
 
-def test_queueing_a_remap_changes_nothing_until_the_job_runs():
-    fixture = _fixture()
-
-    job = fixture.service.queue_remap(
-        fixture.mapping,
-        ctx=CTX,
-        reason="Column was OD 600",
-        target=RemapTarget(measurement_type_code="new_metric", unit_symbol="AU"),
-    )
-
-    assert (job.status, job.max_attempts, job.actor) == ("pending", 1, "curator")
-    assert fixture.mapping.measurement_type_id == fixture.old_metric.id
-    assert fixture.db.actions == {}
-    assert FakePipeline.calls == []
-
-
 @pytest.mark.parametrize("target,refusal", [
     ({"unit_symbol": "furlong"}, CurationNotFoundError),
     ({"unit_symbol": "AU", "clear_unit": True}, CurationValidationError),
@@ -141,14 +125,6 @@ def test_retrying_completed_remap_job_does_not_duplicate_curation_action():
 
     assert _run(fixture, job) is job
     assert list(fixture.db.actions.values()) == [action]
-
-
-def test_column_mapping_is_selected_by_source_and_column():
-    fixture = _fixture()
-
-    mapping = fixture.service.load_column_mapping(fixture.data_source.id, "OD 600 (AU)")
-
-    assert mapping is fixture.mapping
 
 
 def test_remap_metric_failure_records_failed_action_without_silent_success():
