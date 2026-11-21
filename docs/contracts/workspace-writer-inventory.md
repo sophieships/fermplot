@@ -294,7 +294,7 @@ through `app/services/correction_service.py` and change no measurement row. ADR-
 - `RunMetric` (`run_metrics`) has no writer. Any future writer derives the run from
   workspace context.
 - `db/operator_database.py` only reads; `db/test_database.py` manages disposable test
-  databases; `scripts/convert_sample_time_to_datetime.py` touches files only.
+  databases.
 
 ## Enforced elsewhere
 
