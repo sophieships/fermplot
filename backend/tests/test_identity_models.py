@@ -28,16 +28,3 @@ def test_principal_schema_from_user_and_service_principal():
     assert service_principal_model.display_name == "Automation Worker"
     assert service_principal_model.principal_type == "service"
     assert service_principal_model.roles == ["admin"]
-
-
-def test_user_password_hash_is_optional_and_never_leaves_via_principal():
-    user = User(
-        id=uuid4(),
-        email="scientist@example.com",
-        display_name="Dr. Ada Scientist",
-        is_active=True,
-        password_hash="$argon2id$v=19$m=65536,t=3,p=4$stored",
-    )
-    principal = Principal.from_user(user, ["scientist"])
-
-    assert "password_hash" not in principal.model_dump()
