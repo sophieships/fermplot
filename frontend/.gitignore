@@ -8,6 +8,7 @@ dist
 
 # Testing
 coverage
+.stryker-tmp
 
 # Performance results (generated)
 scripts/performance/results
