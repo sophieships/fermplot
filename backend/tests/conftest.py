@@ -29,6 +29,8 @@ from app.db.test_database import (  # noqa: E402
     validate_test_upload_storage_path,
 )
 
+pytest_plugins = ["tests.core_selection"]
+
 _DUMMY_DATABASE_URL = "postgresql+psycopg://test:test@localhost:5532/test"
 _CONFIGURED_UPLOAD_PATH = os.getenv("FERMPLOT_TEST_UPLOAD_STORAGE_DIR")
 if _CONFIGURED_UPLOAD_PATH:
