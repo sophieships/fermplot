@@ -90,7 +90,7 @@ class Swapper:
         if Path(filename).resolve() != compiled.path.resolve():
             raise MutantError(f"{compiled.module} is loaded from {filename}")
         key = (filename, compiled.original.co_qualname, compiled.original.co_firstlineno)
-        live = [code for code in self._codes(key) if code.co_code == compiled.original.co_code]
+        live = [code for code in self._codes(key) if code == compiled.original]
         if not live:
             raise MutantError(f"no live function matches {mutant.function} in the source")
         index = self._current_index()

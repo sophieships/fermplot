@@ -111,6 +111,25 @@ def test_closures_built_before_the_swap_run_the_mutated_code(synthetic, tmp_path
     assert module.add_three(1) == 4
 
 
+def test_a_retained_function_from_an_older_body_keeps_its_code(synthetic, tmp_path):
+    module, file, source = synthetic("""
+        def bump(value):
+            return value + 1000
+    """)
+    stale = module.bump
+    updated = source.replace("1000", "20000")
+    (tmp_path / file).write_text(updated)
+    importlib.reload(module)
+    swapper = Swapper(tmp_path)
+
+    observed = under_each(
+        swapper, mutants_of(file, updated, "bump"), lambda: (stale(3), module.bump(3))
+    )
+
+    assert {old for old, _ in observed} == {1003}
+    assert all(new != 20003 for _, new in observed)
+
+
 def test_cached_results_are_cleared_on_apply_and_on_restore(synthetic, tmp_path):
     module, file, source = synthetic("""
         import functools
