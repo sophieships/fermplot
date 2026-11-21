@@ -268,6 +268,9 @@ def gate(paths: list[str], dry_run: bool, *, sensitive_runs_full_lanes: bool = T
             int(env["CI_INTEGRATION_WORKERS"]) + int(env.get("CI_VITEST_WORKERS", "2"))
         )
     env["TEST_PATHS"] = " ".join(t.removeprefix("backend/") for t in sorted({*core, *selected}))
+    env["CORE_ONLY_TEST_PATHS"] = " ".join(
+        t.removeprefix("backend/") for t in sorted(set(core) - set(selected))
+    )
     if frontend_tests:
         env["FRONTEND_TEST_PATHS"] = " ".join(
             shlex.quote(t.removeprefix("frontend/")) for t in frontend_tests

@@ -30,7 +30,9 @@ needs fixing.
   When `make test-changed` says core only or static checks only, run the test files
   that cover your change with `make test-integration`, `make test-unit` or
   `make test-frontend` and `TEST_PATHS` or `FRONTEND_TEST_PATHS`.
-  An invariant every pull request must keep is a test module marked `pytest.mark.core`.
+  An invariant every pull request must keep is a test, class or module marked
+  `pytest.mark.core`; the gate runs the file's unmarked tests only when the diff selects
+  the file.
   When the train's run or main fails because of a pull request that passed its gate, add the narrowest
   missing `core` test, never a `SENSITIVE` prefix.
 - Main's state never blocks a pull request; a failing `CI success` means the pull
