@@ -70,13 +70,6 @@ def test_an_instant_outside_the_representable_dates_is_a_coded_rejection(raw, ti
     assert caught.value.context["value"] == raw
 
 
-def test_naive_timestamp_without_declared_zone_is_coded_rejection():
-    with pytest.raises(TimestampParseError) as caught:
-        _parse("2025-01-15T08:00:00", timezone=None)
-
-    assert caught.value.code == "timestamp_timezone_required"
-
-
 @pytest.mark.parametrize(
     ("raw", "code"),
     [

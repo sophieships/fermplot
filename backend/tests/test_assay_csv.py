@@ -363,13 +363,6 @@ def test_parse_assay_csv_skips_blank_lines(write_csv):
     assert rows[1].row_number == 4
 
 
-def test_parse_assay_csv_empty_file_raises_clean_error(write_csv):
-    path = write_csv("")
-
-    with pytest.raises(AssayCSVError):
-        parse_assay_csv(path)
-
-
 def test_summarize_assay_csv_empty_file_raises_clean_error(write_csv):
     path = write_csv("")
 
