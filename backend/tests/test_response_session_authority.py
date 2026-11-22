@@ -4,15 +4,19 @@ from datetime import datetime, timedelta, timezone
 from time import sleep
 
 import pytest
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
-from app.models.domain import SessionRevocationReason, User
+from app.core.clock import statement_time
+from app.core.tokens import session_ttl
+from app.models.domain import SessionRevocationReason, User, UserSession
 from app.services.sessions import (
     revoke_session,
     rotate_session,
     session_from_refresh_cookie,
     start_session,
 )
+from app.workers import response_control
 from tests.response_fixtures import response_job
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 from tests.test_response_history import _admit, _execute
@@ -70,4 +74,35 @@ def test_a_job_whose_session_signed_out_before_publication_is_refused(history_fi
     subject, job = response_job(fixture.engine)
     assert (job.state, job.error_code, subject.analysis_run_id) == (
         "failed", "authority_revoked", None
+    )
+
+
+def test_a_job_whose_session_lifetime_ends_during_publication_is_refused(
+    history_fixture, monkeypatch
+):
+    fixture = history_fixture
+    _signed_in(fixture, access_seconds=900)
+    _admit(fixture)
+    publish = response_control.publish_job_outcome
+    reached = []
+
+    def lifetime_ends(db, *args):
+        reached.append(fixture.actor.session_id)
+        db.execute(
+            update(UserSession)
+            .where(UserSession.id == fixture.actor.session_id)
+            .values(created_at=statement_time() - session_ttl())
+        )
+        return publish(db, *args)
+
+    monkeypatch.setattr(response_control, "publish_job_outcome", lifetime_ends)
+    refused, _ = _execute(fixture)
+
+    assert reached == [fixture.actor.session_id]
+    assert refused.code == "authority_revoked"
+    subject, job = response_job(fixture.engine)
+    assert (job.state, job.error_code, subject.analysis_run_id) == (
+        "failed",
+        "authority_revoked",
+        None,
     )

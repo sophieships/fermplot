@@ -215,6 +215,26 @@ def test_a_revision_names_the_record_revision_it_follows_and_a_retired_profile_t
     assert _profile(client, headers, profile_id)["retired_at"] is not None
 
 
+def test_a_retried_proposal_replays_though_the_revision_it_named_is_now_stale(profiling, client):
+    headers = profiling.session()
+    staged_id = _staged(client, headers, "reader.csv", PLAIN_CSV)
+    profile_id, _ = _approved_revision(client, headers, staged_id)
+    revisions = f"/api/source-profiles/{profile_id}/revisions"
+    body = {"source_file_id": staged_id, "timezone": "UTC", "layout": PROFILE_LAYOUT}
+    etag = client.get(f"/api/source-profiles/{profile_id}", headers=headers).headers["ETag"]
+    sent = keyed({**headers, "If-Match": etag})
+
+    proposed = client.post(revisions, json=body, headers=sent)
+    retried = client.post(revisions, json=body, headers=sent)
+
+    assert proposed.status_code == 201, proposed.text
+    assert (retried.status_code, retried.headers.get("Command-Replayed")) == (201, "true")
+    assert retried.json()["result"] == proposed.json()["result"]
+    assert [
+        row["revision_number"] for row in _profile(client, headers, profile_id)["revisions"]
+    ] == [2, 1]
+
+
 def test_a_viewer_reads_profiles_and_a_principal_off_a_session_never_approves(
     profiling, client
 ):
