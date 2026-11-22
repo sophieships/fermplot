@@ -68,6 +68,7 @@ def create_sample(
 
     Raises:
         SampleCodeExists: The run already has a sample with this code.
+        ElapsedHoursDisagree: The supplied hours disagree with the timestamp.
     """
     run = locked_run(db, context, run_id)
     duplicate = (
