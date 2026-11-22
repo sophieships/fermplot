@@ -16,7 +16,12 @@ from app.schemas.artifact_templates import (
     TemplatePreviewRead,
 )
 from app.schemas.artifacts import PAYLOAD_SCHEMA_BUILD, RENDERER_PROFILE
-from app.schemas.boards import BoardCitationWrite, BoardCreate, BoardItemWrite
+from app.schemas.boards import (
+    BoardCitationWrite,
+    BoardCreate,
+    BoardItemLayout,
+    BoardItemWrite,
+)
 from app.services import artifacts as artifact_service
 from app.services import boards as board_service
 from app.services.artifact_kinds import prepare_artifact
@@ -29,13 +34,13 @@ def preview_template(prepared: PreparedTemplate) -> TemplatePreviewRead:
     """Report the whole prepared template; no artifact, board or domain row exists."""
     template = prepared.template
     items = []
-    for item in template.items:
+    for item in prepared.items:
         if item.kind == NARRATIVE_KIND:
             items.append(
                 TemplatePreviewItem(
                     item_key=item.item_key,
                     kind=item.kind,
-                    title=f"{prepared.values['title']}: {item.title}",
+                    title=f"{prepared.values['title']}: {item.caption}",
                     payload=None,
                     payload_bytes=prepared.narrative_bytes,
                     warnings=[],
@@ -93,7 +98,7 @@ def instantiate_template(
         for item_key in prepared.evidence_keys
     }
     db.flush()
-    for item in template.items:
+    for item in prepared.items:
         if item.kind != NARRATIVE_KIND:
             continue
         spec = narrative_spec(item, prepared.values, published)
@@ -108,7 +113,8 @@ def instantiate_template(
             BoardItemWrite(
                 item_key=item.item_key,
                 artifact_id=published[item.item_key].id,
-                caption=item.title,
+                caption=item.caption,
+                layout=BoardItemLayout(column_span=item.column_span),
                 citations=[
                     BoardCitationWrite(
                         evidence_item_key=key,
@@ -117,7 +123,7 @@ def instantiate_template(
                     for key in item.cites
                 ],
             )
-            for item in template.items
+            for item in prepared.items
         ],
     )
     board = board_service.create_board(
@@ -128,7 +134,7 @@ def instantiate_template(
             db,
             context.workspace_id,
             document,
-            slots={item.item_key: item.item_key for item in template.items},
+            slots={item.item_key: item.source.item_key for item in prepared.items},
         ),
         template=board_service.TemplateOrigin(
             key=template.key,
