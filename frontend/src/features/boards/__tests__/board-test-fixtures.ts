@@ -229,7 +229,7 @@ export function studyResponseTemplate(): TemplateRead {
     key: 'study-response-review:v2',
     version: 2,
     hash: TEMPLATE_HASH,
-    title: 'Study response table with one indicator per block',
+    title: 'Study response table with indicators',
     description: 'The prepared response table for the selected cohort and one indicator per block.',
     mode: 'document',
     slots: [

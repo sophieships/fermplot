@@ -166,11 +166,11 @@ TEMPLATES: tuple[StarterTemplate, ...] = (
     StarterTemplate(
         key="study-response-review:v2",
         version=2,
-        title="Study response table with one indicator per block",
+        title="Study response table with indicators",
         description=(
             "The prepared response table for the selected cohort, one approved summary "
-            "statistic of one response for each block, and a narrative written against "
-            "them."
+            "statistic of one response, for each block when the study has blocks, and a "
+            "narrative written against them."
         ),
         mode="document",
         slots=(

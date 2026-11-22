@@ -31,7 +31,6 @@ ANCHOR_EVENTS = ("induction", "temperature_shift", "production_start", "feed_sta
 BOOKEND_EVENTS = frozenset({"inoculation", "harvest"})
 ALIGNED_PHASES = ("production", "feed")
 REVIEW_TEMPLATE = "study-response-review:v2"
-PER_BLOCK_ITEM = "indicator"
 COMPARISON_TEMPLATE = "run-comparison:v1"
 KPI_STATISTICS = (
     ("mean", "mean across runs"),
@@ -99,7 +98,6 @@ def _read_study(api: StudyApi, row: dict) -> dict:
         key=lambda unit: unit["position"],
     )
     bound = {unit["id"] for unit in units}
-    labels = {unit["block_label"] for unit in units}
     conditions = [
         condition
         for condition in api.page(path + "/conditions", "assignments")
@@ -141,7 +139,7 @@ def _read_study(api: StudyApi, row: dict) -> dict:
         "treatments": len({tuple(sorted(values, key=repr)) for values in treatments.values()}),
         "factors": [factor["name"] for factor in factors],
         "responses": responses,
-        "blocks": len(labels) if labels - {None} else 0,
+        "blocked": any(unit["block_label"] is not None for unit in units),
     }
 
 
@@ -153,7 +151,7 @@ def _lead_candidates(studies: list[dict], bounds: tuple[int, int]) -> list[dict]
     sized = [
         study
         for study in studies
-        if bounds[0] <= len(study["run_ids"]) <= bounds[1] and not study["blocks"]
+        if bounds[0] <= len(study["run_ids"]) <= bounds[1] and not study["blocked"]
     ]
     varied = [study for study in sized if study["treatments"] >= 2]
     return sorted(
@@ -455,13 +453,13 @@ def _lead_board(lead: dict, alignment: dict | None) -> dict:
 
 
 def _template(api: StudyApi, slug: str, key: str, bindings: dict) -> dict:
-    definition = api.request("GET", f"/api/templates/{key}")
+    preview = api.request("POST", f"/api/templates/{key}/preview", body={"bindings": bindings})
     return {
         "slug": slug,
         "key": key,
         "bindings": bindings,
         "items": [
-            {"item_key": item["item_key"], "kind": item["kind"]} for item in definition["items"]
+            {"item_key": item["item_key"], "kind": item["kind"]} for item in preview["items"]
         ],
     }
 
@@ -470,10 +468,10 @@ def _review_template(api: StudyApi, study: dict) -> dict:
     primary = study["responses"][0]
     indicator = (
         "each indicator is its mean over one block's runs"
-        if study["blocks"]
+        if study["blocked"]
         else "the indicator is its mean over the runs"
     )
-    template = _template(
+    return _template(
         api,
         "study-review",
         REVIEW_TEMPLATE,
@@ -488,16 +486,6 @@ def _review_template(api: StudyApi, study: dict) -> dict:
             ),
         },
     )
-    items = []
-    for item in template["items"]:
-        if study["blocks"] and item["item_key"] == PER_BLOCK_ITEM:
-            items += [
-                {**item, "item_key": f"{PER_BLOCK_ITEM}-{position}"}
-                for position in range(1, study["blocks"] + 1)
-            ]
-        else:
-            items.append(item)
-    return {**template, "items": items}
 
 
 def _comparison_template(api: StudyApi, study: dict, metrics: dict[str, dict]) -> dict:

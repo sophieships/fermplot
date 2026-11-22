@@ -141,7 +141,7 @@ describe('starter template library', () => {
     list.mockResolvedValue({ schema_version: 1, templates: [studyResponseTemplate()] });
     renderWithProviders(<TemplatesView />);
     const items = await screen.findByRole('region', {
-      name: 'Items of Study response table with one indicator per block',
+      name: 'Items of Study response table with indicators',
     });
     expect(
       within(items).getByText(', cites Response table and Mean of the selected response')
