@@ -144,3 +144,19 @@ def test_a_channel_row_from_before_its_writer_refuses_the_snapshot(scalar_fixtur
     with pytest.raises(RetainedStorageError, match="retained_channel_predates_writer"):
         prepare(fixture)
 
+
+def test_points_of_a_source_whose_file_is_gone_are_retained_as_unavailable(scalar_fixture):
+    admitted = {
+        record.origin.row_index for record in _records(scalar_fixture) if record.exclusion is None
+    }
+    scalar_fixture.source_path.unlink()
+
+    records = _records(scalar_fixture)
+
+    assert admitted
+    assert all(record.exclusion is not None for record in records)
+    assert {
+        record.origin.row_index
+        for record in records
+        if record.exclusion == "retained_source_unavailable"
+    } == admitted
