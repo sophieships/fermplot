@@ -11,7 +11,7 @@ import {
 const MetadataSchema = z.record(z.string(), z.unknown());
 const ValueJsonSchema = z.union([MetadataSchema, z.array(z.unknown())]);
 
-const SampleReadSchema = z.object({
+export const SampleReadSchema = z.object({
   id: UuidSchema,
   run_id: UuidSchema,
   data_source_id: UuidSchema.nullable().optional(),
