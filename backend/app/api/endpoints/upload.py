@@ -82,6 +82,7 @@ from app.core.source_interpretation import (
 )
 from app.core.timezone import validate_iana_timezone
 from app.db.database import get_db
+from app.kernel.refusals import Refusal, RefusalKind
 from app.kernel.wire import IDEMPOTENCY_KEY_HEADER
 from app.models.domain import Run
 from app.schemas.auth import Principal
@@ -142,8 +143,8 @@ def _resolve_effective_timezone(
         try:
             validate_iana_timezone(requested_timezone)
         except ValueError as exc:
-            raise HTTPException(
-                status_code=422, detail={"code": "upload_timezone_invalid", "message": str(exc)}
+            raise Refusal(
+                RefusalKind.INVALID, "upload_timezone_invalid", message=str(exc)
             ) from exc
     return requested_timezone
 

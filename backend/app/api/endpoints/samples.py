@@ -18,6 +18,7 @@ from app.core.quality import requested_quality_filter
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
+from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import AssayResult, MeasurementType, Run, Sample
 from app.schemas.auth import Principal
 from app.schemas.runs import RunCommandReceiptRead
@@ -39,10 +40,13 @@ from app.services.sample_commands import (
 from app.services.unit_resolution import AssayUnitIncompatibleError
 
 router = APIRouter(dependencies=[Depends(require_auth)])
-_AFTER_ID_WITHOUT_CURSOR = {
-    "code": "after_id_requires_cursor",
-    "message": "after_id requires cursor pagination",
-}
+
+
+def _after_id_without_cursor() -> Refusal:
+    return Refusal(
+        RefusalKind.INVALID, "after_id_requires_cursor",
+        message="after_id requires cursor pagination",
+    )
 
 
 def _get_scoped_run_or_404(
@@ -117,7 +121,7 @@ def list_run_samples(
     query = db.query(Sample).filter(Sample.run_id == run_id)
     total = query.count()
     if after_id is not None and not cursor:
-        raise HTTPException(status_code=422, detail=_AFTER_ID_WITHOUT_CURSOR)
+        raise _after_id_without_cursor()
     if cursor:
         cursor_query = query
         if after_id is not None:
@@ -233,7 +237,7 @@ def list_run_assay_results(
         query = query.filter(AssayResult.quality.in_(allowed_qualities))
 
     if after_id is not None and not cursor:
-        raise HTTPException(status_code=422, detail=_AFTER_ID_WITHOUT_CURSOR)
+        raise _after_id_without_cursor()
     if cursor:
         total = query.count()
         if after_id is not None:

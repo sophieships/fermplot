@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.api.admission import demo_preparation
 from app.api.run_discovery import run_discovery_filters
+from app.kernel.refusals import Refusal, RefusalKind
 from app.kernel.wire import NO_STORE
 from app.services.scientific_catalog import (
     read_catalog_epoch,
@@ -510,13 +511,10 @@ def compare_runs(
             warning for warning in warnings if warning.code in STRICT_COMPATIBILITY_WARNING_CODES
         ]
         if strict_warnings:
-            raise HTTPException(
-                status_code=422,
-                detail={
-                    "code": "comparison_incompatible",
-                    "message": "Comparison compatibility check failed",
-                    "warnings": [warning.model_dump(mode="json") for warning in strict_warnings],
-                },
+            raise Refusal(
+                RefusalKind.INVALID, "comparison_incompatible",
+                message="Comparison compatibility check failed",
+                warnings=[warning.model_dump(mode="json") for warning in strict_warnings],
             )
 
     with performance_phase("db_fetch"):
@@ -746,9 +744,8 @@ def get_run_data(
         try:
             requested_revision = parse_data_revision_wire(rev)
         except ValueError as exc:
-            raise HTTPException(
-                status_code=422,
-                detail={"code": "invalid_data_revision", "message": str(exc)},
+            raise Refusal(
+                RefusalKind.INVALID, "invalid_data_revision", message=str(exc),
                 headers={
                     **NO_STORE,
                     "Vary": RUN_DATA_PRIVATE_VARY,
@@ -786,12 +783,9 @@ def get_run_data(
         for raw_metric in metrics:
             metric = raw_metric.strip()
             if not metric:
-                raise HTTPException(
-                    status_code=422,
-                    detail={
-                        "code": "invalid_metric_filter",
-                        "message": "metrics entries must not be blank",
-                    },
+                raise Refusal(
+                    RefusalKind.INVALID, "invalid_metric_filter",
+                    message="metrics entries must not be blank",
                 )
             if metric not in seen_metrics:
                 selected_metrics.append(metric)
@@ -949,8 +943,8 @@ def export_run_bundle(
     try:
         components = parse_bundle_components(include)
     except ValueError as exc:
-        raise HTTPException(
-            status_code=422, detail={"code": "invalid_export_components", "message": str(exc)}
+        raise Refusal(
+            RefusalKind.INVALID, "invalid_export_components", message=str(exc)
         ) from exc
     path = None
     try:

@@ -2,7 +2,6 @@
 
 from uuid import UUID
 
-from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.authorization import workspace_not_found
@@ -111,13 +110,9 @@ def create_sample(
 def _measurement_type(db: Session, code: str) -> MeasurementType:
     metric = db.query(MeasurementType).filter(MeasurementType.code == code).first()
     if metric is None:
-        raise HTTPException(
-            status_code=422,
-            detail={
-                "code": "unknown_metric",
-                "message": f"Unknown measurement type code: {code}",
-                "metric": code,
-            },
+        raise Refusal(
+            RefusalKind.INVALID, "unknown_metric",
+            message=f"Unknown measurement type code: {code}", metric=code,
         )
     return metric
 
@@ -136,17 +131,13 @@ def _unit(
         supplied = payload.unit_symbol
     if unit is None:
         accepted = resolver.accepted_symbols(metric)
-        raise HTTPException(
-            status_code=422,
-            detail={
-                "code": "unknown_unit",
-                "message": (
-                    f"Unknown unit {supplied!r}. Units accepted for {metric.name}: "
-                    f"{', '.join(accepted)}"
-                ),
-                "unit": supplied,
-                "accepted_units": accepted,
-            },
+        raise Refusal(
+            RefusalKind.INVALID, "unknown_unit",
+            message=(
+                f"Unknown unit {supplied!r}. Units accepted for {metric.name}: "
+                f"{', '.join(accepted)}"
+            ),
+            unit=supplied, accepted_units=accepted,
         )
     return unit
 
@@ -157,7 +148,7 @@ def create_assay_result(
     """Create one offline assay result on the sample's locked run and bump its data revision.
 
     Raises:
-        HTTPException: 422 for an unknown metric code or unit.
+        Refusal: 422 for an unknown metric code or unit.
         AssayUnitIncompatibleError: The unit shares no dimension with the analyte's unit.
         CatalogueEpochChanged: The catalogue changed during conversion; nothing is kept.
     """
