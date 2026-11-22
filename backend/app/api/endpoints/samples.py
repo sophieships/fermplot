@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy.orm import Session
 
 from app.api.command_routes import run_command
+from app.api.refusals import coded_refusal, validation_responses
 from app.core.auth import require_auth
 from app.core.authorization import (
     require_workspace_technician,
@@ -31,6 +32,7 @@ from app.schemas.samples import (
 from app.services.assay_reads import assay_result_query, assay_result_read, sample_read
 from app.services.command_receipts import command_body
 from app.services.run_commands import visible_run
+from app.services.run_frame_hours import ELAPSED_HOURS_DISAGREE
 from app.services.sample_commands import (
     create_assay_result as create_assay_result_command,
     create_sample as create_sample_command,
@@ -39,6 +41,15 @@ from app.services.sample_commands import (
 from app.services.unit_resolution import AssayUnitIncompatibleError
 
 router = APIRouter(dependencies=[Depends(require_auth)])
+_TEXT: dict[str, object] = {"type": "string"}
+_NUMBER: dict[str, object] = {"type": "number"}
+HOURS_DISAGREE = coded_refusal(
+    ELAPSED_HOURS_DISAGREE,
+    message=_TEXT,
+    field=_TEXT,
+    supplied_hours=_NUMBER,
+    derived_hours=_NUMBER,
+)
 
 
 def _get_scoped_run_or_404(
@@ -153,6 +164,7 @@ def list_run_samples(
     "/runs/{run_id}/samples",
     response_model=RunCommandReceiptRead,
     status_code=201,
+    responses=validation_responses(HOURS_DISAGREE),
     dependencies=[Depends(require_workspace_technician)],
 )
 @limiter.limit(WRITE_LIMIT)
