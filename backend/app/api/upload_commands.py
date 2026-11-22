@@ -35,9 +35,17 @@ from app.api.upload_sources import (
 )
 from app.core.authorization import active_workspace, workspace_not_found
 from app.core.commands import apply_receipt_headers
-from app.models.domain import CommandReceipt, DataSource, IngestionJob, Run
+from app.models.domain import (
+    AuditAction,
+    CommandReceipt,
+    DataSource,
+    IngestionJob,
+    Run,
+    TargetType,
+)
 from app.schemas.auth import Principal
 from app.schemas.bioprocess import FileUploadAcceptedResponse, FileUploadResponse
+from app.services.audit import log_event
 from app.services.command_receipts import (
     CommandContext,
     CommandRequest,
@@ -172,7 +180,7 @@ def queue_plain_upload(
         )
         return CommandResult(202, _DUPLICATE_JOB, job.id, None, None)
 
-    def reprocess(source: DataSource, run: Run) -> CommandResult:
+    def reprocess(source: DataSource, run: Run, context: CommandContext) -> CommandResult:
         logger.info(
             "Force reprocessing duplicate upload for run %s; "
             "reusing data source %s for checksum %s (actor=%s)",
@@ -200,6 +208,21 @@ def queue_plain_upload(
                         status.HTTP_409_CONFLICT,
                         "Cannot queue reprocessing due to an integrity conflict",
                     ) from exc
+            else:
+                log_event(
+                    db,
+                    ctx=context.audit,
+                    action=AuditAction.CREATE,
+                    target_type=TargetType.INGESTION_JOB,
+                    target_id=str(job.id),
+                    after={
+                        "data_source_id": str(source.id),
+                        "kind": "reprocess",
+                        "status": job.status,
+                    },
+                    workspace_id=workspace_id,
+                    strict=True,
+                )
         return queued_duplicate(source, run, job)
 
     def handler(context: CommandContext) -> CommandResult:
@@ -226,7 +249,7 @@ def queue_plain_upload(
                 if duplicate.source_kind != staged.source_kind:
                     raise HTTPException(status_code=409, detail=_SOURCE_KIND_CONFLICT)
                 if force_reprocess:
-                    return reprocess(duplicate, run)
+                    return reprocess(duplicate, run, context)
                 job = active_ingestion_job(db, duplicate.id)
                 if job is not None:
                     return queued_duplicate(duplicate, run, job)

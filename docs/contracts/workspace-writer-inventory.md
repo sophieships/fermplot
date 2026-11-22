@@ -83,6 +83,10 @@ revocation.
 `run_queue_command` turns a violation of `uq_ingestion_jobs_active_source` into
 `409 ingestion_already_active` after the rollback. Ingestion retry and reprocess, remap
 and remap reversal queue their work through it; the ingestion worker applies that work.
+A duplicate plain upload with `force_reprocess` queues a reprocess generation on the
+existing source inside `uploads.create` and stages the same `ingestion_job` audit row as
+`ingestion.reprocess`. When the source already has an active generation, it answers that
+generation and writes no audit row.
 
 Staging and deleting a source file (`app/api/endpoints/source_files.py`) run through the
 runner as `source_files.stage` and `source_files.delete`; staging writes the tables the file
