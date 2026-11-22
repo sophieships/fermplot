@@ -142,7 +142,10 @@ Slots are typed and closed: `run_ids`, `acquisition_ids`, `metric_id`, `experime
 the slots its template declares; a missing required slot is
 `422 template_binding_incomplete`, a slot the template does not declare is
 `template_slot_unknown`, and a selection outside a declared size is
-`template_slot_too_small` / `template_slot_too_large`. There are no partial bindings, no
+`template_slot_too_small` / `template_slot_too_large`. Each generated item's title is the
+bound title followed by the item's own suffix, such as `: mean, block A`, and an item
+whose bound definition its kind refuses, a title past the artifact title limit included,
+is `template_binding_invalid` naming that item. There are no partial bindings, no
 personal or workspace template CRUD, no arbitrary extraction, no nested composition and
 no automatic upgrades.
 
