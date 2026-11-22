@@ -52662,7 +52662,6 @@
                                   "not": {
                                     "enum": [
                                       "invalid_source_file_request",
-                                      "layout_container_mismatch",
                                       "layout_header_row_out_of_range",
                                       "layout_sheet_not_found"
                                     ]
@@ -52745,37 +52744,6 @@
                             "message",
                             "header_row",
                             "rows"
-                          ],
-                          "type": "object"
-                        }
-                      },
-                      "required": [
-                        "detail"
-                      ],
-                      "type": "object"
-                    },
-                    {
-                      "properties": {
-                        "detail": {
-                          "properties": {
-                            "code": {
-                              "const": "layout_container_mismatch",
-                              "type": "string"
-                            },
-                            "extensions": {
-                              "items": {
-                                "type": "string"
-                              },
-                              "type": "array"
-                            },
-                            "message": {
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "code",
-                            "message",
-                            "extensions"
                           ],
                           "type": "object"
                         }
