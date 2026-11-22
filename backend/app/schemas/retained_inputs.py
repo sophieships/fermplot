@@ -14,7 +14,7 @@ from app.core.quality import MeasurementQuality
 from app.schemas.catalogue_readiness import (
     ConversionExpectation, PilotMetricApproval, RateApproval, RateUnitPin,
 )
-from app.schemas.common import ClosedStrict, Digest, Revision
+from app.schemas.common import ClosedStrict, Digest, FiniteFloat, Revision
 from app.schemas.scientific_specs import MethodName, ScientificSpecV1, evaluator_input_basis
 from app.schemas.series import AcquisitionRead, ObservationOrigin
 from app.services.scientific_methods import Outcome, ReasonCode, ScalarResult
@@ -185,9 +185,9 @@ class RetainedWindow(_RetainedModel):
 
     kind: Literal["all", "interval", "phase", "event", "unresolved"]
     instance_id: UUID | None = None
-    start_hours: float | None = Field(default=None, allow_inf_nan=False)
-    end_hours: float | None = Field(default=None, allow_inf_nan=False)
-    event_hours: float | None = Field(default=None, allow_inf_nan=False)
+    start_hours: FiniteFloat | None = None
+    end_hours: FiniteFloat | None = None
+    event_hours: FiniteFloat | None = None
     reason: ReasonCode | None = None
     evidence: dict[str, JsonValue] = Field(default_factory=dict)
 
@@ -283,10 +283,10 @@ class RetainedRateFitV1(_RetainedModel):
     """Fit evidence as retained by evaluator version 1, before slope uncertainty."""
 
     n: int = Field(ge=0)
-    r_squared: float | None = Field(ge=0, le=1, allow_inf_nan=False)
+    r_squared: FiniteFloat | None = Field(ge=0, le=1)
     r_squared_reason: Literal["constant_response", "fit_unavailable"] | None
-    actual_start_hours: float | None = Field(allow_inf_nan=False)
-    actual_end_hours: float | None = Field(allow_inf_nan=False)
+    actual_start_hours: FiniteFloat | None
+    actual_end_hours: FiniteFloat | None
 
     @model_validator(mode="after")
     def _consistent_fit(self):
@@ -307,9 +307,9 @@ class RetainedRateFit(RetainedRateFitV1):
     The 95% interval is not retained: ``schemas/rate_interval.py`` derives it on read.
     """
 
-    standard_error: float | None = Field(ge=0, allow_inf_nan=False)
+    standard_error: FiniteFloat | None = Field(ge=0)
     degrees_of_freedom: int | None = Field(ge=1)
-    residual_autocorrelation: float | None = Field(ge=-1, le=1, allow_inf_nan=False)
+    residual_autocorrelation: FiniteFloat | None = Field(ge=-1, le=1)
     standard_error_reason: Literal["autocorrelated_residuals", "fit_unavailable"] | None
 
     @model_validator(mode="after")
@@ -343,13 +343,13 @@ class RetainedScalarResult(_RetainedModel):
     method: MethodName
     outcome: Outcome
     accounting: RetainedAccounting
-    value: float | None = Field(default=None, allow_inf_nan=False)
+    value: FiniteFloat | None = None
     reason: ReasonCode | None = None
     origin_ids: tuple[str, ...] = Field(max_length=8)
     tie_count: int | None = Field(default=None, ge=0)
-    time_hours: float | None = Field(default=None, allow_inf_nan=False)
-    event_time_hours: float | None = Field(default=None, allow_inf_nan=False)
-    distance_hours: float | None = Field(default=None, allow_inf_nan=False)
+    time_hours: FiniteFloat | None = None
+    event_time_hours: FiniteFloat | None = None
+    distance_hours: FiniteFloat | None = None
     evaluator_version: Literal[1, 2]
     implementation_digest: Digest
     fit: RetainedRateFit | RetainedRateFitV1 | None = Field(
