@@ -1,4 +1,4 @@
-from scripts.test_audit.matrix import backend_suite, frontend_suite, read_core
+from scripts.test_audit.matrix import backend_suite
 from tests.audit_coverage_fixtures import write_coverage, write_junit
 
 
@@ -29,10 +29,8 @@ def test_backend_suite_reads_run_phase_arcs_and_drops_failed_tests(tmp_path):
             ("tests.test_a", "test_docs_only", 0.1, "passed"),
         ],
     )
-    core = tmp_path / "core.txt"
-    core.write_text("tests/test_a.py::test_ok\n\n3 tests collected in 0.1s\n")
 
-    suite = backend_suite(coverage, [junit], read_core(core), root)
+    suite = backend_suite(coverage, [junit], root)
 
     assert suite.ids == [
         "tests/test_a.py::TestK::test_p[a::1]",
@@ -44,68 +42,16 @@ def test_backend_suite_reads_run_phase_arcs_and_drops_failed_tests(tmp_path):
         "failed": ["tests/test_a.py::test_broken"],
         "skipped": ["tests/test_a.py::test_later"],
     }
-    units_of = {
-        test_id: sorted(suite.units[col] for col in suite.matrix[row].indices)
+    lines_of = {
+        test_id: {suite.lines[col] for col in suite.line_matrix[row].indices}
         for row, test_id in enumerate(suite.ids)
     }
-    assert units_of["tests/test_a.py::test_ok"] == [
-        "app/x.py:-1->1",
-        "app/x.py:1->2",
-        "app/x.py:2->-1",
-    ]
-    assert units_of["tests/test_a.py::test_docs_only"] == []
-    assert not any(unit.startswith("app/fixture.py") for unit in suite.units)
-    assert suite.core.tolist() == [False, False, True]
-    assert suite.protected.tolist() == [False, True, True]
+    assert lines_of["tests/test_a.py::test_ok"] == {("app/x.py", 1), ("app/x.py", 2)}
+    assert lines_of["tests/test_a.py::TestK::test_p[a::1]"] == {("app/x.py", 1), ("app/x.py", 3)}
+    assert lines_of["tests/test_a.py::test_docs_only"] == set()
+    assert not any(file == "app/fixture.py" for file, _ in suite.lines)
     assert suite.executed["app/fixture.py"] == {1}
     assert suite.executed["app/x.py"] == {1, 2, 3, 9}
-    lines_of_ok = {suite.lines[col] for col in suite.line_matrix[2].indices}
-    assert lines_of_ok == {("app/x.py", 1), ("app/x.py", 2)}
-
-
-def test_protected_directories_are_protected(tmp_path):
-    root = tmp_path / "backend"
-    coverage = tmp_path / ".coverage"
-    write_coverage(
-        coverage,
-        root,
-        {
-            "tests/test_scientific_regression.py::test_case[preview-1]|run": {
-                "app/x.py": [(-1, 1)]
-            },
-            "tests/contract_conformance/test_c.py::test_route|run": {"app/x.py": [(-1, 1)]},
-            "tests/test_plain.py::test_plain|run": {"app/x.py": [(-1, 1)]},
-        },
-    )
-
-    suite = backend_suite(coverage, root=root)
-
-    protected = {test_id for test_id, flag in zip(suite.ids, suite.protected, strict=True) if flag}
-    assert protected == {
-        "tests/test_scientific_regression.py::test_case[preview-1]",
-        "tests/contract_conformance/test_c.py::test_route",
-    }
-
-
-def test_frontend_suite_keeps_passing_tests_only():
-    suite = frontend_suite(
-        [
-            {
-                "id": "a::one",
-                "state": "pass",
-                "duration_ms": 20,
-                "units": ["src/a.ts:s:1", "src/a.ts:b:2:0"],
-            },
-            {"id": "a::two", "state": "fail", "duration_ms": 5, "units": ["src/a.ts:s:9"]},
-            {"id": "a::three", "state": "pass", "duration_ms": 5, "units": []},
-        ]
-    )
-
-    assert suite.ids == ["a::one", "a::three"]
-    assert suite.units == ["src/a.ts:b:2:0", "src/a.ts:s:1"]
-    assert suite.durations.tolist() == [0.02, 0.005]
-    assert suite.dropped == {"fail": ["a::two"]}
-    assert suite.protected.tolist() == [False, True]
 
 
 def test_a_test_that_failed_in_any_of_its_runs_is_dropped(tmp_path):
@@ -129,20 +75,7 @@ def test_a_test_that_failed_in_any_of_its_runs_is_dropped(tmp_path):
         ],
     )
 
-    suite = backend_suite(coverage, [junit], root=root)
+    suite = backend_suite(coverage, [junit], root)
 
     assert suite.ids == ["tests/test_a.py::test_steady"]
     assert suite.dropped == {"failed": ["tests/test_a.py::test_flaky"]}
-
-
-def test_frontend_tests_sharing_an_id_are_protected():
-    suite = frontend_suite(
-        [
-            {"id": "a::same", "state": "pass", "duration_ms": 1, "units": ["src/a.ts:s:1"]},
-            {"id": "a::same", "state": "pass", "duration_ms": 1, "units": ["src/a.ts:s:2"]},
-            {"id": "a::other", "state": "pass", "duration_ms": 1, "units": ["src/a.ts:s:1"]},
-        ]
-    )
-
-    protected = {test_id for test_id, flag in zip(suite.ids, suite.protected, strict=True) if flag}
-    assert protected == {"a::same", "a::same #2"}

@@ -28,14 +28,16 @@ const config = {
   // Tests set process.env.TZ, which a worker thread keeps to itself; Vitest's own runs use forks.
   vitest: { configFile: 'vitest.config.ts', pool: 'forks' },
   coverageAnalysis: 'perTest',
-  disableBail: true,
   ignoreStatic: true,
   incremental: false,
-  // A timeout names no killing test, so a load-induced one loses which tests kill the mutant.
+  // Stryker counts a timeout as a kill, so a load-induced one would hide a surviving mutant.
   timeoutMS: 20_000,
-  reporters: ['json'],
+  reporters: ['json', 'html'],
   get jsonReporter() {
     return { fileName: reportFile() };
+  },
+  get htmlReporter() {
+    return { fileName: path.join(path.dirname(reportFile()), 'mutation.html') };
   },
   get tempDirName() {
     linkSharedFixtures();
