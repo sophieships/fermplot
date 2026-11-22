@@ -2,7 +2,6 @@
 
 
 from dataclasses import replace
-from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -540,24 +539,3 @@ def test_a_source_stored_before_its_reader_read_bounds_still_refuses_one(
         refused.value.context["column"],
         refused.value.context["value"],
     ) == cell
-
-
-def test_only_a_row_with_both_times_more_than_the_tolerance_apart_is_refused(write_csv):
-    origin = datetime(2026, 7, 1, tzinfo=UTC)
-    rows = parse_assay_csv(
-        write_csv(
-            "sample_code,analyte,value,unit,sample_time_hours,sample_timestamp\n"
-            "S1,glucose,1.0,g/L,5.0009,2026-07-01T05:00:00Z\n"
-            "S2,glucose,1.0,g/L,7,\n"
-            "S3,glucose,1.0,g/L,,2026-07-01T09:00:00Z\n"
-            "S4,glucose,1.0,g/L,10.002,2026-07-01T10:00:00Z\n"
-        )
-    ).rows
-
-    assay_csv.refuse_inconsistent_times(rows[:3], origin)
-    assay_csv.refuse_inconsistent_times(rows, None)
-    with pytest.raises(AssayCSVError, match="Row 5: ") as refused:
-        assay_csv.refuse_inconsistent_times(rows, origin)
-    assert refused.value.code == "time_inconsistent"
-    assert refused.value.context["value"] == 10.002
-    assert refused.value.context["timestamp_hours"] == 10.0

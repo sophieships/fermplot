@@ -231,11 +231,16 @@ concrete persistence and transition rules.
   supplied relative bounds run backwards is `422 invalid_process_phase`. On a
   run without an origin both values are stored as supplied. Assay ingestion
   derives only absent sample hours and keeps hours its file supplied. On a run
-  with an origin, an assay row that gives both `sample_time_hours` and
-  `sample_timestamp` more than 1e-3 h apart refuses the file with
-  `time_inconsistent` before any sample or result is written. Its context names
-  the `row`, the `sample_code`, the supplied hours (`column`
-  `sample_time_hours`, `value`), the `sample_timestamp` and the
+  with an origin, it refuses the file with `time_inconsistent`, storing no
+  sample or result, when a sample would be stored with `sample_time_hours`
+  more than 1e-3 h from the hours of its `sample_timestamp`: a new sample whose
+  rows give both, from one row or from different rows, or an existing sample
+  whose hours or timestamp the file fills. A file that gives an existing sample
+  its stored timestamp keeps the stored hours without comparing them, so a
+  source still reprocesses after a rebase restated them. A file that gives an
+  existing sample a different timestamp is `assay_sample_metadata_conflict`.
+  The refusal's context names the sample's first `row`, the `sample_code`, the
+  hours (`column` `sample_time_hours`, `value`), the `sample_timestamp` and the
   `timestamp_hours` of that timestamp after the origin.
   A rebase restates the hours of every phase and sample that has an absolute
   instant. A phase or sample with only relative hours is already in the run's

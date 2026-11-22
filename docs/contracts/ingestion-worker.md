@@ -513,7 +513,7 @@ five-attempt ceiling.
 | `unknown_unit` | no | yes | Adding the unit or an alias makes the same bytes ingest. |
 | `source_interpretation_unsupported` | no | yes | A deployment carrying the stored parser profile makes the same job succeed. |
 | `assay_csv_invalid`, `assay_csv_encoding_invalid`, `assay_header_empty`, `assay_header_duplicate` | no | no | The assay file is wrong; only a new upload changes it. |
-| `time_inconsistent` | no | yes | An assay row's hours and timestamp disagree on the run's origin; declaring the right origin makes the same bytes ingest. |
+| `time_inconsistent` | no | yes | An assay sample's hours and timestamp disagree on the run's origin; declaring the right origin makes the same bytes ingest. |
 | `csv_parse_invalid`, `no_rows_parsed`, `duplicate_timestamp` | no | no | The time-series file is wrong; only a new upload changes it. |
 | `non_finite_value` | no | no | A value cell is not finite, or is too large for a float in its canonical unit; the same bytes fail on every attempt. |
 | `assay_unit_incompatible` | no | no | A row reports a unit outside its analyte's dimension. |

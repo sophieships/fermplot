@@ -19,7 +19,6 @@ from app.core.strict_timestamp import (
 )
 from app.kernel.refusals import CodedError
 from app.services.csv_reader import CsvStructureError, read_csv_document
-from app.services.run_frame_hours import ElapsedHoursDisagree, hours_on_origin
 
 REQUIRED_COLUMNS = ("sample_code", "analyte", "value", "unit")
 TIME_COLUMNS = ("sample_time_hours", "sample_timestamp")
@@ -366,37 +365,6 @@ def _validate_sample_metadata(rows: Sequence[ParsedAssayRow]) -> None:
                     f"{previous_display!r} (row {previous_row_number}) and "
                     f"{display_value!r} (row {row.row_number})"
                 )
-
-
-def refuse_inconsistent_times(rows: Sequence[ParsedAssayRow], origin: datetime | None) -> None:
-    """Refuse a row whose sample hours are not the hours of its timestamp on the run origin.
-
-    Raises:
-        AssayCSVError: ``time_inconsistent``, naming the row and both values.
-    """
-    if origin is None:
-        return
-    for row in rows:
-        if row.sample_time_hours is None or row.sample_ts_utc is None:
-            continue
-        try:
-            hours_on_origin("sample_time_hours", row.sample_ts_utc, origin, row.sample_time_hours)
-        except ElapsedHoursDisagree as exc:
-            timestamp = row.sample_ts_raw or row.sample_ts_utc.isoformat()
-            raise AssayCSVError(
-                f"Row {row.row_number}: sample_timestamp {timestamp!r} is "
-                f"{exc.derived_hours:.6f} h after the run origin but sample_time_hours "
-                f"says {exc.supplied_hours:.6f} h",
-                code="time_inconsistent",
-                context={
-                    "row": row.row_number,
-                    "column": "sample_time_hours",
-                    "value": exc.supplied_hours,
-                    "sample_code": row.sample_code,
-                    "sample_timestamp": timestamp,
-                    "timestamp_hours": round(exc.derived_hours, 6),
-                },
-            ) from exc
 
 
 def resolve_sample_metadata(
