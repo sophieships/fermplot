@@ -304,7 +304,8 @@ class LayoutProfile(Closed):
 
     def read_header(self) -> tuple[str, ...]:
         """Return the header of the table a reading finds: its block's own, or ``header.find``."""
-        block = None if self.blocks is None else self.blocks.chosen(self.series)
+        select = None if self.series is None else self.series.select
+        block = None if self.blocks is None else self.blocks.chosen(select)
         return self.header.find if block is None or block.header is None else block.header
 
     def positions(self, role: str) -> list[int]:

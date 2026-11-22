@@ -3,20 +3,51 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterable
-from typing import TYPE_CHECKING, Annotated, Self
+from collections.abc import Iterable, Sequence
+from typing import Annotated, Protocol, Self
 
 from pydantic import Field, field_validator, model_validator
 
 from app.core.layout_profile.closed import Closed
 
-if TYPE_CHECKING:
-    from app.core.layout_profile.grammar import LayoutProfile, Series
-
 MARKER_CHARS = 100
 MAX_BLOCKS = 1_024
 
 Marker = Annotated[str, Field(min_length=1, max_length=MARKER_CHARS)]
+
+
+class _Kinded(Protocol):
+    @property
+    def kind(self) -> str: ...
+
+
+class _Selected(Protocol):
+    @property
+    def select(self) -> str: ...
+
+
+class _Roled(Protocol):
+    @property
+    def role(self) -> str: ...
+
+
+class _FittedProfile(Protocol):
+    """The fields of a layout profile that its blocks must fit."""
+
+    @property
+    def container(self) -> _Kinded: ...
+    @property
+    def target(self) -> str: ...
+    @property
+    def unread_rows(self) -> object | None: ...
+    @property
+    def series(self) -> _Selected | None: ...
+    @property
+    def columns(self) -> Sequence[_Roled]: ...
+    @property
+    def shape(self) -> str: ...
+    def positions(self, role: str) -> list[int]: ...
+    def labels(self) -> dict[int, str]: ...
 
 
 def _padded(texts: Iterable[str]) -> list[str]:
@@ -90,13 +121,13 @@ class Blocks(Closed):
         """Return every declared marker, read or unread."""
         return frozenset((*(block.marker for block in self.read), *self.unread))
 
-    def chosen(self, series: Series | None) -> ReadBlock:
+    def chosen(self, select: str | None) -> ReadBlock:
         """Return the block a reading reads: the selected series', else the first by marker."""
-        if series is None:
+        if select is None:
             return self.read[0]
-        return next(block for block in self.read if block.label == series.select)
+        return next(block for block in self.read if block.label == select)
 
-    def fit(self, profile: LayoutProfile) -> None:
+    def fit(self, profile: _FittedProfile) -> None:
         """Refuse a profile whose other fields the blocks do not fit.
 
         Raises:

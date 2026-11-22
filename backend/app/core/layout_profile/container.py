@@ -414,7 +414,7 @@ def read_table(data: bytes, profile: LayoutProfile, container: DelimitedContaine
             data_start=start,
         )
     located = _declared_blocks(lines, delimiter, profile.blocks)
-    chosen = profile.blocks.chosen(profile.series)
+    chosen = profile.blocks.chosen(None if profile.series is None else profile.series.select)
     series: list[tuple[str, int, int]] = []
     picked: tuple[Block, int, list[str] | None, int] | None = None
     for read in sorted(profile.blocks.read, key=lambda item: located[item.marker].start):
