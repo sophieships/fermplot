@@ -37,8 +37,6 @@ from app.schemas.artifacts import (
     ArtifactPreviewRequest,
     ArtifactReceiptRead,
     ArtifactRefresh,
-    ArtifactRequestPage,
-    ArtifactRequestRead,
     ArtifactVersionCreate,
     ArtifactVersionPage,
     ArtifactResultRead,
@@ -48,12 +46,7 @@ from app.schemas.artifacts import (
 from app.schemas.auth import Principal
 from app.services import artifacts as service
 from app.services.artifact_kinds import kind_catalogue, supports_async_preparation
-from app.services.artifact_requests import (
-    cancel_request,
-    enqueue_request,
-    read_request,
-    read_requests,
-)
+from app.services.artifact_requests import enqueue_request
 from app.services.command_receipts import (
     CommandContext,
     CommandOutcome,
@@ -519,76 +512,3 @@ def get_artifact_materialization(
     """Read exact saved evidence after its complete owning chain is authorized."""
     return service.read_materialization(db, actor, materialization_id)
 
-
-@router.get(
-    "/artifact-materialization-requests",
-    response_model=ArtifactRequestPage,
-    operation_id="list_artifact_materialization_requests",
-    dependencies=[Depends(require_workspace_viewer)],
-)
-@limiter.limit(DATA_LIMIT)
-def get_artifact_requests(
-    request: Request,
-    artifact_id: UUID | None = Query(None),
-    state: str | None = Query(None, pattern="^(queued|running|succeeded|failed|cancelled)$"),
-    limit: int = Query(25, ge=1, le=ARTIFACT_PAGE_MAX),
-    cursor: str | None = Query(None, max_length=512),
-    actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_db),
-):
-    """Rediscover this workspace's durable materialization requests newest first."""
-    return read_requests(
-        db, actor, artifact_id=artifact_id, state=state, limit=limit, cursor=cursor
-    )
-
-
-@router.get(
-    "/artifact-materialization-requests/{request_id}",
-    response_model=ArtifactRequestRead,
-    operation_id="get_artifact_materialization_request",
-    dependencies=[Depends(require_workspace_viewer)],
-)
-@limiter.limit(DATA_LIMIT)
-def get_artifact_request(
-    request: Request,
-    request_id: UUID,
-    actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_db),
-):
-    """Read one durable materialization request and its terminal outcome."""
-    return read_request(db, actor, request_id)
-
-
-@router.post(
-    "/artifact-materialization-requests/{request_id}/cancel",
-    response_model=ArtifactReceiptRead,
-    operation_id="cancel_artifact_materialization_request",
-    dependencies=[Depends(require_workspace_technician)],
-)
-@limiter.limit(DATA_LIMIT)
-def post_artifact_request_cancel(
-    request: Request,
-    response: Response,
-    request_id: UUID,
-    actor: Principal = Depends(require_workspace_technician),
-    db: Session = Depends(get_db),
-    idempotency_key: str = Depends(require_idempotency_key),
-):
-    """Request cancellation; a running attempt publishes nothing once it is cancelled."""
-    command = CommandRequest(
-        operation="artifacts.cancel_materialization",
-        idempotency_key=idempotency_key,
-        path={"request_id": str(request_id)},
-        body={},
-    )
-    outcome = run_scoped_command(
-        request,
-        db,
-        actor,
-        command,
-        handler=lambda context: cancel_request(db, context, request_id),
-        check_visibility=lambda: read_request(db, actor, request_id),
-        capability="artifacts",
-        minimum_role="technician",
-    )
-    return _receipt(response, outcome)

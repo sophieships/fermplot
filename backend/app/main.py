@@ -22,6 +22,7 @@ from app.api.endpoints import (
     activity,
     api_tokens,
     analysis,
+    artifact_requests,
     artifact_templates,
     artifacts,
     boards,
@@ -44,6 +45,7 @@ from app.api.endpoints import (
     experiment_moves,
     experiment_lifecycle,
     experiment_responses,
+    experiment_response_history,
     experiment_references,
     growth_suggestion,
     response_input_discovery,
@@ -340,12 +342,14 @@ app.include_router(experiment_design.router, prefix="/api", tags=["experiments"]
 app.include_router(experiment_membership.router, prefix="/api", tags=["experiments"])
 app.include_router(experiment_lifecycle.router, prefix="/api", tags=["experiments"])
 app.include_router(experiment_responses.router, prefix="/api", tags=["experiments"])
+app.include_router(experiment_response_history.router, prefix="/api", tags=["experiments"])
 app.include_router(experiment_references.router, prefix="/api", tags=["experiments"])
 app.include_router(response_input_discovery.router, prefix="/api", tags=["experiments"])
 app.include_router(response_preview.router, prefix="/api", tags=["experiments"])
 app.include_router(runs.router, prefix="/api", tags=["runs"])
 app.include_router(scientific_queries.router, prefix="/api", tags=["scientific-queries"])
 app.include_router(artifacts.router, prefix="/api", tags=["artifacts"])
+app.include_router(artifact_requests.router, prefix="/api", tags=["artifacts"])
 app.include_router(boards.router, prefix="/api", tags=["boards"])
 app.include_router(artifact_templates.router, prefix="/api", tags=["templates"])
 app.include_router(report_publications.router, prefix="/api", tags=["reports"])
