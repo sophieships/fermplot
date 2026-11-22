@@ -1241,32 +1241,6 @@
         "lineCount": 1
       }
     ],
-    "app/services/artifact_templates.py": [
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 16,
-        "endColumn": 30,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 8,
-        "endColumn": 26,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 8,
-        "endColumn": 26,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 24,
-        "endColumn": 81,
-        "lineCount": 1
-      }
-    ],
     "app/services/artifacts.py": [
       {
         "rule": "invalid-argument-type",
@@ -2396,6 +2370,32 @@
         "rule": "missing-union-attribute",
         "startColumn": 28,
         "endColumn": 45,
+        "lineCount": 1
+      }
+    ],
+    "app/services/template_instantiation.py": [
+      {
+        "rule": "invalid-argument-type",
+        "startColumn": 16,
+        "endColumn": 30,
+        "lineCount": 1
+      },
+      {
+        "rule": "invalid-argument-type",
+        "startColumn": 8,
+        "endColumn": 26,
+        "lineCount": 1
+      },
+      {
+        "rule": "invalid-argument-type",
+        "startColumn": 8,
+        "endColumn": 26,
+        "lineCount": 1
+      },
+      {
+        "rule": "invalid-argument-type",
+        "startColumn": 24,
+        "endColumn": 81,
         "lineCount": 1
       }
     ],

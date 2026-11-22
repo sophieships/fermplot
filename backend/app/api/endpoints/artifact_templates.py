@@ -21,13 +21,10 @@ from app.schemas.artifact_templates import (
 )
 from app.schemas.auth import Principal
 from app.schemas.boards import BoardReceiptRead, BoardResultRead
-from app.services.artifact_templates import (
-    instantiate_template,
-    prepare_template,
-    preview_template,
-)
+from app.services.artifact_templates import prepare_template
 from app.services.command_receipts import CommandRequest, replay_command
 from app.services.starter_templates import named_template, template_catalogue
+from app.services.template_instantiation import instantiate_template, preview_template
 
 router = APIRouter(
     route_class=no_store_route("invalid_template_request")
