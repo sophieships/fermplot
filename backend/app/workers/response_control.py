@@ -164,16 +164,21 @@ def _compute(
     reservation = ScalarReservation(claim.job_id, claim.token, max_retained_bytes)
     committed = False
     try:
-        prepared = prepare_retained_scalar(
-            science,
-            actor,
-            request.run_id,
-            spec,
-            reservation,
-            guard,
-            catalogue_plan=plan,
-            storage_root=storage_root,
-        )
+        try:
+            prepared = prepare_retained_scalar(
+                science,
+                actor,
+                request.run_id,
+                spec,
+                reservation,
+                guard,
+                catalogue_plan=plan,
+                storage_root=storage_root,
+            )
+        except DBAPIError as exc:
+            if guard.ended_at_sql_deadline(exc):
+                raise _refuse(ResponseFailureCode.SQL_DEADLINE_EXCEEDED) from exc
+            raise
         if dependencies is not None and dependencies != (
             int(prepared.context.run_revision),
             prepared.context.catalogue_epoch,

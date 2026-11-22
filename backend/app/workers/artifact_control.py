@@ -57,7 +57,7 @@ from app.services.scientific_queries import QueryRefused
 from app.workers import job_queue
 from app.workers.attempt_updates import control_engine
 from app.workers.job_kinds import JobKind, register_kind
-from app.workers.job_queue import JobClaim, JobRefused, transact
+from app.workers.job_queue import SQL_DEADLINE_EXCEEDED, JobClaim, JobRefused, transact
 
 logger = logging.getLogger(__name__)
 _POLICY = FAMILY_POLICIES["artifact"]
@@ -137,6 +137,10 @@ class _Fence:
     def clear_backend(self) -> None:
         """Forget the backend once its snapshot connection has closed."""
         transact(self._control, lambda db: job_queue.clear_backend(db, self._claim))
+
+    def ended_at_sql_deadline(self, exc: DBAPIError) -> bool:
+        """Say whether ``exc`` from the registered snapshot ended it past the SQL deadline."""
+        return job_queue.ended_at_sql_deadline(self._control, self._claim, exc)
 
 
 def publish_materialization(db: Session, claim: JobClaim, prepared: PreparedArtifact) -> UUID:
@@ -237,7 +241,12 @@ def _materialize(
         try:
             with scientific_read_session(science) as snapshot:
                 fence.register_backend(snapshot.connection())
-                prepared = prepare_artifact(snapshot, actor, spec)
+                try:
+                    prepared = prepare_artifact(snapshot, actor, spec)
+                except DBAPIError as exc:
+                    if fence.ended_at_sql_deadline(exc):
+                        raise JobRefused(SQL_DEADLINE_EXCEEDED) from exc
+                    raise
         finally:
             fence.clear_backend()
         fence.check_active()
