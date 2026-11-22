@@ -240,6 +240,9 @@ def test_seeded_catalog_keeps_uploads_completed(requires_postgres, client, monke
 
     assert payload["status"] == "completed"
     assert not any("metric catalog" in warning for warning in payload["warnings"])
+    header = (QA_SAMPLES / "run_1001_clean.csv").read_text().splitlines()[0].split(",")
+    assert payload["columns_detected"] == [column.strip() for column in header]
+    assert payload["time_ranges"] and set(payload["time_ranges"]) <= set(header)
     with SessionLocal() as db:
         run = db.get(Run, UUID(payload["run_id"]))
         assert run.status == "completed"
