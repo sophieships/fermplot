@@ -105,11 +105,12 @@ request ends `cancelled`, whatever code its claim ended with.
 | `publication_fence_failed` | | At the final fence the claim had lost or run out of its lease, so nothing was published. |
 | `response_retired` | | The response definition was retired. |
 | `spec_version_stale` | | A newer spec version of the response exists. |
-| `sql_deadline_exceeded` | | The SQL deadline ran out while a scientific backend was registered. |
+| `sql_deadline_exceeded` | | The SQL deadline ran out while a scientific backend was registered: a checkpoint saw it, or the reaper cancelled that backend's statement or terminated the backend. |
 | `storage_refused` | | Retained storage refused the reservation; `failure_detail` names the refusal and its figures. |
 | `worker_stopped` | yes | The worker was stopped while the job ran, without a cancellation. |
 
 An artifact materialization request retries `lease_expired`, `worker_stopped` and
-`busy_contention`, within the same three attempts. A request with a cancellation ends
-`cancelled` whatever code its claim ended with. Its other codes are in
-`docs/contracts/jobs.md` and `docs/contracts/artifacts.md`.
+`busy_contention`, within the same three attempts, and fails at once with
+`sql_deadline_exceeded` when the reaper ends its snapshot past the SQL deadline. A request
+with a cancellation ends `cancelled` whatever code its claim ended with. Its other codes
+are in `docs/contracts/jobs.md` and `docs/contracts/artifacts.md`.

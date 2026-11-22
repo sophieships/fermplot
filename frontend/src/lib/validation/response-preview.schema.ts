@@ -15,10 +15,6 @@ import {
 import { ResponseInputStudySchema } from './response-input-discovery.schema';
 import { AcquisitionReadSchema } from './series.schema';
 
-/**
- * Every object is strict: a payload the server would
- * not produce must never render beside a saved result.
- */
 export const PREVIEW_REQUEST_BYTES = 64 * 1024;
 export const PREVIEW_TOTAL_SECONDS = 10;
 
@@ -27,9 +23,11 @@ export const ResponsePreviewRequestSchema = z
   .object({ run_id: UuidSchema, spec: ScientificSpecV1Schema })
   .strict();
 
-const ConversionExpectationSchema = z
-  .object({ source_unit_id: UuidSchema, input_value: z.string(), expected_value: z.string() })
-  .strict();
+const ConversionExpectationSchema = z.object({
+  source_unit_id: UuidSchema,
+  input_value: z.string(),
+  expected_value: z.string(),
+});
 
 const approvalFields = {
   metric_id: UuidSchema,
@@ -47,32 +45,26 @@ const planFields = {
 };
 
 const RetainedPlanIdentitySchema = z.discriminatedUnion('schema_version', [
-  z
-    .object({
-      schema_version: z.literal(2),
-      ...planFields,
-      consumed_approval: z
-        .object({
-          ...approvalFields,
-          canonical_unit_id: UuidSchema,
-          absent_unit: z.enum(['withhold', 'adopt_canonical']),
-        })
-        .strict(),
-    })
-    .strict(),
-  z
-    .object({
-      schema_version: z.literal(1),
-      ...planFields,
-      consumed_approval: z
-        .object({
-          ...approvalFields,
-          canonical_unit_id: UuidSchema.nullable(),
-          dimensionless: z.boolean(),
-        })
-        .strict(),
-    })
-    .strict(),
+  z.object({
+    schema_version: z.literal(2),
+    ...planFields,
+    consumed_approval: z
+      .object({
+        ...approvalFields,
+        canonical_unit_id: UuidSchema,
+        absent_unit: z.enum(['withhold', 'adopt_canonical']),
+      }),
+  }),
+  z.object({
+    schema_version: z.literal(1),
+    ...planFields,
+    consumed_approval: z
+      .object({
+        ...approvalFields,
+        canonical_unit_id: UuidSchema.nullable(),
+        dimensionless: z.boolean(),
+      }),
+  }),
 ]);
 
 const ScalarSnapshotContextSchema = z
@@ -102,7 +94,6 @@ const ScalarSnapshotContextSchema = z
     runtime_implementation: z.string(),
     resolver_implementation_digest: DigestSchema,
   })
-  .strict()
   .refine((context) => {
     if (context.spec.calculation.method !== 'rate:v1') return context.rate === undefined;
     if (!context.rate) return false;
@@ -126,31 +117,27 @@ const ScalarSnapshotContextSchema = z
     );
   }, 'Frozen rate facts must match the specification and consumed approval.');
 
-const ScalarSourceEvidenceSchema = z
-  .object({
-    data_source_id: UuidSchema,
-    uploaded_file_id: UuidSchema,
-    role: z.enum(['original_upload', 'synthetic_truth']),
-    sha256: DigestSchema,
-    byte_length: CountSchema,
-  })
-  .strict();
+const ScalarSourceEvidenceSchema = z.object({
+  data_source_id: UuidSchema,
+  uploaded_file_id: UuidSchema,
+  role: z.enum(['original_upload', 'synthetic_truth']),
+  sha256: DigestSchema,
+  byte_length: CountSchema,
+});
 
-export const ResponsePreviewSchema = z
-  .object({
-    schema_version: z.literal(1),
-    kind: z.literal('response_preview'),
-    committed: z.literal(false),
-    study: ResponseInputStudySchema,
-    spec_digest: DigestSchema,
-    plan_registration_id: UuidSchema,
-    input_digest: DigestSchema,
-    context_digest: DigestSchema,
-    snapshot: ScalarSnapshotContextSchema,
-    rate_interval: RateIntervalSchema.optional(),
-    sources: z.array(ScalarSourceEvidenceSchema).max(1024),
-  })
-  .strict();
+export const ResponsePreviewSchema = z.object({
+  schema_version: z.literal(1),
+  kind: z.literal('response_preview'),
+  committed: z.literal(false),
+  study: ResponseInputStudySchema,
+  spec_digest: DigestSchema,
+  plan_registration_id: UuidSchema,
+  input_digest: DigestSchema,
+  context_digest: DigestSchema,
+  snapshot: ScalarSnapshotContextSchema,
+  rate_interval: RateIntervalSchema.optional(),
+  sources: z.array(ScalarSourceEvidenceSchema).max(1024),
+});
 
 export const PreviewRefusalSchema = z.object({
   detail: z.object({

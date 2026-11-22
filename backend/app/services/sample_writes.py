@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy.orm import Session
 
 from app.core.assay_rows import Censoring
-from app.core.elapsed import elapsed_hours
 from app.models.domain import (
     AcquisitionSourceSegment,
     AssayResult,
@@ -19,23 +18,9 @@ from app.models.domain import (
     Unit,
 )
 from app.services.acquisitions import assay_result_origin, create_manual_acquisition
+from app.services.run_frame_hours import elapsed_hours_on_origin
 from app.services.scientific_eligibility import record_assay_unit_evidence
 from app.services.unit_resolution import UnitResolver, assay_canonical_value
-
-
-def project_sample_hours(db: Session, sample: Sample) -> None:
-    """Fill absent elapsed hours against the locked owning run's current origin."""
-    if sample.sample_time_hours is not None or sample.sample_ts_utc is None:
-        return
-    run = (
-        db.query(Run).filter(Run.id == sample.run_id)
-        .populate_existing().with_for_update().one()
-    )
-    if run.origin_ts_utc is not None:
-        timestamp = sample.sample_ts_utc
-        if timestamp.tzinfo is None:
-            timestamp = timestamp.replace(tzinfo=timezone.utc)
-        sample.sample_time_hours = elapsed_hours(timestamp, run.origin_ts_utc)
 
 
 def create_sample(
@@ -54,15 +39,28 @@ def create_sample(
     data_source_id: UUID | str | None = None,
     ingestion_job_id: UUID | str | None = None,
     metadata: dict[str, Any] | None = None,
+    keep_supplied_hours: bool = False,
 ) -> Sample:
-    """Build and flush one run-scoped sample without committing."""
+    """Build and flush one run-scoped sample without committing.
+
+    Raises:
+        ElapsedHoursDisagree: Supplied hours disagree with the timestamp on the run
+            origin, unless ``keep_supplied_hours`` keeps them.
+    """
     sample = Sample(
         run_id=run_id,
         data_source_id=data_source_id,
         ingestion_job_id=ingestion_job_id,
         sample_code=sample_code,
         sample_name=sample_name,
-        sample_time_hours=sample_time_hours,
+        sample_time_hours=elapsed_hours_on_origin(
+            db,
+            run_id,
+            "sample_time_hours",
+            sample_ts_utc,
+            sample_time_hours,
+            keep_supplied=keep_supplied_hours,
+        ),
         sample_ts_utc=sample_ts_utc,
         sample_ts_raw=sample_ts_raw,
         timezone=timezone,
@@ -71,7 +69,6 @@ def create_sample(
         phase_label=phase_label,
         sample_metadata=metadata,
     )
-    project_sample_hours(db, sample)
     db.add(sample)
     db.flush()
     return sample
