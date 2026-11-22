@@ -16,6 +16,7 @@ from app.services.audit import stage_required_audit
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.run_status_moves import move_run_status
+from app.services.run_frame_hours import elapsed_hours_on_origin
 from app.services.run_temporal_boundaries import declare_run_origin
 
 # Fields the server sets in response to a patched one, which the patch schema
@@ -207,6 +208,13 @@ def phase_audit_payload(phase: ProcessPhase) -> dict:
 
 
 INVALID_PROCESS_PHASE = "invalid_process_phase"
+_PHASE_INTERVAL_FIELDS = (
+    "start_event_id",
+    "start_ts_utc",
+    "end_ts_utc",
+    "start_time_hours",
+    "end_time_hours",
+)
 
 
 class InvalidProcessPhase(Refusal):
@@ -260,6 +268,29 @@ def _validate_phase_interval(
         )
 
 
+def _place_phase_interval(db: Session, run_id: UUID, interval: dict, sent: dict) -> None:
+    """Place each bound the request sent on the run origin, then check the interval.
+
+    A sent bound with a timestamp on a run with an origin takes the hours of that
+    timestamp; every other bound keeps the hours the interval holds.
+
+    Raises:
+        ElapsedHoursDisagree: A sent bound's hours disagree with its timestamp.
+        InvalidProcessPhase: The placed interval has no start or runs backwards.
+    """
+    for ts_field, hours_field in (
+        ("start_ts_utc", "start_time_hours"),
+        ("end_ts_utc", "end_time_hours"),
+    ):
+        if ts_field not in sent and hours_field not in sent:
+            continue
+        supplied = interval[hours_field] if hours_field in sent else None
+        derived = elapsed_hours_on_origin(db, run_id, hours_field, interval[ts_field], supplied)
+        if derived is not None:
+            interval[hours_field] = derived
+    _validate_phase_interval(**interval)
+
+
 def create_run_phase(
     db: Session, context: CommandContext, run_id: UUID, phase: ProcessPhaseCreate
 ) -> CommandResult:
@@ -267,6 +298,9 @@ def create_run_phase(
     run = locked_run(db, context, run_id)
     _validate_phase_event(db, run.id, phase.start_event_id, "start_event_id")
     _validate_phase_event(db, run.id, phase.end_event_id, "end_event_id")
+    sent = phase.model_dump()
+    interval = {field: sent[field] for field in _PHASE_INTERVAL_FIELDS}
+    _place_phase_interval(db, run.id, interval, sent)
     db_phase = ProcessPhase(
         run_id=run.id,
         phase_type=phase.phase_type,
@@ -274,8 +308,8 @@ def create_run_phase(
         end_event_id=phase.end_event_id,
         start_ts_utc=phase.start_ts_utc,
         end_ts_utc=phase.end_ts_utc,
-        start_time_hours=phase.start_time_hours,
-        end_time_hours=phase.end_time_hours,
+        start_time_hours=interval["start_time_hours"],
+        end_time_hours=interval["end_time_hours"],
         description=phase.description,
         phase_metadata=phase.metadata,
     )
@@ -317,15 +351,10 @@ def update_run_phase(
         _validate_phase_event(db, run.id, updates["start_event_id"], "start_event_id")
     if "end_event_id" in updates:
         _validate_phase_event(db, run.id, updates["end_event_id"], "end_event_id")
-    candidate = {
-        "start_event_id": phase.start_event_id,
-        "start_ts_utc": phase.start_ts_utc,
-        "end_ts_utc": phase.end_ts_utc,
-        "start_time_hours": phase.start_time_hours,
-        "end_time_hours": phase.end_time_hours,
-    }
+    candidate = {field: getattr(phase, field) for field in _PHASE_INTERVAL_FIELDS}
     candidate.update({key: value for key, value in updates.items() if key in candidate})
-    _validate_phase_interval(**candidate)
+    _place_phase_interval(db, run.id, candidate, updates)
+    updates.update(candidate)
     for field_name, value in updates.items():
         setattr(phase, field_name, value)
     db.flush()

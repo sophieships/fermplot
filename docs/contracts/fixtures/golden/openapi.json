@@ -48720,6 +48720,42 @@
                         "detail"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "elapsed_hours_disagree",
+                              "type": "string"
+                            },
+                            "derived_hours": {
+                              "type": "number"
+                            },
+                            "field": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "supplied_hours": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "field",
+                            "supplied_hours",
+                            "derived_hours"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
                     }
                   ]
                 }
@@ -48878,6 +48914,42 @@
                           "required": [
                             "code",
                             "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "elapsed_hours_disagree",
+                              "type": "string"
+                            },
+                            "derived_hours": {
+                              "type": "number"
+                            },
+                            "field": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "supplied_hours": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "field",
+                            "supplied_hours",
+                            "derived_hours"
                           ],
                           "type": "object"
                         }
@@ -49156,7 +49228,47 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "elapsed_hours_disagree",
+                              "type": "string"
+                            },
+                            "derived_hours": {
+                              "type": "number"
+                            },
+                            "field": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "supplied_hours": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "field",
+                            "supplied_hours",
+                            "derived_hours"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
                 }
               }
             },
