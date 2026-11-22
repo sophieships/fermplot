@@ -263,12 +263,12 @@ A clock alignment is a person's statement about one data source: the zero of thi
 source's elapsed time is the run's zero. Its only kind is `run_zero`; it carries no
 offset. It is declared with `PUT /api/data-sources/{data_source_id}/clock-alignment`
 and body `{"kind": "run_zero"}` and withdrawn with `DELETE` on the same path. Both
-take a technician and an optional `Idempotency-Key`, return the run command receipt,
-audit the data source and increment the run's `data_revision` once. Without the key the
-runner mints one: the statement belongs to a source the request names, and a repeat
-changes nothing. Declaring an aligned source or withdrawing from an unaligned one
-changes nothing, writes no audit row and leaves the first declaration's person and time
-in place.
+take a technician and an `Idempotency-Key`, return the run command receipt, audit the
+data source and increment the run's `data_revision` once. The request names the source
+and not the alignment, so a late retry without the key could undo a later withdrawal or
+declaration (`conventions.md`, "Idempotency keys"). Declaring an aligned source or
+withdrawing from an unaligned one changes nothing, writes no audit row and leaves the
+first declaration's person and time in place.
 
 - Only a source with `origin_provenance = relative_frame` can be aligned. A
   declaration on any other source is `422 clock_alignment_requires_relative_frame`,
