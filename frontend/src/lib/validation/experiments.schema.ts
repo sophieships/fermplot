@@ -119,7 +119,7 @@ export const ExperimentActivitySchema = PageSchema.extend({
       reason: z.string().nullable(),
       request_id: z.string().nullable(),
       receipt_id: UuidSchema.nullable(),
-      delegated_credential: z.object({ id: UuidSchema, name: z.string() }).nullable(),
+      delegated_credential_name: z.string().nullable(),
       record_revision: RevisionSchema,
       context_revision: RevisionSchema,
       changed_fields: z.array(z.string()),

@@ -268,8 +268,7 @@ key includes the workspace, so a receipt names only a credential of its own work
 it is `ON DELETE RESTRICT`: a credential is revoked, never deleted. A study change row
 names its receipt (`experiment_changes.receipt_id`).
 `GET /api/experiments/{id}/activity` follows that join and returns each change's
-`delegated_credential` (`id`, `name`), or null when no credential made it; the study view
-shows the name. The join matches the receipt and the credential on the reading workspace
+`delegated_credential_name`, or null when no credential made it; the study view shows it. The join matches the receipt and the credential on the reading workspace
 as well, and the read is workspace-scoped, so a credential's name never reaches another
 workspace.
 

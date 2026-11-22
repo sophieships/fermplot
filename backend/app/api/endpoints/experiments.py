@@ -47,7 +47,6 @@ from app.schemas.experiments import (
     ExperimentCreate,
     ExperimentPatch,
     ExperimentActivityResponse,
-    ExperimentChangeCredential,
     ExperimentChangeRead,
     CommandReceiptRead,
 )
@@ -453,7 +452,7 @@ def get_experiment_activity(
             (DelegatedCredential.id == CommandReceipt.delegated_credential_id)
             & (DelegatedCredential.workspace_id == workspace_id),
         )
-        .add_columns(DelegatedCredential.id, DelegatedCredential.name)
+        .add_columns(DelegatedCredential.name)
         .order_by(ExperimentChange.record_revision.desc())
         .offset(offset)
         .limit(limit)
@@ -471,11 +470,7 @@ def get_experiment_activity(
                 reason=row.reason,
                 request_id=row.request_id,
                 receipt_id=row.receipt_id,
-                delegated_credential=(
-                    ExperimentChangeCredential(id=credential_id, name=credential_name)
-                    if credential_id is not None
-                    else None
-                ),
+                delegated_credential_name=credential_name,
                 record_revision=str(row.record_revision),
                 context_revision=str(row.context_revision),
                 changed_fields=sorted(row.after_snapshot),
@@ -484,7 +479,7 @@ def get_experiment_activity(
                 digest=row.digest,
                 created_at=row.created_at,
             )
-            for row, credential_id, credential_name in rows
+            for row, credential_name in rows
         ],
         total=total,
         limit=limit,

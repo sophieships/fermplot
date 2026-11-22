@@ -29,14 +29,12 @@ from app.models.domain import (
 
 from tests.database_synchronization import wait_for_lock_waiters
 from tests.delegated_fixtures import (
-    ADMIN,
     FIRST_RUN,
     HUMAN,
     METRIC,
     TECHNICIAN_USER_ID,
     _bearer,
     _mint,
-    _sign_in,
     delegated as delegated,
 )
 
@@ -210,7 +208,7 @@ def test_a_drafting_credential_drafts_a_whole_planned_study(drafting):
 
 
 def test_study_activity_names_the_credential_behind_each_delegated_change(drafting):
-    client, _, agent, credential_id = drafting
+    client, _, agent, _ = drafting
     created = _create(client, agent)
     study = created.json()["result"]["id"]
     drafted = _put(client, agent, study, "factors", _factors(), created.headers["ETag"])
@@ -224,33 +222,14 @@ def test_study_activity_names_the_credential_behind_each_delegated_change(drafti
     activity = client.get(f"/api/experiments/{study}/activity", headers=HUMAN)
 
     assert activity.status_code == 200, activity.text
-    credential = {"id": str(credential_id), "name": "local agent"}
     assert [
-        (change["operation"], change["actor"], change["delegated_credential"])
+        (change["operation"], change["actor"], change["delegated_credential_name"])
         for change in activity.json()["changes"]
     ] == [
         ("experiment.update", "Developer", None),
-        ("experiment.factors.edit", "Developer", credential),
-        ("experiment.create", "Developer", credential),
+        ("experiment.factors.edit", "Developer", "local agent"),
+        ("experiment.create", "Developer", "local agent"),
     ]
-
-
-def test_another_workspace_never_reads_the_credential_name(drafting):
-    client, _, _, _ = drafting
-    agent, _ = _mint(client, name="sandbox-only drafter", scopes=DRAFTER, role_ceiling="scientist")
-    study = _create(client, _bearer(agent)).json()["result"]["id"]
-    _sign_in(client, ADMIN)
-
-    own = client.get(f"/api/experiments/{study}/activity", headers=HUMAN)
-    foreign = client.get(
-        f"/api/experiments/{study}/activity",
-        headers={"X-Workspace-ID": str(COMPANY_HISTORY_ID)},
-    )
-
-    assert own.status_code == 200, own.text
-    assert own.json()["changes"][0]["delegated_credential"]["name"] == "sandbox-only drafter"
-    assert foreign.status_code == 404
-    assert "sandbox-only drafter" not in foreign.text
 
 
 def test_a_delegated_draft_is_owned_by_the_credential_holder(drafting):

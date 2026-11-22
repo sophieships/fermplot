@@ -282,9 +282,9 @@ export function ExperimentActivity({ experimentId }: { experimentId: string }) {
                           {change.actor} ·{' '}
                           {operationLabels[change.operation] ?? 'Recorded an experiment change'}
                         </span>
-                        {change.delegated_credential && (
+                        {change.delegated_credential_name !== null && (
                           <Badge variant="outline">
-                            Agent credential: {change.delegated_credential.name}
+                            Agent credential: {change.delegated_credential_name}
                           </Badge>
                         )}
                       </span>

@@ -7727,26 +7727,6 @@
         "title": "ExperimentActivityResponse",
         "type": "object"
       },
-      "ExperimentChangeCredential": {
-        "description": "Same-workspace delegated credential the change's command acted through.",
-        "properties": {
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "name"
-        ],
-        "title": "ExperimentChangeCredential",
-        "type": "object"
-      },
       "ExperimentChangeRead": {
         "description": "Immutable authored evidence for one experiment revision.",
         "properties": {
@@ -7800,15 +7780,16 @@
             "title": "Created At",
             "type": "string"
           },
-          "delegated_credential": {
+          "delegated_credential_name": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/ExperimentChangeCredential"
+                "type": "string"
               },
               {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Delegated Credential Name"
           },
           "digest": {
             "title": "Digest",
@@ -7877,7 +7858,7 @@
           "reason",
           "request_id",
           "receipt_id",
-          "delegated_credential",
+          "delegated_credential_name",
           "record_revision",
           "context_revision",
           "changed_fields",
