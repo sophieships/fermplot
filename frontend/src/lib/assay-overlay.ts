@@ -2,8 +2,12 @@ import type { MetricPanelAssayPoint } from '@/components/charts/metric-panel-opt
 import { sampleElapsedHours } from '@/lib/sample-elapsed-hours';
 import { assayPlotKey, seriesClockOriginMs } from '@/lib/series-identity';
 import { metricNameWithoutUnit } from '@/lib/units';
-import type { ObservationOrigin, SeriesDescriptor } from '@/lib/validation/series.schema';
-import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
+import type { ObservationOrigin } from '@/lib/validation/series.schema';
+import type { components } from '@/lib/api/generated/openapi';
+import type { SampleRead } from '@/lib/validation/samples.schema';
+import type { RunAssayResult } from '@/lib/api/endpoints/runs';
+
+type SeriesDescriptor = components['schemas']['SeriesDescriptor'];
 
 export interface AssaySeriesPoint extends MetricPanelAssayPoint {
   observationOrigin: ObservationOrigin;
@@ -40,7 +44,7 @@ export interface AssayOverlay {
 }
 
 export function assaySeriesForSnapshot(
-  results: readonly AssayResultRead[],
+  results: readonly RunAssayResult[],
   samples: readonly SampleRead[]
 ): AssayOverlay {
   const groups = new Map<string, AssaySeries>();
@@ -49,7 +53,7 @@ export function assaySeriesForSnapshot(
   const sampleNames = new Map(
     samples.map((sample) => [sample.id, sample.sample_name || sample.sample_code])
   );
-  function exclude(result: AssayResultRead, reason: AssayExclusionReason) {
+  function exclude(result: RunAssayResult, reason: AssayExclusionReason) {
     const key = JSON.stringify([result.metric_code, reason]);
     const entry = excluded.get(key) ?? {
       metricCode: result.metric_code,

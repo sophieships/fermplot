@@ -5,7 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useWorkspaceRunFacets } from '@/features/dashboard/hooks/use-dashboard-data';
 import { getApiErrorMessage } from '@/lib/error-utils';
-import type { RunFacetField } from '@/lib/validation/runs.schema';
+import type { RunFacetField } from '@/lib/api/endpoints/runs';
 
 const MAX_BUCKETS = 5;
 

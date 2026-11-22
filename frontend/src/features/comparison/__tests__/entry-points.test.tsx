@@ -87,8 +87,7 @@ vi.mock('@/providers/auth-provider', () => ({
 
 import { SelectionToolbar } from '@/features/runs/components/selection-toolbar';
 import { RunStatus } from '@/lib/run-status';
-import { runsAPI } from '@/lib/api/endpoints/runs';
-import type { RunListItem } from '@/lib/validation/runs.schema';
+import { runsAPI, type RunListItem } from '@/lib/api/endpoints/runs';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
 
@@ -210,7 +209,7 @@ describe('Run detail Compare button', () => {
       updated_at: '2026-01-01T00:00:00Z',
       experiment_id: null,
       description: null,
-      run_metadata: {},
+      metadata: {},
     });
   });
 
@@ -235,7 +234,7 @@ describe('Run detail Compare button', () => {
       updated_at: '2026-01-01T00:00:00Z',
       experiment_id: longExperimentId,
       description: null,
-      run_metadata: {
+      metadata: {
         [longMetadataKey]: 'syntheticfermentationdataexportwithanextralongnameandnonaturalbreakcsv',
       },
     });

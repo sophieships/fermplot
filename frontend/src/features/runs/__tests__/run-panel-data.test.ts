@@ -6,7 +6,7 @@ import {
 } from '@/lib/validation/__tests__/series-fixtures';
 import { describe, expect, it } from 'vitest';
 import { metricPanelLogOmissions } from '@/components/charts/metric-panel-option';
-import type { ProcessPhase, RunDataResponse, RunDataVariable } from '@/lib/validation/runs.schema';
+import type { ProcessPhase, RunDataResponse, RunDataVariable } from '@/lib/api/endpoints/runs';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
 import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
 import { acquisitionTitleSuffixes, seriesColorSlots } from '@/lib/series-identity';
@@ -324,21 +324,22 @@ describe('variablePoints and formatHourRange', () => {
 
 describe('acquisition panels', () => {
   it('keeps two same-metric probes separate and keeps their source-relative origins independent', () => {
-    const first = variable({ series_id: 'probe-a' });
-    const second = variable({ series_id: 'probe-b' });
-    for (const [index, entry] of [first, second].entries()) {
-      entry.descriptor = fixtureDescriptor('run-1');
-      entry.descriptor.acquisition.id = `123e4567-e89b-42d3-a456-42661417400${index}`;
-      entry.acquisition_id = entry.descriptor.acquisition.id;
-      entry.descriptor.acquisition.channel_label = `Probe ${index + 1}`;
-      entry.descriptor.acquisition.native_origin = {
+    const probe = (seriesId: string, index: number) => {
+      const descriptor = fixtureDescriptor('run-1');
+      descriptor.acquisition.id = `123e4567-e89b-42d3-a456-42661417400${index}`;
+      descriptor.acquisition.channel_label = `Probe ${index + 1}`;
+      descriptor.acquisition.native_origin = {
         schema_version: 1,
         kind: 'source_relative',
-        data_source_id: entry.acquisition_id,
+        data_source_id: descriptor.acquisition.id,
       };
-      entry.descriptor.view.run_origin_ts_utc = null;
-      entry.descriptor.view.run_origin_kind = null;
-    }
+      descriptor.view.run_origin_ts_utc = null;
+      descriptor.view.run_origin_kind = null;
+      const acquisitionId = descriptor.acquisition.id;
+      return variable({ series_id: seriesId, descriptor, acquisition_id: acquisitionId });
+    };
+    const first = probe('probe-a', 0);
+    const second = probe('probe-b', 1);
     const panels = buildRunMetricPanels(
       response({ variables: [first, second] }),
       ['ph'],

@@ -1,5 +1,8 @@
+import type { components } from './api/generated/openapi';
 import { humanizeCode } from './status';
-import type { ObservationOrigin, SeriesDescriptor, SeriesFrame } from './validation/series.schema';
+import type { ObservationOrigin, SeriesFrame } from './validation/series.schema';
+
+type SeriesDescriptor = components['schemas']['SeriesDescriptor'];
 
 export function descriptorIdentity(descriptor: SeriesDescriptor): string {
   const { acquisition, ...meaning } = descriptor;
@@ -17,9 +20,9 @@ export function descriptorIdentity(descriptor: SeriesDescriptor): string {
 
 /** The instrument, channel and replicate labels, or null when the acquisition carries none. */
 export function acquisitionDetailLabel(acquisition: {
-  instrument_label: string | null;
-  channel_label: string | null;
-  technical_replicate_label: string | null;
+  instrument_label?: string | null;
+  channel_label?: string | null;
+  technical_replicate_label?: string | null;
 }): string | null {
   const labels = [
     acquisition.instrument_label,
@@ -45,7 +48,7 @@ export function seriesCoordinateKey(descriptor: SeriesDescriptor): string {
   if (view.frame === 'absolute') return 'absolute';
   if (view.frame === 'anchor_relative')
     return JSON.stringify(['anchor_relative', view.anchor_event_type]);
-  if (view.run_origin_ts_utc !== null) return 'run_relative';
+  if (view.run_origin_ts_utc != null) return 'run_relative';
   const origin = acquisition.native_origin;
   if (origin.kind === 'source_relative')
     return JSON.stringify(['source_relative', origin.data_source_id]);
@@ -59,7 +62,7 @@ export function seriesCoordinateLabel(descriptor: SeriesDescriptor): string {
   const { view, acquisition } = descriptor;
   if (view.frame === 'absolute') return 'Clock time';
   if (view.frame === 'anchor_relative') return `Hours from ${view.anchor_event_type}`;
-  if (view.run_origin_ts_utc !== null) return 'Hours from the persisted run origin';
+  if (view.run_origin_ts_utc != null) return 'Hours from the persisted run origin';
   const origin = acquisition.native_origin;
   if (origin.kind === 'source_relative')
     return 'Source-relative hours (uploaded file)';
@@ -69,7 +72,7 @@ export function seriesCoordinateLabel(descriptor: SeriesDescriptor): string {
 }
 
 /** What the x axis measures, in the reader's words rather than the stored frame. */
-export function frameAxisName(frame: SeriesFrame, anchorEventType: string | null): string {
+export function frameAxisName(frame: SeriesFrame, anchorEventType?: string | null): string {
   if (frame === 'absolute') return 'Clock time';
   if (frame === 'anchor_relative' && anchorEventType) {
     return `Hours from ${(humanizeCode(anchorEventType) || anchorEventType).toLowerCase()}`;
@@ -81,13 +84,13 @@ export function seriesClockOriginMs(descriptor: SeriesDescriptor): number | null
   const { view } = descriptor;
   const timestamp = view.frame === 'anchor_relative' ? view.anchor_ts_utc : view.run_origin_ts_utc;
   if (view.frame === 'absolute') return 0;
-  if (timestamp === null) return null;
+  if (timestamp == null) return null;
   const value = Date.parse(timestamp);
   return Number.isFinite(value) ? value : null;
 }
 
 export function seriesCanUseRunAnnotations(descriptor: SeriesDescriptor): boolean {
-  return descriptor.view.frame !== 'run_relative' || descriptor.view.run_origin_ts_utc !== null;
+  return descriptor.view.frame !== 'run_relative' || descriptor.view.run_origin_ts_utc != null;
 }
 
 /**

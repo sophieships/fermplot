@@ -3,7 +3,7 @@ import type { ObservationOrigin, SeriesDescriptor } from '../series.schema';
 
 const FIXTURE_RUN_ID = '123e4567-e89b-42d3-a456-426614174000';
 export const FIXTURE_ACQUISITION_ID = '123e4567-e89b-42d3-a456-426614174001';
-export const FIXTURE_SOURCE_ID = '123e4567-e89b-42d3-a456-426614174002';
+const FIXTURE_SOURCE_ID = '123e4567-e89b-42d3-a456-426614174002';
 const FIXTURE_METRIC_ID = '123e4567-e89b-42d3-a456-426614174003';
 export const FIXTURE_SERIES_ID = `acquisition-v1:${'1'.repeat(64)}`;
 

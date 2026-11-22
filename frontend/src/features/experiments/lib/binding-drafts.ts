@@ -1,5 +1,5 @@
 import type { PlannedUnit } from '@/lib/validation/experiment-design.schema';
-import type { RunSummary } from '@/lib/validation/runs.schema';
+import type { RunSummary } from '@/lib/api/endpoints/runs';
 import {
   ExecutionBindingBatchSchema,
   BoundUnitCreateSchema,

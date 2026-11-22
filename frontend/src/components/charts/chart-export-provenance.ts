@@ -1,5 +1,8 @@
-import type { SeriesDescriptor, SERIES_REPRESENTATION } from '@/lib/validation/series.schema';
+import type { SERIES_REPRESENTATION } from '@/lib/validation/series.schema';
+import type { components } from '@/lib/api/generated/openapi';
 import type { DataRevision } from '@/lib/validation/common.schema';
+
+type SeriesDescriptor = components['schemas']['SeriesDescriptor'];
 
 export interface ScientificProvenance {
   series_representation?: typeof SERIES_REPRESENTATION;

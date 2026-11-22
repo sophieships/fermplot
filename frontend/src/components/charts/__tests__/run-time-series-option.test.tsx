@@ -21,7 +21,7 @@ import { NO_VALUE } from '@/lib/format-measurement';
 import type { Quality } from '@/lib/validation/common.schema';
 import type { AxisId } from '@/lib/validation/plot-layout.schema';
 import type { YAxisScale } from '../metric-panel-option';
-import type { RunDataResponse, RunEventSummary } from '@/lib/validation/runs.schema';
+import type { RunDataResponse, RunEventSummary } from '@/lib/api/endpoints/runs';
 import { RUN_CHART_HEIGHT_CLASS } from '../run-chart-height';
 import { defaultAxisAssignment } from './fixtures/axis-assignment';
 import {

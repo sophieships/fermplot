@@ -8,7 +8,7 @@ import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { runStatusMeta } from '@/lib/status';
 import { cn } from '@/lib/utils';
-import type { RunFacets } from '@/lib/validation/runs.schema';
+import type { RunFacets } from '@/lib/api/endpoints/runs';
 import { useWorkspaceExperiments } from '../hooks/use-workspace-experiments';
 import {
   FILTER_ATTRIBUTES,

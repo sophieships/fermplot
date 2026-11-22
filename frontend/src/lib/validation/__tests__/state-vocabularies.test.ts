@@ -50,14 +50,7 @@ import {
 } from '../prepared-study.schema';
 import { ReportPublicationDetailSchema } from '../reports.schema';
 import { ResponseInputRunPageSchema } from '../response-input-discovery.schema';
-import {
-  RunDetailSchema,
-  RunListItemSchema,
-  RunSortFieldSchema,
-  RunStatusSchema,
-  RunSummarySchema,
-  RunUpdateSchema,
-} from '../runs.schema';
+import { RunSortFieldSchema, RunStatusSchema, RunUpdateSchema } from '../runs.schema';
 import {
   SourceFileBatchSchema,
   StagedSourceFilePageSchema,
@@ -68,9 +61,6 @@ const field = (schema: string, property: string): SnapshotLocation => ({ schema,
 const source = ['publication', 'source_status'];
 
 const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
-  ['run status', fieldSchema(RunDetailSchema, 'status'), field('RunDetail', 'status')],
-  ['run list status', fieldSchema(RunListItemSchema, 'status'), field('RunListItem', 'status')],
-  ['run summary status', fieldSchema(RunSummarySchema, 'status'), field('RunSummary', 'status')],
   ['run PATCH status', fieldSchema(RunUpdateSchema, 'status'), field('RunUpdate', 'status')],
   [
     'analysis run status',

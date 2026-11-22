@@ -25,11 +25,10 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { runsAPI } from '@/lib/api/endpoints/runs';
+import { runsAPI, type RunFacets } from '@/lib/api/endpoints/runs';
 import { logError } from '@/lib/error-utils';
 import { readStoredJson, signedInStorageKey, writeStoredJson } from '@/lib/storage';
 import { cn } from '@/lib/utils';
-import type { RunFacets } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { countLabel } from '@/lib/count-label';
 

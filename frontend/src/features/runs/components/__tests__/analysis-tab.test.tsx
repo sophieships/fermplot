@@ -8,7 +8,7 @@ import { APIError } from '@/lib/api/errors';
 import {
   fixtureSuggestedGrowth,
   SUGGESTION_RUN_ID as runId,
-} from '@/lib/validation/__tests__/growth-suggestion-fixtures';
+} from './growth-suggestion-fixtures';
 import type { AnalysisRunListItem } from '@/lib/validation/analysis.schema';
 import { AnalysisTab } from '../analysis-tab';
 

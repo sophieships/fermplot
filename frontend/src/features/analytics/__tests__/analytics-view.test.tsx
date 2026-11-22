@@ -12,7 +12,7 @@ import type {
   RunFacets,
   RunFacetsResponse,
   RunListItem,
-} from '@/lib/validation/runs.schema';
+} from '@/lib/api/endpoints/runs';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 vi.mock('@/lib/api/endpoints/analysis', () => ({ analysisAPI: { list: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/analysis')>);

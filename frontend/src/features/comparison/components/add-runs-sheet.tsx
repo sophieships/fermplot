@@ -31,7 +31,7 @@ import { useWorkspaceExperiments } from '@/features/runs/hooks/use-workspace-exp
 import { formatDuration } from '@/features/runs/lib/run-utils';
 import { formatCount } from '@/lib/format-number';
 import { RUN_STATUS_META } from '@/lib/status';
-import type { RunListItem } from '@/lib/validation/runs.schema';
+import type { RunListItem } from '@/lib/api/endpoints/runs';
 import { countLabel } from '@/lib/count-label';
 import type { CohortRun } from './cohort-strip';
 

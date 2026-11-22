@@ -8,7 +8,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { PlotLayout } from '@/lib/validation/plot-layout.schema';
-import type { RunDataResponse, RunDataVariable } from '@/lib/validation/runs.schema';
+import type { RunDataResponse, RunDataVariable } from '@/lib/api/endpoints/runs';
 
 // The real chart mounts ECharts on a canvas happy-dom cannot paint.
 vi.mock('@/components/charts/run-time-series-chart', () => ({
@@ -40,6 +40,9 @@ function variable(name: string, unit: string | null): RunDataVariable {
     qualities: ['good', 'good'],
     median_interval_hours: 6,
     gap_after: [false, false],
+    gap_reasons: [null, null],
+    original_point_count: 2,
+    downsampled: false,
   };
 }
 
@@ -55,6 +58,7 @@ function renderOverlay(variables: RunDataVariable[], options: OverlayOptions = {
   const data: RunDataResponse = {
     ...fixtureRunReadFields,
     run_id: 'run-1',
+    downsampled: false,
     catalog_fingerprint: 'a'.repeat(64),
     data_revision: '0',
     origin_ts_utc: null,

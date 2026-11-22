@@ -21,10 +21,12 @@ vi.mock('@/lib/error-utils', async (importOriginal) => ({
   logError: vi.fn(),
 }));
 
-import { runsAPI } from '@/lib/api/endpoints/runs';
+import {
+  runsAPI,
+  type RunComparisonResponse,
+  type RunsListParams,
+} from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
-import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
-import type { RunsListParams } from '@/lib/api/endpoints/runs';
 import { CLOCK_ALIGNMENT_FALLBACK_NOTICE, useComparisonData } from '../hooks/use-comparison-data';
 import {
   clockSpanFallbackNotice,

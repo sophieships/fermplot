@@ -1,8 +1,10 @@
-import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
-import type { SeriesDescriptor } from '@/lib/validation/series.schema';
+import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
+import type { components } from '@/lib/api/generated/openapi';
 import { numericExtent } from '@/lib/numeric-extent';
 import { formatUnitSymbol } from '@/lib/units';
 import type { Quality } from '@/lib/validation/common.schema';
+
+type SeriesDescriptor = components['schemas']['SeriesDescriptor'];
 
 export const COMPARE_AGGREGATIONS = ['last', 'max', 'min', 'mean', 'at_t'] as const;
 export type CompareAggregation = (typeof COMPARE_AGGREGATIONS)[number];
@@ -183,7 +185,7 @@ export function comparisonSeriesCounts(
   }
   for (const series of comparison.series)
     add(series.run_id, series.variable_name, series.descriptor);
-  for (const excluded of comparison.quality_exclusions)
+  for (const excluded of comparison.quality_exclusions ?? [])
     add(excluded.run_id, excluded.variable_name, excluded.descriptor);
   for (const missing of comparison.missing_series)
     if (missing.descriptor) add(missing.run_id, missing.variable_name, missing.descriptor);

@@ -5,7 +5,7 @@ import { commandReceiptSchema, CountSchema, QualitySchema, UuidSchema } from './
 const MetadataSchema = z.record(z.string(), z.unknown());
 const ValueJsonSchema = z.union([MetadataSchema, z.array(z.unknown())]);
 
-export const SampleReadSchema = z.object({
+const SampleReadSchema = z.object({
   id: UuidSchema,
   run_id: UuidSchema,
   data_source_id: UuidSchema.nullable().optional(),
@@ -52,7 +52,7 @@ export const SampleListResponseSchema = z.object({
 });
 
 /** `left` when the true value is below the stated bound (`< 10.04`), `right` when above it. */
-export const CensoringSchema = z.enum(['left', 'right']);
+const CensoringSchema = z.enum(['left', 'right']);
 
 export const AssayResultReadSchema = z.object({
   id: UuidSchema,

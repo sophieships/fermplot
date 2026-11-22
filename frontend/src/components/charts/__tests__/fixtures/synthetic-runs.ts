@@ -5,7 +5,7 @@ import {
   fixtureOrigin,
 } from '@/lib/validation/__tests__/series-fixtures';
 // Golden run inputs for the chart tests, one per axis shape.
-import type { RunDataResponse, RunDataVariable } from '@/lib/validation/runs.schema';
+import type { RunDataResponse, RunDataVariable } from '@/lib/api/endpoints/runs';
 
 function ramp(count: number, start: number, step: number): RunDataVariable['values'] {
   return Array.from({ length: count }, (_, idx) => start + idx * step);
@@ -13,13 +13,24 @@ function ramp(count: number, start: number, step: number): RunDataVariable['valu
 
 /** Hourly cadence with no gaps: the server's cadence fields for a synthetic fixture. */
 function continuous(
-  variable: Omit<RunDataVariable, 'median_interval_hours' | 'gap_after' | 'qualities'>
+  variable: Omit<
+    RunDataVariable,
+    | 'median_interval_hours'
+    | 'gap_after'
+    | 'gap_reasons'
+    | 'qualities'
+    | 'original_point_count'
+    | 'downsampled'
+  >
 ): RunDataVariable {
   return {
     ...variable,
     qualities: variable.times.map(() => 'good'),
     median_interval_hours: 1,
     gap_after: variable.times.map(() => false),
+    gap_reasons: variable.times.map(() => null),
+    original_point_count: variable.times.length,
+    downsampled: false,
   };
 }
 
@@ -32,6 +43,7 @@ export const fourUnitRun: RunDataResponse = {
   run_id: 'run-four-units',
   catalog_fingerprint: 'a'.repeat(64),
   data_revision: '0',
+  downsampled: false,
   origin_ts_utc: '2026-01-01T00:00:00Z',
   origin_kind: 'derived',
   samples: [],

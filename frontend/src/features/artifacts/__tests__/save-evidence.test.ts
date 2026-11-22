@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { artifactFixture } from '@/__tests__/artifact-fixtures';
 import { ResponseTablePayloadSchema, type SeriesPayload } from '@/lib/validation/artifacts.schema';
 import { SeriesPayloadSchema } from '@/lib/validation/artifacts.schema';
-import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
+import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import { buildArtifactSpec, specToDraft } from '../lib/artifact-drafts';
 import {
   alignmentRequestFields,

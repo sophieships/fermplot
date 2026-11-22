@@ -59,13 +59,6 @@ export const ResponseAcquisitionPageSchema = z
     acquisitions: z.array(ResponseAcquisitionSchema).max(200),
   })
   .strict();
-export const RunAcquisitionPageSchema = z
-  .object({
-    ...page,
-    run_id: UuidSchema,
-    acquisitions: z.array(ResponseAcquisitionSchema).max(200),
-  })
-  .strict();
 const ResponseEventSchema = z
   .object({
     id: UuidSchema,
@@ -119,7 +112,6 @@ export const SelectedMetricsReadSchema = z
 export type ResponseInputRun = z.infer<typeof ResponseInputRunSchema>;
 export type ResponseInputRunPage = z.infer<typeof ResponseInputRunPageSchema>;
 export type ResponseAcquisitionPage = z.infer<typeof ResponseAcquisitionPageSchema>;
-export type RunAcquisitionPage = z.infer<typeof RunAcquisitionPageSchema>;
 export type ResponseEventPage = z.infer<typeof ResponseEventPageSchema>;
 export type ResponsePhasePage = z.infer<typeof ResponsePhasePageSchema>;
 export type SelectedMetricsRead = z.infer<typeof SelectedMetricsReadSchema>;

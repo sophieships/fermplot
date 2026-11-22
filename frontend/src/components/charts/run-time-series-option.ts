@@ -22,7 +22,7 @@ import {
 import type { ChartTheme } from '@/lib/chart-theme';
 import { formatElapsedHours, formatMeasurement } from '@/lib/format-measurement';
 import type { AxisId, PlotLayout } from '@/lib/validation/plot-layout.schema';
-import type { RunDataResponse, RunEventSummary } from '@/lib/validation/runs.schema';
+import type { RunDataResponse, RunEventSummary } from '@/lib/api/endpoints/runs';
 import {
   CENSORED_MARKER_SYMBOLS,
   FLAGGED_MARKER_SYMBOLS,

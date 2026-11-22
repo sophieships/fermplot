@@ -2,7 +2,7 @@ import { createColumnHelper, type Row } from '@tanstack/react-table';
 import { formatColumnValue, NO_VALUE } from '@/lib/format-measurement';
 import { humanizeCode } from '@/lib/status';
 import { formatUnitSymbol } from '@/lib/units';
-import type { RunSummaryEntry, RunSummaryResponse } from '@/lib/validation/run-summaries.schema';
+import type { RunSummaryEntry, RunSummaryResponse } from '@/lib/api/endpoints/runs';
 import { RunQualityCell } from '../components/run-quality-cell';
 import { RunSparkline } from '../components/run-sparkline';
 import { AGGREGATION_LABEL, decimalsForColumn, type MetricColumn } from './metric-columns';
@@ -76,7 +76,7 @@ export function buildSummaryColumns(options: SummaryColumnOptions) {
   });
 
   const metrics = metricColumns.map((column) => {
-    const resolved = summary?.columns.find(
+    const resolved = summary?.columns?.find(
       (entry) => entry.code === column.code && entry.aggregation === column.aggregation
     );
     const values = [...byRun.values()]
@@ -106,7 +106,7 @@ export function buildSummaryColumns(options: SummaryColumnOptions) {
         if (loading && !entry) {
           return <span className="bg-muted ml-auto block h-3 w-11 rounded" aria-hidden="true" />;
         }
-        const metric = entry?.metrics.find(
+        const metric = entry?.metrics?.find(
           (item) => item.code === column.code && item.aggregation === column.aggregation
         );
         if (metric?.unavailable_reason) {
@@ -152,7 +152,7 @@ export function buildSummaryColumns(options: SummaryColumnOptions) {
 }
 
 function valueFor(entry: RunSummaryEntry, column: MetricColumn): number | null | undefined {
-  const metric = entry.metrics.find(
+  const metric = entry.metrics?.find(
     (item) => item.code === column.code && item.aggregation === column.aggregation
   );
   return metric?.unavailable_reason ? null : metric?.value;

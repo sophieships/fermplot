@@ -3,7 +3,7 @@ import type {
   RunComparisonResponse,
   RunComparisonWarning,
   RunComparisonWarningCode,
-} from '@/lib/validation/runs.schema';
+} from '@/lib/api/endpoints/runs';
 import { countLabel } from '@/lib/count-label';
 import { comparisonWarningLabel } from './comparison-empty-state';
 

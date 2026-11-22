@@ -2,7 +2,7 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
-import { runsAPI } from '@/lib/api/endpoints/runs';
+import { runsAPI, type RunDetail } from '@/lib/api/endpoints/runs';
 import { isAPIError } from '@/lib/api/errors';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { runKeys } from '@/features/runs/lib/query-keys';
@@ -12,7 +12,6 @@ import {
   RUN_DATA_REVISION_CHANNEL,
 } from '@/features/runs/lib/run-data-revision-sync';
 import type { DataRevision } from '@/lib/validation/common.schema';
-import type { RunDetail } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 /** The cached run record with the ETag its next conditional read presents. */

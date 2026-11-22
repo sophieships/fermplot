@@ -10,7 +10,7 @@ import type {
   RunFacetsResponse,
   RunListItem,
   RunListResponse,
-} from '@/lib/validation/runs.schema';
+} from '@/lib/api/endpoints/runs';
 import { SearchModal } from '../search-modal';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
