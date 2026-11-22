@@ -91,8 +91,6 @@ _CODED: dict[str, object] = {
     "type": "object", "required": ["code"], "properties": {"code": _TEXT}
 }
 _INVALID = coded_refusal("invalid_source_file_request")
-_KEY_INVALID = coded_refusal("idempotency_key_invalid")
-_KEY = (coded_refusal("idempotency_key_required"), _KEY_INVALID)
 _NOT_FOUND = refusal_responses(
     404, "No staged source file in the active workspace has this id", coded_refusal("not_found")
 )
@@ -109,7 +107,6 @@ _STAGE_RESPONSES = {
     **refusal_responses(415, "The leading bytes are not the format the name says", _TEXT),
     **validation_responses(
         _INVALID,
-        *_KEY,
         coded_refusal("source_file_type_unsupported", extensions={"type": "array", "items": _TEXT}),
         coded_refusal("layout_workbook_format_unsupported", message=_TEXT, extension=_TEXT),
     ),
@@ -404,7 +401,7 @@ def get_source_file(
     "/source-files/{source_file_id}",
     response_model=SourceFileReceiptRead,
     operation_id="delete_source_file",
-    responses={**_NOT_FOUND, **_KEY_REUSED, **validation_responses(_INVALID, _KEY_INVALID)},
+    responses={**_NOT_FOUND, **_KEY_REUSED, **validation_responses(_INVALID)},
     dependencies=[Depends(require_workspace_technician)],
 )
 @limiter.limit(DATA_LIMIT)

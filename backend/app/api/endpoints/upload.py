@@ -80,7 +80,6 @@ from app.core.source_interpretation import (
 )
 from app.core.timezone import validate_iana_timezone
 from app.db.database import get_db
-from app.kernel.wire import IDEMPOTENCY_KEY_HEADER
 from app.models.domain import Run
 from app.schemas.auth import Principal
 from app.schemas.upload_destination import UploadDestination, UploadDestinationAccepted
@@ -285,7 +284,7 @@ def upload_file(
     layout: UploadLayout = Depends(upload_layout),
     assay_reader: str | None = Form(None),
     destination: UploadDestination | None = Depends(_parse_upload_destination),
-    idempotency_key: str | None = Header(None, alias=IDEMPOTENCY_KEY_HEADER),
+    key: str = Depends(require_idempotency_key),
     if_match: str | None = Header(None, alias="If-Match"),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
@@ -312,7 +311,6 @@ def upload_file(
     source_kind = "timeseries" if is_ambr else file_kind
     if destination is not None and (run_id is not None or force_reprocess):
         raise HTTPException(422, detail={"code": "upload_destination_requires_new_run"})
-    key = require_idempotency_key(idempotency_key)
     if file.filename is None:
         raise HTTPException(400, "Filename is required")
     safe_name = Path(file.filename).name

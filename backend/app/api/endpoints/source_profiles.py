@@ -62,8 +62,6 @@ _CODED: dict[str, object] = {
     "type": "object", "required": ["code"], "properties": {"code": _TEXT}
 }
 _INVALID = coded_refusal("invalid_source_profile_request")
-_KEY_INVALID = coded_refusal("idempotency_key_invalid")
-_KEY = (coded_refusal("idempotency_key_required"), _KEY_INVALID)
 _NOT_FOUND = refusal_responses(
     404,
     "No such profile, revision or staged file in the active workspace",
@@ -72,7 +70,7 @@ _NOT_FOUND = refusal_responses(
 _CONFLICT = refusal_responses(
     409, "The profile, revision or example refuses the command, or the key was reused", _CODED
 )
-_WRITE = {**_NOT_FOUND, **_CONFLICT, **validation_responses(_INVALID, _KEY_INVALID)}
+_WRITE = {**_NOT_FOUND, **_CONFLICT, **validation_responses(_INVALID)}
 
 
 def proposal_responses(*details: dict[str, object]) -> dict[int | str, dict[str, Any]]:
@@ -88,7 +86,6 @@ def proposal_responses(*details: dict[str, object]) -> dict[int | str, dict[str,
         ),
         **validation_responses(
             _INVALID,
-            *_KEY,
             coded_refusal(LAYOUT_PROFILE_INVALID, message=_TEXT),
             coded_refusal("layout_container_mismatch", message=_TEXT, container=_TEXT),
             RULE_REFUSED,

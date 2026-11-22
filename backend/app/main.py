@@ -68,8 +68,9 @@ from app.api.endpoints import (
     upload,
     users,
 )
+from app.api.command_routes import declare_idempotency_keys
 from app.api.nul_characters import refuse_nul_characters
-from app.api.refusals import refusal_handler, refusal_response
+from app.api.refusals import declare_bodies, refusal_handler, refusal_response
 from app.core.access_log import install_access_log_redaction
 from app.core.auth_config import get_auth_mode
 from app.core.capabilities import configured_capabilities
@@ -176,16 +177,12 @@ def _declare_body_parse_refusal(document: dict) -> None:
                 continue
             multipart = "multipart/form-data" in operation["requestBody"]["content"]
             name = "MultipartParseError" if multipart else "BodyParseError"
-            reference = {"$ref": f"#/components/schemas/{name}"}
-            response = operation["responses"].setdefault(
-                "400", {"description": "The request body cannot be parsed"}
+            declare_bodies(
+                operation,
+                400,
+                "The request body cannot be parsed",
+                {"$ref": f"#/components/schemas/{name}"},
             )
-            media = response.setdefault("content", {}).setdefault("application/json", {})
-            if "schema" not in media:
-                media["schema"] = reference
-                continue
-            branches = media["schema"].get("anyOf", [media["schema"]])
-            media["schema"] = {"anyOf": [*branches, reference]}
 
 
 def _openapi() -> dict:
@@ -194,6 +191,7 @@ def _openapi() -> dict:
         document = FastAPI.openapi(app)
         _declare_nul_refusal(document["components"]["schemas"])
         _declare_body_parse_refusal(document)
+        declare_idempotency_keys(app.routes, document)
     return app.openapi_schema
 
 

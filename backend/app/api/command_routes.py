@@ -1,20 +1,29 @@
 """Shared private-response policies, bounded batch validation and command transport."""
 
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterable, Iterator
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
 from fastapi import HTTPException, Request, Response
+from fastapi.dependencies.models import Dependant
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from pydantic import BaseModel
+from starlette.routing import BaseRoute
 from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace, parse_id_or_not_found
 from app.core.capabilities import PLANNING_LIMITS
-from app.core.commands import apply_receipt_headers, versioned_etag
+from app.api.refusals import coded_refusal, declare_bodies, refusal_body
+from app.core.commands import (
+    IDEMPOTENCY_KEY_HEADER,
+    apply_receipt_headers,
+    optional_idempotency_key,
+    require_idempotency_key,
+    versioned_etag,
+)
 from app.kernel.refusals import BatchRefusal, Refusal
 from app.kernel.wire import NO_STORE
 from app.models.domain import CommandReceipt
@@ -297,3 +306,36 @@ def versioned_command_response[ReceiptT: CommandReceiptRead, ResultT: BaseModel]
             record_revision=str(receipt.result_record_revision),
         ),
     )
+
+
+def _takes(dependant: Dependant, dependency: Callable[..., object]) -> bool:
+    return dependant.call is dependency or any(
+        _takes(inner, dependency) for inner in dependant.dependencies
+    )
+
+
+def declare_idempotency_keys(routes: Iterable[BaseRoute], document: dict[str, Any]) -> None:
+    """Declare the key header on each operation as the route's key dependency reads it.
+
+    The header is required where the route takes ``require_idempotency_key``, and the 422
+    names the refusals that dependency answers.
+    """
+    schemas = document["components"]["schemas"]
+    schemas["IdempotencyKeyInvalid"] = refusal_body(coded_refusal("idempotency_key_invalid"))
+    schemas["IdempotencyKeyRequired"] = refusal_body(coded_refusal("idempotency_key_required"))
+    invalid = {"$ref": "#/components/schemas/IdempotencyKeyInvalid"}
+    missing = {"$ref": "#/components/schemas/IdempotencyKeyRequired"}
+    for route in routes:
+        if not isinstance(route, APIRoute) or not route.include_in_schema:
+            continue
+        required = _takes(route.dependant, require_idempotency_key)
+        if not required and not _takes(route.dependant, optional_idempotency_key):
+            continue
+        for method in route.methods:
+            operation = document["paths"][route.path_format][method.lower()]
+            for parameter in operation["parameters"]:
+                if parameter["in"] == "header" and parameter["name"] == IDEMPOTENCY_KEY_HEADER:
+                    parameter["required"] = required
+            declare_bodies(
+                operation, 422, "Validation Error", *([missing] if required else []), invalid
+            )

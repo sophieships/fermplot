@@ -116,17 +116,19 @@ answers it as a missing or invalid field.
 
 ## Idempotency keys (2026-11-22)
 
-A workspace command that creates an object, or whose repeat could store what the first
-request did not, requires `Idempotency-Key`; its route takes `require_idempotency_key`
-and answers `422 idempotency_key_required` without the header. Without the key, a retry
-after a lost response would create the object a second time or apply a second change.
+A workspace command requires `Idempotency-Key` when a repeat of it could store what the
+first request did not: a second object, or a second change that neither a state check nor
+`If-Match` stops. Its route takes `require_idempotency_key` and answers
+`422 idempotency_key_required` without the header.
 Any other command takes `optional_idempotency_key`. When the header is absent,
 the scoped command runner mints a key, runs the command and writes its receipt as usual;
 nothing can replay that receipt, so a repeat is answered from the state it then finds.
 Every route that takes the key in either form refuses one outside the accepted pattern
 with `422 idempotency_key_invalid`.
 
-The route's dependency is the declaration; the HTTP method decides nothing. A command
+The route's dependency is the declaration; the HTTP method decides nothing. The OpenAPI
+document is built from it: the header is marked required on the routes that take
+`require_idempotency_key`, and each route's 422 names the key refusals it answers. A command
 creates an object when its handler can insert a row with a server-assigned identity that
 the client learns from the answer: a record, a version or revision, a queued job, an
 event, a phase, a sample, an assay result, a note, a curation action, a staged file, a
@@ -136,8 +138,8 @@ association of objects the request names. History, audit, receipt and snapshot r
 record such a change are not objects for this rule; the state check or `If-Match` stops a
 repeat from applying twice. A command that does both is a creating command.
 
-A command that creates nothing still requires the key when a repeat could store what the
-first request did not. A metric mapping update is one: it records a changed metric as
+Three commands that create nothing require the key under the same rule. A metric mapping
+update is one: it records a changed metric as
 `manual`, and a repeat, which finds the metric already set, stores the method the request
 names. Clock-alignment declare and withdraw are the others: the request names the data
 source and not the alignment, so a late repeat of a declaration inserts a new alignment
