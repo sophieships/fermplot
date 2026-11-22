@@ -161,12 +161,19 @@ class FakeDemoApi:
             return self._add_board(board.title, items, board.mode)
         template = next(t for t in TEMPLATES if t.key == path.split("/")[3])
         bindings = TemplateRequest.model_validate(body).bindings
+        study = self.studies.get(str(bindings.experiment_id), {"blocks": 0})
         items = []
         for item in template.items:
-            row = self.add_artifact(item.kind, f"{bindings.title}: {item.item_key}")
-            if item.kind == "timeseries:v1":
-                row["scope"]["run_count"] = len(bindings.run_ids)
-            items.append({"item_key": item.item_key, "kind": item.kind})
+            keys = (
+                [f"{item.item_key}-{n}" for n in range(1, study["blocks"] + 1)]
+                if item.per_block and study["blocks"]
+                else [item.item_key]
+            )
+            for key in keys:
+                row = self.add_artifact(item.kind, f"{bindings.title}: {key}")
+                if item.kind == "timeseries:v1":
+                    row["scope"]["run_count"] = len(bindings.run_ids)
+                items.append({"item_key": key, "kind": item.kind})
         return self._add_board(bindings.title, items, template.mode)
 
     def _add_board(self, title, items, mode):

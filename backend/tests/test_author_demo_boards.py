@@ -166,19 +166,29 @@ def test_a_lead_without_any_current_value_refuses_the_plan():
         plan_workspace(FakeDemoApi([demo_study("Screen", 6, levels=2, values=(None,) * 6)]))
 
 
-def test_a_blocked_study_gets_the_review_table_but_never_a_kpi():
+def test_a_blocked_study_never_leads_and_reviews_with_one_indicator_per_block(journal):
     blocked = demo_study("FP-101 induction DoE", 28, levels=18, blocks=2)
     blocked_lead = demo_study("FP-505 blocked setpoint screen", 12, levels=6, blocks=2)
     campaign = demo_study("FP-411 manufacturing campaign", 24, kind=None)
-    plan = plan_workspace(FakeDemoApi([blocked, blocked_lead, campaign, FEED, SETPOINT]))
+    api = FakeDemoApi([blocked, blocked_lead, campaign, FEED, SETPOINT])
+    plan = plan_workspace(api)
 
     assert plan["lead"]["study"] == SETPOINT["name"]
     assert _spec(plan, "review-responses")["query"]["experiment_id"] == demo_uuid(
         f"study:{blocked['name']}"
     )
     review, comparison = plan["templates"]
-    assert review["bindings"]["experiment_id"] == demo_uuid(f"study:{campaign['name']}")
+    assert review["bindings"]["experiment_id"] == demo_uuid(f"study:{blocked['name']}")
+    assert [item["item_key"] for item in review["items"]] == [
+        "response_table",
+        "indicator-1",
+        "indicator-2",
+        "narrative",
+    ]
     assert len(comparison["bindings"]["run_ids"]) == FEED["runs"]
+
+    apply_plan(api, plan, journal, interval_s=0)
+    assert verify(api, plan)["boards"] == 3
 
 
 @pytest.mark.parametrize(
