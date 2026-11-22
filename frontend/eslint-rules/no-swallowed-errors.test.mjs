@@ -22,6 +22,7 @@ ruleTester.run('no-swallowed-errors', rule, {
     "try { read(); } catch (error) { setState({ busy: false, error: error.message }); }",
     'new Promise((resolve, reject) => { try { start(); } catch (error) { reject(error); } });',
     'read().catch((error) => { toast.error(runWriteErrorMessage(error, "Refused.")); });',
+    'function f() { try { read(); } catch (error) { return previewRefusal(statusOf(error), null); } }',
     'read().catch((error) => { onDone(() => { throw error; }); });',
     'read().catch(reportFailure);',
     'read().catch();',
