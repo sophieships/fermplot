@@ -1,14 +1,19 @@
 """Source profiles: proposing on an example, digest-bound approval, revisions, retirement (#2040)."""
 
 import json
+from uuid import uuid4
 
 import pytest
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from app.core.digests import sha256_hex
 from app.core.layout_profile.grammar import canonical_json, parse_profile
+from app.db.database import engine
+from app.models.domain import AuditLog
 from tests.delegated_fixtures import _bearer, _mint, delegated as delegated
 from tests.layout_profile_fixtures import HOURS, SAMPLE_CODE, analyte, document, value
-from tests.unit_resolution_support import keyed
+from tests.unit_resolution_support import INGEST_WORKSPACE_ID, keyed
 from tests.upload_fixtures import (
     PLAIN_CSV,
     PROFILE_LAYOUT,
@@ -63,6 +68,24 @@ def test_a_profile_is_proposed_on_its_example_approved_once_and_read_back(profil
     assert decided["revisions"][0]["state"] == "approved"
     assert decided["revisions"][0]["approved_preview_digest"] == seen
     assert decided["revisions"][0]["decided_by"] is not None
+    with Session(engine) as db:
+        audited = db.scalars(
+            select(AuditLog)
+            .where(AuditLog.target_type == "source_profile", AuditLog.target_id == profile_id)
+            .order_by(AuditLog.id)
+        ).all()
+    assert [(row.action, row.workspace_id) for row in audited] == [
+        ("create", INGEST_WORKSPACE_ID),
+        ("review", INGEST_WORKSPACE_ID),
+    ]
+    assert audited[0].after_json == {
+        "name": "Plate reader",
+        "revision_id": revision["id"],
+        "revision_number": 1,
+        "state": "proposed",
+        "example_sha256": sha256_hex(PLAIN_CSV),
+        "preview_digest": seen,
+    }
 
     for verdict, body in (("approve", {"preview_digest": seen, "source_file_id": staged_id}),
                           ("reject", {})):
@@ -204,6 +227,9 @@ def test_a_revision_names_the_record_revision_it_follows_and_a_retired_profile_t
     current = {**headers, "If-Match": retired.headers["ETag"]}
     refusals = [
         client.post(revisions, json=body, headers=keyed(current)),
+        client.post(
+            revisions, json={**body, "source_file_id": str(uuid4())}, headers=keyed(current)
+        ),
         _decide(client, headers, profile_id, second, preview_digest=read["revisions"][0][
             "preview_digest"], source_file_id=staged_id),
         _decide(client, headers, profile_id, second, "reject"),
@@ -211,7 +237,7 @@ def test_a_revision_names_the_record_revision_it_follows_and_a_retired_profile_t
     ]
     assert [(row.status_code, _code(row)) for row in refusals] == [
         (409, "source_profile_retired")
-    ] * 4
+    ] * 5
     assert _profile(client, headers, profile_id)["retired_at"] is not None
 
 
