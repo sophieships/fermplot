@@ -996,6 +996,8 @@ def test_a_request_gives_up_when_a_revocation_holds_the_credential_too_long(dele
     ceiling = LOCK_TIMEOUT_MS / 1000
 
     with Session(engine) as holder:
+        # Ends the hold if the request never gives up, so a lost bound fails rather than hangs.
+        holder.execute(text("SET LOCAL idle_in_transaction_session_timeout = '10s'"))
         holder.execute(
             text("SELECT id FROM delegated_credentials WHERE id = :id FOR UPDATE"),
             {"id": credential_id},
