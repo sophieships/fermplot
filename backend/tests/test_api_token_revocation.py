@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 
+from app.api.endpoints import runs as runs_endpoint
 from app.core.delegated_credentials import (
     LOCK_TIMEOUT_MS,
     InvalidDelegatedCredential,
@@ -264,3 +265,27 @@ def test_revocation_waits_for_a_read_already_holding_the_credential(delegated):
     after = client.get("/api/runs", headers=_bearer(secret))
     assert after.status_code == 401
     assert after.json()["detail"] == {"code": "invalid_token"}
+
+
+def test_a_read_whose_credential_is_revoked_while_it_runs_withholds_its_body(
+    delegated, monkeypatch
+):
+    client, _ = delegated
+    secret, payload = _mint(client)
+    token_id = payload["credential"]["id"]
+    revoker = TestClient(app)
+    _sign_in(revoker, SCIENTIST)
+    summaries = runs_endpoint.run_summary_query
+    answers = []
+
+    def revoked_mid_read(db):
+        answers.append(_revoke(revoker, token_id))
+        return summaries(db)
+
+    monkeypatch.setattr(runs_endpoint, "run_summary_query", revoked_mid_read)
+    read = client.get("/api/runs", headers=_bearer(secret))
+
+    assert [answer.status_code for answer in answers] == [200]
+    assert read.status_code == 401
+    assert read.json() == {"detail": {"code": "invalid_token"}}
+    assert read.headers["Cache-Control"] == "private, no-store"
