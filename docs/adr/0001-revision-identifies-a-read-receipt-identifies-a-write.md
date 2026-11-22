@@ -36,8 +36,9 @@ receipt it produces.
   Installing a newer revision removes every entry keyed by an older one.
 - Every workspace write produces exactly one receipt. The receipt names the operation, the
   idempotency key, the kind and id of what was written, and the revision the write left
-  behind. The key is the one the client sent or, for a command that creates nothing and
-  arrived without one, a key the runner minted. A client that cannot confirm an outcome
+  behind. The key is the one the client sent or, for a command whose key is optional and
+  that arrived without one, a key the runner minted (`docs/contracts/conventions.md`,
+  "Idempotency keys"). A client that cannot confirm an outcome
   retries with the same key and receives the same receipt, marked `Command-Replayed: true`.
   The receipt, not the response body, is what the client caches and reconciles against.
 - A refusal commits nothing and produces no receipt. The receipt table's CHECK admits

@@ -116,10 +116,11 @@ answers it as a missing or invalid field.
 
 ## Idempotency keys (2026-11-22)
 
-A workspace command that creates an object requires `Idempotency-Key`; its route takes
-`require_idempotency_key` and answers `422 idempotency_key_required` without the header.
-Without the key, a retry after a lost response would create the object a second time. A
-command that creates nothing takes `optional_idempotency_key`. When the header is absent,
+A workspace command that creates an object, or whose repeat could store what the first
+request did not, requires `Idempotency-Key`; its route takes `require_idempotency_key`
+and answers `422 idempotency_key_required` without the header. Without the key, a retry
+after a lost response would create the object a second time or apply a second change.
+Any other command takes `optional_idempotency_key`. When the header is absent,
 the scoped command runner mints a key, runs the command and writes its receipt as usual;
 nothing can replay that receipt, so a repeat is answered from the state it then finds.
 Every route that takes the key in either form refuses one outside the accepted pattern
@@ -134,6 +135,15 @@ moves it through its states, sets values on rows that exist, or opens or closes 
 association of objects the request names. History, audit, receipt and snapshot rows that
 record such a change are not objects for this rule; the state check or `If-Match` stops a
 repeat from applying twice. A command that does both is a creating command.
+
+A command that creates nothing still requires the key when a repeat could store what the
+first request did not. A metric mapping update is one: it records a changed metric as
+`manual`, and a repeat, which finds the metric already set, stores the method the request
+names. Clock-alignment declare and withdraw are the others: the request names the data
+source and not the alignment, so a late repeat of a declaration inserts a new alignment
+after a withdrawal, and a late repeat of a withdrawal removes a declaration made after
+it. A late repeat that writes the named row back to what the request sent, over a later
+edit, does not count; `If-Match` is the guard against that.
 
 Clients may send a key on any command, and the browser does.
 

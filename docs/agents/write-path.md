@@ -45,8 +45,9 @@ shrinks.
   refusal the user can act on clears it. `useDurableCommand`
   (`hooks/use-durable-command.ts`) keeps the key and request in the tab's session
   storage, and the screen sends an unsettled command again when it mounts. A route that
-  creates an object takes `require_idempotency_key`; one that creates nothing takes
-  `optional_idempotency_key`, and the runner mints the key the request lacks.
+  creates an object, or whose repeat could store what the first attempt did not, takes
+  `require_idempotency_key`; any other takes `optional_idempotency_key`, and the runner
+  mints the key the request lacks (`docs/contracts/conventions.md`, "Idempotency keys").
 - **Lock.** The advisory lock serialises attempts with the same key, so two in-flight
   retries cannot both run the handler.
 - **Replay.** A committed receipt for the key answers the stored result with

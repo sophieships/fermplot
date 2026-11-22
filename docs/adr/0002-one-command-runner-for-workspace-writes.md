@@ -33,9 +33,10 @@ nothing else.
 
 Rules that come with it:
 
-- `Idempotency-Key` is required on a command that creates an object, and a route without
-  it answers `422 idempotency_key_required`. A command that creates nothing takes the key
-  when sent and otherwise runs under one the runner mints, so it still writes its receipt;
+- `Idempotency-Key` is required on a command that creates an object or whose repeat could
+  store what the first request did not, and a route without it answers
+  `422 idempotency_key_required`. Any other command takes the key when sent and otherwise
+  runs under one the runner mints, so it still writes its receipt;
   `docs/contracts/conventions.md` ("Idempotency keys") has the rule that sorts the two. A
   replay answers the committed receipt. The same key with a different request body is
   `409 idempotency_key_mismatch`.
@@ -79,6 +80,6 @@ Rules that come with it:
 ## Reversibility
 
 Medium. A handler on the runner is a pure function of `(db, context, ids, body)`; moving it
-back to a route is mechanical. The receipt rows and the `Idempotency-Key` requirement on
-creating commands are API surface that clients depend on once shipped, so the direction is
+back to a route is mechanical. The receipt rows and the `Idempotency-Key` requirement where
+it applies are API surface that clients depend on once shipped, so the direction is
 one-way in practice.

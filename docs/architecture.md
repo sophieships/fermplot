@@ -149,8 +149,8 @@ sequenceDiagram
 - A retry with the same key and the same body returns the stored receipt and does no work.
 - The same key with a different body is refused. The client made two different changes
   under one key, which is a client bug the server must not guess around.
-- A write that creates an object is refused without a key (`422 idempotency_key_required`);
-  for any other write the server mints one.
+- A write that a retry could apply twice is refused without a key
+  (`422 idempotency_key_required`); for other writes the server mints one.
 - A refusal commits nothing and leaves no receipt. Only accepted writes have receipts.
 
 Decision: ADR-0001 and ADR-0002.

@@ -74,9 +74,9 @@ The budget is `COMMAND_STATEMENT_TIMEOUT_MS` (default 15 s) and `COMMAND_LOCK_TI
 (default 5 s). A lock or statement timeout, a deadlock or an exhausted budget rolls back
 and answers `409 command_busy` with `Retry-After: 1`.
 
-A workspace write that creates an object requires `Idempotency-Key`
-(`require_idempotency_key`, `app/core/commands.py`): absent is
-`422 idempotency_key_required`. A write that creates nothing takes
+A workspace write that creates an object, or whose repeat could store what the first
+request did not, requires `Idempotency-Key` (`require_idempotency_key`,
+`app/core/commands.py`): absent is `422 idempotency_key_required`. Any other write takes
 `optional_idempotency_key`, and the runner mints the key of a request sent without one
 (`docs/contracts/conventions.md`, "Idempotency keys"). Malformed is
 `422 idempotency_key_invalid` on both. Each refusal comes before anything is written.
