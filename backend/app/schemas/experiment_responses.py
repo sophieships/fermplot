@@ -37,9 +37,9 @@ def _finite_decimal(value: str | None) -> str | None:
         decimal = Decimal(value)
     except InvalidOperation as exc:
         raise ValueError("Invalid decimal") from exc
-    if not decimal.is_finite():
+    _, digits, exponent = decimal.as_tuple()
+    if not isinstance(exponent, int):
         raise ValueError("Objective values must be finite")
-    digits, exponent = decimal.as_tuple().digits, decimal.as_tuple().exponent
     fractional = max(-exponent, 0)
     if fractional > 18 or max(len(digits) + exponent, 0) + fractional > 38:
         raise ValueError("Objective values allow 38 digits and 18 fractional places")

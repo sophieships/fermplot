@@ -128,10 +128,9 @@ class ConditionValue(BaseModel):
             decimal = Decimal(value)
         except InvalidOperation as exc:
             raise ValueError("Invalid decimal") from exc
-        if not decimal.is_finite():
+        _, digits, exponent = decimal.as_tuple()
+        if not isinstance(exponent, int):
             raise ValueError("Numeric values must be finite")
-        digits = decimal.as_tuple().digits
-        exponent = decimal.as_tuple().exponent
         fractional = max(-exponent, 0)
         integer = max(len(digits) + exponent, 0)
         if fractional > 18 or integer + fractional > 38:
