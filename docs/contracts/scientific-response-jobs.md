@@ -76,8 +76,9 @@ token and credential identity never leave the database. The job ETag is
 `"response_job:<id>:<control_revision>"`; the control revision advances by exactly one per
 state change and cancel request, and heartbeats do not touch it.
 
-`POST /api/response-jobs/{job_id}/cancel` requires that ETag (428/412) and the shared key.
-It is the one control command that runs with the responses capability disabled. A queued
+`POST /api/response-jobs/{job_id}/cancel` requires that ETag (428/412); it takes the
+shared key when sent, and the runner mints one otherwise (`conventions.md`, "Idempotency
+keys"). It is the one control command that runs with the responses capability disabled. A queued
 job becomes cancelled at once; a running job records the request on its job, so the next
 heartbeat and the publication fence refuse. A terminal or already-cancelling job returns a
 successful reference-only no-op without audit.
