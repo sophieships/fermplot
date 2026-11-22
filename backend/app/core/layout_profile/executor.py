@@ -15,15 +15,10 @@ from app.core.layout_profile.cells import (
     moment,
     trailing_unit,
 )
+from app.core.layout_profile.columns import TimeColumn, Timestamp, ValueColumn
 from app.core.layout_profile.container import Table, read_table
 from app.core.layout_profile.fingerprint import signature
-from app.core.layout_profile.grammar import (
-    LayoutProfile,
-    TimeColumn,
-    Timestamp,
-    ValueColumn,
-    WorkbookContainer,
-)
+from app.core.layout_profile.grammar import LayoutProfile, WorkbookContainer
 from app.core.layout_profile.refusal import (
     LAYOUT_IDENTIFIER_CHANGED,
     LAYOUT_SERIES_KEY_MISSING,

@@ -15,7 +15,7 @@ from app.core.layout_profile.cells import (
     read_time,
     read_value,
 )
-from app.core.layout_profile.grammar import Elapsed, ElapsedDate, ElapsedHms, TimeEncoding
+from app.core.layout_profile.columns import Elapsed, ElapsedDate, ElapsedHms, TimeEncoding
 from app.core.layout_profile.refusal import LAYOUT_CELL_TYPE_MISMATCH
 from app.core.parse_refusal_codes import NON_FINITE_VALUE
 from app.core.strict_timestamp import TimestampParseError, place_timestamp

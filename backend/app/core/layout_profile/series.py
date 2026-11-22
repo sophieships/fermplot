@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from itertools import combinations
 
 from app.core.layout_profile.cells import is_missing, moment, read_time
-from app.core.layout_profile.grammar import TimeEncoding
+from app.core.layout_profile.columns import TimeEncoding
 from app.core.layout_profile.proposal import Cell, Option, Question
 
 MAX_CANDIDATES = 12

@@ -5,15 +5,8 @@ from __future__ import annotations
 from collections.abc import Iterator, Sequence
 
 from app.core.layout_profile.cells import is_missing, trailing_unit
-from app.core.layout_profile.grammar import (
-    Column,
-    LayoutProfile,
-    MeasuredColumn,
-    Selection,
-    TimeColumn,
-    Timestamp,
-    WorkbookContainer,
-)
+from app.core.layout_profile.columns import Column, MeasuredColumn, TimeColumn, Timestamp
+from app.core.layout_profile.grammar import LayoutProfile, Selection, WorkbookContainer
 from app.core.layout_profile.refusal import (
     LAYOUT_CELL_ERROR,
     LAYOUT_CELL_OUTSIDE_TABLE,

@@ -10,12 +10,14 @@ from datetime import UTC, datetime
 
 import pytest
 
+from app.core.layout_profile.columns import Elapsed, TimeColumn
 from app.core.layout_profile.executor import execute
-from app.core.layout_profile.grammar import Elapsed, LayoutProfile, TimeColumn
+from app.core.layout_profile.grammar import LayoutProfile
 from scripts.synth_data.layouts import WORKBOOK_LAYOUTS, Layout, answers, files, render
 from scripts.synth_data.models import SyntheticRunManifest
 from scripts.synth_data.run_table import Clock, RunTable, split_unit
-from tests.synth_layout_fixtures import PREVIEW_DIR, preview as preview
+from tests.synth_layout_fixtures import PREVIEW_DIR
+from tests.synth_layout_fixtures import preview as preview
 from tests.workbook_fixtures import MAIN, part
 
 pytestmark = pytest.mark.synth

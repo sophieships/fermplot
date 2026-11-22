@@ -7,7 +7,7 @@ import re
 from datetime import UTC, date, datetime, time, timedelta
 
 from app.core.assay_rows import Censoring
-from app.core.layout_profile.grammar import (
+from app.core.layout_profile.columns import (
     Elapsed,
     ElapsedDate,
     ElapsedHms,

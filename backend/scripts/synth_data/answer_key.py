@@ -5,8 +5,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from app.core.layout_profile.columns import Column
 from app.core.layout_profile.grammar import (
-    Column,
     DelimitedContainer,
     Header,
     LayoutProfile,

@@ -5,33 +5,25 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Collection
 from dataclasses import dataclass
-from datetime import date
 from typing import Annotated, Literal, Self
 
 from pydantic import Field, ValidationError, field_validator, model_validator
 
 from app.core.digests import UTF8_COMPACT, canonical_bytes, sha256_hex
 from app.core.layout_profile.blocks import Blocks
+from app.core.layout_profile.columns import AnalyteColumn, Column, TimeColumn, ValueColumn
 from app.core.layout_profile.grammar_model import GrammarModel
 from app.core.layout_profile.refusal import LAYOUT_PROFILE_INVALID, LayoutRefusal, echo
 
 MAX_COLUMNS = 4_096
 MAX_SHEET_NAME_CHARS = 31
 REPORTED_PROBLEM_LIMIT = 20
-METRIC_CODE_CHARS = 50
-UNIT_CHARS = 50
-SERIES_LABEL_CHARS = 100
 UNREAD_TEXTS = 100
 UNREAD_TEXT_CHARS = 100
 
 Encoding = Literal["utf-8", "utf-16", "cp1252", "latin-1"]
 Delimiter = Literal["comma", "semicolon", "tab", "pipe"]
 Units = Literal["none", "in_header", "row_below_header"]
-ElapsedUnit = Literal["s", "min", "h", "d"]
-UnreadReason = Literal["text", "comment", "other"]
-TimestampFormat = Literal[
-    "iso8601", "dd.mm.yyyy hh:mm:ss", "mm/dd/yyyy hh:mm:ss am/pm", "mm/dd/yyyy hh:mm"
-]
 
 
 class DelimitedContainer(GrammarModel):
@@ -85,138 +77,6 @@ class NumberFormat(GrammarModel):
         if any(count > 1 for count in folded.values()):
             raise ValueError("missing markers repeat, ignoring case")
         return tuple(sorted(missing))
-
-
-class Timestamp(GrammarModel):
-    """An instant written in one enumerated format."""
-
-    kind: Literal["timestamp"]
-    format: TimestampFormat
-
-
-class Elapsed(GrammarModel):
-    """A number of elapsed seconds, minutes, hours or days."""
-
-    kind: Literal["elapsed"]
-    unit: ElapsedUnit
-
-
-class ElapsedHms(GrammarModel):
-    """Elapsed time written as hours, minutes and seconds, ``h:mm:ss``."""
-
-    kind: Literal["elapsed_hms"]
-
-
-class ElapsedDate(GrammarModel):
-    """Elapsed time written as a date and time in ``format``, counted from ``epoch``'s midnight."""
-
-    kind: Literal["elapsed_date"]
-    epoch: date
-    format: TimestampFormat
-
-
-TimeEncoding = Annotated[
-    Timestamp | Elapsed | ElapsedHms | ElapsedDate, Field(discriminator="kind")
-]
-
-
-class TimeColumn(GrammarModel):
-    """A column of times in one declared encoding."""
-
-    role: Literal["time"]
-    time: TimeEncoding
-
-
-class ValueColumn(GrammarModel):
-    """A numeric column read against the time column at ``time_column``.
-
-    ``series`` labels the series the column belongs to, where a file writes several side by
-    side; the label need not appear in the header text.
-    """
-
-    role: Literal["value"]
-    time_column: int = Field(ge=0)
-    # Absent from the dump when undeclared, so a profile without labels keeps its digest.
-    series: str | None = Field(
-        default=None,
-        min_length=1,
-        max_length=SERIES_LABEL_CHARS,
-        exclude_if=lambda series: series is None,
-    )
-
-    @field_validator("series")
-    @classmethod
-    def _trimmed(cls, series: str | None) -> str | None:
-        if series is not None and series != series.strip():
-            raise ValueError("the series label has surrounding whitespace")
-        return series
-
-
-class IdentifierColumn(GrammarModel):
-    """A column that holds one value in the whole file."""
-
-    role: Literal["identifier"]
-
-
-class SeriesKeyColumn(GrammarModel):
-    """A column whose value names the series a row belongs to."""
-
-    role: Literal["series_key"]
-
-
-class TagColumn(GrammarModel):
-    """In a long table, the column that names each row's channel."""
-
-    role: Literal["tag"]
-
-
-class UnitColumn(GrammarModel):
-    """In a long table, the column that holds each row's unit."""
-
-    role: Literal["unit"]
-
-
-class SampleCodeColumn(GrammarModel):
-    """In a samples table, the column that names each row's sample."""
-
-    role: Literal["sample_code"]
-
-
-class AnalyteColumn(GrammarModel):
-    """In a samples table, a numeric column of one metric, with the unit the file omits."""
-
-    role: Literal["analyte"]
-    metric: str = Field(min_length=1, max_length=METRIC_CODE_CHARS)
-    unit: str | None = Field(default=None, min_length=1, max_length=UNIT_CHARS)
-
-    @field_validator("metric", "unit")
-    @classmethod
-    def _trimmed(cls, text: str | None) -> str | None:
-        if text is not None and text != text.strip():
-            raise ValueError("has surrounding whitespace")
-        return text
-
-
-class UnreadColumn(GrammarModel):
-    """A column that cannot be read as numbers, with the reason."""
-
-    role: Literal["unread"]
-    reason: UnreadReason
-
-
-Column = Annotated[
-    TimeColumn
-    | ValueColumn
-    | IdentifierColumn
-    | SeriesKeyColumn
-    | TagColumn
-    | UnitColumn
-    | SampleCodeColumn
-    | AnalyteColumn
-    | UnreadColumn,
-    Field(discriminator="role"),
-]
-MeasuredColumn = TimeColumn | ValueColumn | AnalyteColumn
 
 
 class Series(GrammarModel):
