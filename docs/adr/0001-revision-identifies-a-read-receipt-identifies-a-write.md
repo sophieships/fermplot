@@ -1,7 +1,8 @@
 # ADR-0001: The revision identifies a read, the receipt identifies a write
 
-Date: 2026-10-24. Status: decided; first applied to the run writers in PR #1485. In that
-PR the run data and event keys carry the revision; the other run keys do not yet (#1486).
+Date: 2026-10-24, revised 2026-11-22 (#1994). Status: decided; first applied to the run
+writers in PR #1485. In that PR the run data and event keys carry the revision; the other
+run keys do not yet (#1486).
 
 ## Context
 
@@ -35,9 +36,10 @@ receipt it produces.
   Installing a newer revision removes every entry keyed by an older one.
 - Every workspace write produces exactly one receipt. The receipt names the operation, the
   idempotency key, the kind and id of what was written, and the revision the write left
-  behind. A client that cannot confirm an outcome retries with the same key and receives
-  the same receipt, marked `Command-Replayed: true`. The receipt, not the response body, is
-  what the client caches and reconciles against.
+  behind. The key is the one the client sent or, for a command that creates nothing and
+  arrived without one, a key the runner minted. A client that cannot confirm an outcome
+  retries with the same key and receives the same receipt, marked `Command-Replayed: true`.
+  The receipt, not the response body, is what the client caches and reconciles against.
 - A refusal commits nothing and produces no receipt. The receipt table's CHECK admits
   status codes in the 2xx range only. A failure record that a contract requires is a
   separate row, not a receipt, written outside the command transaction; no such record

@@ -747,11 +747,13 @@ message names the row, column and value, with the value cut at sixty characters.
 
 `POST /ingestions/{job_id}/retry` and `POST /ingestions/{data_source_id}/reprocess` run on
 `run_scoped_command` as `ingestion.retry` and `ingestion.reprocess`, with technician as
-the minimum role and no capability gate (`UNGATED_OPERATIONS`). Each requires
-`Idempotency-Key`; a request without one is `422 idempotency_key_required` and one
-outside the accepted pattern is `422 idempotency_key_invalid`, before anything is
-written. Membership revoked during the request answers `404 {"code": "not_found"}` and
-commits nothing.
+the minimum role and no capability gate (`UNGATED_OPERATIONS`). Reprocess queues a new
+job and requires `Idempotency-Key`; a request without one is
+`422 idempotency_key_required`. Retry resets the job it names and creates nothing, so the
+runner mints the key of a retry sent without one. A key outside the accepted pattern is
+`422 idempotency_key_invalid` on both. Each refusal comes before anything is written.
+Membership revoked during the request answers `404 {"code": "not_found"}` and commits
+nothing.
 
 Each command commits the job write, one `command_receipts` row (`status_code` 202,
 `result_kind` `ingestion_job`, `result_id` the job) and one strict audit row on the job in

@@ -1,8 +1,9 @@
 # Engineering conventions
 
 Defaults for new backend code where no other contract decides: list pagination, service
-refusals, the study and revision vocabulary, and timestamp column defaults. Existing code
-that differs converts when a change touches it; nothing converts on its own.
+refusals, idempotency keys, the study and revision vocabulary, and timestamp column
+defaults. Existing code that differs converts when a change touches it; nothing converts
+on its own.
 
 ## List pagination (2026-09-11)
 
@@ -112,6 +113,29 @@ a part without a name, too many fields or files, or a part over its size limit. 
 multipart operation declares `MultipartParseError`, whose `detail` is FastAPI's text or
 one of Starlette's. A multipart body cut off inside a part is not this `400`; the route
 answers it as a missing or invalid field.
+
+## Idempotency keys (2026-11-22)
+
+A workspace command that creates an object requires `Idempotency-Key`; its route takes
+`require_idempotency_key` and answers `422 idempotency_key_required` without the header.
+Without the key, a retry after a lost response would create the object a second time. A
+command that creates nothing takes `optional_idempotency_key`. When the header is absent,
+the scoped command runner mints a key, runs the command and writes its receipt as usual;
+nothing can replay that receipt, so a repeat is answered from the state it then finds.
+Every route that takes the key in either form refuses one outside the accepted pattern
+with `422 idempotency_key_invalid`.
+
+The route's dependency is the declaration; the HTTP method decides nothing. A command
+creates an object when its handler can insert a row with a server-assigned identity that
+the client learns from the answer: a record, a version or revision, a queued job, an
+event, a phase, a sample, an assay result, a note, a curation action, a staged file, a
+batch. A command creates nothing when it changes or archives a row the request names,
+moves it through its states, sets values on rows that exist, or opens or closes the
+association of objects the request names. History, audit, receipt and snapshot rows that
+record such a change are not objects for this rule; the state check or `If-Match` stops a
+repeat from applying twice. A command that does both is a creating command.
+
+Clients may send a key on any command, and the browser does.
 
 ## Vocabulary (2026-09-11)
 

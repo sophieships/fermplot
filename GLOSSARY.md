@@ -126,7 +126,8 @@ sees one consistent run. Not: version, updated-at, ETag.
 
 A **command** is one requested change to a workspace's data, named by an **operation**
 such as `run.archive` and an **idempotency key**, a string the client makes once per
-intended change and sends again on every retry. A **receipt** is the durable record that
+intended change and sends again on every retry. A command that creates nothing may come
+without a key, and the server mints one. A **receipt** is the durable record that
 the command was applied: what it produced and the data revision it left. Retrying a
 command returns its receipt. A command that is refused leaves no receipt.
 Not: mutation, request id, transaction.

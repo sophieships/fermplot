@@ -1,7 +1,8 @@
 # ADR-0002: One command runner for every workspace write
 
-Date: 2026-10-24, revised 2026-11-09 (#1981). Status: decided; the five run writers moved
-in PR #1485. At the slice base `ec08db56`, 48 routes remained on the older shape.
+Date: 2026-10-24, revised 2026-11-09 (#1981) and 2026-11-22 (#1994). Status: decided;
+the five run writers moved in PR #1485. At the slice base `ec08db56`, 48 routes remained
+on the older shape.
 
 ## Context
 
@@ -32,10 +33,12 @@ nothing else.
 
 Rules that come with it:
 
-- `Idempotency-Key` is required on every workspace write; the runner already refuses a
-  write without one with `422 idempotency_key_required`. A replay answers the committed
-  receipt. The same key
-  with a different request body is `409 idempotency_key_mismatch`.
+- `Idempotency-Key` is required on a command that creates an object, and a route without
+  it answers `422 idempotency_key_required`. A command that creates nothing takes the key
+  when sent and otherwise runs under one the runner mints, so it still writes its receipt;
+  `docs/contracts/conventions.md` ("Idempotency keys") has the rule that sorts the two. A
+  replay answers the committed receipt. The same key with a different request body is
+  `409 idempotency_key_mismatch`.
 - A write that creates or changes a run-scoped object returns the receipt with the new
   `data_revision`. `DELETE /api/runs/{id}` therefore answers `200` with a receipt, not `204`.
 - A capability is a deployment-wide switch that turns a group of operations off. An
@@ -76,5 +79,6 @@ Rules that come with it:
 ## Reversibility
 
 Medium. A handler on the runner is a pure function of `(db, context, ids, body)`; moving it
-back to a route is mechanical. The receipt rows and the `Idempotency-Key` requirement are
-API surface that clients depend on once shipped, so the direction is one-way in practice.
+back to a route is mechanical. The receipt rows and the `Idempotency-Key` requirement on
+creating commands are API surface that clients depend on once shipped, so the direction is
+one-way in practice.
