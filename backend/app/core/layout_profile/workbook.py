@@ -76,7 +76,10 @@ class SheetTable:
         header_rows: How many rows the header takes.
         units: The units row's text, when the profile declares one and the sheet has it.
         total_rows: The sheet's rows from row 1 to its last row with content.
+        series_rows: Nothing: a sheet holds no blocks, so no read block names a series.
     """
+
+    series_rows: tuple[tuple[str, int, int], ...] = ()
 
     def __init__(
         self,

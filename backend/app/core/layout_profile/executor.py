@@ -16,7 +16,7 @@ from app.core.layout_profile.cells import (
     trailing_unit,
 )
 from app.core.layout_profile.columns import TimeColumn, Timestamp, ValueColumn
-from app.core.layout_profile.container import Table, read_table
+from app.core.layout_profile.container import Table, read_table, require_one_series
 from app.core.layout_profile.fingerprint import signature
 from app.core.layout_profile.grammar import LayoutProfile, WorkbookContainer
 from app.core.layout_profile.refusal import (
@@ -120,8 +120,8 @@ class _Execution:
 
     def run(self) -> None:
         """Account for every data row, or raise the refusal of the first one that does not fit."""
-        if self.profile.series is None and isinstance(self.table, Table):
-            self.table.require_one_series()
+        if self.profile.series is None:
+            require_one_series(self.table.series_rows)
         labels = self.profile.labels()
         if self.profile.series is None and len(set(labels.values())) > 1:
             first, *rest = labels.items()

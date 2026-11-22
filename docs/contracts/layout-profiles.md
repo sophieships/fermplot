@@ -420,9 +420,10 @@ The rules below hold for both containers.
 ### Listing series
 
 `list_series(data, profile, read)` returns, for a profile with a `series_key` column, series
-labels or blocks and no `select`, each series in file order with its row count. A read
-block counts the rows below its header and units rows. Unread rows count
-toward none. A series key counts the data rows that name it; a label counts the data rows
+labels or blocks and no `select`, each series in file order with its row count. Unread
+rows count toward none. A read block counts its data rows that hold a non-blank cell,
+so a line of blank cells in it counts toward none. A series key counts the data rows that
+name it; a label counts the data rows
 in which any of its value columns holds content, an error value included, so every declared
 label is listed, with a count of 0 when its columns are empty. It runs the executor's container rules and its identifier and series key checks
 over every row, so it refuses as the executor would, with the same code and context, and

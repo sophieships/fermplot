@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Collection
 
 from app.core.layout_profile.cells import is_missing
-from app.core.layout_profile.container import Table
 from app.core.layout_profile.executor import _Execution, read_file
 from app.core.layout_profile.grammar import LayoutProfile
 from app.core.layout_profile.workbook_cells import cell_text
@@ -23,8 +22,8 @@ def list_series(
     not the time and value columns of the other series, under a series key not the other
     series' rows but their key and identifier cells. A series key counts the rows that name
     it; a label counts the rows in which any of its value columns holds content, an error
-    value counting as content. Under blocks, each read block is a series and counts the rows
-    below its header and units rows.
+    value counting as content. Under blocks, each read block is a series and counts its data
+    rows that hold a non-blank cell.
 
     Raises:
         LayoutRefusal: When the file, an unread text, a row's identifier or series key, or a
@@ -48,6 +47,6 @@ def list_series(
         for label in filled:
             counts[label] += 1
     execution.unread.require_texts()
-    if isinstance(execution.table, Table) and profile.blocks is not None:
+    if profile.blocks is not None:
         return [(label, rows) for label, _, rows in execution.table.series_rows]
     return list(counts.items())

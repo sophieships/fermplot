@@ -185,8 +185,8 @@ def test_several_read_blocks_without_select_refuse_at_the_second_marker():
     )
 
 
-def test_the_series_listing_names_each_read_block_in_file_order_with_its_rows():
-    longer = _vessel(2) + ['2024-03-11 11:02:00; .085;1899-12-30 01:00:00; 3;7.2;""']
+def test_the_series_listing_counts_each_read_blocks_rows_that_hold_a_cell_in_file_order():
+    longer = _vessel(2) + ['"";"";"";"";"";""', '2024-03-11 11:02:00; .085;"";3;7.2;""']
     data = _file(_vessel(1), longer)
     layout = _profile()
 

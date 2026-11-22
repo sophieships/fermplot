@@ -54,8 +54,8 @@ class Table:
         data_start: The row index of the first row below the header and units.
         data_end: The row index past the last data row: the end of the read block.
         block_start: The row index of the read block's marker line.
-        series_rows: Each read block's series, marker row index and data row count, in
-            file order.
+        series_rows: Each read block's series, marker row index and count of data rows
+            that hold a non-blank cell, in file order.
     """
 
     lines: list[str]
@@ -113,27 +113,28 @@ class Table:
             "rows_outside_block": self.total_rows - (self.data_end - self.block_start),
         }
 
-    def require_one_series(self) -> None:
-        """Refuse a file with more than one read block under a profile that selects none.
 
-        Raises:
-            LayoutRefusal: ``layout_several_series`` at the second read block's marker.
-        """
-        if len(self.series_rows) < 2:
-            return
-        (first, first_index, _), (second, index, _) = self.series_rows[:2]
-        raise LayoutRefusal(
-            LAYOUT_SEVERAL_SERIES,
-            f"Row {index + 1} starts the block of series {echo(second)!r} after "
-            f"{echo(first)!r} in row {first_index + 1}, and the profile selects none",
-            {
-                "row": index + 1,
-                "row_index": index,
-                "value": echo(second),
-                "first_row": first_index + 1,
-                "first_value": echo(first),
-            },
-        )
+def require_one_series(series_rows: Sequence[tuple[str, int, int]]) -> None:
+    """Refuse a file with more than one read block under a profile that selects none.
+
+    Raises:
+        LayoutRefusal: ``layout_several_series`` at the second read block's marker.
+    """
+    if len(series_rows) < 2:
+        return
+    (first, first_index, _), (second, index, _) = series_rows[:2]
+    raise LayoutRefusal(
+        LAYOUT_SEVERAL_SERIES,
+        f"Row {index + 1} starts the block of series {echo(second)!r} after "
+        f"{echo(first)!r} in row {first_index + 1}, and the profile selects none",
+        {
+            "row": index + 1,
+            "row_index": index,
+            "value": echo(second),
+            "first_row": first_index + 1,
+            "first_value": echo(first),
+        },
+    )
 
 
 def decode(data: bytes, encoding: str) -> str:
@@ -421,12 +422,10 @@ def read_table(data: bytes, profile: LayoutProfile, container: DelimitedContaine
         block = located[read.marker]
         own = read.header or profile.header.find
         header_index, units, start = _structure(lines, profile, delimiter, own, block)
-        series.append((read.label, block.start, block.end - start))
+        rows = data_rows(lines, start, delimiter, len(own), block.end)
+        series.append((read.label, block.start, sum(cells is not None for _, cells in rows)))
         if read == chosen:
             picked = (block, header_index, units, start)
-        else:
-            for _ in data_rows(lines, start, delimiter, len(own), block.end):
-                pass
     assert picked is not None
     block, header_index, units, start = picked
     return Table(
