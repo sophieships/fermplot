@@ -208,14 +208,18 @@ Every mutation is one scoped command with a receipt.
 1. Resolve current authorization and visibility; refuse an archived artifact.
 2. Take one shared interactive preparation slot (`app/api/admission.py`), the same
    allowance the typed queries and the response preview contend for.
-3. Prepare in its own short read-only scientific snapshot, holding no publication lock,
+3. Look up the command's receipt under its own gates (`run_prepared_command` in
+   `app/api/command_routes.py`): live workspace authority, visibility, capability gate.
+   A committed key is answered from its receipt here and nothing is prepared, so the
+   repeat of a committed command is never refused by a preparation.
+4. Prepare in its own short read-only scientific snapshot, holding no publication lock,
    through the same bounded services and the same budgets an interactive query uses.
-4. Close the snapshot and release the slot, both before the command transaction opens.
+5. Close the snapshot and release the slot, both before the command transaction opens.
    The request session's own read is rolled back before preparation starts, so the
    snapshot and the command transaction never overlap.
-5. Enter `execute_command`: command-key advisory lock, live workspace authority,
+6. Enter `execute_command`: command-key advisory lock, live workspace authority,
    visibility, capability gate, then receipt replay.
-6. Only on first execution: assert `If-Match` against the artifact's current revision,
+7. Only on first execution: assert `If-Match` against the artifact's current revision,
    re-read the frozen input vector under share locks taken in canonical identity order —
    the pinned studies, then the pinned runs, then each pinned response with its newest
    spec version, and last the single-row catalogue epoch — and refuse a changed vector
@@ -233,7 +237,7 @@ Every mutation is one scoped command with a receipt.
    row pinned by its payload digest, so archiving the artifact that owns it removes no
    evidence and never refuses publication. A narrative may cite already-archived
    evidence; readers see that on the freshness axis as `citation_removed`.
-7. Insert or reuse the immutable manifest, edges and materialization, advance the heads,
+8. Insert or reuse the immutable manifest, edges and materialization, advance the heads,
    stage the strict audit row and commit with the receipt.
 
 The precondition is asserted inside the handler, not before the command, so a replay that

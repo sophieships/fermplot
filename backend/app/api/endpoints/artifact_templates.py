@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.orm import Session
 
 from app.api.admission import PreparationSlot, admitted_preparation
-from app.api.command_routes import no_store_route, run_scoped_command, versioned_command_response
+from app.api.command_routes import no_store_route, run_prepared_command, versioned_command_response
 from app.core.auth import require_auth
 from app.core.authorization import (
     require_workspace_technician,
@@ -28,7 +28,7 @@ from app.services.artifact_templates import (
     preview_template,
     template_catalogue,
 )
-from app.services.command_receipts import CommandRequest, replay_command
+from app.services.command_receipts import CommandRequest
 
 router = APIRouter(
     route_class=no_store_route("invalid_template_request")
@@ -106,28 +106,16 @@ def post_template_instantiate(
         path={"key": key},
         body=body.model_dump(mode="json"),
     )
-    outcome = replay_command(
-        db,
-        actor=actor,
+    outcome = run_prepared_command(
+        request, db, actor, command, slot,
+        prepare=lambda: prepare_template(actor, template, body.bindings),
+        handler=lambda context, prepared: instantiate_template(
+            db, context, prepared, body.bindings
+        ),
+        check_visibility=lambda: None,
         minimum_role="technician",
         capability="artifacts",
-        request=command,
     )
-    if outcome is None:
-        prepared = prepare_template(actor, template, body.bindings)
-        slot.release()
-        outcome = run_scoped_command(
-            request,
-            db,
-            actor,
-            command,
-            handler=lambda context: instantiate_template(
-                db, context, prepared, body.bindings
-            ),
-            check_visibility=lambda: None,
-            minimum_role="technician",
-            capability="artifacts",
-        )
     return versioned_command_response(
         response, outcome, BoardReceiptRead, BoardResultRead,
         location=f"/api/boards/{outcome.receipt.result_id}",

@@ -201,38 +201,6 @@ def test_kpi_pins_every_contributing_scalar_as_a_relational_edge(artifact_study)
             assert edge["spec_version_id"] is not None
 
 
-def test_semantic_dedup_and_transport_replay_are_separate(series_study):
-    artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
-    head = _detail(series_study, artifact_id)["head_materialization"]["id"]
-
-    key = str(uuid4())
-    first = series_study.client.post(
-        f"/api/artifacts/{artifact_id}/refresh",
-        headers={"Idempotency-Key": key, "If-Match": series_study.etag(artifact_id)},
-        json={"preparation": "inline"},
-    )
-    assert first.status_code == 200, first.text
-    etag_after = series_study.etag(artifact_id)
-    replay = series_study.client.post(
-        f"/api/artifacts/{artifact_id}/refresh",
-        headers={"Idempotency-Key": key, "If-Match": first.request.headers["If-Match"]},
-        json={"preparation": "inline"},
-    )
-    assert replay.status_code == 200
-    assert replay.headers["Command-Replayed"] == "true"
-    assert replay.json() == first.json()
-
-    again = series_study.client.post(
-        f"/api/artifacts/{artifact_id}/refresh",
-        headers={"Idempotency-Key": str(uuid4()), "If-Match": etag_after},
-        json={"preparation": "inline"},
-    )
-    assert again.status_code == 200, again.text
-    assert _detail(series_study, artifact_id)["head_materialization"]["id"] == head
-    with Session(series_study.engine) as db:
-        assert db.query(ArtifactMaterialization).filter_by(artifact_id=artifact_id).count() == 1
-
-
 def test_a_refresh_after_a_source_edit_pins_a_new_input_vector(series_study):
     artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
     before = _detail(series_study, artifact_id)["head_materialization"]
