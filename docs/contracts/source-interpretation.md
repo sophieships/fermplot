@@ -221,9 +221,19 @@ concrete persistence and transition rules.
   `timezone` still describes how the file's own time was read, and a relative
   frame supplies none.
 - Process phases and samples carry both an absolute instant and elapsed hours,
-  and the elapsed value is what readers plot, so a rebase restates the hours of
-  every phase and sample that has an absolute instant. A phase or sample with
-  only relative hours is already in the run's frame and is left alone.
+  and the elapsed value is what readers plot. On a run with an origin, a sample
+  or phase bound that has an absolute instant stores the hours of that instant.
+  `POST /api/runs/{run_id}/samples`, `POST /api/runs/{run_id}/phases` and, for
+  each bound it sends, `PUT /api/runs/{run_id}/phases/{phase_id}` derive them
+  from the instant and refuse supplied hours more than 1e-3 h away with
+  `422 {"code": "elapsed_hours_disagree", "field", "supplied_hours",
+  "derived_hours", "message"}`, writing nothing. A phase whose derived and
+  supplied relative bounds run backwards is `422 invalid_process_phase`. On a
+  run without an origin both values are stored as supplied. Assay ingestion
+  derives only absent sample hours and keeps hours its file supplied.
+  A rebase restates the hours of every phase and sample that has an absolute
+  instant. A phase or sample with only relative hours is already in the run's
+  frame and is left alone.
 - A run without an origin has NULL `run_start_ts_utc` and
   `run_end_ts_utc`. Upload and ingestion clocks have no path into those fields.
   A run with an origin uses that same instant as its persisted start boundary;

@@ -29,7 +29,13 @@ from app.core.authorization import (
     workspace_not_found,
 )
 from app.api.command_routes import run_command
-from app.api.refusals import coded_refusal, coded_validation_responses, refusal_responses
+from app.api.endpoints.samples import HOURS_DISAGREE
+from app.api.refusals import (
+    coded_refusal,
+    coded_validation_responses,
+    refusal_responses,
+    validation_responses,
+)
 from app.core.commands import optional_idempotency_key, require_idempotency_key
 from app.core.digests import ASCII_COMPACT, canonical_digest, sha256_hex
 from app.core.elapsed import INVALID_RUN_FILTER, validate_hour_window
@@ -152,7 +158,9 @@ RUN_DATA_IMMUTABLE_CACHE_CONTROL = "private, max-age=31536000, immutable"
 RUN_DETAIL_CACHE_CONTROL = "private, no-cache"
 _TEXT: dict[str, object] = {"type": "string"}
 _FILTER_REFUSED = coded_validation_responses(INVALID_RUN_FILTER, message=_TEXT)
-_PHASE_REFUSED = coded_validation_responses(INVALID_PROCESS_PHASE, message=_TEXT)
+_PHASE_REFUSED = validation_responses(
+    coded_refusal(INVALID_PROCESS_PHASE, message=_TEXT), HOURS_DISAGREE
+)
 STRICT_COMPATIBILITY_WARNING_CODES = {
     AnalysisWarningCode.UNIT_MISMATCH.value,
     AnalysisWarningCode.BASIS_MISMATCH.value,

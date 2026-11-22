@@ -37,13 +37,11 @@ export function commandReceiptSchema<
     idempotency_key: z.string().min(1),
     status_code: z.number().int(),
     committed_at: DatetimeSchema,
-    result: z
-      .object({
-        kind: z.enum(kinds),
-        id: UuidSchema,
-        data_revision: DataRevisionSchema,
-      })
-      .strict(),
+    result: z.object({
+      kind: z.enum(kinds),
+      id: UuidSchema,
+      data_revision: DataRevisionSchema,
+    }),
   });
 }
 

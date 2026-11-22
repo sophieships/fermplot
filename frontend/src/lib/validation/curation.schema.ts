@@ -81,7 +81,7 @@ const CurationJobReceiptSchema = z.object({
   idempotency_key: z.string().min(1),
   status_code: z.literal(202),
   committed_at: DatetimeSchema,
-  result: z.object({ kind: z.literal('ingestion_job'), id: UuidSchema }).strict(),
+  result: z.object({ kind: z.literal('ingestion_job'), id: UuidSchema }),
 });
 
 export const CurationReverseResponseSchema = z.union([
