@@ -85,94 +85,78 @@ export const BoardDocumentSchema = z
     }
   });
 
-const BoardTemplateProvenanceSchema = z
-  .object({
-    key: z.string(),
-    version: z.number().int().positive(),
-    hash: DigestSchema,
-    slot: z.string().nullable().default(null),
-  })
-  .strict();
+const BoardTemplateProvenanceSchema = z.object({
+  key: z.string(),
+  version: z.number().int().positive(),
+  hash: DigestSchema,
+  slot: z.string().nullable().default(null),
+});
 
-const BoardCitationReadSchema = z
-  .object({
-    evidence_item_key: z.string(),
-    artifact_id: UuidSchema,
-    version_id: UuidSchema,
-    materialization_id: UuidSchema,
-    payload_hash: DigestSchema,
-    state: CitationStateSchema,
-  })
-  .strict();
+const BoardCitationReadSchema = z.object({
+  evidence_item_key: z.string(),
+  artifact_id: UuidSchema,
+  version_id: UuidSchema,
+  materialization_id: UuidSchema,
+  payload_hash: DigestSchema,
+  state: CitationStateSchema,
+});
 
-const BoardItemReadSchema = z
-  .object({
-    id: UuidSchema,
-    item_key: z.string(),
-    position: z.number().int().min(1).max(BOARD_ITEM_LIMIT),
-    artifact_id: UuidSchema,
-    kind: ArtifactKindNameSchema,
-    title: z.string(),
-    binding: BoardItemBindingSchema,
-    materialization_id: UuidSchema,
-    pinned_version_id: UuidSchema.nullable(),
-    caption: z.string().nullable(),
-    layout: BoardItemLayoutSchema,
-    origin: BoardItemOriginSchema,
-    template: BoardTemplateProvenanceSchema.nullable(),
-    author: ArtifactAttributionSchema,
-    authorship: AuthorshipSchema,
-    freshness: ArtifactFreshnessSchema,
-    citations: z.array(BoardCitationReadSchema),
-    created_at: DatetimeSchema,
-  })
-  .strict();
+const BoardItemReadSchema = z.object({
+  id: UuidSchema,
+  item_key: z.string(),
+  position: z.number().int().min(1).max(BOARD_ITEM_LIMIT),
+  artifact_id: UuidSchema,
+  kind: ArtifactKindNameSchema,
+  title: z.string(),
+  binding: BoardItemBindingSchema,
+  materialization_id: UuidSchema,
+  pinned_version_id: UuidSchema.nullable(),
+  caption: z.string().nullable(),
+  layout: BoardItemLayoutSchema,
+  origin: BoardItemOriginSchema,
+  template: BoardTemplateProvenanceSchema.nullable(),
+  author: ArtifactAttributionSchema,
+  authorship: AuthorshipSchema,
+  freshness: ArtifactFreshnessSchema,
+  citations: z.array(BoardCitationReadSchema),
+  created_at: DatetimeSchema,
+});
 
-export const BoardReadSchema = z
-  .object({
-    id: UuidSchema,
-    title: z.string(),
-    mode: BoardModeSchema,
-    state: BoardStateSchema,
-    record_revision: z.number().int().positive(),
-    item_count: z.number().int().min(0).max(BOARD_ITEM_LIMIT),
-    template: BoardTemplateProvenanceSchema.nullable(),
-    template_bindings: z.record(z.string(), z.unknown()).nullable(),
-    creator: ArtifactAttributionSchema,
-    authorship: AuthorshipSchema,
-    created_at: DatetimeSchema,
-    archived_at: DatetimeSchema.nullable(),
-  })
-  .strict();
+export const BoardReadSchema = z.object({
+  id: UuidSchema,
+  title: z.string(),
+  mode: BoardModeSchema,
+  state: BoardStateSchema,
+  record_revision: z.number().int().positive(),
+  item_count: z.number().int().min(0).max(BOARD_ITEM_LIMIT),
+  template: BoardTemplateProvenanceSchema.nullable(),
+  template_bindings: z.record(z.string(), z.unknown()).nullable(),
+  creator: ArtifactAttributionSchema,
+  authorship: AuthorshipSchema,
+  created_at: DatetimeSchema,
+  archived_at: DatetimeSchema.nullable(),
+});
 
-export const BoardDetailSchema = z
-  .object({
-    schema_version: z.literal(1),
-    board: BoardReadSchema,
-    items: z.array(BoardItemReadSchema),
-  })
-  .strict();
+export const BoardDetailSchema = z.object({
+  schema_version: z.literal(1),
+  board: BoardReadSchema,
+  items: z.array(BoardItemReadSchema),
+});
 
-export const BoardPageSchema = z
-  .object({
-    schema_version: z.literal(1),
-    items: z.array(BoardReadSchema),
-    next_cursor: z.string().nullable(),
-  })
-  .strict();
+export const BoardPageSchema = z.object({
+  schema_version: z.literal(1),
+  items: z.array(BoardReadSchema),
+  next_cursor: z.string().nullable(),
+});
 
-export const BoardReceiptSchema = z
-  .object({
-    receipt_id: UuidSchema,
-    operation: z.string().min(1),
-    idempotency_key: z.string().min(1),
-    status_code: z.number().int(),
-    committed_at: DatetimeSchema,
-    result: z
-      .object({ kind: z.literal('board'), id: UuidSchema, record_revision: RevisionSchema })
-      .strict(),
-  })
-  .strict();
+export const BoardReceiptSchema = z.object({
+  receipt_id: UuidSchema,
+  operation: z.string().min(1),
+  idempotency_key: z.string().min(1),
+  status_code: z.number().int(),
+  committed_at: DatetimeSchema,
+  result: z.object({ kind: z.literal('board'), id: UuidSchema, record_revision: RevisionSchema }),
+});
 
 export type BoardMode = z.infer<typeof BoardModeSchema>;
 export type BoardState = z.infer<typeof BoardStateSchema>;
