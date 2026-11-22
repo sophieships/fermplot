@@ -143,6 +143,26 @@ def test_a_second_import_of_an_entry_needs_a_name_of_its_own(profiling, client):
     assert _profile(client, headers, renamed.json()["result"]["id"])["name"] == "Chi.Bio reactor 2"
 
 
+def test_a_retry_after_its_entry_changed_is_refused_as_another_request(
+    profiling, client, monkeypatch, tmp_path
+):
+    headers = keyed(profiling.session(), "library-import")
+    staged_id = _staged(client, headers, "chibio.csv", _skeleton())
+    body = {"source_file_id": staged_id, "timezone": "UTC"}
+    first = client.post(f"{LIBRARY}/{CHIBIO}/import", json=body, headers=headers)
+    assert first.status_code == 201, first.text
+    library = tmp_path / "library"
+    shutil.copytree(profile_library.entry(CHIBIO).directory, library / CHIBIO)
+    document = json.loads((library / CHIBIO / "profile.json").read_text())
+    document["channels"]["od_setpoint"]["reason"] = "controller_output"
+    (library / CHIBIO / "profile.json").write_text(json.dumps(document))
+    monkeypatch.setattr(profile_library, "LIBRARY_ROOT", library)
+
+    retried = client.post(f"{LIBRARY}/{CHIBIO}/import", json=body, headers=headers)
+
+    assert _refusal(retried) == (409, {"code": "idempotency_key_mismatch"})
+
+
 @pytest.mark.core
 def test_another_workspaces_staged_file_and_an_unknown_entry_are_not_found(
     profiling, client, monkeypatch
