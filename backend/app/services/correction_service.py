@@ -210,7 +210,6 @@ class CorrectionService:
         action = query.first()
         if action is None:
             raise CurationNotFoundError("CurationAction", str(action_id))
-        self._adopt_workspace(action.workspace_id, target="CurationAction")
         return action
 
     def reverse_action(
@@ -364,27 +363,9 @@ class CorrectionService:
         return [points[cell] for cell in targets]
 
     def _load_scoped_mapping(self, *filters) -> MetricMapping | None:
-        mapping = (
+        return (
             self._db.query(MetricMapping)
             .join(DataSource, MetricMapping.data_source_id == DataSource.id)
             .filter(DataSource.workspace_id == self._workspace_id, *filters)
             .first()
         )
-        if mapping is None:
-            return None
-        source = self._db.get(DataSource, mapping.data_source_id)
-        if source is None:
-            raise CurationNotFoundError("DataSource", str(mapping.data_source_id))
-        self._adopt_workspace(source.workspace_id, target="DataSource")
-        return mapping
-
-    def _adopt_workspace(
-        self,
-        workspace_id: UUID | None,
-        *,
-        target: str,
-    ) -> None:
-        if workspace_id is None:
-            raise CurationValidationError(f"{target} has no workspace owner")
-        if self._workspace_id != workspace_id:
-            raise CurationNotFoundError(target, "selection")

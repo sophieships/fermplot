@@ -6,6 +6,7 @@ import argparse
 import os
 import sys
 
+from app.db.corpus.workspace import resolve_workspace
 from app.db.seeds.workspaces import (
     COMPANY_HISTORY_ID,
     DEVELOPMENT_SANDBOX_ID,
@@ -15,7 +16,6 @@ from app.models.domain import Workspace
 from app.services.retained_storage import RetainedStorageError
 from scripts.synth_data.demo_bootstrap import PROFILE_MANIFESTS, bootstrap_profile
 from scripts.synth_data.demo_reset import ResetInventory, reset_workspace
-from scripts.workspace_cli import resolve_workspace
 
 DEMO_WORKSPACES = {seed.id: seed for seed in WORKSPACES}
 PROFILE_WORKSPACES = {

@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from scripts.test_audit.mutation.analyze import load_mutants, load_results, pseudo_report
-from scripts.test_audit.mutation.plan import ablation_plan, load_line_tests, pseudo_plan, write_plan
+from scripts.test_audit.mutation.plan import load_line_tests, pseudo_plan, write_plan
 
 pytest_plugins = ["pytester"]
 
@@ -30,6 +30,10 @@ def spin(n):
     while i < n:
         i += 1
     return i
+
+
+def ready() -> bool:
+    return True
 
 
 class Base:
@@ -63,6 +67,11 @@ def test_unchecked_runs():
 
 def test_spin():
     assert calc.spin(3) == 3
+
+
+def test_waits_until_ready():
+    while not calc.ready():
+        pass
 
 
 def test_child_size(child_size):
@@ -112,6 +121,7 @@ COVERAGE = {
     "add": ["test_add", "test_add_twice[1]", "test_add_twice[2]", "test_restored"],
     "unchecked": ["test_unchecked_runs"],
     "spin": ["test_spin", "test_restored"],
+    "ready": ["test_waits_until_ready"],
     "Base.size": ["test_child_size"],
     "Child.size": ["test_child_size"],
 }
@@ -133,10 +143,7 @@ def project(pytester, monkeypatch):
     line_tests.write_text(
         json.dumps(
             {
-                "tests": [
-                    {"id": t, "duration": 0.01 * (n + 1), "core": False}
-                    for n, t in enumerate(tests)
-                ],
+                "tests": [{"id": t, "duration": 0.01 * (n + 1)} for n, t in enumerate(tests)],
                 "lines": {"calc.py": lines},
             }
         )
@@ -163,10 +170,12 @@ def run(pytester, monkeypatch, plan, *args, subprocess=False):
     return outcome, rows
 
 
-def add_mutants_against(project, pytester, tests):
-    """A plan that runs every operator mutant of ``add`` against each of ``tests``."""
-    plan = ablation_plan(project, {"remove": ["test_calc.py::test_add"], "keep": []}, pytester.path)
-    plan.runs = {test: sorted(plan.mutants) for test in tests}
+def variants_against(project, pytester, tests, function="add"):
+    """A plan that runs every body replacement of ``function`` against each of ``tests``."""
+    plan = pseudo_plan(project, pytester.path)
+    ids = sorted(m for m, mutant in plan.mutants.items() if mutant.function == function)
+    plan.mutants = {m: plan.mutants[m] for m in ids}
+    plan.runs = {test: ids for test in tests}
     plan.durations = dict.fromkeys(tests, 0.01)
     return plan
 
@@ -197,45 +206,35 @@ def test_checked_functions_are_killed_and_an_unchecked_one_is_pseudo_tested(
     assert report["dropped_tests"] == []
 
 
-def test_operator_runs_end_killed_timed_out_or_survived_and_restore_the_code(
-    project, pytester, monkeypatch
-):
-    candidates = {
-        "remove": ["test_calc.py::test_spin", "test_calc.py::test_add"],
-        "keep": ["test_calc.py::test_restored", "test_calc.py::test_child_size"],
-    }
-    plan = ablation_plan(project, candidates, pytester.path, per_line=5)
+def test_runs_end_killed_timed_out_or_survived_and_restore_the_code(project, pytester, monkeypatch):
+    plan = pseudo_plan(project, pytester.path, first=5)
 
     _, rows = run(pytester, monkeypatch, plan)
     mutants = load_mutants([pytester.path / "mutants.jsonl"])
     baselines = {row["test"]: row["outcome"] for row in rows if row["mutant"] == "baseline"}
 
-    assert by_function(rows, mutants, "spin")["timeout"] > 0
-    assert by_function(rows, mutants, "spin")["killed"] > 0
+    assert by_function(rows, mutants, "ready") == {"timeout": 1}
+    assert by_function(rows, mutants, "spin") == {"killed": 2}
+    assert by_function(rows, mutants, "unchecked") == {"survived": 1}
+    assert by_function(rows, mutants, "Base.size") == {"error": 1}
     assert set(baselines.values()) == {"passed"}
     assert "test_calc.py::test_restored" in baselines
-    assert "error" not in Counter(row["outcome"] for row in rows)
 
 
 def test_a_method_using_super_mutates_during_fixtures_and_the_call(project, pytester, monkeypatch):
-    plan = ablation_plan(
-        project,
-        {"remove": ["test_calc.py::test_child_size"], "keep": []},
-        pytester.path,
-        per_line=5,
+    plan = variants_against(
+        project, pytester, ["test_calc.py::test_child_size"], function="Child.size"
     )
 
     _, rows = run(pytester, monkeypatch, plan)
     mutants = load_mutants([pytester.path / "mutants.jsonl"])
-    child = by_function(rows, mutants, "Child.size")
 
-    assert child["killed"] == sum(child.values()) > 0
-    assert "survived" not in Counter(row["outcome"] for row in rows)
+    assert by_function(rows, mutants, "Child.size") == {"killed": 1}
 
 
 def test_a_setup_failure_while_a_mutant_runs_is_an_error_not_a_kill(project, pytester, monkeypatch):
     pytester.makepyfile(test_extra=EXTRA)
-    plan = add_mutants_against(project, pytester, ["test_extra.py::test_setup_breaks"])
+    plan = variants_against(project, pytester, ["test_extra.py::test_setup_breaks"])
 
     _, rows = run(pytester, monkeypatch, plan)
 
@@ -250,7 +249,7 @@ def test_a_skip_or_xfail_while_a_mutant_runs_is_an_error_not_a_survival(
         "test_extra.py::test_skips_on_a_wrong_sum",
         "test_extra.py::test_xfails_on_a_wrong_sum",
     ]
-    plan = add_mutants_against(project, pytester, tests)
+    plan = variants_against(project, pytester, tests)
 
     _, rows = run(pytester, monkeypatch, plan)
 
@@ -288,7 +287,7 @@ def pytest_runtest_logreport(report):
 """
     )
     test = "test_gap.py::test_total"
-    plan = add_mutants_against(project, pytester, [test])
+    plan = variants_against(project, pytester, [test])
 
     outcome, rows = run(pytester, monkeypatch, plan, test)
 
@@ -322,7 +321,7 @@ def test_spec(spec):
 """
     )
     test = "test_ids.py::test_spec[metric::last]"
-    plan = add_mutants_against(project, pytester, [test])
+    plan = variants_against(project, pytester, [test])
 
     _, rows = run(pytester, monkeypatch, plan, test)
 

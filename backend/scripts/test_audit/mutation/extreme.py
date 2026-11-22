@@ -2,10 +2,9 @@
 
 import ast
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
-from scripts.test_audit.mutation.operators import FunctionNode, Mutant, Target, iter_targets
-
+FunctionNode = ast.FunctionDef | ast.AsyncFunctionDef
 NESTED_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
 SKIPPED_DECORATORS = frozenset({"abstractmethod", "overload"})
 EMPTY_VALUES = {
@@ -33,6 +32,51 @@ BODIES = {
 
 
 @dataclass(frozen=True)
+class Target:
+    """A module-level function or method, with the classes that enclose it."""
+
+    qualname: str
+    classes: tuple[ast.ClassDef, ...]
+    node: FunctionNode
+
+
+@dataclass(frozen=True)
+class Mutant:
+    """One body replacement of one function, as written to plans and ``mutants.jsonl``."""
+
+    id: str
+    file: str
+    line: int
+    function: str
+    operator: str
+    description: str
+    lines: tuple[int, ...] = field(default=(), compare=False)
+
+    def record(self) -> dict:
+        """Return the plan entry and ``mutants.jsonl`` row."""
+        return {
+            "id": self.id,
+            "file": self.file,
+            "line": self.line,
+            "function": self.function,
+            "operator": self.operator,
+            "description": self.description,
+        }
+
+    @classmethod
+    def from_entry(cls, entry: dict) -> "Mutant":
+        """Rebuild a mutant from a plan entry."""
+        return cls(
+            id=entry["id"],
+            file=entry["file"],
+            line=entry["line"],
+            function=entry["function"],
+            operator=entry["operator"],
+            description=entry["description"],
+        )
+
+
+@dataclass(frozen=True)
 class FunctionVariants:
     """The extreme variants of one function and the body lines whose execution means a call."""
 
@@ -40,6 +84,33 @@ class FunctionVariants:
     def_line: int
     lines: tuple[int, ...]
     mutants: tuple[Mutant, ...]
+
+
+def iter_targets(tree: ast.Module) -> Iterator[Target]:
+    """Yield every module-level function and method, nested classes included."""
+    yield from _targets(tree.body, ())
+
+
+def _targets(body: list[ast.stmt], classes: tuple[ast.ClassDef, ...]) -> Iterator[Target]:
+    for stmt in body:
+        if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            qualname = ".".join([*(cls.name for cls in classes), stmt.name])
+            yield Target(qualname, classes, stmt)
+        elif isinstance(stmt, ast.ClassDef):
+            yield from _targets(stmt.body, (*classes, stmt))
+        elif isinstance(stmt, (ast.If, ast.With)):
+            yield from _targets([*stmt.body, *getattr(stmt, "orelse", [])], classes)
+        elif isinstance(stmt, (ast.Try, ast.TryStar)):
+            handlers = [s for handler in stmt.handlers for s in handler.body]
+            yield from _targets([*stmt.body, *handlers, *stmt.orelse, *stmt.finalbody], classes)
+
+
+def find_target(tree: ast.Module, qualname: str, line: int) -> Target | None:
+    """Return the function or method with this qualified name defined on ``line``."""
+    for target in iter_targets(tree):
+        if target.qualname == qualname and target.node.lineno == line:
+            return target
+    return None
 
 
 def function_variants(file: str, source: str) -> list[FunctionVariants]:
@@ -55,10 +126,7 @@ def function_variants(file: str, source: str) -> list[FunctionVariants]:
                 id=f"{file}:{node.lineno}:{node.col_offset}:{operator}",
                 file=file,
                 line=node.lineno,
-                col=node.col_offset,
                 function=target.qualname,
-                def_line=node.lineno,
-                kind="extreme",
                 operator=operator,
                 description=description,
                 lines=_own_lines(node),

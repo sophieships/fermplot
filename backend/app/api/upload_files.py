@@ -245,9 +245,6 @@ class _HashingWriter:
         self._hasher.update(chunk)
         return self._destination.write(chunk)
 
-    def flush(self) -> None:
-        self._destination.flush()
-
 
 def upload_checksum(file: UploadFile) -> str:
     """Return the SHA-256 of an upload's bytes as they were received, storing nothing."""

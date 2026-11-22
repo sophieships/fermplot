@@ -40,6 +40,7 @@ def test_an_opaque_origin_is_refused_on_any_unsafe_route(client: TestClient):
     [
         pytest.param({"Origin": "http://testserver"}, id="the_deployments_own_origin"),
         pytest.param({"Origin": "https://app.example"}, id="a_configured_frontend"),
+        pytest.param({"Referer": "http://testserver/runs?page=2"}, id="a_page_of_this_deployment"),
         pytest.param({}, id="no_declared_origin"),
     ],
 )

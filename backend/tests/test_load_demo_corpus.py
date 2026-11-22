@@ -194,6 +194,13 @@ def test_progress_prints_the_first_the_interval_and_the_last(capsys):
     assert "eta=" not in printed[-1]
 
 
+def test_progress_states_elapsed_and_remaining_time_as_hours_minutes_seconds(capsys):
+    ticks = iter(range(0, 1000))
+    report = _progress_printer(every=0, stream=sys.stdout, clock=lambda: next(ticks) * 3725)
+    report(1, 12, _FakeSummary())
+    assert capsys.readouterr().out.rstrip().endswith("elapsed=1:02:05 eta=11:22:55")
+
+
 def test_progress_with_a_zero_interval_prints_only_the_ends(capsys):
     ticks = iter(range(0, 1000))
     report = _progress_printer(every=0, stream=sys.stdout, clock=lambda: next(ticks))
@@ -231,7 +238,10 @@ def test_an_unseeded_metric_catalog_names_the_seed_command(session, monkeypatch)
         )
     message = str(error.value)
     assert "app.db.seeds.runner metrics" in message
-    assert "od_600" in message
+    assert (
+        "global metric catalog is not ready for corpus measurements: glucose_conc, od_600"
+        in message
+    )
 
 
 @pytest.mark.integration

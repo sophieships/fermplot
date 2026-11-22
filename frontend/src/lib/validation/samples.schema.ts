@@ -1,6 +1,12 @@
 import { ObservationOriginSchema, SeriesDescriptorSchema } from './series.schema';
 import { z } from 'zod';
-import { commandReceiptSchema, CountSchema, QualitySchema, UuidSchema } from './common.schema';
+import {
+  commandReceiptSchema,
+  CountSchema,
+  DatetimeSchema,
+  QualitySchema,
+  UuidSchema,
+} from './common.schema';
 
 const MetadataSchema = z.record(z.string(), z.unknown());
 const ValueJsonSchema = z.union([MetadataSchema, z.array(z.unknown())]);
@@ -12,7 +18,7 @@ const SampleReadSchema = z.object({
   sample_code: z.string().min(1),
   sample_name: z.string().nullable().optional(),
   sample_time_hours: z.number().nullable().optional(),
-  sample_ts_utc: z.string().nullable().optional(),
+  sample_ts_utc: DatetimeSchema.nullable().optional(),
   sample_ts_raw: z.string().nullable().optional(),
   timezone: z.string().nullable().optional(),
   time_source: z.string().min(1),
@@ -20,8 +26,8 @@ const SampleReadSchema = z.object({
   run_event_id: UuidSchema.nullable().optional(),
   phase_label: z.string().nullable().optional(),
   metadata: MetadataSchema.nullable().optional(),
-  created_at: z.string(),
-  updated_at: z.string(),
+  created_at: DatetimeSchema,
+  updated_at: DatetimeSchema,
 });
 
 export const SampleCreateRequestSchema = z
@@ -84,8 +90,8 @@ export const AssayResultReadSchema = z.object({
   quality: QualitySchema,
   validation_flags: z.array(MetadataSchema).nullable().optional(),
   metadata: MetadataSchema.nullable().optional(),
-  created_at: z.string(),
-  updated_at: z.string(),
+  created_at: DatetimeSchema,
+  updated_at: DatetimeSchema,
 });
 
 export const AssayResultCreateRequestSchema = z

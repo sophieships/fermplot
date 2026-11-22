@@ -264,8 +264,8 @@ affected run, regardless of its measurement, sample, assay-result, event,
 phase, file, or batch count. This rule covers normal ingestion, assay ingestion,
 forced or explicit reprocessing, curation corrections and reversal, metric
 remap and remap reversal with reprocessing, manual sample and assay-result
-writes, event and phase writes, corpus load and timestamp repair, empty-upload
-recovery, legacy run backfill, and temporal-boundary backfill. A compound
+writes, event and phase writes, corpus load and timestamp repair, and empty-upload
+recovery. A compound
 remap/reprocess is one logical mutation and increments once, not once for each
 internal phase. `docs/contracts/workspace-writer-inventory.md`, "Run data
 revisions", assigns the transaction owner for each flow; lower-level services and

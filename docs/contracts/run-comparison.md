@@ -332,10 +332,18 @@ now anchored at that event. The earliest timed match per run remains the anchor.
 ## Amendment — 2026-11-08: the cohort summary's "at t" column
 
 The compare page's cohort summary table reduces each returned series in the browser. Its
-"at t" column takes the reading with a value nearest `t` hours on the series' own
-`times`: hours from the anchor event under an event-anchored alignment, and hours
+"at t" column takes the `good` or `suspect` reading with a value nearest `t` hours on the
+series' own `times`: hours from the anchor event under an event-anchored alignment, and hours
 from the persisted run origin under `alignment=absolute`. It never measures `t` on the
 `timestamps` clock axis, and it never interpolates. Two or more readings equally near `t`
 are a tie, decided the way `event_value:v1` decides a nearest tie
 (`docs/contracts/scientific-specifications.md`): the cell shows no value and reads
 "N tied", as the final-value column does for a final-time tie.
+
+## Amendment — 2026-11-22: every cohort summary column skips bad readings
+
+Every column of the cohort summary table (final, max, min, mean and "at t") reads only
+the `good` and `suspect` readings with a value, on every quality filter. A `bad`
+reading the filter returned is never the final, extreme or nearest reading, never
+enters a mean and never makes a tie. The chart series still draw every reading the
+filter returns, and the tie rules above are unchanged.
