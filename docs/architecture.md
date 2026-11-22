@@ -129,7 +129,7 @@ Decision: ADR-0001.
 
 ## Writes: the receipt
 
-Every workspace write carries an idempotency key. The server keeps one receipt per
+Every workspace receipt carries an idempotency key. The server keeps one receipt per
 workspace, principal, operation and key. The sequence below shows what the key buys.
 
 ```mermaid
