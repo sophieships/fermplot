@@ -131,12 +131,11 @@ def _matches_pin(pin, case, response, missing_run_id, existing_run_id, acquisiti
 
 def _known(identifiers, acquisition_ids):
     return tuple(
-        (cls, lambda case, response, pin=pin: _matches_pin(
+        (pin["failure_class"], lambda case, response, pin=pin: _matches_pin(
             pin, case, response, identifiers["run_id"][1], identifiers["run_id"][0], acquisition_ids,
         ))
         for pin in PINS
         if "issue" in pin and pin["id"] not in VALIDATION_PINS
-        for cls in (pin["failure_class"],)
     )
 
 
