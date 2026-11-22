@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import io
+import sys
 from pathlib import Path
 from uuid import UUID
 
 import pytest
 from sqlalchemy import text
 
+from app.db import reprocess_uploads
 from app.db.database import SessionLocal
 from app.db.reprocess_uploads import (
     ReprocessUploadsError,
@@ -27,6 +29,7 @@ from app.models.domain import (
     Run,
     UploadedFile,
 )
+from app.services.ingestion_pipeline import IngestionPipeline
 from app.workers.ingestion import IngestionWorker
 from tests.unit_resolution_support import INGEST_WORKSPACE_SLUG, keyed, register_ingest_principal
 
@@ -247,3 +250,25 @@ def test_seeded_catalog_keeps_uploads_completed(requires_postgres, client, monke
         assert db.query(Measurement).filter(Measurement.run_id == run.id).count() > 0
         source = db.get(DataSource, UUID(payload["data_source_id"]))
         assert source is not None
+
+
+@pytest.mark.integration
+def test_the_sweep_command_exits_non_zero_when_a_source_fails(
+    requires_postgres, client, monkeypatch, capsys
+):
+    _set_api_key(monkeypatch)
+    _empty_the_metric_catalog()
+    payload = _upload(client, "run_1001_clean.csv")
+    assert payload["status"] == "dead_letter"
+    with SessionLocal() as db:
+        seed_metrics(db)
+        db.commit()
+
+    def unreadable(self, **_):
+        raise RuntimeError("stored source unreadable")
+
+    monkeypatch.setattr(IngestionPipeline, "reprocess", unreadable)
+    monkeypatch.setattr(sys, "argv", ["reprocess_uploads", "--workspace", INGEST_WORKSPACE_SLUG])
+
+    assert reprocess_uploads.main() == 1
+    assert "[failed] run_1001_clean.csv" in capsys.readouterr().out
