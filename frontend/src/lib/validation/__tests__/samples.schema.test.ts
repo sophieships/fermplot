@@ -8,6 +8,7 @@ import {
   AssayResultCreateRequestSchema,
   AssayResultReadSchema,
   SampleCreateRequestSchema,
+  SampleReadSchema,
   SampleReceiptSchema,
 } from '../samples.schema';
 
@@ -46,6 +47,16 @@ const assayResultRead = {
   updated_at: '2026-06-01T00:00:00Z',
 };
 
+const sampleRead = {
+  id: SAMPLE_ID,
+  run_id: RUN_ID,
+  sample_code: 'S-001',
+  sample_ts_utc: '2025-02-19T20:00:00Z',
+  time_source: 'manual',
+  created_at: '2026-06-01T00:00:00Z',
+  updated_at: '2026-06-01T00:00:00Z',
+};
+
 describe('samples schema round-trip', () => {
   it('parses the receipts the sample and assay commands answer', () => {
     const receipt = {
@@ -71,6 +82,13 @@ describe('samples schema round-trip', () => {
     expect(
       AssayResultReadSchema.safeParse({ ...assayResultRead, created_at: '2025-02-19T20:00:00' })
         .success
+    ).toBe(false);
+  });
+
+  it.each(['created_at', 'sample_ts_utc'])('rejects a sample whose %s has no offset', (field) => {
+    expect(SampleReadSchema.safeParse(sampleRead).success).toBe(true);
+    expect(
+      SampleReadSchema.safeParse({ ...sampleRead, [field]: '2025-02-19T20:00:00' }).success
     ).toBe(false);
   });
 
