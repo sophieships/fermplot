@@ -12,7 +12,7 @@ from pydantic import Field, ValidationError, field_validator, model_validator
 
 from app.core.digests import UTF8_COMPACT, canonical_bytes, sha256_hex
 from app.core.layout_profile.blocks import Blocks
-from app.core.layout_profile.closed import Closed
+from app.core.layout_profile.grammar_model import GrammarModel
 from app.core.layout_profile.refusal import LAYOUT_PROFILE_INVALID, LayoutRefusal, echo
 
 MAX_COLUMNS = 4_096
@@ -34,7 +34,7 @@ TimestampFormat = Literal[
 ]
 
 
-class DelimitedContainer(Closed):
+class DelimitedContainer(GrammarModel):
     """How the bytes become rows: a delimited text file in one declared encoding."""
 
     kind: Literal["delimited"]
@@ -42,7 +42,7 @@ class DelimitedContainer(Closed):
     delimiter: Delimiter
 
 
-class WorkbookContainer(Closed):
+class WorkbookContainer(GrammarModel):
     """How the bytes become rows: one named sheet of an Excel workbook.
 
     With two header rows, the upper one holds group labels over the lower one's names.
@@ -56,7 +56,7 @@ class WorkbookContainer(Closed):
 Container = Annotated[DelimitedContainer | WorkbookContainer, Field(discriminator="kind")]
 
 
-class Header(Closed):
+class Header(GrammarModel):
     """The header row, found as the first row whose trimmed cells equal ``find``."""
 
     find: tuple[str, ...] = Field(min_length=1, max_length=MAX_COLUMNS)
@@ -70,7 +70,7 @@ class Header(Closed):
         return find
 
 
-class NumberFormat(Closed):
+class NumberFormat(GrammarModel):
     """The decimal separator and the extra missing markers of every read cell."""
 
     decimal: Literal[".", ","]
@@ -87,27 +87,27 @@ class NumberFormat(Closed):
         return tuple(sorted(missing))
 
 
-class Timestamp(Closed):
+class Timestamp(GrammarModel):
     """An instant written in one enumerated format."""
 
     kind: Literal["timestamp"]
     format: TimestampFormat
 
 
-class Elapsed(Closed):
+class Elapsed(GrammarModel):
     """A number of elapsed seconds, minutes, hours or days."""
 
     kind: Literal["elapsed"]
     unit: ElapsedUnit
 
 
-class ElapsedHms(Closed):
+class ElapsedHms(GrammarModel):
     """Elapsed time written as hours, minutes and seconds, ``h:mm:ss``."""
 
     kind: Literal["elapsed_hms"]
 
 
-class ElapsedDate(Closed):
+class ElapsedDate(GrammarModel):
     """Elapsed time written as a date and time in ``format``, counted from ``epoch``'s midnight."""
 
     kind: Literal["elapsed_date"]
@@ -120,14 +120,14 @@ TimeEncoding = Annotated[
 ]
 
 
-class TimeColumn(Closed):
+class TimeColumn(GrammarModel):
     """A column of times in one declared encoding."""
 
     role: Literal["time"]
     time: TimeEncoding
 
 
-class ValueColumn(Closed):
+class ValueColumn(GrammarModel):
     """A numeric column read against the time column at ``time_column``.
 
     ``series`` labels the series the column belongs to, where a file writes several side by
@@ -152,37 +152,37 @@ class ValueColumn(Closed):
         return series
 
 
-class IdentifierColumn(Closed):
+class IdentifierColumn(GrammarModel):
     """A column that holds one value in the whole file."""
 
     role: Literal["identifier"]
 
 
-class SeriesKeyColumn(Closed):
+class SeriesKeyColumn(GrammarModel):
     """A column whose value names the series a row belongs to."""
 
     role: Literal["series_key"]
 
 
-class TagColumn(Closed):
+class TagColumn(GrammarModel):
     """In a long table, the column that names each row's channel."""
 
     role: Literal["tag"]
 
 
-class UnitColumn(Closed):
+class UnitColumn(GrammarModel):
     """In a long table, the column that holds each row's unit."""
 
     role: Literal["unit"]
 
 
-class SampleCodeColumn(Closed):
+class SampleCodeColumn(GrammarModel):
     """In a samples table, the column that names each row's sample."""
 
     role: Literal["sample_code"]
 
 
-class AnalyteColumn(Closed):
+class AnalyteColumn(GrammarModel):
     """In a samples table, a numeric column of one metric, with the unit the file omits."""
 
     role: Literal["analyte"]
@@ -197,7 +197,7 @@ class AnalyteColumn(Closed):
         return text
 
 
-class UnreadColumn(Closed):
+class UnreadColumn(GrammarModel):
     """A column that cannot be read as numbers, with the reason."""
 
     role: Literal["unread"]
@@ -219,7 +219,7 @@ Column = Annotated[
 MeasuredColumn = TimeColumn | ValueColumn | AnalyteColumn
 
 
-class Series(Closed):
+class Series(GrammarModel):
     """The one series a file is read for: a series key's value or a value column's label."""
 
     select: str = Field(min_length=1)
@@ -232,7 +232,7 @@ class Series(Closed):
         return select
 
 
-class UnreadRows(Closed):
+class UnreadRows(GrammarModel):
     """The data rows left unread: those whose trimmed cell at ``column`` is one of ``texts``.
 
     ``column`` is a position in ``columns``; a text matches only exactly, case included.
@@ -282,7 +282,7 @@ class Selection:
         return self.unread if key in self.series else self.elsewhere
 
 
-class LayoutProfile(Closed):
+class LayoutProfile(GrammarModel):
     """A closed, frozen description of one export's layout.
 
     ``columns[i]`` is the role of ``header.find[i]``; a value column's ``time_column``

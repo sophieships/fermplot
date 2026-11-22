@@ -8,7 +8,7 @@ from typing import Annotated, Protocol, Self
 
 from pydantic import Field, field_validator, model_validator
 
-from app.core.layout_profile.closed import Closed
+from app.core.layout_profile.grammar_model import GrammarModel
 
 MARKER_CHARS = 100
 MAX_BLOCKS = 1_024
@@ -58,7 +58,7 @@ def _repeated(texts: Iterable[str]) -> list[str]:
     return sorted(text for text, count in Counter(texts).items() if count > 1)
 
 
-class ReadBlock(Closed):
+class ReadBlock(GrammarModel):
     """A block read as one series: the marker line that starts it, and the header it holds.
 
     ``series``, a part of ``marker``, names the series; without it the marker does. A block
@@ -84,7 +84,7 @@ class ReadBlock(Closed):
         return self.marker if self.series is None else self.series
 
 
-class Blocks(Closed):
+class Blocks(GrammarModel):
     """Tables stacked in one file, each from a marker line to an empty line or the next marker.
 
     ``read`` lists the blocks read, one series each, and ``unread`` the markers of the

@@ -5,7 +5,7 @@ from __future__ import annotations
 from pydantic import BaseModel, ConfigDict, field_validator
 
 
-class Closed(BaseModel):
+class GrammarModel(BaseModel):
     """A grammar model that refuses an unknown field, a value of the wrong type and a NUL."""
 
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
