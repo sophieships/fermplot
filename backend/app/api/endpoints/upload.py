@@ -51,7 +51,7 @@ from app.api.upload_files import (
     validate_zip_upload,
 )
 from app.api import refusals
-from app.api.refusals import refusal_responses, validation_responses
+from app.api.refusals import TEXT, refusal_responses, validation_responses
 from app.api.upload_sources import get_run_or_404
 from app.core.ambr.refusal import AmbrRefusal
 from app.core.auth import require_auth
@@ -120,7 +120,6 @@ LAYOUT_PROFILE_EXTENSIONS = DELIMITED_EXTENSIONS + WORKBOOK_EXTENSIONS
 LAYOUT_PROFILE_MIME_TYPES = ALLOWED_MIME_TYPES | {"text/tab-separated-values"}
 _PROFILE_FILE_KINDS = {"timeseries": "timeseries", "samples": "assay"}
 UploadFileKind = Literal["timeseries", "assay", "ambr250_station"]
-_TEXT: dict[str, object] = {"type": "string"}
 
 
 def resolve_upload_path(relative_path: str) -> Path:
@@ -265,13 +264,13 @@ def _upload_source(
             refusals.coded_refusal(LAYOUT_CONFLICT),
             *LAYOUT_FIELD_REFUSALS,
             refusals.coded_refusal(
-                LAYOUT_PROFILE_INVALID, message=_TEXT, target=_TEXT, file_kind=_TEXT
+                LAYOUT_PROFILE_INVALID, message=TEXT, target=TEXT, file_kind=TEXT
             ),
             CONTAINER_MISMATCH,
             refusals.coded_refusal(
-                LAYOUT_WORKBOOK_FORMAT_UNSUPPORTED, message=_TEXT, extension=_TEXT
+                LAYOUT_WORKBOOK_FORMAT_UNSUPPORTED, message=TEXT, extension=TEXT
             ),
-            refusals.coded_refusal(LAYOUT_WORKBOOK_PROFILE_REQUIRED, message=_TEXT),
+            refusals.coded_refusal(LAYOUT_WORKBOOK_PROFILE_REQUIRED, message=TEXT),
             *ASSAY_READER_REFUSALS,
         ),
     },

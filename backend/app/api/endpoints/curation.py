@@ -14,7 +14,7 @@ from app.api.command_routes import command_receipt, run_scoped_command
 from app.api.curation_responses import action_response, mutation_response, replayed_response
 from app.api.endpoints.data import visible_run
 from app.api.ingestion_queue import refuse_active_generation, run_queue_command
-from app.api.refusals import coded_refusal, coded_validation_responses, refusal_responses
+from app.api.refusals import TEXT, coded_refusal, coded_validation_responses, refusal_responses
 from app.core.authorization import (
     active_workspace,
     require_workspace_scientist,
@@ -321,7 +321,7 @@ def add_deviation_note(
             "The point's metric or unit is not the one the request names, or the key was reused",
             coded_refusal(
                 "point_channel_changed",
-                message={"type": "string"},
+                message=TEXT,
                 measurement_type_id={"type": "string", "format": "uuid"},
                 unit={"type": ["string", "null"]},
             ),

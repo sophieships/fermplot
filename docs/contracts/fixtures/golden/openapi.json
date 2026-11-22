@@ -4798,6 +4798,9 @@
         "description": "A refusal's snake_case code, the sentence a person reads, and any context beside them.",
         "properties": {
           "code": {
+            "not": {
+              "const": "nul_character"
+            },
             "title": "Code",
             "type": "string"
           },
@@ -53016,6 +53019,30 @@
                     {
                       "properties": {
                         "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "limit"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problem_count"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problems"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "target"
+                                ]
+                              }
+                            ]
+                          },
                           "properties": {
                             "code": {
                               "const": "layout_profile_invalid",
@@ -53040,6 +53067,25 @@
                     {
                       "properties": {
                         "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "problem_count"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problems"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "target"
+                                ]
+                              }
+                            ]
+                          },
                           "properties": {
                             "code": {
                               "const": "layout_profile_invalid",
@@ -53068,6 +53114,20 @@
                     {
                       "properties": {
                         "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "limit"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "target"
+                                ]
+                              }
+                            ]
+                          },
                           "properties": {
                             "code": {
                               "const": "layout_profile_invalid",
@@ -53115,6 +53175,25 @@
                     {
                       "properties": {
                         "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "limit"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problem_count"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problems"
+                                ]
+                              }
+                            ]
+                          },
                           "properties": {
                             "code": {
                               "const": "layout_profile_invalid",
@@ -53469,6 +53548,25 @@
                     {
                       "properties": {
                         "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "limit"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problem_count"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problems"
+                                ]
+                              }
+                            ]
+                          },
                           "properties": {
                             "code": {
                               "const": "layout_profile_invalid",
@@ -53493,6 +53591,20 @@
                     {
                       "properties": {
                         "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "problem_count"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problems"
+                                ]
+                              }
+                            ]
+                          },
                           "properties": {
                             "code": {
                               "const": "layout_profile_invalid",
@@ -53521,6 +53633,15 @@
                     {
                       "properties": {
                         "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "limit"
+                                ]
+                              }
+                            ]
+                          },
                           "properties": {
                             "code": {
                               "const": "layout_profile_invalid",
@@ -53975,6 +54096,30 @@
                     {
                       "properties": {
                         "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "limit"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problem_count"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problems"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "series"
+                                ]
+                              }
+                            ]
+                          },
                           "properties": {
                             "code": {
                               "const": "layout_profile_invalid",
@@ -53999,6 +54144,25 @@
                     {
                       "properties": {
                         "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "problem_count"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problems"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "series"
+                                ]
+                              }
+                            ]
+                          },
                           "properties": {
                             "code": {
                               "const": "layout_profile_invalid",
@@ -54027,6 +54191,20 @@
                     {
                       "properties": {
                         "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "limit"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "series"
+                                ]
+                              }
+                            ]
+                          },
                           "properties": {
                             "code": {
                               "const": "layout_profile_invalid",
@@ -54074,6 +54252,25 @@
                     {
                       "properties": {
                         "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "limit"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problem_count"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problems"
+                                ]
+                              }
+                            ]
+                          },
                           "properties": {
                             "code": {
                               "const": "layout_profile_invalid",
@@ -54753,6 +54950,25 @@
                     {
                       "properties": {
                         "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "limit"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problem_count"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problems"
+                                ]
+                              }
+                            ]
+                          },
                           "properties": {
                             "code": {
                               "const": "layout_profile_invalid",
@@ -54777,6 +54993,20 @@
                     {
                       "properties": {
                         "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "problem_count"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problems"
+                                ]
+                              }
+                            ]
+                          },
                           "properties": {
                             "code": {
                               "const": "layout_profile_invalid",
@@ -54805,6 +55035,15 @@
                     {
                       "properties": {
                         "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "limit"
+                                ]
+                              }
+                            ]
+                          },
                           "properties": {
                             "code": {
                               "const": "layout_profile_invalid",
@@ -55366,6 +55605,25 @@
                     {
                       "properties": {
                         "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "limit"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problem_count"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problems"
+                                ]
+                              }
+                            ]
+                          },
                           "properties": {
                             "code": {
                               "const": "layout_profile_invalid",
@@ -55390,6 +55648,20 @@
                     {
                       "properties": {
                         "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "problem_count"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problems"
+                                ]
+                              }
+                            ]
+                          },
                           "properties": {
                             "code": {
                               "const": "layout_profile_invalid",
@@ -55418,6 +55690,15 @@
                     {
                       "properties": {
                         "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "limit"
+                                ]
+                              }
+                            ]
+                          },
                           "properties": {
                             "code": {
                               "const": "layout_profile_invalid",
@@ -56365,6 +56646,25 @@
                     {
                       "properties": {
                         "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "limit"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problem_count"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problems"
+                                ]
+                              }
+                            ]
+                          },
                           "properties": {
                             "code": {
                               "const": "layout_profile_invalid",
@@ -56389,6 +56689,20 @@
                     {
                       "properties": {
                         "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "problem_count"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problems"
+                                ]
+                              }
+                            ]
+                          },
                           "properties": {
                             "code": {
                               "const": "layout_profile_invalid",
@@ -56417,6 +56731,15 @@
                     {
                       "properties": {
                         "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "limit"
+                                ]
+                              }
+                            ]
+                          },
                           "properties": {
                             "code": {
                               "const": "layout_profile_invalid",
@@ -58283,6 +58606,30 @@
                     {
                       "properties": {
                         "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "file_kind"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problem_count"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problems"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "target"
+                                ]
+                              }
+                            ]
+                          },
                           "properties": {
                             "code": {
                               "const": "layout_profile_invalid",
@@ -58311,6 +58658,25 @@
                     {
                       "properties": {
                         "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "file_kind"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "limit"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "target"
+                                ]
+                              }
+                            ]
+                          },
                           "properties": {
                             "code": {
                               "const": "layout_profile_invalid",
@@ -58358,6 +58724,25 @@
                     {
                       "properties": {
                         "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "limit"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problem_count"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problems"
+                                ]
+                              }
+                            ]
+                          },
                           "properties": {
                             "code": {
                               "const": "layout_profile_invalid",
@@ -58477,6 +58862,20 @@
                     {
                       "properties": {
                         "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "errors"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "limit"
+                                ]
+                              }
+                            ]
+                          },
                           "properties": {
                             "code": {
                               "const": "assay_reader_invalid",
@@ -58505,6 +58904,20 @@
                     {
                       "properties": {
                         "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "errors"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "file_kind"
+                                ]
+                              }
+                            ]
+                          },
                           "properties": {
                             "code": {
                               "const": "assay_reader_invalid",
@@ -58533,6 +58946,20 @@
                     {
                       "properties": {
                         "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "file_kind"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "limit"
+                                ]
+                              }
+                            ]
+                          },
                           "properties": {
                             "code": {
                               "const": "assay_reader_invalid",

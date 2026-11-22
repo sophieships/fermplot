@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from sqlalchemy.orm import Session
 
 from app.api import refusals
+from app.api.refusals import INTEGER, TEXT
 from app.core.ambr.options import plan_interpretation
 from app.core.ambr.refusal import AmbrRefusal
 from app.core.assay_reader_options import ReaderOptions
@@ -32,37 +33,35 @@ AMBR_OPTIONS_MAX_BYTES = 64 * 1024
 LAYOUT_PROFILE_MAX_BYTES = 512 * 1024
 ASSAY_READER_MAX_BYTES = 64 * 1024
 LAYOUT_CONFLICT = "upload_layout_conflict"
-_TEXT: dict[str, object] = {"type": "string"}
-_INTEGER: dict[str, object] = {"type": "integer"}
-_EXTENSIONS: dict[str, object] = {"type": "array", "items": _TEXT}
+_EXTENSIONS: dict[str, object] = {"type": "array", "items": TEXT}
 LAYOUT_FIELD_REFUSALS = (
-    refusals.coded_refusal(LAYOUT_PROFILE_INVALID, message=_TEXT, limit=_INTEGER),
+    refusals.coded_refusal(LAYOUT_PROFILE_INVALID, message=TEXT, limit=INTEGER),
     refusals.coded_refusal(
         LAYOUT_PROFILE_INVALID,
-        message=_TEXT,
+        message=TEXT,
         problems={
             "type": "array",
             "items": {
                 "type": "object",
                 "required": ["loc", "message"],
-                "properties": {"loc": _TEXT, "message": _TEXT},
+                "properties": {"loc": TEXT, "message": TEXT},
             },
         },
-        problem_count=_INTEGER,
+        problem_count=INTEGER,
     ),
 )
 LAYOUT_DOCUMENT_REFUSALS = (
-    refusals.coded_refusal(LAYOUT_PROFILE_INVALID, message=_TEXT),
+    refusals.coded_refusal(LAYOUT_PROFILE_INVALID, message=TEXT),
     *LAYOUT_FIELD_REFUSALS,
 )
 CONTAINER_MISMATCH = refusals.coded_refusal(
-    LAYOUT_CONTAINER_MISMATCH, message=_TEXT, container=_TEXT, extensions=_EXTENSIONS
+    LAYOUT_CONTAINER_MISMATCH, message=TEXT, container=TEXT, extensions=_EXTENSIONS
 )
 ASSAY_READER_REFUSALS = (
-    refusals.coded_refusal("assay_reader_invalid", message=_TEXT, file_kind=_TEXT),
-    refusals.coded_refusal("assay_reader_invalid", message=_TEXT, limit=_INTEGER),
+    refusals.coded_refusal("assay_reader_invalid", message=TEXT, file_kind=TEXT),
+    refusals.coded_refusal("assay_reader_invalid", message=TEXT, limit=INTEGER),
     refusals.coded_refusal(
-        "assay_reader_invalid", message=_TEXT, errors={"type": "array", "items": _TEXT}
+        "assay_reader_invalid", message=TEXT, errors={"type": "array", "items": TEXT}
     ),
 )
 _ASSAY_READERS = TypeAdapter(

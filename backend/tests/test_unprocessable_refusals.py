@@ -31,8 +31,10 @@ def _validate_split_422(detail: object) -> None:
     [
         {"code": "source_file_split_rows_exceeded"},
         {"code": "source_file_split_rows_exceeded", "found": 101, "limit": "bogus"},
+        {"code": "nul_character"},
+        {"code": "layout_profile_invalid", "message": "The profile is invalid", "problems": "bad"},
     ],
-    ids=["no_bounds", "limit_not_integer"],
+    ids=["no_bounds", "limit_not_integer", "nul_without_location", "problems_not_a_list"],
 )
 def test_a_declared_code_without_its_fields_violates_the_split_422(detail):
     with pytest.raises(FailureGroup, match="violates schema"):
@@ -49,8 +51,16 @@ def test_a_declared_code_without_its_fields_violates_the_split_422(detail):
             "limit": 100,
         },
         {"code": "upload_destination_requires_new_run", "message": "Name a new run"},
+        {"code": "nul_character", "location": ["body", "rows", 0, "name"]},
+        {"code": "layout_profile_invalid", "message": "The profile is invalid"},
+        {
+            "code": "layout_profile_invalid",
+            "message": "The profile is invalid",
+            "problems": [{"loc": "columns.0", "message": "Field required"}],
+            "problem_count": 1,
+        },
     ],
-    ids=["declared_code", "undeclared_code"],
+    ids=["declared_code", "undeclared_code", "nul", "layout_message", "layout_problems"],
 )
 def test_a_coded_refusal_with_the_fields_its_code_declares_conforms_to_the_split_422(detail):
     _validate_split_422(detail)

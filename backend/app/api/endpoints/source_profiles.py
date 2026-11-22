@@ -11,7 +11,7 @@ from app.api import upload_options
 from app.api.command_routes import BodyLimit, command_receipt, no_store_route, run_scoped_command
 from app.api.endpoints import upload as upload_endpoint
 from app.api.endpoints.source_file_preview import PAST_BOUND, RULE_REFUSED
-from app.api.refusals import coded_refusal, refusal_responses, validation_responses
+from app.api.refusals import TEXT, coded_refusal, refusal_responses, validation_responses
 from app.core.authorization import (
     active_workspace,
     require_workspace_technician,
@@ -51,9 +51,8 @@ router = APIRouter(route_class=no_store_route(
     "invalid_source_profile_request", max_body=BodyLimit(PREVIEW_BODY_BYTES, TOO_LARGE_CODE)
 ))
 
-_TEXT: dict[str, object] = {"type": "string"}
 _CODED: dict[str, object] = {
-    "type": "object", "required": ["code"], "properties": {"code": _TEXT}
+    "type": "object", "required": ["code"], "properties": {"code": TEXT}
 }
 _INVALID = coded_refusal("invalid_source_profile_request")
 _KEY = (coded_refusal("idempotency_key_required"), coded_refusal("idempotency_key_invalid"))

@@ -1,5 +1,6 @@
 """Render domain refusals as HTTP responses, and declare the bodies they answer with."""
 
+from collections import defaultdict
 from typing import Annotated, Any, Literal, NotRequired, TypedDict, cast
 
 from fastapi import Request
@@ -10,7 +11,8 @@ from pydantic import BaseModel, ConfigDict, WithJsonSchema, with_config
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes
 from app.kernel.refusals import Refusal
 
-
+TEXT: dict[str, object] = {"type": "string"}
+INTEGER: dict[str, object] = {"type": "integer"}
 RequestFieldErrors = Annotated[
     list[dict[str, Any]],
     WithJsonSchema({"type": "array", "items": validation_error_definition}),
@@ -29,7 +31,7 @@ class NulCharacterRefusal(TypedDict):
 class CodedRefusal(TypedDict):
     """A refusal's snake_case code, the sentence a person reads, and any context beside them."""
 
-    code: str
+    code: Annotated[str, WithJsonSchema({**TEXT, "not": {"const": "nul_character"}})]
     message: NotRequired[str]
 
 
@@ -90,16 +92,37 @@ def refusal_responses(
     }
 
 
+def _properties(detail: dict[str, object]) -> dict[str, dict[str, str]]:
+    return cast(dict[str, dict[str, str]], detail["properties"])
+
+
 def _declared_code(detail: dict[str, object]) -> str:
-    return cast(dict[str, dict[str, str]], detail["properties"])["code"]["const"]
+    return _properties(detail)["code"]["const"]
+
+
+def _one_variant_each(details: tuple[dict[str, object], ...]) -> list[dict[str, object]]:
+    # Details that share a code differ by their context fields, and a detail admits fields it
+    # does not declare. Each refuses the fields only its siblings declare, so a body that
+    # carries one variant's field conforms through that variant or not at all.
+    declared: defaultdict[str, set[str]] = defaultdict(set)
+    for detail in details:
+        declared[_declared_code(detail)].update(_properties(detail))
+    variants = []
+    for detail in details:
+        foreign = sorted(declared[_declared_code(detail)] - _properties(detail).keys())
+        if foreign:
+            detail = {**detail, "not": {"anyOf": [{"required": [name]} for name in foreign]}}
+        variants.append(detail)
+    return variants
 
 
 def validation_responses(*details: dict[str, object]) -> dict[int | str, dict[str, Any]]:
     """Declare a 422 that is any 422 body, naming the context of these refusal details.
 
-    A code these details name validates only against them, never as a bare coded refusal.
+    A code these details name validates only against them, never as a bare coded refusal,
+    and a body validates against one detail of its code at most.
     """
-    refusals = [_refused(detail) for detail in details]
+    refusals = [_refused(detail) for detail in _one_variant_each(details)]
     codes = sorted({_declared_code(detail) for detail in details})
     unprocessable = {"$ref": f"#/components/schemas/{UnprocessableContent.__name__}"}
     undeclared = {"properties": {"detail": {"properties": {"code": {"not": {"enum": codes}}}}}}
