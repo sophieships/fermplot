@@ -151,3 +151,22 @@ def test_a_sheet_whose_name_no_layout_can_hold_is_listed_unread_and_never_drafte
         "sheet_name",
     )
     assert (body["container"]["sheet"], body["refusal"]) == ("Vessel 1", None)
+
+
+def test_a_workbook_with_no_table_of_readings_names_why_until_a_header_row_is_chosen(
+    previewing, client
+):
+    notes = [["Vessel", "Status"], *([f"V{n}", "ok"] for n in range(6))]
+    staged_id = _staged(client, previewing, "Notes.xlsx", workbook({"Notes": Sheet(notes)}))
+
+    drafted = _inspect(client, previewing, staged_id).json()
+    chosen = _inspect(client, previewing, staged_id, header_row=1).json()
+
+    assert (drafted["refusal"]["code"], drafted["proposal"], drafted["channels"]) == (
+        "layout_not_tabular",
+        None,
+        [],
+    )
+    assert drafted["refusal"]["context"] == {"reason": "no_header"}
+    assert (chosen["refusal"], chosen["header_row"]) == (None, 1)
+    assert chosen["proposal"]["fields"]["header.find"] == ["Vessel", "Status"]
