@@ -21,8 +21,9 @@ detail ETags are `"experiment:<uuid>:<record_revision>"`. Edit requires exact If
 missing 428, stale/malformed 412 with current revision and ETag.
 
 A command that creates an object requires an 8–128 character Idempotency-Key matching
-`[A-Za-z0-9._~:-]+`. An edit, a transition, a condition edit, a move, a reference or a
-binding change creates nothing; without the header the runner mints its key
+`[A-Za-z0-9._~:-]+`; a binding or a move is one, because an item that names `unit` in
+place of `unit_id` creates a planned unit. An edit, a transition, a condition edit, an
+unassignment or a reference change creates nothing; without the header the runner mints its key
 (`conventions.md`, "Idempotency keys"), and a sent key must match the same pattern. A
 successful command retains a reference-only receipt identified by workspace, principal,
 operation and key. SHA-256 of canonical validated body,

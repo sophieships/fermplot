@@ -7,7 +7,7 @@ from app.api.command_routes import batch_validation_route, command_receipt, run_
 from app.core.authorization import (
     active_workspace, get_authorization_context, require_workspace_scientist,
 )
-from app.core.commands import apply_receipt_headers, optional_idempotency_key
+from app.core.commands import apply_receipt_headers, require_idempotency_key
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
 from app.schemas.auth import Principal
@@ -38,7 +38,7 @@ def post_moves(
     request: Request,
     response: Response,
     body: ExecutionMoveBatch,
-    key: str | None = Depends(optional_idempotency_key),
+    key: str = Depends(require_idempotency_key),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
 ):
