@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select, text
+from sqlalchemy import create_engine, event, select, text
 from sqlalchemy.orm import Session
 from starlette.requests import Request
 
@@ -659,6 +659,67 @@ def test_discovery_contract_is_workspace_local_and_bounded(
             assert filtered_facets.facets.program.missing_count == 0
     finally:
         engine.dispose()
+
+
+@pytest.mark.core
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("filters", "index"),
+    [
+        ({"tags": ("golden_batch_candidate",)}, "idx_runs_metadata_tags_gin"),
+        ({"seed": 900_010}, "idx_runs_workspace_seed"),
+    ],
+)
+def test_a_metadata_filter_probes_its_expression_index(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+    filters: dict,
+    index: str,
+):
+    monkeypatch.setenv("ENV", "development")
+    engine = create_engine(guarded_database.database_url)
+    statements = []
+
+    def capture(_connection, _cursor, statement, parameters, _context, _executemany):
+        statements.append((statement, parameters))
+
+    try:
+        with Session(engine) as db:
+            seed_development(db)
+            company = db.get(Workspace, COMPANY_HISTORY_ID)
+            assert company is not None
+            create_run_discovery_fixture(db, company.id)
+            db.commit()
+            db.execute(text("ANALYZE runs"))
+            event.listen(engine, "before_cursor_execute", capture)
+            try:
+                page = list_runs(
+                    request=MagicMock(spec=Request),
+                    filters=_filters(**filters),
+                    limit=50,
+                    offset=0,
+                    actor=_actor(company),
+                    db=db,
+                )
+            finally:
+                event.remove(engine, "before_cursor_execute", capture)
+            assert page.total > 0
+            connection = db.connection()
+            connection.exec_driver_sql("SET LOCAL enable_seqscan = off")
+            indexes = set()
+            for statement, parameters in statements:
+                [plan] = connection.exec_driver_sql(
+                    f"EXPLAIN (FORMAT JSON) {statement}", parameters
+                ).scalar_one()
+                nodes = [plan["Plan"]]
+                while nodes:
+                    node = nodes.pop()
+                    indexes.add(node.get("Index Name"))
+                    nodes.extend(node.get("Plans", []))
+    finally:
+        engine.dispose()
+
+    assert index in indexes, indexes
 
 
 def _sort_value(run: Run, field: str):
