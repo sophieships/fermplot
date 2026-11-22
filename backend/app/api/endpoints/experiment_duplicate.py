@@ -39,6 +39,7 @@ def _duplicate_visibility(
     "/experiments/{experiment_id}/duplicate",
     response_model=CommandReceiptRead,
     operation_id="duplicate_experiment",
+    status_code=201,
     dependencies=[Depends(_duplicate_visibility), Depends(require_workspace_scientist)],
 )
 @limiter.limit(DATA_LIMIT)

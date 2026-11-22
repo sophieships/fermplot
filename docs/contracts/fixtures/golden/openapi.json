@@ -32484,6 +32484,16 @@
             },
             "description": "Successful Response"
           },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactReceiptRead"
+                }
+              }
+            },
+            "description": "Queued for preparation"
+          },
           "400": {
             "content": {
               "application/json": {
@@ -39313,7 +39323,7 @@
           "required": true
         },
         "responses": {
-          "200": {
+          "201": {
             "content": {
               "application/json": {
                 "schema": {

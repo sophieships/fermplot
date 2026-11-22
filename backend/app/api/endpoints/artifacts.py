@@ -171,6 +171,7 @@ def get_artifacts(
     response_model=ArtifactReceiptRead,
     operation_id="create_artifact",
     status_code=201,
+    responses={202: {"description": "Queued for preparation", "model": ArtifactReceiptRead}},
     dependencies=[Depends(require_workspace_technician)],
 )
 @limiter.limit(DATA_LIMIT)
