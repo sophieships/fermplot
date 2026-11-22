@@ -225,3 +225,18 @@ export async function saveInBackground(
   );
   await user.click(within(scope).getByRole('button', { name: 'Save artifact' }));
 }
+
+export function previewRead(payload: unknown) {
+  return {
+    schema_version: 1 as const,
+    kind: 'timeseries:v1' as const,
+    definition_hash: 'b'.repeat(64),
+    input_vector_hash: 'c'.repeat(64),
+    payload: payload as Record<string, unknown>,
+    payload_bytes: 6783,
+    warnings: [],
+    renderer_profile: 'interactive-v1',
+    renderer_build: 'artifact-payload-1',
+    captured_at: '2026-09-02T00:00:00Z',
+  };
+}
