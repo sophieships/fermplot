@@ -1,4 +1,4 @@
-"""MCP artifact and board drafting tools: mirrors, requests, recovery and links."""
+"""MCP artifact and board drafting tools: requests, recovery and links."""
 
 from __future__ import annotations
 
@@ -10,15 +10,7 @@ import anyio
 import httpx2 as httpx
 
 from app.kernel.wire import IDEMPOTENCY_KEY_HEADER, RECEIPT_ID_HEADER, REPLAYED_HEADER
-from app.mcp.schemas import (
-    BoardCreate,
-    KpiSpec,
-    MarkdownSpec,
-    ResponseTableSpec,
-    TimeseriesSpec,
-)
 from app.mcp.tools import build_server
-from app.schemas import artifacts as api_artifacts, boards as api_boards
 
 from tests.mcp_adapter_fixtures import (
     ARTIFACT,
@@ -34,7 +26,6 @@ from tests.mcp_adapter_fixtures import (
     _call,
     _journaled,
     _refusal,
-    _strip_descriptions,
 )
 
 
@@ -43,19 +34,6 @@ def _receipt(body, *, replayed=False):
     if replayed:
         headers[REPLAYED_HEADER] = "true"
     return httpx.Response(201, json=body, headers=headers)
-
-
-def test_draft_inputs_mirror_the_api_artifact_specs_and_board_body():
-    for adapter_model, api_model in (
-        (TimeseriesSpec, api_artifacts.TimeseriesSpec),
-        (ResponseTableSpec, api_artifacts.ResponseTableSpec),
-        (KpiSpec, api_artifacts.KpiSpec),
-        (MarkdownSpec, api_artifacts.MarkdownSpec),
-        (BoardCreate, api_boards.BoardCreate),
-    ):
-        assert _strip_descriptions(adapter_model.model_json_schema()) == _strip_descriptions(
-            api_model.model_json_schema()
-        ), adapter_model.__name__
 
 
 def test_a_lost_artifact_create_is_replayed_with_the_same_body_and_key():
@@ -155,6 +133,30 @@ def test_a_refused_board_releases_its_key_with_the_citation_repair():
     assert reported.structured_content["operation"] == "boards.create"
     assert repaired.structured_content["status"] == "committed"
     assert len(recorder.requests) == 3
+
+
+def test_a_spec_the_api_validators_refuse_sends_no_request():
+    server, _, recorder = _journaled()
+    run_id = str(uuid4())
+    spec = {
+        "kind": "timeseries:v1",
+        "title": "Overlay",
+        "query": {
+            "kind": "series",
+            "series_representation": "acquisition-v1",
+            "run_ids": [run_id, run_id],
+        },
+    }
+
+    preview = anyio.run(_call, server, "preview_artifact", {"spec": spec})
+    draft = anyio.run(
+        _call, server, "create_draft_artifact", {"spec": spec, "draft_key": "draft-0001"}
+    )
+
+    assert preview.is_error and draft.is_error
+    assert "Selection identities must be unique" in preview.content[0].text
+    assert "Selection identities must be unique" in draft.content[0].text
+    assert recorder.requests == []
 
 
 def test_a_draft_key_used_for_an_artifact_is_refused_for_a_board():

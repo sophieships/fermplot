@@ -1,14 +1,16 @@
 """The draft tools: commands sent under the caller's key and recovered by replaying it.
 
-Each create tool records its command in the process journal before sending it, with the
-caller's ``draft_key`` as the API ``Idempotency-Key``. ``get_operation`` dispatches on the
-operation the journal recorded and repeats the identical command, so the API replays its
-retained receipt and one key yields one artifact or one board.
+Each draft operation is one ``DraftKind``: its tool, the routes it calls, how it is sent
+and what its committed result reports. A create tool records its command in the process
+journal before sending it, with the caller's ``draft_key`` as the API ``Idempotency-Key``.
+``get_operation`` repeats the identical command through the kind the journal recorded, so
+the API replays its retained receipt and one key yields one write.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -16,8 +18,19 @@ from mcp.server.mcpserver import MCPServer
 from mcp_types import ToolAnnotations
 from pydantic import Field
 
-from app.mcp.client import ApiRefusal, ApiResponse, ApiUnreachable, FermplotApi
-from app.mcp.journal import CommandJournal, DraftCommand, DraftKeyReused, DraftOperation
+from app.mcp.client import (
+    ARTIFACT,
+    ARTIFACT_CREATE,
+    BOARD,
+    BOARD_CREATE,
+    TEMPLATE_INSTANTIATE,
+    ApiRefusal,
+    ApiResponse,
+    ApiUnreachable,
+    FermplotApi,
+    Route,
+)
+from app.mcp.journal import CommandJournal, DraftCommand, DraftKeyReused
 from app.mcp.refusals import (
     CREDENTIAL_UNUSABLE,
     adapter_refusal,
@@ -30,19 +43,14 @@ from app.mcp.schemas import (
     BINDINGS_DESCRIPTION,
     SPEC_DESCRIPTION,
     TEMPLATE_KEY_DESCRIPTION,
-    ArtifactSpec,
-    BoardCreate,
     DraftKey,
-    TemplateBindings,
     TemplateKey,
 )
 from app.mcp.settings import AdapterSettings, CredentialUnusable
+from app.schemas.artifact_templates import TemplateBindings
+from app.schemas.artifacts import ArtifactSpec
+from app.schemas.boards import BoardCreate
 
-DRAFT_TOOLS: dict[DraftOperation, str] = {
-    "templates.instantiate": "create_draft_evidence",
-    "artifacts.create": "create_draft_artifact",
-    "boards.create": "create_draft_board",
-}
 DRAFT_KEY_DESCRIPTION = (
     "Idempotency key for this draft, 8-128 characters of A-Z a-z 0-9 . _ ~ : -; use a fresh "
     "UUID. Repeating it with the same arguments returns the same draft."
@@ -60,43 +68,108 @@ DRAFT_ANNOTATIONS = ToolAnnotations(
 )
 
 
-def _restart_repair(operation: DraftOperation) -> str:
-    return (
-        "Whether this draft committed is unknown, and this adapter process holds no usable "
-        "credential to ask: restart it with a new credential from the same human and repeat "
-        f"{DRAFT_TOOLS[operation]} with this draft_key and the same arguments; the API "
-        "replays its receipt if the draft committed."
-    )
+@dataclass(frozen=True)
+class DraftKind:
+    """One draft operation: its tool, its routes, how it is sent and what it reports."""
+
+    operation: str
+    tool: str
+    routes: tuple[Route, ...]
+    send: Callable[[FermplotApi, DraftCommand], ApiResponse]
+    created: Callable[[FermplotApi, AdapterSettings, dict[str, Any]], dict[str, Any]]
 
 
-def _send(api: FermplotApi, entry: DraftCommand) -> ApiResponse:
-    arguments = entry.arguments
-    if entry.operation == "templates.instantiate":
-        return api.instantiate_template(
-            arguments["template_key"], arguments["bindings"], idempotency_key=entry.key
+def best_effort(
+    read: Callable[[UUID], ApiResponse], identity: UUID
+) -> tuple[Any, dict[str, Any] | None]:
+    """Read what a committed draft created, returning the refusal beside it instead."""
+    try:
+        return read(identity).body, None
+    except (ApiRefusal, ApiUnreachable, CredentialUnusable) as exc:
+        return None, failure_payload(exc)
+
+
+def _artifact(
+    api: FermplotApi, settings: AdapterSettings, receipt: dict[str, Any]
+) -> dict[str, Any]:
+    created = UUID(receipt["result"]["id"])
+    artifact, refusal = best_effort(api.artifact, created)
+    head = artifact["artifact"]["head_materialization_id"] if artifact else None
+    return {
+        "artifact_id": str(created),
+        "head_materialization_id": head,
+        "artifact": artifact,
+        "artifact_refusal": refusal,
+    }
+
+
+def _board(
+    api: FermplotApi, settings: AdapterSettings, receipt: dict[str, Any]
+) -> dict[str, Any]:
+    created = UUID(receipt["result"]["id"])
+    board, refusal = best_effort(api.board, created)
+    return {
+        "board_id": str(created),
+        "human_link": settings.board_link(created),
+        "board": board,
+        "board_refusal": refusal,
+    }
+
+
+TEMPLATE_DRAFT = DraftKind(
+    "templates.instantiate",
+    "create_draft_evidence",
+    (TEMPLATE_INSTANTIATE, BOARD),
+    lambda api, entry: api.instantiate_template(
+        entry.arguments["template_key"], entry.arguments["bindings"], idempotency_key=entry.key
+    ),
+    _board,
+)
+ARTIFACT_DRAFT = DraftKind(
+    "artifacts.create",
+    "create_draft_artifact",
+    (ARTIFACT_CREATE, ARTIFACT),
+    lambda api, entry: api.create_artifact(entry.arguments["spec"], idempotency_key=entry.key),
+    _artifact,
+)
+BOARD_DRAFT = DraftKind(
+    "boards.create",
+    "create_draft_board",
+    (BOARD_CREATE, BOARD),
+    lambda api, entry: api.create_board(entry.arguments["board"], idempotency_key=entry.key),
+    _board,
+)
+DRAFT_KINDS = (TEMPLATE_DRAFT, ARTIFACT_DRAFT, BOARD_DRAFT)
+
+
+class Drafts:
+    """The journaled draft commands of one adapter process, dispatched by operation."""
+
+    def __init__(
+        self,
+        api: FermplotApi,
+        settings: AdapterSettings,
+        journal: CommandJournal,
+        kinds: Sequence[DraftKind],
+    ) -> None:
+        self._api = api
+        self._settings = settings
+        self._journal = journal
+        self._kinds = {kind.operation: kind for kind in kinds}
+
+    def _restart_repair(self, entry: DraftCommand) -> str:
+        return (
+            "Whether this draft committed is unknown, and this adapter process holds no usable "
+            "credential to ask: restart it with a new credential from the same human and "
+            f"repeat {self._kinds[entry.operation].tool} with this draft_key and the same "
+            "arguments; the API replays its receipt if the draft committed."
         )
-    if entry.operation == "artifacts.create":
-        return api.create_artifact(arguments["spec"], idempotency_key=entry.key)
-    return api.create_board(arguments["board"], idempotency_key=entry.key)
 
-
-def register_draft_tools(
-    server: MCPServer, api: FermplotApi, settings: AdapterSettings, journal: CommandJournal
-) -> None:
-    """Add the three create tools and get_operation to the server, in that order."""
-
-    def _read(
-        read: Callable[[UUID], ApiResponse], identity: UUID
-    ) -> tuple[Any, dict[str, Any] | None]:
-        try:
-            return read(identity).body, None
-        except (ApiRefusal, ApiUnreachable, CredentialUnusable) as exc:
-            return None, failure_payload(exc)
-
-    def _result(entry: DraftCommand, receipt: dict[str, Any], *, recovered: bool) -> dict[str, Any]:
+    def _result(
+        self, entry: DraftCommand, receipt: dict[str, Any], *, recovered: bool
+    ) -> dict[str, Any]:
         """Return the committed draft; the read of what it created is best effort."""
-        created = UUID(receipt["result"]["id"])
-        result = {
+        return {
             "status": "committed",
             "operation": entry.operation,
             "operation_id": entry.key,
@@ -104,37 +177,21 @@ def register_draft_tools(
             "replayed": entry.replayed,
             "attempts": entry.attempts,
             "receipt": receipt,
-        }
-        if entry.operation == "artifacts.create":
-            artifact, refusal = _read(api.artifact, created)
-            head = artifact["artifact"]["head_materialization_id"] if artifact else None
-            return {
-                **result,
-                "artifact_id": str(created),
-                "head_materialization_id": head,
-                "artifact": artifact,
-                "artifact_refusal": refusal,
-            }
-        board, refusal = _read(api.board, created)
-        return {
-            **result,
-            "board_id": str(created),
-            "human_link": settings.board_link(created),
-            "board": board,
-            "board_refusal": refusal,
+            **self._kinds[entry.operation].created(self._api, self._settings, receipt),
         }
 
-    def _submit(entry: DraftCommand, *, recovered: bool) -> dict[str, Any]:
+    def _submit(self, entry: DraftCommand, *, recovered: bool) -> dict[str, Any]:
+        """Send the command and settle the entry on an answer that settles it."""
         try:
-            response = _send(api, entry)
+            response = self._kinds[entry.operation].send(self._api, entry)
         except ApiRefusal as exc:
             payload = refusal_payload(exc)
             if outcome_unsettled(exc):
                 if exc.status_code == 401:
-                    payload["repair"] = _restart_repair(entry.operation)
+                    payload["repair"] = self._restart_repair(entry)
                 payload.setdefault("repair", RECOVERY_REPAIR)
                 raise tool_error({**payload, "operation_id": entry.key}) from None
-            journal.refuse(entry.key, payload)
+            self._journal.refuse(entry.key, payload)
             raise tool_error(payload) from None
         except ApiUnreachable as exc:
             raise adapter_refusal(
@@ -142,21 +199,26 @@ def register_draft_tools(
             ) from None
         except CredentialUnusable:
             if entry.attempts == 1:
-                journal.refuse(entry.key, dict(CREDENTIAL_UNUSABLE))
+                self._journal.refuse(entry.key, dict(CREDENTIAL_UNUSABLE))
                 raise tool_error(dict(CREDENTIAL_UNUSABLE)) from None
             raise tool_error(
                 {
                     **CREDENTIAL_UNUSABLE,
                     "operation_id": entry.key,
-                    "repair": _restart_repair(entry.operation),
+                    "repair": self._restart_repair(entry),
                 }
             ) from None
-        journal.commit(entry.key, response.body, replayed=response.replayed)
-        return _result(entry, response.body, recovered=recovered)
+        self._journal.commit(entry.key, response.body, replayed=response.replayed)
+        return self._result(entry, response.body, recovered=recovered)
 
-    def _draft(key: str, operation: DraftOperation, arguments: dict[str, Any]) -> dict[str, Any]:
+    def draft(self, key: str, kind: DraftKind, arguments: dict[str, Any]) -> dict[str, Any]:
+        """Send a draft command under the caller's key, or answer from its kept receipt.
+
+        Raises:
+            ToolError: The key names another command, or the API refused or did not answer.
+        """
         try:
-            entry = journal.open(key, operation, arguments)
+            entry = self._journal.open(key, kind.operation, arguments)
         except DraftKeyReused:
             raise adapter_refusal(
                 "draft_key_reused",
@@ -165,8 +227,40 @@ def register_draft_tools(
                 "choose a new draft_key or call get_operation to read the first one.",
             ) from None
         if entry.receipt is not None:
-            return _result(entry, entry.receipt, recovered=False)
-        return _submit(entry, recovered=False)
+            return self._result(entry, entry.receipt, recovered=False)
+        return self._submit(entry, recovered=False)
+
+    def recover(self, key: str) -> dict[str, Any]:
+        """Return a draft's kept outcome, or repeat its identical command to settle it.
+
+        Raises:
+            ToolError: This process did not issue the key, or the repeat was refused or lost.
+        """
+        entry = self._journal.get(key)
+        if entry is None:
+            raise adapter_refusal(
+                "unknown_operation",
+                operation_id=key,
+                repair="This adapter process did not issue that draft; repeat the create "
+                "call with the same draft_key and arguments and the API replays its receipt "
+                "instead of committing it twice.",
+            )
+        if entry.receipt is not None:
+            return self._result(entry, entry.receipt, recovered=False)
+        if entry.status == "refused":
+            return {
+                "status": "refused",
+                "operation": entry.operation,
+                "operation_id": entry.key,
+                "attempts": entry.attempts,
+                "refusal": entry.refusal,
+            }
+        entry.attempts += 1
+        return self._submit(entry, recovered=True)
+
+
+def register_draft_tools(server: MCPServer, drafts: Drafts) -> None:
+    """Add the three create tools and get_operation to the server, in that order."""
 
     def create_draft_evidence(
         template_key: Annotated[TemplateKey, Field(description=TEMPLATE_KEY_DESCRIPTION)],
@@ -177,13 +271,13 @@ def register_draft_tools(
             "template_key": template_key,
             "bindings": bindings.model_dump(mode="json", exclude_none=True),
         }
-        return _draft(draft_key, "templates.instantiate", arguments)
+        return drafts.draft(draft_key, TEMPLATE_DRAFT, arguments)
 
     def create_draft_artifact(
         spec: Annotated[ArtifactSpec, Field(description=SPEC_DESCRIPTION)],
         draft_key: Annotated[DraftKey, Field(description=DRAFT_KEY_DESCRIPTION)],
     ) -> dict[str, Any]:
-        return _draft(draft_key, "artifacts.create", {"spec": spec.model_dump(mode="json")})
+        return drafts.draft(draft_key, ARTIFACT_DRAFT, {"spec": spec.model_dump(mode="json")})
 
     def create_draft_board(
         board: Annotated[
@@ -192,7 +286,7 @@ def register_draft_tools(
         ],
         draft_key: Annotated[DraftKey, Field(description=DRAFT_KEY_DESCRIPTION)],
     ) -> dict[str, Any]:
-        return _draft(draft_key, "boards.create", {"board": board.model_dump(mode="json")})
+        return drafts.draft(draft_key, BOARD_DRAFT, {"board": board.model_dump(mode="json")})
 
     def get_operation(
         operation_id: Annotated[
@@ -200,27 +294,7 @@ def register_draft_tools(
             Field(description="The draft_key of a create call this adapter process issued."),
         ],
     ) -> dict[str, Any]:
-        entry = journal.get(operation_id)
-        if entry is None:
-            raise adapter_refusal(
-                "unknown_operation",
-                operation_id=operation_id,
-                repair="This adapter process did not issue that draft; repeat the create "
-                "call with the same draft_key and arguments and the API replays its receipt "
-                "instead of committing it twice.",
-            )
-        if entry.receipt is not None:
-            return _result(entry, entry.receipt, recovered=False)
-        if entry.status == "refused":
-            return {
-                "status": "refused",
-                "operation": entry.operation,
-                "operation_id": entry.key,
-                "attempts": entry.attempts,
-                "refusal": entry.refusal,
-            }
-        entry.attempts += 1
-        return _submit(entry, recovered=True)
+        return drafts.recover(operation_id)
 
     server.add_tool(
         create_draft_evidence,

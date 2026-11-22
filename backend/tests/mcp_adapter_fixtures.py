@@ -137,18 +137,6 @@ def _journaled(*responses):
     return build_server(api, settings, journal), journal, recorder
 
 
-def _strip_descriptions(schema):
-    if isinstance(schema, dict):
-        return {
-            key: _strip_descriptions(value)
-            for key, value in schema.items()
-            if key != "description"
-        }
-    if isinstance(schema, list):
-        return [_strip_descriptions(value) for value in schema]
-    return schema
-
-
 def _refusal(result) -> dict:
     assert result.is_error, result
     text = result.content[0].text

@@ -3578,11 +3578,13 @@
         "description": "One narrative citation: a same-board evidence key and the exact evidence pinned.",
         "properties": {
           "evidence_item_key": {
+            "description": "item_key of the item on this board that shows the cited artifact.",
             "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
             "title": "Evidence Item Key",
             "type": "string"
           },
           "materialization_id": {
+            "description": "The materialization the narrative's citation node names.",
             "format": "uuid",
             "title": "Materialization Id",
             "type": "string"
@@ -3857,6 +3859,7 @@
             "title": "Caption"
           },
           "citations": {
+            "description": "Only on a markdown:v1 item: one entry per materialization its narrative cites, no more and no fewer.",
             "items": {
               "$ref": "#/components/schemas/BoardCitationWrite"
             },

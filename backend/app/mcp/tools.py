@@ -21,42 +21,37 @@ from pydantic import Field
 from app.mcp import ADAPTER_NAME, ADAPTER_VERSION
 from app.mcp.client import (
     ARTIFACT,
-    ARTIFACT_CREATE,
     ARTIFACT_PREVIEW,
     ARTIFACTS,
-    BOARD,
-    BOARD_CREATE,
     CAPABILITIES,
     EXPERIMENTS,
     MATERIALIZATION,
     QUERY,
     QUERY_ESTIMATE,
     RUNS,
-    TEMPLATE_INSTANTIATE,
     TEMPLATE_PREVIEW,
     TEMPLATES,
     ApiResponse,
     FermplotApi,
     Route,
 )
-from app.mcp.drafts import register_draft_tools
+from app.mcp.drafts import DRAFT_KINDS, Drafts, register_draft_tools
 from app.mcp.journal import CommandJournal
 from app.mcp.refusals import forwarding
 from app.mcp.schemas import (
     BINDINGS_DESCRIPTION,
-    SERIES_RUN_LIMIT,
     SPEC_DESCRIPTION,
     TEMPLATE_KEY_DESCRIPTION,
     ArtifactSearch,
-    ArtifactSpec,
     ExperimentSearch,
     MetricCode,
     RunSearch,
-    ScientificQuery,
-    TemplateBindings,
     TemplateKey,
 )
 from app.mcp.settings import AdapterSettings
+from app.schemas.artifact_templates import TemplateBindings
+from app.schemas.artifacts import ArtifactSpec
+from app.schemas.scientific_queries import SERIES_RUN_LIMIT, ScientificQuery
 
 SDK_VERSION = installed_version("mcp")
 SDK_PROTOCOL_VERSION = LATEST_PROTOCOL_VERSION
@@ -71,10 +66,8 @@ TOOL_ROUTES: dict[str, tuple[Route, ...]] = {
     "find_artifacts": (ARTIFACTS, ARTIFACT, MATERIALIZATION),
     "preview_artifact": (ARTIFACT_PREVIEW,),
     "get_compare_link": (),
-    "create_draft_evidence": (TEMPLATE_INSTANTIATE, BOARD),
-    "create_draft_artifact": (ARTIFACT_CREATE, ARTIFACT),
-    "create_draft_board": (BOARD_CREATE, BOARD),
-    "get_operation": (TEMPLATE_INSTANTIATE, ARTIFACT_CREATE, BOARD_CREATE, ARTIFACT, BOARD),
+    **{kind.tool: kind.routes for kind in DRAFT_KINDS},
+    "get_operation": tuple(dict.fromkeys(route for kind in DRAFT_KINDS for route in kind.routes)),
 }
 TOOL_NAMES: tuple[str, ...] = tuple(TOOL_ROUTES)
 
@@ -369,6 +362,6 @@ def build_server(
         ),
         annotations=read_only,
     )
-    register_draft_tools(server, api, settings, journal)
+    register_draft_tools(server, Drafts(api, settings, journal, DRAFT_KINDS))
     _close_arguments(server)
     return server

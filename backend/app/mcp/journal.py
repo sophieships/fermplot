@@ -14,7 +14,6 @@ from app.core.clock import utc_now
 from app.core.digests import ASCII_SPACED, canonical_bytes
 
 DraftStatus = Literal["submitted", "committed", "refused"]
-DraftOperation = Literal["templates.instantiate", "artifacts.create", "boards.create"]
 
 
 class DraftKeyReused(Exception):
@@ -33,7 +32,7 @@ class DraftCommand:
     """One draft command: what was sent and, once known, how the API answered."""
 
     key: str
-    operation: DraftOperation
+    operation: str
     arguments: dict[str, Any]
     submitted_at: datetime
     status: DraftStatus = "submitted"
@@ -54,9 +53,7 @@ class CommandJournal:
     def __init__(self) -> None:
         self._entries: dict[str, DraftCommand] = {}
 
-    def open(
-        self, key: str, operation: DraftOperation, arguments: dict[str, Any]
-    ) -> DraftCommand:
+    def open(self, key: str, operation: str, arguments: dict[str, Any]) -> DraftCommand:
         """Record a draft command before it is sent, or resume the entry the key names.
 
         Raises:

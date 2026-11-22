@@ -15,19 +15,8 @@ from mcp.client.session import ClientSession
 from app.mcp import ADAPTER_NAME, ADAPTER_VERSION
 from app.kernel.wire import RECEIPT_ID_HEADER
 from app.mcp.guide import GUIDE_FILE, TOOLS_FILE, render_guide, render_manifest, tool_manifest
-from app.mcp.schemas import (
-    ResponsesQuery,
-    SeriesQuery,
-    TEMPLATE_KEY_MAX,
-    TEMPLATE_KEY_PATTERN,
-    TableQuery,
-    TemplateBindings,
-)
+from app.mcp.schemas import TEMPLATE_KEY_MAX, TEMPLATE_KEY_PATTERN
 from app.mcp.tools import SDK_PROTOCOL_VERSION, SDK_VERSION, TOOL_NAMES, TOOL_ROUTES, build_server
-from app.schemas import (
-    artifact_templates as api_templates,
-    scientific_queries as api_queries,
-)
 from app.services.artifact_templates import TEMPLATES
 
 from tests.mcp_adapter_fixtures import (
@@ -48,7 +37,6 @@ from tests.mcp_adapter_fixtures import (
     _api,
     _call,
     _refusal,
-    _strip_descriptions,
 )
 
 
@@ -237,23 +225,6 @@ def test_a_template_key_outside_the_grammar_is_refused_before_any_request():
         assert preview.is_error and draft.is_error, key
         assert "template_key" in preview.content[0].text, key
     assert recorder.requests == []
-
-
-def test_tool_inputs_mirror_the_api_query_models():
-    for adapter_model, api_model in (
-        (SeriesQuery, api_queries.SeriesQuery),
-        (ResponsesQuery, api_queries.ResponsesQuery),
-        (TableQuery, api_queries.TableQuery),
-    ):
-        assert _strip_descriptions(adapter_model.model_json_schema()) == _strip_descriptions(
-            api_model.model_json_schema()
-        ), adapter_model.__name__
-
-
-def test_template_bindings_mirror_the_api_model():
-    assert _strip_descriptions(TemplateBindings.model_json_schema()) == _strip_descriptions(
-        api_templates.TemplateBindings.model_json_schema()
-    )
 
 
 def test_query_science_forwards_the_validated_query_and_returns_the_api_body():

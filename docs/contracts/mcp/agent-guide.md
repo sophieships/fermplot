@@ -231,7 +231,7 @@ Arguments:
 
 Read the outcome of a create_draft_evidence, create_draft_artifact or create_draft_board call this adapter process issued, by its draft_key. A committed draft is answered from the receipt kept in memory and what it created is re-read; a lost or unsettled response replays the retained receipt: the same command is repeated with the same key and the API answers with its receipt instead of committing it twice. After a restart the key is unknown_operation; repeat the create call with the same key and arguments.
 
-Routes: `POST /api/templates/{key}/instantiate`, `POST /api/artifacts`, `POST /api/boards`, `GET /api/artifacts/{artifact_id}`, `GET /api/boards/{board_id}`.
+Routes: `POST /api/templates/{key}/instantiate`, `GET /api/boards/{board_id}`, `POST /api/artifacts`, `GET /api/artifacts/{artifact_id}`, `POST /api/boards`.
 Read-only: false; idempotent: true.
 
 Arguments:

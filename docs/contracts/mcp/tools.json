@@ -130,10 +130,10 @@
     "get_compare_link": [],
     "get_operation": [
       "POST /api/templates/{key}/instantiate",
+      "GET /api/boards/{board_id}",
       "POST /api/artifacts",
-      "POST /api/boards",
       "GET /api/artifacts/{artifact_id}",
-      "GET /api/boards/{board_id}"
+      "POST /api/boards"
     ],
     "list_templates": [
       "GET /api/templates"
@@ -1402,7 +1402,7 @@
         "$defs": {
           "CitationNode": {
             "additionalProperties": false,
-            "description": "A citation to one saved materialization, as find_artifacts or a draft reports it.",
+            "description": "A citation to one frozen materialization the author wrote this text against.",
             "properties": {
               "label": {
                 "anyOf": [
@@ -1544,7 +1544,7 @@
           },
           "KpiSpec": {
             "additionalProperties": false,
-            "description": "One approved summary statistic of one study response, scoped by block and role.",
+            "description": "One approved summary statistic of one response, scoped by block and role.\n\n``statistic`` names a value the prepared study summary already computes. There is no\nexpression, formula or second calculator: the artifact selects a published number\nand pins the scalars that contributed to it.",
             "properties": {
               "block_label": {
                 "anyOf": [
@@ -1686,7 +1686,7 @@
           },
           "MarkdownSpec": {
             "additionalProperties": false,
-            "description": "A declarative narrative whose citations name saved materializations.",
+            "description": "A sanitized declarative narrative and the evidence its citations name.",
             "properties": {
               "blocks": {
                 "items": {
@@ -1966,7 +1966,7 @@
           },
           "ResponseTableSpec": {
             "additionalProperties": false,
-            "description": "One page of a study's prepared response matrix.",
+            "description": "A saved prepared matrix selection and the page it is captured under.",
             "properties": {
               "kind": {
                 "const": "response_table:v1",
@@ -2390,7 +2390,7 @@
           },
           "TimeseriesSpec": {
             "additionalProperties": false,
-            "description": "An overlay chart: one series query over explicit runs and metrics.",
+            "description": "A saved bounded series selection and the presentation it is captured under.",
             "properties": {
               "kind": {
                 "const": "timeseries:v1",
@@ -2684,7 +2684,7 @@
         "$defs": {
           "CitationNode": {
             "additionalProperties": false,
-            "description": "A citation to one saved materialization, as find_artifacts or a draft reports it.",
+            "description": "A citation to one frozen materialization the author wrote this text against.",
             "properties": {
               "label": {
                 "anyOf": [
@@ -2826,7 +2826,7 @@
           },
           "KpiSpec": {
             "additionalProperties": false,
-            "description": "One approved summary statistic of one study response, scoped by block and role.",
+            "description": "One approved summary statistic of one response, scoped by block and role.\n\n``statistic`` names a value the prepared study summary already computes. There is no\nexpression, formula or second calculator: the artifact selects a published number\nand pins the scalars that contributed to it.",
             "properties": {
               "block_label": {
                 "anyOf": [
@@ -2968,7 +2968,7 @@
           },
           "MarkdownSpec": {
             "additionalProperties": false,
-            "description": "A declarative narrative whose citations name saved materializations.",
+            "description": "A sanitized declarative narrative and the evidence its citations name.",
             "properties": {
               "blocks": {
                 "items": {
@@ -3248,7 +3248,7 @@
           },
           "ResponseTableSpec": {
             "additionalProperties": false,
-            "description": "One page of a study's prepared response matrix.",
+            "description": "A saved prepared matrix selection and the page it is captured under.",
             "properties": {
               "kind": {
                 "const": "response_table:v1",
@@ -3672,7 +3672,7 @@
           },
           "TimeseriesSpec": {
             "additionalProperties": false,
-            "description": "An overlay chart: one series query over explicit runs and metrics.",
+            "description": "A saved bounded series selection and the presentation it is captured under.",
             "properties": {
               "kind": {
                 "const": "timeseries:v1",
@@ -3767,7 +3767,7 @@
         "$defs": {
           "BoardCitationWrite": {
             "additionalProperties": false,
-            "description": "One narrative citation: the same-board item that shows the evidence, and its pin.",
+            "description": "One narrative citation: a same-board evidence key and the exact evidence pinned.",
             "properties": {
               "evidence_item_key": {
                 "description": "item_key of the item on this board that shows the cited artifact.",
@@ -3791,7 +3791,7 @@
           },
           "BoardCreate": {
             "additionalProperties": false,
-            "description": "A draft board: its title, arrangement and ordered items with unique keys.",
+            "description": "Create a draft board and place its first items.",
             "properties": {
               "items": {
                 "items": {
@@ -3825,7 +3825,7 @@
           },
           "BoardItemLayout": {
             "additionalProperties": false,
-            "description": "Bounded placement of one item: twelve columns wide, up to four rows tall.",
+            "description": "Bounded placement of one item within its board's arrangement.",
             "properties": {
               "column_span": {
                 "default": 12,
@@ -3847,7 +3847,7 @@
           },
           "BoardItemWrite": {
             "additionalProperties": false,
-            "description": "One placed artifact with rendered evidence; its position is its place in the list.",
+            "description": "One placed artifact; its position is its ordinal in the submitted item list.",
             "properties": {
               "artifact_id": {
                 "format": "uuid",
