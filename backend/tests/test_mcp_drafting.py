@@ -19,6 +19,7 @@ from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
 from app.main import app
 from app.mcp.journal import CommandJournal
 from app.models.domain import Artifact, Board, BoardItem
+from app.services.scientific_admission import PREPARATION_MINUTE_LIMITS
 from app.schemas.auth import Principal, WorkspaceAccess
 from tests.artifact_fixtures import (
     _kpi_spec,
@@ -35,6 +36,7 @@ from tests.mcp_fixtures import (
     body,
     call,
     grant_suite_password,
+    lose_first_response,
     refusal,
     settings_for,
     sign_in,
@@ -91,17 +93,6 @@ class Drafting:
         settings = settings_for("http://testserver", DEVELOPMENT_SANDBOX_ID)
         return adapter_over(self.agent_http, settings, minted.json()["secret"], journal)
 
-    def lose_first_response(self, path: str) -> None:
-        armed = {"once": True}
-
-        def drop(response: httpx.Response) -> None:
-            if armed["once"] and response.request.method == "POST":
-                if response.request.url.path == path:
-                    armed["once"] = False
-                    raise httpx.ReadTimeout("response lost", request=response.request)
-
-        self.agent_http.event_hooks["response"].insert(0, drop)
-
     def submissions(self, path: str) -> list[httpx.Request]:
         return [r for r in self.requests if r.method == "POST" and r.url.path == path]
 
@@ -154,10 +145,9 @@ def _draft(server, spec: dict, key: str) -> dict:
     return drafted
 
 
-def _contributions(kpi: dict) -> list[float]:
-    return [
-        item["value"] for item in kpi["artifact"]["head_materialization"]["payload"]["contributors"]
-    ]
+def _kpi(drafted: dict) -> tuple[float, list[float]]:
+    payload = drafted["artifact"]["head_materialization"]["payload"]
+    return payload["value"], sorted(item["value"] for item in payload["contributors"])
 
 
 def test_an_agent_drafts_a_grid_board_of_six_runs_through_mcp_alone(drafting):
@@ -197,11 +187,9 @@ def test_an_agent_drafts_a_grid_board_of_six_runs_through_mcp_alone(drafting):
 
     assert preview["payload"]["retained_point_count"] == 18
     assert overlay["artifact"]["head_materialization"]["payload"] == preview["payload"]
-    assert len(_contributions(mean)) == len(_contributions(peak)) == 6
-    assert mean["artifact"]["head_materialization"]["payload"]["value"] == pytest.approx(
-        sum(_contributions(mean)) / 6
-    )
-    assert peak["artifact"]["head_materialization"]["payload"]["value"] == max(_contributions(peak))
+    run_means = [3.0, 4.0, 5.0, 6.0, 7.0, 8.0]
+    assert _kpi(mean) == (5.5, run_means)
+    assert _kpi(peak) == (8.0, run_means)
     board_id = drafted["board_id"]
     assert drafted["human_link"] == f"{APP_ORIGIN_URL}/boards/{board_id}"
     human_view = drafting.human.get(f"/api/boards/{board_id}")
@@ -227,7 +215,7 @@ def test_an_agent_drafts_a_grid_board_of_six_runs_through_mcp_alone(drafting):
 def test_a_lost_artifact_create_is_recovered_without_a_second_artifact(drafting):
     journal = CommandJournal()
     server = drafting.adapter(journal)
-    drafting.lose_first_response("/api/artifacts")
+    lose_first_response(drafting.agent_http, "/api/artifacts")
     arguments = {"spec": _markdown_spec(), "draft_key": "draft-lost-artifact"}
 
     lost = refusal(call(server, "create_draft_artifact", arguments))
@@ -244,11 +232,37 @@ def test_a_lost_artifact_create_is_recovered_without_a_second_artifact(drafting)
     assert drafting.rows()[0] == 1
 
 
+def test_a_throttled_repeat_of_a_committed_draft_stays_recoverable(drafting, monkeypatch):
+    journal = CommandJournal()
+    server = drafting.adapter(journal)
+    lose_first_response(drafting.agent_http, "/api/artifacts")
+    key = "draft-throttled"
+
+    lost = refusal(call(server, "create_draft_artifact", {"spec": _markdown_spec(), "draft_key": key}))
+    with monkeypatch.context() as throttled:
+        throttled.setitem(PREPARATION_MINUTE_LIMITS, "principal", 0)
+        refused = refusal(call(server, "get_operation", {"operation_id": key}))
+    pending = journal.get(key).status
+    recovered = body(call(server, "get_operation", {"operation_id": key}))
+
+    assert lost["code"] == "response_lost"
+    assert (refused["status"], refused["code"]) == (429, "preparation_rate_exceeded")
+    assert (refused["operation_id"], pending) == (key, "submitted")
+    assert (recovered["status"], recovered["recovered"], recovered["replayed"]) == (
+        "committed",
+        True,
+        True,
+    )
+    assert recovered["attempts"] == 3
+    assert len(drafting.submissions("/api/artifacts")) == 3
+    assert drafting.rows()[0] == 1
+
+
 def test_a_lost_board_create_is_recovered_without_a_second_board(drafting):
     journal = CommandJournal()
     server = drafting.adapter(journal)
     notes = _draft(server, _markdown_spec(), "draft-notes")
-    drafting.lose_first_response("/api/boards")
+    lose_first_response(drafting.agent_http, "/api/boards")
     board = {
         "title": "Notes",
         "mode": "document",

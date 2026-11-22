@@ -65,12 +65,15 @@ adapter never calls `PUT /api/boards/{board_id}`, artifact versions or refresh, 
 archive, publication or export route, or `preparation: "async"`; an agent revises by
 drafting new artifacts and a new board.
 
-Tool inputs are closed transport models in `app/mcp/schemas.py` that mirror
+Request bodies are the API's own request models, imported from `app.schemas`:
 `SeriesQuery`, `ResponsesQuery`, `TableQuery`, `TemplateBindings`, the four artifact specs
-(`TimeseriesSpec`, `ResponseTableSpec`, `KpiSpec`, `MarkdownSpec`) and `BoardCreate`
-field for field; a unit test holds each mirror to its API model's JSON schema. Cross-field rules are not
-duplicated: the API refuses and the refusal is returned. Outputs are the API's own
-response bodies, unchanged, under the tool's structured content.
+(`TimeseriesSpec`, `ResponseTableSpec`, `KpiSpec`, `MarkdownSpec`) and `BoardCreate`. The
+adapter therefore runs the same field and cross-field validators the API runs, and an
+input they refuse is refused before any request is sent. `app/mcp/schemas.py` holds only
+the arguments the API reads as query parameters or path segments. The adapter imports no
+database model: the import-linter contract `mcp-models` forbids `app.models` at any
+depth, so a request model reaches the adapter only while its module imports none.
+Outputs are the API's own response bodies, unchanged, under the tool's structured content.
 
 ## Refusals, repair and untrusted content
 
@@ -95,11 +98,28 @@ API `Idempotency-Key`. A journal entry holds the API operation (`templates.insta
 receipt is the durable record; the journal only remembers what was sent. If no response
 arrives the tool returns `response_lost` and `get_operation(draft_key)` dispatches on the
 recorded operation and repeats the identical command, so the API replays its receipt
-(`Command-Replayed: true`) and one key yields one artifact or one board. A `draft_key`
-reused for another operation or with different arguments is refused locally while the
-first command is outstanding or committed, and by the API as
-`409 idempotency_key_mismatch` otherwise. A refused command releases its key so the agent
-can repair the arguments and resubmit, under any of the three operations.
+(`Command-Replayed: true`) and one key yields one artifact or one board.
+
+Each operation is one `DraftKind` record in `app/mcp/drafts.py` (operation, tool, routes,
+sender, result); the tool route table and `get_operation` are derived from those records.
+
+A refusal settles a command only on its first attempt: the API answered that request, so
+it did not commit, and the key is released for repaired arguments under any operation.
+Once an attempt has ended without an answer, a later refusal is returned with the
+`operation_id` and the entry stays open, because the API checks admission (`429`) and
+live authority before it looks up the receipt and can refuse the repeat of a command that
+committed. `get_operation` then repeats the command again.
+
+Key reuse has two scopes. Within one adapter process, a `draft_key` reused for another
+operation or with different arguments is refused as `draft_key_reused` while the first
+command is outstanding or committed. The API scopes a key to its operation: the same key
+with a different body under the same operation is `409 idempotency_key_mismatch`, and
+the same key under another operation is a separate command, so after a restart only a
+fresh key per draft keeps one key to one write.
+
+`POST /api/artifacts` looks up the receipt before it prepares the spec, as template
+instantiation does, so the repeat of a committed draft is answered from its receipt even
+when the same spec would no longer prepare.
 
 After a process restart the journal is empty: `get_operation` answers
 `unknown_operation` and the agent repeats the same create call with the same key, which

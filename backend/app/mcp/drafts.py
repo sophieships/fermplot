@@ -181,18 +181,25 @@ class Drafts:
         }
 
     def _submit(self, entry: DraftCommand, *, recovered: bool) -> dict[str, Any]:
-        """Send the command and settle the entry on an answer that settles it."""
+        """Send the command and settle the entry only on an answer that settles it.
+
+        A refusal proves the command did not commit only on its first attempt. Once an
+        attempt ended without an answer, a later refusal may come from a gate the API
+        checks before it looks up the receipt (admission, live authority), so the entry
+        stays open and the same command can be repeated.
+        """
         try:
             response = self._kinds[entry.operation].send(self._api, entry)
         except ApiRefusal as exc:
             payload = refusal_payload(exc)
-            if outcome_unsettled(exc):
-                if exc.status_code == 401:
-                    payload["repair"] = self._restart_repair(entry)
-                payload.setdefault("repair", RECOVERY_REPAIR)
-                raise tool_error({**payload, "operation_id": entry.key}) from None
-            self._journal.refuse(entry.key, payload)
-            raise tool_error(payload) from None
+            if entry.attempts == 1 and not outcome_unsettled(exc):
+                self._journal.refuse(entry.key, payload)
+                raise tool_error(payload) from None
+            if exc.status_code == 401:
+                payload["repair"] = self._restart_repair(entry)
+            elif outcome_unsettled(exc) or "repair" not in payload:
+                payload["repair"] = RECOVERY_REPAIR
+            raise tool_error({**payload, "operation_id": entry.key}) from None
         except ApiUnreachable as exc:
             raise adapter_refusal(
                 "response_lost", operation_id=entry.key, detail=str(exc), repair=RECOVERY_REPAIR

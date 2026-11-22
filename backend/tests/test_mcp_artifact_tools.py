@@ -159,6 +159,31 @@ def test_a_spec_the_api_validators_refuse_sends_no_request():
     assert recorder.requests == []
 
 
+def test_a_refused_repeat_after_a_lost_response_keeps_the_draft_open():
+    server, journal, recorder = _journaled(
+        httpx.ReadTimeout("no response"),
+        httpx.Response(429, json={"detail": {"code": "preparation_rate_exceeded"}}),
+        _receipt(ARTIFACT_RECEIPT, replayed=True),
+        httpx.Response(200, json=ARTIFACT),
+    )
+    arguments = {"spec": NARRATIVE, "draft_key": "draft-0001"}
+
+    anyio.run(_call, server, "create_draft_artifact", arguments)
+    refused = _refusal(anyio.run(_call, server, "get_operation", {"operation_id": "draft-0001"}))
+    pending = journal.get("draft-0001").status
+    recovered = anyio.run(_call, server, "get_operation", {"operation_id": "draft-0001"})
+
+    assert (refused["code"], refused["status"]) == ("preparation_rate_exceeded", 429)
+    assert (refused["operation_id"], pending) == ("draft-0001", "submitted")
+    assert "get_operation" in refused["repair"]
+    body = recovered.structured_content
+    assert (body["status"], body["replayed"], body["attempts"]) == ("committed", True, 3)
+    assert body["artifact_id"] == str(ARTIFACT_ID)
+    posts = [request for request in recorder.requests if request.method == "POST"]
+    assert len({(r.headers[IDEMPOTENCY_KEY_HEADER], r.content) for r in posts}) == 1
+    assert len(posts) == 3
+
+
 def test_a_draft_key_used_for_an_artifact_is_refused_for_a_board():
     server, _, recorder = _journaled(httpx.ReadTimeout("no response"))
     anyio.run(
