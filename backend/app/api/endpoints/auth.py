@@ -49,6 +49,8 @@ from app.db.database import get_db
 from app.models.domain import SessionRevocationReason, User
 from app.schemas.auth import DemoAvailability, Principal
 from app.schemas.auth_credentials import LoginRequest
+from app.services.audit_context import AuditContext
+from app.services.identity_audit import record_password_rehashed
 from app.services.sessions import (
     SessionError,
     SessionLifetimeExceededError,
@@ -67,7 +69,9 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-def _rehash_password_if_needed(user: User, raw_password: str) -> None:
+def _rehash_password_if_needed(
+    db: Session, request: Request, user: User, raw_password: str
+) -> None:
     """Upgrade a hash inside the login transaction, preserving legacy short passwords."""
     if not needs_rehash(user.password_hash):
         return
@@ -82,6 +86,8 @@ def _rehash_password_if_needed(user: User, raw_password: str) -> None:
             MIN_PASSWORD_LENGTH,
             user.id,
         )
+        return
+    record_password_rehashed(db, AuditContext.from_request(request, user), user)
 
 
 @router.get("/auth/me", response_model=Principal)
@@ -144,7 +150,7 @@ def login(
             )
         ):
             raise _invalid_credentials()
-        _rehash_password_if_needed(user, credentials.password)
+        _rehash_password_if_needed(db, request, user, credentials.password)
         session, refresh_token = start_session(db, user, request=request)
         return signed_in(db, user, session.id, refresh_token)
 

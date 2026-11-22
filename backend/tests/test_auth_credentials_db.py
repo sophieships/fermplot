@@ -108,7 +108,14 @@ def test_login_rehash_replaces_a_superseded_hash(credential_client):
 
     assert stored_hash(user_id) != old
     assert verify_password(PASSWORD, stored_hash(user_id))
-    assert audit_events(user_id) == []
+    with SessionLocal() as db:
+        [row] = db.scalars(select(AuditLog).where(AuditLog.target_id == str(user_id)))
+    assert (row.action, row.target_type, row.after_json) == (
+        "update",
+        "user",
+        {"event": "password_rehashed"},
+    )
+    assert (row.principal_id, row.receipt_id, row.workspace_id) == (user_id, None, None)
 
 
 def test_login_keeps_a_legacy_short_password_hash(credential_client):
@@ -120,6 +127,7 @@ def test_login_keeps_a_legacy_short_password_hash(credential_client):
 
     assert response.status_code == 200, response.text
     assert stored_hash(user_id) == old
+    assert audit_events(user_id) == []
 
 
 def test_logout_revokes_the_presented_family(credential_client):
