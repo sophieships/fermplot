@@ -136,6 +136,10 @@ def test_a_phase_edit_moves_hours_with_its_timestamp_and_refuses_others(
     assert rounded.status_code == 200, rounded.text
     assert _phase_hours(client, run_id) == [(4.0, 10.0)]
 
+    at_tolerance = client.put(path, json={"start_time_hours": 4.001}, headers=keyed(HEADERS))
+    assert at_tolerance.status_code == 200, at_tolerance.text
+    assert _phase_hours(client, run_id) == [(4.0, 10.0)]
+
     unstamped = client.put(path, json={"start_ts_utc": None}, headers=keyed(HEADERS))
     assert unstamped.status_code == 200, unstamped.text
     assert _phase_hours(client, run_id) == [(4.0, 10.0)]

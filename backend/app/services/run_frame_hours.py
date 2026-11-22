@@ -63,6 +63,11 @@ def elapsed_hours_on_origin(
         return supplied_hours
     instant = timestamp if timestamp.tzinfo is not None else timestamp.replace(tzinfo=UTC)
     derived = elapsed_hours(instant, origin)
-    if supplied_hours is not None and abs(supplied_hours - derived) > SUPPLIED_HOURS_TOLERANCE:
+    # Rounded to 1e-9 h so float error cannot refuse hours exactly at the tolerance
+    # (4.001 - 4.0 is 0.0010000000000003).
+    if (
+        supplied_hours is not None
+        and round(abs(supplied_hours - derived), 9) > SUPPLIED_HOURS_TOLERANCE
+    ):
         raise ElapsedHoursDisagree(field, supplied_hours, derived)
     return derived
