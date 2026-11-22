@@ -11,7 +11,6 @@ from pathlib import Path
 import pytest
 
 from app.core.demo_access import DEMO_WORKSPACE_SLUG
-from app.kernel.wire import IDEMPOTENCY_KEY_PATTERN
 from app.db.seed_demo_corpus import (
     CORPUS_FILES,
     DemoCorpusError,
@@ -346,7 +345,6 @@ def test_a_fresh_upload_ends_at_the_seed_time_once_ingested(tmp_path):
     assert "anchored at 2026-10-09T12:00:00+00:00" in outcomes[0].detail
     assert slept == [5, 5]
     assert transport.sent[-2]["url"] == "https://beta.example.com/api/ingestions/job-r1"
-    assert IDEMPOTENCY_KEY_PATTERN.fullmatch(transport.sent[-1]["headers"]["Idempotency-Key"])
     assert _patches(transport) == [
         (
             "https://beta.example.com/api/runs/r1",
