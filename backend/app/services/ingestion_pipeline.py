@@ -614,26 +614,13 @@ class IngestionPipeline:
         source_unit: Unit | None,
         resolver: UnitResolver,
     ) -> tuple[Unit | None, dict[str, Any] | None]:
-        """Return ``(target_unit, error_metadata)``, the latter set when resolution fails."""
-        if measurement_type.default_unit_id is not None:
-            resolved = resolver.by_id(measurement_type.default_unit_id)
-            if resolved is None:
-                logger.error(
-                    "Metric '%s' references default_unit_id=%s which is missing from DB",
-                    measurement_type.code,
-                    measurement_type.default_unit_id,
-                )
-                return source_unit, {
-                    "unit_normalized": False,
-                    "unit_normalization_error": (
-                        f"default_unit_id {measurement_type.default_unit_id} not found"
-                    ),
-                }
-            return resolved, None
-        # Single hop only: the conversion service walks the full chain from source to target.
-        if source_unit is not None and source_unit.base_unit is not None:
-            return source_unit.base_unit, None
-        return source_unit, None
+        """Return the metric's canonical unit, else the source unit, and any error metadata."""
+        try:
+            canonical = resolver.canonical_unit(measurement_type)
+        except ValueError as exc:
+            logger.error("%s", exc)
+            return source_unit, {"unit_normalized": False, "unit_normalization_error": str(exc)}
+        return (source_unit if canonical is None else canonical), None
 
     def _unresolved_normalized_row(
         self,

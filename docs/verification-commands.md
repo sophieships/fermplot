@@ -30,7 +30,7 @@ root prints the same target list with one-line descriptions.
 | Fault injection | root | `make ci-fault-injection` | The process-level ingestion fault suite, serially (also inside `ci-integration`) |
 | Coverage | root | `make coverage` | Unit + integration with coverage; HTML in `backend/htmlcov/` |
 | Module coverage | `backend` | `env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 uv run pytest --cov=app.<dotted.module> --cov-report=term-missing tests/<test_file>.py` | Unit-test coverage of one module, for checking that a test change lost no lines; lines only integration tests reach need `make coverage` |
-| Test-suite audit | `backend`, `frontend` | [test-suite audit](test-audit.md) | Per-test coverage, set cover, mutation kill matrix and pseudo-tested functions; produces deletion candidates and evidence, never deletions |
+| Test-suite audit | `backend`, `frontend` | [test-suite audit](test-audit.md) | Per-test coverage, functions no test runs, pseudo-tested functions and Stryker on chosen frontend files; produces leads, never deletions |
 | Security | root | `make ci-security` | `pip-audit` on backend dependencies (needs the network) |
 | Frontend | root | `make ci-frontend` | Static lane, Vitest, production build |
 | Frontend static | root | `make ci-frontend-static` | Build-arg guard, ESLint, `tsc --noEmit` (the build lane skips Next's repeat of it) |

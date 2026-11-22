@@ -138,11 +138,6 @@ class TemporalBoundaryResult:
     start_ts_utc: datetime | None
     end_ts_utc: datetime | None
 
-    def __post_init__(self) -> None:
-        """Validate co-nullity of start and end timestamps."""
-        if (self.start_ts_utc is None) != (self.end_ts_utc is None):
-            raise ValueError("start and end must both be set or both be None")
-
 
 @dataclass(frozen=True)
 class RunOriginResult:

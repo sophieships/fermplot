@@ -2,7 +2,7 @@
 
 from collections import Counter
 from fractions import Fraction
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import func, select, update
@@ -141,6 +141,29 @@ def test_a_preview_without_rules_resolves_as_before_and_the_digest_covers_the_ru
     methods = {item["channel"]: (item["binding"] or {}).get("method") for item in plain["series"]}
     assert methods[GLUCOSE] == "fuzzy"
     assert len({plain["preview_digest"], ruled["preview_digest"], ignored["preview_digest"]}) == 3
+
+
+def test_a_proposal_key_reused_with_other_rules_is_refused_and_proposes_nothing(profiling, client):
+    headers = profiling.session()
+    staged_id = _staged(client, headers, "reader.csv", CSV)
+    key = str(uuid4())
+
+    def propose(channels):
+        body = {"name": "Plate reader", "source_file_id": staged_id, "timezone": "UTC"}
+        return client.post(
+            "/api/source-profiles",
+            json={**body, "layout": LAYOUT, "channels": channels},
+            headers=keyed(headers, key),
+        )
+
+    assert propose(glucose_rules()).status_code == 201
+    reused = propose({SETPOINT: IGNORE})
+
+    assert (reused.status_code, reused.json()["detail"]) == (
+        409,
+        {"code": "idempotency_key_mismatch"},
+    )
+    assert len(client.get("/api/source-profiles", headers=headers).json()["items"]) == 1
 
 
 def test_a_plain_reprocess_keeps_the_rules_the_source_was_read_under(profiling, client):
