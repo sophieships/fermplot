@@ -2,6 +2,7 @@
 
 import json
 from decimal import Decimal
+from typing import NoReturn
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
@@ -87,7 +88,7 @@ def check_design_visibility(
         )
 
 
-def _batch_error(pointer: str, code: str, *, status: int = 422) -> None:
+def _batch_error(pointer: str, code: str, *, status: int = 422) -> NoReturn:
     raise HTTPException(
         status_code=status,
         detail={

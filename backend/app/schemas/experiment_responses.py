@@ -1,8 +1,6 @@
 """Bounded response definition authoring, spec version projections and job requests."""
 
-import re
 from datetime import datetime
-from decimal import Decimal, InvalidOperation
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -22,28 +20,11 @@ from app.core.response_job_status import ResponseFailureCode, ResponseJobState
 from app.core.study_limits import RESPONSE_DEFINITIONS
 from app.models.domain import ResponseObjective
 from app.schemas.common import CommandReceiptRead, Revision
-from app.schemas.experiment_design import RetireDesignItem
+from app.schemas.experiment_design import RetireDesignItem, stored_decimal
 from app.schemas.scientific_specs import MethodName, ScientificSpecV1
 
-_DECIMAL = re.compile(r"^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$")
-
-
-def _finite_decimal(value: str | None) -> str | None:
-    if value is None:
-        return None
-    if not _DECIMAL.fullmatch(value):
-        raise ValueError("Objective values must be decimal strings")
-    try:
-        decimal = Decimal(value)
-    except InvalidOperation as exc:
-        raise ValueError("Invalid decimal") from exc
-    _, digits, exponent = decimal.as_tuple()
-    if not isinstance(exponent, int):
-        raise ValueError("Objective values must be finite")
-    fractional = max(-exponent, 0)
-    if fractional > 18 or max(len(digits) + exponent, 0) + fractional > 38:
-        raise ValueError("Objective values allow 38 digits and 18 fractional places")
-    return format(decimal, "f")
+def _objective_decimal(value: str | None) -> str | None:
+    return stored_decimal(value, "Objective values")
 
 
 class ResponseUpsert(BaseModel):
@@ -61,7 +42,7 @@ class ResponseUpsert(BaseModel):
     analysis_scale: Literal["raw", "log"] | MISSING = MISSING
     spec: ScientificSpecV1 | MISSING = MISSING
 
-    _finite = field_validator("target_value", "range_low", "range_high")(_finite_decimal)
+    _finite = field_validator("target_value", "range_low", "range_high")(_objective_decimal)
 
     @model_validator(mode="after")
     def validate_required_values(self) -> "ResponseUpsert":
