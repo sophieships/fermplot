@@ -9,11 +9,7 @@ from sqlalchemy.orm import Session
 from app.kernel.refusals import CodedError
 from app.models.domain import Sample, SampleImport
 from app.services.assay_csv import ResolvedSampleMetadata
-from app.services.run_frame_hours import (
-    ElapsedHoursDisagree,
-    elapsed_hours_on_origin,
-    hours_on_origin,
-)
+from app.services.run_frame_hours import ElapsedHoursDisagree, hours_on_origin
 
 ASSAY_SAMPLE_FIELDS = ("sample_name", "sample_time_hours", "sample_ts_utc", "phase_label")
 
@@ -22,19 +18,26 @@ class AssaySampleRefused(CodedError, ValueError):
     """An assay file's sample cannot be stored on the run as the file gives it."""
 
 
-def refuse_inconsistent_sample_time(
-    row_number: int, sample: Sample | ResolvedSampleMetadata, origin: datetime | None
-) -> None:
-    """Refuse sample hours that are not the hours of the sample's timestamp on the run origin.
+def assay_sample_hours(
+    row_number: int,
+    sample: Sample | ResolvedSampleMetadata,
+    origin: datetime | None,
+    *,
+    origin_declared: bool,
+) -> float | None:
+    """Return the hours the sample stores on the run origin.
 
     Raises:
-        AssaySampleRefused: ``time_inconsistent``, naming the sample's row and both values.
+        AssaySampleRefused: ``time_inconsistent``, naming the sample's row and both
+            values, when its hours are not the hours of its timestamp on a declared origin.
     """
     hours, timestamp = sample.sample_time_hours, sample.sample_ts_utc
-    if origin is None or hours is None or timestamp is None:
-        return
+    if timestamp is None:
+        return hours
     try:
-        hours_on_origin("sample_time_hours", timestamp, origin, hours)
+        return hours_on_origin(
+            "sample_time_hours", timestamp, origin, hours, check_supplied=origin_declared
+        )
     except ElapsedHoursDisagree as exc:
         shown = timestamp.isoformat()
         raise AssaySampleRefused(
@@ -60,13 +63,17 @@ def reconcile_assay_sample(
     row_number: int,
     data_source_id: str,
     origin: datetime | None,
+    *,
+    origin_declared: bool,
 ) -> None:
     """Fill the stored sample's absent metadata from the file's resolved metadata.
+
+    A sample whose hours or timestamp the file fills is placed on the run origin again.
 
     Raises:
         AssaySampleRefused: ``assay_sample_metadata_conflict`` when the file gives the
             sample a different value, or ``time_inconsistent`` when the hours and
-            timestamp it fills disagree on the run origin.
+            timestamp it fills disagree on a declared origin.
     """
     times_before = (sample.sample_time_hours, sample.sample_ts_utc)
     for field in ASSAY_SAMPLE_FIELDS:
@@ -113,12 +120,6 @@ def reconcile_assay_sample(
     if sample.timezone is None:
         sample.timezone = metadata.timestamp_timezone
     if (sample.sample_time_hours, sample.sample_ts_utc) != times_before:
-        refuse_inconsistent_sample_time(row_number, sample, origin)
-    sample.sample_time_hours = elapsed_hours_on_origin(
-        db,
-        sample.run_id,
-        "sample_time_hours",
-        sample.sample_ts_utc,
-        sample.sample_time_hours,
-        keep_supplied=True,
-    )
+        sample.sample_time_hours = assay_sample_hours(
+            row_number, sample, origin, origin_declared=origin_declared
+        )

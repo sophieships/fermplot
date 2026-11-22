@@ -1,11 +1,11 @@
-"""An assay sample's hours must agree with its timestamp on the run origin (#1348)."""
+"""The hours an assay sample stores on the run origin (#1348)."""
 
 from datetime import UTC, datetime
 
 import pytest
 
 from app.services.assay_csv import ResolvedSampleMetadata
-from app.services.assay_samples import AssaySampleRefused, refuse_inconsistent_sample_time
+from app.services.assay_samples import AssaySampleRefused, assay_sample_hours
 
 ORIGIN = datetime(2026, 7, 1, tzinfo=UTC)
 FIVE = datetime(2026, 7, 1, 5, tzinfo=UTC)
@@ -25,22 +25,27 @@ def _sample(hours: float | None, timestamp: datetime | None) -> ResolvedSampleMe
 
 
 @pytest.mark.parametrize(
-    ("hours", "timestamp", "origin"),
+    ("hours", "timestamp", "origin", "declared", "stored"),
     [
-        (5.0009, FIVE, ORIGIN),
-        (5.001, FIVE, ORIGIN),
-        (7.0, None, ORIGIN),
-        (None, FIVE, ORIGIN),
-        (2.0, FIVE, None),
+        (5.0009, FIVE, ORIGIN, True, 5.0),
+        (5.001, FIVE, ORIGIN, True, 5.0),
+        (None, FIVE, ORIGIN, True, 5.0),
+        (7.0, None, ORIGIN, True, 7.0),
+        (2.0, FIVE, None, False, 2.0),
+        (2.0, FIVE, ORIGIN, False, 5.0),
     ],
 )
-def test_a_sample_without_both_times_an_origin_or_a_disagreement_passes(hours, timestamp, origin):
-    refuse_inconsistent_sample_time(2, _sample(hours, timestamp), origin)
+def test_a_timestamped_sample_on_an_origin_stores_the_hours_of_its_timestamp(
+    hours, timestamp, origin, declared, stored
+):
+    placed = assay_sample_hours(2, _sample(hours, timestamp), origin, origin_declared=declared)
+
+    assert placed == stored
 
 
-def test_hours_more_than_the_tolerance_from_the_timestamp_are_refused():
+def test_hours_more_than_the_tolerance_from_the_timestamp_are_refused_on_a_declared_origin():
     with pytest.raises(AssaySampleRefused, match="Row 6: ") as refused:
-        refuse_inconsistent_sample_time(6, _sample(5.002, FIVE), ORIGIN)
+        assay_sample_hours(6, _sample(5.002, FIVE), ORIGIN, origin_declared=True)
 
     assert refused.value.code == "time_inconsistent"
     assert refused.value.context == {

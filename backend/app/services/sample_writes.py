@@ -18,7 +18,7 @@ from app.models.domain import (
     Unit,
 )
 from app.services.acquisitions import assay_result_origin, create_manual_acquisition
-from app.services.run_frame_hours import elapsed_hours_on_origin
+from app.services.run_frame_hours import hours_on_origin
 from app.services.scientific_eligibility import record_assay_unit_evidence
 from app.services.unit_resolution import UnitResolver, assay_canonical_value
 
@@ -27,6 +27,7 @@ def create_sample(
     db: Session,
     *,
     run_id: UUID | str,
+    run_origin: datetime | None,
     sample_code: str,
     sample_name: str | None = None,
     sample_time_hours: float | None = None,
@@ -39,13 +40,11 @@ def create_sample(
     data_source_id: UUID | str | None = None,
     ingestion_job_id: UUID | str | None = None,
     metadata: dict[str, Any] | None = None,
-    keep_supplied_hours: bool = False,
 ) -> Sample:
-    """Build and flush one run-scoped sample without committing.
+    """Build and flush one sample on a run whose row the caller has locked.
 
     Raises:
-        ElapsedHoursDisagree: Supplied hours disagree with the timestamp on the run
-            origin, unless ``keep_supplied_hours`` keeps them.
+        ElapsedHoursDisagree: Supplied hours disagree with the timestamp on ``run_origin``.
     """
     sample = Sample(
         run_id=run_id,
@@ -53,13 +52,8 @@ def create_sample(
         ingestion_job_id=ingestion_job_id,
         sample_code=sample_code,
         sample_name=sample_name,
-        sample_time_hours=elapsed_hours_on_origin(
-            db,
-            run_id,
-            "sample_time_hours",
-            sample_ts_utc,
-            sample_time_hours,
-            keep_supplied=keep_supplied_hours,
+        sample_time_hours=hours_on_origin(
+            "sample_time_hours", sample_ts_utc, run_origin, sample_time_hours
         ),
         sample_ts_utc=sample_ts_utc,
         sample_ts_raw=sample_ts_raw,

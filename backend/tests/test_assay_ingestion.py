@@ -178,7 +178,9 @@ def test_step_assay_ingest_coalesces_compatible_sample_metadata(monkeypatch, wri
     }
     pipeline = IngestionPipeline(MagicMock())
     pipeline._db.query.return_value.filter.return_value.one_or_none.return_value = None
-    pipeline._db.execute.return_value.scalar_one.return_value = None
+    pipeline._db.execute.return_value.one.return_value = SimpleNamespace(
+        origin_ts_utc=None, origin_kind=None
+    )
     monkeypatch.setattr(
         pipeline,
         "_resolve_assay_lookups",
@@ -219,6 +221,9 @@ def test_step_assay_ingest_passes_timestamp_anchor_to_sample(monkeypatch, write_
     )
     pipeline = IngestionPipeline(MagicMock())
     pipeline._db.query.return_value.filter.return_value.one_or_none.return_value = None
+    pipeline._db.execute.return_value.one.return_value = SimpleNamespace(
+        origin_ts_utc=datetime(2025, 1, 1, tzinfo=timezone.utc), origin_kind="derived"
+    )
     monkeypatch.setattr(
         pipeline,
         "_resolve_assay_lookups",
@@ -234,7 +239,7 @@ def test_step_assay_ingest_passes_timestamp_anchor_to_sample(monkeypatch, write_
     _, kwargs = created_samples[0]
     assert kwargs["sample_ts_utc"] is not None
     assert kwargs["sample_ts_raw"] == "2025-01-01T08:00:00Z"
-    assert kwargs["sample_time_hours"] is None
+    assert kwargs["sample_time_hours"] == 8.0
     assert kwargs["timezone"] is None
     assert kwargs["time_source"] == "export"
     assert kwargs["source_type"] == "csv_upload"

@@ -61,6 +61,7 @@ from app.models.domain import (
     MeasurementType,
     MetricMapping,
     Run,
+    RunOriginKind,
     Sample,
     SampleImport,
     TargetType,
@@ -91,8 +92,8 @@ from app.services.scientific_eligibility import record_normalization_unit_eviden
 from app.services.assay_samples import (
     ASSAY_SAMPLE_FIELDS,
     AssaySampleRefused,
+    assay_sample_hours,
     reconcile_assay_sample,
-    refuse_inconsistent_sample_time,
 )
 from app.services.audit import log_event, stage_required_audit
 from app.services.attempt_lease import AttemptProgress
@@ -1581,9 +1582,11 @@ class IngestionPipeline:
                 str(exc), code=exc.code, context=exc.context
             ) from exc
 
-        origin = self._db.execute(
-            select(Run.origin_ts_utc).where(Run.id == run_id).with_for_update()
-        ).scalar_one()
+        frame = self._db.execute(
+            select(Run.origin_ts_utc, Run.origin_kind).where(Run.id == run_id).with_for_update()
+        ).one()
+        origin = frame.origin_ts_utc
+        origin_declared = frame.origin_kind == RunOriginKind.DECLARED
         source = self._db.get(DataSource, data_source_id)
         if source is None:
             raise ValueError("Assay ingestion requires its recorded data source")
@@ -1636,31 +1639,32 @@ class IngestionPipeline:
                     if sample is not None:
                         self._reconcile_assay_sample(
                             sample, sample_metadata, row.row_number, data_source_id, job, ctx,
-                            origin,
+                            origin, origin_declared,
                         )
                     else:
-                        refuse_inconsistent_sample_time(row.row_number, sample_metadata, origin)
+                        sample = create_sample(
+                            self._db,
+                            run_id=run_id,
+                            run_origin=origin,
+                            sample_code=row.sample_code,
+                            sample_name=sample_metadata.sample_name,
+                            sample_time_hours=assay_sample_hours(
+                                row.row_number, sample_metadata, origin,
+                                origin_declared=origin_declared,
+                            ),
+                            sample_ts_utc=sample_metadata.sample_ts_utc,
+                            sample_ts_raw=sample_metadata.sample_ts_raw,
+                            timezone=sample_metadata.timestamp_timezone,
+                            time_source="export",
+                            source_type="csv_upload",
+                            phase_label=sample_metadata.phase_label,
+                        )
+                        samples_created += 1
                 except AssaySampleRefused as exc:
                     self._fail_step(job, step, str(exc), code=exc.code, context=exc.context)
                     raise AssayRowResolutionError(
                         str(exc), code=exc.code, context=exc.context
                     ) from exc
-                if sample is None:
-                    sample = create_sample(
-                        self._db,
-                        run_id=run_id,
-                        sample_code=row.sample_code,
-                        sample_name=sample_metadata.sample_name,
-                        sample_time_hours=sample_metadata.sample_time_hours,
-                        sample_ts_utc=sample_metadata.sample_ts_utc,
-                        sample_ts_raw=sample_metadata.sample_ts_raw,
-                        timezone=sample_metadata.timestamp_timezone,
-                        time_source="export",
-                        source_type="csv_upload",
-                        phase_label=sample_metadata.phase_label,
-                        keep_supplied_hours=True,
-                    )
-                    samples_created += 1
                 self._stage_sample_import(sample, job, data_source_id)
                 samples_by_code[row.sample_code] = sample
 
@@ -1749,11 +1753,15 @@ class IngestionPipeline:
     def _reconcile_assay_sample(
         self, sample: Sample, metadata: ResolvedSampleMetadata, row_number: int,
         data_source_id: str, job: IngestionJob, ctx: AuditContext, origin: datetime | None,
+        origin_declared: bool,
     ) -> None:
         """Settle the file's metadata on an existing sample and audit what it filled."""
         snapshot_fields = (*ASSAY_SAMPLE_FIELDS, "sample_ts_raw", "timezone")
         before = {field: getattr(sample, field) for field in snapshot_fields}
-        reconcile_assay_sample(self._db, sample, metadata, row_number, data_source_id, origin)
+        reconcile_assay_sample(
+            self._db, sample, metadata, row_number, data_source_id, origin,
+            origin_declared=origin_declared,
+        )
         after = {field: getattr(sample, field) for field in snapshot_fields}
         if before != after:
             log_event(

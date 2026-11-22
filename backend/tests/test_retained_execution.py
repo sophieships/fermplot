@@ -1426,7 +1426,7 @@ def test_timestamp_only_assay_last_is_stable_when_origin_is_redeclared(scalar_fi
         metric = db.get(MeasurementType, fixture.spec.input.metric_id)
         unit = db.get(Unit, metric.default_unit_id)
         sample = create_sample(
-            db, run_id=run.id,
+            db, run_id=run.id, run_origin=run.origin_ts_utc,
             sample_code="timestamp-only", sample_ts_utc=run.origin_ts_utc + timedelta(hours=2),
         )
         create_assay_result(

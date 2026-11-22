@@ -146,6 +146,8 @@ def test_second_source_reuses_physical_sample_or_reports_metadata_conflict(
         job = db.get(IngestionJob, response.json()["job_id"])
         assert job.status == ("dead_letter" if conflict else "completed")
         if conflict:
+            assert job.error_detail["code"] == "assay_sample_metadata_conflict"
+            assert job.current_step == "assay_ingest"
             assert "Row 2" in job.error_message
             assert source_id in job.error_message
             assert response.json()["data_source_id"] in job.error_message

@@ -230,12 +230,13 @@ concrete persistence and transition rules.
   "derived_hours", "message"}`, writing nothing. A phase whose derived and
   supplied relative bounds run backwards is `422 invalid_process_phase`. On a
   run without an origin both values are stored as supplied. Assay ingestion
-  derives only absent sample hours and keeps hours its file supplied. On a run
-  with an origin, it refuses the file with `time_inconsistent`, storing no
-  sample or result, when a sample would be stored with `sample_time_hours`
-  more than 1e-3 h from the hours of its `sample_timestamp`: a new sample whose
-  rows give both, from one row or from different rows, or an existing sample
-  whose hours or timestamp the file fills. A file that gives an existing sample
+  follows the same rule for a new sample, whose rows may give the hours and the
+  `sample_timestamp` together or on different rows, and for an existing sample
+  whose hours or timestamp the file fills: the sample stores the hours of its
+  timestamp. On a declared origin, hours more than 1e-3 h from them refuse the
+  file with `time_inconsistent`, storing no sample or result. On a derived
+  origin the file's hours are not compared, so the outcome does not depend on
+  whether a time-series file arrived first. A file that gives an existing sample
   its stored timestamp keeps the stored hours without comparing them, so a
   source still reprocesses after a rebase restated them. A file that gives an
   existing sample a different timestamp is `assay_sample_metadata_conflict`.

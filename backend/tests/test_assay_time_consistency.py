@@ -19,13 +19,13 @@ def ingest_env(requires_postgres, monkeypatch, tmp_path):
     return prepare_ingest_env(monkeypatch, tmp_path)
 
 
-def _run(name: str, origin: datetime | None) -> str:
+def _run(name: str, origin: datetime | None, kind: str = "declared") -> str:
     run_id = create_run(name)
     if origin is not None:
         with SessionLocal() as db:
             run = db.get(Run, run_id)
             run.origin_ts_utc = origin
-            run.origin_kind = "declared"
+            run.origin_kind = kind
             db.commit()
     return run_id
 
@@ -115,7 +115,13 @@ def test_a_timestamp_filled_onto_a_sample_with_hours_must_agree_with_them(
 ):
     run_id = _run(f"assay-time-fill-{completed}", datetime(2026, 7, 1, tzinfo=UTC))
     with SessionLocal() as db:
-        create_sample(db, run_id=run_id, sample_code="S1", sample_time_hours=24.0)
+        create_sample(
+            db,
+            run_id=run_id,
+            run_origin=datetime(2026, 7, 1, tzinfo=UTC),
+            sample_code="S1",
+            sample_time_hours=24.0,
+        )
         db.commit()
     csv = HEADER + f"S1,glucose,1.0,g/L,,{timestamp}\n"
 
@@ -141,6 +147,23 @@ def test_a_row_whose_hours_match_its_timestamp_is_stored_at_those_hours(ingest_e
         ingest_env,
         "assay-time-consistent.csv",
         HEADER + "S1,glucose,1.0,g/L,5,2026-07-01T05:00:00Z\n",
+        run_id,
+        file_kind="assay",
+    )
+
+    assert detail["status"] == "completed", detail
+    assert _stored(run_id) == ([(5.0, datetime(2026, 7, 1, 5, tzinfo=UTC))], 1)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(("kind", "hours"), [("declared", "5.0004"), ("derived", "2")])
+def test_a_stored_sample_takes_the_hours_of_its_timestamp(ingest_env, client, kind, hours):
+    run_id = _run(f"assay-time-placed-{kind}", datetime(2026, 7, 1, tzinfo=UTC), kind)
+    detail = ingest(
+        client,
+        ingest_env,
+        "assay-time-placed.csv",
+        HEADER + f"S1,glucose,1.0,g/L,{hours},2026-07-01T05:00:00Z\n",
         run_id,
         file_kind="assay",
     )
