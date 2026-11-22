@@ -14,7 +14,7 @@ from app.core.authorization import (
     require_workspace_technician,
     require_workspace_viewer,
 )
-from app.core.commands import optional_idempotency_key
+from app.core.commands import require_idempotency_key
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
@@ -71,7 +71,7 @@ def declare_data_source_clock_alignment(
     response: Response,
     data_source_id: UUID,
     declaration: ClockAlignmentDeclare,
-    key: str | None = Depends(optional_idempotency_key),
+    key: str = Depends(require_idempotency_key),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
 ):
@@ -100,7 +100,7 @@ def withdraw_data_source_clock_alignment(
     request: Request,
     response: Response,
     data_source_id: UUID,
-    key: str | None = Depends(optional_idempotency_key),
+    key: str = Depends(require_idempotency_key),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
 ):

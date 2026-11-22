@@ -277,22 +277,31 @@ def test_a_source_the_caller_cannot_see_is_not_found(client, headers, write, hid
     assert _receipts(DECLARE) == _receipts(WITHDRAW) == []
 
 
-def test_a_declaration_and_a_withdrawal_without_a_key_each_commit_a_receipt(client, headers):
+def test_a_declaration_without_an_idempotency_key_is_refused(client, headers):
     source_id = _source()
-    path = f"/api/data-sources/{source_id}/clock-alignment"
 
-    declared = client.put(path, json=RUN_ZERO, headers=headers)
-    assert declared.status_code == 200, declared.text
-    assert _alignment(source_id) is not None
-    withdrawn = client.delete(path, headers=headers)
-    assert withdrawn.status_code == 200, withdrawn.text
+    response = client.put(
+        f"/api/data-sources/{source_id}/clock-alignment", json=RUN_ZERO, headers=headers
+    )
 
-    assert _alignment(source_id) is None
-    assert _revision(source_id) == 2
-    for response, operation in ((declared, DECLARE), (withdrawn, WITHDRAW)):
-        (receipt,) = _receipts(operation)
-        assert response.headers[RECEIPT_ID_HEADER] == str(receipt.id)
-        assert receipt.idempotency_key == response.json()["idempotency_key"]
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"] == {"code": "idempotency_key_required"}
+    assert _untouched(source_id, DECLARE)
+
+
+def test_a_withdrawal_without_an_idempotency_key_is_refused(client, headers):
+    source_id = _source()
+    assert _declare(client, headers, source_id).status_code == 200
+    declared = _alignment(source_id)
+
+    response = client.delete(f"/api/data-sources/{source_id}/clock-alignment", headers=headers)
+
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"] == {"code": "idempotency_key_required"}
+    assert _alignment(source_id).id == declared.id
+    assert _revision(source_id) == 1
+    assert len(_audits(source_id)) == 1
+    assert _receipts(WITHDRAW) == []
 
 
 def _run_of(source_id: UUID) -> UUID:
