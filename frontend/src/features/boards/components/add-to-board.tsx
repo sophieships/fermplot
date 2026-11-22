@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { OptionSelect } from '@/components/option-select';
 import { Button } from '@/components/ui/button';
@@ -12,10 +12,40 @@ import { draftFromDetail, nextItemKey, toDocument } from '../lib/board-document'
 import { useBoardPages } from '../hooks/use-boards';
 import { useBoardCommand } from '../hooks/use-board-command';
 
+type Placement = { boardId: string; document: BoardDocument; etag: string };
+
+async function placementOn(boardId: string, artifactId: string): Promise<Placement | null> {
+  const board = await boardsAPI.get(boardId);
+  const draft = draftFromDetail(board.data);
+  const current = toDocument(draft);
+  if (current.items.length >= BOARD_ITEM_LIMIT) return null;
+  return {
+    boardId,
+    etag: board.etag,
+    document: {
+      ...current,
+      items: [
+        ...current.items,
+        {
+          item_key: nextItemKey(draft.items),
+          artifact_id: artifactId,
+          binding: 'current',
+          pinned_materialization_id: null,
+          caption: null,
+          layout: { column_span: 12, row_span: 1 },
+          detached: false,
+          citations: [],
+        },
+      ],
+    },
+  };
+}
+
 /**
  * Place an artifact that was just saved onto an existing board. The board is re-read so
  * the submitted document is the whole current arrangement plus this one item, and the
- * `If-Match` revision is the one that read reported.
+ * `If-Match` revision is the one that read reported. After an uncertain result the kept
+ * placement is sent again unchanged, since a re-read would see the committed item.
  */
 export function AddToBoard({ artifactId }: { artifactId: string }) {
   const boards = useBoardPages('active');
@@ -23,6 +53,7 @@ export function AddToBoard({ artifactId }: { artifactId: string }) {
   const [failure, setFailure] = useState<string | null>(null);
   const [added, setAdded] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const kept = useRef<Placement | null>(null);
   const command = useBoardCommand(boardId === '' ? null : boardId);
   const options = boards.data?.pages.flatMap((page) => page.items) ?? [];
 
@@ -31,33 +62,17 @@ export function AddToBoard({ artifactId }: { artifactId: string }) {
     setFailure(null);
     setBusy(true);
     try {
-      const board = await boardsAPI.get(boardId);
-      const draft = draftFromDetail(board.data);
-      const current = toDocument(draft);
-      if (current.items.length >= BOARD_ITEM_LIMIT) {
+      const replay = command.uncertain && kept.current?.boardId === boardId ? kept.current : null;
+      const placement = replay ?? (await placementOn(boardId, artifactId));
+      if (placement === null) {
         setFailure(
           `That board already holds the ${BOARD_ITEM_LIMIT} items a board may hold. Remove one there before placing this artifact.`
         );
         return;
       }
-      const document: BoardDocument = {
-        ...current,
-        items: [
-          ...current.items,
-          {
-            item_key: nextItemKey(draft.items),
-            artifact_id: artifactId,
-            binding: 'current',
-            pinned_materialization_id: null,
-            caption: null,
-            layout: { column_span: 12, row_span: 1 },
-            detached: false,
-            citations: [],
-          },
-        ],
-      };
-      const receipt = await command.update(boardId, document, board.etag);
-      if (receipt) setAdded(boardId);
+      kept.current = placement;
+      const receipt = await command.update(placement.boardId, placement.document, placement.etag);
+      if (receipt) setAdded(placement.boardId);
     } catch (error) {
       setFailure(refusalMessage(error, 'The board could not be read, so nothing was placed.'));
     } finally {

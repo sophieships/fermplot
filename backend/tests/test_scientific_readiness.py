@@ -438,3 +438,27 @@ def test_a_malformed_manifest_is_refused(historical, monkeypatch, tmp_path, chan
         main()
     with SessionLocal() as db:
         assert _channel(db, run_id).unit_review is None
+
+
+def test_an_assay_file_result_under_another_metric_version_is_repaired_not_admitted(
+    historical, client
+):
+    run_id, _, _ = historical
+    ingest(
+        client,
+        API_KEY,
+        "readiness-assay.csv",
+        "sample_code,sample_time_hours,analyte,value,unit\nS-1,1,glucose,1000,mg/L\n",
+        str(run_id),
+        file_kind="assay",
+    )
+    with SessionLocal() as db:
+        db.query(AssayResult).one().measurement_type_version += 1
+        db.commit()
+        assay = next(row for row in _batch(db, historical).observations if row.kind == "assay")
+        assert (assay.status, assay.action, assay.reason, assay.source_state) == (
+            "repairable",
+            "reprocess",
+            "verified_source_reprocess_required",
+            "verified",
+        )
