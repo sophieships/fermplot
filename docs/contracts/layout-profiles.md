@@ -41,7 +41,8 @@ The schema is closed and frozen. An unknown field, a value of the wrong JSON typ
 Column roles:
 
 - `time`, with `time` one of `{"kind": "timestamp", "format": …}`,
-  `{"kind": "elapsed", "unit": "s" | "min" | "h" | "d"}` or `{"kind": "elapsed_hms"}`.
+  `{"kind": "elapsed", "unit": "s" | "min" | "h" | "d"}`, `{"kind": "elapsed_hms"}` or
+  `{"kind": "elapsed_date", "epoch": "<YYYY-MM-DD>", "format": …}`.
 - `value`, with `time_column`: the zero-based position, in `columns`, of its time
   column. Side-by-side tables name their time columns; nothing is "nearest on the left".
   It may declare `series`, the label of the series it belongs to ("Series labels").
@@ -60,13 +61,24 @@ carry a fraction of one to six digits after `.`. `am/pm` is a space and then `AM
 `PM` in either case, with an hour from 1 to 12. `mm/dd/yyyy hh:mm` has no seconds and a
 24-hour clock from 0 to 23. The declared format settles day-first against month-first.
 
+An `elapsed_date` time is elapsed time written as a date and time in one of these formats:
+the hours from its `epoch`'s midnight. `epoch` is an ISO date, `YYYY-MM-DD`. Under epoch
+`1899-12-30`, the zero of spreadsheet date serials, `1899-12-30 20:51:19` is 20.855 hours
+and `1899-12-31 01:00` is 25; a time before the epoch is negative. A time with an offset
+refuses with `timestamp_format_invalid`, and so does one outside the format. A typed
+workbook cell refuses with `layout_cell_type_mismatch`: calamine reads a date serial
+below 1 as a time of day and counts serials below 61 from 1899-12-31, so a typed cell
+counts from no one epoch. An elapsed time written as a decimal number of days, such as
+` 6.94444446708076E-04` or `.0423611111111111`, is `elapsed` with `unit` `d`.
+
 A profile also refuses when:
 
 - Any text in it holds a NUL character, which no stored JSON or text column can hold.
   The refusal names the field.
 - `columns` and `header.find` differ in length.
 - No column is a time column, or a value column names a position that is not one.
-- Time columns mix `timestamp` with `elapsed` or `elapsed_hms`, which share no zero.
+- Time columns mix `timestamp` with `elapsed`, `elapsed_hms` or `elapsed_date`, which
+  share no zero.
 - A blank header cell is not `unread`.
 - More than one column is a `series_key`, or `series` is set without one or a series
   label.

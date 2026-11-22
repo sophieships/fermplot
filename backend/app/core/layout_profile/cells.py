@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import math
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 
 from app.core.assay_rows import Censoring
 from app.core.layout_profile.grammar import (
     Elapsed,
+    ElapsedDate,
     ElapsedHms,
     ElapsedUnit,
     TimeEncoding,
@@ -183,6 +184,19 @@ def _wall_time(text: str, form: TimestampFormat) -> datetime:
     return stamp
 
 
+def _since_epoch(stamp: datetime, epoch: date) -> float:
+    """Return the hours from ``epoch``'s midnight to a wall time with no offset.
+
+    Raises:
+        CellRejected: ``timestamp_format_invalid`` when the time carries an offset.
+    """
+    if stamp.tzinfo is not None:
+        raise CellRejected(
+            TIMESTAMP_FORMAT_INVALID, "carries an offset, which an epoch count lacks"
+        )
+    return (stamp - datetime.combine(epoch, time())) / timedelta(hours=1)
+
+
 def read_time(
     encoding: TimeEncoding,
     text: str,
@@ -194,7 +208,8 @@ def read_time(
 ) -> When:
     """Return the hours or the instant a non-missing time cell writes in its encoding.
 
-    A naive timestamp is placed in ``zone``; an offset-aware one keeps its instant.
+    A naive timestamp is placed in ``zone``; an offset-aware one keeps its instant. An
+    ``elapsed_date`` cell is the hours from its epoch.
 
     Raises:
         CellRejected: When the cell does not fit the encoding, or its wall time is
@@ -210,6 +225,8 @@ def read_time(
             stamp = parse_iso(raw, row_number=row_number, column_name=column_name)
         else:
             stamp = _wall_time(raw, encoding.format)
+        if isinstance(encoding, ElapsedDate):
+            return _since_epoch(stamp, encoding.epoch)
         return place_timestamp(stamp, zone, raw=raw, row_number=row_number, column_name=column_name)
     except TimestampParseError as exc:
         raise CellRejected(exc.code, exc.rule) from exc

@@ -15,7 +15,7 @@ from app.core.layout_profile.cells import (
     read_time,
     read_value,
 )
-from app.core.layout_profile.grammar import Elapsed, ElapsedHms, TimeEncoding
+from app.core.layout_profile.grammar import Elapsed, ElapsedDate, ElapsedHms, TimeEncoding
 from app.core.layout_profile.refusal import LAYOUT_CELL_TYPE_MISMATCH
 from app.core.parse_refusal_codes import NON_FINITE_VALUE
 from app.core.strict_timestamp import TimestampParseError, place_timestamp
@@ -189,7 +189,8 @@ def cell_time(
 
     A typed duration or time of day is its true length in an elapsed column; a typed
     number is read in the declared unit; a typed date or date and time is a naive wall
-    time placed in ``zone``. Text is read by :func:`read_time`.
+    time placed in ``zone``. Text is read by :func:`read_time`. An ``elapsed_date`` column
+    reads only text.
 
     Raises:
         CellRejected: ``layout_cell_type_mismatch`` for a typed cell the encoding does not
@@ -205,6 +206,10 @@ def cell_time(
             column_name=column_name,
         )
     value = cell.value
+    if isinstance(encoding, ElapsedDate):
+        # Calamine reads a serial below 1 as a time of day and counts serials below 61 from
+        # 1899-12-31, the rest from 1899-12-30, so a typed cell counts from no one epoch.
+        raise _mismatch(value, "a date and time written as text")
     if isinstance(encoding, Elapsed | ElapsedHms):
         hours = _span_hours(value)
         if hours is not None:

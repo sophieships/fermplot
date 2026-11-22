@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Collection
 from dataclasses import dataclass
+from datetime import date
 from typing import Annotated, Literal, Self
 
 from pydantic import Field, ValidationError, field_validator, model_validator
@@ -105,7 +106,17 @@ class ElapsedHms(Closed):
     kind: Literal["elapsed_hms"]
 
 
-TimeEncoding = Annotated[Timestamp | Elapsed | ElapsedHms, Field(discriminator="kind")]
+class ElapsedDate(Closed):
+    """Elapsed time written as a date and time in ``format``, counted from ``epoch``'s midnight."""
+
+    kind: Literal["elapsed_date"]
+    epoch: date
+    format: TimestampFormat
+
+
+TimeEncoding = Annotated[
+    Timestamp | Elapsed | ElapsedHms | ElapsedDate, Field(discriminator="kind")
+]
 
 
 class TimeColumn(Closed):

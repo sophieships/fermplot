@@ -7,12 +7,11 @@ from collections.abc import Iterator, Sequence
 from app.core.layout_profile.cells import is_missing, trailing_unit
 from app.core.layout_profile.grammar import (
     Column,
-    Elapsed,
-    ElapsedHms,
     LayoutProfile,
     MeasuredColumn,
     Selection,
     TimeColumn,
+    Timestamp,
     WorkbookContainer,
 )
 from app.core.layout_profile.refusal import (
@@ -46,7 +45,7 @@ def combine(group: str, name: str) -> str:
 
 def _field(column: Column) -> str:
     if isinstance(column, TimeColumn):
-        return "time_hours" if isinstance(column.time, Elapsed | ElapsedHms) else "timestamp"
+        return "timestamp" if isinstance(column.time, Timestamp) else "time_hours"
     return column.role
 
 
