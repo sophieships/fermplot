@@ -28,4 +28,5 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Drop the index."""
+    op.execute("SET LOCAL lock_timeout = '5s'")
     op.drop_index(_INDEX, table_name="data_sources")
