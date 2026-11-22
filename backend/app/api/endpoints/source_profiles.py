@@ -19,7 +19,6 @@ from app.core.authorization import (
 )
 from app.core.commands import apply_receipt_headers, require_idempotency_key, versioned_etag
 from app.core.layout_profile.grammar import LayoutProfile, profile_digest
-from app.core.layout_profile.refusal import LAYOUT_PROFILE_INVALID
 from app.core.rate_limit import DATA_LIMIT, QUERY_LIMIT, limiter
 from app.db.database import get_db
 from app.schemas.auth import Principal
@@ -83,8 +82,7 @@ def proposal_responses(*details: dict[str, object]) -> dict[int | str, dict[str,
         **validation_responses(
             _INVALID,
             *_KEY,
-            coded_refusal(LAYOUT_PROFILE_INVALID, message=_TEXT),
-            coded_refusal("layout_container_mismatch", message=_TEXT, container=_TEXT),
+            *upload_options.LAYOUT_DOCUMENT_REFUSALS,
             RULE_REFUSED,
             *details,
         ),

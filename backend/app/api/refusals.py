@@ -1,12 +1,47 @@
-"""Render domain refusals as HTTP responses."""
+"""Render domain refusals as HTTP responses, and declare the bodies they answer with."""
 
-from typing import Any
+from typing import Annotated, Any, Literal, NotRequired, TypedDict
 
 from fastapi import Request
+from fastapi.openapi.utils import validation_error_definition
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, WithJsonSchema, with_config
 
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes
 from app.kernel.refusals import Refusal
+
+
+RequestFieldErrors = Annotated[
+    list[dict[str, Any]],
+    WithJsonSchema({"type": "array", "items": validation_error_definition}),
+]
+
+
+@with_config(ConfigDict(extra="forbid"))
+class NulCharacterRefusal(TypedDict):
+    """A request that carries NUL, and the first place it does."""
+
+    code: Literal["nul_character"]
+    location: list[str | int]
+
+
+@with_config(ConfigDict(extra="allow"))
+class CodedRefusal(TypedDict):
+    """A refusal's snake_case code, the sentence a person reads, and any context beside them."""
+
+    code: str
+    message: NotRequired[str]
+
+
+class UnprocessableContent(BaseModel):
+    """A 422: FastAPI's validation errors, or a refusal with a code."""
+
+    detail: RequestFieldErrors | NulCharacterRefusal | CodedRefusal
+
+
+UNPROCESSABLE: dict[int | str, dict[str, Any]] = {
+    422: {"description": "Validation Error", "model": UnprocessableContent}
+}
 
 
 class _AsciiJSONResponse(JSONResponse):
@@ -56,9 +91,10 @@ def refusal_responses(
 
 
 def validation_responses(*details: dict[str, object]) -> dict[int | str, dict[str, Any]]:
-    """Declare a 422 that is FastAPI's validation error or a refusal with one of these details."""
+    """Declare a 422 that is any 422 body, naming the context of these refusal details."""
     refusals = [_refused(detail) for detail in details]
-    schema = {"anyOf": [{"$ref": "#/components/schemas/HTTPValidationError"}, *refusals]}
+    unprocessable = {"$ref": f"#/components/schemas/{UnprocessableContent.__name__}"}
+    schema = {"anyOf": [unprocessable, *refusals]}
     return {
         422: {
             "description": "Validation Error",
@@ -70,7 +106,7 @@ def validation_responses(*details: dict[str, object]) -> dict[int | str, dict[st
 def coded_validation_responses(
     code: str, **fields: dict[str, object]
 ) -> dict[int | str, dict[str, Any]]:
-    """Declare a 422 that is either FastAPI's validation error or a refusal with this code.
+    """Declare a 422 that is any 422 body, naming the context of a refusal with this code.
 
     Each keyword names a field the refusal detail carries beside the code, with its JSON schema.
     """

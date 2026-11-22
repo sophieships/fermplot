@@ -14,6 +14,7 @@ from app.core.authorization import active_workspace, require_workspace_technicia
 from app.core.layout_profile.admission import admit_name
 from app.core.layout_profile.grammar import MAX_SHEET_NAME_CHARS, require_splittable
 from app.core.layout_profile.refusal import (
+    LAYOUT_CONTAINER_MISMATCH,
     LAYOUT_HEADER_ROW_OUT_OF_RANGE,
     LAYOUT_PROFILE_INVALID,
     LAYOUT_SHEET_NOT_FOUND,
@@ -84,6 +85,11 @@ def _staged(db: Session, actor: Principal, source_file_id: UUID) -> tuple[Staged
             coded_refusal(
                 LAYOUT_HEADER_ROW_OUT_OF_RANGE, message=_TEXT, header_row=_ROW, rows=_ROW
             ),
+            coded_refusal(
+                LAYOUT_CONTAINER_MISMATCH,
+                message=_TEXT,
+                extensions={"type": "array", "items": _TEXT},
+            ),
         ),
     },
     dependencies=[Depends(require_workspace_technician)],
@@ -129,8 +135,9 @@ def inspect_source_file(
         ),
         **validation_responses(
             _INVALID,
-            coded_refusal(LAYOUT_PROFILE_INVALID, message=_TEXT),
-            coded_refusal("layout_container_mismatch", message=_TEXT, container=_TEXT),
+            *upload_options.LAYOUT_DOCUMENT_REFUSALS,
+            coded_refusal(LAYOUT_PROFILE_INVALID, message=_TEXT, target=_TEXT),
+            upload_options.CONTAINER_MISMATCH,
             RULE_REFUSED,
         ),
     },
@@ -178,9 +185,7 @@ def preview_source_file(
             PAST_BOUND,
         ),
         **validation_responses(
-            _INVALID,
-            coded_refusal(LAYOUT_PROFILE_INVALID, message=_TEXT),
-            coded_refusal("layout_container_mismatch", message=_TEXT, container=_TEXT),
+            _INVALID, *upload_options.LAYOUT_DOCUMENT_REFUSALS, upload_options.CONTAINER_MISMATCH
         ),
     },
     dependencies=[Depends(require_workspace_technician)],

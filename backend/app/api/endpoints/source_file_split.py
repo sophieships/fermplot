@@ -158,7 +158,9 @@ def _interpretations(
             coded_refusal(INVALID_REQUEST),
             coded_refusal(upload_options.LAYOUT_CONFLICT),
             coded_refusal(LAYOUT_NOT_MATCHED),
-            coded_refusal(LAYOUT_PROFILE_INVALID, message=_TEXT),
+            *upload_options.LAYOUT_DOCUMENT_REFUSALS,
+            coded_refusal(LAYOUT_PROFILE_INVALID, message=_TEXT, series=_TEXT),
+            upload_options.CONTAINER_MISMATCH,
             coded_refusal(ROWS_EXCEEDED, limit=_INTEGER, found=_INTEGER),
             coded_refusal(
                 SPLIT_INVALID,

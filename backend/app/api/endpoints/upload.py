@@ -28,7 +28,10 @@ from app.api.upload_destination_commands import (
     replay_destination_upload,
 )
 from app.api.upload_options import (
+    ASSAY_READER_REFUSALS,
+    CONTAINER_MISMATCH,
     LAYOUT_CONFLICT,
+    LAYOUT_FIELD_REFUSALS,
     LAYOUT_PROFILE_MAX_BYTES,
     UploadLayout,
     ambr_interpretation,
@@ -65,7 +68,6 @@ from app.core.layout_profile.admission import (
     admit_name,
 )
 from app.core.layout_profile.refusal import (
-    LAYOUT_CONTAINER_MISMATCH,
     LAYOUT_PROFILE_INVALID,
     LAYOUT_WORKBOOK_FORMAT_UNSUPPORTED,
     LAYOUT_WORKBOOK_PROFILE_REQUIRED,
@@ -260,13 +262,16 @@ def _upload_source(
         **validation_responses(
             refusals.coded_refusal("upload_source_invalid"),
             refusals.coded_refusal(LAYOUT_CONFLICT),
-            refusals.coded_refusal(LAYOUT_PROFILE_INVALID, message=_TEXT),
-            refusals.coded_refusal(LAYOUT_CONTAINER_MISMATCH, message=_TEXT, container=_TEXT),
+            *LAYOUT_FIELD_REFUSALS,
+            refusals.coded_refusal(
+                LAYOUT_PROFILE_INVALID, message=_TEXT, target=_TEXT, file_kind=_TEXT
+            ),
+            CONTAINER_MISMATCH,
             refusals.coded_refusal(
                 LAYOUT_WORKBOOK_FORMAT_UNSUPPORTED, message=_TEXT, extension=_TEXT
             ),
             refusals.coded_refusal(LAYOUT_WORKBOOK_PROFILE_REQUIRED, message=_TEXT),
-            refusals.coded_refusal("assay_reader_invalid", message=_TEXT),
+            *ASSAY_READER_REFUSALS,
         ),
     },
     dependencies=[
