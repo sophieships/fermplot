@@ -18,7 +18,7 @@ from tests.artifact_fixtures import (
 
 pytestmark = pytest.mark.integration
 
-REVIEW = "study-response-review:v1"
+REVIEW = "study-response-review:v2"
 FULL_WIDTH = {"column_span": 12, "row_span": 1}
 
 

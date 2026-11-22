@@ -164,8 +164,8 @@ TEMPLATES: tuple[StarterTemplate, ...] = (
         ),
     ),
     StarterTemplate(
-        key="study-response-review:v1",
-        version=1,
+        key="study-response-review:v2",
+        version=2,
         title="Study response table with one indicator per block",
         description=(
             "The prepared response table for the selected cohort, one approved summary "

@@ -86,7 +86,7 @@ def test_the_plan_covers_every_artifact_kind_and_three_boards():
         f"study:{INDUCTION['name']}"
     )
     review, comparison = plan["templates"]
-    assert review["key"] == "study-response-review:v1"
+    assert review["key"] == "study-response-review:v2"
     assert review["bindings"]["experiment_id"] == demo_uuid(f"study:{INDUCTION['name']}")
     assert comparison["key"] == "run-comparison:v1"
     assert len(comparison["bindings"]["run_ids"]) == FEED["runs"]
@@ -213,7 +213,7 @@ def test_an_ungrouped_study_leads_only_when_no_study_varies():
     assert plan["lead"]["study"] == "Golden batch"
     assert "group_by" not in _spec(plan, "lead-responses")["query"]
     assert "review-responses" not in _slugs(plan)
-    assert [template["key"] for template in plan["templates"]] == ["study-response-review:v1"]
+    assert [template["key"] for template in plan["templates"]] == ["study-response-review:v2"]
 
 
 def test_no_study_of_six_to_twelve_runs_refuses_the_plan():

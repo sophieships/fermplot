@@ -141,7 +141,7 @@ describe('starter template library', () => {
     list.mockResolvedValue({ schema_version: 1, templates: [studyResponseTemplate()] });
     renderWithProviders(<TemplatesView />);
     const items = await screen.findByRole('region', {
-      name: 'Items of Study response table with one indicator',
+      name: 'Items of Study response table with one indicator per block',
     });
     expect(
       within(items).getByText(', cites Response table and Mean of the selected response')
@@ -262,7 +262,7 @@ describe('binding, preview and instantiation', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
 
     await waitFor(() =>
-      expect(preview).toHaveBeenCalledWith('study-response-review:v1', {
+      expect(preview).toHaveBeenCalledWith('study-response-review:v2', {
         run_ids: null,
         acquisition_ids: null,
         metric_id: null,

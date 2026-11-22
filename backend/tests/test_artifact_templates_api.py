@@ -26,7 +26,7 @@ from tests.artifact_fixtures import (
 pytestmark = pytest.mark.integration
 
 COMPARISON = "run-comparison:v1"
-REVIEW = "study-response-review:v1"
+REVIEW = "study-response-review:v2"
 DOCUMENT = "study-review-document:v1"
 
 
@@ -50,7 +50,7 @@ def test_templates_publish_typed_slots_and_carry_no_private_identity(artifact_st
     for template in starter_templates.TEMPLATES:
         entry = entries[template.key]
         assert entry["hash"] == template.hash
-        assert entry["version"] == 1
+        assert entry["key"].endswith(f":v{entry['version']}")
         assert entry["mode"] == "document"
         assert {slot["slot_type"] for slot in entry["slots"]} <= {
             "run_ids",
@@ -194,7 +194,7 @@ def test_instantiate_publishes_the_whole_board_once_per_key(artifact_study):
     assert detail["board"]["mode"] == "document"
     assert detail["board"]["template"] == {
         "key": REVIEW,
-        "version": 1,
+        "version": 2,
         "hash": template.hash,
         "slot": None,
     }

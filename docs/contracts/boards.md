@@ -115,13 +115,16 @@ Nothing on a board read touches an observation table.
 ## Code-owned starter templates (2026-09-06)
 
 Three templates ship in code and nowhere else: `run-comparison:v1` (a chart plus a
-narrative), `study-response-review:v1` (the prepared response table, one approved summary
+narrative), `study-response-review:v2` (the prepared response table, one approved summary
 statistic per block and a narrative) and `study-review-document:v1` (a chart, the response
 table and a narrative). Each has a version and a hash over its own canonical declarative
 definition: its typed slots and one spec per generated item, carrying slot placeholders.
 **A template contains no concrete run, acquisition, metric, study or response identity.**
+A version never changes: a changed definition ships under the next version's key and the
+earlier version leaves the catalogue. A board keeps the key, version and hash it was made
+from.
 
-A KPI item may be declared `per_block`, as the `indicator` of `study-response-review:v1`
+A KPI item may be declared `per_block`, as the `indicator` of `study-response-review:v2`
 is. When the prepared summary of its selection reports a declared block, the item becomes
 one `kpi:v1` per block that summary reports, the unblocked cohort included, each naming
 its block. They take the item's place in the summary's block order, keyed `indicator-1`,
