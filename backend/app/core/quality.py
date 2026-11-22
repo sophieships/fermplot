@@ -148,7 +148,7 @@ def requested_quality_filter(value: str | None) -> tuple[str, ...] | None:
     except ValueError as exc:
         message = str(exc)
         raise Refusal(
-            RefusalKind.INVALID, INVALID_QUALITY_FILTER, text=message, message=message
+            RefusalKind.INVALID, INVALID_QUALITY_FILTER, message=message
         ) from exc
 
 

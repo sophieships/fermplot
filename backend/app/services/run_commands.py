@@ -214,7 +214,7 @@ class InvalidProcessPhase(Refusal):
 
     def __init__(self, message: str) -> None:
         super().__init__(
-            RefusalKind.INVALID, INVALID_PROCESS_PHASE, text=message, message=message
+            RefusalKind.INVALID, INVALID_PROCESS_PHASE, message=message
         )
 
 

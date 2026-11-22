@@ -46,7 +46,7 @@ INVALID_RUN_SUMMARY_REQUEST = "invalid_run_summary_request"
 def summary_request_refusal(message: str) -> Refusal:
     """Refuse a run summary request with ``422 invalid_run_summary_request`` and this message."""
     return Refusal(
-        RefusalKind.INVALID, INVALID_RUN_SUMMARY_REQUEST, text=message, message=message
+        RefusalKind.INVALID, INVALID_RUN_SUMMARY_REQUEST, message=message
     )
 
 

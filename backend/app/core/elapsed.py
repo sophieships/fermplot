@@ -49,7 +49,7 @@ class InvalidRunFilter(Refusal):
     """A run discovery filter value was refused; the message says which and why."""
 
     def __init__(self, message: str) -> None:
-        super().__init__(RefusalKind.INVALID, INVALID_RUN_FILTER, text=message, message=message)
+        super().__init__(RefusalKind.INVALID, INVALID_RUN_FILTER, message=message)
 
 
 def parse_day_bound(value: str | None, field: str, *, end_of_day: bool = False) -> datetime | None:
@@ -71,7 +71,7 @@ def parse_day_bound(value: str | None, field: str, *, end_of_day: bool = False) 
 
 
 def _hour_window_refusal(message: str) -> Refusal:
-    return Refusal(RefusalKind.INVALID, "invalid_hour_window", text=message, message=message)
+    return Refusal(RefusalKind.INVALID, "invalid_hour_window", message=message)
 
 
 def validate_hour_window(start_hours: float | None, end_hours: float | None) -> None:

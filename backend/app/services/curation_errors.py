@@ -20,7 +20,7 @@ class CurationError(Refusal):
 
     def __init__(self, message: str, code: str | None = None, /, **fields: object) -> None:
         if code is None and self.refusal_kind is RefusalKind.INVALID:
-            code = getattr(self, "code", INVALID_CURATION_REQUEST)
+            code = self.code if isinstance(self, CodedError) else INVALID_CURATION_REQUEST
             fields = {"message": message, **fields}
         super().__init__(self.refusal_kind, code, text=message, **fields)
 

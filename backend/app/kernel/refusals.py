@@ -58,8 +58,10 @@ class CodedError(Exception):
 class Refusal(Exception):
     """A request the domain refuses, with the detail and headers its response carries.
 
-    A refusal with a code answers ``{"code": code, **fields}``; one without answers its
-    ``text`` as a plain string. ``text`` is also the exception's message.
+    A refusal with a code answers ``{"code": code, **fields}``, with ``message``, the
+    sentence a person reads, beside the code when given; one without a code answers its
+    ``text`` as a plain string. The exception's message is ``text``, else ``message``,
+    else the code.
     """
 
     def __init__(
@@ -68,11 +70,14 @@ class Refusal(Exception):
         code: str | None = None,
         *,
         text: str | None = None,
+        message: str | None = None,
         headers: Mapping[str, str] | None = None,
         **fields: object,
     ) -> None:
-        super().__init__(text if text is not None else code)
+        super().__init__(next((said for said in (text, message) if said is not None), code))
         self.kind = kind
+        if message is not None:
+            fields = {"message": message, **fields}
         self.detail: object = text if code is None else {"code": code, **fields}
         self.headers = dict(headers or {})
 
