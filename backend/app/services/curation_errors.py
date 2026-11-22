@@ -6,12 +6,22 @@ from app.kernel.refusals import CodedError, Refusal, RefusalKind
 from app.models.domain import CurationAction
 
 
+INVALID_CURATION_REQUEST = "invalid_curation_request"
+
+
 class CurationError(Refusal):
-    """Base class for curation errors; without a code the response detail is the message."""
+    """Base class for curation errors.
+
+    A 422 without a code answers the class's ``code``, or ``invalid_curation_request``,
+    with the message beside it; any other status without one answers the bare message.
+    """
 
     refusal_kind = RefusalKind.INVALID
 
     def __init__(self, message: str, code: str | None = None, /, **fields: object) -> None:
+        if code is None and self.refusal_kind is RefusalKind.INVALID:
+            code = getattr(self, "code", INVALID_CURATION_REQUEST)
+            fields = {"message": message, **fields}
         super().__init__(self.refusal_kind, code, text=message, **fields)
 
 

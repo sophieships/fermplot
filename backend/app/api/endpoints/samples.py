@@ -14,7 +14,7 @@ from app.core.authorization import (
     workspace_not_found,
 )
 from app.core.commands import require_idempotency_key
-from app.core.quality import parse_quality_filter
+from app.core.quality import requested_quality_filter
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
@@ -39,6 +39,10 @@ from app.services.sample_commands import (
 from app.services.unit_resolution import AssayUnitIncompatibleError
 
 router = APIRouter(dependencies=[Depends(require_auth)])
+_AFTER_ID_WITHOUT_CURSOR = {
+    "code": "after_id_requires_cursor",
+    "message": "after_id requires cursor pagination",
+}
 
 
 def _get_scoped_run_or_404(
@@ -113,7 +117,7 @@ def list_run_samples(
     query = db.query(Sample).filter(Sample.run_id == run_id)
     total = query.count()
     if after_id is not None and not cursor:
-        raise HTTPException(status_code=422, detail="after_id requires cursor pagination")
+        raise HTTPException(status_code=422, detail=_AFTER_ID_WITHOUT_CURSOR)
     if cursor:
         cursor_query = query
         if after_id is not None:
@@ -218,10 +222,7 @@ def list_run_assay_results(
 ):
     """List assay results for a run, optionally filtered by sample, metric, or quality."""
     _get_scoped_run_or_404(db, run_id, principal)
-    try:
-        allowed_qualities = parse_quality_filter(quality)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    allowed_qualities = requested_quality_filter(quality)
 
     query = assay_result_query(db).filter(AssayResult.run_id == run_id)
     if sample_id is not None:
@@ -232,7 +233,7 @@ def list_run_assay_results(
         query = query.filter(AssayResult.quality.in_(allowed_qualities))
 
     if after_id is not None and not cursor:
-        raise HTTPException(status_code=422, detail="after_id requires cursor pagination")
+        raise HTTPException(status_code=422, detail=_AFTER_ID_WITHOUT_CURSOR)
     if cursor:
         total = query.count()
         if after_id is not None:

@@ -110,8 +110,8 @@ rules below replace an earlier description of equal-count bucketing.
   with scientifically equivalent retained stored points under the deterministic
   rules below.
 - Each `metrics` occurrence is URL-decoded and then trimmed. Any blank
-  occurrence makes the whole request malformed and returns `422`, including a
-  blank mixed with nonblank values. Nonblank selectors are exact,
+  occurrence makes the whole request malformed and returns
+  `422 invalid_metric_filter`, including a blank mixed with nonblank values. Nonblank selectors are exact,
   case-sensitive public metric identifiers. Identical trimmed selectors are
   deduplicated in first-occurrence order. An unknown nonblank selector is valid,
   not a validation error; it simply matches no series. Known and unknown
@@ -119,10 +119,12 @@ rules below replace an earlier description of equal-count bucketing.
   First-occurrence order governs selector normalization only; it does not
   reorder `variables`, which retain the endpoint's existing deterministic
   public-variable ordering.
-- A supplied time bound must parse as a finite number. Malformed values, NaN,
-  positive infinity, and negative infinity return `422`. Bounds are inclusive:
+- A supplied time bound must parse as a finite number. A malformed value is a
+  validation `422`; NaN, positive infinity, and negative infinity return
+  `422 invalid_hour_window`. Bounds are inclusive:
   `start_hours <= time_hours <= end_hours`, so equal bounds and duplicate points
-  on either boundary are valid. `start_hours > end_hours` returns `422`.
+  on either boundary are valid. `start_hours > end_hours` returns
+  `422 invalid_hour_window`.
 - Existing `max_points` and `quality` defaults and validation remain unchanged.
   Metric, quality, and time-window filters apply before counting or reduction.
 
@@ -315,7 +317,7 @@ cache invalidation behavior remain separate work.
 `GET /api/runs/{run_id}/data` accepts an optional `rev` query value in the same
 canonical decimal wire form as `data_revision`. When it is present, the server
 compares it with the workspace-scoped run revision before selecting any
-measurements. An invalid wire value returns `422`. A valid value that is no
+measurements. An invalid wire value returns `422 invalid_data_revision`. A valid value that is no
 longer current returns `409` with detail code `run_data_revision_mismatch` and
 the current canonical `current_data_revision`; it never returns current rows
 under the old revision URL.
@@ -550,7 +552,8 @@ unaffected; `AnalysisRun.quality_filter` records what it used.
 
 A caller that names a set containing `bad` is asking for the diagnostic read; no
 other behavior changes with it. An empty set is a malformed request on both
-endpoints — `422`, never "every quality" and never a fallback to the default.
+endpoints — `422 invalid_quality_filter`, never "every quality" and never a fallback to
+the default.
 
 `RunDataResponse.quality_filter` is the applied set in canonical vocabulary
 order, so a client tells a default read from a diagnostic one without

@@ -70,12 +70,18 @@ def parse_day_bound(value: str | None, field: str, *, end_of_day: bool = False) 
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
+def _hour_window_refusal(message: str) -> Refusal:
+    return Refusal(RefusalKind.INVALID, "invalid_hour_window", text=message, message=message)
+
+
 def validate_hour_window(start_hours: float | None, end_hours: float | None) -> None:
-    """Refuse an hour window with a non-finite bound or a start after its end."""
+    """Refuse an hour window with a non-finite bound or a start after its end.
+
+    Raises:
+        Refusal: ``422 invalid_hour_window`` whose message names the refused bound.
+    """
     for name, bound in (("start_hours", start_hours), ("end_hours", end_hours)):
         if bound is not None and not math.isfinite(bound):
-            raise Refusal(RefusalKind.INVALID, text=f"{name} must be finite")
+            raise _hour_window_refusal(f"{name} must be finite")
     if start_hours is not None and end_hours is not None and start_hours > end_hours:
-        raise Refusal(
-            RefusalKind.INVALID, text="start_hours must be less than or equal to end_hours"
-        )
+        raise _hour_window_refusal("start_hours must be less than or equal to end_hours")

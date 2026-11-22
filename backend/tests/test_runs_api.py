@@ -1270,9 +1270,10 @@ class TestRunEndpointsWithMocks:
         )
 
         assert response.status_code == 422
-        assert response.json()["detail"] == (
-            "quality must be one of: good, suspect, bad (got 'questionable')"
-        )
+        assert response.json()["detail"] == {
+            "code": "invalid_quality_filter",
+            "message": "quality must be one of: good, suspect, bad (got 'questionable')",
+        }
 
     def test_compare_runs_returns_sparse_real_measurements(self):
         from app.api.endpoints.runs import compare_runs

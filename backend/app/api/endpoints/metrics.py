@@ -164,6 +164,10 @@ def _record_metric_change(
     )
 
 
+def _sub_metric_refusal(code: str, message: str) -> Refusal:
+    return Refusal(RefusalKind.INVALID, code, text=message, message=message)
+
+
 def _apply_sub_metrics(
     db: Session,
     parent_metric: MeasurementType,
@@ -172,15 +176,11 @@ def _apply_sub_metrics(
     parent_code = parent_metric.code
     codes = [sub_metric.code for sub_metric in sub_metrics]
     if len(codes) != len(set(codes)):
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Sub-metric codes must be unique.",
-        )
+        raise _sub_metric_refusal("sub_metric_codes_not_unique", "Sub-metric codes must be unique.")
 
     if parent_code in codes:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="A metric cannot be its own sub-metric.",
+        raise _sub_metric_refusal(
+            "sub_metric_self_reference", "A metric cannot be its own sub-metric."
         )
 
     child_metrics = (
@@ -194,9 +194,9 @@ def _apply_sub_metrics(
     child_metric_by_code = {metric.code: metric for metric in child_metrics}
     missing = [code for code in codes if code not in child_metric_by_code]
     if missing:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail=f"Unknown or inactive sub-metric codes: {', '.join(sorted(set(missing)))}",
+        raise _sub_metric_refusal(
+            "sub_metric_unknown",
+            f"Unknown or inactive sub-metric codes: {', '.join(sorted(set(missing)))}",
         )
 
     links = sorted(
@@ -384,10 +384,8 @@ def _stage_metric_update(
             metric.code,
             unmapped,
         )
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=f"Schema/model field mapping error: {unmapped}",
-        )
+        message = f"Schema/model field mapping error: {unmapped}"
+        raise Refusal(RefusalKind.INVALID, "metric_field_unmapped", text=message, message=message)
 
     _require_species_pairing(metric.quantity_kind, metric.species)
     has_changes = db.is_modified(metric)

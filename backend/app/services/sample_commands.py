@@ -111,7 +111,14 @@ def create_sample(
 def _measurement_type(db: Session, code: str) -> MeasurementType:
     metric = db.query(MeasurementType).filter(MeasurementType.code == code).first()
     if metric is None:
-        raise HTTPException(status_code=422, detail=f"Unknown measurement type code: {code}")
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "unknown_metric",
+                "message": f"Unknown measurement type code: {code}",
+                "metric": code,
+            },
+        )
     return metric
 
 

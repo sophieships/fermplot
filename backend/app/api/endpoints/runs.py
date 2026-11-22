@@ -38,7 +38,7 @@ from app.core.quality import (
     DEFAULT_QUALITY_FILTER,
     MeasurementQuality,
     normalize_quality_filter,
-    parse_quality_filter,
+    requested_quality_filter,
 )
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
@@ -143,7 +143,11 @@ from app.services.run_discovery import (
     run_sort_criteria,
     run_summary_query,
 )
-from app.services.run_summaries import parse_summary_columns, summarize_runs
+from app.services.run_summaries import (
+    parse_summary_columns,
+    summarize_runs,
+    summary_request_refusal,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -398,10 +402,7 @@ def get_run_summaries(
     must be indistinguishable, and a per-run 404 inside a batch would distinguish them.
     """
     if len(ids) > MAX_SUMMARY_RUNS:
-        raise HTTPException(
-            status_code=422,
-            detail=f"at most {MAX_SUMMARY_RUNS} run ids per request",
-        )
+        raise summary_request_refusal(f"at most {MAX_SUMMARY_RUNS} run ids per request")
     requested = parse_summary_columns(columns)
     candidates = [code.strip() for code in (sparkline or "").split(",") if code.strip()]
 
@@ -512,6 +513,7 @@ def compare_runs(
             raise HTTPException(
                 status_code=422,
                 detail={
+                    "code": "comparison_incompatible",
                     "message": "Comparison compatibility check failed",
                     "warnings": [warning.model_dump(mode="json") for warning in strict_warnings],
                 },
@@ -746,7 +748,7 @@ def get_run_data(
         except ValueError as exc:
             raise HTTPException(
                 status_code=422,
-                detail=str(exc),
+                detail={"code": "invalid_data_revision", "message": str(exc)},
                 headers={
                     **NO_STORE,
                     "Vary": RUN_DATA_PRIVATE_VARY,
@@ -773,13 +775,9 @@ def get_run_data(
     )
     response.headers["Vary"] = RUN_DATA_PRIVATE_VARY
 
-    try:
-        allowed_qualities = normalize_quality_filter(
-            parse_quality_filter(quality),
-            default=DEFAULT_QUALITY_FILTER,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    allowed_qualities = normalize_quality_filter(
+        requested_quality_filter(quality), default=DEFAULT_QUALITY_FILTER
+    )
 
     selected_metrics: list[str] | None = None
     if metrics is not None:
@@ -788,7 +786,13 @@ def get_run_data(
         for raw_metric in metrics:
             metric = raw_metric.strip()
             if not metric:
-                raise HTTPException(status_code=422, detail="metrics entries must not be blank")
+                raise HTTPException(
+                    status_code=422,
+                    detail={
+                        "code": "invalid_metric_filter",
+                        "message": "metrics entries must not be blank",
+                    },
+                )
             if metric not in seen_metrics:
                 selected_metrics.append(metric)
                 seen_metrics.add(metric)
@@ -945,7 +949,9 @@ def export_run_bundle(
     try:
         components = parse_bundle_components(include)
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=422, detail={"code": "invalid_export_components", "message": str(exc)}
+        ) from exc
     path = None
     try:
         with scientific_read_session(db.get_bind()) as snapshot:

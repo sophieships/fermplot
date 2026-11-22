@@ -6,12 +6,12 @@ from uuid import UUID
 
 import numpy as np
 from numpy.typing import NDArray
-from fastapi import HTTPException
 from sqlalchemy import SmallInteger, cast, func, literal, select
 from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace, scope_workspace_query
 from app.core.quality import DEFAULT_QUALITY_FILTER
+from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (
     CHANNEL_QUALITY_CODES,
     CurationAction,
@@ -40,6 +40,14 @@ from app.services.channel_fetch import fetch_stored_channels
 from app.services.channel_series import ChannelSeries, read_channel_series
 
 _SELECTED_CODES = [CHANNEL_QUALITY_CODES.index(name) for name in DEFAULT_QUALITY_FILTER]
+INVALID_RUN_SUMMARY_REQUEST = "invalid_run_summary_request"
+
+
+def summary_request_refusal(message: str) -> Refusal:
+    """Refuse a run summary request with ``422 invalid_run_summary_request`` and this message."""
+    return Refusal(
+        RefusalKind.INVALID, INVALID_RUN_SUMMARY_REQUEST, text=message, message=message
+    )
 
 
 def parse_summary_columns(
@@ -51,25 +59,20 @@ def parse_summary_columns(
     for spec in columns or []:
         parts = spec.split(":")
         if len(parts) != 3 or parts[0] != "metric":
-            raise HTTPException(
-                status_code=422,
-                detail="columns entries must look like metric:<code>:<aggregation>",
+            raise summary_request_refusal(
+                "columns entries must look like metric:<code>:<aggregation>"
             )
         _, code, aggregation = parts
         if not code.strip():
-            raise HTTPException(status_code=422, detail="columns entries need a metric code")
+            raise summary_request_refusal("columns entries need a metric code")
         if aggregation not in allowed:
-            raise HTTPException(
-                status_code=422,
-                detail=f"aggregation must be one of: {', '.join(allowed)}",
-            )
+            raise summary_request_refusal(f"aggregation must be one of: {', '.join(allowed)}")
         pair: tuple[str, RunSummaryAggregation] = (code.strip(), aggregation)
         if pair not in parsed:
             parsed.append(pair)
     if len(parsed) > MAX_SUMMARY_COLUMNS:
-        raise HTTPException(
-            status_code=422,
-            detail=f"at most {MAX_SUMMARY_COLUMNS} metric columns per request",
+        raise summary_request_refusal(
+            f"at most {MAX_SUMMARY_COLUMNS} metric columns per request"
         )
     return parsed
 

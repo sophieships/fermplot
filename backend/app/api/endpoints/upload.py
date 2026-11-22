@@ -140,7 +140,9 @@ def _resolve_effective_timezone(
         try:
             validate_iana_timezone(requested_timezone)
         except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
+            raise HTTPException(
+                status_code=422, detail={"code": "upload_timezone_invalid", "message": str(exc)}
+            ) from exc
     return requested_timezone
 
 

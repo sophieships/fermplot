@@ -31,8 +31,9 @@ This contract covers `POST /api/runs/compare`, the backend
   missing series and emit `missing_phase` warnings in warn mode.
 - `requested_unit` is optional. The endpoint does not convert values; incompatible or
   unhandled requested units emit `unsafe_conversion` warnings.
-- `compatibility_mode` defaults to `warn`. `strict` returns HTTP 422 when comparison
-  compatibility warnings would otherwise be emitted.
+- `compatibility_mode` defaults to `warn`. `strict` returns
+  `422 {"code": "comparison_incompatible", "message": ..., "warnings": [...]}` when
+  comparison compatibility warnings would otherwise be emitted; `warnings` lists them.
 - Returned `series` entries are sparse per run and metric. Each series carries its
   points as equal-length columns named as on `RunDataVariable`: `observation_origins`,
   `times`, `values`, `qualities` and `gap_after`, plus `timestamps`, the persisted
