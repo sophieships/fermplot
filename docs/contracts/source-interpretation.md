@@ -230,7 +230,13 @@ concrete persistence and transition rules.
   "derived_hours", "message"}`, writing nothing. A phase whose derived and
   supplied relative bounds run backwards is `422 invalid_process_phase`. On a
   run without an origin both values are stored as supplied. Assay ingestion
-  derives only absent sample hours and keeps hours its file supplied.
+  derives only absent sample hours and keeps hours its file supplied. On a run
+  with an origin, an assay row that gives both `sample_time_hours` and
+  `sample_timestamp` more than 1e-3 h apart refuses the file with
+  `time_inconsistent` before any sample or result is written. Its context names
+  the `row`, the `sample_code`, the supplied hours (`column`
+  `sample_time_hours`, `value`), the `sample_timestamp` and the
+  `timestamp_hours` of that timestamp after the origin.
   A rebase restates the hours of every phase and sample that has an absolute
   instant. A phase or sample with only relative hours is already in the run's
   frame and is left alone.

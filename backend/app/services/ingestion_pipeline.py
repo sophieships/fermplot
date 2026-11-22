@@ -73,6 +73,7 @@ from app.services.assay_csv import (
     AssayCSVError,
     ResolvedSampleMetadata,
     parse_assay_csv,
+    refuse_inconsistent_times,
     resolve_sample_metadata,
     summarize_assay_csv,
 )
@@ -1576,7 +1577,14 @@ class IngestionPipeline:
                 str(exc), code=exc.code, context=exc.context
             ) from exc
 
-        self._db.query(Run).filter(Run.id == run_id).with_for_update().one()
+        origin = self._db.execute(
+            select(Run.origin_ts_utc).where(Run.id == run_id).with_for_update()
+        ).scalar_one()
+        try:
+            refuse_inconsistent_times(rows, origin)
+        except AssayCSVError as exc:
+            self._fail_step(job, step, str(exc), code=exc.code, context=exc.context)
+            raise CodedIngestionInputError(str(exc), code=exc.code, context=exc.context) from exc
         source = self._db.get(DataSource, data_source_id)
         if source is None:
             raise ValueError("Assay ingestion requires its recorded data source")

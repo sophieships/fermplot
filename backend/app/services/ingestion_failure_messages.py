@@ -43,6 +43,7 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
         "assay_header_empty": "The assay file has a blank column heading.",
         "assay_duplicate_result": "The file repeats a result for one sample and analyte.",
         "assay_sample_metadata_conflict": "A sample conflicts with existing source metadata.",
+        "time_inconsistent": "A sample's hours and timestamp disagree.",
         "attempt_lease_expired": "The worker running this ingestion stopped.",
         "scientific_catalogue_changed": (
             "Metric or unit definitions changed during ingestion. The attempt can be retried."
@@ -223,6 +224,11 @@ def _named_refusal_message(code: str, detail: Mapping[str, object]) -> str | Non
         return (
             f"{where}: time {_quoted(detail.get('value'))} is earlier than "
             f"{_quoted(detail.get('previous_value'))} in row {detail['previous_row']}."
+        )
+    if code == "time_inconsistent":
+        return (
+            f"{where}: {detail.get('value')} h, but its timestamp is "
+            f"{detail.get('timestamp_hours')} h after the run origin."
         )
     return _layout_cell_message(code, where, detail)
 

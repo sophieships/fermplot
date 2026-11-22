@@ -178,6 +178,7 @@ def test_step_assay_ingest_coalesces_compatible_sample_metadata(monkeypatch, wri
     }
     pipeline = IngestionPipeline(MagicMock())
     pipeline._db.query.return_value.filter.return_value.one_or_none.return_value = None
+    pipeline._db.execute.return_value.scalar_one.return_value = None
     monkeypatch.setattr(
         pipeline,
         "_resolve_assay_lookups",
