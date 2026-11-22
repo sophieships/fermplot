@@ -1,4 +1,4 @@
-"""A job thread outlasts a heartbeat or refusal poll that a held row blocks."""
+"""A job thread outlasts, or refuses busy on, a row another session holds."""
 
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
@@ -8,14 +8,16 @@ import pytest
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from app.models.domain import Job
+from app.models.domain import Job, Workspace
 from app.workers.attempt_updates import CONTROL_LOCK_TIMEOUT_MS
 from app.workers.job_queue import JobRefused
 from tests.response_fixtures import (
     _queued_jobs,
+    claimed_job,
     response_job,
     response_job_loop,
     response_kind,
+    run_claimed,
     wait_until,
 )
 from tests.response_fixtures import responses as responses
@@ -75,3 +77,22 @@ def test_heartbeat_blocked_by_a_held_job_row_is_a_missed_beat(responses, tmp_pat
             finish.set()
         assert running.result(timeout=30) is True
     assert _job(client, job_id) == ("failed", "storage_refused", 1)
+
+
+def test_a_job_whose_workspace_row_is_held_refuses_busy_instead_of_waiting(
+    responses, guarded_database, tmp_path
+):
+    engine, claim = claimed_job(responses)
+    with Session(engine) as holder, ThreadPoolExecutor(max_workers=1) as workers:
+        holder.execute(
+            select(Workspace.id).where(Workspace.id == claim.workspace_id).with_for_update()
+        ).one()
+        attempt = workers.submit(
+            run_claimed, claim, database_url=guarded_database.database_url, storage_root=tmp_path
+        )
+        try:
+            refused = attempt.result(timeout=CONTROL_LOCK_TIMEOUT_MS / 1000 + 15)
+        finally:
+            holder.rollback()
+
+    assert refused.code == "busy_contention"
