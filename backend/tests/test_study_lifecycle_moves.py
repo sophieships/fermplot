@@ -1,5 +1,6 @@
 """Lifecycle moves made by binding, moving in and classifying a legacy study."""
 
+from datetime import timezone
 from uuid import UUID, uuid4
 
 import pytest
@@ -34,10 +35,12 @@ def _start_evidence(client, engine, experiment_id):
         )
         audit = db.query(AuditLog).filter(AuditLog.id == change.audit_log_id).one()
         receipt = db.get(CommandReceipt, change.receipt_id)
+        started_at = db.get(Experiment, UUID(experiment_id)).started_at
         return {
             "before": {field: change.before_snapshot[field] for field in _START_FIELDS},
             "after_status": change.after_snapshot["status"],
-            "after_started_at": change.after_snapshot["started_at"] is not None,
+            "after_started_at": change.after_snapshot["started_at"]
+            == started_at.astimezone(timezone.utc).isoformat(),
             "read_status": read["status"],
             "read_started": read["started_at"] is not None,
             "change_revision": str(change.record_revision) == read["record_revision"],
@@ -56,6 +59,7 @@ def test_bind_and_move_in_record_the_start_the_start_command_records(planning):
     expected = _start_evidence(client, engine, started)
     assert expected["before"] == {"status": "planned", "started_at": None}
     assert expected["after_status"] == expected["read_status"] == "active"
+    assert expected["after_started_at"] is True
     runs = _execution_rows(engine, statuses=("completed", "completed"))
     binding = _binding_command(
         client, bound, {"bindings": [{"run_id": runs[0], "unit": {"sample_role": "control"}}]}

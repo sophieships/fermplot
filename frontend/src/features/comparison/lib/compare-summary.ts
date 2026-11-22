@@ -29,14 +29,16 @@ export interface CompareSample {
   quality: Quality;
 }
 
+function isSummaryReading(sample: CompareSample): sample is CompareSample & { value: number } {
+  return sample.quality !== 'bad' && sample.value !== null && Number.isFinite(sample.value);
+}
+
 /** The `last:v1` final reading: good or suspect readings with a value, at the latest such time. */
 function finalReading(samples: readonly CompareSample[]): { value: number | null; count: number } {
   let final: CompareSample | null = null;
   let count = 0;
   for (const sample of samples) {
-    if (sample.quality === 'bad' || sample.value === null || !Number.isFinite(sample.value)) {
-      continue;
-    }
+    if (!isSummaryReading(sample)) continue;
     if (final === null || sample.timeHours > final.timeHours) {
       final = sample;
       count = 1;
@@ -45,7 +47,7 @@ function finalReading(samples: readonly CompareSample[]): { value: number | null
   return { value: count === 1 && final ? final.value : null, count };
 }
 
-/** The `event_value:v1` nearest reading: readings with a value, at the least distance from `at` hours. */
+/** The `event_value:v1` nearest reading: good or suspect readings with a value, at the least distance from `at` hours. */
 function nearestReading(
   samples: readonly CompareSample[],
   at: number
@@ -54,7 +56,7 @@ function nearestReading(
   let bestDistance = Number.POSITIVE_INFINITY;
   let count = 0;
   for (const sample of samples) {
-    if (sample.value === null || !Number.isFinite(sample.value)) continue;
+    if (!isSummaryReading(sample)) continue;
     const distance = Math.abs(sample.timeHours - at);
     if (distance < bestDistance) {
       nearest = sample;
@@ -72,14 +74,14 @@ export function columnTieCount(samples: readonly CompareSample[], column: Compar
   return 1;
 }
 
-/** The aggregation's value, or null. Nulls are skipped, not counted; `at t` takes the nearest sample and never interpolates. */
+/** The aggregation's value, or null. Bad readings and nulls are skipped, not counted; `at t` takes the nearest sample and never interpolates. */
 export function aggregateSamples(
   samples: readonly CompareSample[],
   column: CompareColumn
 ): number | null {
   const values: number[] = [];
   for (const sample of samples) {
-    if (sample.value !== null && Number.isFinite(sample.value)) values.push(sample.value);
+    if (isSummaryReading(sample)) values.push(sample.value);
   }
   if (values.length === 0) return null;
 
