@@ -77,11 +77,11 @@ def _batch(db, historical):
     return batches[0]
 
 
-def _apply(db, batch, plan, *, repair=False):
+def _apply(db, batch, plan, *, repair=False, deadline=None):
     return apply_readiness_batch(
         db, batch, plan, expected_digest=readiness_digest(batch.model_dump(mode="json")),
         ctx=AuditContext(actor_name="Readiness test", source="test"), reason="Reviewed synthetic evidence", enqueue_repair=repair,
-        deadline=monotonic() + 10,
+        deadline=monotonic() + 10 if deadline is None else deadline,
     )
 
 
@@ -163,6 +163,19 @@ def test_apply_whose_audit_fails_commits_nothing(historical, rejecting_audit, mo
         assert db.scalar(
             select(func.count()).select_from(AuditLog).where(AuditLog.target_id == str(run_id))
         ) == 0
+
+
+def test_an_apply_past_its_deadline_commits_nothing(historical):
+    run_id, _, plan = historical
+    with SessionLocal() as db:
+        batch = _batch(db, historical)
+        before_apply = db.get(Run, run_id).data_revision
+        db.rollback()
+        with pytest.raises(TimeoutError, match="deadline"):
+            _apply(db, batch, plan, deadline=monotonic())
+        db.rollback()
+        assert _channel(db, run_id).unit_review is None
+        assert db.get(Run, run_id).data_revision == before_apply
 
 
 def test_queued_repair_is_contained_until_a_new_generation_succeeds(historical):
@@ -361,7 +374,18 @@ def test_a_point_override_after_the_inventory_refuses_the_apply(historical):
         assert _channel(db, run_id).unit_review is None
 
 
-def test_a_version_1_manifest_is_refused(historical, monkeypatch, tmp_path):
+@pytest.mark.parametrize(
+    ("change", "refusal"),
+    [
+        (lambda manifest: {"schema_version": 1}, "Input should be 2"),
+        (
+            lambda manifest: {"observations": manifest["observations"] * 2},
+            "Observation identities must be unique",
+        ),
+    ],
+    ids=["version-1", "repeated-observation"],
+)
+def test_a_malformed_manifest_is_refused(historical, monkeypatch, tmp_path, change, refusal):
     from pydantic import ValidationError
 
     from app.db.database import engine
@@ -369,7 +393,8 @@ def test_a_version_1_manifest_is_refused(historical, monkeypatch, tmp_path):
 
     run_id, workspace_id, plan = historical
     with SessionLocal() as db:
-        manifest = _batch(db, historical).model_dump(mode="json") | {"schema_version": 1}
+        batch = _batch(db, historical).model_dump(mode="json")
+    manifest = batch | change(batch)
     (tmp_path / "plan.json").write_text(plan.model_dump_json())
     (tmp_path / "manifest.json").write_text(json.dumps(manifest))
     monkeypatch.setenv("MIGRATION_DATABASE_URL", engine.url.render_as_string(hide_password=False))
@@ -379,7 +404,7 @@ def test_a_version_1_manifest_is_refused(historical, monkeypatch, tmp_path):
         "--expected-digest", readiness_digest(manifest), "--actor", "Readiness test",
         "--reason", "Reviewed synthetic evidence",
     ])
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValidationError, match=refusal):
         main()
     with SessionLocal() as db:
         assert _channel(db, run_id).unit_review is None
