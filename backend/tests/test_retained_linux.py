@@ -156,6 +156,40 @@ def test_linux_operator_mounts_shared_lock_parent_and_host_private_evidence(
     assert popen.call_args.kwargs["env"].get("IMAGE_DIGEST") == digest
 
 
+def test_a_failed_invocation_terminates_the_coordinator_it_started(tmp_path, monkeypatch):
+    import io
+    import os
+
+    tmp_path.chmod(0o700)
+    reader, writer = os.pipe()
+    os.write(writer, f"{retained_client.PREFIX}{json.dumps({'id': 'x'})}\n".encode())
+    os.close(writer)
+    process = Mock(stdin=io.BytesIO(), stdout=os.fdopen(reader, "rb"), returncode=None)
+    process.poll.return_value = None
+    monkeypatch.setattr(retained_linux.subprocess, "Popen", Mock(return_value=process))
+    monkeypatch.setattr(retained_linux, "image_identity", lambda _: "sha256:" + "a" * 64)
+    monkeypatch.setattr(retained_linux, "registry_digest", lambda _: None)
+    monkeypatch.setattr(retained_linux, "remove_owned_container", Mock())
+    try:
+        with pytest.raises(ValueError, match="invalid retained client request"):
+            retained_linux.run_linux(
+                module="app.db.retained_backup",
+                arguments=[],
+                environment={"MIGRATION_DATABASE_URL": URL},
+                evidence=tmp_path,
+                storage_volume="owned",
+                tmpfs=False,
+                app_image="owned-backend",
+                pg_image="postgres:16-alpine",
+                network="bridge",
+                window_seconds=10,
+            )
+    finally:
+        process.stdout.close()
+    process.terminate.assert_called_once_with()
+    process.wait.assert_called_once_with(timeout=5)
+
+
 @pytest.mark.parametrize(
     ("reference", "repo_digests", "expected"),
     [

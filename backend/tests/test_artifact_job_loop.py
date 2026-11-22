@@ -20,7 +20,7 @@ from app.models.domain import (
     ScientificPreparationAdmission,
 )
 from app.services import artifact_requests
-from app.workers import job_queue
+from app.workers import artifact_control, job_queue
 from app.workers.artifact_control import ARTIFACT_KIND, run_attempt
 from app.workers.attempt_updates import control_engine
 from app.workers.job_queue import JobRefused, transact
@@ -32,6 +32,7 @@ from tests.artifact_fixtures import (
     _detail,
     _timeseries_spec,
     claim_materialization,
+    materialize,
 )
 from tests.artifact_fixtures import series_study as series_study
 from tests.response_fixtures import started_thread
@@ -295,3 +296,21 @@ def test_a_request_command_that_rolls_back_leaves_neither_request_nor_job(
     with Session(series_study.engine) as db:
         assert db.query(Job).count() == db.query(ArtifactMaterializationRequest).count() == 1
         assert db.query(ArtifactMaterialization).count() == 1
+
+
+def test_publication_starts_after_the_job_forgets_its_snapshot_backend(series_study, monkeypatch):
+    _queued(series_study)
+    registered = []
+    publish = artifact_control.publish_materialization
+
+    def observed(db, claim, prepared):
+        with Session(series_study.engine) as other:
+            job = other.get(Job, claim.job_id)
+            registered.append((job.backend_pid, job.backend_start, job.backend_application_name))
+        return publish(db, claim, prepared)
+
+    monkeypatch.setattr(artifact_control, "publish_materialization", observed)
+    claim = claim_materialization(series_study.engine)
+
+    assert materialize(claim, series_study.engine) is None
+    assert registered == [(None, None, None)]
