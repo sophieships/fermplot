@@ -14,16 +14,17 @@ from app.core.clock import utc_now
 from app.core.digests import ASCII_SPACED, canonical_bytes
 
 DraftStatus = Literal["submitted", "committed", "refused"]
+DraftOperation = Literal["templates.instantiate", "artifacts.create", "boards.create"]
 
 
 class DraftKeyReused(Exception):
     """The draft key already names a different command."""
 
 
-def command_identity(template_key: str, bindings: dict[str, Any]) -> str:
-    """Return the canonical JSON that identifies one draft command's body."""
+def command_identity(operation: str, arguments: dict[str, Any]) -> str:
+    """Return the canonical JSON that identifies one draft command: its operation and body."""
     return canonical_bytes(
-        {"template_key": template_key, "bindings": bindings}, ASCII_SPACED
+        {"operation": operation, "arguments": arguments}, ASCII_SPACED
     ).decode()
 
 
@@ -32,8 +33,8 @@ class DraftCommand:
     """One draft command: what was sent and, once known, how the API answered."""
 
     key: str
-    template_key: str
-    bindings: dict[str, Any]
+    operation: DraftOperation
+    arguments: dict[str, Any]
     submitted_at: datetime
     status: DraftStatus = "submitted"
     receipt: dict[str, Any] | None = None
@@ -44,7 +45,7 @@ class DraftCommand:
     @property
     def identity(self) -> str:
         """Return the canonical body this key was first used with."""
-        return command_identity(self.template_key, self.bindings)
+        return command_identity(self.operation, self.arguments)
 
 
 class CommandJournal:
@@ -53,23 +54,26 @@ class CommandJournal:
     def __init__(self) -> None:
         self._entries: dict[str, DraftCommand] = {}
 
-    def open(self, key: str, template_key: str, bindings: dict[str, Any]) -> DraftCommand:
+    def open(
+        self, key: str, operation: DraftOperation, arguments: dict[str, Any]
+    ) -> DraftCommand:
         """Record a draft command before it is sent, or resume the entry the key names.
 
         Raises:
-            DraftKeyReused: The key names a submitted or committed command with a
-                different body; a refused command may be reissued with new bindings.
+            DraftKeyReused: The key names a submitted or committed command of another
+                operation or with a different body; a refused command may be reissued
+                with new arguments.
         """
         existing = self._entries.get(key)
         if existing is not None and existing.status != "refused":
-            if existing.identity != command_identity(template_key, bindings):
+            if existing.identity != command_identity(operation, arguments):
                 raise DraftKeyReused(key)
             existing.attempts += 1
             return existing
         entry = DraftCommand(
             key=key,
-            template_key=template_key,
-            bindings=bindings,
+            operation=operation,
+            arguments=arguments,
             submitted_at=utc_now(),
         )
         self._entries[key] = entry

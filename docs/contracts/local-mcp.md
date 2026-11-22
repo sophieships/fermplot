@@ -32,9 +32,10 @@ A value that is not an `fp_` secret — a session JWT, a cookie value, a legacy 
 is refused at startup, before any request is built. The adapter never reads a cookie jar,
 never sends `Cookie`, never follows a redirect (a 3xx is a refusal), and never fetches a
 URL a response names: the human link is built from `FERMPLOT_APP_ORIGIN` and the board
-identity in the receipt, not from a `Location` header.
+identity in the receipt, not from a `Location` header, and the Compare link from the same
+origin and the run ids and metric codes the agent passes.
 
-## The eight tools
+## The thirteen tools
 
 Exactly these tools exist; an unknown tool name is refused by the SDK. Their curated
 definitions, JSON schemas and the agent guide are generated into `docs/contracts/mcp/`
@@ -49,16 +50,25 @@ committed copies are stale.
 | `list_templates` | `GET /api/templates` | Immutable starter templates and their typed slots |
 | `query_science` | `POST /api/scientific-queries[/estimate]` | One typed query or its estimate; no persistence |
 | `preview_evidence` | `POST /api/templates/{key}/preview` | Whole-template ephemeral evidence; 422 refusals become repair diagnostics |
-| `create_draft_evidence` | `POST /api/templates/{key}/instantiate`, `GET /api/boards/{board_id}` | Idempotent draft board under the caller's `draft_key`, the board with its attribution and the human link |
-| `get_operation` | the same two routes | Durable outcome of a draft command by `draft_key`; a lost response is recovered by replaying the same key |
+| `find_artifacts` | `GET /api/artifacts`, `GET /api/artifacts/{artifact_id}`, `GET /api/artifact-materializations/{materialization_id}` | A filtered page of artifacts, one artifact with its head evidence, or one saved materialization: the ids a board item or a citation names |
+| `preview_artifact` | `POST /api/artifacts/preview` | One unsaved artifact spec's ephemeral evidence; 422 refusals become repair diagnostics |
+| `get_compare_link` | none | The human Compare link for up to 12 runs and optional metric codes; sends no request |
+| `create_draft_evidence` | `POST /api/templates/{key}/instantiate`, `GET /api/boards/{board_id}` | Idempotent draft board from a template under the caller's `draft_key`, the board with its attribution and the human link |
+| `create_draft_artifact` | `POST /api/artifacts` (inline preparation only), `GET /api/artifacts/{artifact_id}` | Idempotent draft artifact and its first materialization under the caller's `draft_key`, with its head evidence |
+| `create_draft_board` | `POST /api/boards`, `GET /api/boards/{board_id}` | Idempotent draft board, `grid` or `document`, with items, layout and narrative citations, the board and the human link |
+| `get_operation` | the three create routes and the two reads after them | Durable outcome of a draft command by `draft_key`; a lost response is recovered by replaying the same key |
 
 The complete set of operations the adapter can ever issue is the `ROUTES` table in
 `app/mcp/client.py`; a unit test holds it equal to the delegated route policy. No
-tool publishes, exports, mutates science, edits boards or manages credentials.
+tool publishes, exports, mutates science, edits boards or manages credentials. The
+adapter never calls `PUT /api/boards/{board_id}`, artifact versions or refresh, any
+archive, publication or export route, or `preparation: "async"`; an agent revises by
+drafting new artifacts and a new board.
 
 Tool inputs are closed transport models in `app/mcp/schemas.py` that mirror
-`SeriesQuery`, `ResponsesQuery`, `TableQuery` and `TemplateBindings` field for field; a
-unit test holds each mirror to its API model's JSON schema. Cross-field rules are not
+`SeriesQuery`, `ResponsesQuery`, `TableQuery`, `TemplateBindings`, the four artifact specs
+(`TimeseriesSpec`, `ResponseTableSpec`, `KpiSpec`, `MarkdownSpec`) and `BoardCreate`
+field for field; a unit test holds each mirror to its API model's JSON schema. Cross-field rules are not
 duplicated: the API refuses and the refusal is returned. Outputs are the API's own
 response bodies, unchanged, under the tool's structured content.
 
@@ -78,18 +88,28 @@ schema does not declare is refused before any request is sent.
 
 ## Draft commands and lost responses
 
-`create_draft_evidence` records the command in an in-process journal before sending it,
-with the caller's `draft_key` as the API `Idempotency-Key`. The API's command receipt is
-the durable record; the journal only remembers what was sent. If no response arrives the
-tool returns `response_lost` and `get_operation(draft_key)` repeats the identical command,
-so the API replays its receipt (`Command-Replayed: true`) and one key yields one board.
-A `draft_key` reused with different bindings is refused locally while the first command is
-outstanding or committed, and by the API as `409 idempotency_key_mismatch` otherwise.
-A refused command releases its key so the agent can repair the bindings and resubmit.
+`create_draft_evidence`, `create_draft_artifact` and `create_draft_board` record the
+command in an in-process journal before sending it, with the caller's `draft_key` as the
+API `Idempotency-Key`. A journal entry holds the API operation (`templates.instantiate`,
+`artifacts.create` or `boards.create`) and the exact arguments sent. The API's command
+receipt is the durable record; the journal only remembers what was sent. If no response
+arrives the tool returns `response_lost` and `get_operation(draft_key)` dispatches on the
+recorded operation and repeats the identical command, so the API replays its receipt
+(`Command-Replayed: true`) and one key yields one artifact or one board. A `draft_key`
+reused for another operation or with different arguments is refused locally while the
+first command is outstanding or committed, and by the API as
+`409 idempotency_key_mismatch` otherwise. A refused command releases its key so the agent
+can repair the arguments and resubmit, under any of the three operations.
 
 After a process restart the journal is empty: `get_operation` answers
-`unknown_operation` and the agent repeats `create_draft_evidence` with the same key, which
+`unknown_operation` and the agent repeats the same create call with the same key, which
 the API replays. There is no `GET /api/operations/{id}` in this build.
+
+`create_draft_artifact` sends `preparation: "inline"`, so the artifact has its first
+materialization when the command commits. Its result carries the receipt, `artifact_id`,
+and, from the artifact read that follows, `head_materialization_id`: the id a
+`markdown:v1` citation node and a board citation name. A refused read is reported as
+`artifact_refusal` beside the receipt, as `board_refusal` is for a board.
 
 ## Delegated draft authority (2026-09-07)
 
@@ -98,10 +118,13 @@ operations. The adapter needs `GET /api/templates`, `GET /api/templates/{key}`
 (`templates:read`, either resource mode), `POST /api/templates/{key}/preview`
 (`templates:read`, workspace mode), `POST /api/templates/{key}/instantiate`
 (`templates:read` and `artifacts:draft`, workspace mode) and
-`GET /api/boards/{board_id}` (`artifacts:read`, workspace mode).
-The API also allows artifact drafting and board creation/editing with
-`artifacts:draft`; the adapter does not call those commands. See
-[delegated credentials](delegated-credentials.md#draft-evidence).
+`GET /api/boards/{board_id}` (`artifacts:read`, workspace mode). It also calls
+`POST /api/artifacts/preview`, `POST /api/artifacts` and `POST /api/boards`
+(`artifacts:draft`, workspace mode) and `GET /api/artifacts`,
+`GET /api/artifacts/{artifact_id}` and
+`GET /api/artifact-materializations/{materialization_id}` (`artifacts:read`, workspace
+mode). The API also allows board editing with `artifacts:draft`; the adapter does not
+call it. See [delegated credentials](delegated-credentials.md#draft-evidence).
 
 The artifact and board authority checks admit `credential_kind = 'delegated' AND
 principal_type = 'user' AND session_id IS NULL AND credential_expires_at IS NOT NULL
@@ -118,10 +141,14 @@ unchanged; `credential_kind` distinguishes delegated work from the human's own s
 signed-in scientist minted, including an in-flight read withheld by a concurrent
 revocation, the `private, no-store` header on every refusal, `409
 idempotency_key_mismatch` on a reused key, and recovery through `get_operation`.
+`tests/test_mcp_drafting.py` drafts a grid board through MCP alone under a credential
+holding only `artifacts:read` and `artifacts:draft`: an overlay of six runs, two KPIs, a
+response table and a narrative citing the overlay. It also recovers a lost artifact
+create and a lost board create through `get_operation` with no second row.
 
 ## Review amendments (2026-09-07)
 
-The following rules apply to the nine routes and eight tools.
+The following rules apply to every route and tool.
 
 - **Template keys are bounded.** `template_key` is `TemplateKey` in `app/mcp/schemas.py`:
   one catalogue key of the shape `StarterTemplate.key` uses in
@@ -136,11 +163,11 @@ The following rules apply to the nine routes and eight tools.
   `get_operation` repeats the identical command so the API replays its receipt. Only a
   definitive rejection (any other 4xx, including `409 idempotency_key_mismatch` and
   `409 inputs_changed`) marks the entry `refused` and releases the key.
-- **Receipt before board.** `create_draft_evidence` and `get_operation` return `status`,
-  `operation_id`, `receipt`, `board_id` and `human_link` from the receipt; the board read
-  that follows is best effort: `board` on success, otherwise `board: null` and the refusal
-  under `board_refusal`. A credential holding `templates:read` and `artifacts:draft`
-  without `artifacts:read` still hands the agent the link.
+- **Receipt before board.** `create_draft_evidence`, `create_draft_board` and
+  `get_operation` return `status`, `operation`, `operation_id`, `receipt`, `board_id` and
+  `human_link` from the receipt; the board read that follows is best effort: `board` on
+  success, otherwise `board: null` and the refusal under `board_refusal`. A credential
+  holding `artifacts:draft` without `artifacts:read` still hands the agent the link.
 - **The credential is discarded after the first 401.** `DelegatedCredential`
   (`app/mcp/settings.py`) is the secret's only holder: the launcher takes it out of
   `os.environ` at startup, `AdapterSettings` no longer carries it, and the first
@@ -184,8 +211,8 @@ command, so after a submission a `401` joins `409 command_busy` and the gateway
 body, the refusal carries `operation_id`, and a different body under the same key is
 `draft_key_reused`. The credential is still discarded, so `get_operation` answers
 `credential_unusable` with the `operation_id` instead of replaying. The repair is to
-restart the adapter with a new credential from the same human and repeat
-`create_draft_evidence` with the same key and bindings: the API replays the receipt if
+restart the adapter with a new credential from the same human and repeat the same
+create call with the same key and arguments: the API replays the receipt if
 the command committed, and otherwise runs it or refuses it definitively. A draft whose
 credential was already discarded before it was first sent is still `refused`, since
 nothing reached the API.

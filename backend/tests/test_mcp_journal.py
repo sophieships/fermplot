@@ -223,18 +223,25 @@ def test_an_unknown_operation_points_back_at_the_idempotent_command():
     assert recorder.requests == []
 
 
-def test_a_draft_key_names_one_body_until_the_api_refuses_it():
+def test_a_draft_key_names_one_operation_and_body_until_the_api_refuses_it():
     journal = CommandJournal()
-    journal.open("draft-0001", "run-comparison:v1", {"title": "A"})
+    journal.open("draft-0001", "artifacts.create", {"spec": {"title": "A"}})
 
     with pytest.raises(DraftKeyReused):
-        journal.open("draft-0001", "run-comparison:v1", {"title": "B"})
-    same = journal.open("draft-0001", "run-comparison:v1", {"title": "A"})
+        journal.open("draft-0001", "artifacts.create", {"spec": {"title": "B"}})
+    with pytest.raises(DraftKeyReused):
+        journal.open("draft-0001", "boards.create", {"spec": {"title": "A"}})
+    same = journal.open("draft-0001", "artifacts.create", {"spec": {"title": "A"}})
     assert same.attempts == 2
 
-    journal.refuse("draft-0001", {"code": "template_binding_incomplete"})
-    reissued = journal.open("draft-0001", "run-comparison:v1", {"title": "B"})
-    assert (reissued.status, reissued.bindings, reissued.attempts) == ("submitted", {"title": "B"}, 1)
+    journal.refuse("draft-0001", {"code": "invalid_artifact_request"})
+    reissued = journal.open("draft-0001", "boards.create", {"board": {"title": "B"}})
+    assert (reissued.status, reissued.operation, reissued.arguments, reissued.attempts) == (
+        "submitted",
+        "boards.create",
+        {"board": {"title": "B"}},
+        1,
+    )
 
 
 def test_a_401_after_submission_keeps_the_draft_unknown_and_its_key_held():
@@ -255,7 +262,7 @@ def test_a_401_after_submission_keeps_the_draft_unknown_and_its_key_held():
     )
 
     assert (withheld["code"], withheld["operation_id"]) == ("invalid_token", "draft-0001")
-    assert "same bindings" in withheld["repair"]
+    assert "repeat create_draft_evidence with this draft_key" in withheld["repair"]
     assert (pending["code"], pending["operation_id"]) == ("credential_unusable", "draft-0001")
     assert journal.get("draft-0001").status == "submitted"
     assert replaced["code"] == "draft_key_reused"
