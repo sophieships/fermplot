@@ -5,7 +5,6 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any, Literal
 
-from enum import StrEnum
 
 from sqlalchemy import (
     BigInteger,
@@ -31,18 +30,9 @@ from sqlalchemy.sql import text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.payload_limits import SCIENTIFIC_PAYLOAD_BYTES
+from app.core.response_objective import ResponseObjective
 from app.models.base import Base
 from app.models.core import vocabulary_check
-
-
-class ResponseObjective(StrEnum):
-    """Presentation and eligibility context of a response; never a numerical method."""
-
-    DESCRIPTIVE = "descriptive"
-    MAXIMIZE = "maximize"
-    MINIMIZE = "minimize"
-    TARGET = "target"
-    WITHIN_RANGE = "within_range"
 
 
 INITIATING_AUTHORITY_CHECK = (

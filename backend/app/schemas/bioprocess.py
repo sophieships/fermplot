@@ -10,7 +10,7 @@ from app.core.quality import MeasurementQuality
 from app.models.domain import UnitResolutionState
 from app.schemas.runs import FiniteFloat
 from app.schemas.source_profile_matches import SourceProfileReference
-from app.services.run_data_revisions import DataRevision
+from app.schemas.data_revision import DataRevision
 
 
 class AmbiguousResolution(BaseModel):

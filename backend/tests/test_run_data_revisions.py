@@ -11,10 +11,8 @@ from sqlalchemy import Engine, create_engine, event, text
 from sqlalchemy.orm import Session
 
 from app.models.domain import Workspace
-from app.services.run_data_revisions import (
-    RunDataRevision,
-    bump_run_data_revisions,
-)
+from app.schemas.data_revision import RunDataRevision
+from app.services.run_data_revisions import bump_run_data_revisions
 
 _POSTGRES_BIGINT_MAX = 2**63 - 1
 

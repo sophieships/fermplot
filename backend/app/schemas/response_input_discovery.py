@@ -10,7 +10,7 @@ from app.core.listing import OffsetPage
 from app.core.run_status import RunStatusValue
 from app.schemas.catalogue_readiness import RateApproval, RateUnitPin
 from app.schemas.common import ClosedStrict, Revision
-from app.schemas.metrics import MeasurementCategoryType
+from app.core.measurement_category import MeasurementCategoryType
 from app.schemas.series import NativeOrigin
 
 

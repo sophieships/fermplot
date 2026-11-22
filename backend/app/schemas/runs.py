@@ -19,9 +19,9 @@ from app.core.quality import MeasurementQuality
 from app.core.run_status import RunPatchStatus, RunStatusValue
 from app.core.timezone import validate_iana_timezone
 from app.schemas.common import CommandReceiptRead, Digest
-from app.schemas.metrics import MeasurementCategoryType
+from app.core.measurement_category import MeasurementCategoryType
 from app.schemas.samples import AssayResultRead, SampleRead
-from app.services.run_data_revisions import DataRevision, RunDataRevision, parse_data_revision_wire
+from app.schemas.data_revision import DataRevision, RunDataRevision, parse_data_revision_wire
 from app.schemas.series import ObservationOrigin, SeriesDescriptor, SeriesRepresentation
 
 RunComparisonAlignmentMode = Literal["relative", "absolute"]
