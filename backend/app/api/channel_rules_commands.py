@@ -7,7 +7,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.ingestion_queue import queue_reprocess, refuse_active_generation
+from app.api.ingestion_queue import refuse_active_generation
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (
     AcquisitionSourceSegment,
@@ -24,6 +24,7 @@ from app.services.clock_alignment import visible_data_source
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.ingestion_pipeline import KEPT_MAPPING
 from app.services.source_profiles import approved_revision
+from app.workers.ingestion import enqueue_audited_reprocess_job
 
 APPLY_OPERATION = "data_source.channel_rules.apply"
 UNPROFILED = "channel_rules_source_unprofiled"
@@ -104,5 +105,5 @@ def apply_channel_rules(
         workspace_id=context.workspace_id,
         strict=True,
     )
-    job = queue_reprocess(db, context, source)
+    job = enqueue_audited_reprocess_job(db, context, source)
     return CommandResult(202, "ingestion_job", job.id, None, None)

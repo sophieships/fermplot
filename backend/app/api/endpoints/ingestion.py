@@ -9,7 +9,6 @@ from sqlalchemy.orm import Session
 
 from app.api.ingestion_queue import (
     ingestion_command,
-    queue_reprocess,
     refuse_active_generation,
 )
 from app.core.attempt_policies import policy_for
@@ -53,6 +52,7 @@ from app.workers.failure_envelope import PRIVATE_CONTEXT_KEYS
 from app.workers.ingestion import (
     IngestionWorker,
     WorkerJobKind,
+    enqueue_audited_reprocess_job,
     processed_row_count,
     single_attempt_job,
 )
@@ -402,7 +402,7 @@ def _stage_reprocess(db: Session, context: CommandContext, source_id: UUID) -> C
     """Queue a new reprocess generation for a source with no active one."""
     data_source = _visible_source(db, context.actor, source_id)
     refuse_active_generation(db, data_source.id)
-    job = queue_reprocess(db, context, data_source)
+    job = enqueue_audited_reprocess_job(db, context, data_source)
     return CommandResult(202, "ingestion_job", job.id, None, None)
 
 

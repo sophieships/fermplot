@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.command_routes import run_scoped_command
-from app.api.ingestion_queue import active_ingestion_job, queue_reprocess
+from app.api.ingestion_queue import active_ingestion_job
 from app.api.upload_files import (
     StagedUpload,
     UploadRequest,
@@ -133,6 +133,7 @@ def queue_plain_upload(
     timezone: str | None,
     force_reprocess: bool,
     enqueue: Callable[..., IngestionJob],
+    enqueue_reprocess: Callable[[Session, CommandContext, DataSource], IngestionJob],
 ) -> tuple[PlainUploadResponse, Path | None]:
     """Queue a plain upload or answer its duplicate, returning the published path if any."""
     workspace_id = active_workspace(actor).id
@@ -184,7 +185,7 @@ def queue_plain_upload(
         if job is None:
             savepoint = db.begin_nested()
             try:
-                job = queue_reprocess(db, context, source)
+                job = enqueue_reprocess(db, context, source)
                 savepoint.commit()
             except IntegrityError as exc:
                 savepoint.rollback()

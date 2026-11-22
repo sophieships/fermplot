@@ -12,17 +12,15 @@ from app.api.command_routes import run_scoped_command
 from app.core.authorization import scope_workspace_query, workspace_not_found
 from app.core.commands import apply_receipt_headers
 from app.core.ingestion_status import INGESTION_ACTIVE
-from app.models.domain import AuditAction, DataSource, IngestionJob, TargetType
+from app.models.domain import DataSource, IngestionJob
 from app.schemas.auth import Principal
 from app.schemas.ingestion import IngestionAcceptedResponse
-from app.services.audit import log_event
 from app.services.command_receipts import (
     CommandContext,
     CommandOutcome,
     CommandRequest,
     CommandResult,
 )
-from app.workers.ingestion import enqueue_reprocess_job
 
 logger = logging.getLogger(__name__)
 
@@ -91,27 +89,6 @@ def refuse_active_generation(
     active_job = active_ingestion_job(db, data_source_id, exclude_job_id=exclude_job_id)
     if active_job is not None:
         raise already_active(data_source_id, active_job)
-
-
-def queue_reprocess(db: Session, context: CommandContext, source: DataSource) -> IngestionJob:
-    """Queue a reprocess generation on a source and stage its audit row."""
-    job = enqueue_reprocess_job(
-        db,
-        data_source_id=str(source.id),
-        actor=context.actor.display_name or str(context.actor.id),
-        workspace_id=source.workspace_id,
-    )
-    log_event(
-        db,
-        ctx=context.audit,
-        action=AuditAction.CREATE,
-        target_type=TargetType.INGESTION_JOB,
-        target_id=str(job.id),
-        after={"data_source_id": str(source.id), "kind": "reprocess", "status": job.status},
-        workspace_id=context.workspace_id,
-        strict=True,
-    )
-    return job
 
 
 def run_queue_command(

@@ -219,7 +219,7 @@ def test_reprocess_unexpected_failure_commits_nothing(
     def fail(*args, **kwargs):
         raise error
 
-    monkeypatch.setattr(ingestion_queue, "enqueue_reprocess_job", fail)
+    monkeypatch.setattr("app.workers.ingestion.enqueue_reprocess_job", fail)
     client = api_client(lifespan=False, raise_server_exceptions=False)
 
     response = _reprocess(client, technician, source_id)

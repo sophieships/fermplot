@@ -95,6 +95,7 @@ from app.services.upload_storage import (
 )
 from app.workers.ingestion import (
     enqueue_assay_ingestion_job,
+    enqueue_audited_reprocess_job,
     enqueue_ingestion_job,
 )
 
@@ -472,6 +473,7 @@ def upload_file(
             timezone=effective_timezone,
             force_reprocess=force_reprocess,
             enqueue=enqueue,
+            enqueue_reprocess=enqueue_audited_reprocess_job,
         )
 
     return promote_upload(

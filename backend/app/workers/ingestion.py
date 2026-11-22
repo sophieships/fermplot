@@ -56,6 +56,7 @@ from app.services.attempt_lease import (
 )
 from app.services.audit_context import AuditContext
 from app.services.audit import log_event
+from app.services.command_receipts import CommandContext
 from app.services.curation.remap_handler import RemapHandler, RemapTarget
 from app.services.curation_errors import (
     CodedCurationError,
@@ -352,6 +353,29 @@ def enqueue_reprocess_job(
         ),
     )
     return _finish_enqueue(db, job)
+
+
+def enqueue_audited_reprocess_job(
+    db: Session, context: CommandContext, source: DataSource
+) -> IngestionJob:
+    """Create a pending reprocess job for a command and stage its audit row."""
+    job = enqueue_reprocess_job(
+        db,
+        data_source_id=str(source.id),
+        actor=context.actor.display_name or str(context.actor.id),
+        workspace_id=source.workspace_id,
+    )
+    log_event(
+        db,
+        ctx=context.audit,
+        action=AuditAction.CREATE,
+        target_type=TargetType.INGESTION_JOB,
+        target_id=str(job.id),
+        after={"data_source_id": str(source.id), "kind": "reprocess", "status": job.status},
+        workspace_id=context.workspace_id,
+        strict=True,
+    )
+    return job
 
 
 def enqueue_remap_metric_job(
