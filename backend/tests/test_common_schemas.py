@@ -77,7 +77,7 @@ def test_body_numbers_take_json_numbers_only(model, body, field):
 def test_body_timestamps_take_iso_strings_only(model, body, field):
     parsed = model.model_validate({**body, field: "2026-01-01T06:00:00+00:00"})
     assert getattr(parsed, field) == datetime(2026, 1, 1, 6, tzinfo=UTC)
-    for value in (30, 0.0, True):
+    for value in (30, 0.0, True, "30", "0.0", "1700000000"):
         with pytest.raises(ValidationError, match="ISO 8601 string"):
             model.model_validate({**body, field: value})
 

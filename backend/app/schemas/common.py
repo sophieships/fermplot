@@ -23,9 +23,15 @@ StrictNumber = Annotated[float, Strict()]
 
 
 def _require_timestamp_text(value: object) -> object:
-    # A datetime arrives only from Python callers; a JSON body delivers a string.
-    if isinstance(value, str | datetime):
+    # A datetime arrives only from Python callers; a JSON body delivers a string. Pydantic
+    # reads a numeric string as seconds since 1970, so a string float() accepts is refused.
+    if isinstance(value, datetime):
         return value
+    if isinstance(value, str):
+        try:
+            float(value)
+        except ValueError:
+            return value
     raise ValueError("a timestamp must be an ISO 8601 string")
 
 
