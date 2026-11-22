@@ -757,10 +757,13 @@ def test_every_allowed_operation_reaches_its_endpoint_unstored(delegated, operat
 def test_every_mcp_route_is_open_to_exactly_its_declared_scopes(delegated):
     client, _ = delegated
     routes = {*ROUTES, *(route for routes in TOOL_ROUTES.values() for route in routes)}
+    # One credential per scope set: a mint per probe would pass the active-credential cap.
+    secrets: dict[frozenset[str], str] = {}
 
     def send(probe: Probe, scopes: list[str]):
-        secret, _ = _mint(client, scopes=scopes, role_ceiling="scientist")
-        headers = {**_bearer(secret), "Idempotency-Key": str(uuid4())}
+        if frozenset(scopes) not in secrets:
+            secrets[frozenset(scopes)], _ = _mint(client, scopes=scopes, role_ceiling="scientist")
+        headers = {**_bearer(secrets[frozenset(scopes)]), "Idempotency-Key": str(uuid4())}
         return getattr(client, probe.method)(
             probe.path, headers=headers, **({"json": probe.body()} if probe.body else {})
         )
