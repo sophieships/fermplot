@@ -1,4 +1,4 @@
-"""Tables stacked in one file, each from a marker line to a blank line or the next marker."""
+"""Tables stacked in one file, each from a marker line to an empty line or the next marker."""
 
 import json
 
@@ -26,6 +26,16 @@ COLUMNS = [
     {"role": "value", "time_column": 1},
     {"role": "value", "time_column": 2},
     {"role": "unread", "reason": "other"},
+]
+
+
+PROFILES = [
+    '"[Profiles]"',
+    '"Identifier";"Unit";"Kind";"Source"',
+    '"Stirrer";"rpm";"Calculated";"Runtime";',
+    '"";"";"";"";"";"";',
+    '"Airflow";"sL/h";"Calculated";"Runtime";',
+    '"";"";"";"";"";"";',
 ]
 
 
@@ -57,7 +67,7 @@ def _file(*blocks: list[str]) -> bytes:
     lines = ['"[Info]"', '"Version";"5.3"', "", '"[TrackData]"', ""]
     for block in blocks:
         lines += [*block, ""]
-    lines += ['"[Profiles]"', '"Feed";"1"', "", '"[Profiles]"', '"Feed";"2"', ""]
+    lines += [*PROFILES, "", '"[Profiles]"', '"Feed";"2"', ""]
     lines += ['"[Events]"', '"[End]"', "56615815", ""]
     return "\n".join(lines).encode()
 
@@ -183,7 +193,16 @@ def test_a_bad_cell_in_one_block_refuses_only_the_reading_of_its_series():
     )
 
 
-def test_a_block_ends_at_the_next_marker_line_without_a_blank_line():
+def test_a_line_of_blank_cells_stays_in_its_block():
+    vessel = [*_vessel(1)[:3], '"";"";"";"";"";""', _vessel(1)[3]]
+    events = ['"[Events]"', '"No";"Timestamp"', '"";""', "1;2018-07-26 11:52:25"]
+    result = execute(_file(vessel, _vessel(2), events), _profile("1"), timezone=None)
+
+    assert len(_readings(result)) == 4
+    assert result["metadata"]["accounting"]["blank_rows"] == 1
+
+
+def test_a_block_ends_at_the_next_marker_line_without_an_empty_line():
     data = _file([*_vessel(1), '"[Events]"'], _vessel(2))
 
     assert len(_readings(execute(data, _profile("1"), timezone=None))) == 4

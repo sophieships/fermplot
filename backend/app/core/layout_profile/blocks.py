@@ -54,7 +54,7 @@ class ReadBlock(Closed):
 
 
 class Blocks(Closed):
-    """Tables stacked in one file, each from a marker line to a blank line or the next marker.
+    """Tables stacked in one file, each from a marker line to an empty line or the next marker.
 
     ``read`` lists the blocks read, one series each, and ``unread`` the markers of the
     blocks counted and never read. Both are stored sorted by marker.

@@ -290,7 +290,7 @@ def _tokenize_header_strictly(lines: list[str], index: int, delimiter: str, widt
 
 @dataclass(frozen=True)
 class Block:
-    """A marker line and the lines below it, to a blank line, the next marker or the end.
+    """A marker line and the lines below it, to an empty line, the next marker or the end.
 
     Attributes:
         marker: The declared marker its first line holds.
@@ -304,13 +304,14 @@ class Block:
 
 
 def find_blocks(lines: list[str], delimiter: str, markers: frozenset[str]) -> list[Block]:
-    """Return the file's blocks in order, every non-blank line inside one.
+    """Return the file's blocks in order, every line with a non-blank cell inside one.
 
     A marker line's first cell, trimmed, is a declared marker, and its other cells are blank.
+    Only an empty line, whitespace at most, ends a block; a line of blank cells stays in it.
 
     Raises:
-        LayoutRefusal: ``layout_block_undeclared`` at the first non-blank line that is
-            neither a marker line nor below one in its block.
+        LayoutRefusal: ``layout_block_undeclared`` at the first line with a non-blank cell
+            that is neither a marker line nor below one in its block.
     """
     found: list[Block] = []
     opened: tuple[str, int] | None = None
@@ -319,7 +320,7 @@ def find_blocks(lines: list[str], delimiter: str, markers: frozenset[str]) -> li
         _check_width(cells, index)
         blank = not any(cells)
         marker = None if blank or any(cells[1:]) or cells[0] not in markers else cells[0]
-        if opened is not None and (blank or marker is not None):
+        if opened is not None and (not line.strip() or marker is not None):
             found.append(Block(opened[0], opened[1], index))
             opened = None
         if marker is not None:

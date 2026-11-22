@@ -168,13 +168,15 @@ column, with no surrounding whitespace, blank cells only at `unread` columns and
 `header.find`. `columns` gives the roles of every read block's header.
 
 A marker line is a line whose first cell, trimmed, is a declared marker and whose other
-cells are blank. A block runs from its marker line to the next blank line, whose cells
-are all blank, to the next marker line or to the end of the file. Every line is
-accounted for:
+cells are blank. A block runs from its marker line to the next empty line, which holds
+nothing but whitespace, to the next marker line or to the end of the file. A line of
+blank cells, such as `"";"";""`, is not empty: it stays in its block, and in the read
+block it is a blank row. Every line is accounted for:
 
-- A non-blank line in no block, before the first marker line or after a blank line,
-  refuses with `layout_block_undeclared`, naming its `row` and its first non-blank cell
-  as `value`. A marker the profile does not declare starts no block, so it refuses here.
+- A line with a non-blank cell in no block, before the first marker line or after an
+  empty line, refuses with `layout_block_undeclared`, naming its `row` and its first
+  non-blank cell as `value`. A marker the profile does not declare starts no block, so
+  it refuses here.
 - A declared marker that marks no block refuses with `layout_block_absent`, naming the
   first such `marker` in sorted order.
 - An unread marker may mark several blocks. A read marker marks one, or
