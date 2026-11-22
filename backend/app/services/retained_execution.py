@@ -480,13 +480,13 @@ def _window_instance(
 
 
 def _observation(record: RetainedObservation) -> Observation:
-    origin, acquisition_id, output = record.origin, record.acquisition_id, record.output_value
-    if origin is None or acquisition_id is None or output is None:
-        raise ValueError("an admitted observation needs its origin, acquisition and output value")
+    origin, output = record.origin, record.output_value
+    if origin is None or output is None:
+        raise ValueError("an admitted observation needs its origin and output value")
     native = record.evaluation_time_hours.decode()
     return Observation(
         origin_id=canonical_bytes(origin.model_dump(mode="json"), ASCII_COMPACT_FINITE).decode(),
-        acquisition_id=acquisition_id,
+        acquisition_id=record.acquisition_id,
         quality=record.quality,
         value=output.decode(),
         time_hours=native if native is not None and math.isfinite(native) else None,
