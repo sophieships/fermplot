@@ -23,7 +23,11 @@ from app.core.authorization import (
     require_workspace_scientist,
     require_workspace_viewer,
 )
-from app.core.commands import apply_receipt_headers, require_idempotency_key
+from app.core.commands import (
+    apply_receipt_headers,
+    optional_idempotency_key,
+    require_idempotency_key,
+)
 from app.kernel.wire import NO_STORE
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, limiter
@@ -437,7 +441,7 @@ def post_cancel(
     request: Request,
     response: Response,
     job_id: UUID,
-    key: str = Depends(require_idempotency_key),
+    key: str | None = Depends(optional_idempotency_key),
     if_match: str | None = Header(None, alias="If-Match"),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),

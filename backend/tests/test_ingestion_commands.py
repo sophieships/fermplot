@@ -231,16 +231,28 @@ def test_reprocess_unexpected_failure_commits_nothing(
     assert _receipts() == []
 
 
-@pytest.mark.parametrize("write", ["retry", "reprocess"])
-def test_ingestion_write_without_a_key_is_refused(client, technician, write):
-    source_id, target = _seed_write(write)
+def test_a_reprocess_without_a_key_is_refused_and_queues_nothing(client, technician):
+    source_id, target = _seed_write("reprocess")
     before = _jobs(source_id)
 
-    response = _post(client, technician, write, target)
+    response = _post(client, technician, "reprocess", target)
 
     assert response.status_code == 422, response.text
     assert response.json()["detail"] == {"code": "idempotency_key_required"}
     assert _jobs(source_id) == before
+    assert _receipts() == []
+
+
+def test_a_retry_without_a_key_resets_the_job_under_its_own_receipt(client, technician):
+    source_id, job_id = _seed_write("retry")
+
+    response = _post(client, technician, "retry", job_id)
+
+    assert response.status_code == 202, response.text
+    assert "Command-Replayed" not in response.headers
+    assert _receipts() == [("ingestion.retry", 202, "ingestion_job", job_id)]
+    assert [job[1:3] for job in _jobs(source_id)] == [("pending", "operator_retry")]
+    assert len(_audits(job_id)) == 1
 
 
 @pytest.mark.parametrize("write", ["retry", "reprocess"])

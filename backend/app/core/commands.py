@@ -24,7 +24,9 @@ from app.services.command_receipts import (
 def require_idempotency_key(
     idempotency_key: Annotated[str | None, Header(alias=IDEMPOTENCY_KEY_HEADER)] = None,
 ) -> str:
-    """Return the validated client key that scopes a command receipt.
+    """Return the validated client key of a command that creates an object.
+
+    Without the key, a retry after a lost response would create the object a second time.
 
     Raises:
         HTTPException: 422 ``idempotency_key_required`` when absent,
@@ -46,7 +48,11 @@ def require_idempotency_key(
 def optional_idempotency_key(
     idempotency_key: Annotated[str | None, Header(alias=IDEMPOTENCY_KEY_HEADER)] = None,
 ) -> str | None:
-    """Return the validated client key of a command that may be sent without one.
+    """Return the validated client key, if one was sent, of a command that may go without.
+
+    A workspace command takes this only when it creates nothing: an update, a delete, a
+    state transition or an association of objects the request names. The scoped command
+    runner mints a key for such a request sent without one.
 
     Raises:
         HTTPException: 422 ``idempotency_key_invalid`` when outside the accepted pattern.

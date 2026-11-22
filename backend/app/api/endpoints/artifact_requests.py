@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.api.command_routes import no_store_route, run_scoped_command, versioned_command_response
 from app.core.authorization import require_workspace_technician, require_workspace_viewer
-from app.core.commands import require_idempotency_key
+from app.core.commands import optional_idempotency_key
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
 from app.schemas.artifacts import (
@@ -76,7 +76,7 @@ def post_artifact_request_cancel(
     request_id: UUID,
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-    idempotency_key: str = Depends(require_idempotency_key),
+    idempotency_key: str | None = Depends(optional_idempotency_key),
 ):
     """Request cancellation; a running attempt publishes nothing once it is cancelled."""
     command = CommandRequest(

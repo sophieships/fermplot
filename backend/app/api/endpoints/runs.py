@@ -30,7 +30,7 @@ from app.core.authorization import (
 )
 from app.api.command_routes import run_command
 from app.api.refusals import coded_refusal, coded_validation_responses, refusal_responses
-from app.core.commands import require_idempotency_key
+from app.core.commands import optional_idempotency_key, require_idempotency_key
 from app.core.digests import ASCII_COMPACT, canonical_digest, sha256_hex
 from app.core.elapsed import INVALID_RUN_FILTER, validate_hour_window
 from app.core.performance import performance_phase
@@ -643,7 +643,7 @@ def update_run(
     response: Response,
     run_id: str,
     run_update: RunUpdate,
-    key: str = Depends(require_idempotency_key),
+    key: str | None = Depends(optional_idempotency_key),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
 ):
@@ -677,7 +677,7 @@ def archive_run(
         max_length=500,
         description="Why the run is being archived. Recorded in the audit trail.",
     ),
-    key: str = Depends(require_idempotency_key),
+    key: str | None = Depends(optional_idempotency_key),
     actor: Principal = Depends(require_workspace_admin),
     db: Session = Depends(get_db),
 ):
@@ -1112,7 +1112,7 @@ def update_run_phase(
     run_id: UUID,
     phase_id: UUID,
     phase_update: ProcessPhaseUpdate,
-    key: str = Depends(require_idempotency_key),
+    key: str | None = Depends(optional_idempotency_key),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
 ):

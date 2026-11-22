@@ -17,7 +17,7 @@ from app.core.authorization import (
     require_workspace_viewer,
     workspace_not_found,
 )
-from app.core.commands import require_idempotency_key
+from app.core.commands import optional_idempotency_key
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db, get_scientific_db
@@ -68,7 +68,7 @@ def post_transition(
     response: Response,
     experiment_id: UUID,
     body: ExperimentTransition,
-    key: str = Depends(require_idempotency_key),
+    key: str | None = Depends(optional_idempotency_key),
     if_match: str | None = Header(None, alias="If-Match"),
     actor: Principal = Depends(_transition_authority),
     db: Session = Depends(get_db),

@@ -403,9 +403,10 @@ def test_an_invalid_idempotency_key_is_refused(client, headers):
 
 
 @pytest.mark.parametrize("write", ["update", "confirm"])
-def test_a_mapping_write_without_an_idempotency_key_is_refused(client, headers, write):
+def test_a_mapping_write_without_an_idempotency_key_commits_with_a_receipt(
+    client, headers, write
+):
     mapping_id = seed_mapping()
-    before = _row(mapping_id)
 
     response = (
         client.patch(
@@ -417,8 +418,14 @@ def test_a_mapping_write_without_an_idempotency_key_is_refused(client, headers, 
         else client.post(f"/api/metric-mappings/{mapping_id}/confirm", headers=headers)
     )
 
-    assert response.status_code == 422, response.text
-    assert response.json()["detail"] == {"code": "idempotency_key_required"}
-    assert _row(mapping_id) == before
-    assert _audits(mapping_id) == []
-    assert _receipts(f"metric_mapping.{write}") == []
+    assert response.status_code == 200, response.text
+    assert REPLAYED_HEADER not in response.headers
+    (receipt,) = _receipts(f"metric_mapping.{write}")
+    assert response.headers[RECEIPT_ID_HEADER] == str(receipt.id)
+    assert receipt.result_id == mapping_id
+    row = _row(mapping_id)
+    if write == "update":
+        assert row["measurement_type_id"] == _metric_id("glucose")
+    else:
+        assert row["is_confirmed"] is True
+    assert len(_audits(mapping_id)) == 1

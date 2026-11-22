@@ -51766,26 +51766,6 @@
                         "detail": {
                           "properties": {
                             "code": {
-                              "const": "idempotency_key_required",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "code"
-                          ],
-                          "type": "object"
-                        }
-                      },
-                      "required": [
-                        "detail"
-                      ],
-                      "type": "object"
-                    },
-                    {
-                      "properties": {
-                        "detail": {
-                          "properties": {
-                            "code": {
                               "const": "idempotency_key_invalid",
                               "type": "string"
                             }
@@ -54802,26 +54782,6 @@
                         "detail": {
                           "properties": {
                             "code": {
-                              "const": "idempotency_key_required",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "code"
-                          ],
-                          "type": "object"
-                        }
-                      },
-                      "required": [
-                        "detail"
-                      ],
-                      "type": "object"
-                    },
-                    {
-                      "properties": {
-                        "detail": {
-                          "properties": {
-                            "code": {
                               "const": "idempotency_key_invalid",
                               "type": "string"
                             }
@@ -55787,26 +55747,6 @@
                         "detail": {
                           "properties": {
                             "code": {
-                              "const": "idempotency_key_required",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "code"
-                          ],
-                          "type": "object"
-                        }
-                      },
-                      "required": [
-                        "detail"
-                      ],
-                      "type": "object"
-                    },
-                    {
-                      "properties": {
-                        "detail": {
-                          "properties": {
-                            "code": {
                               "const": "idempotency_key_invalid",
                               "type": "string"
                             }
@@ -56011,26 +55951,6 @@
                           "properties": {
                             "code": {
                               "const": "invalid_source_profile_request",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "code"
-                          ],
-                          "type": "object"
-                        }
-                      },
-                      "required": [
-                        "detail"
-                      ],
-                      "type": "object"
-                    },
-                    {
-                      "properties": {
-                        "detail": {
-                          "properties": {
-                            "code": {
-                              "const": "idempotency_key_required",
                               "type": "string"
                             }
                           },

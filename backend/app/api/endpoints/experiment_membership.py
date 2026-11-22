@@ -12,7 +12,7 @@ from app.core.authorization import (
     get_authorization_context,
     require_workspace_scientist,
 )
-from app.core.commands import require_idempotency_key
+from app.core.commands import optional_idempotency_key
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
 from app.schemas.auth import Principal
@@ -62,7 +62,7 @@ def post_bindings(
     response: Response,
     experiment_id: UUID,
     body: ExecutionBindingBatch,
-    key: str = Depends(require_idempotency_key),
+    key: str | None = Depends(optional_idempotency_key),
     if_match: str | None = Header(None, alias="If-Match"),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
@@ -102,7 +102,7 @@ def post_unassign(
     experiment_id: UUID,
     run_id: UUID,
     body: ExecutionUnassign,
-    key: str = Depends(require_idempotency_key),
+    key: str | None = Depends(optional_idempotency_key),
     if_match: str | None = Header(None, alias="If-Match"),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),

@@ -13,6 +13,7 @@ from app.core.authorization import (
 )
 from app.core.commands import (
     assert_record_revision,
+    optional_idempotency_key,
     require_idempotency_key,
     versioned_etag,
 )
@@ -159,7 +160,7 @@ def put_board(
     body: BoardUpdate,
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-    idempotency_key: str = Depends(require_idempotency_key),
+    idempotency_key: str | None = Depends(optional_idempotency_key),
     if_match: str | None = Header(None, alias="If-Match"),
 ):
     """Replace the board's title, arrangement, ordered items and citation pins."""
@@ -199,7 +200,7 @@ def post_board_archive(
     board_id: UUID,
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-    idempotency_key: str = Depends(require_idempotency_key),
+    idempotency_key: str | None = Depends(optional_idempotency_key),
     if_match: str | None = Header(None, alias="If-Match"),
 ):
     """Archive the board; every item, artifact and citation pin is preserved unchanged."""

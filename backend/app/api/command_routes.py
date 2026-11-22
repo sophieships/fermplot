@@ -196,7 +196,7 @@ def run_command(
     response: Response,
     db: Session,
     actor: Principal,
-    key: str,
+    key: str | None,
     *,
     operation: str,
     target: tuple[str, str | UUID],

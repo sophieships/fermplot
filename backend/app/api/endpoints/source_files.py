@@ -25,7 +25,11 @@ from app.api.upload_files import (
 from app.api import upload_options
 from app.core.authorization import active_workspace, require_workspace_technician
 from app.core.clock import transaction_time
-from app.core.commands import apply_receipt_headers, require_idempotency_key
+from app.core.commands import (
+    apply_receipt_headers,
+    optional_idempotency_key,
+    require_idempotency_key,
+)
 from app.core.layout_profile.admission import DELIMITED_EXTENSIONS, admit_name
 from app.core.layout_profile.refusal import LAYOUT_WORKBOOK_PROFILE_REQUIRED, LayoutRefusal
 from app.core.rate_limit import DATA_LIMIT, STAGE_LIMIT, limiter
@@ -87,7 +91,8 @@ _CODED: dict[str, object] = {
     "type": "object", "required": ["code"], "properties": {"code": _TEXT}
 }
 _INVALID = coded_refusal("invalid_source_file_request")
-_KEY = (coded_refusal("idempotency_key_required"), coded_refusal("idempotency_key_invalid"))
+_KEY_INVALID = coded_refusal("idempotency_key_invalid")
+_KEY = (coded_refusal("idempotency_key_required"), _KEY_INVALID)
 _NOT_FOUND = refusal_responses(
     404, "No staged source file in the active workspace has this id", coded_refusal("not_found")
 )
@@ -399,7 +404,7 @@ def get_source_file(
     "/source-files/{source_file_id}",
     response_model=SourceFileReceiptRead,
     operation_id="delete_source_file",
-    responses={**_NOT_FOUND, **_KEY_REUSED, **validation_responses(_INVALID, *_KEY)},
+    responses={**_NOT_FOUND, **_KEY_REUSED, **validation_responses(_INVALID, _KEY_INVALID)},
     dependencies=[Depends(require_workspace_technician)],
 )
 @limiter.limit(DATA_LIMIT)
@@ -409,7 +414,7 @@ def delete_source_file(
     source_file_id: UUID,
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-    idempotency_key: str = Depends(require_idempotency_key),
+    idempotency_key: str | None = Depends(optional_idempotency_key),
 ):
     """Delete a staged source file and return its charge on the upload volume."""
     workspace_id = active_workspace(actor).id

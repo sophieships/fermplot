@@ -20,7 +20,7 @@ from app.core.authorization import (
     scope_workspace_query,
     workspace_not_found,
 )
-from app.core.commands import apply_receipt_headers, require_idempotency_key
+from app.core.commands import apply_receipt_headers, optional_idempotency_key
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
@@ -127,7 +127,7 @@ def _mapping_command(
     response: Response,
     db: Session,
     actor: Principal,
-    key: str,
+    key: str | None,
     *,
     operation: str,
     mapping_id: UUID,
@@ -170,7 +170,7 @@ def update_metric_mapping(
     response: Response,
     mapping_id: UUID,
     payload: MetricMappingUpdate,
-    key: str = Depends(require_idempotency_key),
+    key: str | None = Depends(optional_idempotency_key),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
 ):
@@ -195,7 +195,7 @@ def confirm_metric_mapping(
     response: Response,
     mapping_id: UUID,
     payload: MetricMappingConfirmRequest | None = None,
-    key: str = Depends(require_idempotency_key),
+    key: str | None = Depends(optional_idempotency_key),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
 ):

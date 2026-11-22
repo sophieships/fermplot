@@ -16,6 +16,7 @@ from app.core.authorization import (
 from app.api.admission import PreparationSlot, admitted_preparation
 from app.core.commands import (
     assert_record_revision,
+    optional_idempotency_key,
     require_idempotency_key,
     versioned_etag,
 )
@@ -466,7 +467,7 @@ def post_artifact_archive(
     artifact_id: UUID,
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-    idempotency_key: str = Depends(require_idempotency_key),
+    idempotency_key: str | None = Depends(optional_idempotency_key),
     if_match: str | None = Header(None, alias="If-Match"),
 ):
     """Archive the identity; every version, payload and pin is preserved unchanged."""
