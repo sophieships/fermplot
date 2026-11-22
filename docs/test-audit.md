@@ -130,7 +130,9 @@ STRYKER_JSON_OUT=/abs/out/stryker/mutation.json STRYKER_CONCURRENCY=4 \
 
 Stryker writes `mutation.json` and a browsable `mutation.html` beside it, and prints
 nothing between the initial test run and the end. The surviving mutants are the lines no
-test checks.
+test checks. Most surviving string, array, object and boolean literal mutants change class
+names and copy; list the `BlockStatement`, condition, logical, equality, arithmetic and
+regex survivors first.
 
 ## Rules
 
