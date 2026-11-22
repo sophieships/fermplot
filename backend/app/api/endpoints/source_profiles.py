@@ -1,6 +1,7 @@
 """Source profiles: naming one, proposing, approving and rejecting revisions, retiring, reading."""
 
 from collections.abc import Callable
+from functools import partial
 from typing import Any
 from uuid import UUID
 
@@ -132,11 +133,22 @@ def _visible(
 
 
 def replay_profile_command(
-    db: Session, actor: Principal, command: CommandRequest
+    db: Session,
+    actor: Principal,
+    command: CommandRequest,
+    check_visibility: Callable[[], None] = lambda: None,
 ) -> CommandOutcome | None:
-    """Return the outcome a reused key already committed, before any preview is read."""
+    """Return the outcome a reused key already committed, before any preview is read.
+
+    A hidden target is the generic 404 before the receipt is looked up, as on the runner.
+    """
     return replay_command(
-        db, actor=actor, minimum_role="technician", capability=None, request=command
+        db,
+        actor=actor,
+        minimum_role="technician",
+        capability=None,
+        request=command,
+        check_visibility=check_visibility,
     )
 
 
@@ -315,7 +327,8 @@ def propose_source_profile_revision(
         body=_proposed(body, layout),
         precondition=if_match,
     )
-    outcome = replay_profile_command(db, actor, command)
+    visible = partial(_visible, db, workspace_id, profile_id)
+    outcome = replay_profile_command(db, actor, command, visible)
     if outcome is None:
         service.check_proposal(db, workspace_id, profile_id, if_match)
         rules = pin_rules(db, body.channels)
@@ -328,7 +341,7 @@ def propose_source_profile_revision(
             lambda context: service.propose_revision(
                 db, context, profile_id, layout, rules, example
             ),
-            lambda: _visible(db, workspace_id, profile_id),
+            visible,
         )
     return profile_receipt(
         response,
@@ -393,7 +406,8 @@ def approve_source_profile_revision(
         path={"profile_id": str(profile_id), "revision_id": str(revision_id)},
         body=body.model_dump(mode="json"),
     )
-    outcome = replay_profile_command(db, actor, command)
+    visible = partial(_visible, db, workspace_id, profile_id, revision_id)
+    outcome = replay_profile_command(db, actor, command, visible)
     if outcome is None:
         service.check_approval(
             db,
@@ -412,7 +426,7 @@ def approve_source_profile_revision(
             lambda context: service.decide_revision(
                 db, context, profile_id, revision_id, body.preview_digest
             ),
-            lambda: _visible(db, workspace_id, profile_id, revision_id),
+            visible,
         )
     return profile_receipt(response, outcome, profile_id)
 
