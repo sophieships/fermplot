@@ -194,6 +194,8 @@ def test_performance_baseline_validates_options(
 
 @pytest.mark.integration
 def test_performance_baseline_reports_all_measurement_layers(guarded_database):
+    with psycopg.connect(_psycopg_dsn(guarded_database.migration_database_url)) as owner:
+        owner.execute("ANALYZE runs")
     report = performance_baseline(
         guarded_database.database_url,
         exact_measurement_counts=True,
@@ -216,6 +218,18 @@ def test_performance_baseline_reports_all_measurement_layers(guarded_database):
         assert layer["row_count_kind"] == "exact"
         assert layer["rows"] == 0
         assert layer["total_bytes"] >= 0
+    runs = next(r for r in report["relations"] if (r["schema"], r["table"]) == ("public", "runs"))
+    assert datetime.fromisoformat(runs["last_analyze_at"]).tzinfo is not None
+    for relation in report["relations"]:
+        for stamp in ("last_vacuum_at", "last_autovacuum_at", "last_autoanalyze_at"):
+            assert relation[stamp] is None or datetime.fromisoformat(relation[stamp])
+    assert {"runs_pkey"} <= {
+        index["index"] for index in report["indexes"] if index["table"] == "runs"
+    }
+    statements = report["normalized_statements"]
+    assert statements["query_text_included"] is False
+    assert isinstance(statements["available"], bool)
+    assert len(statements["statements"]) <= 5
 
     serialized = json.dumps(report)
     url = make_url(guarded_database.database_url)
