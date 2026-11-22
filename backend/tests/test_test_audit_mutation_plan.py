@@ -5,15 +5,8 @@ import textwrap
 
 from scripts.test_audit.mutation.__main__ import main
 from scripts.test_audit.mutation.analyze import Results, load_results
-from scripts.test_audit.mutation.plan import (
-    LineTests,
-    Plan,
-    ablation_plan,
-    pseudo_plan,
-    split,
-    write_plan,
-)
-from scripts.test_audit.mutation.operators import Mutant
+from scripts.test_audit.mutation.extreme import Mutant
+from scripts.test_audit.mutation.plan import LineTests, Plan, pseudo_plan, split, write_plan
 
 SOURCE = textwrap.dedent("""
     def scale(value, factor):
@@ -24,23 +17,6 @@ SOURCE = textwrap.dedent("""
         if value > 10:
             return "large"
         return "small"
-""")
-
-DISTINCT = textwrap.dedent("""
-    def shared(value):
-        return value + 1
-
-
-    def only_a(value):
-        return value * 2
-
-
-    def only_b(value):
-        return value - 3
-
-
-    def also_b(value):
-        return value / 4
 """)
 
 
@@ -97,62 +73,11 @@ def test_pseudo_round_two_extends_only_functions_whose_variants_all_survived(tmp
     assert set(second.runs) == {"t2", "t3"}
 
 
-def test_ablation_runs_every_remove_test_and_a_sample_of_keep_tests(tmp_path):
-    durations = {"r1": 1.0, "r2": 5.0, "k1": 0.2, "k2": 0.3, "k3": 9.0, "other": 0.1}
-    coverage = {"scale": ["r1", "r2", "k1", "k2", "k3"], "label": ["k1", "other"]}
-    candidates = {"remove": ["r1", "r2"], "keep": ["k1", "k2", "k3"]}
-
-    plan = ablation_plan(
-        line_tests(tmp_path, coverage, durations), candidates, tmp_path, keep_sample=2
-    )
-
-    assert {plan.mutants[m].function for m in plan.mutants} == {"scale"}
-    assert set(plan.runs) == {"r1", "r2", "k1", "k2"}
-    assert all(set(ids) == set(plan.mutants) for ids in plan.runs.values())
-
-
-def test_lines_per_test_mutates_the_union_of_each_remove_tests_rarest_lines(tmp_path):
-    durations = {"r1": 1.0, "r2": 1.0, "k1": 1.0}
-    coverage = {
-        "shared": ["r1", "r2", "k1"],
-        "only_a": ["r1"],
-        "only_b": ["r2"],
-        "also_b": ["r2"],
-    }
-    tests = line_tests(tmp_path, coverage, durations, DISTINCT)
-    candidates = {"remove": ["r1", "r2"], "keep": ["k1"]}
-
-    def functions(**options):
-        plan = ablation_plan(tests, candidates, tmp_path, **options)
-        return {mutant.function for mutant in plan.mutants.values()}
-
-    assert functions() == {"shared", "only_a", "only_b", "also_b"}
-    assert functions(lines_per_test=1) == {"only_a", "only_b"}
-    assert functions(lines_per_test=2) == {"shared", "only_a", "only_b", "also_b"}
-
-
-def test_ablation_round_two_gives_lost_mutants_the_remaining_keep_tests(tmp_path):
-    durations = {"r1": 1.0, "k1": 0.2, "k2": 0.3, "k3": 0.4}
-    coverage = {"scale": ["r1", "k1", "k2", "k3"]}
-    candidates = {"remove": ["r1"], "keep": ["k1", "k2", "k3"]}
-    tests = line_tests(tmp_path, coverage, durations)
-    first = ablation_plan(tests, candidates, tmp_path, keep_sample=1)
-    lost, *caught = sorted(first.mutants)
-    rows = [("baseline", t, "passed") for t in ("r1", "k1")]
-    rows += [(lost, "r1", "killed"), (lost, "k1", "survived")]
-    rows += [(m, t, "killed") for m in caught for t in ("r1", "k1")]
-
-    second = ablation_plan(tests, candidates, tmp_path, keep_sample=1, survivors=results(rows))
-
-    assert set(second.mutants) == {lost}
-    assert set(second.runs) == {"k2", "k3"}
-
-
 def test_shards_partition_the_runs_and_balance_test_time(tmp_path):
-    plan = Plan("ablation")
+    plan = Plan()
     durations = {f"t{n}": 1.0 for n in range(6)} | {"heavy": 4.0}
     for n in range(30):
-        mutant = Mutant(f"m{n:02}", "mod.py", n + 1, 0, "f", 1, "operator", "number", "0 -> 1")
+        mutant = Mutant(f"m{n:02}", "mod.py", n + 1, "f", "return_none", "body -> return None")
         tests = [f"t{n % 6}"] + (["heavy"] if n < 20 else [])
         plan.add(mutant, tests, durations)
 
@@ -189,7 +114,7 @@ def test_cli_plans_from_line_tests_json(tmp_path, monkeypatch, capsys):
     (tmp_path / "line-tests.json").write_text(
         json.dumps(
             {
-                "tests": [{"id": "tests/test_mod.py::test_scale", "duration": 0.2, "core": False}],
+                "tests": [{"id": "tests/test_mod.py::test_scale", "duration": 0.2}],
                 "lines": {"app/mod.py": covered, "scripts/other.py": {"1": [0]}},
             }
         )
@@ -213,21 +138,16 @@ def test_a_plan_never_mutates_the_test_database_runner(tmp_path, monkeypatch):
     (tmp_path / "line-tests.json").write_text(
         json.dumps(
             {
-                "tests": [{"id": "tests/test_mod.py::test_scale", "duration": 0.2, "core": False}],
+                "tests": [{"id": "tests/test_mod.py::test_scale", "duration": 0.2}],
                 "lines": {"app/mod.py": covered, "app/db/test_database.py": covered},
             }
         )
     )
-    (tmp_path / "candidates.json").write_text(
-        json.dumps({"remove": ["tests/test_mod.py::test_scale"], "keep": []})
-    )
     monkeypatch.chdir(tmp_path)
 
-    for mode, extra in (("pseudo", []), ("ablation", ["--candidates", "candidates.json"])):
-        command = ["plan", mode, "--line-tests", "line-tests.json", "--out", f"{mode}.json"]
-        assert main([*command, *extra]) == 0
-        plan = json.loads((tmp_path / f"{mode}.json").read_text())
-        assert {m["file"] for m in plan["mutants"]} == {"app/mod.py"}
+    assert main(["plan", "pseudo", "--line-tests", "line-tests.json", "--out", "plan.json"]) == 0
+    plan = json.loads((tmp_path / "plan.json").read_text())
+    assert {m["file"] for m in plan["mutants"]} == {"app/mod.py"}
 
 
 def test_cli_sharded_total_counts_every_shards_baselines(tmp_path, monkeypatch, capsys):
@@ -238,16 +158,15 @@ def test_cli_sharded_total_counts_every_shards_baselines(tmp_path, monkeypatch, 
     (tmp_path / "line-tests.json").write_text(
         json.dumps(
             {
-                "tests": [{"id": test, "duration": 6.0, "core": False}],
+                "tests": [{"id": test, "duration": 6.0}],
                 "lines": {"app/mod.py": covered},
             }
         )
     )
-    (tmp_path / "candidates.json").write_text(json.dumps({"remove": [test], "keep": []}))
     monkeypatch.chdir(tmp_path)
 
     main(
-        ["plan", "ablation", "--line-tests", "line-tests.json", "--candidates", "candidates.json"]
+        ["plan", "pseudo", "--line-tests", "line-tests.json"]
         + ["--shards", "3", "--out", "plan.json"]
     )
 
