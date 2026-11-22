@@ -4,9 +4,9 @@ import { ConditionDecimalSchema } from './experiment-design.schema';
 import { RevisionSchema } from './experiments.schema';
 
 /**
- * Every object is strict
- * because the server stores the closed effective spec; a value it would reject must never be
- * shown as a definition.
+ * Every spec object is strict, including where a response embeds it, because the server
+ * stores the closed effective spec; a value it would reject must never be shown as a
+ * definition.
  */
 export const MethodNameSchema = z.enum([
   'min:v1',
@@ -127,26 +127,20 @@ const RateParametersSchema = z
     input_basis: SpecOutputSchema,
   })
   .strict();
-export const RateApprovalSchema = z
-  .object({
-    fit: RateFitSchema,
-    input_basis: SpecOutputSchema,
-    output_unit_id: UuidSchema,
-    rationale: z.string().trim().min(1),
-  })
-  .strict();
-const RateUnitPinSchema = z
-  .object({
-    output_unit_id: UuidSchema,
-    numerator_unit_id: UuidSchema.nullable(),
-  })
-  .strict();
-export const RetainedRateContextSchema = z
-  .object({
-    relation: RateUnitPinSchema,
-    approval: RateApprovalSchema,
-  })
-  .strict();
+export const RateApprovalSchema = z.object({
+  fit: RateFitSchema,
+  input_basis: SpecOutputSchema,
+  output_unit_id: UuidSchema,
+  rationale: z.string().trim().min(1),
+});
+const RateUnitPinSchema = z.object({
+  output_unit_id: UuidSchema,
+  numerator_unit_id: UuidSchema.nullable(),
+});
+export const RetainedRateContextSchema = z.object({
+  relation: RateUnitPinSchema,
+  approval: RateApprovalSchema,
+});
 export type RateChoice = z.infer<typeof RetainedRateContextSchema>;
 
 const CalculationSchema = z.discriminatedUnion('method', [
@@ -191,44 +185,38 @@ export const ResponseObjectiveSchema = z.enum([
 export const ResponseDecimalSchema = ConditionDecimalSchema;
 export const AnalysisScaleSchema = z.enum(['raw', 'log']);
 
-const SpecVersionReadSchema = z
-  .object({
-    id: UuidSchema,
-    version: z.number().int().positive(),
-    spec: ScientificSpecV1Schema,
-    spec_digest: z.string().regex(/^[0-9a-f]{64}$/),
-    method: MethodNameSchema,
-    metric_id: UuidSchema,
-    output_unit_id: UuidSchema.nullable(),
-    output_dimensionless: z.boolean(),
-    created_at: z.string(),
-  })
-  .strict();
+const SpecVersionReadSchema = z.object({
+  id: UuidSchema,
+  version: z.number().int().positive(),
+  spec: ScientificSpecV1Schema,
+  spec_digest: z.string().regex(/^[0-9a-f]{64}$/),
+  method: MethodNameSchema,
+  metric_id: UuidSchema,
+  output_unit_id: UuidSchema.nullable(),
+  output_dimensionless: z.boolean(),
+  created_at: z.string(),
+});
 
-export const ResponseDefinitionSchema = z
-  .object({
-    id: UuidSchema,
-    label: z.string(),
-    position: z.number().int().positive(),
-    objective: ResponseObjectiveSchema,
-    target_value: ResponseDecimalSchema.nullable(),
-    range_low: ResponseDecimalSchema.nullable(),
-    range_high: ResponseDecimalSchema.nullable(),
-    is_primary: z.boolean(),
-    analysis_scale: AnalysisScaleSchema,
-    retired_at: z.string().nullable(),
-    active_spec: SpecVersionReadSchema,
-  })
-  .strict();
+export const ResponseDefinitionSchema = z.object({
+  id: UuidSchema,
+  label: z.string(),
+  position: z.number().int().positive(),
+  objective: ResponseObjectiveSchema,
+  target_value: ResponseDecimalSchema.nullable(),
+  range_low: ResponseDecimalSchema.nullable(),
+  range_high: ResponseDecimalSchema.nullable(),
+  is_primary: z.boolean(),
+  analysis_scale: AnalysisScaleSchema,
+  retired_at: z.string().nullable(),
+  active_spec: SpecVersionReadSchema,
+});
 
-export const ResponsePageSchema = z
-  .object({
-    responses: z.array(ResponseDefinitionSchema),
-    total: CountSchema,
-    limit: z.number().int().positive(),
-    offset: CountSchema,
-  })
-  .strict();
+export const ResponsePageSchema = z.object({
+  responses: z.array(ResponseDefinitionSchema),
+  total: CountSchema,
+  limit: z.number().int().positive(),
+  offset: CountSchema,
+});
 
 const RetirementSchema = z.object({ id: UuidSchema, retire: z.literal(true) }).strict();
 // Omitted keeps the stored value, explicit null clears a target or range; the required
@@ -318,62 +306,54 @@ export const JOB_PAGE_SIZE = 50;
 // Cancellation sends it back as If-Match, so a value that is not a job control ETag must never reach that header.
 const JobEtagSchema = z.string().regex(/^"response_job:[0-9a-fA-F-]{36}:(0|[1-9][0-9]*)"$/);
 
-export const ResponseJobSchema = z
-  .object({
-    id: UuidSchema,
-    experiment_id: UuidSchema,
-    batch_id: UuidSchema,
-    run_id: UuidSchema,
-    response_id: UuidSchema,
-    spec_version_id: UuidSchema,
-    state: ResponseJobStateSchema,
-    failure_code: ResponseFailureCodeSchema.nullable(),
-    failure_detail: z.record(z.string(), JsonValueSchema).nullable(),
-    attempt_count: CountSchema,
-    control_revision: RevisionSchema,
-    etag: JobEtagSchema,
-    cancel_requested_at: DatetimeSchema.nullable(),
-    created_at: DatetimeSchema,
-    finished_at: DatetimeSchema.nullable(),
-    result: z
-      .object({ analysis_run_id: UuidSchema, analysis_result_id: UuidSchema })
-      .strict()
-      .nullable(),
-  })
-  .strict();
+export const ResponseJobSchema = z.object({
+  id: UuidSchema,
+  experiment_id: UuidSchema,
+  batch_id: UuidSchema,
+  run_id: UuidSchema,
+  response_id: UuidSchema,
+  spec_version_id: UuidSchema,
+  state: ResponseJobStateSchema,
+  failure_code: ResponseFailureCodeSchema.nullable(),
+  failure_detail: z.record(z.string(), JsonValueSchema).nullable(),
+  attempt_count: CountSchema,
+  control_revision: RevisionSchema,
+  etag: JobEtagSchema,
+  cancel_requested_at: DatetimeSchema.nullable(),
+  created_at: DatetimeSchema,
+  finished_at: DatetimeSchema.nullable(),
+  result: z
+    .object({ analysis_run_id: UuidSchema, analysis_result_id: UuidSchema })
+    .nullable(),
+});
 
-export const ResponseJobPageSchema = z
-  .object({
-    jobs: z.array(ResponseJobSchema),
-    total: CountSchema,
-    limit: z.number().int().min(1).max(200),
-    offset: CountSchema,
-  })
-  .strict();
+export const ResponseJobPageSchema = z.object({
+  jobs: z.array(ResponseJobSchema),
+  total: CountSchema,
+  limit: z.number().int().min(1).max(200),
+  offset: CountSchema,
+});
 
 /** Distinct from `ExperimentReceiptSchema`: a job command references a batch or job, not a study. */
-export const JobCommandReceiptSchema = z
-  .object({
-    receipt_id: UuidSchema,
-    operation: z.enum([
-      'experiment.responses.recompute',
-      'experiment.responses.refresh',
-      'response_job.cancel',
-    ]),
-    idempotency_key: z.string(),
-    status_code: z.number().int(),
-    committed_at: DatetimeSchema,
-    result: z
-      .object({
-        kind: z.enum(['response_job_batch', 'response_job']),
-        id: UuidSchema,
-        record_revision: RevisionSchema.nullable(),
-        context_revision: RevisionSchema.nullable(),
-        control_revision: RevisionSchema.nullable(),
-      })
-      .strict(),
-  })
-  .strict();
+export const JobCommandReceiptSchema = z.object({
+  receipt_id: UuidSchema,
+  operation: z.enum([
+    'experiment.responses.recompute',
+    'experiment.responses.refresh',
+    'response_job.cancel',
+  ]),
+  idempotency_key: z.string(),
+  status_code: z.number().int(),
+  committed_at: DatetimeSchema,
+  result: z
+    .object({
+      kind: z.enum(['response_job_batch', 'response_job']),
+      id: UuidSchema,
+      record_revision: RevisionSchema.nullable(),
+      context_revision: RevisionSchema.nullable(),
+      control_revision: RevisionSchema.nullable(),
+    }),
+});
 
 export const RecomputeRequestSchema = z
   .object({
