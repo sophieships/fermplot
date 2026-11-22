@@ -5,7 +5,7 @@ import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { artifactRead } from '@/features/artifacts/__tests__/artifact-test-fixtures';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { boardsAPI } from '@/lib/api/endpoints/boards';
-import { UnsentRequestError } from '@/lib/api/errors';
+import { APIError, UnsentRequestError } from '@/lib/api/errors';
 import { BOARD_ITEM_LIMIT, type BoardDocument } from '@/lib/validation/boards.schema';
 import BoardEditorView from '../board-editor-view';
 import { AddToBoard } from '../components/add-to-board';
@@ -310,6 +310,93 @@ describe('adding saved evidence to an existing board', () => {
     await userEvent.click(add);
     await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
     expect(update.mock.calls[1][2]).not.toBe(update.mock.calls[0][2]);
+  });
+
+  async function chooseBoardAndAdd() {
+    await chooseOption(
+      await screen.findByRole('combobox', { name: /Add to board/ }),
+      'Strain review',
+      userEvent
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Add to board' }));
+  }
+
+  function charts(count: number) {
+    return Array.from({ length: count }, (_unused, index) =>
+      chartItem({
+        id: `10000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
+        item_key: `chart-${index}`,
+        position: index + 1,
+      })
+    );
+  }
+
+  it.each([
+    1,
+    BOARD_ITEM_LIMIT - 1,
+  ])('sends the kept placement again after a lost response to a board of %i items', async (count) => {
+    const before = charts(count);
+    vi.mocked(boardsAPI.list).mockResolvedValue(boardPage([boardRead()]));
+    vi.mocked(boardsAPI.get).mockImplementation(async () =>
+      update.mock.calls.length === 0
+        ? versionedBoard(boardDetail(before))
+        : versionedBoard(
+            boardDetail(
+              [
+                ...before,
+                chartItem({
+                  id: '10000000-0000-4000-8000-999999999999',
+                  item_key: submitted().items[count].item_key,
+                  artifact_id: OTHER_CHART,
+                  position: count + 1,
+                }),
+              ],
+              { record_revision: 5 }
+            )
+          )
+    );
+    update.mockRejectedValueOnce(new APIError(502, 'Bad Gateway'));
+    update.mockResolvedValueOnce(boardReceipt());
+    renderWithProviders(<AddToBoard artifactId={OTHER_CHART} />);
+
+    await chooseBoardAndAdd();
+    expect(await screen.findByText(/The result could not be confirmed/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Add to board' }));
+
+    expect(await screen.findByRole('link', { name: 'Open it' })).toHaveAttribute(
+      'href',
+      `/boards/${boardIds.board}`
+    );
+    expect(update).toHaveBeenCalledTimes(2);
+    const [first, retry] = update.mock.calls;
+    expect(retry[0]).toBe(boardIds.board);
+    expect(retry[2]).toBe(first[2]);
+    expect(retry[3]).toBe(`"board:${boardIds.board}:4"`);
+    expect(retry[1]).toEqual(first[1]);
+    expect(retry[1].items.filter((item) => item.artifact_id === OTHER_CHART)).toHaveLength(1);
+  });
+
+  it('re-reads the board under a new key once a retry is refused', async () => {
+    vi.mocked(boardsAPI.list).mockResolvedValue(boardPage([boardRead()]));
+    vi.mocked(boardsAPI.get).mockResolvedValue(versionedBoard(boardDetail([chartItem()])));
+    update.mockRejectedValueOnce(new APIError(502, 'Bad Gateway'));
+    update.mockRejectedValueOnce(new APIError(409, 'Conflict'));
+    update.mockResolvedValueOnce(boardReceipt());
+    renderWithProviders(<AddToBoard artifactId={OTHER_CHART} />);
+
+    await chooseBoardAndAdd();
+    await screen.findByText(/The result could not be confirmed/);
+    const add = screen.getByRole('button', { name: 'Add to board' });
+    await userEvent.click(add);
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(add).toBeEnabled());
+    expect(boardsAPI.get).toHaveBeenCalledTimes(1);
+
+    await userEvent.click(add);
+    await screen.findByRole('link', { name: 'Open it' });
+    expect(boardsAPI.get).toHaveBeenCalledTimes(2);
+    expect(update.mock.calls[1][2]).toBe(update.mock.calls[0][2]);
+    expect(update.mock.calls[2][2]).not.toBe(update.mock.calls[0][2]);
   });
 
   it('places nothing on a board already holding its limit', async () => {
