@@ -4,8 +4,8 @@
 
 This contract covers `POST /api/runs/compare`, the backend
 `RunComparisonRequest` and `RunComparisonResponse` schemas, the frontend
-`RunComparisonRequestSchema` and `RunComparisonResponseSchema`, and the fixtures in
-`docs/contracts/fixtures/`.
+`RunComparisonRequestSchema` and the `RunComparisonResponse` type generated from the
+backend schema, and the fixtures in `docs/contracts/fixtures/`.
 
 ## Contract Summary
 
@@ -118,6 +118,7 @@ Use these checks from the documented working directory:
 cd backend && uv run pytest tests/test_runs_api.py
 # Needs both test DSNs; see AGENTS.md.
 cd backend && uv run pytest tests/test_run_comparison_frames.py
+cd frontend && bun run typecheck
 cd frontend && bun run test:run -- src/lib/validation/__tests__/runs.schema.test.ts
 cd frontend && bun run test:run -- src/lib/api/endpoints/__tests__/runs.test.ts
 cd frontend && bun run test:run -- src/features/comparison/__tests__/compare-view.test.tsx

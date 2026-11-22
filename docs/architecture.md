@@ -366,9 +366,9 @@ Decision: ADR-0007.
 ## Frontend reads are client-side queries with one key factory
 
 The browser fetches through one HTTP client that attaches the workspace header and the
-session. Every read is a TanStack Query whose response is validated by a schema. A cache
-key that carries the run's `data_revision` comes from one factory function per resource,
-so the revision is a key segment built in one place.
+session. Every read is a TanStack Query whose response is typed from the OpenAPI document
+or validated by a schema. A cache key that carries the run's `data_revision` comes from one
+factory function per resource, so the revision is a key segment built in one place.
 Every write goes through one hook that mints the idempotency key, keeps it while the
 outcome is unknown, and invalidates the keys the command names. Server Components render
 the page shell and hold no workspace identity; the data path is client-side.

@@ -3,7 +3,7 @@
 **Status:** Locked on 2026-05-08
 
 This contract covers `GET /api/runs/{run_id}/data`, the backend `RunDataResponse`
-schema, the frontend `RunDataResponseSchema`, and the run time-series chart.
+schema, the frontend type generated from it, and the run time-series chart.
 
 ## Contract Summary
 
@@ -27,7 +27,7 @@ Each bullet above is enforced in code, not by convention. The five sites:
 | --- | --- | --- |
 | Backend schema | `backend/app/schemas/runs.py` (`RunDataVariable`, `RunDataResponse`) | `times` and `values` are equal length, `times` is sorted ascending, `unified_time` is sorted and unique, and every variable timestamp is present in `unified_time`. |
 | Backend endpoint | `backend/app/api/endpoints/runs.py` (`/runs/{run_id}/data`) | Serves the sparse per-variable series and applies quality filtering and `max_points` downsampling before the schema validates. |
-| Frontend validation | `frontend/src/lib/validation/runs.schema.ts` | The same invariants re-checked on arrival, through `superRefine` on the variable and response schemas. |
+| Frontend types | `frontend/src/lib/api/endpoints/runs.ts` (`RunDataResponse`, `RunDataVariable`) | Generated from the backend schema in the OpenAPI snapshot. The frontend does not re-check these invariants on arrival; a renamed or retyped field fails `bun run typecheck`. |
 | Frontend API params | `frontend/src/lib/api/endpoints/runs.ts` (`RunDataParams`) | Advertises `max_points` and `quality` only -- the two parameters the endpoint accepts. |
 | Chart rendering | `frontend/src/components/charts/run-time-series-options.ts` | Pairs `variable.times[index]` with `variable.values[index]`, never with `unified_time[index]`. Consumed by `run-time-series-chart.tsx`. |
 
@@ -37,7 +37,8 @@ Use these checks from the documented working directories:
 
 ```bash
 cd backend && uv run pytest tests/test_runs_api.py
-cd frontend && bun run test:run src/lib/validation/__tests__/runs.schema.test.ts
+cd frontend && bun run typecheck
+cd frontend && bun run test:run src/components/charts/__tests__/run-time-series-options.test.ts
 ```
 
 Broader PR validation should also run the repository's backend and frontend check
@@ -83,14 +84,14 @@ carries.
 | Downsampler | `backend/tests/downsample_reference.py` (`downsample_series`) | Output is at most `max_points` real samples, sorted ascending, retaining the first, last, global minimum and global maximum; missing values are dropped, never interpolated. |
 | Backend schema | `backend/app/schemas/runs.py` (`RunDataVariable`, `RunDataResponse`) | Adds `original_point_count` >= returned points, `downsampled` consistent with those counts, and `downsample_method` set when and only when the response is downsampled — on top of the length, ordering and `unified_time` membership rules above. |
 | Backend endpoint | `backend/app/api/endpoints/runs.py` (`/runs/{run_id}/data`) | Applies `max_points` per variable through `downsample_series` and rebuilds `unified_time` from the kept timestamps. |
-| Frontend validation | `frontend/src/lib/validation/runs.schema.ts` | Accepts the new fields as optional, so a response predating this amendment still parses. |
+| Frontend types | `frontend/src/lib/api/endpoints/runs.ts` (`RunDataResponse`, `RunDataVariable`) | Generated from the backend schema, so the fields carry the backend's types. |
 | Run detail UI | `frontend/src/features/runs/components/data-tab.tsx` | Shows a notice with the returned and original counts when and only when `downsampled` is true. |
 
 ### Verification (amended)
 
 ```bash
 cd backend && uv run pytest tests/test_downsample.py tests/test_runs_api.py
-cd frontend && bun run test:run src/lib/validation/__tests__/runs.schema.test.ts
+cd frontend && bun run typecheck
 ```
 
 ## Bounded-query and deterministic-extrema amendment (2026-08-28)
@@ -597,7 +598,7 @@ from nor written into a default read's entry.
 | Backend endpoints | `backend/app/api/endpoints/runs.py` (`get_run_data`, `compare_runs`) | Resolve the default through `normalize_quality_filter` and publish the applied set. |
 | Series reader | `backend/app/services/channel_series.py` (`read_channel_series`) | Applies the quality selection to the points before counts, bucketing and extrema. |
 | Backend schema | `backend/app/schemas/runs.py` (`RunDataVariable`, `RunDataResponse`) | `qualities` pairs with `times`, `quality_filter` is non-empty, and no returned point carries a quality outside it. |
-| Frontend validation | `frontend/src/lib/validation/runs.schema.ts` | Requires both fields and re-checks the `qualities` length on arrival. |
+| Frontend types | `frontend/src/lib/api/endpoints/runs.ts` (`RunDataResponse`, `RunDataVariable`) | Generated from the backend schema: both fields are required. The `qualities` length rule is the backend schema's alone. |
 | Frontend mirror | `frontend/src/lib/quality.ts` (`DEFAULT_QUALITY_FILTER`, `DIAGNOSTIC_QUALITY_FILTER`) | The one client-side copy of the default set. The analysis controls and the run-data diagnostic query value both read it, so widening the server constant leaves exactly one file to follow. |
 | Run detail UI | `frontend/src/features/runs/components/data-tab.tsx` | Labels a diagnostic read and drives one selection into the panel chart, hover card and table sheet. |
 | Flag markers | `frontend/src/components/charts/flagged-markers.ts` | One marker set for every plotting surface: a hollow circle for `suspect`, a hollow diamond for `bad`, and for a censored assay at its bound a hollow triangle that points down for `left` and up for `right`. The run panels, both overlays and the panel PNG draw it, so no surface shows a non-good point or a bound as ordinary data. |
@@ -613,7 +614,7 @@ Quality inventory counts retain every flag.
 ```bash
 cd backend && uv run pytest tests/test_run_data_quality_defaults.py \
   tests/test_retained_measurements_property.py
-cd frontend && bun run test:run src/lib/validation/__tests__/runs.schema.test.ts
+cd frontend && bun run typecheck
 ```
 
 ## Unresolved unit warning amendment (2026-09-04)
