@@ -30895,7 +30895,27 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/UnprocessableContent"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "idempotency_key_invalid",
+                                      "unknown_role"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -35363,7 +35383,26 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/UnprocessableContent"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "value_kind_change"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -36058,7 +36097,27 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/UnprocessableContent"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "idempotency_key_invalid",
+                                      "idempotency_key_required"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -36342,7 +36401,26 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/UnprocessableContent"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "clock_alignment_requires_relative_frame"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -39015,7 +39093,26 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/UnprocessableContent"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_effects_selection"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -44153,7 +44250,28 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/UnprocessableContent"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "metric_code_too_long",
+                                      "metric_species_not_allowed",
+                                      "metric_species_required"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -44566,7 +44684,27 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/UnprocessableContent"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "metric_species_not_allowed",
+                                      "metric_species_required"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -45720,7 +45858,26 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/UnprocessableContent"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_run_filter"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -46263,7 +46420,26 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/UnprocessableContent"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_run_filter"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -48241,7 +48417,26 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/UnprocessableContent"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_growth_suggestion_request"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -48772,7 +48967,26 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/UnprocessableContent"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_process_phase"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -48938,7 +49152,26 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/UnprocessableContent"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_process_phase"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -50365,7 +50598,28 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/UnprocessableContent"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_source_file_batch_request",
+                                      "source_file_batch_invalid",
+                                      "source_file_batch_rows_exceeded"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -50618,7 +50872,26 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/UnprocessableContent"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_source_file_batch_request"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -50795,7 +51068,26 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/UnprocessableContent"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_source_file_batch_request"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -50942,7 +51234,26 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/UnprocessableContent"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_source_file_split_request"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -51125,7 +51436,27 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/UnprocessableContent"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_cursor",
+                                      "invalid_source_file_request"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -51383,7 +51714,30 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/UnprocessableContent"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "idempotency_key_invalid",
+                                      "idempotency_key_required",
+                                      "invalid_source_file_request",
+                                      "layout_workbook_format_unsupported",
+                                      "source_file_type_unsupported"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -51625,7 +51979,26 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/UnprocessableContent"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_source_file_request"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -51819,7 +52192,28 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/UnprocessableContent"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "idempotency_key_invalid",
+                                      "idempotency_key_required",
+                                      "invalid_source_file_request"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -52004,7 +52398,26 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/UnprocessableContent"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_source_file_request"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -52237,7 +52650,29 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/UnprocessableContent"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_source_file_request",
+                                      "layout_container_mismatch",
+                                      "layout_header_row_out_of_range",
+                                      "layout_sheet_not_found"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -52566,7 +53001,29 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/UnprocessableContent"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "channel_rule_invalid",
+                                      "invalid_source_file_request",
+                                      "layout_container_mismatch",
+                                      "layout_profile_invalid"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -52998,7 +53455,28 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/UnprocessableContent"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_source_file_request",
+                                      "layout_container_mismatch",
+                                      "layout_profile_invalid"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -53439,7 +53917,32 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/UnprocessableContent"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_source_file_split_request",
+                                      "layout_container_mismatch",
+                                      "layout_not_matched",
+                                      "layout_profile_invalid",
+                                      "source_file_split_invalid",
+                                      "source_file_split_rows_exceeded",
+                                      "upload_layout_conflict"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -53882,7 +54385,27 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/UnprocessableContent"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_cursor",
+                                      "invalid_source_profile_request"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -54174,7 +54697,30 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/UnprocessableContent"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "channel_rule_invalid",
+                                      "idempotency_key_invalid",
+                                      "idempotency_key_required",
+                                      "invalid_source_profile_request",
+                                      "layout_profile_invalid"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -54459,7 +55005,26 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/UnprocessableContent"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_source_profile_request"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -54744,7 +55309,31 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/UnprocessableContent"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "channel_rule_invalid",
+                                      "idempotency_key_invalid",
+                                      "idempotency_key_required",
+                                      "invalid_source_profile_request",
+                                      "layout_profile_invalid",
+                                      "library_rules_unresolved"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -55117,7 +55706,26 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/UnprocessableContent"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_source_profile_request"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -55310,7 +55918,28 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/UnprocessableContent"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "idempotency_key_invalid",
+                                      "idempotency_key_required",
+                                      "invalid_source_profile_request"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -55680,7 +56309,30 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/UnprocessableContent"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "channel_rule_invalid",
+                                      "idempotency_key_invalid",
+                                      "idempotency_key_required",
+                                      "invalid_source_profile_request",
+                                      "layout_profile_invalid"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -56038,7 +56690,26 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/UnprocessableContent"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_source_profile_request"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -56342,7 +57013,28 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/UnprocessableContent"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "idempotency_key_invalid",
+                                      "idempotency_key_required",
+                                      "invalid_source_profile_request"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -56585,7 +57277,28 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/UnprocessableContent"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "idempotency_key_invalid",
+                                      "idempotency_key_required",
+                                      "invalid_source_profile_request"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -57268,7 +57981,26 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/UnprocessableContent"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "conversion_factor_not_positive"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -57513,7 +58245,32 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/UnprocessableContent"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "assay_reader_invalid",
+                                      "layout_container_mismatch",
+                                      "layout_profile_invalid",
+                                      "layout_workbook_format_unsupported",
+                                      "layout_workbook_profile_required",
+                                      "upload_layout_conflict",
+                                      "upload_source_invalid"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {

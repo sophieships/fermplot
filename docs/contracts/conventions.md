@@ -91,9 +91,10 @@ curation error raised without a code answers its class's `code`, or
 The app declares `UnprocessableContent` as every operation's `422` (`responses=` on
 `FastAPI(...)` in `backend/app/main.py`), so FastAPI adds no `HTTPValidationError`. A
 route that names its own refusals declares them with `validation_responses`, whose
-schema is `UnprocessableContent` or one of the details it lists. A code whose context
-fields differ by cause is listed once per set of fields, as `layout_profile_invalid` is
-in `backend/app/api/upload_options.py`.
+schema is one of the details it lists, or `UnprocessableContent` with a code none of them
+names. A code the route lists therefore validates only with the fields its details
+require. A code whose context fields differ by cause is listed once per set of fields,
+as `layout_profile_invalid` is in `backend/app/api/upload_options.py`.
 
 ## Amendment — 2026-11-08: NUL characters are refused at the request boundary
 

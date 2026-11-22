@@ -1,6 +1,6 @@
 """Render domain refusals as HTTP responses, and declare the bodies they answer with."""
 
-from typing import Annotated, Any, Literal, NotRequired, TypedDict
+from typing import Annotated, Any, Literal, NotRequired, TypedDict, cast
 
 from fastapi import Request
 from fastapi.openapi.utils import validation_error_definition
@@ -90,11 +90,20 @@ def refusal_responses(
     }
 
 
+def _declared_code(detail: dict[str, object]) -> str:
+    return cast(dict[str, dict[str, str]], detail["properties"])["code"]["const"]
+
+
 def validation_responses(*details: dict[str, object]) -> dict[int | str, dict[str, Any]]:
-    """Declare a 422 that is any 422 body, naming the context of these refusal details."""
+    """Declare a 422 that is any 422 body, naming the context of these refusal details.
+
+    A code these details name validates only against them, never as a bare coded refusal.
+    """
     refusals = [_refused(detail) for detail in details]
+    codes = sorted({_declared_code(detail) for detail in details})
     unprocessable = {"$ref": f"#/components/schemas/{UnprocessableContent.__name__}"}
-    schema = {"anyOf": [unprocessable, *refusals]}
+    undeclared = {"properties": {"detail": {"properties": {"code": {"not": {"enum": codes}}}}}}
+    schema = {"anyOf": [{"allOf": [unprocessable, undeclared]}, *refusals]}
     return {
         422: {
             "description": "Validation Error",
