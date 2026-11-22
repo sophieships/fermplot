@@ -1,5 +1,8 @@
 """Declaring and withdrawing a data source's clock alignment through HTTP and the database."""
 
+import json
+from datetime import datetime, timezone
+from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
@@ -15,6 +18,9 @@ from app.models.domain import (
     Run,
     ServicePrincipal,
     SourceClockAlignment,
+    SourceProfile,
+    SourceProfileRevision,
+    UploadedFile,
     Workspace,
 )
 from tests.unit_resolution_support import (
@@ -30,6 +36,10 @@ pytestmark = pytest.mark.integration
 DECLARE = "data_source.clock_alignment.declare"
 WITHDRAW = "data_source.clock_alignment.withdraw"
 RUN_ZERO = {"kind": "run_zero"}
+RECORDED_LIST = (
+    Path(__file__).resolve().parents[2] / "docs/contracts/fixtures/golden/run-data-sources.json"
+)
+RECORDED_LIST_UPDATE = "test-integration TEST_PATHS=tests/test_clock_alignment.py GOLDEN_UPDATE=1"
 INSERT_ALIGNMENT = text(
     "INSERT INTO source_clock_alignments "
     "(workspace_id, run_id, data_source_id, kind, principal_id, actor_name, declared_at) "
@@ -345,6 +355,104 @@ def test_a_viewer_reads_the_alignment(client, headers, monkeypatch):
     listed = _listed(client, {"X-Api-Key": viewer}, _run_of(source_id))
 
     assert listed[str(source_id)]["clock_alignment"]["kind"] == "run_zero"
+
+
+def _recorded_run() -> UUID:
+    """Build a run whose sources cover each shape the list answers, under fixed ids and times."""
+    run_id = UUID("11111111-1111-4111-8111-111111111111")
+    elapsed = UUID("22222222-2222-4222-8222-222222222222")
+    moment = datetime(2026, 11, 15, 10, 0, tzinfo=timezone.utc)
+    with SessionLocal() as db:
+        db.add(
+            Run(id=run_id, workspace_id=INGEST_WORKSPACE_ID, name="recorded", status="completed")
+        )
+        upload = UploadedFile(
+            id=UUID("55555555-5555-4555-8555-555555555555"),
+            workspace_id=INGEST_WORKSPACE_ID,
+            filename="elapsed.csv",
+            file_size=1,
+        )
+        profile = SourceProfile(
+            id=UUID("66666666-6666-4666-8666-666666666666"),
+            workspace_id=INGEST_WORKSPACE_ID,
+            name="Plate reader",
+            created_by="user:a@b.c",
+        )
+        db.add_all([upload, profile])
+        db.flush()
+        revision = SourceProfileRevision(
+            id=UUID("77777777-7777-4777-8777-777777777777"),
+            workspace_id=INGEST_WORKSPACE_ID,
+            profile_id=profile.id,
+            revision_number=1,
+            body='{"layout":{}}',
+            proposed_by="user:a@b.c",
+            example_sha256="a" * 64,
+        )
+        db.add(revision)
+        db.flush()
+        revision.state = "approved"
+        revision.decided_by = "user:a@b.c"
+        revision.decided_at = moment
+        revision.approved_preview_digest = "b" * 64
+        db.flush()
+        db.add_all(
+            [
+                DataSource(
+                    id=elapsed,
+                    workspace_id=INGEST_WORKSPACE_ID,
+                    run_id=run_id,
+                    uploaded_file_id=upload.id,
+                    source_type="csv_upload",
+                    source_name="elapsed.csv",
+                    origin_provenance="relative_frame",
+                    created_at=moment,
+                ),
+                DataSource(
+                    id=UUID("33333333-3333-4333-8333-333333333333"),
+                    workspace_id=INGEST_WORKSPACE_ID,
+                    run_id=run_id,
+                    source_type="csv_upload",
+                    source_name="reader.csv",
+                    source_profile_revision_id=revision.id,
+                    channel_rules_revision_id=revision.id,
+                    created_at=moment.replace(minute=1),
+                ),
+                DataSource(
+                    id=UUID("44444444-4444-4444-8444-444444444444"),
+                    workspace_id=INGEST_WORKSPACE_ID,
+                    run_id=run_id,
+                    source_type="csv_upload",
+                    source_kind="assay",
+                    created_at=moment.replace(minute=2),
+                ),
+            ]
+        )
+        db.flush()
+        db.add(
+            SourceClockAlignment(
+                workspace_id=INGEST_WORKSPACE_ID,
+                run_id=run_id,
+                data_source_id=elapsed,
+                kind="run_zero",
+                principal_id=uuid4(),
+                actor_name="Tech",
+                declared_at=moment.replace(minute=30),
+            )
+        )
+        db.commit()
+    return run_id
+
+
+def test_the_recorded_run_data_sources_payload_is_what_the_run_lists(client, headers, golden):
+    response = client.get(f"/api/runs/{_recorded_run()}/data-sources", headers=headers)
+
+    assert response.status_code == 200, response.text
+    golden(
+        RECORDED_LIST,
+        json.dumps(response.json(), indent=2, sort_keys=True) + "\n",
+        RECORDED_LIST_UPDATE,
+    )
 
 
 @pytest.mark.parametrize("hidden", ["other-workspace", "missing"])
