@@ -87,11 +87,14 @@ def _sleeping_backend(engine, job_id: UUID) -> None:
     wait_until(sleeping)
 
 
-def _reap_while_running(loop: KindLoop, engine, claim: JobClaim) -> None:
-    """Run ``claim`` on ``loop`` and reap once while its snapshot sleeps."""
+def _reap_while_running(loop: KindLoop, engine, claim: JobClaim, overdue_by) -> None:
+    """Run ``claim`` on ``loop``; once its snapshot sleeps, pass the SQL deadline and reap."""
     worker = started_thread(loop.run_claim, claim)
     try:
         _sleeping_backend(engine, claim.job_id)
+        # Backdated only now: the time a loaded runner takes to reach the read would
+        # otherwise add to the overdue time and turn a cancel into a termination.
+        overdue_by()
         assert transact(engine, partial(job_queue.reap, running={claim.token})) == 0
     finally:
         worker.join(30)
@@ -149,9 +152,11 @@ def test_a_response_read_the_reaper_ends_past_the_sql_deadline_fails_on_its_firs
     sqlstates = []
     monkeypatch.setattr(retained_execution, "_stream_scalar_snapshot", _blocked_read(sqlstates))
     claim = claim_response(study.engine)
-    _past_sql_deadline(backdate_row, study.engine, claim, overdue)
+    overdue_by = partial(_past_sql_deadline, backdate_row, study.engine, claim, overdue)
 
-    _reap_while_running(response_job_loop(study.engine, study.root), study.engine, claim)
+    _reap_while_running(
+        response_job_loop(study.engine, study.root), study.engine, claim, overdue_by
+    )
 
     assert sqlstates == [sqlstate]
     assert _outcome(study.engine, claim.job_id) == ("failed", "sql_deadline_exceeded", 1, None)
@@ -167,9 +172,9 @@ def test_an_artifact_read_the_reaper_ends_past_the_sql_deadline_fails_on_its_fir
     sqlstates = []
     monkeypatch.setattr(artifact_control, "prepare_artifact", _blocked_read(sqlstates))
     claim = claim_materialization(study.engine)
-    _past_sql_deadline(backdate_row, study.engine, claim, overdue)
+    overdue_by = partial(_past_sql_deadline, backdate_row, study.engine, claim, overdue)
 
-    _reap_while_running(_artifact_loop(study), study.engine, claim)
+    _reap_while_running(_artifact_loop(study), study.engine, claim, overdue_by)
 
     assert sqlstates == [sqlstate]
     assert _outcome(study.engine, claim.job_id) == ("failed", "sql_deadline_exceeded", 1, None)
