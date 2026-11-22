@@ -256,6 +256,19 @@ def test_worker_records_payload_parse_failure_detail():
     }
 
 
+def test_worker_refuses_a_job_whose_workspace_snapshot_names_another_workspace():
+    db = OwnedSourceLeaseDB()
+    job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
+    job.step_details["worker"]["workspace_id"] = str(uuid4())
+
+    with pytest.raises(CurationValidationError, match="does not match its source"):
+        IngestionWorker(db, pipeline_cls=_RecordingPipeline).run_job(job)
+
+    assert job.status == "dead_letter"
+    assert job.error_detail["code"] == "invalid_worker_payload"
+    assert _RecordingPipeline.calls == []
+
+
 def test_a_previous_attempts_code_does_not_decide_this_attempt():
     db = OwnedSourceLeaseDB()
     job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
