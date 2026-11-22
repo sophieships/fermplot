@@ -1,7 +1,9 @@
 """Planned-unit and home-run capacity at the 500 boundary through the command routes."""
 
 import pytest
+from sqlalchemy.orm import Session
 
+from app.models.domain import Run
 from tests.planning_fixtures import (
     planning as planning,
     _binding_command,
@@ -9,6 +11,7 @@ from tests.planning_fixtures import (
     _design_edit,
     _design_seed,
     _execution_rows,
+    _move_request,
 )
 
 pytestmark = pytest.mark.integration
@@ -58,3 +61,22 @@ def test_bindings_fill_homes_to_500_and_refuse_the_501st(planning):
     )
     assert refused.status_code == 409, refused.text
     assert refused.json()["detail"] == {"code": "experiment_capacity_exceeded", "limit": 500}
+
+
+def test_a_move_into_a_full_study_is_refused_and_leaves_the_run_where_it_was(planning):
+    client, engine, _ = planning
+    destination = _create(client).json()["result"]["id"]
+    _execution_rows(engine, statuses=("completed",) * 500, experiment_id=destination)
+    (run_id,) = _execution_rows(engine)
+
+    refused, _ = _move_request(client, [{
+        "run_id": run_id, "expected_home_experiment_id": None,
+        "experiment_id": destination, "unit": {"sample_role": "treatment"},
+    }])
+
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"] == {"code": "experiment_capacity_exceeded", "limit": 500}
+    with Session(engine) as db:
+        assert db.get(Run, run_id).experiment_id is None
+    units = client.get(f"/api/experiments/{destination}/design-units", params={"limit": 1})
+    assert units.json()["total"] == 0

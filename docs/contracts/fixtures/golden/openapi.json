@@ -48981,6 +48981,7 @@
                                 "code": {
                                   "not": {
                                     "enum": [
+                                      "elapsed_hours_disagree",
                                       "invalid_process_phase"
                                     ]
                                   }
@@ -49006,6 +49007,42 @@
                           "required": [
                             "code",
                             "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "elapsed_hours_disagree",
+                              "type": "string"
+                            },
+                            "derived_hours": {
+                              "type": "number"
+                            },
+                            "field": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "supplied_hours": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "field",
+                            "supplied_hours",
+                            "derived_hours"
                           ],
                           "type": "object"
                         }
@@ -49166,6 +49203,7 @@
                                 "code": {
                                   "not": {
                                     "enum": [
+                                      "elapsed_hours_disagree",
                                       "invalid_process_phase"
                                     ]
                                   }
@@ -49191,6 +49229,42 @@
                           "required": [
                             "code",
                             "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "elapsed_hours_disagree",
+                              "type": "string"
+                            },
+                            "derived_hours": {
+                              "type": "number"
+                            },
+                            "field": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "supplied_hours": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "field",
+                            "supplied_hours",
+                            "derived_hours"
                           ],
                           "type": "object"
                         }
@@ -49469,7 +49543,66 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnprocessableContent"
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "elapsed_hours_disagree"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "elapsed_hours_disagree",
+                              "type": "string"
+                            },
+                            "derived_hours": {
+                              "type": "number"
+                            },
+                            "field": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "supplied_hours": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "field",
+                            "supplied_hours",
+                            "derived_hours"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
                 }
               }
             },

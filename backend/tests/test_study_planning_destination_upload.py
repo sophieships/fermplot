@@ -2,6 +2,7 @@
 
 import errno
 import os
+import stat
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from threading import Event
@@ -68,15 +69,17 @@ def test_upload_sync_failure_removes_uncommitted_files(planning, monkeypatch, tm
     before = _row_counts(engine, (Run, DataSource))
 
     def fail_sync(target):
-        if (
-            sync == "file"
-            or (sync == "root" and target == tmp_path)
-            or (sync == "destination_dir" and target != tmp_path)
+        if (sync == "root" and target == tmp_path) or (
+            sync == "destination_dir" and target != tmp_path
         ):
             raise OSError(errno.EIO, "upload sync failed")
 
+    def fail_file_sync(descriptor):
+        if stat.S_ISREG(os.fstat(descriptor).st_mode):
+            raise OSError(errno.EIO, "upload sync failed")
+
     if sync == "file":
-        monkeypatch.setattr(os, "fsync", fail_sync)
+        monkeypatch.setattr(os, "fsync", fail_file_sync)
     else:
         monkeypatch.setattr(upload_files, "fsync_directory", fail_sync)
     if route == "destination":

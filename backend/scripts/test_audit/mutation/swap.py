@@ -15,8 +15,13 @@ import weakref
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from scripts.test_audit.mutation.extreme import apply_extreme
-from scripts.test_audit.mutation.operators import Mutant, Target, apply_operator, find_target
+from scripts.test_audit.mutation.extreme import (
+    FunctionNode,
+    Mutant,
+    Target,
+    apply_extreme,
+    find_target,
+)
 
 _LRU_WRAPPER = type(functools.lru_cache(maxsize=None)(lambda: None))
 _CodeKey = tuple[str, str, int]
@@ -76,8 +81,7 @@ class Swapper:
     def activate(self, mutant: Mutant) -> Activation:
         """Swap ``mutant`` into every live function built from its target.
 
-        Closures that the target created get the mutated nested code too, and every cache
-        wrapper reachable from the target's module is cleared.
+        Every cache wrapper reachable from the target's module is cleared.
 
         Raises:
             MutantError: The live code does not match the source, or a swap is impossible.
@@ -96,7 +100,6 @@ class Swapper:
             raise MutantError(f"no live function matches {mutant.function} in the source")
         index = self._current_index()
         plan = [(f, code, compiled.mutated) for code in live for f in _alive(index, code)]
-        plan.extend(_closure_swaps(live, compiled))
         activation = Activation([])
         try:
             for function, original, replacement in plan:
@@ -142,24 +145,17 @@ def _compile(root: Path, mutant: Mutant) -> _Compiled:
         tree = ast.parse(source, filename=str(path))
     except (OSError, SyntaxError, ValueError) as exc:
         raise MutantError(f"cannot read {mutant.file}: {exc}") from exc
-    target = find_target(tree, mutant.function, mutant.def_line)
+    target = find_target(tree, mutant.function, mutant.line)
     if target is None:
-        raise MutantError(f"{mutant.function} is not defined on line {mutant.def_line}")
+        raise MutantError(f"{mutant.function} is not defined on line {mutant.line}")
     imports = _module_imports(tree)
     original = _shell_code(imports, target, target.node, path)
     node = copy.deepcopy(target.node)
-    applied = (
-        apply_extreme(node, mutant.operator)
-        if mutant.kind == "extreme"
-        else apply_operator(node, mutant)
-    )
-    if not applied:
-        raise MutantError(f"mutation site of {mutant.id} not found")
+    if not apply_extreme(node, mutant.operator):
+        raise MutantError(f"unknown body replacement in {mutant.id}")
     mutated = _shell_code(imports, target, node, path)
-    for _ in range(3):
-        lost = _lost_free_variables(original, mutated)
-        if not lost:
-            break
+    lost = sorted(set(original.co_freevars) - set(mutated.co_freevars))
+    if lost:
         _keep_free_variables(node, lost)
         mutated = _shell_code(imports, target, node, path)
     if mutated.co_freevars != original.co_freevars:
@@ -235,83 +231,21 @@ def _find_code(code: types.CodeType, qualname: str) -> types.CodeType | None:
     return None
 
 
-def _lost_free_variables(
-    original: types.CodeType, mutated: types.CodeType
-) -> dict[tuple[str, int], list[str]]:
-    """Return, per function, the free variables a mutation stopped referencing."""
-    before = {
-        (c.co_name, c.co_firstlineno): c for c in [original, *_nested_codes(original).values()]
-    }
-    lost = {}
-    for code in [mutated, *_nested_codes(mutated).values()]:
-        key = (code.co_name, code.co_firstlineno)
-        if key in before:
-            missing = sorted(set(before[key].co_freevars) - set(code.co_freevars))
-            if missing:
-                lost[key] = missing
-    return lost
-
-
-def _keep_free_variables(node: ast.AST, lost: dict[tuple[str, int], list[str]]) -> None:
-    """Insert ``if False: (names,)`` so each function keeps the closure cells it had.
+def _keep_free_variables(node: FunctionNode, names: list[str]) -> None:
+    """Insert ``if False: (names,)`` so the function keeps the closure cells it had.
 
     A live function's closure must match its code's free variables, or the swap fails.
     """
-    for scope in ast.walk(node):
-        if not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            continue
-        first = scope.decorator_list[0].lineno if scope.decorator_list else scope.lineno
-        names = lost.get((scope.name, first))
-        if names:
-            anchor = scope.body[0]
-            keep = ast.If(
-                test=ast.Constant(value=False),
-                body=[ast.Expr(ast.Tuple([ast.Name(n, ast.Load()) for n in names], ast.Load()))],
-                orelse=[],
-            )
-            for child in ast.walk(keep):
-                ast.copy_location(child, anchor)
-                child.end_lineno, child.end_col_offset = anchor.lineno, anchor.col_offset
-            scope.body.insert(0, keep)
-
-
-def _nested_codes(code: types.CodeType) -> dict[tuple[str, int, int], types.CodeType]:
-    found: dict[tuple[str, int, int], types.CodeType] = {}
-    pending = [code]
-    while pending:
-        for const in pending.pop(0).co_consts:
-            if isinstance(const, types.CodeType):
-                ordinal = 0
-                while (const.co_qualname, const.co_firstlineno, ordinal) in found:
-                    ordinal += 1
-                found[(const.co_qualname, const.co_firstlineno, ordinal)] = const
-                pending.append(const)
-    return found
-
-
-def _closure_swaps(
-    live: list[types.CodeType], compiled: _Compiled
-) -> list[tuple[types.FunctionType, types.CodeType, types.CodeType]]:
-    """Return a swap for every live closure whose nested code the mutation changed.
-
-    Closures come and go between runs, so they are looked up now and not in the index.
-    """
-    before = _nested_codes(compiled.original)
-    after = _nested_codes(compiled.mutated)
-    changed: dict[int, tuple[types.CodeType, types.CodeType]] = {}
-    for code in live:
-        for key, nested in _nested_codes(code).items():
-            replacement = after.get(key)
-            if replacement is not None and replacement != before.get(key):
-                changed[id(nested)] = (nested, replacement)
-    swaps = []
-    for obj in gc.get_objects() if changed else []:
-        if type(obj) is types.FunctionType and id(obj.__code__) in changed:
-            nested, replacement = changed[id(obj.__code__)]
-            if replacement.co_freevars != nested.co_freevars:
-                raise MutantError(f"free variables of {nested.co_qualname} differ")
-            swaps.append((obj, nested, replacement))
-    return swaps
+    anchor = node.body[0]
+    keep = ast.If(
+        test=ast.Constant(value=False),
+        body=[ast.Expr(ast.Tuple([ast.Name(n, ast.Load()) for n in names], ast.Load()))],
+        orelse=[],
+    )
+    for child in ast.walk(keep):
+        ast.copy_location(child, anchor)
+        child.end_lineno, child.end_col_offset = anchor.lineno, anchor.col_offset
+    node.body.insert(0, keep)
 
 
 def _namespace_caches(module: types.ModuleType) -> list[object]:

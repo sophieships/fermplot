@@ -55,6 +55,15 @@ def test_an_unclassified_failure_takes_the_declared_default():
     assert DEFAULT_POLICY.automatic_retry is True
 
 
+@pytest.mark.parametrize(
+    ("bounds", "message"),
+    [({"max_attempts": 0}, "max_attempts"), ({"max_backoff_seconds": 0}, "max_backoff_seconds")],
+)
+def test_a_policy_that_would_never_attempt_or_never_wait_is_refused(bounds, message):
+    with pytest.raises(ValueError, match=message):
+        RetryPolicy(True, True, **bounds)
+
+
 def test_backoff_is_exponential_and_capped():
     policy = DEFAULT_POLICY
     assert [policy.backoff_seconds(attempt) for attempt in (1, 2, 3, 4)] == [1, 2, 4, 8]

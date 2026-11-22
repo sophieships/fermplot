@@ -252,6 +252,9 @@ def test_reversing_an_orphaned_remap_retires_it(
     payload = _upload_and_ingest(client, monkeypatch, tmp_path)
     source_id = payload["data_source_id"]
     remap_id = str(_remap_column(source_id, "The column is a temperature probe").id)
+    _reprocess_with(source_id, SOURCE_CSV)
+    entry = _history_entry(client, monkeypatch, payload["run_id"], remap_id)
+    assert entry["replay_outcomes"] == [_outcome(source_id, "replayed")]
     _reprocess_with(source_id, WITHOUT_PH_CSV)
     entry = _history_entry(client, monkeypatch, payload["run_id"], remap_id)
     assert (entry["status"], entry["replay_outcomes"]) == (

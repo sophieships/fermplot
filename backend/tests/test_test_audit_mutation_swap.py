@@ -1,6 +1,5 @@
 import asyncio
 import importlib
-import logging
 import sys
 import textwrap
 import uuid
@@ -8,7 +7,6 @@ import uuid
 import pytest
 
 from scripts.test_audit.mutation.extreme import function_variants
-from scripts.test_audit.mutation.operators import operator_mutants
 from scripts.test_audit.mutation.swap import MutantError, Swapper
 
 
@@ -48,8 +46,8 @@ def _outcome(probe):
         return type(exc)
 
 
-def mutants_of(file, source, function, per_line=10):
-    return [m for m in operator_mutants(file, source, per_line) if m.function == function]
+def mutants_of(file, source, function):
+    return [m for f in function_variants(file, source) if f.qualname == function for m in f.mutants]
 
 
 def test_a_mutant_reaches_every_reference_and_restore_undoes_it(synthetic, tmp_path):
@@ -62,7 +60,7 @@ def test_a_mutant_reaches_every_reference_and_restore_undoes_it(synthetic, tmp_p
 
     observed = under_each(swapper, mutants_of(file, source, "at_least"), lambda: alias(1, 1))
 
-    assert False in observed
+    assert observed == [None]
     assert alias(1, 1) is True
     assert module.at_least(2, 1) is True
 
@@ -79,54 +77,13 @@ def test_a_method_calling_super_mutates_and_still_reaches_its_parent(synthetic, 
                 return super().size() + 1
     """)
     swapper = Swapper(tmp_path)
-    mutants = mutants_of(file, source, "Child.size")
-    variants = [
-        m for f in function_variants(file, source) if f.qualname == "Child.size" for m in f.mutants
-    ]
-
-    observed = under_each(swapper, mutants + variants, lambda: module.Child().size())
-
-    assert 9 in observed
-    assert None in observed
-    assert module.Child().size() == 11
-
-
-def test_closures_built_before_the_swap_run_the_mutated_code(synthetic, tmp_path):
-    module, file, source = synthetic("""
-        def make_adder(n):
-            def add(x):
-                return x + n
-            return add
-
-
-        add_three = make_adder(3)
-    """)
-    swapper = Swapper(tmp_path)
 
     observed = under_each(
-        swapper, mutants_of(file, source, "make_adder"), lambda: module.add_three(1)
+        swapper, mutants_of(file, source, "Child.size"), lambda: module.Child().size()
     )
 
-    assert -2 in observed
-    assert module.add_three(1) == 4
-
-
-def test_closures_made_after_the_first_activation_run_the_mutated_code(synthetic, tmp_path):
-    module, file, source = synthetic("""
-        def make_adder(n):
-            def add(x):
-                return x + n
-            return add
-    """)
-    swapper = Swapper(tmp_path)
-    mutants = mutants_of(file, source, "make_adder")
-    swapper.activate(mutants[0]).restore()
-    add_three = module.make_adder(3)
-
-    observed = under_each(swapper, mutants, lambda: add_three(1))
-
-    assert -2 in observed
-    assert add_three(1) == 4
+    assert observed == [None]
+    assert module.Child().size() == 11
 
 
 def test_a_retained_function_from_an_older_body_keeps_its_code(synthetic, tmp_path):
@@ -144,8 +101,7 @@ def test_a_retained_function_from_an_older_body_keeps_its_code(synthetic, tmp_pa
         swapper, mutants_of(file, updated, "bump"), lambda: (stale(3), module.bump(3))
     )
 
-    assert {old for old, _ in observed} == {1003}
-    assert all(new != 20003 for _, new in observed)
+    assert observed == [(1003, None)]
 
 
 def test_caches_stacked_over_other_decorators_are_cleared_on_apply_and_on_restore(
@@ -185,8 +141,8 @@ def test_caches_stacked_over_other_decorators_are_cleared_on_apply_and_on_restor
     doubles = under_each(swapper, mutants_of(file, source, "double"), probe)
     areas = under_each(swapper, mutants_of(file, source, "Shapes.area"), probe)
 
-    assert all(double != 4 for double, _ in doubles)
-    assert all(area != 9 for _, area in areas)
+    assert doubles == [(None, 9)]
+    assert areas == [(4, None)]
     assert probe() == (4, 9)
 
 
@@ -204,7 +160,7 @@ def test_cached_results_are_cleared_on_apply_and_on_restore(synthetic, tmp_path)
 
     observed = under_each(swapper, mutants_of(file, source, "double"), lambda: module.double(2))
 
-    assert 1.0 in observed
+    assert observed == [None]
     assert module.double(2) == 4
 
 
@@ -228,58 +184,12 @@ def test_properties_static_and_class_methods_are_mutated(synthetic, tmp_path):
     def probe():
         return (module.Box().full, module.Box.limit(), module.Box.label())
 
-    observed = under_each(swapper, operator_mutants(file, source, 10), probe)
+    mutants = [m for f in function_variants(file, source) for m in f.mutants]
 
-    assert {False, None} <= {result[0] for result in observed}
-    assert 6 in {result[1] for result in observed}
-    assert False in {result[2] for result in observed}
+    observed = under_each(swapper, mutants, probe)
+
+    assert sorted(observed, key=repr) == [(None, 5, True), (True, 5, None), (True, None, True)]
     assert probe() == (True, 5, True)
-
-
-def test_code_like_strings_are_mutated_and_prose_logs_and_fstrings_are_not(
-    synthetic, tmp_path, caplog
-):
-    module, file, source = synthetic("""
-        import logging
-
-        logger = logging.getLogger("synthetic.refusals")
-
-
-        def refuse(kind):
-            logger.warning("refused_kind")
-            return {"code": "permission_denied", "detail": "You cannot do that", "label": f"kind_{kind}"}
-    """)
-    swapper = Swapper(tmp_path)
-
-    def probe():
-        caplog.clear()
-        with caplog.at_level(logging.WARNING, logger="synthetic.refusals"):
-            result = module.refuse("a")
-        return result, [record.getMessage() for record in caplog.records]
-
-    observed = under_each(swapper, operator_mutants(file, source, 10), probe)
-    payloads = [result for result, _ in observed if isinstance(result, dict)]
-
-    assert any(payload.get("code") == "permission_denied_x" for payload in payloads)
-    assert any("code_x" in payload for payload in payloads)
-    assert all(
-        payload.get("detail", "You cannot do that") == "You cannot do that" for payload in payloads
-    )
-    assert all(payload.get("label", "kind_a") == "kind_a" for payload in payloads)
-    assert all(messages in ([], ["refused_kind"]) for _, messages in observed)
-
-
-def test_the_per_line_cap_keeps_the_same_mutants_every_time():
-    source = "def dense(a, b, c, d, e):\n    return a + b - c * d < e and a or b\n"
-
-    capped = operator_mutants("dense.py", source, per_line=2)
-    again = operator_mutants("dense.py", source, per_line=2)
-    wider = operator_mutants("dense.py", source, per_line=20)
-
-    assert len(capped) == 2
-    assert capped == again
-    assert len(wider) > len(capped)
-    assert set(capped) <= set(wider)
 
 
 def test_bool_functions_get_both_constant_returns(synthetic, tmp_path):

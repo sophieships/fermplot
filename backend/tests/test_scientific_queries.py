@@ -491,6 +491,9 @@ def test_display_point_budget_never_changes_a_prepared_table_value(queries):
             == item["original_point_count"]
             for item in body["series"]
         )
+        assert body["excluded_point_count"] == sum(
+            item["excluded_point_count"] for item in body["series"]
+        )
     assert len(originals) == 1
 
     after = queries.client.post(

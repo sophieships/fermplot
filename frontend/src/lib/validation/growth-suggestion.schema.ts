@@ -2,42 +2,38 @@ import { z } from 'zod';
 import { CountSchema, DataRevisionSchema, UuidSchema } from './common.schema';
 import { AcquisitionReadSchema } from './series.schema';
 
-const SuggestionMetricSchema = z
-  .object({ id: UuidSchema, code: z.string().min(1), name: z.string().min(1) })
-  .strict();
+const SuggestionMetricSchema = z.object({
+  id: UuidSchema,
+  code: z.string().min(1),
+  name: z.string().min(1),
+});
 
-const SuggestionCandidateSchema = z
-  .object({
-    metric: SuggestionMetricSchema,
-    acquisition: AcquisitionReadSchema.nullable(),
-    unit: z.string().nullable(),
-  })
-  .strict();
+const SuggestionCandidateSchema = z.object({
+  metric: SuggestionMetricSchema,
+  acquisition: AcquisitionReadSchema.nullable(),
+  unit: z.string().nullable(),
+});
 
-const SuggestionRateSchema = z
-  .object({
-    value: z.number().nullable(),
-    unit: z.literal('1/h'),
-    doubling_time_hours: z.number().nullable(),
-    r_squared: z.number().nullable(),
-    n: CountSchema,
-    standard_error: z.number().nullable(),
-    outcome: z.enum(['value', 'missing', 'incompatible', 'ambiguous']),
-    reason: z.string().nullable(),
-  })
-  .strict();
+const SuggestionRateSchema = z.object({
+  value: z.number().nullable(),
+  unit: z.literal('1/h'),
+  doubling_time_hours: z.number().nullable(),
+  r_squared: z.number().nullable(),
+  n: CountSchema,
+  standard_error: z.number().nullable(),
+  outcome: z.enum(['value', 'missing', 'incompatible', 'ambiguous']),
+  reason: z.string().nullable(),
+});
 
-const SuggestionAccountingSchema = z
-  .object({
-    quality_excluded: CountSchema,
-    missing_value: CountSchema,
-    untimed: CountSchema,
-    outside_window: CountSchema,
-    non_finite: CountSchema,
-    included: CountSchema,
-    nonpositive: CountSchema,
-  })
-  .strict();
+const SuggestionAccountingSchema = z.object({
+  quality_excluded: CountSchema,
+  missing_value: CountSchema,
+  untimed: CountSchema,
+  outside_window: CountSchema,
+  non_finite: CountSchema,
+  included: CountSchema,
+  nonpositive: CountSchema,
+});
 
 export const GrowthSuggestionSchema = z
   .object({
@@ -56,12 +52,11 @@ export const GrowthSuggestionSchema = z
     acquisition: AcquisitionReadSchema.nullable(),
     unit: z.string().nullable(),
     candidates: z.array(SuggestionCandidateSchema),
-    window: z.object({ start_hours: z.number(), end_hours: z.number() }).strict().nullable(),
+    window: z.object({ start_hours: z.number(), end_hours: z.number() }).nullable(),
     rate: SuggestionRateSchema.nullable(),
     accounting: SuggestionAccountingSchema.nullable(),
     search_nonpositive_excluded: CountSchema.nullable(),
   })
-  .strict()
   .superRefine((suggestion, ctx) => {
     if (suggestion.outcome === 'suggested' && (!suggestion.window || !suggestion.rate)) {
       ctx.addIssue({
