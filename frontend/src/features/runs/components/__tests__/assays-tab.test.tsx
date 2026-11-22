@@ -2,7 +2,7 @@ import { type QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement, ReactNode } from 'react';
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { AssaysTab } from '../assays-tab';
 
@@ -127,6 +127,17 @@ function dataRowTexts(): string[] {
     .map((row) => row.textContent ?? '');
 }
 
+// formatTimestamp keeps each formatter in the zone it was built in, so the reader's zone is set
+// before the first render of the file.
+const hostZone = process.env.TZ;
+beforeAll(() => {
+  process.env.TZ = 'America/New_York';
+});
+afterAll(() => {
+  if (hostZone === undefined) delete process.env.TZ;
+  else process.env.TZ = hostZone;
+});
+
 // The design-system Select needs these under jsdom and only renders its options while open.
 beforeAll(() => {
   Element.prototype.hasPointerCapture = vi.fn(() => false);
@@ -170,6 +181,18 @@ describe('AssaysTab', () => {
     const texts = dataRowTexts();
     expect(texts[0]).toContain('Lactate');
     expect(texts[1]).toContain('Glucose');
+  });
+
+  it("shows when a result was created on the reader's clock", async () => {
+    vi.mocked(assayResultsAPI.listAllRun).mockResolvedValue({
+      items: [{ ...results[0], created_at: '2025-02-19T20:00:00Z' }],
+      total: 1,
+      truncated: false,
+    } as never);
+
+    renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
+
+    expect(await screen.findByText('19 Feb 2025, 15:00 GMT-5')).toBeInTheDocument();
   });
 
   it('re-sorts rows when a sortable header is clicked', async () => {
