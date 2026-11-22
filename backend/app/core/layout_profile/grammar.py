@@ -376,7 +376,9 @@ def select_series(profile: LayoutProfile, select: str) -> LayoutProfile:
     """Return the profile read for the one series ``select`` names.
 
     Raises:
-        ValidationError: When no value column declares ``select`` as its label.
+        ValidationError: When the value columns declare labels and none is ``select``,
+            when no read block names ``select``, or when the profile has no series key,
+            series labels or blocks.
     """
     return LayoutProfile.model_validate({**profile.model_dump(), "series": {"select": select}})
 
