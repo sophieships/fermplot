@@ -7,9 +7,10 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import Field, ValidationError, field_validator, model_validator
 
 from app.core.digests import UTF8_COMPACT, canonical_bytes, sha256_hex
+from app.core.layout_profile.closed import Closed
 from app.core.layout_profile.refusal import LAYOUT_PROFILE_INVALID, LayoutRefusal, echo
 
 MAX_COLUMNS = 4_096
@@ -31,20 +32,7 @@ TimestampFormat = Literal[
 ]
 
 
-class _Closed(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
-
-    @field_validator("*")
-    @classmethod
-    def _no_nul(cls, value: object) -> object:
-        """Refuse a NUL character in any text, which no stored JSON or text column holds."""
-        texts = value if isinstance(value, tuple) else (value,)
-        if any(isinstance(text, str) and "\x00" in text for text in texts):
-            raise ValueError("must not contain a NUL character")
-        return value
-
-
-class DelimitedContainer(_Closed):
+class DelimitedContainer(Closed):
     """How the bytes become rows: a delimited text file in one declared encoding."""
 
     kind: Literal["delimited"]
@@ -52,7 +40,7 @@ class DelimitedContainer(_Closed):
     delimiter: Delimiter
 
 
-class WorkbookContainer(_Closed):
+class WorkbookContainer(Closed):
     """How the bytes become rows: one named sheet of an Excel workbook.
 
     With two header rows, the upper one holds group labels over the lower one's names.
@@ -66,7 +54,7 @@ class WorkbookContainer(_Closed):
 Container = Annotated[DelimitedContainer | WorkbookContainer, Field(discriminator="kind")]
 
 
-class Header(_Closed):
+class Header(Closed):
     """The header row, found as the first row whose trimmed cells equal ``find``."""
 
     find: tuple[str, ...] = Field(min_length=1, max_length=MAX_COLUMNS)
@@ -80,7 +68,7 @@ class Header(_Closed):
         return find
 
 
-class NumberFormat(_Closed):
+class NumberFormat(Closed):
     """The decimal separator and the extra missing markers of every read cell."""
 
     decimal: Literal[".", ","]
@@ -97,21 +85,21 @@ class NumberFormat(_Closed):
         return tuple(sorted(missing))
 
 
-class Timestamp(_Closed):
+class Timestamp(Closed):
     """An instant written in one enumerated format."""
 
     kind: Literal["timestamp"]
     format: TimestampFormat
 
 
-class Elapsed(_Closed):
+class Elapsed(Closed):
     """A number of elapsed seconds, minutes, hours or days."""
 
     kind: Literal["elapsed"]
     unit: ElapsedUnit
 
 
-class ElapsedHms(_Closed):
+class ElapsedHms(Closed):
     """Elapsed time written as hours, minutes and seconds, ``h:mm:ss``."""
 
     kind: Literal["elapsed_hms"]
@@ -120,14 +108,14 @@ class ElapsedHms(_Closed):
 TimeEncoding = Annotated[Timestamp | Elapsed | ElapsedHms, Field(discriminator="kind")]
 
 
-class TimeColumn(_Closed):
+class TimeColumn(Closed):
     """A column of times in one declared encoding."""
 
     role: Literal["time"]
     time: TimeEncoding
 
 
-class ValueColumn(_Closed):
+class ValueColumn(Closed):
     """A numeric column read against the time column at ``time_column``.
 
     ``series`` labels the series the column belongs to, where a file writes several side by
@@ -152,37 +140,37 @@ class ValueColumn(_Closed):
         return series
 
 
-class IdentifierColumn(_Closed):
+class IdentifierColumn(Closed):
     """A column that holds one value in the whole file."""
 
     role: Literal["identifier"]
 
 
-class SeriesKeyColumn(_Closed):
+class SeriesKeyColumn(Closed):
     """A column whose value names the series a row belongs to."""
 
     role: Literal["series_key"]
 
 
-class TagColumn(_Closed):
+class TagColumn(Closed):
     """In a long table, the column that names each row's channel."""
 
     role: Literal["tag"]
 
 
-class UnitColumn(_Closed):
+class UnitColumn(Closed):
     """In a long table, the column that holds each row's unit."""
 
     role: Literal["unit"]
 
 
-class SampleCodeColumn(_Closed):
+class SampleCodeColumn(Closed):
     """In a samples table, the column that names each row's sample."""
 
     role: Literal["sample_code"]
 
 
-class AnalyteColumn(_Closed):
+class AnalyteColumn(Closed):
     """In a samples table, a numeric column of one metric, with the unit the file omits."""
 
     role: Literal["analyte"]
@@ -197,7 +185,7 @@ class AnalyteColumn(_Closed):
         return text
 
 
-class UnreadColumn(_Closed):
+class UnreadColumn(Closed):
     """A column that cannot be read as numbers, with the reason."""
 
     role: Literal["unread"]
@@ -219,7 +207,7 @@ Column = Annotated[
 MeasuredColumn = TimeColumn | ValueColumn | AnalyteColumn
 
 
-class Series(_Closed):
+class Series(Closed):
     """The one series a file is read for: a series key's value or a value column's label."""
 
     select: str = Field(min_length=1)
@@ -232,7 +220,7 @@ class Series(_Closed):
         return select
 
 
-class UnreadRows(_Closed):
+class UnreadRows(Closed):
     """The data rows left unread: those whose trimmed cell at ``column`` is one of ``texts``.
 
     ``column`` is a position in ``columns``; a text matches only exactly, case included.
@@ -282,7 +270,7 @@ class Selection:
         return self.unread if key in self.series else self.elsewhere
 
 
-class LayoutProfile(_Closed):
+class LayoutProfile(Closed):
     """A closed, frozen description of one export's layout.
 
     ``columns[i]`` is the role of ``header.find[i]``; a value column's ``time_column``
