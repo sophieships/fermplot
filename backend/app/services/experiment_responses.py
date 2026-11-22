@@ -156,11 +156,11 @@ def edit_responses(db: Session, context: CommandContext, experiment_id: UUID) ->
         _validate_objective(index, content)
         # The command body is the unset-excluded request; the stored spec is the effective
         # specification with every default applied.
-        spec = (
-            ScientificSpecV1.model_validate(item["spec"]).model_dump(mode="json")
-            if item.get("spec") is not None
-            else previous.spec
-        )
+        if item.get("spec") is not None:
+            spec = ScientificSpecV1.model_validate(item["spec"]).model_dump(mode="json")
+        else:
+            assert previous is not None, "a new response carries its spec"
+            spec = previous.spec
         _validate_spec_references(db, index, spec)
         digest = canonical_spec_digest(spec)
         if row is None:
@@ -171,6 +171,7 @@ def edit_responses(db: Session, context: CommandContext, experiment_id: UUID) ->
             before[str(row.id)] = None
             context_changed = True
         else:
+            assert previous is not None, "an existing response has a spec version"
             old = _definition_content(row)
             if old == content and previous.spec_digest == digest:
                 continue
@@ -229,8 +230,9 @@ def edit_responses(db: Session, context: CommandContext, experiment_id: UUID) ->
             setattr(row, field, value)
         db.add(row)
         db.flush()
-        version = previous
-        if previous is None or previous.spec_digest != digest:
+        if previous is not None and previous.spec_digest == digest:
+            version = previous
+        else:
             version = ExperimentResponseSpecVersion(
                 id=uuid4(),
                 workspace_id=context.workspace_id,
