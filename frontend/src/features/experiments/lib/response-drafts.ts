@@ -333,7 +333,7 @@ export function rateAuthoringError(
     : 'This rate fit, input basis and output unit need a current reviewed approval. Reload the catalog or choose an available rate.';
 }
 
-export function sameSpec(a: ScientificSpecV1, b: ScientificSpecV1): boolean {
+function sameSpec(a: ScientificSpecV1, b: ScientificSpecV1): boolean {
   return sortedJson(a) === sortedJson(b);
 }
 
