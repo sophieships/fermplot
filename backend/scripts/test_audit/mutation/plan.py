@@ -11,6 +11,9 @@ from scripts.test_audit.mutation.extreme import function_variants
 from scripts.test_audit.mutation.operators import Mutant, operator_mutants
 
 DEFAULT_TIMEOUT = {"factor": 10.0, "floor": 10.0}
+# A mutant here can make a test prune every disposable database on the server, so it
+# breaks concurrent runs and its kills are not evidence about the test.
+NEVER_MUTATE = frozenset({"app/db/test_database.py"})
 
 
 @dataclass(frozen=True)
@@ -73,7 +76,8 @@ def load_line_tests(path: Path, paths: Sequence[str] = ("app",)) -> LineTests:
     lines = {
         file: {int(line): tuple(tests) for line, tests in by_line.items()}
         for file, by_line in data["lines"].items()
-        if any(file == p or file.startswith(p.rstrip("/") + "/") for p in paths)
+        if file not in NEVER_MUTATE
+        and any(file == p or file.startswith(p.rstrip("/") + "/") for p in paths)
     }
     return LineTests(ids, durations, lines)
 
