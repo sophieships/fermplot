@@ -1,10 +1,8 @@
 import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
-import type { components } from '@/lib/api/generated/openapi';
 import { numericExtent } from '@/lib/numeric-extent';
 import { formatUnitSymbol } from '@/lib/units';
 import type { Quality } from '@/lib/validation/common.schema';
-
-type SeriesDescriptor = components['schemas']['SeriesDescriptor'];
+import type { SeriesDescriptor } from '@/lib/series-identity';
 
 export const COMPARE_AGGREGATIONS = ['last', 'max', 'min', 'mean', 'at_t'] as const;
 export type CompareAggregation = (typeof COMPARE_AGGREGATIONS)[number];

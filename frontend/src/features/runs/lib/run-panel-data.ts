@@ -7,8 +7,8 @@ import {
   seriesCoordinateKey,
   seriesCoordinateLabel,
   withSuffix,
+  type SeriesDescriptor,
 } from '@/lib/series-identity';
-import type { components } from '@/lib/api/generated/openapi';
 import type {
   MetricPanelFlaggedPoint,
   MetricPanelPhaseBand,
@@ -26,8 +26,6 @@ import type {
   RunDataVariable,
 } from '@/lib/api/endpoints/runs';
 import type { PlottableMetric } from './plottable-metrics';
-
-type SeriesDescriptor = components['schemas']['SeriesDescriptor'];
 
 export interface MetricCategoryEntry {
   code: string;

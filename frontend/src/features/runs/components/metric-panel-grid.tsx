@@ -24,10 +24,8 @@ import {
 import type { ChartGapSpan } from '@/lib/chart-rules';
 import { nearestTemporalObservation } from '@/lib/temporal-nearest';
 import type { ObservationOrigin } from '@/lib/validation/series.schema';
-import type { components } from '@/lib/api/generated/openapi';
 import type { Quality } from '@/lib/validation/common.schema';
-
-type SeriesDescriptor = components['schemas']['SeriesDescriptor'];
+import type { SeriesDescriptor } from '@/lib/series-identity';
 
 export interface MetricPanelSpec {
   descriptor: SeriesDescriptor;

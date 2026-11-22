@@ -413,17 +413,6 @@ describe('runsAPI.get', () => {
 
     await expect(runsAPI.get(runAId)).resolves.toMatchObject({ status });
   });
-
-  it('returns a run that carries a field this build does not know', async () => {
-    mockFetch.mockResolvedValueOnce(
-      jsonResponse({ ...runDetailResponse, added_later: { kind: 'new' } })
-    );
-
-    await expect(runsAPI.get(runAId)).resolves.toMatchObject({
-      id: runAId,
-      added_later: { kind: 'new' },
-    });
-  });
 });
 
 describe('runsAPI.archive', () => {

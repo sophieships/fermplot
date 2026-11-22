@@ -2,7 +2,7 @@ import type { components } from './api/generated/openapi';
 import { humanizeCode } from './status';
 import type { ObservationOrigin, SeriesFrame } from './validation/series.schema';
 
-type SeriesDescriptor = components['schemas']['SeriesDescriptor'];
+export type SeriesDescriptor = components['schemas']['SeriesDescriptor'];
 
 export function descriptorIdentity(descriptor: SeriesDescriptor): string {
   const { acquisition, ...meaning } = descriptor;

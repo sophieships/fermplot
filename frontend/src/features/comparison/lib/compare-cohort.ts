@@ -11,17 +11,15 @@ import {
   seriesCanUseRunAnnotations,
   seriesCoordinateKey,
   seriesCoordinateLabel,
+  type SeriesDescriptor,
 } from '@/lib/series-identity';
 import { nearestTemporalObservation, temporalToleranceHours } from '@/lib/temporal-nearest';
 import { formatUnitSymbol, metricNameWithoutUnit } from '@/lib/units';
 import type { Quality } from '@/lib/validation/common.schema';
 import type { RunComparisonResponse, RunComparisonSeries } from '@/lib/api/endpoints/runs';
 import type { ObservationOrigin } from '@/lib/validation/series.schema';
-import type { components } from '@/lib/api/generated/openapi';
 import type { UnitReconciliation } from '../hooks/use-comparison-params';
 import type { RunStyle } from './run-color-slots';
-
-type SeriesDescriptor = components['schemas']['SeriesDescriptor'];
 
 const MS_PER_HOUR = 3_600_000;
 
