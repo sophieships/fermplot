@@ -30,7 +30,7 @@ from app.schemas.runs import RunSortField
 from app.api.run_discovery import run_discovery_filters
 from app.kernel.refusals import Refusal
 from app.core.elapsed import InvalidRunFilter
-from app.services.run_discovery import RunDiscoveryFilters
+from app.services.run_discovery import RunDiscoveryFilters, apply_run_discovery_filters
 from tests.factories.run_discovery import create_run_discovery_fixture
 from tests.database_synchronization import _count_statements
 
@@ -691,31 +691,29 @@ def test_a_metadata_filter_probes_its_expression_index(
             create_run_discovery_fixture(db, company.id)
             db.commit()
             db.execute(text("ANALYZE runs"))
+            query = apply_run_discovery_filters(select(Run.id), _filters(**filters))
             event.listen(engine, "before_cursor_execute", capture)
             try:
-                page = list_runs(
-                    request=MagicMock(spec=Request),
-                    filters=_filters(**filters),
-                    limit=50,
-                    offset=0,
-                    actor=_actor(company),
-                    db=db,
-                )
+                matched = db.scalars(query).all()
             finally:
                 event.remove(engine, "before_cursor_execute", capture)
-            assert page.total > 0
+            assert matched
             connection = db.connection()
-            connection.exec_driver_sql("SET LOCAL enable_seqscan = off")
+            # A bitmap scan needs an index condition, so with every other scan off a plan
+            # names an index only when the filter's expression matches it. Other indexes
+            # cannot win on cost.
+            for scan in ("seqscan", "indexscan", "indexonlyscan"):
+                connection.exec_driver_sql(f"SET LOCAL enable_{scan} = off")
+            [(statement, parameters)] = statements
+            [plan] = connection.exec_driver_sql(
+                f"EXPLAIN (FORMAT JSON) {statement}", parameters
+            ).scalar_one()
             indexes = set()
-            for statement, parameters in statements:
-                [plan] = connection.exec_driver_sql(
-                    f"EXPLAIN (FORMAT JSON) {statement}", parameters
-                ).scalar_one()
-                nodes = [plan["Plan"]]
-                while nodes:
-                    node = nodes.pop()
-                    indexes.add(node.get("Index Name"))
-                    nodes.extend(node.get("Plans", []))
+            nodes = [plan["Plan"]]
+            while nodes:
+                node = nodes.pop()
+                indexes.add(node.get("Index Name"))
+                nodes.extend(node.get("Plans", []))
     finally:
         engine.dispose()
 
