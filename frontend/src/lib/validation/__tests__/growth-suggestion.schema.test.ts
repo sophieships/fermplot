@@ -65,12 +65,6 @@ describe('growth suggestion schema', () => {
     );
   });
 
-  it('rejects a field the contract does not name', () => {
-    const result = GrowthSuggestionSchema.safeParse({ ...fixtureSuggestedGrowth(), stored: true });
-
-    expect(result.success).toBe(false);
-  });
-
   it('rejects a quality the suggestion never reads', () => {
     const result = GrowthSuggestionSchema.safeParse({
       ...fixtureSuggestedGrowth(),

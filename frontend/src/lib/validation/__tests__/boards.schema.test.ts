@@ -75,7 +75,7 @@ describe('board documents', () => {
 });
 
 describe('template bindings', () => {
-  it('accepts a template definition that carries no concrete identity', () => {
+  it('accepts a template definition whose identities are all slots', () => {
     const template = TemplateReadSchema.parse({
       key: 'run-comparison:v1',
       version: 1,
@@ -88,7 +88,7 @@ describe('template bindings', () => {
         { item_key: 'comparison', kind: 'timeseries:v1', position: 1, title: 'Chart', cites: [] },
       ],
     });
-    expect(TemplateReadSchema.safeParse({ ...template, artifact_id: ARTIFACT }).success).toBe(false);
+    expect(template.slots.map((slot) => slot.slot_type)).toEqual(['run_ids']);
   });
 
   it('refuses a slot the closed binding model does not declare', () => {

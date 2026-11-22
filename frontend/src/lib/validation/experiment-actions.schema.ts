@@ -53,21 +53,19 @@ export const ReferenceRunAddSchema = z
   })
   .strict();
 const ActionPageSchema = PageSchema.extend({ limit: z.number().int().min(1).max(200) });
-const ReferenceRunSchema = z
-  .object({
-    id: UuidSchema,
-    run_id: UuidSchema,
-    run_name: z.string(),
-    run_status: RunStatusSchema,
-    label: z.string(),
-    position: z.number().int().positive(),
-    added_at: z.string(),
-    added_change_id: UuidSchema,
-    removed_at: z.string().nullable(),
-    removed_change_id: UuidSchema.nullable(),
-    historical: z.boolean(),
-  })
-  .strict();
+const ReferenceRunSchema = z.object({
+  id: UuidSchema,
+  run_id: UuidSchema,
+  run_name: z.string(),
+  run_status: RunStatusSchema,
+  label: z.string(),
+  position: z.number().int().positive(),
+  added_at: z.string(),
+  added_change_id: UuidSchema,
+  removed_at: z.string().nullable(),
+  removed_change_id: UuidSchema.nullable(),
+  historical: z.boolean(),
+});
 export const ReferenceRunPageSchema = ActionPageSchema.extend({
   references: z.array(ReferenceRunSchema),
 });
@@ -141,13 +139,11 @@ const ExperimentContextSchema = z
     ),
   })
   .passthrough();
-const UnavailableResponseManifestSchema = z
-  .object({
-    schema_version: z.literal(1),
-    availability: z.literal('responses_unavailable'),
-    responses: z.array(z.never()).length(0),
-  })
-  .strict();
+const UnavailableResponseManifestSchema = z.object({
+  schema_version: z.literal(1),
+  availability: z.literal('responses_unavailable'),
+  responses: z.array(z.never()).length(0),
+});
 const IncompleteReasons = [
   'no_response_definitions',
   'unexecuted_units',
@@ -157,34 +153,30 @@ const IncompleteReasons = [
   'non_value_response',
 ] as const;
 const CompletionIncompleteReasonSchema = z.enum(IncompleteReasons);
-const PreparedResponseManifestSchema = z
-  .object({
-    schema_version: z.literal(2),
-    availability: z.literal('prepared'),
-    acknowledge_incomplete: z.boolean(),
-    incomplete_reasons: z.array(CompletionIncompleteReasonSchema),
-    matrix: PreparedStudySchema,
-  })
-  .strict();
+const PreparedResponseManifestSchema = z.object({
+  schema_version: z.literal(2),
+  availability: z.literal('prepared'),
+  acknowledge_incomplete: z.boolean(),
+  incomplete_reasons: z.array(CompletionIncompleteReasonSchema),
+  matrix: PreparedStudySchema,
+});
 const CompletionResponseManifestSchema = z.discriminatedUnion('schema_version', [
   UnavailableResponseManifestSchema,
   PreparedResponseManifestSchema,
 ]);
-const CompletionScalarPinSchema = z
-  .object({
-    snapshot_id: UuidSchema,
-    response_id: UuidSchema,
-    run_id: UuidSchema,
-    spec_version_id: UuidSchema,
-    analysis_run_id: UuidSchema,
-    analysis_result_id: UuidSchema,
-    input_manifest_id: UuidSchema,
-  })
-  .strict();
+const CompletionScalarPinSchema = z.object({
+  snapshot_id: UuidSchema,
+  response_id: UuidSchema,
+  run_id: UuidSchema,
+  spec_version_id: UuidSchema,
+  analysis_run_id: UuidSchema,
+  analysis_result_id: UuidSchema,
+  input_manifest_id: UuidSchema,
+});
 export const COMPLETION_PIN_PAGE_SIZE = 50;
 const CompletionScalarPinPageSchema = ActionPageSchema.extend({
   pins: z.array(CompletionScalarPinSchema),
-}).strict();
+});
 export const CompletionSnapshotDetailSchema = CompletionSnapshotSchema.extend({
   context: ExperimentContextSchema,
   response_manifest: CompletionResponseManifestSchema,

@@ -228,7 +228,7 @@ describe('Summary plot projection', () => {
     expect(model.bounds).toEqual([]);
   });
 
-  it('validates new strict wire fields without injecting absent historical fields', () => {
+  it('validates new wire fields without injecting absent historical fields', () => {
     const old = summary();
     const historical = PreparedSummarySchema.parse(old);
     expect(historical.options).not.toHaveProperty('second_factor_id');
@@ -243,10 +243,6 @@ describe('Summary plot projection', () => {
           { ...response, plot: { points: [{ ...response.plot.points[0], value: Infinity }] } },
         ],
       }).success
-    ).toBe(false);
-    expect(
-      PreparedSummarySchema.safeParse({ ...current, options: { ...options, invented: true } })
-        .success
     ).toBe(false);
   });
 

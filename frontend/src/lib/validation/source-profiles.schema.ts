@@ -54,13 +54,11 @@ export const SourceProfileReceiptSchema = z.object({
   idempotency_key: z.string().min(1),
   status_code: z.number().int(),
   committed_at: DatetimeSchema,
-  result: z
-    .object({
-      kind: z.enum(['source_profile', 'source_profile_revision']),
-      id: UuidSchema,
-      record_revision: z.string().regex(/^(0|[1-9][0-9]*)$/),
-    })
-    .strict(),
+  result: z.object({
+    kind: z.enum(['source_profile', 'source_profile_revision']),
+    id: UuidSchema,
+    record_revision: z.string().regex(/^(0|[1-9][0-9]*)$/),
+  }),
 });
 
 const RevisionSummarySchema = z.object({
