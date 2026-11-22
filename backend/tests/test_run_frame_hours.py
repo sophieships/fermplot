@@ -59,8 +59,7 @@ def _phase_hours(client, run_id: str) -> list[tuple[float | None, float | None]]
     response = client.get(f"/api/runs/{run_id}/phases", headers=HEADERS)
     assert response.status_code == 200, response.text
     return [
-        (phase["start_time_hours"], phase["end_time_hours"])
-        for phase in response.json()["phases"]
+        (phase["start_time_hours"], phase["end_time_hours"]) for phase in response.json()["phases"]
     ]
 
 
@@ -133,9 +132,26 @@ def test_a_phase_edit_moves_hours_with_its_timestamp_and_refuses_others(
     assert moved.status_code == 200, moved.text
     assert _phase_hours(client, run_id) == [(4.0, 10.0)]
 
+    rounded = client.put(path, json={"start_time_hours": 4.0004}, headers=keyed(HEADERS))
+    assert rounded.status_code == 200, rounded.text
+    assert _phase_hours(client, run_id) == [(4.0, 10.0)]
+
     unstamped = client.put(path, json={"start_ts_utc": None}, headers=keyed(HEADERS))
     assert unstamped.status_code == 200, unstamped.text
     assert _phase_hours(client, run_id) == [(4.0, 10.0)]
+
+    unanchored = create_run("phase edit without origin")
+    loose = client.post(
+        f"/api/runs/{unanchored}/phases", json=PHASE_AT_3_TO_10, headers=keyed(HEADERS)
+    )
+    assert loose.status_code == 201, loose.text
+    kept = client.put(
+        f"/api/runs/{unanchored}/phases/{loose.json()['result']['id']}",
+        json={"start_time_hours": 5},
+        headers=keyed(HEADERS),
+    )
+    assert kept.status_code == 200, kept.text
+    assert _phase_hours(client, unanchored) == [(5.0, 10.0)]
 
 
 def test_a_sample_stores_the_hours_of_its_timestamp_and_refuses_others(
