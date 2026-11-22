@@ -1,11 +1,7 @@
-"""Three immutable code-owned starter templates, their preview and their instantiation.
+"""Prepare one code-owned starter template's evidence for its preview or instantiation.
 
-A template is a declarative definition with a version and a hash: typed binding slots and
-one spec per generated item, carrying slot placeholders and no concrete identity of its
-own. Preview prepares bounded ephemeral evidence and writes nothing. Instantiate prepares
-the complete set under one scientific snapshot and one aggregate budget, then publishes
-every artifact, definition, materialization, board, item, citation, receipt and audit row
-in one transaction, or publishes none of them.
+Every evidence item is prepared under one scientific snapshot, one aggregate budget and
+one deadline, and nothing is written.
 """
 
 from __future__ import annotations
@@ -22,36 +18,21 @@ from sqlalchemy.orm import Session
 from app.core.clock import utc_now
 from app.kernel.wire import NO_STORE
 from app.db.database import SCIENTIFIC_READ_TIMEOUT_MS, engine, scientific_read_session
-from app.models.domain import ARTIFACT_PAYLOAD_BYTES, Artifact
-from app.schemas.artifact_templates import (
-    TemplateBindings,
-    TemplateItemRead,
-    TemplatePreviewItem,
-    TemplatePreviewRead,
-    TemplateRead,
-    TemplateSlotRead,
-)
-from app.schemas.artifacts import (
-    ArtifactSpec,
-    PAYLOAD_SCHEMA_BUILD,
-    RENDERER_PROFILE,
-    TimeseriesSpec,
-)
+from app.models.domain import ARTIFACT_PAYLOAD_BYTES, BOARD_ITEM_LIMIT, Artifact
+from app.schemas.artifact_templates import TemplateBindings
+from app.schemas.artifacts import ArtifactSpec, KpiSpec, TimeseriesSpec
 from app.schemas.auth import Principal
-from app.schemas.boards import BoardCitationWrite, BoardCreate, BoardItemWrite
 from app.schemas.scientific_queries import (
     SERIES_DISCOVERED_LIMIT,
     SERIES_RETAINED_POINT_LIMIT,
 )
-from app.services import artifacts as artifact_service
-from app.services import boards as board_service
-from app.core.digests import ARTIFACT_V1, canonical_digest
+from app.schemas.study_summary import SummaryOptions
 from app.services.artifact_kinds import PreparedArtifact, prepare_artifact
-from app.services.command_receipts import CommandContext, CommandResult
-from app.services.scientific_queries import estimate_series
+from app.services.scientific_queries import build_prepared_study_and_cohort, estimate_series
+from app.services.starter_templates import NARRATIVE_KIND, StarterTemplate, TemplateItem
+from app.services.study_summary import summarize_study
 
 _SPECS = TypeAdapter(ArtifactSpec)
-_NARRATIVE_KIND = "markdown:v1"
 
 # One template is admitted under one query's allowance, not one per generated item: a
 # three-item template may not read three times what a single chart may.
@@ -77,280 +58,6 @@ class TemplateUnavailable(HTTPException):
             detail={"code": "template_deadline_exceeded"},
             headers={**NO_STORE, "Retry-After": "1"},
         )
-
-
-@dataclass(frozen=True)
-class TemplateSlot:
-    """One typed value a template requires before any of its items can be prepared."""
-
-    name: str
-    slot_type: str
-    required: bool = True
-    minimum: int | None = None
-    maximum: int | None = None
-
-
-@dataclass(frozen=True)
-class TemplateItem:
-    """One artifact a template generates, as a spec carrying slot placeholders."""
-
-    item_key: str
-    kind: str
-    title: str
-    spec: dict
-    cites: tuple[str, ...] = ()
-
-
-@dataclass(frozen=True)
-class StarterTemplate:
-    """One immutable code-owned template: its slots, its items and its content hash."""
-
-    key: str
-    version: int
-    title: str
-    description: str
-    mode: str
-    slots: tuple[TemplateSlot, ...]
-    items: tuple[TemplateItem, ...]
-
-    def definition(self) -> dict:
-        """Return the canonical declarative definition the template hash covers."""
-        return {
-            "key": self.key,
-            "version": self.version,
-            "title": self.title,
-            "mode": self.mode,
-            "slots": [
-                {
-                    "name": slot.name,
-                    "slot_type": slot.slot_type,
-                    "required": slot.required,
-                    "minimum": slot.minimum,
-                    "maximum": slot.maximum,
-                }
-                for slot in self.slots
-            ],
-            "items": [
-                {
-                    "item_key": item.item_key,
-                    "kind": item.kind,
-                    "title": item.title,
-                    "spec": item.spec,
-                    "cites": list(item.cites),
-                }
-                for item in self.items
-            ],
-        }
-
-    @property
-    def hash(self) -> str:
-        """Return the SHA-256 of this template's canonical declarative definition."""
-        return canonical_digest(self.definition(), ARTIFACT_V1)
-
-
-def _series_spec(title: str) -> dict:
-    return {
-        "kind": "timeseries:v1",
-        "title": {"$titled": title},
-        "query": {
-            "kind": "series",
-            "series_representation": "acquisition-v1",
-            "run_ids": {"$slot": "run_ids"},
-            "metric_ids": [{"$slot": "metric_id"}],
-            "acquisition_ids": {"$slot": "acquisition_ids"},
-        },
-    }
-
-
-def _table_query() -> dict:
-    return {
-        "kind": "table",
-        "experiment_id": {"$slot": "experiment_id"},
-        "run_ids": {"$slot": "run_ids"},
-    }
-
-
-def _narrative_spec(title: str) -> dict:
-    return {
-        "kind": "markdown:v1",
-        "title": {"$titled": title},
-        "blocks": [
-            {
-                "type": "paragraph",
-                "content": [{"type": "text", "value": {"$slot": "narrative"}}],
-            }
-        ],
-    }
-
-
-_COMPARISON_SLOTS = (
-    TemplateSlot("run_ids", "run_ids", minimum=2, maximum=12),
-    TemplateSlot("metric_id", "metric_id"),
-    TemplateSlot("acquisition_ids", "acquisition_ids", required=False),
-)
-_TITLE_SLOTS = (TemplateSlot("title", "title"), TemplateSlot("narrative", "text"))
-
-TEMPLATES: tuple[StarterTemplate, ...] = (
-    StarterTemplate(
-        key="run-comparison:v1",
-        version=1,
-        title="Run comparison with interpretation",
-        description=(
-            "One chart comparing the selected runs on one metric, with a narrative "
-            "written against that chart's exact evidence."
-        ),
-        mode="document",
-        slots=_COMPARISON_SLOTS + _TITLE_SLOTS,
-        items=(
-            TemplateItem(
-                "comparison",
-                "timeseries:v1",
-                "Run comparison",
-                _series_spec("comparison"),
-            ),
-            TemplateItem(
-                "narrative",
-                _NARRATIVE_KIND,
-                "Interpretation",
-                _narrative_spec("interpretation"),
-                cites=("comparison",),
-            ),
-        ),
-    ),
-    StarterTemplate(
-        key="study-response-review:v1",
-        version=1,
-        title="Study response table with one indicator",
-        description=(
-            "The prepared response table for the selected cohort, one approved summary "
-            "statistic of one response, and a narrative written against both."
-        ),
-        mode="document",
-        slots=(
-            TemplateSlot("experiment_id", "experiment_id"),
-            TemplateSlot("run_ids", "run_ids", required=False, minimum=1, maximum=500),
-            TemplateSlot("response_id", "response_id"),
-        )
-        + _TITLE_SLOTS,
-        items=(
-            TemplateItem(
-                "response_table",
-                "response_table:v1",
-                "Response table",
-                {
-                    "kind": "response_table:v1",
-                    "title": {"$titled": "response table"},
-                    "query": _table_query(),
-                },
-            ),
-            TemplateItem(
-                "indicator",
-                "kpi:v1",
-                "Mean of the selected response",
-                {
-                    "kind": "kpi:v1",
-                    "title": {"$titled": "mean"},
-                    "query": _table_query(),
-                    "response_id": {"$slot": "response_id"},
-                    "statistic": "mean",
-                },
-            ),
-            TemplateItem(
-                "narrative",
-                _NARRATIVE_KIND,
-                "Interpretation",
-                _narrative_spec("interpretation"),
-                cites=("response_table", "indicator"),
-            ),
-        ),
-    ),
-    StarterTemplate(
-        key="study-review-document:v1",
-        version=1,
-        title="Study review document",
-        description=(
-            "A run comparison, the prepared response table for the same study and a "
-            "narrative written against both."
-        ),
-        mode="document",
-        slots=_COMPARISON_SLOTS
-        + (TemplateSlot("experiment_id", "experiment_id"),)
-        + _TITLE_SLOTS,
-        items=(
-            TemplateItem(
-                "comparison",
-                "timeseries:v1",
-                "Run comparison",
-                _series_spec("comparison"),
-            ),
-            TemplateItem(
-                "response_table",
-                "response_table:v1",
-                "Response table",
-                {
-                    "kind": "response_table:v1",
-                    "title": {"$titled": "response table"},
-                    "query": _table_query(),
-                },
-            ),
-            TemplateItem(
-                "narrative",
-                _NARRATIVE_KIND,
-                "Interpretation",
-                _narrative_spec("interpretation"),
-                cites=("comparison", "response_table"),
-            ),
-        ),
-    ),
-)
-_BY_KEY = {template.key: template for template in TEMPLATES}
-
-
-def template_catalogue() -> list[TemplateRead]:
-    """Describe every starter template, its slots and the items it generates."""
-    return [
-        TemplateRead(
-            key=template.key,
-            version=template.version,
-            hash=template.hash,
-            title=template.title,
-            description=template.description,
-            mode=template.mode,
-            slots=[
-                TemplateSlotRead(
-                    name=slot.name,
-                    slot_type=slot.slot_type,
-                    required=slot.required,
-                    minimum=slot.minimum,
-                    maximum=slot.maximum,
-                )
-                for slot in template.slots
-            ],
-            items=[
-                TemplateItemRead(
-                    item_key=item.item_key,
-                    kind=item.kind,
-                    position=position,
-                    title=item.title,
-                    cites=list(item.cites),
-                )
-                for position, item in enumerate(template.items, start=1)
-            ],
-        )
-        for template in TEMPLATES
-    ]
-
-
-def named_template(key: str) -> StarterTemplate:
-    """Return one starter template by key.
-
-    Raises:
-        HTTPException: No template ships under that key (404).
-    """
-    template = _BY_KEY.get(key)
-    if template is None:
-        raise HTTPException(404, detail={"code": "not_found"}, headers=NO_STORE)
-    return template
 
 
 def _bound_values(template: StarterTemplate, bindings: TemplateBindings) -> dict[str, Any]:
@@ -396,24 +103,55 @@ def _substitute(node: Any, values: dict[str, Any], title: str) -> Any:
     return node
 
 
-def _item_spec(item: TemplateItem, values: dict[str, Any]) -> ArtifactSpec:
+def _block_phrase(label: str | None) -> str:
+    return "unblocked runs" if label is None else f"block {label}"
+
+
+def _item_spec(
+    item: TemplateItem,
+    values: dict[str, Any],
+    block: tuple[str, str | None] | None = None,
+) -> ArtifactSpec:
     """Bind one template item's spec, refusing a binding the kind itself will not take.
+
+    ``block`` names the generated item key and the block label of one KPI a per-block
+    item expands into.
 
     Raises:
         TemplateRefused: The bound spec is not a valid definition of that kind.
     """
     bound = _substitute(item.spec, values, values["title"])
+    item_key = item.item_key
+    if block is not None:
+        item_key, label = block
+        bound |= {"title": f"{bound['title']}, {_block_phrase(label)}", "block_label": label}
     try:
         return _SPECS.validate_python(bound)
     except ValueError as exc:
-        raise TemplateRefused("template_binding_invalid", item_key=item.item_key) from exc
+        raise TemplateRefused("template_binding_invalid", item_key=item_key) from exc
 
 
-def _narrative_bound_spec(
-    item: TemplateItem, values: dict[str, Any], cited: dict[str, Artifact]
+@dataclass(frozen=True)
+class PlacedItem:
+    """One board item a prepared template places and the template item it came from."""
+
+    item_key: str
+    source: TemplateItem
+    caption: str
+    cites: tuple[str, ...]
+    column_span: int = 12
+
+    @property
+    def kind(self) -> str:
+        """Return the artifact kind of the template item this one came from."""
+        return self.source.kind
+
+
+def narrative_spec(
+    item: PlacedItem, values: dict[str, Any], cited: dict[str, Artifact]
 ) -> ArtifactSpec:
-    """Bind the narrative and append one citation per sibling item it declares."""
-    bound = _substitute(item.spec, values, values["title"])
+    """Bind the narrative and append one citation per sibling item it cites."""
+    bound = _substitute(item.source.spec, values, values["title"])
     bound["blocks"][0]["content"].extend(
         {
             "type": "citation",
@@ -431,6 +169,7 @@ class PreparedTemplate:
 
     template: StarterTemplate
     values: dict[str, Any]
+    items: tuple[PlacedItem, ...]
     specs: dict[str, ArtifactSpec]
     prepared: dict[str, PreparedArtifact]
     narrative_bytes: int
@@ -441,8 +180,8 @@ class PreparedTemplate:
 
     @property
     def evidence_keys(self) -> list[str]:
-        """Name the generated items that carry prepared scientific evidence."""
-        return [item.item_key for item in self.template.items if item.kind != _NARRATIVE_KIND]
+        """Name the placed items that carry prepared scientific evidence."""
+        return [item.item_key for item in self.items if item.kind != NARRATIVE_KIND]
 
 
 @dataclass
@@ -531,6 +270,75 @@ def _project(
         )
 
 
+def _reported_blocks(snapshot: Session, actor: Principal, spec: KpiSpec) -> list[str | None]:
+    """Return every block label the KPI's study summary reports for its response.
+
+    The labels come in the summary's order, with the unblocked cohort last under a null
+    label, so each names exactly the scope a ``block_label`` would. A response the study
+    does not select reports none, and the KPI's own preparation then refuses it.
+    """
+    study, _ = build_prepared_study_and_cohort(snapshot, actor, spec.query)
+    for entry in summarize_study(study, SummaryOptions()).responses:
+        if entry.response.id == spec.response_id:
+            return [block.block_label for block in entry.blocks]
+    return []
+
+
+def _place(
+    snapshot: Session,
+    actor: Principal,
+    template: StarterTemplate,
+    values: dict[str, Any],
+    specs: dict[str, ArtifactSpec],
+    allowance: TemplateAllowance,
+) -> tuple[tuple[PlacedItem, ...], dict[str, ArtifactSpec]]:
+    """Place every item, expanding a per-block KPI into one KPI per reported block.
+
+    The expanded KPIs take the item's place in order, keyed by their position in the
+    summary's block order, sharing one grid row's width, and every item that cites the
+    declared KPI cites each of them instead.
+
+    Raises:
+        TemplateRefused: An expanded definition is invalid, or the template would place
+            more items than one board holds. Nothing has been prepared.
+        HTTPException: The study refused the selection, or the shared deadline passed.
+    """
+    blocks: dict[str, list[tuple[str, str | None]]] = {}
+    for item in template.items:
+        spec = specs.get(item.item_key)
+        if not (item.per_block and isinstance(spec, KpiSpec)):
+            continue
+        allowance.assert_time_remains()
+        labels = _reported_blocks(snapshot, actor, spec)
+        if any(label is not None for label in labels):
+            blocks[item.item_key] = [
+                (f"{item.item_key}-{position}", label)
+                for position, label in enumerate(labels, start=1)
+            ]
+    placed: list[PlacedItem] = []
+    placed_specs: dict[str, ArtifactSpec] = {}
+    for item in template.items:
+        cites = tuple(
+            key for cited in item.cites for key, _ in blocks.get(cited, [(cited, None)])
+        )
+        if item.item_key not in blocks:
+            placed.append(PlacedItem(item.item_key, item, item.title, cites))
+            if item.item_key in specs:
+                placed_specs[item.item_key] = specs[item.item_key]
+            continue
+        span = max(3, 12 // len(blocks[item.item_key]))
+        for key, label in blocks[item.item_key]:
+            placed_specs[key] = _item_spec(item, values, (key, label))
+            placed.append(
+                PlacedItem(key, item, f"{item.title}, {_block_phrase(label)}", cites, span)
+            )
+    if len(placed) > BOARD_ITEM_LIMIT:
+        raise TemplateRefused(
+            "template_item_limit_exceeded", requested=len(placed), allowed=BOARD_ITEM_LIMIT
+        )
+    return tuple(placed), placed_specs
+
+
 def prepare_template(
     actor: Principal, template: StarterTemplate, bindings: TemplateBindings
 ) -> PreparedTemplate:
@@ -538,24 +346,27 @@ def prepare_template(
 
     Every series item is projected against what the items before it leave before any of
     them is prepared, so a template whose projected reads are unaffordable refuses without
-    extracting a single observation for the items it could have afforded.
+    extracting a single observation for the items it could have afforded. A per-block KPI
+    reads its study's summary once more, after the projection, to learn its blocks.
 
     Raises:
         HTTPException: A binding names a hidden or absent object, a kind refuses the
             bound selection, the aggregate points, series or payload ceiling is exceeded,
-            or the shared deadline passed. Nothing is prepared beyond that point.
+            the blocks would place more items than a board holds, or the shared deadline
+            passed. Nothing is prepared beyond that point.
         ExperimentRefused: The prepared study refused a bound selection.
     """
     values = _bound_values(template, bindings)
     specs = {
         item.item_key: _item_spec(item, values)
         for item in template.items
-        if item.kind != _NARRATIVE_KIND
+        if item.kind != NARRATIVE_KIND
     }
     allowance = TemplateAllowance.interactive()
     prepared: dict[str, PreparedArtifact] = {}
     with scientific_read_session(engine) as snapshot:
         _project(snapshot, actor, specs, allowance)
+        items, specs = _place(snapshot, actor, template, values, specs, allowance)
         for item_key, spec in specs.items():
             allowance.assert_time_remains()
             result = prepare_artifact(snapshot, actor, spec)
@@ -566,12 +377,13 @@ def prepare_template(
             allowance.spend("payload_bytes", result.payload_bytes, item_key=item_key)
             prepared[item_key] = result
     narrative_bytes = len(values["narrative"].encode())
-    for item in template.items:
-        if item.kind == _NARRATIVE_KIND:
+    for item in items:
+        if item.kind == NARRATIVE_KIND:
             allowance.spend("payload_bytes", narrative_bytes, item_key=item.item_key)
     return PreparedTemplate(
         template=template,
         values=values,
+        items=items,
         specs=specs,
         prepared=prepared,
         narrative_bytes=narrative_bytes,
@@ -579,125 +391,4 @@ def prepare_template(
         retained_points=allowance.spent["retained_points"],
         discovered_series=allowance.spent["discovered_series"],
         captured_at=utc_now(),
-    )
-
-
-def preview_template(prepared: PreparedTemplate) -> TemplatePreviewRead:
-    """Report the whole prepared template; no artifact, board or domain row exists."""
-    template = prepared.template
-    items = []
-    for item in template.items:
-        if item.kind == _NARRATIVE_KIND:
-            items.append(
-                TemplatePreviewItem(
-                    item_key=item.item_key,
-                    kind=item.kind,
-                    title=f"{prepared.values['title']}: {item.title}",
-                    payload=None,
-                    payload_bytes=prepared.narrative_bytes,
-                    warnings=[],
-                    cites=list(item.cites),
-                )
-            )
-            continue
-        result = prepared.prepared[item.item_key]
-        items.append(
-            TemplatePreviewItem(
-                item_key=item.item_key,
-                kind=item.kind,
-                title=prepared.specs[item.item_key].title,
-                payload=result.payload,
-                payload_bytes=result.payload_bytes,
-                definition_hash=result.definition_hash,
-                input_vector_hash=result.input_vector_hash,
-                warnings=result.warnings,
-                cites=list(item.cites),
-            )
-        )
-    return TemplatePreviewRead(
-        key=template.key,
-        version=template.version,
-        hash=template.hash,
-        mode=template.mode,
-        items=items,
-        total_payload_bytes=prepared.payload_bytes,
-        total_retained_points=prepared.retained_points,
-        total_discovered_series=prepared.discovered_series,
-        renderer_profile=RENDERER_PROFILE,
-        renderer_build=PAYLOAD_SCHEMA_BUILD,
-        captured_at=prepared.captured_at,
-    )
-
-
-def instantiate_template(
-    db: Session, context: CommandContext, prepared: PreparedTemplate, bindings: TemplateBindings
-) -> CommandResult:
-    """Publish every artifact, its evidence, the board and its citations, or none of them.
-
-    The whole prepared set is fenced under one pass of share locks, so the board's items
-    are mutually coherent or the command publishes nothing. The narrative is prepared
-    last, inside this transaction, because its citations name materializations that only
-    exist once the evidence items are inserted.
-    """
-    template = prepared.template
-    artifact_service.fence_prepared(
-        db, context.workspace_id, list(prepared.prepared.values())
-    )
-    published: dict[str, Artifact] = {
-        item_key: artifact_service.insert_artifact(
-            db, context, prepared.specs[item_key], prepared.prepared[item_key]
-        )
-        for item_key in prepared.evidence_keys
-    }
-    db.flush()
-    for item in template.items:
-        if item.kind != _NARRATIVE_KIND:
-            continue
-        spec = _narrative_bound_spec(item, prepared.values, published)
-        published[item.item_key] = artifact_service.insert_artifact(
-            db, context, spec, prepare_artifact(db, context.actor, spec)
-        )
-    db.flush()
-    document = BoardCreate(
-        title=prepared.values["title"],
-        mode=template.mode,
-        items=[
-            BoardItemWrite(
-                item_key=item.item_key,
-                artifact_id=published[item.item_key].id,
-                caption=item.title,
-                citations=[
-                    BoardCitationWrite(
-                        evidence_item_key=key,
-                        materialization_id=published[key].head_materialization_id,
-                    )
-                    for key in item.cites
-                ],
-            )
-            for item in template.items
-        ],
-    )
-    board = board_service.create_board(
-        db,
-        context,
-        document,
-        board_service.resolve_document(
-            db,
-            context.workspace_id,
-            document,
-            slots={item.item_key: item.item_key for item in template.items},
-        ),
-        template=board_service.TemplateOrigin(
-            key=template.key,
-            version=template.version,
-            hash=template.hash,
-            bindings=bindings.model_dump(mode="json", exclude_none=True),
-        ),
-    )
-    return CommandResult(
-        status_code=201,
-        result_kind="board",
-        result_id=board.id,
-        record_revision=board.record_revision,
-        context_revision=None,
     )
