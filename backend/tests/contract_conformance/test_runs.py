@@ -181,7 +181,7 @@ def test_pin_runs(pin, series_study, authed_client, principal_factory):
     if pin["body"] is not None:
         kwargs.update(body=pin["body"], media_type="application/json")
     case = schema[pin["path"]][pin["method"].lower()].Case(**kwargs)
-    response = check_case(case, client, invalid_body=pin.get("failure_class") == "accepts-invalid")
+    response = check_case(case, client, invalid_body=pin in INVALID_BODY_PINS)
     if pin["id"] in VALIDATION_PINS:
         assert response.status_code == 422
     elif "issue" not in pin:
