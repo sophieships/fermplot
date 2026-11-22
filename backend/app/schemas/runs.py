@@ -18,7 +18,13 @@ from app.core.listing import OffsetPage
 from app.core.quality import MeasurementQuality
 from app.core.run_status import RunPatchStatus, RunStatusValue
 from app.core.timezone import validate_iana_timezone
-from app.schemas.common import CommandReceiptRead, Digest, RecordStamp
+from app.schemas.common import (
+    CommandReceiptRead,
+    Digest,
+    RecordStamp,
+    StrictNumber,
+    TimestampText,
+)
 from app.schemas.metrics import MeasurementCategoryType
 from app.schemas.samples import AssayResultRead, SampleRead
 from app.services.run_data_revisions import DataRevision, RunDataRevision, parse_data_revision_wire
@@ -155,7 +161,7 @@ class RunUpdate(BaseModel):
     name: Annotated[str, Field(min_length=1, max_length=255)] | MISSING = MISSING
     description: Optional[str] = None
     status: RunPatchStatus | MISSING = MISSING
-    origin_ts_utc: Optional[datetime] = None
+    origin_ts_utc: Optional[TimestampText] = None
 
     @field_validator("name")
     @classmethod
@@ -657,7 +663,7 @@ class RunEventCreate(BaseModel):
     """Schema for creating a new run event."""
 
     event_type: str
-    event_ts_utc: Optional[datetime] = None
+    event_ts_utc: Optional[TimestampText] = None
     event_ts_raw: Optional[str] = None
     time_source: str = "manual"
     timezone: Optional[str] = None
@@ -707,10 +713,10 @@ class ProcessPhaseCreate(BaseModel):
     phase_type: str = Field(..., min_length=1, max_length=50)
     start_event_id: Optional[UUID] = None
     end_event_id: Optional[UUID] = None
-    start_ts_utc: Optional[datetime] = None
-    end_ts_utc: Optional[datetime] = None
-    start_time_hours: Optional[float] = None
-    end_time_hours: Optional[float] = None
+    start_ts_utc: Optional[TimestampText] = None
+    end_ts_utc: Optional[TimestampText] = None
+    start_time_hours: Optional[StrictNumber] = None
+    end_time_hours: Optional[StrictNumber] = None
     description: Optional[str] = None
     metadata: Optional[dict[str, Any]] = None
 
@@ -747,10 +753,10 @@ class ProcessPhaseUpdate(BaseModel):
     phase_type: str | MISSING = Field(default=MISSING, min_length=1, max_length=50)
     start_event_id: Optional[UUID] = None
     end_event_id: Optional[UUID] = None
-    start_ts_utc: Optional[datetime] = None
-    end_ts_utc: Optional[datetime] = None
-    start_time_hours: Optional[float] = None
-    end_time_hours: Optional[float] = None
+    start_ts_utc: Optional[TimestampText] = None
+    end_ts_utc: Optional[TimestampText] = None
+    start_time_hours: Optional[StrictNumber] = None
+    end_time_hours: Optional[StrictNumber] = None
     description: Optional[str] = None
     metadata: Optional[dict[str, Any]] = None
 

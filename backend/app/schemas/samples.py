@@ -7,12 +7,12 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.core.quality import MeasurementQuality
-from app.schemas.common import RecordStamp
+from app.schemas.common import RecordStamp, StrictNumber, TimestampText
 from app.schemas.series import ObservationOrigin, SeriesDescriptor
 
 # The database refuses non-finite measurement numbers; rejecting them here turns
 # the constraint violation into a 422 naming the field (#649).
-FiniteFloat = Annotated[float, Field(allow_inf_nan=False)]
+FiniteFloat = Annotated[StrictNumber, Field(allow_inf_nan=False)]
 
 
 class SampleRead(BaseModel):
@@ -44,7 +44,7 @@ class SampleCreateRequest(BaseModel):
     sample_code: str = Field(..., min_length=1, max_length=100)
     sample_name: Optional[str] = Field(None, max_length=255)
     sample_time_hours: Optional[FiniteFloat] = None
-    sample_ts_utc: Optional[datetime] = None
+    sample_ts_utc: Optional[TimestampText] = None
     sample_ts_raw: Optional[str] = Field(None, max_length=100)
     timezone: Optional[str] = Field(None, max_length=64)
     time_source: str = Field(default="manual", min_length=1, max_length=20)
@@ -139,7 +139,7 @@ class AssayResultCreateRequest(BaseModel):
     value_json: Optional[dict[str, Any] | list[Any]] = None
     method: Optional[str] = None
     preparation: Optional[str] = None
-    dilution_factor: Optional[Annotated[float, Field(gt=0, allow_inf_nan=False)]] = None
+    dilution_factor: Optional[Annotated[StrictNumber, Field(gt=0, allow_inf_nan=False)]] = None
     quality: MeasurementQuality = "good"
     note: Optional[str] = Field(default=None, min_length=1)
     metadata: Optional[dict[str, Any]] = None

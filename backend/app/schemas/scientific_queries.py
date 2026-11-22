@@ -11,7 +11,7 @@ from app.core.listing import MAX_OFFSET
 from app.core.quality import MeasurementQuality
 from app.core.payload_limits import SCIENTIFIC_PAYLOAD_BYTES as PAYLOAD_BYTES
 from app.schemas._series_coordinates import validate_series_coordinates
-from app.schemas.common import Closed, Digest
+from app.schemas.common import Closed, Digest, StrictNumber
 from app.schemas.prepared_study import MatrixControls
 from app.schemas.prepared_study import (
     PreparedCell,
@@ -84,8 +84,8 @@ class SeriesQuery(Closed):
     alignment: Literal["relative", "absolute"] = "relative"
     event_anchor: str | None = Field(default=None, min_length=1, max_length=120)
     phase_filter: str | None = Field(default=None, min_length=1, max_length=120)
-    start_hours: float | None = None
-    end_hours: float | None = None
+    start_hours: StrictNumber | None = None
+    end_hours: StrictNumber | None = None
     quality: list[MeasurementQuality] | None = Field(default=None, min_length=1)
     point_budget: int = SERIES_DEFAULT_POINT_BUDGET
     include_events: bool = False

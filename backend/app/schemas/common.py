@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, Strict
 
 Revision = Annotated[str, Field(pattern=r"^(0|[1-9][0-9]*)$")]
 DIGEST_PATTERN = r"^[0-9a-f]{64}$"
@@ -18,6 +18,18 @@ def _as_utc(value: datetime) -> datetime:
 # The legacy TIMESTAMP(timezone=False) record stamps are filled by CURRENT_TIMESTAMP in the
 # server's UTC session zone, so a naive value is a UTC instant.
 RecordStamp = Annotated[datetime, AfterValidator(_as_utc)]
+
+StrictNumber = Annotated[float, Strict()]
+
+
+def _require_timestamp_text(value: object) -> object:
+    # A datetime arrives only from Python callers; a JSON body delivers a string.
+    if isinstance(value, str | datetime):
+        return value
+    raise ValueError("a timestamp must be an ISO 8601 string")
+
+
+TimestampText = Annotated[datetime, BeforeValidator(_require_timestamp_text)]
 
 
 class Closed(BaseModel):
