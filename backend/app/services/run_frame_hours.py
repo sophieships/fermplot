@@ -12,7 +12,7 @@ from app.models.domain import Run
 
 # Supplied hours are typed or exported to a few decimals, so they are held to 3.6 s
 # rather than to the 1e-9 h a rebase moves a point by.
-_SUPPLIED_HOURS_TOLERANCE = 1e-3
+SUPPLIED_HOURS_TOLERANCE = 1e-3
 ELAPSED_HOURS_DISAGREE = "elapsed_hours_disagree"
 
 
@@ -63,6 +63,6 @@ def elapsed_hours_on_origin(
         return supplied_hours
     instant = timestamp if timestamp.tzinfo is not None else timestamp.replace(tzinfo=UTC)
     derived = elapsed_hours(instant, origin)
-    if supplied_hours is not None and abs(supplied_hours - derived) > _SUPPLIED_HOURS_TOLERANCE:
+    if supplied_hours is not None and abs(supplied_hours - derived) > SUPPLIED_HOURS_TOLERANCE:
         raise ElapsedHoursDisagree(field, supplied_hours, derived)
     return derived
