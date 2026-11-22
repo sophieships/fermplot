@@ -21,6 +21,7 @@ from app.core.timezone import validate_iana_timezone
 from app.schemas.common import (
     CommandReceiptRead,
     Digest,
+    FiniteFloat,
     RecordStamp,
     StrictNumber,
     TimestampText,
@@ -58,9 +59,6 @@ RunComparisonWarningCode = Literal[
 MIN_SEED = -(2**63)
 MAX_SEED = 2**63 - 1
 DiscoveryText = Annotated[str, Field(min_length=1)]
-# Starlette serializes with `allow_nan=False`, so an infinity reaching the encoder
-# is a 500 with no route context; reject it in the response model instead (#649).
-FiniteFloat = Annotated[float, Field(allow_inf_nan=False)]
 # Allowlist: the value reaches SQL, and three entries are JSON expressions, not columns.
 RunSortField = Literal[
     "name",
@@ -92,7 +90,7 @@ class RunSummary(BaseModel):
     experiment_id: Optional[str] = None
     program: Optional[DiscoveryText] = None
     site: Optional[DiscoveryText] = None
-    scale_l: Optional[float] = Field(default=None, allow_inf_nan=False)
+    scale_l: Optional[FiniteFloat] = None
     organism: Optional[DiscoveryText] = None
     product: Optional[DiscoveryText] = None
     model_key: Optional[DiscoveryText] = None
@@ -101,7 +99,7 @@ class RunSummary(BaseModel):
     campaign: Optional[DiscoveryText] = None
     seed: Optional[int] = Field(default=None, ge=MIN_SEED, le=MAX_SEED)
     tags: Optional[list[DiscoveryText]] = None
-    duration_hours: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
+    duration_hours: Optional[FiniteFloat] = Field(default=None, ge=0)
 
 
 class RunListItem(RunSummary):
@@ -130,7 +128,7 @@ class RunDetail(BaseModel):
     origin_kind: Optional[RunOriginKind] = None
     run_start_ts_utc: Optional[datetime] = None
     run_end_ts_utc: Optional[datetime] = None
-    duration_hours: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
+    duration_hours: Optional[FiniteFloat] = Field(default=None, ge=0)
     run_metadata: Optional[dict[str, Any]] = Field(default=None, alias="metadata")
     experiment_id: Optional[str] = None
     created_at: datetime

@@ -20,6 +20,13 @@ def _as_utc(value: datetime) -> datetime:
 RecordStamp = Annotated[datetime, AfterValidator(_as_utc)]
 
 StrictNumber = Annotated[float, Strict()]
+# The database refuses a non-finite number; refusing it in the request model turns the
+# constraint violation into a 422 naming the field (#649).
+FiniteNumber = Annotated[StrictNumber, Field(allow_inf_nan=False)]
+# Starlette serializes with `allow_nan=False`, so an infinity reaching the encoder is a 500
+# with no route context; a response model refuses it instead (#649). Lax, because response
+# values arrive from Python and include `Decimal`.
+FiniteFloat = Annotated[float, Field(allow_inf_nan=False)]
 
 
 def _require_timestamp_text(value: object) -> object:

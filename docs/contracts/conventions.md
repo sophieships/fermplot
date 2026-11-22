@@ -119,7 +119,8 @@ A JSON request body field the OpenAPI document declares as a number takes a JSON
 only; `true`, `false` and a numeric string such as `"1.5"` are a `422` validation error.
 A field declared as a date-time takes an ISO 8601 string only; a JSON number, a numeric
 string such as `"30"` or a boolean is a `422`, never seconds since 1970. The field types
-are `StrictNumber` and `TimestampText` in `backend/app/schemas/common.py`. A body model
+are `StrictNumber`, `FiniteNumber` where the value must also be finite, and `TimestampText`
+in `backend/app/schemas/common.py`. A body model
 does not move to `ClosedStrict` or `strict=True` for this: FastAPI validates a body in
 Python mode, where strict mode also refuses a well-formed string UUID or timestamp. Form
 and multipart fields arrive as strings and keep lax parsing. A field declared as an
