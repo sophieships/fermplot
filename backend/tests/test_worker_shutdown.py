@@ -56,3 +56,45 @@ def test_a_stop_signal_ends_the_worker_cleanly(signum):
 
     assert child.returncode == 0, stderr
     assert "Ingestion worker stopped" in stderr
+
+
+SIGNAL_DURING_LOG_WRITE = """
+import logging, os, signal, sys
+
+class GuardedStream:
+    busy = False
+    signalled = False
+
+    def write(self, text):
+        if self.busy:
+            raise RuntimeError("reentrant write")
+        self.busy = True
+        try:
+            if "Ingestion worker started" in text and not self.signalled:
+                self.signalled = True
+                os.kill(os.getpid(), signal.SIGTERM)
+                for _ in range(1000):
+                    pass
+            return sys.__stderr__.write(text)
+        finally:
+            self.busy = False
+
+    def flush(self):
+        sys.__stderr__.flush()
+
+sys.stderr = GuardedStream()
+logging.basicConfig(stream=sys.stderr, level=logging.INFO)
+"""
+
+
+def test_a_stop_signal_that_interrupts_a_log_write_still_stops_the_worker():
+    child = subprocess.run(
+        [sys.executable, "-c", SIGNAL_DURING_LOG_WRITE + WORKER_PROCESS],
+        capture_output=True,
+        text=True,
+        timeout=20,
+        check=False,
+    )
+
+    assert child.returncode == 0, child.stderr
+    assert "Ingestion worker stopped" in child.stderr
