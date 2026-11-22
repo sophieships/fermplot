@@ -4,8 +4,12 @@ import json
 import shutil
 
 import pytest
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from app.core.digests import sha256_hex
+from app.db.database import engine
+from app.models.domain import Measurement, MeasurementNormalized, MeasurementRaw
 from app.services import profile_library
 from tests.channel_rules_fixtures import source_state
 from tests.delegated_fixtures import _bearer, _mint, delegated as delegated
@@ -88,6 +92,19 @@ def test_an_imported_entry_is_approved_on_the_persons_file_and_reads_by_its_rule
     }
     assert source["rows"]["curated"]["media_temp"] == 4
     assert {"od_setpoint", "heating_rate"} & set(source["rows"]["normalized"]) == set()
+    with Session(engine) as db:
+        named = db.execute(
+            select(
+                MeasurementRaw.column_name,
+                Measurement.measurement_metadata["variable_display_name"].astext,
+            )
+            .join(
+                MeasurementNormalized, MeasurementNormalized.raw_measurement_id == MeasurementRaw.id
+            )
+            .join(Measurement, Measurement.normalized_measurement_id == MeasurementNormalized.id)
+            .where(MeasurementRaw.data_source_id == source["source_id"])
+        ).all()
+    assert named and all(column == shown for column, shown in named)
 
 
 @pytest.mark.parametrize("entry_id", [entry.id for entry in profile_library.entries()])
