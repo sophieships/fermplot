@@ -73,7 +73,7 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
       return;
     }
     setNameError(null);
-    // null, not "": the server stores what it is sent and `""` fails RunDetailSchema's `min(1)`.
+    // null, not "": the server stores "" as an empty description, not as none.
     const receipt = await rename.update({ name: trimmed, description: description.trim() || null });
     if (!receipt) return;
     setRenameOpen(false);
