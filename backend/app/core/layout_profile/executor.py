@@ -64,7 +64,7 @@ class _Execution:
         self.table = table
         self.timezone = timezone
         self.max_records = max_records
-        self.find = profile.header.find
+        self.find = profile.read_header()
         self.missing = frozenset(marker.casefold() for marker in profile.number.missing)
         self.long = profile.shape == "long"
         self.unselected = profile.outside_selection()
@@ -125,6 +125,8 @@ class _Execution:
 
     def run(self) -> None:
         """Account for every data row, or raise the refusal of the first one that does not fit."""
+        if self.profile.series is None and isinstance(self.table, Table):
+            self.table.require_one_series()
         labels = self.profile.labels()
         if self.profile.series is None and len(set(labels.values())) > 1:
             first, *rest = labels.items()

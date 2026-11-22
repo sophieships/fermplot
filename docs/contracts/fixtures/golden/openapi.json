@@ -369,6 +369,17 @@
             "title": "Rows Excluded",
             "type": "integer"
           },
+          "rows_outside_block": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rows Outside Block"
+          },
           "rows_read": {
             "title": "Rows Read",
             "type": "integer"
@@ -52576,7 +52587,7 @@
     },
     "/api/source-files/{source_file_id}/series": {
       "post": {
-        "description": "List the series a staged file holds under a profile that selects none, writing nothing.\n\nEach series key value, or each series label, comes in file order with the data rows\nit holds. A row the file's ingestion would refuse, such as one with no series key, is a\n200 with that refusal and no series.",
+        "description": "List the series a staged file holds under a profile that selects none, writing nothing.\n\nEach series key value, series label or read block comes in file order with the data\nrows it holds. A row the file's ingestion would refuse, such as one with no series key, is a\n200 with that refusal and no series.",
         "operationId": "list_source_file_series",
         "parameters": [
           {

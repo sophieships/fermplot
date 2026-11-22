@@ -11,6 +11,7 @@ from typing import Annotated, Literal, Self
 from pydantic import Field, ValidationError, field_validator, model_validator
 
 from app.core.digests import UTF8_COMPACT, canonical_bytes, sha256_hex
+from app.core.layout_profile.blocks import Blocks
 from app.core.layout_profile.closed import Closed
 from app.core.layout_profile.refusal import LAYOUT_PROFILE_INVALID, LayoutRefusal, echo
 
@@ -298,7 +299,13 @@ class LayoutProfile(Closed):
     series: Series | None = None
     # Absent from the dump when undeclared, so a profile without it keeps its digest.
     unread_rows: UnreadRows | None = Field(default=None, exclude_if=lambda rule: rule is None)
+    blocks: Blocks | None = Field(default=None, exclude_if=lambda rule: rule is None)
     target: Literal["timeseries", "samples"]
+
+    def read_header(self) -> tuple[str, ...]:
+        """Return the header of the table a reading finds: its block's own, or ``header.find``."""
+        block = None if self.blocks is None else self.blocks.chosen(self.series)
+        return self.header.find if block is None or block.header is None else block.header
 
     def positions(self, role: str) -> list[int]:
         """Return the header positions of the columns with ``role``."""
@@ -371,10 +378,12 @@ class LayoutProfile(Closed):
             raise ValueError(f"blank header cells {blank} are not unread")
         if len(self.positions("series_key")) > 1:
             raise ValueError("more than one column has the series_key role")
+        if self.blocks is not None:
+            self.blocks.fit(self)
         labels = self.labels()
         if labels:
             self._labels_fit(values, labels)
-        elif self.series is not None and not self.positions("series_key"):
+        elif self.series is not None and not self.positions("series_key") and not self.blocks:
             raise ValueError(
                 "series selects a value but no column has the series_key role or a series label"
             )
@@ -481,14 +490,14 @@ def require_splittable(profile: LayoutProfile) -> None:
 
     Raises:
         LayoutRefusal: ``layout_profile_invalid`` when the profile does not target
-            timeseries, selects a series, or has neither a series key nor series labels.
+            timeseries, selects a series, or has no series key, series labels or blocks.
     """
     if profile.target != "timeseries":
         problem = f"A {profile.target} layout_profile is not split into series"
     elif profile.series is not None:
         problem = "A layout_profile that selects a series is not split"
-    elif not profile.labels() and not profile.positions("series_key"):
-        problem = "A layout_profile with no series_key column or series label has no series"
+    elif not profile.labels() and not profile.positions("series_key") and not profile.blocks:
+        problem = "A layout_profile with no series_key column, series label or block has no series"
     else:
         return
     raise LayoutRefusal(LAYOUT_PROFILE_INVALID, problem, {})
