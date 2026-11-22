@@ -50,7 +50,7 @@ export function plottableMetrics(
       category: categoryByCode.get(variable.variable_name) ?? null,
     })),
     ...assays
-      .filter((result) => result.descriptor !== null)
+      .filter((result) => result.descriptor != null)
       .map((result) => ({
         code: result.metric_code,
         name: metricNameWithoutUnit(result.metric_display_name, result.descriptor!.unit_symbol),
