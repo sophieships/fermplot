@@ -4,6 +4,7 @@ import { humanizeCode } from '@/lib/status';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -276,9 +277,16 @@ export function ExperimentActivity({ experimentId }: { experimentId: string }) {
                 {query.data.changes.map((change) => (
                   <li key={change.id} className="space-y-2 p-4 text-sm">
                     <div className="flex flex-wrap justify-between gap-2">
-                      <span>
-                        {change.actor} ·{' '}
-                        {operationLabels[change.operation] ?? 'Recorded an experiment change'}
+                      <span className="flex flex-wrap items-center gap-2">
+                        <span>
+                          {change.actor} ·{' '}
+                          {operationLabels[change.operation] ?? 'Recorded an experiment change'}
+                        </span>
+                        {change.delegated_credential_name !== null && (
+                          <Badge variant="outline">
+                            Agent credential: {change.delegated_credential_name}
+                          </Badge>
+                        )}
                       </span>
                       <time
                         className="text-muted-foreground font-mono text-xs"

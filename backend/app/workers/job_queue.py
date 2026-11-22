@@ -43,6 +43,7 @@ _OCCUPIES_SLOT = or_(Job.state == JobState.RUNNING, Job.backend_pid.is_not(None)
 CONTROL_FAULTS = (DBAPIError, CommandBusyError)
 WORKER_STOPPED = "worker_stopped"
 SQL_DEADLINE_EXCEEDED = "sql_deadline_exceeded"
+_ENDED_STATEMENT_SQLSTATES = frozenset({"57014", "57P01"})
 
 
 def transact[Result](engine: Engine, work: Callable[[Session], Result]) -> Result:
@@ -288,6 +289,7 @@ class ClaimGuard:
             ).total_seconds()
         self._application_name = f"{application_prefix}:{claim.token}"
         self._backend_registered = False
+        self._backend_was_registered = False
 
     def check_active(self) -> None:
         """Raise on a stop request, the wall deadline, or the SQL deadline while reading.
@@ -314,13 +316,40 @@ class ClaimGuard:
             lambda db: register_backend(db, self.claim, connection, self._application_name),
         ):
             raise JobRefused(JobRefusal.LEASE_LOST)
-        self._backend_registered = True
+        self._backend_registered = self._backend_was_registered = True
         self.check_active()
 
     def clear_backend(self) -> None:
         """Forget the backend once its snapshot connection has closed."""
         self._backend_registered = False
         transact(self._control, lambda db: clear_backend(db, self.claim))
+
+    def ended_at_sql_deadline(self, exc: DBAPIError) -> bool:
+        """Say whether ``exc`` ended a read with a registered backend past the SQL deadline."""
+        return self._backend_was_registered and ended_at_sql_deadline(
+            self._control, self.claim, exc
+        )
+
+
+def _sql_deadline_passed(db: Session, claim: JobClaim) -> bool:
+    bound_control_session(db)
+    return bool(
+        db.scalar(
+            select(Job.sql_deadline_at <= statement_time()).where(
+                Job.id == claim.job_id, Job.lease_token == claim.token
+            )
+        )
+    )
+
+
+def ended_at_sql_deadline(control: Engine, claim: JobClaim, exc: DBAPIError) -> bool:
+    """Say whether ``exc`` cancelled a statement or terminated its backend past the SQL deadline.
+
+    The deadline is the job row's, on the database clock, as ``reap`` reads it.
+    """
+    return getattr(exc.orig, "sqlstate", None) in _ENDED_STATEMENT_SQLSTATES and transact(
+        control, lambda db: _sql_deadline_passed(db, claim)
+    )
 
 
 def publishable(db: Session, claim: JobClaim) -> Job:

@@ -184,3 +184,27 @@ def test_a_unit_whose_symbol_normalizes_to_1_per_hour_blocks_creation(engine):
     after = _state(engine)
     assert (after["units"], after["pins"], after["registrations"]) == (
         before["units"], {}, before["registrations"])
+
+
+def test_an_active_plan_of_an_earlier_schema_counts_as_no_active_plan(engine):
+    with Session(engine) as db:
+        control = db.get(ActivePilotCataloguePlan, 1)
+        current = db.get(PilotCatalogueRegistration, control.registration_id)
+        earlier = PilotCatalogueRegistration(
+            plan={**current.plan, "schema_version": 1}, plan_digest="0" * 64,
+            catalogue_digest=current.catalogue_digest, catalogue_epoch=current.catalogue_epoch,
+            reviewer=current.reviewer, reviewed_at=current.reviewed_at,
+            operator_actor=current.operator_actor, audit_log_id=current.audit_log_id)
+        db.add(earlier)
+        db.flush()
+        control.registration_id = earlier.id
+        control.control_revision += 1
+        db.commit()
+    before = _state(engine)
+
+    with pytest.raises(rate_activation.RateActivationError, match="No pilot plan is active"):
+        _apply(engine)
+
+    after = _state(engine)
+    assert (after["units"], after["pins"], after["registrations"]) == (
+        before["units"], {}, before["registrations"])

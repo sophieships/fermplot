@@ -18,7 +18,7 @@ from app.core.listing import OffsetPage
 from app.core.quality import MeasurementQuality
 from app.core.run_status import RunPatchStatus, RunStatusValue
 from app.core.timezone import validate_iana_timezone
-from app.schemas.common import CommandReceiptRead, Digest, RecordStamp
+from app.schemas.common import CommandReceiptRead, Digest
 from app.schemas.metrics import MeasurementCategoryType
 from app.schemas.samples import AssayResultRead, SampleRead
 from app.services.run_data_revisions import DataRevision, RunDataRevision, parse_data_revision_wire
@@ -695,8 +695,8 @@ class ProcessPhaseRead(BaseModel):
     end_time_hours: Optional[float] = None
     description: Optional[str] = None
     phase_metadata: Optional[dict[str, Any]] = Field(default=None, alias="metadata")
-    created_at: RecordStamp
-    updated_at: RecordStamp
+    created_at: datetime
+    updated_at: datetime
 
     model_config = {"populate_by_name": True}
 

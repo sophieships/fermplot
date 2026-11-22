@@ -107,8 +107,9 @@ from app.services.ingestion_artifacts import (
 from app.services.measurement_channels import write_generation_channels
 from app.services.metric_resolver import MetricResolver
 from app.services.quality_rules import RuleEngine, RulePoints
+from app.services.run_frame_hours import elapsed_hours_on_origin
 from app.services.run_time_frame_publication import RunOriginChanged, publish_run_time_frame
-from app.services.sample_writes import create_assay_result, create_sample, project_sample_hours
+from app.services.sample_writes import create_assay_result, create_sample
 from app.services.source_kinds import is_assay_source
 from app.services.unit_conversion import (
     ConversionOverflowError,
@@ -607,26 +608,13 @@ class IngestionPipeline:
         source_unit: Unit | None,
         resolver: UnitResolver,
     ) -> tuple[Unit | None, dict[str, Any] | None]:
-        """Return ``(target_unit, error_metadata)``, the latter set when resolution fails."""
-        if measurement_type.default_unit_id is not None:
-            resolved = resolver.by_id(measurement_type.default_unit_id)
-            if resolved is None:
-                logger.error(
-                    "Metric '%s' references default_unit_id=%s which is missing from DB",
-                    measurement_type.code,
-                    measurement_type.default_unit_id,
-                )
-                return source_unit, {
-                    "unit_normalized": False,
-                    "unit_normalization_error": (
-                        f"default_unit_id {measurement_type.default_unit_id} not found"
-                    ),
-                }
-            return resolved, None
-        # Single hop only: the conversion service walks the full chain from source to target.
-        if source_unit is not None and source_unit.base_unit is not None:
-            return source_unit.base_unit, None
-        return source_unit, None
+        """Return the metric's canonical unit, else the source unit, and any error metadata."""
+        try:
+            canonical = resolver.canonical_unit(measurement_type)
+        except ValueError as exc:
+            logger.error("%s", exc)
+            return source_unit, {"unit_normalized": False, "unit_normalization_error": str(exc)}
+        return (source_unit if canonical is None else canonical), None
 
     def _unresolved_normalized_row(
         self,
@@ -1641,6 +1629,7 @@ class IngestionPipeline:
                         time_source="export",
                         source_type="csv_upload",
                         phase_label=sample_metadata.phase_label,
+                        keep_supplied_hours=True,
                     )
                     samples_created += 1
                 self._stage_sample_import(sample, job, data_source_id)
@@ -1771,7 +1760,14 @@ class IngestionPipeline:
             sample.sample_ts_raw = metadata.sample_ts_raw
         if sample.timezone is None:
             sample.timezone = metadata.timestamp_timezone
-        project_sample_hours(self._db, sample)
+        sample.sample_time_hours = elapsed_hours_on_origin(
+            self._db,
+            sample.run_id,
+            "sample_time_hours",
+            sample.sample_ts_utc,
+            sample.sample_time_hours,
+            keep_supplied=True,
+        )
         after = {field: getattr(sample, field) for field in snapshot_fields}
         if before != after:
             log_event(

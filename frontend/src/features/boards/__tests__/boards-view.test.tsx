@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { jsonResponse } from '@/__tests__/json-response';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { boardsAPI, templatesAPI } from '@/lib/api/endpoints/boards';
 import { APIError } from '@/lib/api/errors';
@@ -192,6 +193,30 @@ describe('boards list', () => {
     expect(link).toHaveAttribute('href', `/boards/${boardIds.board}`);
     const row = link.closest('tr');
     expect(within(row as HTMLElement).getByText('Archived')).toBeInTheDocument();
+  });
+
+  it('lists boards from a response carrying fields this client does not know', async () => {
+    const actual = await vi.importActual<typeof import('@/lib/api/endpoints/boards')>(
+      '@/lib/api/endpoints/boards'
+    );
+    list.mockImplementation(actual.boardsAPI.list);
+    const board = boardRead();
+    const body = {
+      schema_version: 1,
+      items: [{ ...board, pinned: true, creator: { ...board.creator, avatar_url: null } }],
+      next_cursor: null,
+      total: 1,
+    };
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(jsonResponse(body))));
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    renderWithProviders(<BoardsView />);
+
+    const link = await screen.findByRole('link', { name: 'Strain review' });
+    expect(link).toHaveAttribute('href', `/boards/${boardIds.board}`);
+    const row = within(link.closest('tr') as HTMLElement);
+    expect(row.getByText('Written by a person')).toBeInTheDocument();
   });
 
   it('pages the server rather than filtering one loaded page', async () => {

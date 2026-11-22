@@ -56,6 +56,34 @@ def test_an_observation_is_a_source_cell_of_an_ingestion_job(scalar_fixture):
     assert all(record.data_source_id == record.origin.data_source_id for record in records)
 
 
+def test_the_provenance_holds_the_acquisitions_and_mappings_of_the_channel_rows(scalar_fixture):
+    prepared, _guard = prepare(scalar_fixture)
+    retained = {
+        (record.category, record.identity, record.facts["id"])
+        for chunk in prepared.chunks
+        if chunk.kind == "provenance"
+        for record in _chunk_records(scalar_fixture.root, chunk, lambda: None)
+        if record.category != "source"
+    }
+
+    with Session(scalar_fixture.engine) as db:
+        channels = db.execute(
+            select(MeasurementChannel.acquisition_id, MeasurementChannel.metric_mapping_id).where(
+                MeasurementChannel.run_id == scalar_fixture.run_id
+            )
+        ).all()
+    assert channels
+    assert retained == {
+        (category, identity, str(identity))
+        for acquisition_id, mapping_id in channels
+        for category, identity in (
+            ("acquisition", acquisition_id),
+            ("normalization_mapping", mapping_id),
+        )
+        if identity is not None
+    }
+
+
 def test_a_reading_in_its_own_unit_reports_the_value_ingestion_stored(scalar_fixture):
     records = sorted(
         _records(scalar_fixture), key=lambda record: record.native_time_hours.decode()
@@ -116,3 +144,19 @@ def test_a_channel_row_from_before_its_writer_refuses_the_snapshot(scalar_fixtur
     with pytest.raises(RetainedStorageError, match="retained_channel_predates_writer"):
         prepare(fixture)
 
+
+def test_points_of_a_source_whose_file_is_gone_are_retained_as_unavailable(scalar_fixture):
+    admitted = {
+        record.origin.row_index for record in _records(scalar_fixture) if record.exclusion is None
+    }
+    scalar_fixture.source_path.unlink()
+
+    records = _records(scalar_fixture)
+
+    assert admitted
+    assert all(record.exclusion is not None for record in records)
+    assert {
+        record.origin.row_index
+        for record in records
+        if record.exclusion == "retained_source_unavailable"
+    } == admitted

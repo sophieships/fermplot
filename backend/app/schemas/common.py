@@ -1,23 +1,14 @@
 """Shared validation policies and reference-only command receipt fields."""
 
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 Revision = Annotated[str, Field(pattern=r"^(0|[1-9][0-9]*)$")]
 DIGEST_PATTERN = r"^[0-9a-f]{64}$"
 Digest = Annotated[str, Field(pattern=DIGEST_PATTERN)]
-
-
-def _as_utc(value: datetime) -> datetime:
-    return value if value.tzinfo else value.replace(tzinfo=UTC)
-
-
-# The legacy TIMESTAMP(timezone=False) record stamps are filled by CURRENT_TIMESTAMP in the
-# server's UTC session zone, so a naive value is a UTC instant.
-RecordStamp = Annotated[datetime, AfterValidator(_as_utc)]
 
 
 class Closed(BaseModel):

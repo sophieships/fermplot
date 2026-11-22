@@ -78,25 +78,11 @@ def symbol_lookup_key(symbol: str) -> str:
 
 @dataclass(frozen=True)
 class UnitResolution:
-    """One symbol's resolution outcome, the unit it named, and the text as supplied.
-
-    Raises:
-        ValueError: the state and the unit disagree, or the state is one of the
-            ingestion policy's, which resolution never produces.
-    """
+    """One symbol's resolution outcome, the unit it named, and the text as supplied."""
 
     state: UnitResolutionState
     unit: Unit | None
     supplied_symbol: str | None
-
-    _POLICY_STATES = (UnitResolutionState.ABSENT_DEFAULT, UnitResolutionState.INCOMPATIBLE)
-
-    def __post_init__(self) -> None:
-        """Refuse a state and unit that contradict each other."""
-        if self.state in self._POLICY_STATES:
-            raise ValueError(f"{self.state} is an ingestion policy state, not a resolution")
-        if (self.state is UnitResolutionState.RESOLVED) != (self.unit is not None):
-            raise ValueError("a unit is carried by exactly the RESOLVED state")
 
 
 class UnitResolver:

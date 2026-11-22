@@ -38,7 +38,7 @@ export const SourceFileBatchReceiptSchema = z.object({
   idempotency_key: z.string().min(1),
   status_code: z.number().int(),
   committed_at: DatetimeSchema,
-  result: z.object({ kind: z.literal('source_file_batch'), id: UuidSchema }).strict(),
+  result: z.object({ kind: z.literal('source_file_batch'), id: UuidSchema }),
 });
 
 const BatchFileSchema = z.object({

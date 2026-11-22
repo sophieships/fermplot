@@ -23,24 +23,22 @@ export const DelegatedResourceModeSchema = z.enum(DELEGATED_RESOURCE_MODES);
 export const DelegatedRoleCeilingSchema = z.enum(DELEGATED_ROLE_CEILINGS);
 const DelegatedStatusSchema = z.enum(['active', 'expired', 'revoked']);
 
-export const DelegatedCredentialSummarySchema = z
-  .object({
-    id: UuidSchema,
-    name: z.string().min(1).max(120),
-    fingerprint: z.string().regex(/^[0-9a-f]{16}$/),
-    workspace_id: UuidSchema,
-    role_ceiling: DelegatedRoleCeilingSchema,
-    resource_mode: DelegatedResourceModeSchema,
-    scopes: z.array(DelegatedScopeSchema),
-    run_ids: z.array(UuidSchema),
-    includes_future_study_runs: z.boolean(),
-    status: DelegatedStatusSchema,
-    issued_at: DatetimeSchema,
-    expires_at: DatetimeSchema,
-    revoked_at: DatetimeSchema.nullable(),
-    last_used_at: DatetimeSchema.nullable(),
-  })
-  .strict();
+export const DelegatedCredentialSummarySchema = z.object({
+  id: UuidSchema,
+  name: z.string().min(1).max(120),
+  fingerprint: z.string().regex(/^[0-9a-f]{16}$/),
+  workspace_id: UuidSchema,
+  role_ceiling: DelegatedRoleCeilingSchema,
+  resource_mode: DelegatedResourceModeSchema,
+  scopes: z.array(DelegatedScopeSchema),
+  run_ids: z.array(UuidSchema),
+  includes_future_study_runs: z.boolean(),
+  status: DelegatedStatusSchema,
+  issued_at: DatetimeSchema,
+  expires_at: DatetimeSchema,
+  revoked_at: DatetimeSchema.nullable(),
+  last_used_at: DatetimeSchema.nullable(),
+});
 
 // `fp_` and 43 unpadded base64url characters; `docs/contracts/delegated-credentials.md`.
 const DelegatedSecretSchema = z.string().regex(/^fp_[A-Za-z0-9_-]{43}$/);
@@ -51,14 +49,13 @@ export const DelegatedCredentialCreatedSchema = z
     secret: DelegatedSecretSchema.nullable(),
     secret_available: z.boolean(),
   })
-  .strict()
   .refine((value) => value.secret_available === (value.secret !== null), {
     message: 'secret_available must agree with the presence of a secret',
   });
 
-export const DelegatedCredentialListSchema = z
-  .object({ credentials: z.array(DelegatedCredentialSummarySchema) })
-  .strict();
+export const DelegatedCredentialListSchema = z.object({
+  credentials: z.array(DelegatedCredentialSummarySchema),
+});
 
 export const DelegatedCredentialCreateSchema = z
   .object({
