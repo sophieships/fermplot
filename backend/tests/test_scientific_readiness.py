@@ -220,21 +220,26 @@ def test_unavailable_source_cannot_be_claimed_repairable(historical, damage):
         assert _decisions(db, run_id) == {"unresolved": [[0, 1]]}
 
 
+def _assay(client, run_id, unit, **value) -> UUID:
+    headers = {"X-Api-Key": API_KEY}
+    sample = client.post(f"/api/runs/{run_id}/samples", headers=keyed(headers),
+                         json={"sample_code": "Readiness assay", "sample_time_hours": 1})
+    assert sample.status_code == 201, sample.text
+    result = client.post(f"/api/samples/{sample.json()['result']['id']}/assay-results", headers=keyed(headers),
+                         json={"measurement_type_code": "glucose", "unit_symbol": unit, **value})
+    assert result.status_code == 201, result.text
+    return UUID(result.json()["result"]["id"])
+
+
 @pytest.mark.parametrize("text_result", [False, True])
 def test_retained_assay_evidence_is_admitted_without_inventing_a_value(historical, client, text_result):
     from app.services.scientific_eligibility import assay_ineligibility_reason
 
     run_id, _, plan = historical
-    headers = {"X-Api-Key": API_KEY}
-    sample = client.post(f"/api/runs/{run_id}/samples", headers=keyed(headers),
-                         json={"sample_code": "Readiness assay", "sample_time_hours": 1})
-    assert sample.status_code == 201, sample.text
     value = {"value_text": "Below detection"} if text_result else {"value_numeric": 1000}
-    result = client.post(f"/api/samples/{sample.json()['result']['id']}/assay-results", headers=keyed(headers),
-                         json={"measurement_type_code": "glucose", "unit_symbol": "mg/L", **value})
-    assert result.status_code == 201, result.text
+    assay_id = _assay(client, run_id, "mg/L", **value)
     with SessionLocal() as db:
-        assay = db.get(AssayResult, UUID(result.json()["result"]["id"]))
+        assay = db.get(AssayResult, assay_id)
         assay.result_metadata = {}
         db.commit()
         batch = _batch(db, historical)
@@ -248,6 +253,21 @@ def test_retained_assay_evidence_is_admitted_without_inventing_a_value(historica
             AssayResult, unit_fingerprints=unit_evidence_fingerprints(db)
         )).where(AssayResult.id == assay.id))
         assert reason is None
+
+
+@pytest.mark.parametrize(
+    ("unit", "canonical"), [("g/L", 1000.0), ("mg/L", 5.0)], ids=["unapproved-unit", "unexplained-value"]
+)
+def test_an_assay_whose_unit_or_canonical_value_is_unexplained_stays_withheld(
+    historical, client, unit, canonical
+):
+    assay_id = _assay(client, historical[0], unit, value_numeric=1000)
+    with SessionLocal() as db:
+        assay = db.get(AssayResult, assay_id)
+        assay.result_metadata, assay.canonical_value_numeric = {}, canonical
+        db.commit()
+        reviewed = next(row for row in _batch(db, historical).observations if row.kind == "assay")
+    assert (reviewed.status, reviewed.action) == ("withheld", "contain")
 
 
 @pytest.mark.parametrize("source_link", [True, False])
@@ -324,6 +344,16 @@ def test_an_unconfirmed_mapping_is_repaired_by_reprocess_not_admitted_by_review(
         assert (row.status, row.action, row.reason) == (
             "repairable", "reprocess", "verified_source_reprocess_required",
         )
+
+
+def test_an_unconfirmed_mapping_whose_values_are_unexplained_is_contained_not_repaired(historical):
+    run_id = historical[0]
+    with SessionLocal() as db:
+        db.query(MetricMapping).update({"is_confirmed": False})
+        _unconverted(db, run_id)
+        assert {(row.status, row.action) for row in _batch(db, historical).observations} == {
+            ("withheld", "contain"),
+        }
 
 
 def _reprocess_only(db, historical) -> None:
