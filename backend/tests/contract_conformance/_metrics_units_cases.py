@@ -93,23 +93,6 @@ def known_conditions(series_study, missing_ids):
                         and abs(case.body[field]) >= 1000000000
                         for field in ("validation_min", "validation_max")))
 
-    def unknown_submetric(case, response):
-        if (operation_key(case.operation) not in {"POST /api/metrics", "PUT /api/metrics/{code}"}
-                or response.status_code != 422 or not isinstance(case.body, dict)):
-            return False
-        children = case.body.get("sub_metrics")
-        if not isinstance(children, list) or not all(isinstance(child, dict) for child in children):
-            return False
-        codes = [child.get("code") for child in children]
-        if not codes or not all(isinstance(code, str) for code in codes):
-            return False
-        with Session(series_study.engine) as db:
-            active = {row.code for row in db.query(MeasurementType).filter(
-                MeasurementType.code.in_(codes), MeasurementType.is_active.is_(True))}
-        missing = sorted(set(codes) - active)
-        return bool(missing) and response.json() == {
-            "detail": f"Unknown or inactive sub-metric codes: {', '.join(missing)}"}
-
     def boolean_numeric_update(case, response):
         return (operation_key(case.operation) == "PUT /api/metrics/{code}" and response.status_code == 200
                 and isinstance(case.body, dict)
@@ -125,7 +108,6 @@ def known_conditions(series_study, missing_ids):
                                                  ("undeclared-status", create_missing_unit),
                                                  ("server-error", numeric_overflow),
                                                  ("undeclared-status", numeric_overflow),
-                                                 ("body-schema", unknown_submetric),
                                                  ("accepts-invalid", boolean_numeric_update))
 
 

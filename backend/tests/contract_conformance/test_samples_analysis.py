@@ -50,27 +50,6 @@ def lane_world(series_study, authed_client, ids, request):
     return build
 
 
-def _known_error(case, response):
-    if response.status_code != 422:
-        return False
-    payload = response.json()
-    if set(payload) != {"detail"} or not isinstance(payload["detail"], str):
-        return False
-    detail = payload["detail"]
-    key = operation_key(case.operation)
-    if key in {
-        "GET /api/runs/{run_id}/samples", "GET /api/runs/{run_id}/assay-results",
-    } and detail == "after_id requires cursor pagination":
-        return bool((case.query or {}).get("after_id"))
-    if key == "POST /api/samples/{sample_id}/assay-results":
-        return (isinstance(case.body, dict)
-                and detail == f"Unknown measurement type code: {case.body.get('measurement_type_code')}")
-    if key == "GET /api/runs/{run_id}/assay-results":
-        return (detail == "quality filter must include at least one of good, suspect, bad"
-                or detail.startswith("quality must be one of: "))
-    return False
-
-
 def _not_found(case, response, identifiers):
     if response.status_code != 404 or response.json() != {"detail": {"code": "not_found"}}:
         return False
@@ -106,7 +85,6 @@ KNOWN = (
     ("accepts-invalid", _sample_numeric_timestamp),
     ("server-error", _sample_time_source_length),
     ("undeclared-status", _sample_time_source_length),
-    ("body-schema", _known_error),
     ("undeclared-status", _duplicate_sample),
 )
 
@@ -185,10 +163,6 @@ NUL_LOCATIONS = {
 }
 PIN_REASONS = {
     "sample-numeric-timestamp": "contract-conformance accepts-invalid: #1717",
-    'assay-cursor-error': "contract-conformance body-schema: #1621",
-    'sample-cursor-error': "contract-conformance body-schema: #1627",
-    'assay-quality-error': "contract-conformance body-schema: #1621",
-    'assay-metric-error': "contract-conformance body-schema: #1625",
     'duplicate-sample': "contract-conformance undeclared-status: #1626",
     'missing-get_analysis_run_api_analysis_runs__analysis_run_id__get': "contract-conformance undeclared-status: #1620",
     'missing-list_run_assay_results_api_runs__run_id__assay_results_get': "contract-conformance undeclared-status: #1629",
