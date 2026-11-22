@@ -18,13 +18,12 @@ from app.services.ingestion_failure_messages import safe_failure_message
 from tests.layout_profile_fixtures import DAYS, document
 
 UNREAD = ["[End]", "[Events]", "[Info]", "[Profiles]", "[TrackData]"]
-DATE_CLOCK = {"kind": "elapsed_date", "epoch": "1899-12-30", "format": "iso8601"}
 COLUMNS = [
     {"role": "unread", "reason": "text"},
     {"role": "time", "time": DAYS},
-    {"role": "time", "time": DATE_CLOCK},
+    {"role": "unread", "reason": "other"},
     {"role": "value", "time_column": 1},
-    {"role": "value", "time_column": 2},
+    {"role": "value", "time_column": 1},
     {"role": "unread", "reason": "other"},
 ]
 
@@ -58,8 +57,8 @@ def _vessel(unit: int, ph: tuple[str, str] = ("7.01", "7.11")) -> list[str]:
     return [
         f'"[TrackData{unit}]"',
         _quoted(_header(unit)),
-        f'2018-07-26 11:53:36; 6.94444446708076E-04;1899-12-30 20:51:19; 0;{ph[0]};""',
-        f'2018-07-26 12:53:36; .0423611111111111;1899-12-30 21:51:19; 1.5;{ph[1]};""',
+        f'2024-03-11 09:02:00; 1.38888888888889E-03;1899-12-30 00:00:00; 0;{ph[0]};""',
+        f'2024-03-11 10:02:00; .0430555555555556;""; 1.5;{ph[1]};""',
     ]
 
 
@@ -124,15 +123,30 @@ def test_each_read_block_is_read_as_its_series_under_its_own_header():
     second = execute(DASWARE, _profile("2"), timezone=None)
 
     assert _readings(first) == [
-        (7, "Unit 1.V1.PV [mL]", "mL", 0.016667, 0.0),
-        (7, "Unit 1.pH1.PV [pH]", "pH", 20.855278, 7.01),
-        (8, "Unit 1.V1.PV [mL]", "mL", 1.016667, 1.5),
-        (8, "Unit 1.pH1.PV [pH]", "pH", 21.855278, 7.11),
+        (7, "Unit 1.V1.PV [mL]", "mL", 0.033333, 0.0),
+        (7, "Unit 1.pH1.PV [pH]", "pH", 0.033333, 7.01),
+        (8, "Unit 1.V1.PV [mL]", "mL", 1.033333, 1.5),
+        (8, "Unit 1.pH1.PV [pH]", "pH", 1.033333, 7.11),
     ]
     assert [row[0] for row in _readings(second)] == [12, 12, 13, 13]
     assert {row[1] for row in _readings(second)} == {"Unit 2.V2.PV [mL]", "Unit 2.pH2.PV [pH]"}
     assert second["metadata"]["original_columns"] == _header(2)
     assert second["metadata"]["layout_signature"]["header"] == _header(2)
+
+
+def test_reading_a_value_against_the_inoculation_clock_beside_duration_refuses_the_profile():
+    clock = {"kind": "elapsed_date", "epoch": "1899-12-30", "format": "iso8601"}
+    ph = {**COLUMNS[4], "time_column": 2}
+    body = _document("1")
+    body["columns"] = [*COLUMNS[:2], {"role": "time", "time": clock}, COLUMNS[3], ph, COLUMNS[5]]
+
+    with pytest.raises(LayoutRefusal) as caught:
+        parse_profile(json.dumps(body))
+
+    assert caught.value.context["problems"][0]["message"] == (
+        "Value error, time column 1 'Duration' holds elapsed time and time column 2 "
+        "'Unit 1.Inoculation Time []' holds elapsed time from 1899-12-30, which share no zero"
+    )
 
 
 def test_every_line_outside_the_read_block_is_accounted_for():
@@ -172,7 +186,7 @@ def test_several_read_blocks_without_select_refuse_at_the_second_marker():
 
 
 def test_the_series_listing_names_each_read_block_in_file_order_with_its_rows():
-    longer = _vessel(2) + ['2018-07-26 13:53:36; .08;1899-12-30 22:51:19; 3;7.2;""']
+    longer = _vessel(2) + ['2024-03-11 11:02:00; .085;1899-12-30 01:00:00; 3;7.2;""']
     data = _file(_vessel(1), longer)
     layout = _profile()
 
@@ -195,7 +209,7 @@ def test_a_bad_cell_in_one_block_refuses_only_the_reading_of_its_series():
 
 def test_a_line_of_blank_cells_stays_in_its_block():
     vessel = [*_vessel(1)[:3], '"";"";"";"";"";""', _vessel(1)[3]]
-    events = ['"[Events]"', '"No";"Timestamp"', '"";""', "1;2018-07-26 11:52:25"]
+    events = ['"[Events]"', '"No";"Timestamp"', '"";""', "1;2024-03-11 09:01:10"]
     result = execute(_file(vessel, _vessel(2), events), _profile("1"), timezone=None)
 
     assert len(_readings(result)) == 4
@@ -267,7 +281,10 @@ def test_every_read_block_holds_its_header_whichever_series_is_read():
             "more than once",
         ),
         ({"read": []}, "at least 1 item"),
-        ({"read": [{"marker": "[TrackData1]", "header": ["Timestamp"]}]}, "read block '[TrackData1]': columns gives 6 roles for 1 header cells"),
+        (
+            {"read": [{"marker": "[TrackData1]", "header": ["Timestamp"]}]},
+            "read block '[TrackData1]': columns gives 6 roles for 1 header cells",
+        ),
         (
             {"read": [{"marker": "[TrackData1]", "header": ["T", "D", "I", "", "pH", ""]}]},
             "read block '[TrackData1]': blank header cells [3] are not unread",

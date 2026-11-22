@@ -68,7 +68,7 @@ def test_a_declared_origin_projects_an_elapsed_date_record():
     [
         ("iso8601", "1899-12-30T01:00:00+01:00", "carries an offset"),
         ("dd.mm.yyyy hh:mm:ss", "1899-12-30 01:00:00", "dd.mm.yyyy"),
-        ("iso8601", "0.0423611", ""),
+        ("iso8601", "0.0430556", ""),
     ],
 )
 def test_an_elapsed_date_cell_outside_its_format_refuses_at_its_cell(form, text, rule):
@@ -89,15 +89,26 @@ def test_an_epoch_that_is_not_a_date_refuses_the_profile(epoch):
     assert "epoch" in str(caught.value.context)
 
 
-def test_an_elapsed_date_clock_shares_its_zero_with_elapsed_time_not_with_timestamps():
+@pytest.mark.parametrize(
+    ("first", "holds"),
+    [
+        (HOURS, "elapsed time"),
+        (timestamp(), "timestamps"),
+        (_clock(epoch="1904-01-01"), "elapsed time from 1904-01-01"),
+    ],
+    ids=["elapsed", "timestamp", "other_epoch"],
+)
+def test_an_elapsed_date_clock_shares_a_profile_only_with_clocks_of_its_epoch(first, holds):
     find = ["Duration", "Inoculation Time", "pH", "DO"]
-    elapsed = document(find, [HOURS, _clock(), value(0), value(1)])
-    stamped = document(find, [timestamp(), _clock(), value(0), value(1)])
 
-    parse_profile(json.dumps(elapsed))
+    parse_profile(json.dumps(document(find, [_clock(), _clock(), value(0), value(1)])))
     with pytest.raises(LayoutRefusal) as caught:
-        parse_profile(json.dumps(stamped))
-    assert "share no zero" in str(caught.value.context)
+        parse_profile(json.dumps(document(find, [first, _clock(), value(0), value(1)])))
+
+    assert caught.value.context["problems"][0]["message"] == (
+        f"Value error, time column 0 'Duration' holds {holds} and time column 1 "
+        "'Inoculation Time' holds elapsed time from 1899-12-30, which share no zero"
+    )
 
 
 @pytest.mark.parametrize(
@@ -127,10 +138,10 @@ def test_a_duration_in_days_reads_an_exponent_a_leading_point_and_padding():
             )
         )
     )
-    data = b'"Duration";"pH"\n 6.94444446708076E-04;7.0\n .0423611111111111;7.1\n1;7.2\n'
+    data = b'"Duration";"pH"\n 1.38888888888889E-03;7.0\n .0430555555555556;7.1\n1;7.2\n'
 
     result = execute(data, layout, timezone=None)
 
     assert [r["time_hours"] for r in result["raw_records"]] == pytest.approx(
-        [1 / 60, 1 + 1 / 60, 24.0], abs=1e-6
+        [1 / 30, 1 + 1 / 30, 24.0], abs=1e-6
     )

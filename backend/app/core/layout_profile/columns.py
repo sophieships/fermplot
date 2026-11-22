@@ -26,6 +26,10 @@ class Timestamp(GrammarModel):
     kind: Literal["timestamp"]
     format: TimestampFormat
 
+    def zero(self) -> str:
+        """Return what its times count from: none, as each names its own instant."""
+        return "timestamps"
+
 
 class Elapsed(GrammarModel):
     """A number of elapsed seconds, minutes, hours or days."""
@@ -33,11 +37,19 @@ class Elapsed(GrammarModel):
     kind: Literal["elapsed"]
     unit: ElapsedUnit
 
+    def zero(self) -> str:
+        """Return what its times count from: the zero the run's elapsed time shares."""
+        return "elapsed time"
+
 
 class ElapsedHms(GrammarModel):
     """Elapsed time written as hours, minutes and seconds, ``h:mm:ss``."""
 
     kind: Literal["elapsed_hms"]
+
+    def zero(self) -> str:
+        """Return what its times count from: the zero the run's elapsed time shares."""
+        return "elapsed time"
 
 
 class ElapsedDate(GrammarModel):
@@ -46,6 +58,10 @@ class ElapsedDate(GrammarModel):
     kind: Literal["elapsed_date"]
     epoch: date
     format: TimestampFormat
+
+    def zero(self) -> str:
+        """Return what its times count from: its epoch's midnight."""
+        return f"elapsed time from {self.epoch.isoformat()}"
 
 
 TimeEncoding = Annotated[

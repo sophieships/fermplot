@@ -245,9 +245,16 @@ class LayoutProfile(GrammarModel):
         values = self.positions("value")
         if not times:
             raise ValueError("no column has the time role")
-        frames = {c.time.kind == "timestamp" for c in self.columns if isinstance(c, TimeColumn)}
-        if len(frames) > 1:
-            raise ValueError("time columns mix timestamps and elapsed time, which share no zero")
+        clocks = [
+            (i, c.time.zero()) for i, c in enumerate(self.columns) if isinstance(c, TimeColumn)
+        ]
+        other = next(((i, zero) for i, zero in clocks if zero != clocks[0][1]), None)
+        if other is not None:
+            (first, zero), (second, other_zero) = clocks[0], other
+            raise ValueError(
+                f"time column {first} {find[first]!r} holds {zero} and time column {second} "
+                f"{find[second]!r} holds {other_zero}, which share no zero"
+            )
         for index in values:
             column = self.columns[index]
             if isinstance(column, ValueColumn) and column.time_column not in times:

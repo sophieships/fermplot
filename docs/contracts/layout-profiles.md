@@ -70,7 +70,7 @@ refuses with `timestamp_format_invalid`, and so does one outside the format. A t
 workbook cell refuses with `layout_cell_type_mismatch`: calamine reads a date serial
 below 1 as a time of day and counts serials below 61 from 1899-12-31, so a typed cell
 counts from no one epoch. An elapsed time written as a decimal number of days, such as
-` 6.94444446708076E-04` or `.0423611111111111`, is `elapsed` with `unit` `d`.
+` 1.38888888888889E-03` or `.0430555555555556`, is `elapsed` with `unit` `d`.
 
 A profile also refuses when:
 
@@ -78,8 +78,12 @@ A profile also refuses when:
   The refusal names the field.
 - `columns` and `header.find` differ in length.
 - No column is a time column, or a value column names a position that is not one.
-- Time columns mix `timestamp` with `elapsed`, `elapsed_hms` or `elapsed_date`, which
-  share no zero.
+- Its time columns count from more than one zero; a profile has exactly one.
+  `elapsed` and `elapsed_hms` columns share the run's elapsed zero, every `timestamp`
+  column names its own instant, and an `elapsed_date` column counts from its epoch's
+  midnight. So `timestamp` columns go only with each other, `elapsed` and
+  `elapsed_hms` likewise, and `elapsed_date` columns only with others of the same
+  epoch. The refusal names the first time column and the first that differs from it.
 - A blank header cell is not `unread`.
 - More than one column is a `series_key`, or `series` is set without one, a series
   label or blocks.
