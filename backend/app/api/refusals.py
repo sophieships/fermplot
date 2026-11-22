@@ -1,5 +1,6 @@
 """Render domain refusals as HTTP responses."""
 
+from collections.abc import Mapping
 from typing import Any
 
 from fastapi import Request
@@ -44,7 +45,7 @@ def refusal_body(detail: dict[str, object]) -> dict[str, object]:
 
 
 def declare_bodies(
-    operation: dict[str, Any], status_code: int, description: str, *bodies: dict[str, object]
+    operation: dict[str, Any], status_code: int, description: str, *bodies: Mapping[str, object]
 ) -> None:
     """Add these bodies to the ones an OpenAPI operation already declares for a status."""
     response = operation["responses"].setdefault(str(status_code), {"description": description})
