@@ -26,7 +26,13 @@ def _sample(hours: float | None, timestamp: datetime | None) -> ResolvedSampleMe
 
 @pytest.mark.parametrize(
     ("hours", "timestamp", "origin"),
-    [(5.0009, FIVE, ORIGIN), (7.0, None, ORIGIN), (None, FIVE, ORIGIN), (2.0, FIVE, None)],
+    [
+        (5.0009, FIVE, ORIGIN),
+        (5.001, FIVE, ORIGIN),
+        (7.0, None, ORIGIN),
+        (None, FIVE, ORIGIN),
+        (2.0, FIVE, None),
+    ],
 )
 def test_a_sample_without_both_times_an_origin_or_a_disagreement_passes(hours, timestamp, origin):
     refuse_inconsistent_sample_time(2, _sample(hours, timestamp), origin)
@@ -42,6 +48,6 @@ def test_hours_more_than_the_tolerance_from_the_timestamp_are_refused():
         "column": "sample_time_hours",
         "value": 5.002,
         "sample_code": "S1",
-        "sample_timestamp": "2026-07-01T05:00:00Z",
+        "sample_timestamp": "2026-07-01T05:00:00+00:00",
         "timestamp_hours": 5.0,
     }

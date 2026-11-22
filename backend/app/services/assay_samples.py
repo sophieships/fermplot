@@ -36,7 +36,7 @@ def refuse_inconsistent_sample_time(
     try:
         hours_on_origin("sample_time_hours", timestamp, origin, hours)
     except ElapsedHoursDisagree as exc:
-        shown = sample.sample_ts_raw or timestamp.isoformat()
+        shown = timestamp.isoformat()
         raise AssaySampleRefused(
             f"Row {row_number}: sample_timestamp {shown!r} is "
             f"{exc.derived_hours:.6f} h after the run origin but sample_time_hours "

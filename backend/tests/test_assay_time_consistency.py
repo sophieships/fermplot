@@ -70,7 +70,7 @@ def test_a_row_whose_hours_and_timestamp_disagree_refuses_the_file(ingest_env, c
             "row": 3,
             "sample_code": "S1",
             "value": 2.0,
-            "sample_timestamp": "2026-07-01T05:00:00Z",
+            "sample_timestamp": "2026-07-01T05:00:00+00:00",
             "timestamp_hours": 5.0,
         }
     assert _stored(run_id) == ([], 0)
