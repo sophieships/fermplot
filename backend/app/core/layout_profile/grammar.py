@@ -10,7 +10,7 @@ from typing import Annotated, Literal, Self
 from pydantic import Field, ValidationError, field_validator, model_validator
 
 from app.core.digests import UTF8_COMPACT, canonical_bytes, sha256_hex
-from app.core.layout_profile.blocks import Blocks
+from app.core.layout_profile.blocks import Blocks, ReadBlock
 from app.core.layout_profile.columns import AnalyteColumn, Column, TimeColumn, ValueColumn
 from app.core.layout_profile.grammar_model import GrammarModel
 from app.core.layout_profile.refusal import LAYOUT_PROFILE_INVALID, LayoutRefusal, echo
@@ -162,10 +162,17 @@ class LayoutProfile(GrammarModel):
     blocks: Blocks | None = Field(default=None, exclude_if=lambda rule: rule is None)
     target: Literal["timeseries", "samples"]
 
+    def read_block(self) -> ReadBlock | None:
+        """Return the block a reading reads: the selected series', else the first by marker."""
+        if self.blocks is None:
+            return None
+        if self.series is None:
+            return self.blocks.read[0]
+        return next(block for block in self.blocks.read if block.label == self.series.select)
+
     def read_header(self) -> tuple[str, ...]:
         """Return the header of the table a reading finds: its block's own, or ``header.find``."""
-        select = None if self.series is None else self.series.select
-        block = None if self.blocks is None else self.blocks.chosen(select)
+        block = self.read_block()
         return self.header.find if block is None or block.header is None else block.header
 
     def positions(self, role: str) -> list[int]:
@@ -212,13 +219,24 @@ class LayoutProfile(GrammarModel):
         measured = (*self.positions("time"), *labels)
         return Selection(unread=frozenset(index for index in measured if index not in read))
 
+    def _headers(self) -> list[tuple[str, tuple[str, ...]]]:
+        own = [] if self.blocks is None else self.blocks.read
+        return [
+            ("", self.header.find),
+            *((f"read block {b.marker!r}: ", b.header) for b in own if b.header is not None),
+        ]
+
     @model_validator(mode="after")
     def _roles_fit(self) -> Self:
         find = self.header.find
-        if len(self.columns) != len(find):
-            raise ValueError(
-                f"columns gives {len(self.columns)} roles for {len(find)} header cells"
-            )
+        for where, cells in self._headers():
+            if len(self.columns) != len(cells):
+                raise ValueError(
+                    f"{where}columns gives {len(self.columns)} roles for {len(cells)} header cells"
+                )
+            blank = [i for i, c in enumerate(cells) if not c and self.columns[i].role != "unread"]
+            if blank:
+                raise ValueError(f"{where}blank header cells {blank} are not unread")
         if self.unread_rows is not None and self.unread_rows.column >= len(find):
             raise ValueError(
                 f"unread_rows names column {self.unread_rows.column} of {len(find)} header cells"
@@ -234,13 +252,10 @@ class LayoutProfile(GrammarModel):
             column = self.columns[index]
             if isinstance(column, ValueColumn) and column.time_column not in times:
                 raise ValueError(f"value column {index} names column {column.time_column}: no time")
-        blank = [i for i, cell in enumerate(find) if not cell and self.columns[i].role != "unread"]
-        if blank:
-            raise ValueError(f"blank header cells {blank} are not unread")
         if len(self.positions("series_key")) > 1:
             raise ValueError("more than one column has the series_key role")
         if self.blocks is not None:
-            self.blocks.fit(self)
+            self._blocks_fit(self.blocks)
         labels = self.labels()
         if labels:
             self._labels_fit(values, labels)
@@ -279,16 +294,29 @@ class LayoutProfile(GrammarModel):
                 f"series selects {self.series.select!r}, which no value column declares"
             )
 
+    def _blocks_fit(self, blocks: Blocks) -> None:
+        if self.container.kind != "delimited" or self.target != "timeseries":
+            raise ValueError("blocks are read only from a delimited file for a timeseries target")
+        if self.positions("series_key") or self.labels():
+            raise ValueError("blocks name the series, so no column has a series_key or label")
+        if self.unread_rows is not None:
+            raise ValueError("a profile with blocks has no unread_rows")
+        if self.series is not None and self.series.select not in {b.label for b in blocks.read}:
+            raise ValueError(f"series selects {self.series.select!r}, which no block names")
+
     def _wide_fits(self, values: list[int]) -> None:
         if not values:
             raise ValueError("a wide table has no value column")
         if self.positions("tag") or self.positions("unit"):
             raise ValueError("a wide table has no tag or unit column")
         labels = self.labels()
-        names = Counter((labels.get(index), self.header.find[index]) for index in values)
-        repeated = sorted(name for (_, name), count in names.items() if count > 1)
-        if repeated:
-            raise ValueError(f"value columns of one series repeat the header text {repeated}")
+        for where, cells in self._headers():
+            names = Counter((labels.get(index), cells[index]) for index in values)
+            repeated = sorted(name for (_, name), count in names.items() if count > 1)
+            if repeated:
+                raise ValueError(
+                    f"{where}value columns of one series repeat the header text {repeated}"
+                )
 
     def _samples_fit(self, times: set[int], values: list[int]) -> None:
         if self.shape != "wide":

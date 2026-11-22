@@ -267,14 +267,14 @@ def test_every_read_block_holds_its_header_whichever_series_is_read():
             "more than once",
         ),
         ({"read": []}, "at least 1 item"),
-        ({"read": [{"marker": "[TrackData1]", "header": ["Timestamp"]}]}, "holds 1 header cells"),
+        ({"read": [{"marker": "[TrackData1]", "header": ["Timestamp"]}]}, "read block '[TrackData1]': columns gives 6 roles for 1 header cells"),
         (
             {"read": [{"marker": "[TrackData1]", "header": ["T", "D", "I", "", "pH", ""]}]},
-            "blank header cells [3]",
+            "read block '[TrackData1]': blank header cells [3] are not unread",
         ),
         (
             {"read": [{"marker": "[TrackData1]", "header": ["T", "D", "I", "pH", "pH", ""]}]},
-            "repeats value headers ['pH']",
+            "read block '[TrackData1]': value columns of one series repeat the header text ['pH']",
         ),
     ],
 )
