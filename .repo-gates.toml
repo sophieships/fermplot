@@ -1,4 +1,4 @@
-version = "4fd748427ca8a679541f9c6592302186b19bd68d"
+version = "bee7450cb3b4d90c48cf9cc9ead3d51a40227abe"
 
 [file_size.allowances]
 ".github/workflows/ci.yml" = 37000
@@ -164,6 +164,7 @@ tool = "vulture"
 paths = ["app"]
 whitelist = "vulture_whitelist.py"
 ignore_decorators = ["@cli.command", "@*router.*", "@field_validator", "@model_validator", "@validates"]
+ignore_field_bases = ["BaseModel"]
 cwd = "backend"
 target = 0
 
