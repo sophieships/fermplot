@@ -253,6 +253,14 @@ flagged. A refused time-series row keeps its source unit and value, is `suspect`
 holds the `incompatible` state, and is not curated: a reading on another
 dimension is not a reading of that metric.
 
+Time-series ingestion reads a metric's canonical unit through
+`UnitResolver.canonical_unit`, as the assay path does, and converts each row to
+it. A metric with no default unit has no canonical unit, so its rows keep the
+resolved source unit and value with no conversion. A `default_unit_id` the
+catalogue no longer holds leaves the row in its source unit, `suspect`, with
+`norm_metadata.unit_normalization_error` naming it; the job does not fail. A
+stored row keeps its unit until its data source is reprocessed.
+
 A converted row records `norm_metadata.conversion_rule`, the ratios applied on
 both chains as text (`"°F[5/9,-160/9]>°C|°C"`), so a later correction to a unit's
 ratios can find the rows the old rule produced.

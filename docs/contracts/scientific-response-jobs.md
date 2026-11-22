@@ -130,8 +130,10 @@ lapsed lease is recorded as `lease_expired`. Release, the reaper and publication
 job row; whichever commits first wins.
 
 While a science backend is registered, the claim's SQL deadline applies at checkpoints and
-through cancellation and termination of the matching backend. Pure computation after the
-science connection closes remains governed by the wall deadline.
+through cancellation and termination of the matching backend. Either way the job fails
+with `sql_deadline_exceeded` on that attempt. A lock timeout in publication, after the
+science connection closed, is still `busy_contention` and retries. Pure computation after
+the science connection closes remains governed by the wall deadline.
 
 The heartbeat locks the job row under the 2,000 ms control lock timeout, and publication
 holds that row from its fence to commit, for up to its 60 s budget. A heartbeat that cannot

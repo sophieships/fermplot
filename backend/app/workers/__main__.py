@@ -35,8 +35,10 @@ def main() -> int:
     stopping = threading.Event()
 
     def request_stop(signum: int, _frame: object) -> None:
-        logger.info("Signal %s received; stopping after the current ingestion and jobs", signum)
+        # Set before logging: a signal that lands mid-write to stderr makes this log call
+        # raise, and the interrupted log call swallows the error.
         stopping.set()
+        logger.info("Signal %s received; stopping after the current ingestion and jobs", signum)
 
     signal.signal(signal.SIGTERM, request_stop)
     signal.signal(signal.SIGINT, request_stop)

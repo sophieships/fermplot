@@ -378,3 +378,18 @@ def test_verify_studies_accepts_an_applied_plan_and_counts_its_bound_runs(tmp_pa
     del api.homes["demo:U02"]
     with pytest.raises(RuntimeError, match="demo: 1 runs bound, the sidecar binds 2"):
         verify_studies(api, sidecar)
+
+
+def test_load_sidecar_refuses_a_response_interval_that_ends_before_it_starts(tmp_path):
+    def interval(start: float, end: float):
+        document = designed_sidecar().model_dump()
+        window = {"kind": "interval", "start_hours": start, "end_hours": end}
+        document["studies"][0]["responses"][0]["window"] = window
+        path = tmp_path / "studies.json"
+        path.write_text(json.dumps(document))
+        return path
+
+    loaded = load_sidecar(interval(2.0, 2.0)).studies[0].responses[0].window
+    assert (loaded.start_hours, loaded.end_hours) == (2.0, 2.0)
+    with pytest.raises(ValidationError, match="interval window must not end before it starts"):
+        load_sidecar(interval(10.0, 2.0))

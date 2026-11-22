@@ -406,13 +406,15 @@ def test_one_repeated_key_creates_one_board_and_archiving_freezes_it(series_stud
         assert db.query(BoardItem).count() == 1
 
     board_id = first.json()["result"]["id"]
+    before = _etag(series_study, board_id)
     _archive(series_study, board_id)
     detail = _board_detail(series_study, board_id)
     assert detail["board"]["state"] == "archived"
     assert [item["item_key"] for item in detail["items"]] == ["chart"]
-    refused = _put(series_study, board_id, {**body, "title": "After"})
-    assert refused.status_code == 409
-    assert refused.json()["detail"]["code"] == "board_archived"
+    for etag in (None, before):
+        refused = _put(series_study, board_id, {**body, "title": "After"}, etag=etag)
+        assert refused.status_code == 409, refused.text
+        assert refused.json()["detail"]["code"] == "board_archived"
 
 
 def test_board_commands_are_unavailable_while_the_capability_is_disabled(series_study, monkeypatch):

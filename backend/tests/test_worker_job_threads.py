@@ -31,6 +31,7 @@ from tests.response_fixtures import (
     retained_allowance,
     settled_moves,
     started_thread,
+    wait_until,
 )
 from tests.response_fixtures import backdate_attempt as backdate_attempt
 from tests.response_fixtures import responses as responses
@@ -186,3 +187,17 @@ def test_previews_running_past_their_deadline_still_hold_their_preparation_slots
         for thread in running:
             thread.join(30)
     assert not any(thread.is_alive() for thread in running)
+
+
+def test_the_reaper_thread_frees_a_lapsed_job_until_it_is_stopped(responses, backdate_attempt):
+    engine, claimed = claimed_job(responses)
+    backdate_attempt(Job, claimed.job_id, timedelta(seconds=claimed.lease_seconds + 1))
+    stopping = Event()
+    running = started_thread(JobReaper(engine, []).run_until_stopped, stopping, 0.05)
+    try:
+        wait_until(lambda: response_job(engine)[1].state == "queued")
+    finally:
+        stopping.set()
+        running.join(30)
+
+    assert not running.is_alive()

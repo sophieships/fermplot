@@ -315,6 +315,22 @@ def test_a_cell_that_breaks_a_rule_refuses_the_file_and_names_the_sheet_cell(
     assert safe_failure_message(refused, context).startswith(f"Cell {cell}, column ")
 
 
+@pytest.mark.parametrize(
+    ("typed", "kind"),
+    [
+        (True, "a boolean"),
+        (date(2026, 3, 1), "a date"),
+        (WALL("2026-03-01T08:00"), "a date and time"),
+        (time(8, 30), "a time of day"),
+        (timedelta(hours=2), "a duration"),
+    ],
+)
+def test_a_typed_cell_in_a_value_column_is_refused_naming_its_type(typed, kind):
+    refused, context = refusal(*_profile_case([["Time (h)", "pH"], [0, typed]]))
+
+    assert safe_failure_message(refused, context).endswith(f" is {kind}, not a number.")
+
+
 def test_a_sheet_name_with_a_quote_is_doubled_in_a_cell_reference():
     data = one_sheet([["Time (h)", "pH"], [0, "seven"]], name="O'Brien")
     layout = sheet_profile(["Time (h)", "pH"], [HOURS, value()], sheet="O'Brien")

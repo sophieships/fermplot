@@ -16,7 +16,7 @@ from typing import IO
 
 import pytest
 
-from scripts.test_audit.mutation.operators import Mutant
+from scripts.test_audit.mutation.extreme import Mutant
 from scripts.test_audit.mutation.swap import Activation, MutantError, Swapper
 
 PARAM = "_test_audit_mutant"

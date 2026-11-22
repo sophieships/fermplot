@@ -7,6 +7,7 @@ from datetime import timedelta
 from uuid import uuid4
 
 import pytest
+from fastapi.testclient import TestClient
 
 from app.api.session_cookies import JWT_REFRESH_COOKIE
 from app.core.auth import JWT_ACCESS_COOKIE
@@ -18,6 +19,7 @@ from app.core.tokens import (
     issue_refresh_token,
     refresh_ttl,
 )
+from app.main import app
 from tests.factories.access_requests import commit_workspace
 from tests.factories.credentials import (
     INVALID_CREDENTIALS,
@@ -245,3 +247,11 @@ def test_a_refused_sign_in_names_the_client_and_the_account_state(credential_cli
     assert "verified=True" in caplog.text
     assert str(user_id) in caplog.text
     assert "ada@example.com" not in caplog.text
+
+
+def test_a_request_without_a_session_token_names_the_client_address(login_mode, caplog):
+    with TestClient(app, client=("203.0.113.7", 50000)) as client, caplog.at_level("WARNING"):
+        response = client.get("/api/auth/me")
+
+    assert response.status_code == 401
+    assert "missing session token from 203.0.113.7" in caplog.text

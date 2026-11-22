@@ -149,7 +149,7 @@ Each revision counter belongs to one owner and advances for its own reason:
 
 ## Timestamp column defaults (2026-09-11)
 
-A new timestamp column with a database default is `TIMESTAMP(timezone=True)` with
+Every timestamp column is `TIMESTAMP(timezone=True)`. A new one with a database default has
 `server_default=text("CURRENT_TIMESTAMP")` in the model and
 `server_default=sa.text("CURRENT_TIMESTAMP")` in its Alembic revision. Existing columns
 that use `now()` keep it, because merged revisions are frozen

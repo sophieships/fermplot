@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import sys
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import create_engine, text
@@ -121,15 +123,22 @@ def test_reset_scrubs_routing_and_structurally_quotes_targets(monkeypatch):
         def cursor(self):
             return Cursor()
 
-    def connect(*args, **kwargs):
+    disposed = []
+    loaded = SimpleNamespace(engine=SimpleNamespace(dispose=lambda: disposed.append(True)))
+    targets = []
+
+    def connect(dsn, *args, **kwargs):
         observed_hostaddr.append(os.getenv("PGHOSTADDR"))
+        targets.append((dsn, list(disposed)))
         return Connection()
 
     monkeypatch.setenv("PGHOSTADDR", "203.0.113.10")
+    monkeypatch.setitem(sys.modules, "app.db.database", loaded)
     monkeypatch.setattr("psycopg.connect", connect)
 
     reset_development_database(config)
 
+    assert targets == [("postgresql://fermplot:owner@localhost:5532/postgres", [True])]
     assert observed_hostaddr == [None]
     assert os.environ["PGHOSTADDR"] == "203.0.113.10"
     assert executions[0][1] == ("fermplot",)
@@ -197,6 +206,26 @@ def test_rebuild_inspects_evidence_before_drop_under_volume_exclusion_released_f
     assert steps[:3] == ["preflight", "drop", "clear"]
     assert steps[3] == ("run", "alembic")
     assert upload_path.is_dir()
+
+
+def test_rebuild_empties_the_validated_upload_directory(tmp_path, monkeypatch):
+    upload_path = tmp_path / "uploads"
+    (upload_path / "workspace" / "nested").mkdir(parents=True)
+    (upload_path / "workspace" / "nested" / "run.csv").write_text("t,od\n")
+    (upload_path / "stray.csv").write_text("t,od\n")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (upload_path / "link").symlink_to(outside)
+    monkeypatch.setattr(development_database, "refuse_pinned_development_database", lambda *a: None)
+    monkeypatch.setattr(development_database, "reset_development_database", lambda config: None)
+    monkeypatch.setattr(development_database, "_run", lambda *args: None)
+
+    rebuild_development_database(
+        _config(upload_path), "none", environ={"UPLOAD_STORAGE_DIR": str(upload_path)}
+    )
+
+    assert list(upload_path.iterdir()) == []
+    assert outside.is_dir()
 
 
 def test_pinned_evidence_stops_the_rebuild_before_the_drop(tmp_path, monkeypatch):
