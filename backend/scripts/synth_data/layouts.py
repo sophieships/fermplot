@@ -31,6 +31,7 @@ from app.core.layout_profile.columns import (
 from app.core.layout_profile.grammar import DelimitedContainer, Delimiter, Encoding, Units
 from scripts.synth_data import workbook_layouts
 from scripts.synth_data.answer_key import Answer, answer_profile
+from scripts.synth_data.block_layouts import StackedBlocks
 from scripts.synth_data.run_table import CONTROLLED, TEMPERATURE, Clock, RunTable, split_unit
 from scripts.synth_data.workbook_layouts import WorkbookLayout
 
@@ -54,6 +55,7 @@ class Layout(StrEnum):
     VENDOR = "vendor"
     STACKED = "stacked"
     VESSELS_SIDE_BY_SIDE = "vessels_side_by_side"
+    VESSEL_BLOCKS = "vessel_blocks"
     WORKBOOK_TITLE_BLOCK = "workbook_title_block"
     WORKBOOK_MERGED_HEADER = "workbook_merged_header"
     WORKBOOK_TYPED_DATES = "workbook_typed_dates"
@@ -340,7 +342,8 @@ def _elapsed(unit: ElapsedUnit) -> Elapsed:
     return Elapsed(kind="elapsed", unit=unit)
 
 
-_WRITERS: dict[Layout, _SideBySide | _Long | _Vendor | _Vessels | WorkbookLayout] = {
+_Writer = _SideBySide | _Long | _Vendor | _Vessels | StackedBlocks | WorkbookLayout
+_WRITERS: dict[Layout, _Writer] = {
     Layout.TIDY: _SideBySide("utf-8", "comma", _elapsed("h"), lambda c: c.time_column),
     Layout.EUROPEAN: _SideBySide(
         "cp1252",
@@ -365,6 +368,7 @@ _WRITERS: dict[Layout, _SideBySide | _Long | _Vendor | _Vessels | WorkbookLayout
         "utf-8", "comma", _elapsed("h"), lambda c: c.time_column, key="Vessel"
     ),
     Layout.VESSELS_SIDE_BY_SIDE: _Vessels(),
+    Layout.VESSEL_BLOCKS: StackedBlocks(),
     Layout.WORKBOOK_TITLE_BLOCK: workbook_layouts.TITLE_BLOCK,
     Layout.WORKBOOK_MERGED_HEADER: workbook_layouts.MERGED_HEADER,
     Layout.WORKBOOK_TYPED_DATES: workbook_layouts.TYPED_DATES,
@@ -375,7 +379,12 @@ _WRITERS: dict[Layout, _SideBySide | _Long | _Vendor | _Vessels | WorkbookLayout
 WORKBOOK_LAYOUTS = frozenset(
     layout for layout, writer in _WRITERS.items() if isinstance(writer, WorkbookLayout)
 )
-_SEVERAL = (Layout.STACKED, Layout.VESSELS_SIDE_BY_SIDE, Layout.WORKBOOK_SHEETS)
+_SEVERAL = (
+    Layout.STACKED,
+    Layout.VESSELS_SIDE_BY_SIDE,
+    Layout.VESSEL_BLOCKS,
+    Layout.WORKBOOK_SHEETS,
+)
 
 
 def _held(runs: Sequence[RunTable], layout: Layout) -> Sequence[RunTable]:
@@ -387,11 +396,12 @@ def _held(runs: Sequence[RunTable], layout: Layout) -> Sequence[RunTable]:
 def render(runs: Sequence[RunTable], layout: Layout) -> bytes:
     """Return the file a layout writes for the runs it holds.
 
-    Only ``stacked``, ``vessels_side_by_side`` and ``workbook_sheets`` hold several runs.
+    Only ``stacked``, ``vessels_side_by_side``, ``vessel_blocks`` and ``workbook_sheets``
+    hold several runs.
     """
     writer = _WRITERS[layout]
     held = _held(runs, layout)
-    if isinstance(writer, WorkbookLayout):
+    if isinstance(writer, WorkbookLayout | StackedBlocks):
         return writer.write(held)
     return _encode(writer.container, writer.rows(held))
 
@@ -399,7 +409,7 @@ def render(runs: Sequence[RunTable], layout: Layout) -> bytes:
 def answers(runs: Sequence[RunTable], layout: Layout) -> list[Answer]:
     """Return the answer key for each run of the file ``render`` writes for the same runs."""
     writer, held = _WRITERS[layout], _held(runs, layout)
-    if isinstance(writer, _Vessels):
+    if isinstance(writer, _Vessels | StackedBlocks):
         return writer.answers(held)
     return [writer.answer(run) for run in held]
 
@@ -407,10 +417,10 @@ def answers(runs: Sequence[RunTable], layout: Layout) -> list[Answer]:
 def files(runs: Sequence[RunTable], layout: Layout) -> list[list[RunTable]]:
     """Return the runs each file holds when a corpus is written in a layout.
 
-    ``stacked``, ``vessels_side_by_side`` and ``workbook_sheets`` write the runs that share
-    their series groups into one file, so a file of stacked or side-by-side vessels, or a
-    workbook of one sheet per vessel, holds every run of one process model; every other
-    layout writes one run a file.
+    ``stacked``, ``vessels_side_by_side``, ``vessel_blocks`` and ``workbook_sheets`` write
+    the runs that share their series groups into one file, so a file of stacked,
+    side-by-side or blocked vessels, or a workbook of one sheet per vessel, holds every run
+    of one process model; every other layout writes one run a file.
     """
     if layout not in _SEVERAL:
         return [[run] for run in runs]

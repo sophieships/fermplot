@@ -37,7 +37,8 @@ class Key:
             where the file writes timestamps, which are compared as UTC instants.
         label: A column's name from a metric's name and its unit as written; a metric
             with no unit is named by its name alone.
-        named: The name a metric's column gives it, from the metric's name and the run's.
+        named: The name a metric's column gives it, from the metric's name, the run's and
+            the vessel's number, its place among the runs of its file counted from 1.
         units: The run's units the file spells differently.
         clock: The metric whose clock is the only one the file writes; None for every clock.
         reading: The suffix a column of a metric's own readings adds to its name.
@@ -73,6 +74,14 @@ KEYS = {
     ),
     Layout.STACKED: Key(hours_per_unit=1),
     Layout.VESSELS_SIDE_BY_SIDE: Key(hours_per_unit=1, named="{name} {run}"),
+    Layout.VESSEL_BLOCKS: Key(
+        hours_per_unit=24,
+        label="{name} [{unit}]",
+        named="Unit {vessel}.{name}",
+        units={"C": "°C"},
+        reading=".PV",
+        setpoints=("Temperature (C)", "pH", "DO (%)"),
+    ),
     Layout.WORKBOOK_TITLE_BLOCK: Key(hours_per_unit=1),
     Layout.WORKBOOK_MERGED_HEADER: Key(hours_per_unit=1, label="Readings ({unit}) / {name}"),
     Layout.WORKBOOK_TYPED_DATES: Key(hours_per_unit=None),
@@ -82,7 +91,7 @@ KEYS = {
 }
 
 
-def _expected(run: RunTable, key: Key, *, written: bool = False) -> Readings:
+def _expected(run: RunTable, key: Key, *, written: bool = False, vessel: int = 1) -> Readings:
     def when(hours: float) -> float | datetime:
         if key.hours_per_unit is None:
             return run.instant(hours)
@@ -93,13 +102,13 @@ def _expected(run: RunTable, key: Key, *, written: bool = False) -> Readings:
         for metric in clock.metrics:
             name, unit = split_unit(metric)
             spelled = None if unit is None else key.units.get(unit, unit)
-            named = key.named.format(name=name, run=run.name)
+            named = key.named.format(name=name, run=run.name, vessel=vessel)
             columns = [(named + key.reading, clock.readings(metric))]
             if metric in key.outputs:
                 columns = [(split_unit(key.outputs[metric])[0] + ".Out", clock.readings(metric))]
             elif metric in key.setpoints:
                 setpoints = [(hours, run.setpoint(metric, hours)) for hours in clock.times]
-                columns.append((name + ".SP", setpoints))
+                columns.append((named + ".SP", setpoints))
             for column, points in columns:
                 label = column if spelled is None else key.label.format(name=column, unit=spelled)
                 if points:
@@ -146,9 +155,9 @@ def test_layout_reads_back_to_the_runs_known_values(
     """The answer profile reads every preview run back to its values, units and times."""
     for held in files(preview, layout):
         data = render(held, layout)
-        for answer in answers(held, layout):
+        for vessel, answer in enumerate(answers(held, layout), start=1):
             observed = _observed(data, answer.profile, answer.timezone)
-            _assert_reads_back(observed, _expected(answer.run, KEYS[layout]))
+            _assert_reads_back(observed, _expected(answer.run, KEYS[layout], vessel=vessel))
 
 
 LATE_START = RunTable(
@@ -222,13 +231,15 @@ def test_elapsed_layout_counts_time_in_its_own_unit(
     """Read as plain hours, the time column holds the run's hours over the unit's hours."""
     for held in files(preview, layout):
         data = render(held, layout)
-        for answer in answers(held, layout):
+        for vessel, answer in enumerate(answers(held, layout), start=1):
             observed = _observed(data, _in_hours(answer.profile), answer.timezone)
-            _assert_reads_back(observed, _expected(answer.run, KEYS[layout], written=True))
+            expected = _expected(answer.run, KEYS[layout], written=True, vessel=vessel)
+            _assert_reads_back(observed, expected)
 
 
 @pytest.mark.parametrize(
-    "layout", [Layout.STACKED, Layout.VESSELS_SIDE_BY_SIDE, Layout.WORKBOOK_SHEETS]
+    "layout",
+    [Layout.STACKED, Layout.VESSELS_SIDE_BY_SIDE, Layout.VESSEL_BLOCKS, Layout.WORKBOOK_SHEETS],
 )
 def test_several_run_files_hold_every_run_and_share_files_between_vessels(
     preview: list[RunTable], layout: Layout

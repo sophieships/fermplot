@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from app.core.layout_profile.blocks import Blocks
 from app.core.layout_profile.columns import Column
 from app.core.layout_profile.grammar import (
     DelimitedContainer,
@@ -42,6 +43,7 @@ def answer_profile(
     decimal: str = ".",
     long: bool = False,
     select: str | None = None,
+    blocks: Blocks | None = None,
 ) -> LayoutProfile:
     """Return the timeseries profile of a file's container, header and column roles."""
     return LayoutProfile(
@@ -53,5 +55,6 @@ def answer_profile(
         columns=tuple(columns),
         shape="long" if long else "wide",
         series=None if select is None else Series(select=select),
+        blocks=blocks,
         target="timeseries",
     )
