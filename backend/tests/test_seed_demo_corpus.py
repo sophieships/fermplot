@@ -177,7 +177,7 @@ def test_every_upload_carries_the_workspace_header(tmp_path):
     assert all(sent["headers"]["X-Workspace-ID"] == WORKSPACE_ID for sent in transport.sent)
 
 
-def test_files_already_seeded_are_skipped(tmp_path):
+def test_files_already_seeded_are_skipped(tmp_path, capsys):
     paths = _corpus(tmp_path)
     api, transport = _api(
         [
@@ -203,6 +203,9 @@ def test_files_already_seeded_are_skipped(tmp_path):
     outcomes = seed_uploads(api, WORKSPACE_ID, paths, sleep=lambda _: None, pace_seconds=0)
 
     assert [outcome.state for outcome in outcomes] == ["present", "uploaded"]
+    present, uploaded = (line.split() for line in capsys.readouterr().out.splitlines())
+    assert present == ["run_1001_clean", "present", "already", "seeded"]
+    assert uploaded[:2] == ["run_1002_do_probe_spike", "uploaded"]
     assert [(sent["method"], sent["url"]) for sent in transport.sent] == [
         ("GET", "https://beta.example.com/api/runs?limit=200&offset=0"),
         ("POST", "https://beta.example.com/api/upload"),

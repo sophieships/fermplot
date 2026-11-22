@@ -182,19 +182,28 @@ def test_a_blocked_study_gets_the_review_table_but_never_a_kpi():
 
 
 @pytest.mark.parametrize(
-    ("events", "phases", "expected"),
+    ("events", "phases", "expected", "phrase"),
     [
-        (("inoculation", "harvest"), ("batch", "production"), {"phase_filter": "production"}),
-        (("inoculation", "cooling"), ("batch",), {"event_anchor": "cooling"}),
-        ((), (), None),
+        (
+            ("inoculation", "harvest"),
+            ("batch", "production"),
+            {"phase_filter": "production"},
+            "in the production phase",
+        ),
+        (("inoculation", "cooling"), ("batch",), {"event_anchor": "cooling"}, "from cooling"),
+        ((), (), None, None),
     ],
 )
-def test_the_second_overlay_follows_what_every_run_records(events, phases, expected):
+def test_the_second_overlay_follows_what_every_run_records(events, phases, expected, phrase):
     study = demo_study("Screen", 6, levels=2, events=events, phases=phases)
     plan = plan_workspace(FakeDemoApi([study]))
 
     assert plan["lead"]["alignment"] == expected
     assert ("aligned-overlay" in _slugs(plan)) == (expected is not None)
+    if phrase is not None:
+        assert _spec(plan, "aligned-overlay")["title"].endswith(f" {phrase}")
+        checks = _spec(plan, "review-notes")["blocks"][-1]["items"]
+        assert checks[1][0]["value"] == f"The second chart shows the same runs {phrase}."
 
 
 def test_an_ungrouped_study_leads_only_when_no_study_varies():

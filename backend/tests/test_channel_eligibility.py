@@ -85,6 +85,10 @@ def _superseded_evidence(point, normalized):
     _evidence(normalized, catalogue_fingerprint="0" * 64)
 
 
+def _other_evidence_schema(point, normalized):
+    _evidence(normalized, schema_version=2)
+
+
 def _other_metric_version(point, normalized):
     normalized.measurement_type_version += 1
     point.measurement_type_version += 1
@@ -119,6 +123,7 @@ def _stored_as(db, run_id, change):
         (_no_canonical_unit, "canonical_unit_missing"),
         (_no_evidence, "unit_evidence_unreviewed"),
         (_superseded_evidence, "unit_evidence_unreviewed"),
+        (_other_evidence_schema, "unit_evidence_unreviewed"),
         (_other_metric_version, "unit_evidence_unreviewed"),
         (_default_unit, "reported_unit_missing"),
     ],

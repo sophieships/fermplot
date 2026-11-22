@@ -1,11 +1,12 @@
 """The metric seed inserts the missing seeded metrics and never changes an existing one."""
 
 import pytest
+from click.testing import CliRunner
 from sqlalchemy import select, text
 
 from app.db.database import SessionLocal
 from app.db.seeds.metrics import get_metrics
-from app.db.seeds.runner import seed_metrics
+from app.db.seeds.runner import cli, seed_metrics
 from app.models.domain import MeasurementType
 from tests.factories.catalogue_metrics import catalog_state
 from tests.factories.platform_admins import commit_platform_admin
@@ -79,3 +80,12 @@ def test_a_dry_run_writes_nothing(requires_postgres):
     _seed(dry_run=True)
 
     assert catalog_state().metrics == {}
+
+
+def test_the_metrics_command_seeds_an_empty_catalog(requires_postgres):
+    _empty_the_metric_catalog()
+
+    result = CliRunner().invoke(cli, ["metrics"])
+
+    assert result.exit_code == 0, result.output
+    assert set(catalog_state().metrics) == {metric["code"] for metric in get_metrics()}

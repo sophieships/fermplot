@@ -3,18 +3,24 @@
 from __future__ import annotations
 
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import select
 
 from app.db.database import SessionLocal
-from app.models.domain import Measurement, MeasurementChannel
+from app.models.domain import Measurement, MeasurementChannel, MeasurementNormalized
 from app.services import measurement_channels
 from app.services.channel_series import read_channel_series
+from tests.channel_eligibility_fixtures import rewrite_run_channels
+from tests.retained_execution_fixtures import shifted_column
 from tests.test_curation_reprocess import _point, _upload_and_ingest
 from tests.test_point_override_writes import GLUCOSE, Curation
-from tests.unit_resolution_support import INGEST_WORKSPACE_ID, prepare_catalog
+from tests.unit_resolution_support import (
+    INGEST_WORKSPACE_ID,
+    authorize_ingest_api_key,
+    prepare_catalog,
+)
 
 EVERY_QUALITY = ["good", "suspect", "bad", "unknown"]
 
@@ -34,6 +40,33 @@ def actor(principal_factory):
 def _read(actor, run_id: str, **selection):
     with SessionLocal() as db:
         return read_channel_series(db, actor, run_ids=[run_id], **selection)
+
+
+def _split_glucose(run_id: str, *, bad_with_unit: bool = False) -> None:
+    """Give glucose row 0 a column of its own and drop the unit of the channel stored first."""
+    with SessionLocal() as db:
+        rows = db.scalars(select(Measurement).where(Measurement.run_id == UUID(run_id))).all()
+        first = next(
+            row
+            for row in rows
+            if row.observation_origin["column_name"] == GLUCOSE and row.time_hours == 0
+        )
+        normalized = db.get(MeasurementNormalized, first.normalized_measurement_id)
+        moved = shifted_column(db, first, normalized.original_unit_id)
+        glucose = [moved] + [
+            row
+            for row in rows
+            if row is not first and row.measurement_type_id == moved.measurement_type_id
+        ]
+        unitless = min(row.acquisition_source_segment_id for row in glucose)
+        for row in glucose:
+            if row.acquisition_source_segment_id == unitless:
+                row.unit_id = None
+                db.get(MeasurementNormalized, row.normalized_measurement_id).unit_id = None
+            elif bad_with_unit:
+                row.quality = "bad"
+        rewrite_run_channels(db, UUID(run_id))
+        db.commit()
 
 
 def _points(read) -> dict[tuple[str, int], tuple[float, str]]:
@@ -135,3 +168,46 @@ def test_hour_window_keeps_only_the_points_inside_it(ingested, actor):
     read = _read(actor, payload["run_id"], start_hours=1.0, end_hours=2.0)
 
     assert {cell[1] for cell in _points(read)} == {1}
+
+
+@pytest.mark.integration
+def test_a_series_without_a_unit_reads_after_one_with_a_unit_whatever_the_storage_order(
+    ingested, actor
+):
+    payload, _curation = ingested
+    _split_glucose(payload["run_id"])
+
+    read = _read(actor, payload["run_id"])
+
+    assert [
+        series.identity.unit_id is None
+        for series in read.series
+        if series.identity.variable_name == "glucose"
+    ] == [False, True]
+
+
+@pytest.mark.integration
+def test_missing_series_of_one_acquisition_list_the_one_with_a_unit_first(
+    ingested, client, monkeypatch
+):
+    payload, _curation = ingested
+    _split_glucose(payload["run_id"], bad_with_unit=True)
+    api_key = f"channel-series-{uuid4()}"
+    authorize_ingest_api_key(monkeypatch, api_key)
+
+    response = client.post(
+        "/api/runs/compare",
+        json={
+            "series_representation": "acquisition-v1",
+            "run_ids": [payload["run_id"]],
+            "metrics": ["glucose"],
+            "quality": ["good"],
+        },
+        headers={"X-Api-Key": api_key},
+    )
+
+    assert response.status_code == 200, response.text
+    assert [
+        (entry["descriptor"]["unit_id"] is None, entry["reason"])
+        for entry in response.json()["missing_series"]
+    ] == [(False, "no_numeric_measurements"), (True, "ineligible_observations")]

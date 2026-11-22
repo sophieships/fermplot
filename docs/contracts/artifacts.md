@@ -356,7 +356,9 @@ idempotency key.
 **The worker.** The kind's loop, its heartbeat, the worker stop and the reaper are the
 ones every job kind has ([jobs](jobs.md), "The worker loop"). The preparation snapshot
 registers its database backend on the job by PID, start time and application name
-(`fermplot-artifact-science:<lease token>`). Every move the worker makes on a request
+(`fermplot-artifact-science:<lease token>`). A snapshot statement the reaper cancels, or a
+backend it terminates, once the claim's SQL deadline has passed fails the request with
+`sql_deadline_exceeded` on that attempt. Every move the worker makes on a request
 (to `queued`, `failed` or `cancelled`) stages a strict `artifact_request` audit row by
 `job-worker` with the state before and after and the code the claim ended with. These rows
 and the publication's carry `request_id` `worker:<job id>` and the job's `principal_id` and
