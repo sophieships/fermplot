@@ -97,14 +97,6 @@ def _constraint(exc: IntegrityError) -> str | None:
     return getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
 
 
-def _pending_request_for(db: Session, email: str) -> AccessRequest | None:
-    return (
-        db.query(AccessRequest)
-        .filter(AccessRequest.email == email, AccessRequest.status == PENDING)
-        .first()
-    )
-
-
 def _user_by_email(db: Session, email: str) -> User | None:
     return db.query(User).filter(User.email == email).first()
 
@@ -127,9 +119,6 @@ def submit_access_request(
     if _user_by_email(db, email) is not None:
         logger.info("Access request ignored: %s already has an account", email)
         return None
-    if _pending_request_for(db, email) is not None:
-        logger.info("Access request ignored: %s already has a pending request", email)
-        return None
 
     request = AccessRequest(
         email=email,
@@ -146,7 +135,7 @@ def submit_access_request(
     except IntegrityError as exc:
         if _constraint(exc) != PENDING_EMAIL_INDEX:
             raise
-        logger.info("Access request ignored: %s lost a concurrent submit", email)
+        logger.info("Access request ignored: %s already has a pending request", email)
         return None
     return request
 

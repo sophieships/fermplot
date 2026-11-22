@@ -61,6 +61,15 @@ def test_a_disabled_capability_refuses_admission_without_rows(previewable, monke
     assert [_rows(previewable.engine, model) for model in PREVIEW_ROWS] == [0, 0]
 
 
+def test_a_disabled_capability_leaves_a_queued_preview_unclaimed(previewable, monkeypatch):
+    [job_id] = _admit(previewable)
+    _disable_responses(monkeypatch)
+    assert claim_preview(previewable.engine) is None
+    monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "true")
+    claimed = claim_preview(previewable.engine)
+    assert claimed is not None and claimed.job_id == job_id
+
+
 def test_a_disabled_capability_at_release_withholds_the_payload(
     previewable, monkeypatch, tmp_path
 ):

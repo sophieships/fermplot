@@ -22,7 +22,6 @@ from app.schemas.common import (
     CommandReceiptRead,
     Digest,
     FiniteFloat,
-    RecordStamp,
     StrictNumber,
     TimestampText,
 )
@@ -699,8 +698,8 @@ class ProcessPhaseRead(BaseModel):
     end_time_hours: Optional[float] = None
     description: Optional[str] = None
     phase_metadata: Optional[dict[str, Any]] = Field(default=None, alias="metadata")
-    created_at: RecordStamp
-    updated_at: RecordStamp
+    created_at: datetime
+    updated_at: datetime
 
     model_config = {"populate_by_name": True}
 

@@ -246,6 +246,33 @@ def test_a_refused_phase_answers_a_coded_422_and_changes_nothing(
     assert client.get(f"/api/runs/{run_id}", headers=_headers()).json()["data_revision"] == "1"
 
 
+@pytest.mark.parametrize(
+    ("bounds", "message"),
+    [
+        ({"start_time_hours": 5, "end_time_hours": 1},
+         "end_time_hours must be greater than or equal to start_time_hours"),
+        ({"start_ts_utc": "2025-01-02T00:00:00Z", "end_ts_utc": "2025-01-01T00:00:00Z"},
+         "end_ts_utc must be greater than or equal to start_ts_utc"),
+    ],
+)
+def test_a_new_phase_that_ends_before_it_starts_is_refused_and_not_stored(
+    requires_postgres, client, monkeypatch, bounds, message
+):
+    authorize_ingest_api_key(monkeypatch, API_KEY)
+    run_id = _run("reversed phase")
+
+    refused = client.post(
+        f"/api/runs/{run_id}/phases",
+        json={"phase_type": "production", **bounds},
+        headers=_headers(f"reversed-{uuid4()}"),
+    )
+
+    assert refused.status_code == 422, refused.text
+    assert message in refused.text
+    assert client.get(f"/api/runs/{run_id}/phases", headers=_headers()).json()["total"] == 0
+    assert client.get(f"/api/runs/{run_id}", headers=_headers()).json()["data_revision"] == "0"
+
+
 def test_an_event_retry_with_a_sent_default_or_another_offset_replays(
     requires_postgres, client, monkeypatch
 ):

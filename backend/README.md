@@ -71,15 +71,3 @@ Inside the container, uploads are under `/app/storage/uploads`, application data
 
 Full reference, including auth modes, session cookies, invites and password reset:
 `docs/API.md`.
-
-
-## Temporal-boundary backfill recovery
-
-`python scripts/backfill_temporal_boundaries.py --workspace <uuid-or-slug>` commits
-one run at a time. Its boundaries, data revision and `updated` or `unchanged` audit
-outcome commit together. A failed run rolls back and records a separate `failed`
-outcome; later runs continue. Rerunning selects runs still missing boundaries, so
-completed runs are not bumped again. Each outcome is an `audit_logs` run event whose
-`after_json.operation` is `backfill_temporal_boundaries`; failures include the error
-class, while the detailed exception stays in server logs. `--dry-run` performs no
-data or ledger writes.
