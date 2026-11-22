@@ -210,7 +210,7 @@ def _parse_upload_destination(destination: str | None = Form(None)) -> UploadDes
     try:
         return UploadDestination.model_validate_json(destination)
     except ValidationError as exc:
-        raise HTTPException(422, detail={"code": "invalid_upload_destination"}) from exc
+        raise Refusal(RefusalKind.INVALID, "invalid_upload_destination") from exc
 
 
 def _check_upload_destination_visibility(
@@ -241,7 +241,7 @@ def _upload_source(
         yield _UploadSource(file, None)
         return
     if file is not None or staged_file_id is None:
-        raise HTTPException(422, detail={"code": "upload_source_invalid"})
+        raise Refusal(RefusalKind.INVALID, "upload_source_invalid")
     staged = staged_bytes(db, active_workspace(actor).id, staged_file_id)
     with open_staged_source(UPLOAD_STORAGE_DIR, staged) as handle:
         yield _UploadSource(handle, staged)
@@ -318,7 +318,7 @@ def upload_file(
     is_ambr = file_kind == AMBR_FILE_KIND
     source_kind = "timeseries" if is_ambr else file_kind
     if destination is not None and (run_id is not None or force_reprocess):
-        raise HTTPException(422, detail={"code": "upload_destination_requires_new_run"})
+        raise Refusal(RefusalKind.INVALID, "upload_destination_requires_new_run")
     key = require_idempotency_key(idempotency_key)
     if file.filename is None:
         raise HTTPException(400, "Filename is required")
