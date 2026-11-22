@@ -36,7 +36,7 @@ jobs:
       pull-requests: write
       statuses: write
     steps:
-      - uses: sophieships/repo-gates/train@9177af07dc9b479a3b5bfc5abb2297acfa304a26
+      - uses: sophieships/repo-gates/train@bee7450cb3b4d90c48cf9cc9ead3d51a40227abe
         with:
           workflow: ci.yml
           # The run that dispatched this call completes seconds after its last job.
