@@ -662,11 +662,11 @@ class RunEventSummary(BaseModel):
 class RunEventCreate(BaseModel):
     """Schema for creating a new run event."""
 
-    event_type: str
+    event_type: str = Field(..., max_length=50)
     event_ts_utc: Optional[TimestampText] = None
-    event_ts_raw: Optional[str] = None
-    time_source: str = "manual"
-    timezone: Optional[str] = None
+    event_ts_raw: Optional[str] = Field(None, max_length=100)
+    time_source: str = Field("manual", max_length=20)
+    timezone: Optional[str] = Field(None, max_length=64)
     description: Optional[str] = None
     metadata: Optional[dict[str, Any]] = None
 

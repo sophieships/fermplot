@@ -22303,6 +22303,7 @@
           "event_ts_raw": {
             "anyOf": [
               {
+                "maxLength": 100,
                 "type": "string"
               },
               {
@@ -22324,6 +22325,7 @@
             "title": "Event Ts Utc"
           },
           "event_type": {
+            "maxLength": 50,
             "title": "Event Type",
             "type": "string"
           },
@@ -22341,12 +22343,14 @@
           },
           "time_source": {
             "default": "manual",
+            "maxLength": 20,
             "title": "Time Source",
             "type": "string"
           },
           "timezone": {
             "anyOf": [
               {
+                "maxLength": 64,
                 "type": "string"
               },
               {

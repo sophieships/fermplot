@@ -27,7 +27,6 @@ from tests.contract_conformance._runs_invalid_cases import PINS as INVALID_BODY_
 PINS = sorted([
     *RESPONSE_PINS, *INVALID_BODY_PINS,
     {'id': 'runs-75', 'method': 'GET', 'path': '/api/runs/facets', 'query': [['scale_l_min', 1], ['scale_l_max', 0]], 'body': None, 'status': 422, 'response': {'detail': {'code': 'invalid_run_filter', 'message': 'scale_l_min must be less than or equal to scale_l_max'}}, 'missing': False},
-    {'id': 'runs-76', 'method': 'POST', 'path': '/api/runs/{run_id}/events', 'query': [], 'body': {'event_type': '000000000000000000000000000000000000000000000000000'}, 'status': 500, 'response': 'Internal Server Error', 'missing': False, 'issue': 1676, 'failure_class': 'server-error'},
     {'id': 'runs-77', 'method': 'PUT', 'path': '/api/runs/{run_id}/phases/{phase_id}', 'query': [], 'body': {'metadata': {'\x00': None}}, 'location': ['body', 'metadata', '\x00'], 'missing': False},
 ], key=lambda pin: int(pin["id"].split("-")[1]))
 
@@ -118,11 +117,6 @@ def _matches_pin(pin, case, response, missing_run_id, existing_run_id, acquisiti
         selected = selected if isinstance(selected, list) else [selected]
         if not selected or not any(str(value) not in acquisition_ids for value in selected):
             return False
-    if pin["status"] == 500:
-        field, maximum = ("time_source", 20) if pin["id"] == "runs-53" else ("event_type", 50)
-        value = case.body.get(field) if isinstance(case.body, dict) else None
-        return isinstance(value, str) and len(value) > maximum and response.text == pin["response"]
-
     body = response.json()
     expected = pin["response"]
     if pin["status"] == 409:
@@ -142,8 +136,7 @@ def _known(identifiers, acquisition_ids):
         ))
         for pin in PINS
         if "issue" in pin and pin["id"] not in VALIDATION_PINS
-        for cls in (("server-error", "undeclared-status") if pin["status"] == 500 else
-                    (pin["failure_class"],))
+        for cls in (pin["failure_class"],)
     )
 
 
