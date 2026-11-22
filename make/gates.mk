@@ -23,10 +23,13 @@ ifndef GITHUB_ACTIONS
 ci-pr: gates
 endif
 
+# knip counts an import of the gitignored generated API types as unresolved until they exist.
 metrics-ratchet:
+	cd frontend && bun run generate:api-types
 	$(REPO_GATES) metrics check
 
 metrics-baseline:
+	cd frontend && bun run generate:api-types
 	$(REPO_GATES) metrics tighten
 
 golden-openapi:
