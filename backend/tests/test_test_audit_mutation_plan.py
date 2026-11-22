@@ -205,6 +205,31 @@ def test_cli_plans_from_line_tests_json(tmp_path, monkeypatch, capsys):
     assert "plan.json" in capsys.readouterr().out
 
 
+def test_a_plan_never_mutates_the_test_database_runner(tmp_path, monkeypatch):
+    (tmp_path / "app" / "db").mkdir(parents=True)
+    for name in ("app/mod.py", "app/db/test_database.py"):
+        (tmp_path / name).write_text(SOURCE)
+    covered = {str(line): [0] for line in range(1, SOURCE.count("\n") + 1)}
+    (tmp_path / "line-tests.json").write_text(
+        json.dumps(
+            {
+                "tests": [{"id": "tests/test_mod.py::test_scale", "duration": 0.2, "core": False}],
+                "lines": {"app/mod.py": covered, "app/db/test_database.py": covered},
+            }
+        )
+    )
+    (tmp_path / "candidates.json").write_text(
+        json.dumps({"remove": ["tests/test_mod.py::test_scale"], "keep": []})
+    )
+    monkeypatch.chdir(tmp_path)
+
+    for mode, extra in (("pseudo", []), ("ablation", ["--candidates", "candidates.json"])):
+        command = ["plan", mode, "--line-tests", "line-tests.json", "--out", f"{mode}.json"]
+        assert main([*command, *extra]) == 0
+        plan = json.loads((tmp_path / f"{mode}.json").read_text())
+        assert {m["file"] for m in plan["mutants"]} == {"app/mod.py"}
+
+
 def test_cli_sharded_total_counts_every_shards_baselines(tmp_path, monkeypatch, capsys):
     (tmp_path / "app").mkdir()
     (tmp_path / "app" / "mod.py").write_text(SOURCE)

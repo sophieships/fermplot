@@ -35,9 +35,11 @@ TEST_DATABASE_URL=... TEST_MIGRATION_DATABASE_URL=... DATABASE_URL=... MIGRATION
   tests -m "integration and not scale and not conformance_sweep"
 ```
 
-Export `SCIENTIFIC_REGRESSION_INVOCATION` (any new UUID) first, or the scientific
-regression tests fail and drop out of the report. A test that fails in any run is left
-out of the matrix.
+Before the coverage runs and every integration mutation run, export
+`SCIENTIFIC_REGRESSION_INVOCATION` (any new UUID) and create its directory with
+`UV_NO_SYNC=1 uv run python -m tests.scientific_regression.report prepare`, or the
+scientific regression tests fail and drop out of the report. Concurrent runs can share
+one prepared invocation. A test that fails in any run is left out of the matrix.
 
 Frontend, from `frontend/`:
 
