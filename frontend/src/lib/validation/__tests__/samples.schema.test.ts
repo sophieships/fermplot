@@ -67,6 +67,13 @@ describe('samples schema round-trip', () => {
     expect(() => AssayResultReadSchema.parse({ ...assayResultRead, quality: 'unknown' })).toThrow();
   });
 
+  it('rejects an assay result stamped without an offset', () => {
+    expect(
+      AssayResultReadSchema.safeParse({ ...assayResultRead, created_at: '2025-02-19T20:00:00' })
+        .success
+    ).toBe(false);
+  });
+
   it('accepts value_json as an object or an array', () => {
     const asObject = AssayResultReadSchema.parse({
       ...assayResultRead,
