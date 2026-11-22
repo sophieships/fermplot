@@ -266,8 +266,12 @@ through, for every command the shared executor commits: study drafts, artifacts,
 and template instantiation alike. It is null for a session or a service key. The foreign
 key includes the workspace, so a receipt names only a credential of its own workspace, and
 it is `ON DELETE RESTRICT`: a credential is revoked, never deleted. A study change row
-names its receipt (`experiment_changes.receipt_id`), so the credential that drafted each
-change is one join away.
+names its receipt (`experiment_changes.receipt_id`).
+`GET /api/experiments/{id}/activity` follows that join and returns each change's
+`delegated_credential` (`id`, `name`), or null when no credential made it; the study view
+shows the name. The join matches the receipt and the credential on the reading workspace
+as well, and the read is workspace-scoped, so a credential's name never reaches another
+workspace.
 
 ## Revocation and expiry
 

@@ -119,6 +119,13 @@ class ExperimentListResponse(OffsetPage):
     experiments: list[ExperimentRead]
 
 
+class ExperimentChangeCredential(BaseModel):
+    """Same-workspace delegated credential the change's command acted through."""
+
+    id: UUID
+    name: str
+
+
 class ExperimentChangeRead(BaseModel):
     """Immutable authored evidence for one experiment revision."""
 
@@ -130,6 +137,7 @@ class ExperimentChangeRead(BaseModel):
     reason: str | None
     request_id: str | None
     receipt_id: UUID | None
+    delegated_credential: ExperimentChangeCredential | None
     record_revision: Revision
     context_revision: Revision
     changed_fields: list[str]
