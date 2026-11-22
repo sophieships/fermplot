@@ -295,8 +295,8 @@ def _place(
     """Place every item, expanding a per-block KPI into one KPI per reported block.
 
     The expanded KPIs take the item's place in order, keyed by their position in the
-    summary's block order, side by side, and every item that cites the declared KPI
-    cites each of them instead.
+    summary's block order, sharing one grid row's width, and every item that cites the
+    declared KPI cites each of them instead.
 
     Raises:
         TemplateRefused: An expanded definition is invalid, or the template would place

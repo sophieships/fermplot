@@ -128,8 +128,8 @@ A KPI item may be declared `per_block`, as the `indicator` of `study-response-re
 is. When the prepared summary of its selection reports a declared block, the item becomes
 one `kpi:v1` per block that summary reports, the unblocked cohort included, each naming
 its block. They take the item's place in the summary's block order, keyed `indicator-1`,
-`indicator-2` and so on, side by side (`column_span` 12 divided by their count, at least
-3), and the narrative cites each of them. A selection with no declared block gets the one
+`indicator-2` and so on, each with `column_span` 12 divided by their count, at least 3,
+which a grid-mode board shows side by side, and the narrative cites each of them. A selection with no declared block gets the one
 declared KPI under the item's own key, full width. Learning the blocks reads the summary
 once more, under the same snapshot and deadline, after every series projection and before
 any item is prepared. The definition carries `per_block` only on an item that sets it, so
