@@ -99,4 +99,5 @@ def pytest_sessionfinish(session):
 
 @pytest.hookimpl(optionalhook=True)
 def pytest_testnodedown(node):
-    EXECUTED.update(node.workeroutput.get("conformance_counts", {}))
+    # A crashed worker has no workeroutput; raising here would hide xdist's crash report.
+    EXECUTED.update(getattr(node, "workeroutput", {}).get("conformance_counts", {}))
