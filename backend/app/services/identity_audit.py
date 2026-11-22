@@ -115,19 +115,6 @@ def record_password_reset(db: Session, ctx: AuditContext, user: User) -> None:
     )
 
 
-def record_password_rehashed(db: Session, ctx: AuditContext, user: User) -> None:
-    """Record that sign-in stored the account's unchanged password under new hash parameters."""
-    log_event(
-        db,
-        ctx=ctx,
-        action=AuditAction.UPDATE,
-        target_type=TargetType.USER,
-        target_id=str(user.id),
-        after={"event": "password_rehashed"},
-        strict=True,
-    )
-
-
 def record_membership_changed(
     db: Session,
     ctx: AuditContext,

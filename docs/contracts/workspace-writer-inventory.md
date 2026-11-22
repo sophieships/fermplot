@@ -262,10 +262,10 @@ through `app/services/correction_service.py` and change no measurement row. ADR-
 - User administration and access-request decisions are platform commands (above). Each
   stages its identity audit row (`app/services/identity_audit.py`) with `strict=True`;
   access-request decisions are recorded under target type `access_request`, account and
-  invite rows under `user`. A sign-in that rehashes the stored password stages a strict
-  `password_rehashed` row under `user`, so the sign-in rolls back if the row cannot be
-  written. Session lifecycle (sign-in, refresh, sign-out, demo entry and refresh's
-  committed revocations) writes no audit row; its `user_sessions` rows are the record.
+  invite rows under `user`. The sign-in password rehash writes no audit row: it stores the
+  same password under new hash parameters. Session lifecycle (sign-in, refresh, sign-out,
+  demo entry and refresh's committed revocations) writes none either; its `user_sessions`
+  rows are the record.
 - Revoking a membership sets `workspace_memberships.is_active` to false; the row is kept.
 - `users.link_generation` (invite links) and `users.reset_generation` (reset links) retire
   earlier links. Issuing an invite, deactivating an account, and accepting an invite or

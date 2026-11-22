@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.command_routes import run_scoped_command
+from app.api.ingestion_queue import active_ingestion_job, queue_reprocess
 from app.api.upload_files import (
     StagedUpload,
     UploadRequest,
@@ -24,7 +25,6 @@ from app.api.upload_responses import (
     uploaded_file_for_source,
 )
 from app.api.upload_sources import (
-    active_ingestion_job,
     attach_to_existing_run,
     create_run_and_datasource,
     find_duplicate_datasource,
@@ -35,17 +35,9 @@ from app.api.upload_sources import (
 )
 from app.core.authorization import active_workspace, workspace_not_found
 from app.core.commands import apply_receipt_headers
-from app.models.domain import (
-    AuditAction,
-    CommandReceipt,
-    DataSource,
-    IngestionJob,
-    Run,
-    TargetType,
-)
+from app.models.domain import CommandReceipt, DataSource, IngestionJob, Run
 from app.schemas.auth import Principal
 from app.schemas.bioprocess import FileUploadAcceptedResponse, FileUploadResponse
-from app.services.audit import log_event
 from app.services.command_receipts import (
     CommandContext,
     CommandRequest,
@@ -141,7 +133,6 @@ def queue_plain_upload(
     timezone: str | None,
     force_reprocess: bool,
     enqueue: Callable[..., IngestionJob],
-    enqueue_reprocess: Callable[..., IngestionJob],
 ) -> tuple[PlainUploadResponse, Path | None]:
     """Queue a plain upload or answer its duplicate, returning the published path if any."""
     workspace_id = active_workspace(actor).id
@@ -193,12 +184,7 @@ def queue_plain_upload(
         if job is None:
             savepoint = db.begin_nested()
             try:
-                job = enqueue_reprocess(
-                    db,
-                    data_source_id=str(source.id),
-                    actor=actor_name,
-                    workspace_id=workspace_id,
-                )
+                job = queue_reprocess(db, context, source)
                 savepoint.commit()
             except IntegrityError as exc:
                 savepoint.rollback()
@@ -208,21 +194,6 @@ def queue_plain_upload(
                         status.HTTP_409_CONFLICT,
                         "Cannot queue reprocessing due to an integrity conflict",
                     ) from exc
-            else:
-                log_event(
-                    db,
-                    ctx=context.audit,
-                    action=AuditAction.CREATE,
-                    target_type=TargetType.INGESTION_JOB,
-                    target_id=str(job.id),
-                    after={
-                        "data_source_id": str(source.id),
-                        "kind": "reprocess",
-                        "status": job.status,
-                    },
-                    workspace_id=workspace_id,
-                    strict=True,
-                )
         return queued_duplicate(source, run, job)
 
     def handler(context: CommandContext) -> CommandResult:

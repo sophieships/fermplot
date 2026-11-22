@@ -12,7 +12,6 @@ from app.db.database import SessionLocal, engine
 from tests.factories.credentials import (
     AUTH_BUSY,
     EACH_RECOVERY,
-    PASSWORD,
     account,
     assert_session_cookies,
     audit_events,
@@ -31,9 +30,6 @@ from tests.factories.credentials import (
     refresh_with,
     rejecting_inserts,
     sign_in,
-    store_hash,
-    stored_hash,
-    superseded_hash,
 )
 from tests.factories.users import login_mode as login_mode
 from tests.platform_route_support import budget_spent_at_commit, wait_for_a_lock_waiter
@@ -96,22 +92,6 @@ def test_recovery_audit_appends_held_answers_busy_and_rolls_back(
     assert coded(response) == AUTH_BUSY
     assert response.headers["Retry-After"] == "1"
     assert redeem(credential_client, kind, token).status_code == 200
-
-
-def test_rehash_audit_failure_rolls_back_the_sign_in(
-    credential_client, guarded_database, monkeypatch
-):
-    monkeypatch.setenv("AUDIT_STRICT", "false")
-    user_id = account()
-    old = superseded_hash(PASSWORD)
-    store_hash(user_id, old)
-
-    with rejecting_inserts(guarded_database, "audit_logs"):
-        response = sign_in(credential_client)
-
-    _assert_unavailable(response)
-    assert stored_hash(user_id) == old
-    assert families(user_id) == []
 
 
 @pytest.mark.parametrize("route", ["login", "invite", "password_reset"])

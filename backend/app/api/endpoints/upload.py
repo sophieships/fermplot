@@ -96,7 +96,6 @@ from app.services.upload_storage import (
 from app.workers.ingestion import (
     enqueue_assay_ingestion_job,
     enqueue_ingestion_job,
-    enqueue_reprocess_job,
 )
 
 logger = logging.getLogger(__name__)
@@ -473,7 +472,6 @@ def upload_file(
             timezone=effective_timezone,
             force_reprocess=force_reprocess,
             enqueue=enqueue,
-            enqueue_reprocess=enqueue_reprocess_job,
         )
 
     return promote_upload(
