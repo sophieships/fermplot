@@ -17,6 +17,7 @@ from app.models.domain import (
 )
 from app.schemas.scientific_queries import QueryRefusal
 from app.services import artifact_templates as templates
+from app.services import starter_templates
 from app.services.scientific_queries import QueryRefused
 from tests.artifact_fixtures import (
     _timeseries_spec,
@@ -93,7 +94,7 @@ def test_templates_publish_typed_slots_and_carry_no_private_identity(artifact_st
     entries = {entry["key"]: entry for entry in listed.json()["templates"]}
     assert set(entries) == {COMPARISON, REVIEW, DOCUMENT}
 
-    for template in templates.TEMPLATES:
+    for template in starter_templates.TEMPLATES:
         entry = entries[template.key]
         assert entry["hash"] == template.hash
         assert entry["version"] == 1
@@ -235,7 +236,7 @@ def test_instantiate_publishes_the_whole_board_once_per_key(artifact_study):
         assert db.query(Artifact).count() == 3
 
     detail = _board(artifact_study, board_id)
-    template = next(entry for entry in templates.TEMPLATES if entry.key == REVIEW)
+    template = next(entry for entry in starter_templates.TEMPLATES if entry.key == REVIEW)
     assert detail["board"]["title"] == "Response review"
     assert detail["board"]["mode"] == "document"
     assert detail["board"]["template"] == {
@@ -333,9 +334,9 @@ def test_a_failure_inside_the_command_publishes_no_part_of_the_board(series_stud
 
 def _twin_comparison(monkeypatch):
     """Register a three-item template whose first two items read the same series twice."""
-    base = next(entry for entry in templates.TEMPLATES if entry.key == COMPARISON)
+    base = next(entry for entry in starter_templates.TEMPLATES if entry.key == COMPARISON)
     comparison, narrative = base.items
-    synthetic = templates.StarterTemplate(
+    synthetic = starter_templates.StarterTemplate(
         key="twin-comparison:v1",
         version=1,
         title="Twin comparison",
@@ -344,10 +345,10 @@ def _twin_comparison(monkeypatch):
         slots=base.slots,
         items=(
             comparison,
-            templates.TemplateItem(
+            starter_templates.TemplateItem(
                 "second", comparison.kind, comparison.title, comparison.spec
             ),
-            templates.TemplateItem(
+            starter_templates.TemplateItem(
                 narrative.item_key,
                 narrative.kind,
                 narrative.title,
@@ -356,7 +357,7 @@ def _twin_comparison(monkeypatch):
             ),
         ),
     )
-    monkeypatch.setitem(templates._BY_KEY, synthetic.key, synthetic)
+    monkeypatch.setitem(starter_templates._BY_KEY, synthetic.key, synthetic)
     return synthetic.key
 
 

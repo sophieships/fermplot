@@ -23,7 +23,6 @@ version = "4fd748427ca8a679541f9c6592302186b19bd68d"
 "backend/app/models/retained.py" = 25563
 "backend/app/schemas/runs.py" = 32360
 "backend/app/services/artifact_kinds.py" = 30767
-"backend/app/services/artifact_templates.py" = 28735
 "backend/app/services/artifacts.py" = 42250
 "backend/app/services/boards.py" = 27969
 "backend/app/services/correction_service.py" = 24890

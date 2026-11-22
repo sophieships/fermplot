@@ -8,7 +8,7 @@ from app.schemas.artifact_templates import TemplateRequest
 from app.schemas.artifacts import ArtifactCreate
 from app.schemas.boards import BoardCreate
 from app.schemas.reports import ReportPublishRequest
-from app.services.artifact_templates import TEMPLATES
+from app.services.starter_templates import TEMPLATES
 
 ORIGIN = datetime(2026, 11, 1, tzinfo=timezone.utc)
 GRAMS_PER_LITRE = str(uuid.uuid5(uuid.NAMESPACE_URL, "unit:g/L"))
