@@ -666,6 +666,62 @@ class TestNormalizationHelpers:
             "conversion_rule": "°F[5/9,-160/9]>°C|°C",
         }
 
+    @pytest.mark.parametrize("default", ["none", "dangling"])
+    def test_a_metric_without_a_catalogue_unit_keeps_the_source_unit(self, default):
+        grams = Unit(id=uuid4(), symbol="g/L", name="g/L", unit_type="concentration")
+        milligrams = Unit(
+            id=uuid4(),
+            symbol="mg/L",
+            name="mg/L",
+            unit_type="concentration",
+            base_unit_id=grams.id,
+        )
+        milligrams.set_conversion_factor(Fraction(1, 1000))
+        milligrams.base_unit = grams
+        missing = uuid4()
+        measurement_type = MeasurementType(
+            id=uuid4(),
+            code="lysozyme_conc",
+            name="Lysozyme",
+            default_unit_id=missing if default == "dangling" else None,
+            current_version=1,
+        )
+        mapping = MetricMapping(
+            id=uuid4(),
+            data_source_id=uuid4(),
+            column_name="Lysozyme (mg/L)",
+            measurement_type_id=measurement_type.id,
+            unit_id=milligrams.id,
+            unit_resolution="resolved",
+            unit_symbol_raw="mg/L",
+        )
+        raw = MeasurementRaw(
+            id=uuid4(),
+            job_id=uuid4(),
+            data_source_id=uuid4(),
+            row_index=0,
+            column_name="Lysozyme (mg/L)",
+            time_raw="1",
+            time_hours=1.0,
+            value_raw="250",
+            value_numeric=250.0,
+            unit_raw="mg/L",
+            raw_metadata={},
+        )
+
+        normalized = IngestionPipeline(MagicMock())._normalize_raw_measurement(
+            raw, mapping, measurement_type, "UTC", UnitResolver([grams, milligrams])
+        )
+
+        assert (normalized.unit_id, normalized.original_unit_id) == (milligrams.id, milligrams.id)
+        assert normalized.value_numeric == 250.0
+        if default == "none":
+            assert (normalized.quality, normalized.norm_metadata) == ("good", None)
+        else:
+            assert normalized.quality == "suspect"
+            assert normalized.norm_metadata["unit_normalized"] is False
+            assert str(missing) in normalized.norm_metadata["unit_normalization_error"]
+
 
 class TestStepCurate:
     def test_curate_refreshes_run_temporal_boundaries(self):

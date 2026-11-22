@@ -18,9 +18,11 @@ type CommandState<R> = {
   busy: boolean;
   error: string | null;
   conflict: boolean;
+  /** The last command may have committed, and its key is kept for a retry. */
+  uncertain: boolean;
   receipt: R | null;
 };
-const IDLE = { busy: false, error: null, conflict: false, receipt: null };
+const IDLE = { busy: false, error: null, conflict: false, uncertain: false, receipt: null };
 
 /**
  * Runs receipt-returning commands one at a time, and stays `busy` until an answered command's
@@ -68,12 +70,14 @@ export function useReceiptCommand<R>({
     } catch (failure) {
       const refused = refusal(failure);
       if (!replay.isMounted()) return null;
-      if (refused === null || refused.retain) replay.retain(attempt);
+      const uncertain = refused === null || refused.retain === true;
+      if (uncertain) replay.retain(attempt);
       else replay.confirm(attempt);
       setState({
         ...IDLE,
         busy: true,
         conflict: refused?.conflict ?? false,
+        uncertain,
         error:
           refused?.error ??
           'The result could not be confirmed. Retry to recover the same command; it will not be applied twice.',

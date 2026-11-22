@@ -108,7 +108,10 @@ run out and jobs that ended with a backend still registered:
 - the wall deadline passed: `failed` with `deadline_exceeded`.
 
 A job past its SQL deadline with a backend still open has that backend cancelled, then
-terminated after the grace period; the job stays with its owner.
+terminated after the grace period; the job stays with its owner. A body that sees its
+registered read cancelled or terminated once the SQL deadline has passed, by the database
+clock, ends the claim with `sql_deadline_exceeded`, which no kind retries. A lock or
+statement timeout after the read closed, as in publication, keeps its own code.
 
 ## The worker loop
 

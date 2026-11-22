@@ -329,3 +329,26 @@ def test_deadline_checkpoint_raises_the_named_code_only_after_expiry():
     deadline_checkpoint(FAR, RetainedBackupError, "retained_backup_deadline")()
     with pytest.raises(RetainedBackupError, match="retained_backup_deadline"):
         deadline_checkpoint(monotonic() - 1, RetainedBackupError, "retained_backup_deadline")()
+
+
+@pytest.mark.parametrize(("exit_code", "stopped"), [(0, True), (1, False)])
+def test_an_expired_client_reports_whether_docker_removed_its_container(
+    tmp_path, monkeypatch, exit_code, stopped
+):
+    calls = tmp_path / "docker-calls"
+    docker = tmp_path / "bin" / "docker"
+    docker.parent.mkdir()
+    docker.write_text(f'#!/bin/sh\necho "$@" >> {calls}\nexit {exit_code}\n')
+    docker.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{docker.parent}{os.pathsep}{os.environ['PATH']}")
+
+    with pytest.raises(RetainedBackupError, match=f"stopped={stopped}$"):
+        run_bounded(
+            ["sleep", "30"],
+            password="secret",
+            deadline=monotonic() + 0.3,
+            error=RetainedBackupError,
+            container_name="fermplot-retained-dump-expired",
+        )
+
+    assert calls.read_text() == "rm -f fermplot-retained-dump-expired\n"
