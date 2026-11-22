@@ -77,11 +77,11 @@ def _batch(db, historical):
     return batches[0]
 
 
-def _apply(db, batch, plan, *, repair=False):
+def _apply(db, batch, plan, *, repair=False, deadline=None):
     return apply_readiness_batch(
         db, batch, plan, expected_digest=readiness_digest(batch.model_dump(mode="json")),
         ctx=AuditContext(actor_name="Readiness test", source="test"), reason="Reviewed synthetic evidence", enqueue_repair=repair,
-        deadline=monotonic() + 10,
+        deadline=monotonic() + 10 if deadline is None else deadline,
     )
 
 
@@ -165,6 +165,19 @@ def test_apply_whose_audit_fails_commits_nothing(historical, rejecting_audit, mo
         ) == 0
 
 
+def test_an_apply_past_its_deadline_commits_nothing(historical):
+    run_id, _, plan = historical
+    with SessionLocal() as db:
+        batch = _batch(db, historical)
+        before_apply = db.get(Run, run_id).data_revision
+        db.rollback()
+        with pytest.raises(TimeoutError, match="deadline"):
+            _apply(db, batch, plan, deadline=monotonic())
+        db.rollback()
+        assert _channel(db, run_id).unit_review is None
+        assert db.get(Run, run_id).data_revision == before_apply
+
+
 def test_queued_repair_is_contained_until_a_new_generation_succeeds(historical):
     from app.workers.ingestion import IngestionWorker
 
@@ -207,21 +220,26 @@ def test_unavailable_source_cannot_be_claimed_repairable(historical, damage):
         assert _decisions(db, run_id) == {"unresolved": [[0, 1]]}
 
 
+def _assay(client, run_id, unit, **value) -> UUID:
+    headers = {"X-Api-Key": API_KEY}
+    sample = client.post(f"/api/runs/{run_id}/samples", headers=keyed(headers),
+                         json={"sample_code": "Readiness assay", "sample_time_hours": 1})
+    assert sample.status_code == 201, sample.text
+    result = client.post(f"/api/samples/{sample.json()['result']['id']}/assay-results", headers=keyed(headers),
+                         json={"measurement_type_code": "glucose", "unit_symbol": unit, **value})
+    assert result.status_code == 201, result.text
+    return UUID(result.json()["result"]["id"])
+
+
 @pytest.mark.parametrize("text_result", [False, True])
 def test_retained_assay_evidence_is_admitted_without_inventing_a_value(historical, client, text_result):
     from app.services.scientific_eligibility import assay_ineligibility_reason
 
     run_id, _, plan = historical
-    headers = {"X-Api-Key": API_KEY}
-    sample = client.post(f"/api/runs/{run_id}/samples", headers=keyed(headers),
-                         json={"sample_code": "Readiness assay", "sample_time_hours": 1})
-    assert sample.status_code == 201, sample.text
     value = {"value_text": "Below detection"} if text_result else {"value_numeric": 1000}
-    result = client.post(f"/api/samples/{sample.json()['result']['id']}/assay-results", headers=keyed(headers),
-                         json={"measurement_type_code": "glucose", "unit_symbol": "mg/L", **value})
-    assert result.status_code == 201, result.text
+    assay_id = _assay(client, run_id, "mg/L", **value)
     with SessionLocal() as db:
-        assay = db.get(AssayResult, UUID(result.json()["result"]["id"]))
+        assay = db.get(AssayResult, assay_id)
         assay.result_metadata = {}
         db.commit()
         batch = _batch(db, historical)
@@ -235,6 +253,21 @@ def test_retained_assay_evidence_is_admitted_without_inventing_a_value(historica
             AssayResult, unit_fingerprints=unit_evidence_fingerprints(db)
         )).where(AssayResult.id == assay.id))
         assert reason is None
+
+
+@pytest.mark.parametrize(
+    ("unit", "canonical"), [("g/L", 1000.0), ("mg/L", 5.0)], ids=["unapproved-unit", "unexplained-value"]
+)
+def test_an_assay_whose_unit_or_canonical_value_is_unexplained_stays_withheld(
+    historical, client, unit, canonical
+):
+    assay_id = _assay(client, historical[0], unit, value_numeric=1000)
+    with SessionLocal() as db:
+        assay = db.get(AssayResult, assay_id)
+        assay.result_metadata, assay.canonical_value_numeric = {}, canonical
+        db.commit()
+        reviewed = next(row for row in _batch(db, historical).observations if row.kind == "assay")
+    assert (reviewed.status, reviewed.action) == ("withheld", "contain")
 
 
 @pytest.mark.parametrize("source_link", [True, False])
@@ -313,6 +346,16 @@ def test_an_unconfirmed_mapping_is_repaired_by_reprocess_not_admitted_by_review(
         )
 
 
+def test_an_unconfirmed_mapping_whose_values_are_unexplained_is_contained_not_repaired(historical):
+    run_id = historical[0]
+    with SessionLocal() as db:
+        db.query(MetricMapping).update({"is_confirmed": False})
+        _unconverted(db, run_id)
+        assert {(row.status, row.action) for row in _batch(db, historical).observations} == {
+            ("withheld", "contain"),
+        }
+
+
 def _reprocess_only(db, historical) -> None:
     batch = _batch(db, historical)
     assert {(row.status, row.action) for row in batch.observations} == {
@@ -361,7 +404,18 @@ def test_a_point_override_after_the_inventory_refuses_the_apply(historical):
         assert _channel(db, run_id).unit_review is None
 
 
-def test_a_version_1_manifest_is_refused(historical, monkeypatch, tmp_path):
+@pytest.mark.parametrize(
+    ("change", "refusal"),
+    [
+        (lambda manifest: {"schema_version": 1}, "Input should be 2"),
+        (
+            lambda manifest: {"observations": manifest["observations"] * 2},
+            "Observation identities must be unique",
+        ),
+    ],
+    ids=["version-1", "repeated-observation"],
+)
+def test_a_malformed_manifest_is_refused(historical, monkeypatch, tmp_path, change, refusal):
     from pydantic import ValidationError
 
     from app.db.database import engine
@@ -369,7 +423,8 @@ def test_a_version_1_manifest_is_refused(historical, monkeypatch, tmp_path):
 
     run_id, workspace_id, plan = historical
     with SessionLocal() as db:
-        manifest = _batch(db, historical).model_dump(mode="json") | {"schema_version": 1}
+        batch = _batch(db, historical).model_dump(mode="json")
+    manifest = batch | change(batch)
     (tmp_path / "plan.json").write_text(plan.model_dump_json())
     (tmp_path / "manifest.json").write_text(json.dumps(manifest))
     monkeypatch.setenv("MIGRATION_DATABASE_URL", engine.url.render_as_string(hide_password=False))
@@ -379,7 +434,7 @@ def test_a_version_1_manifest_is_refused(historical, monkeypatch, tmp_path):
         "--expected-digest", readiness_digest(manifest), "--actor", "Readiness test",
         "--reason", "Reviewed synthetic evidence",
     ])
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValidationError, match=refusal):
         main()
     with SessionLocal() as db:
         assert _channel(db, run_id).unit_review is None

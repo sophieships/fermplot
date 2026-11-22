@@ -77,9 +77,11 @@ def test_unit_update_past_the_budget_is_busy_and_commits_nothing(
     "held",
     [
         "LOCK TABLE units IN SHARE ROW EXCLUSIVE MODE",
+        "LOCK TABLE units IN ROW EXCLUSIVE MODE",
+        "LOCK TABLE scientific_rate_units IN ROW EXCLUSIVE MODE",
         "SELECT revision FROM scientific_catalog_epoch WHERE id = 1 FOR SHARE",
     ],
-    ids=["units_table", "catalogue_epoch"],
+    ids=["units_table", "unit_writer", "rate_relation_writer", "catalogue_epoch"],
 )
 def test_unit_update_waiting_past_the_lock_timeout_is_busy_and_commits_nothing(
     unit, api_client, owner, monkeypatch, held
