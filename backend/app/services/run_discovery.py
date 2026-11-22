@@ -21,8 +21,9 @@ from sqlalchemy import (
     or_,
     select,
     true,
+    type_coerce,
 )
-from sqlalchemy.dialects.postgresql import JSONB, JSONPATH
+from sqlalchemy.dialects.postgresql import JSON, JSONB, JSONPATH
 from sqlalchemy.orm import Session
 
 from app.core.authorization import scope_workspace_query
@@ -163,6 +164,12 @@ def validate_run_discovery_filters(
     )
 
 
+def _metadata_value(metadata, field: str):
+    # Read as JSON so the key renders as `->`: the runs metadata indexes are built on the
+    # arrow form, and the planner does not match the JSONB subscript form to them.
+    return type_coerce(type_coerce(metadata, JSON)[field], JSONB)
+
+
 def _metadata_text_expression(metadata, field: str):
     text_value = metadata[field].astext
     return case(
@@ -183,7 +190,7 @@ def _metadata_text(field: str):
 
 def _metadata_number_expression(metadata, field: str, numeric_type):
     text_value = metadata[field].astext
-    valid = func.jsonb_typeof(metadata[field]) == "number"
+    valid = func.jsonb_typeof(_metadata_value(metadata, field)) == "number"
     if field == "scale_l":
         numeric_value = cast(text_value, Numeric)
         max_double = cast(literal(MAX_DOUBLE_PRECISION), Numeric)
@@ -274,7 +281,7 @@ def apply_run_discovery_filters(query, filters: RunDiscoveryFilters):
         query = query.filter(Run.run_start_ts_utc >= filters.started_after)
     if filters.started_before is not None:
         query = query.filter(Run.run_start_ts_utc < filters.started_before)
-    raw_tags = Run.run_metadata["tags"]
+    raw_tags = _metadata_value(Run.run_metadata, "tags")
     for tag in filters.tags:
         query = query.filter(
             _valid_string_array(raw_tags),

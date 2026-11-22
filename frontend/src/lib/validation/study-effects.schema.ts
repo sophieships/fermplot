@@ -32,99 +32,83 @@ export const WithheldReasonSchema = z.enum(['responses_not_current', 'no_current
 
 export const EffectsScaleSchema = z.enum(['raw', 'log']);
 
-const EffectsTermSchema = z
-  .object({
-    factors: z.array(z.string()),
-    sum_of_squares: Finite,
-    numerator_df: z.number().int(),
-    denominator_df: z.number().int(),
-    f_statistic: Finite.nullable(),
-    p_value: Finite,
-    resolved: z.boolean(),
-  })
-  .strict();
+const EffectsTermSchema = z.object({
+  factors: z.array(z.string()),
+  sum_of_squares: Finite,
+  numerator_df: z.number().int(),
+  denominator_df: z.number().int(),
+  f_statistic: Finite.nullable(),
+  p_value: Finite,
+  resolved: z.boolean(),
+});
 
-const EffectsCellSchema = z
-  .object({
-    levels: z.array(z.string()),
-    units: z.number().int(),
-    estimate: Finite,
-    low: Finite,
-    high: Finite,
-  })
-  .strict();
+const EffectsCellSchema = z.object({
+  levels: z.array(z.string()),
+  units: z.number().int(),
+  estimate: Finite,
+  low: Finite,
+  high: Finite,
+});
 
-const EffectsMarginSchema = z
-  .object({
-    factor: z.string().nullable(),
-    level: z.string().nullable(),
-    estimate: Finite,
-    low: Finite,
-    high: Finite,
-  })
-  .strict();
+const EffectsMarginSchema = z.object({
+  factor: z.string().nullable(),
+  level: z.string().nullable(),
+  estimate: Finite,
+  low: Finite,
+  high: Finite,
+});
 
-const EffectsEffectSchema = z
-  .object({
-    factor: z.string().nullable(),
-    level: z.string().nullable(),
-    reference: z.string().nullable(),
-    estimate: Finite,
-    low: Finite,
-    high: Finite,
-    smallest_resolvable: Finite,
-    resolved: z.boolean(),
-  })
-  .strict();
+const EffectsEffectSchema = z.object({
+  factor: z.string().nullable(),
+  level: z.string().nullable(),
+  reference: z.string().nullable(),
+  estimate: Finite,
+  low: Finite,
+  high: Finite,
+  smallest_resolvable: Finite,
+  resolved: z.boolean(),
+});
 
-const EffectsUnitSchema = z
-  .object({
-    unit_id: z.string(),
-    unit_name: z.string(),
-    run_ids: z.array(UuidSchema),
-    response: Finite,
-    technical_replicates: z.number().int(),
-    standardised_residual: Finite.nullable(),
-  })
-  .strict();
+const EffectsUnitSchema = z.object({
+  unit_id: z.string(),
+  unit_name: z.string(),
+  run_ids: z.array(UuidSchema),
+  response: Finite,
+  technical_replicates: z.number().int(),
+  standardised_residual: Finite.nullable(),
+});
 
-const EffectsLeftOutSchema = z
-  .object({
-    unit_id: z.string(),
-    unit_name: z.string(),
-    run_ids: z.array(UuidSchema),
-    reason: z.literal('missing_response'),
-  })
-  .strict();
+const EffectsLeftOutSchema = z.object({
+  unit_id: z.string(),
+  unit_name: z.string(),
+  run_ids: z.array(UuidSchema),
+  reason: z.literal('missing_response'),
+});
 
-const EffectsFitSchema = z
-  .object({
-    model_version: z.number().int(),
-    scale: EffectsScaleSchema,
-    factors: z.array(z.string()),
-    residual_sd: Finite,
-    residual_df: z.number().int(),
-    residual_sum_of_squares: Finite,
-    terms: z.array(EffectsTermSchema),
-    cells: z.array(EffectsCellSchema),
-    margins: z.array(EffectsMarginSchema),
-    effects: z.array(EffectsEffectSchema),
-    units: z.array(EffectsUnitSchema),
-    left_out: z.array(EffectsLeftOutSchema),
-    largest_residual: EffectsUnitSchema.nullable(),
-  })
-  .strict();
+const EffectsFitSchema = z.object({
+  model_version: z.number().int(),
+  scale: EffectsScaleSchema,
+  factors: z.array(z.string()),
+  residual_sd: Finite,
+  residual_df: z.number().int(),
+  residual_sum_of_squares: Finite,
+  terms: z.array(EffectsTermSchema),
+  cells: z.array(EffectsCellSchema),
+  margins: z.array(EffectsMarginSchema),
+  effects: z.array(EffectsEffectSchema),
+  units: z.array(EffectsUnitSchema),
+  left_out: z.array(EffectsLeftOutSchema),
+  largest_residual: EffectsUnitSchema.nullable(),
+});
 
-const EffectsRefusalSchema = z
-  .object({
-    reason: EffectsRefusalReasonSchema,
-    unit_id: z.string().nullable(),
-    unit_name: z.string().nullable(),
-    replicate_group: z.string().nullable(),
-    factors: z.array(z.string()),
-    levels: z.array(z.string().nullable()),
-  })
-  .strict();
+const EffectsRefusalSchema = z.object({
+  reason: EffectsRefusalReasonSchema,
+  unit_id: z.string().nullable(),
+  unit_name: z.string().nullable(),
+  replicate_group: z.string().nullable(),
+  factors: z.array(z.string()),
+  levels: z.array(z.string().nullable()),
+});
 
 const responseBase = {
   response_id: UuidSchema,
@@ -136,45 +120,37 @@ const responseBase = {
 };
 
 const ResponseEffectsSchema = z.discriminatedUnion('outcome', [
-  z
-    .object({
-      ...responseBase,
-      outcome: z.literal('fitted'),
-      fit: EffectsFitSchema,
-      refusal: z.null(),
-      withheld: z.null(),
-    })
-    .strict(),
-  z
-    .object({
-      ...responseBase,
-      outcome: z.literal('refused'),
-      fit: z.null(),
-      refusal: EffectsRefusalSchema,
-      withheld: z.null(),
-    })
-    .strict(),
-  z
-    .object({
-      ...responseBase,
-      outcome: z.literal('withheld'),
-      fit: z.null(),
-      refusal: z.null(),
-      withheld: WithheldReasonSchema,
-    })
-    .strict(),
+  z.object({
+    ...responseBase,
+    outcome: z.literal('fitted'),
+    fit: EffectsFitSchema,
+    refusal: z.null(),
+    withheld: z.null(),
+  }),
+  z.object({
+    ...responseBase,
+    outcome: z.literal('refused'),
+    fit: z.null(),
+    refusal: EffectsRefusalSchema,
+    withheld: z.null(),
+  }),
+  z.object({
+    ...responseBase,
+    outcome: z.literal('withheld'),
+    fit: z.null(),
+    refusal: z.null(),
+    withheld: WithheldReasonSchema,
+  }),
 ]);
 
-export const StudyEffectsReadSchema = z
-  .object({
-    experiment_id: UuidSchema,
-    record_revision: RevisionSchema,
-    context_revision: RevisionSchema,
-    model_version: z.number().int(),
-    active_responses: CountSchema,
-    responses: z.array(ResponseEffectsSchema),
-  })
-  .strict();
+export const StudyEffectsReadSchema = z.object({
+  experiment_id: UuidSchema,
+  record_revision: RevisionSchema,
+  context_revision: RevisionSchema,
+  model_version: z.number().int(),
+  active_responses: CountSchema,
+  responses: z.array(ResponseEffectsSchema),
+});
 
 export type EffectsExclusion = z.infer<typeof EffectsExclusionSchema>;
 export type EffectsRefusalReason = z.infer<typeof EffectsRefusalReasonSchema>;

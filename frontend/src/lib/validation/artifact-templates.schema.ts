@@ -21,42 +21,37 @@ const TemplateSlotTypeSchema = z.enum([
   'text',
 ]);
 
-const TemplateSlotReadSchema = z
-  .object({
-    name: z.string(),
-    slot_type: TemplateSlotTypeSchema,
-    required: z.boolean(),
-    minimum: z.number().int().nullable(),
-    maximum: z.number().int().nullable(),
-  })
-  .strict();
+const TemplateSlotReadSchema = z.object({
+  name: z.string(),
+  slot_type: TemplateSlotTypeSchema,
+  required: z.boolean(),
+  minimum: z.number().int().nullable(),
+  maximum: z.number().int().nullable(),
+});
 
-const TemplateItemReadSchema = z
-  .object({
-    item_key: z.string(),
-    kind: ArtifactKindNameSchema,
-    position: z.number().int().positive(),
-    title: z.string(),
-    cites: z.array(z.string()),
-  })
-  .strict();
+const TemplateItemReadSchema = z.object({
+  item_key: z.string(),
+  kind: ArtifactKindNameSchema,
+  position: z.number().int().positive(),
+  title: z.string(),
+  cites: z.array(z.string()),
+});
 
-export const TemplateReadSchema = z
-  .object({
-    key: z.string(),
-    version: z.number().int().positive(),
-    hash: DigestSchema,
-    title: z.string(),
-    description: z.string(),
-    mode: BoardModeSchema,
-    slots: z.array(TemplateSlotReadSchema),
-    items: z.array(TemplateItemReadSchema),
-  })
-  .strict();
+export const TemplateReadSchema = z.object({
+  key: z.string(),
+  version: z.number().int().positive(),
+  hash: DigestSchema,
+  title: z.string(),
+  description: z.string(),
+  mode: BoardModeSchema,
+  slots: z.array(TemplateSlotReadSchema),
+  items: z.array(TemplateItemReadSchema),
+});
 
-export const TemplatesReadSchema = z
-  .object({ schema_version: z.literal(1), templates: z.array(TemplateReadSchema) })
-  .strict();
+export const TemplatesReadSchema = z.object({
+  schema_version: z.literal(1),
+  templates: z.array(TemplateReadSchema),
+});
 
 export const TemplateBindingsSchema = z
   .object({
@@ -70,36 +65,32 @@ export const TemplateBindingsSchema = z
   })
   .strict();
 
-const TemplatePreviewItemSchema = z
-  .object({
-    item_key: z.string(),
-    kind: ArtifactKindNameSchema,
-    title: z.string(),
-    payload: z.record(z.string(), z.unknown()).nullable(),
-    payload_bytes: z.number().int().positive(),
-    definition_hash: DigestSchema.nullable().default(null),
-    input_vector_hash: DigestSchema.nullable().default(null),
-    warnings: z.array(z.record(z.string(), z.unknown())),
-    cites: z.array(z.string()),
-  })
-  .strict();
+const TemplatePreviewItemSchema = z.object({
+  item_key: z.string(),
+  kind: ArtifactKindNameSchema,
+  title: z.string(),
+  payload: z.record(z.string(), z.unknown()).nullable(),
+  payload_bytes: z.number().int().positive(),
+  definition_hash: DigestSchema.nullable().default(null),
+  input_vector_hash: DigestSchema.nullable().default(null),
+  warnings: z.array(z.record(z.string(), z.unknown())),
+  cites: z.array(z.string()),
+});
 
-export const TemplatePreviewReadSchema = z
-  .object({
-    schema_version: z.literal(1),
-    key: z.string(),
-    version: z.number().int().positive(),
-    hash: DigestSchema,
-    mode: BoardModeSchema,
-    items: z.array(TemplatePreviewItemSchema),
-    total_payload_bytes: z.number().int().positive(),
-    total_retained_points: z.number().int().min(0),
-    total_discovered_series: z.number().int().min(0),
-    renderer_profile: z.string().min(1),
-    renderer_build: z.string().min(1),
-    captured_at: DatetimeSchema,
-  })
-  .strict();
+export const TemplatePreviewReadSchema = z.object({
+  schema_version: z.literal(1),
+  key: z.string(),
+  version: z.number().int().positive(),
+  hash: DigestSchema,
+  mode: BoardModeSchema,
+  items: z.array(TemplatePreviewItemSchema),
+  total_payload_bytes: z.number().int().positive(),
+  total_retained_points: z.number().int().min(0),
+  total_discovered_series: z.number().int().min(0),
+  renderer_profile: z.string().min(1),
+  renderer_build: z.string().min(1),
+  captured_at: DatetimeSchema,
+});
 
 export type TemplateSlotType = z.infer<typeof TemplateSlotTypeSchema>;
 export type TemplateSlotRead = z.infer<typeof TemplateSlotReadSchema>;

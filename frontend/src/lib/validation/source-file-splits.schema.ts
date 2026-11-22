@@ -23,7 +23,7 @@ export const SourceFileSplitReceiptSchema = z.object({
   idempotency_key: z.string().min(1),
   status_code: z.number().int(),
   committed_at: DatetimeSchema,
-  result: z.object({ kind: z.literal('source_file_split'), id: UuidSchema }).strict(),
+  result: z.object({ kind: z.literal('source_file_split'), id: UuidSchema }),
 });
 
 const SplitSeriesSchema = z.object({
