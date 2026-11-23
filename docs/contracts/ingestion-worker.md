@@ -906,7 +906,7 @@ recover uploads still in flight after a reload.
 
 ## Lease deadlines on the database clock amendment (2026-11-07)
 
-Decided for #1868 under ADR-0010 rule 6. This amends "Lease and claim" and "Retry and
+Decided for #1868 under ADR-0010. This amends "Lease and claim" and "Retry and
 terminal states". The worker measures every lease and backoff deadline on the database
 clock, `statement_timestamp()`, never its host's clock. A claim takes a job whose
 `available_at` has passed on that clock, the reaper takes a running job whose

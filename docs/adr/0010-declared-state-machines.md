@@ -1,266 +1,71 @@
-# ADR-0010: Each state machine is declared once and enforced in the database
+# ADR-0010: Each status column has a declared list of moves, and the database refuses any other move
 
-Date: 2026-11-06, revised 2026-11-09 (#1981). Status: delivered for the machines under
-"Delivered shape"; not extended. The machines that exist only for job and containment
-machinery go with #1992 and #1993, and report export's with #1985.
+## Problem
 
-## Context
+A status column holds one state from a fixed list, such as the status of a run. A move
+changes it to a different state. `docs/evidence/2026-11-06-implicit-state-machines.md`
+found 47 such columns and values.
 
-`docs/evidence/2026-11-06-implicit-state-machines.md` found 47 state machines. One, the
-study lifecycle (`services/experiment_lifecycle.py`), has a transition table; the rest
-have at most a CHECK on the vocabulary. The failures fall into two classes.
+- Only the study status had a list of allowed moves, and two writers did not use it.
+- A `PATCH` could move a run from any status to almost any other. Four writers changed a
+  run status with no entry in the audit trail.
+- Some states had no exit. A job stayed in its state after its container was replaced,
+  and some queues had no worker.
+- Commands, workers, the corpus loader, migrations and plain SQL all write states. A
+  check in one code path does not stop the others.
 
-- **Illegal or unrecorded moves.** A run `PATCH` moves any status to any status
-  (`services/run_commands.py:68-108`), experiment writers bypass the study transition
-  table, four writers change a state without an audit row, and several read the state and
-  write it back without a fence.
-- **States with no exit.** A response attempt is stranded when the runtime container is
-  recreated (#1744), a scalar storage reservation is never released when the child dies
-  after a chunk install began (#1743), some queues have no worker, and a delegated
-  credential comes back to life when its authority returns (#1746).
-
-The strongest guard in the schema, `fermplot_guard_response_job` (revision 0023), refuses
-illegal moves on response jobs and did nothing for the second class: a guard can refuse a
-wrong move but cannot make a missing one happen.
-
-State is written by commands on the runners (ADR-0002, ADR-0003), by workers, by
-loaders (ADR-0007), by migrations, and through `setattr` and dict updates
-(`run_commands.py:89`, `api/endpoints/experiments.py:272`). The application role can write
-every table. The four job families take their row locks in different orders. Publishing a
-scientific response locks the file, then the capacity row, the budget, the reservation,
-the job and the attempt; finalizing an attempt locks the job and then the attempt.
+A database check refuses a wrong move, but it cannot make a missing move happen.
 
 ## Decision
 
-1. **One declaration per machine**, in the module that owns its vocabulary
-   (`core/run_status.py` for runs). It names the states, the allowed moves and the actor
-   each move needs, the columns each move also sets, and the shared predicates (terminal,
-   active, occupies a slot) as both Python and SQL. For each waiting state it names an
-   owner and a deadline. A machine whose state is a combination of nullable timestamps
-   (preparation admissions, delegated credentials) declares its
-   predicates and its owner and has no move table.
-2. **A move is one compare-and-set.** A `transition` helper checks the move against the
-   declaration, sets the columns the move also sets, adds the caller's fences (current
-   state, lease owner and token, revision) to the `WHERE`, and returns the fields before
-   and after. The command stages its one audit row from them, last (ADR-0009). Zero rows
-   matched is a typed refusal in a command. In a worker it is a no-op for a move made only
-   if the row is still in its state, and an abort for a move a publication requires. The
-   helper takes no locks, so each caller's lock order stands.
-3. **The database refuses a move the declaration does not list.** Each machine has its
-   own guard trigger, its allowed pairs written as literals in its migration, run
-   `BEFORE UPDATE OF` the state column and only when the value changes. Existing guards
-   stay. The actor a move needs is checked by the application only. A `core` test built
-   from each declaration makes every listed and every unlisted move against the database.
-   Rows a new constraint would refuse are corrected in the same revision or an earlier
-   one, because a `NOT VALID` CHECK still refuses an update of an old row.
-4. **An ORM write is checked where it happens.** An attribute hook on each declared state
-   column refuses an unlisted move before flush, so a write through `setattr` fails in its
-   writer's test, not only at the trigger.
-5. **Holding ends at proven release, and releasing is its own step.** Occupying a slot is
-   one predicate per machine. A resource an attempt held, such as a storage reservation or
-   a preparation slot, is released after the attempt's release commits, in a separate
-   transaction that takes the resource's locks in the resource's order. Reaching a
-   terminal state and proving the process exited are different moves with different
-   columns. An attempt is released only on evidence that its child exited
-   (`docs/contracts/scientific-response-jobs.md`); a heartbeat that stopped is not that
-   evidence.
-6. **Every waiting state has an owner.** The owner is either a process, which sweeps its
-   own states, or a human, in which case the state has no deadline. A sweep runs in the
-   process that owns the state, so an absent consumer shows as missing sweeps instead of
-   being covered by another process. Deadlines are compared with the database clock.
-   `make stuck-states` lists, without writing, rows past their deadline and rows whose
-   owner is absent.
-7. **A computed state has one function.** Credential liveness and session liveness are
-   each one SQL predicate on the database clock that every reader uses. Losing workspace
-   authority revokes the delegated credentials it backed, and an admin can revoke them.
-8. **The frontend takes vocabularies from the API.** State fields are `Literal` types in
-   the response schemas, so the golden OpenAPI snapshot carries each vocabulary and the
-   generated types refuse a state the backend does not declare. Polling a job goes
-   through one hook.
-9. **The scheme is not extended.** A state column it does not cover today is not brought
-   under it. A machine that exists only to guard job, attempt, lease or containment
-   machinery is removed with that machinery, not kept as a declaration or a guard trigger.
+- fermPlot declares the allowed moves of five status columns: runs, ingestion jobs,
+  uploaded files, studies and jobs. A declaration names the states, each move, who can
+  make it and the other columns that it sets.
+- A trigger in the database refuses each change of status that the declaration does not
+  list, whoever writes it. The application refuses the same move before it writes, and
+  only the application checks who makes the move.
+- A writer changes a status only if the status is still the one that it read.
+- A status column that already had its own trigger keeps it, because that trigger also
+  checks rules that a list of moves cannot express. fermPlot declares no more columns.
+- A session and a delegated credential have no list of moves. Each has one database
+  condition for "live", which every reader uses.
+- Each waiting state has an owner: a process or a person. A state that a person owns has
+  no deadline. Only the owner process clears its expired states.
+- Deadlines use the database clock. A read-only report lists each row past its deadline
+  and each row whose owner is absent.
+- A job keeps its slot until fermPlot confirms that its database work has ended.
+- The frontend keeps a copy of each list of states that it reads. A test compares the
+  copies with the API schema and fails when one differs.
 
-## Rejected alternatives
+Rule: `docs/contracts/state-machine-inventory.md`, "Declared".
 
-- **A state-machine library.** It guards only the callers that use it. Workers, loaders,
-  migrations and raw SQL also write.
-- **Event sourcing.** The audit ledger already records each move (ADR-0009), and deriving
-  state from it would put the ledger on the read path that ADR-0009 keeps it off.
-- **One generic trigger reading a table of allowed moves.** The application role can
-  write that table, it cannot express the timestamp machines or the response-job matrix,
-  and the trigger would read columns dynamically on every update of the busiest tables.
-- **A universal move function that sets the state and writes its own audit row.** The
-  guarded tables move other columns with the state (revision, attempt count, finish time,
-  failure code) and fence on owner and token. A second audit row per command breaks
-  ADR-0009's one row.
-- **Releasing what a holder held in the transaction that ends it.** Finalizing locks the
-  job and the attempt before the reservation, the reverse of publication's order.
-- **Fencing a runtime instance by its heartbeat and `pg_terminate_backend`.** A stopped
-  heartbeat does not prove the process exited, and the control engine opens a new
-  connection for each write, so ending a backend does not stop the process.
-- **A grep gate on state literals and assignments.** Writes through `setattr`, dict
-  updates and SQL `update()` pass it, and tests that set up states would trip it.
-- **One sweeper in the consumer loops.** A queue whose consumer is absent is one of the
-  states it would have to find.
+## Rejected options
+
+- **A state-machine library.** It checks only the code that calls it.
+- **Derive the state from the audit trail.** fermPlot does not read the audit trail to
+  show product data.
+- **One trigger that reads a table of allowed moves.** The application can write that
+  table. The trigger would also slow each update of the busiest tables.
+- **A move function that also writes an audit entry.** A command would then add two
+  entries, and ADR-0009 gives each command one entry.
+- **Put the owner and the deadline in the declaration.** Each owner check needs its own
+  SQL over other tables. The deadline would be a second copy of the policy that sets it.
+- **Free a slot when the heartbeat stops.** A stopped heartbeat does not show that the
+  database work stopped.
+- **One process that clears the expired states of all columns.** It would hide an absent
+  owner, which the report must show.
+- **One polling hook for all jobs in the frontend.** The pollers differ in interval and
+  in what a failed read does. They share one rule: poll only while the job is open.
 
 ## What would show it wrong
 
-- A machine whose moves cannot be written as listed pairs and the columns they set. It
-  gets a hand-written guard.
-- `make ci-scale` shows a guard trigger on ingestion jobs or measurements costs more than
-  the corpus load can bear.
-- A writer that needs more than one `transition` call for one move.
-- `make stuck-states` on alpha lists a row a month after its machine is declared.
+- A status column whose moves cannot be written as pairs of states.
+- `make ci-scale` shows that the trigger on ingestion jobs slows a corpus load too much.
+- A writer needs two moves for one change of status.
+- `make stuck-states` on alpha lists the same row for more than a month.
 
-## Reversibility
+## Cost to reverse
 
-Medium. Each machine's trigger is one revision and its declaration one module, so a
-machine can leave the scheme without the others. The release step and the sweeps change
-runtime behaviour and are undone machine by machine.
-
-## Frontend vocabularies and job polling (2026-11-07)
-
-This replaces rule 8's "the generated types refuse a state the backend does not declare"
-and "Polling a job goes through one hook".
-
-- **Vocabularies are pinned, not generated.** OpenAPI-to-Zod generation stays not done
-  (#886, F-39). Each frontend state vocabulary is a closed `z.enum`, and a test reads the
-  golden OpenAPI snapshot and checks that the vocabulary parses exactly the values the
-  snapshot allows (`frontend/src/lib/validation/__tests__/state-vocabularies.test.ts`).
-  Adding a value to a backend `Literal` and regenerating the snapshot fails that test
-  until the frontend takes the value.
-- **Each poller stops on its machine's terminal predicate.** The job pollers do not share
-  a hook. They differ in cadence (the active-tab interval, a fixed interval, a backoff
-  loop), in what a failed read does (stop, retry with backoff, keep the last data) and in
-  what a finished job settles (a callback, a cached read, a component outcome), and one of
-  them is not a query. What they share is the rule: a poller asks again only while the
-  job it watches is in a non-terminal state of the vocabulary the API declares for it.
-
-## Status filters (2026-11-07)
-
-A list's status or state query parameter is typed with its machine's vocabulary, so a
-value the machine does not declare is a `422`, never an empty or unfiltered page. The run
-list and facets, both ingestion lists and the study list
-take the enum; the artifact, artifact request and board `state` parameters keep their
-regex `pattern`. A frontend list
-that reads a status from its URL keeps an undeclared value as an applied filter that
-matches no row, shown in the filter chip that clears it, and never sends it to the API.
-
-## Open and terminal states, bounded status reads (2026-11-07)
-
-- **Each machine's open and terminal states are defined once.** They sit beside the
-  machine's vocabulary in `frontend/src/lib/validation/`, and every poller, button lock and
-  open-job list reads them from there. The vocabulary test checks that the two sets are
-  disjoint and together parse exactly the values the snapshot allows, so a new backend
-  state fails the test until it is classified as open or terminal.
-- **The curation reversal and run upload pollers give up after ten failed
-  reads in a row** (`boundedStatusRetry` in `frontend/src/features/upload/ingestion-polling.ts`).
-  Each keeps the last state it read, says the status could not be read, and offers a retry
-  that is disabled while it reads. A command whose job was last seen open stays locked.
-
-## Delivered shape (2026-11-07)
-
-This records where the delivery departs from rules 1, 2, 3, 5 and 6, and which machines
-it leaves implicit.
-
-- **Declared machines.** Runs (`core/run_status.py`), ingestion jobs and uploaded files
-  (`core/ingestion_status.py`), studies (`core/experiment_status.py`) and response jobs
-  (`core/response_job_status.py`) each have a `StateMachine` with a move table, an ORM
-  hook and a guard trigger. `guard_state_column` records each machine it guards, and
-  `backend/tests/test_status_machines.py` takes its machines from that record, makes every
-  listed and every unlisted move of each against the database, and checks that the guard
-  trigger itself refused each unlisted one.
-- **Locked writers assign the state column.** Run moves, study moves and the ingestion
-  moves of a leased attempt go through `transition()` (`services/run_status_moves.py`,
-  `services/experiment_lifecycle.py`, `services/attempt_lease.py`,
-  `services/ingestion_pipeline.py`). The response job claim, cancel, requeue and finish
-  (`workers/response_control.py`, `services/response_jobs.py`) and the ingestion claim,
-  reaper and operator retry (`workers/ingestion.py`, `_stage_retry` in
-  `api/endpoints/ingestion.py`) lock the row first, with `FOR UPDATE SKIP LOCKED` for a
-  claim or a sweep, and assign the column through the ORM. Upload moves
-  (`services/ingestion_artifacts.py`, `workers/ingestion.py`,
-  `workers/ingestion_result.py`, `db/corpus/loader.py`) run in the transaction of the job
-  that owns the upload. The lock is the fence a compare-and-set would add; the ORM hook and the guard
-  trigger still check each pair.
-- **Timestamp machines declare predicates only.** Sessions (`session_live`,
-  `core/auth.py`) and delegated credentials (`delegated_credential_live`,
-  `core/delegated_credentials.py`) have no move table. The response and materialization attempt guards are hand-written: a request has
-  one unreleased attempt, cancellation and exit proof are written once, a lease only moves
-  forward, and a finished attempt does not change.
-- **The response job guard stays hand-written.** `fermplot_guard_response_job` also
-  checks that each update advances the control revision by one and that only the claim
-  changes the attempt count (revision `response_count_20261107_01`), which literal pairs
-  cannot express. Besides the moves `RESPONSE_JOB` declares, it accepts an update that
-  keeps the state, such as a cancel request on a running job, as every machine's guard
-  does.
-- **Migrations refuse rather than correct.** Revisions 0053, 0056, 0063 and 0064 add
-  their constraint over the stored rows, so a row that breaks it stops the upgrade
-  instead of being corrected as rule 3 says. Every writer obeyed each rule before its
-  constraint shipped, and on 2026-11-07 every preflight count on alpha, at revision 0047,
-  was 0 for each revision through 0067. A correcting step would have had to choose which
-  of two applied reversals, or which unit state, was right.
-- **A preparation slot is released in its attempt's transaction.** A storage reservation
-  is released after the attempt's release commits, as rule 5 says. A preparation admission
-  is finished in the same transaction as its preview or materialization attempt's release
-  (`workers/preview_control.py`, `workers/artifact_control.py`), after the attempt row.
-  Every path that locks both locks the attempt first, so the shared transaction cannot
-  deadlock, and a separate step would leave the slot counted live until `expires_at` if
-  the process died between the two commits.
-- **Owners and deadlines are not fields on `StateMachine`.** Each machine's owner check
-  and deadline live in its finder in `db/stuck_states.py` (`MACHINES`), which reads each
-  deadline from the policy that sets it (`core/attempt_policies.py`, the reservation
-  sweep, the admission expiry). An owner is a different
-  thing per machine (a runtime boot and PID namespace, an advisory lock, a worker
-  heartbeat, an active ingestion job) and checking it needs SQL over other tables; a
-  deadline on the declaration would be a second copy of the policy.
-- **Some deadlines are reported, not swept.** Queued response jobs and materialization
-  requests have no sweeper. `make stuck-states` lists one that has
-  waited one wall deadline plus one lease while its runtime claimed nothing in that same
-  window, so an absent consumer shows in the report instead of being covered by another
-  process. An attempt whose child exit cannot be proven stays unreleased and listed,
-  and its job is not failed. `docs/ops/stuck-states.md` names each machine's checks.
-
-`docs/contracts/state-machine-inventory.md` lists the machines this delivery leaves
-implicit, with what enforces each and why it has no declaration.
-
-## Release exceptions and clocks (2026-11-08)
-
-This records one more departure from rule 5 and which clock each rule reads.
-`docs/contracts/state-machine-inventory.md` places every machine in
-`docs/evidence/2026-11-06-implicit-state-machines.md`.
-
-- **A response child abandons its own unsealed reservation.** When a scalar attempt fails
-  before its publication commits, `workers/response_child.py` abandons its storage
-  reservation in its `finally` block, before the supervisor releases the attempt.
-  `release_scientific_reserve` takes the locks `store_scientific_chunk` holds, so it
-  cannot interleave with a chunk write, and any later write finds the reservation
-  inactive and is refused. A reservation with an unsettled chunk install is left active
-  for `reconcile_scalar_reservations`, which abandons it only after the attempt's release
-  is older than its cutoff. A child that dies before its `finally` runs leaves the
-  reservation to that sweep, which is the order rule 5 gives.
-- **Clocks.** `core/clock.py` names one function per use. `statement_time()` is
-  `statement_timestamp()` in SQL: lease and deadline predicates and the columns a
-  declared move sets (`RESPONSE_JOB`'s finish and cancel stamps). `database_now(db)`
-  reads `clock_timestamp()` after the writer's locks, or the writer's SQL calls it, for a
-  stamp that must not predate them: claims, heartbeats, finish and release of response and ingestion
-  attempts. `transaction_now(db)` is `now()`, one instant for every check and stamp in a
-  transaction (delegated credential issue and revocation). `utc_now()` is the application
-  clock and is never compared with a deadline. A response, materialization or preview
-  supervisor reads the database clock once after its claim, counts the remaining wall
-  time from it as a `monotonic()` deadline, and hands its child that deadline as a
-  `CLOCK_MONOTONIC` instant (`docs/contracts/scientific-response-jobs.md`, "Remaining
-  wall time on the database clock"). Materialization, preview, storage-reservation and credential last-use
-  stamps come from the database clock too. The application clock
-  is left on stamps nothing compares (archive and decision times, corpus timings) and on
-  the expiry inside a signed invite or reset link, which has no row to stamp.
-
-## The scalar reservation sweep runs in the ingestion worker (2026-11-08)
-
-Decided under rule 6, which says a sweep runs in the process that owns the state. A
-response child creates and abandons its own scalar storage reservation, but the sweep
-that settles one its child left behind, `reconcile_scalar_reservations`, runs in the
-ingestion worker's reservation sweep (`services/reservation_sweep.py`) beside the upload
-reconciler. A stopped ingestion worker therefore leaves aged scalar reservations, and
-`make stuck-states` lists each as a `storage_reservation` row past its deadline
-(`docs/ops/stuck-states.md`), so an absent sweeper still shows in the report.
+Medium. Each declared column has one declaration and one trigger, so one column can stop
+being declared without the others. The owner checks change runtime behavior, and each is
+removed separately.
