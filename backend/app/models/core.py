@@ -133,7 +133,7 @@ class ValueCondition(StrEnum):
 
     Only ``FINITE`` carries a numeric value; every other condition is an unavailable
     observation that breaks plot continuity (``docs/contracts/run-data.md``, "Unavailable
-    observation amendment (2026-10-15)").
+    observations").
     """
 
     FINITE = "finite"

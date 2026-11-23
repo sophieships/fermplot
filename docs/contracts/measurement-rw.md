@@ -13,7 +13,7 @@ The repo already has a staged flow of raw → normalized → curated measurement
 
 - **Run detail:** read channel rows with point overrides applied
 - **Comparison and bulk data:** read channel rows with point overrides applied
-- **Export:** read channel rows with point overrides applied for user-facing values (`run-data.md`, "Acquisition series and prepared bundles amendment")
+- **Export:** read channel rows with point overrides applied for user-facing values (`run-data.md`, "Run export bundle")
 - **Quality review:** read channel rows with point overrides applied ("Quality review listing amendment")
 
 Channel rows with point overrides applied are the public source of truth.
@@ -489,7 +489,7 @@ Nothing else is stored, because curation changes nothing else:
 - **Value condition.** An edit writes a finite number and an unavailable point cannot be
   edited, so a finite point stays finite. A point's value condition is always its channel's.
 - **Exclusion.** A point is excluded by its quality: `bad` is outside the default quality
-  set (`docs/contracts/run-data.md`, "Delivered quality semantics (2026-09-04)"). There is
+  set (`docs/contracts/run-data.md`, "Quality selection"). There is
   no second exclusion state.
 - **Text and JSON values.** Channel rows are numeric.
 - `add_deviation_note` and `remap_metric` set no point field and hold no override.

@@ -20,7 +20,7 @@ const ASSAY_FLAGGED_MARKER_PX = 14;
 /**
  * One marker per non-good quality. `bad` needs its own symbol, not only its own hover row:
  * the diagnostic view draws it beside `suspect` in the same slot colour
- * (`docs/contracts/run-data.md`, "Delivered quality semantics").
+ * (`docs/contracts/run-data.md`, "Quality selection").
  */
 export const FLAGGED_MARKER_SYMBOLS = [
   { quality: 'suspect', symbol: 'circle', label: 'suspect' },

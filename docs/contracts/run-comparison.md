@@ -212,7 +212,7 @@ diagnostic request, and `"quality": []` is a `422` rather than an unfiltered
 read. `RunComparisonResponse.quality_filter` is the applied set in canonical
 vocabulary order, always present: the echoed `request.quality` is `null` on a
 default read, so it is not what a client reads to tell a default read from a
-diagnostic one. See "Delivered quality semantics (2026-09-04)" in
+diagnostic one. See "Quality selection" in
 `docs/contracts/run-data.md`.
 
 ## Amendment — 2026-09-04: delivered single-frame alignment
