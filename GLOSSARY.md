@@ -120,8 +120,8 @@ fermPlot does not mix the observations of two acquisitions. Example: two pH prob
 one vessel give two acquisitions, and fermPlot shows them as two series.
 
 **Technical replicate**:
-A second measurement of the same material. The fermentation is not repeated: only the
-measurement is. Examples:
+A second measurement of the same material. Nobody repeats the fermentation. A person or
+an instrument repeats only the measurement. Examples:
 
 - three injections from one HPLC vial;
 - an OD measurement that a person repeats on one sample;
@@ -148,8 +148,8 @@ The facts that show why fermPlot gave a channel its unit.
 
 **Layout profile**:
 A description of how to read one lab file. It gives the facts that the file does not make
-clear: its container, its header, its units, its number format and the purpose of each
-column.
+clear. These are its container, its header, its units, its number format and the purpose
+of each column.
 
 **Source profile**:
 The rules that a workspace keeps for one type of lab file: a layout profile and,
