@@ -87,9 +87,9 @@ never read a stored row; the ingestion pipeline builds the arrays and applies th
 ## Quality review listing
 
 The quality review listing, `GET /api/data/normalized`, returns the stored readings of
-one run. It gives one entry, with its source cell, for each reading of each channel row. It
-leaves out a reading that has no elapsed time or does not pass the filters of the
-request.
+one run. It gives one entry, with its source cell, for each reading of each channel
+row. It leaves out a reading that has no elapsed time or does not pass the filters of
+the request.
 `value_numeric`, `quality` and `validation_flags` are the values that ingestion stored.
 The `quality` filter applies to that quality. `curated_value_numeric` and
 `curated_quality` give the same reading with its overrides applied. A curation target
