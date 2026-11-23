@@ -1,7 +1,8 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback } from 'react';
 import { PANEL_CHART_HEIGHT_PX } from '@/components/charts/metric-panel-option';
+import { useMatchingPreview } from '@/hooks/use-matching-preview';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { useChartTheme } from '@/lib/chart-theme';
 import {
@@ -21,53 +22,50 @@ export const PREVIEW_RENDER: EvidenceRenderOptions = {
   profile: RENDERER_PROFILE,
 };
 
-export type ArtifactPreview =
+type ArtifactPreview =
   | { rendering: ArtifactRendering; reason: null }
   | { rendering: null; reason: string };
 
-/** Prepares one specification without saving it and renders the payload that comes back. */
-export function useArtifactPreview() {
-  const theme = useChartTheme();
-  const [preview, setPreview] = useState<ArtifactPreview | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+type PreviewOutcome = { preview: ArtifactPreview; error: null } | { preview: null; error: string };
 
-  const run = useCallback(
-    async (spec: ArtifactSpec, title: string) => {
-      setError(null);
-      setBusy(true);
+/**
+ * Prepares one specification without saving it and renders the payload that comes back. The
+ * preview is shown only while `current` is the specification it was prepared from.
+ */
+export function useArtifactPreview(current: ArtifactSpec | null) {
+  const theme = useChartTheme();
+
+  const prepare = useCallback(
+    async (spec: ArtifactSpec, signal: AbortSignal): Promise<PreviewOutcome> => {
       try {
-        const read = await artifactsAPI.preview(spec);
+        const read = await artifactsAPI.preview(spec, { signal });
         const result = renderStoredPayload(
           read.payload,
-          title,
+          spec.title,
           { ...PREVIEW_RENDER, theme },
           read.renderer_build
         );
-        setPreview(
-          result.supported
+        return {
+          preview: result.supported
             ? { rendering: result.rendering, reason: null }
-            : { rendering: null, reason: result.reason }
-        );
+            : { rendering: null, reason: result.reason },
+          error: null,
+        };
       } catch (failure) {
-        setPreview(null);
-        setError(
-          refusalMessage(
-            failure,
-            'This definition was refused: nothing was prepared. Check the selection and its budgets.'
-          ) ?? 'The preview could not be prepared. Nothing was saved.'
-        );
-      } finally {
-        setBusy(false);
+        return {
+          preview: null,
+          error:
+            refusalMessage(
+              failure,
+              'This definition was refused: nothing was prepared. Check the selection and its budgets.'
+            ) ?? 'The preview could not be prepared. Nothing was saved.',
+        };
       }
     },
     [theme]
   );
 
-  const clear = useCallback(() => {
-    setPreview(null);
-    setError(null);
-  }, []);
+  const { result, busy, run } = useMatchingPreview(current, prepare);
 
-  return { preview, error, busy, run, clear };
+  return { preview: result?.preview ?? null, error: result?.error ?? null, busy, run };
 }

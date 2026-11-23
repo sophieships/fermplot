@@ -12,6 +12,7 @@ import {
   ScientificSpecV1Schema,
   type SourceKind,
 } from '@/lib/validation/experiment-responses.schema';
+import { sortedJson } from '@/lib/sorted-json';
 import type { PreparedBatch } from './design-drafts';
 
 export type MetricChoice = {
@@ -332,17 +333,7 @@ export function rateAuthoringError(
     : 'This rate fit, input basis and output unit need a current reviewed approval. Reload the catalog or choose an available rate.';
 }
 
-function sortedJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(sortedJson).join(',')}]`;
-  if (value && typeof value === 'object')
-    return `{${Object.keys(value as Record<string, unknown>)
-      .sort()
-      .map((key) => `${JSON.stringify(key)}:${sortedJson((value as Record<string, unknown>)[key])}`)
-      .join(',')}}`;
-  return JSON.stringify(value);
-}
-
-export function sameSpec(a: ScientificSpecV1, b: ScientificSpecV1): boolean {
+function sameSpec(a: ScientificSpecV1, b: ScientificSpecV1): boolean {
   return sortedJson(a) === sortedJson(b);
 }
 

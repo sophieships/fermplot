@@ -4,8 +4,8 @@ const DESCRIPTION = [
   'functions, satisfies the rule:',
   '(1) a `throw` statement;',
   '(2) a call to `reject`, which settles the surrounding promise with the failure;',
-  '(3) a call to `logError`, `toast.error`, `getApiErrorMessage`, `runWriteErrorMessage` or',
-  '`refusalMessage`, as a bare identifier or as the property of a member call;',
+  '(3) a call to `logError`, `toast.error`, `getApiErrorMessage`, `runWriteErrorMessage`,',
+  '`refusalMessage` or `previewRefusal`, as a bare identifier or as the property of a member call;',
   '(4) a call to an error-state setter, an identifier or member property matching',
   '/^set([A-Z][A-Za-z0-9]*)?(Error|Errors|Failure|Failed|Refusal)$/ — `setError`,',
   '`setShareError`, `setCopyFailed`;',
@@ -16,7 +16,13 @@ const DESCRIPTION = [
   'a `.catch()` whose argument is not a function literal is not checked.',
 ].join(' ');
 
-const MESSAGE_HELPERS = new Set(['getApiErrorMessage', 'runWriteErrorMessage', 'refusalMessage', 'logError']);
+const MESSAGE_HELPERS = new Set([
+  'getApiErrorMessage',
+  'runWriteErrorMessage',
+  'refusalMessage',
+  'previewRefusal',
+  'logError',
+]);
 const ERROR_SETTER = /^set([A-Z][A-Za-z0-9]*)?(Error|Errors|Failure|Failed|Refusal)$/;
 const FAILURE_WORDS = new Set(['error', 'failed', 'unavailable', 'refused']);
 const FAILURE_PROPERTIES = new Set(['error', 'failure', 'refusal']);

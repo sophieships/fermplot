@@ -31,6 +31,11 @@ FROM deps AS builder
 ENV NODE_ENV=production
 COPY . .
 
+# The named context `golden` is docs/contracts/fixtures/golden; /docs beside /app keeps the
+# generator's repository-relative path to the snapshot valid.
+COPY --from=golden openapi.json /docs/contracts/fixtures/golden/openapi.json
+RUN node scripts/generate-api-types.mjs
+
 # NEXT_PUBLIC_* is inlined at compile time, so each value must arrive as a build arg (#491).
 # An unpassed arg becomes "" in the ENV block below, so readers treat empty as absent (`||`, never `??`).
 # scripts/check-next-public-args.sh keeps this list matched to frontend/src, PUBLISH_ENV_VARS and .env.publish.example.
