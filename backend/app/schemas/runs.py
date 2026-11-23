@@ -25,9 +25,9 @@ from app.schemas.common import (
     StrictNumber,
     TimestampText,
 )
-from app.schemas.metrics import MeasurementCategoryType
+from app.core.measurement_category import MeasurementCategoryType
 from app.schemas.samples import AssayResultRead, SampleRead
-from app.services.run_data_revisions import DataRevision, RunDataRevision, parse_data_revision_wire
+from app.schemas.data_revision import DataRevision, RunDataRevision, parse_data_revision_wire
 from app.schemas.series import ObservationOrigin, SeriesDescriptor, SeriesRepresentation
 
 RunComparisonAlignmentMode = Literal["relative", "absolute"]
@@ -725,24 +725,6 @@ class ProcessPhaseCreate(BaseModel):
             raise ValueError("phase_type must not be empty")
         return normalized
 
-    @model_validator(mode="after")
-    def _validate_interval(self) -> "ProcessPhaseCreate":
-        if (
-            self.start_event_id is None
-            and self.start_ts_utc is None
-            and self.start_time_hours is None
-        ):
-            raise ValueError(
-                "process phase requires start_event_id, start_ts_utc, or start_time_hours"
-            )
-        _validate_phase_range(
-            self.start_ts_utc,
-            self.end_ts_utc,
-            self.start_time_hours,
-            self.end_time_hours,
-        )
-        return self
-
 
 class ProcessPhaseUpdate(BaseModel):
     """Schema for updating a process phase interval."""
@@ -769,12 +751,6 @@ class ProcessPhaseUpdate(BaseModel):
     def _validate_fields_present(self) -> "ProcessPhaseUpdate":
         if not self.model_fields_set:
             raise ValueError("at least one process phase field must be provided")
-        _validate_phase_range(
-            self.start_ts_utc,
-            self.end_ts_utc,
-            self.start_time_hours,
-            self.end_time_hours,
-        )
         return self
 
 
@@ -784,23 +760,6 @@ class ProcessPhaseListResponse(BaseModel):
     run_id: str
     phases: list[ProcessPhaseRead]
     total: int
-
-
-def _validate_phase_range(
-    start_ts_utc: Optional[datetime],
-    end_ts_utc: Optional[datetime],
-    start_time_hours: Optional[float],
-    end_time_hours: Optional[float],
-) -> None:
-    """Validate absolute and relative phase interval order."""
-    if start_ts_utc is not None and end_ts_utc is not None and end_ts_utc < start_ts_utc:
-        raise ValueError("end_ts_utc must be greater than or equal to start_ts_utc")
-    if (
-        start_time_hours is not None
-        and end_time_hours is not None
-        and end_time_hours < start_time_hours
-    ):
-        raise ValueError("end_time_hours must be greater than or equal to start_time_hours")
 
 
 RunDataResponse.model_rebuild()

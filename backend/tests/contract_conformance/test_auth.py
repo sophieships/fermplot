@@ -165,7 +165,6 @@ def test_pin_disabled_session(operation, auth_world, api_client, monkeypatch):
     check_case(operation.Case(**kwargs), api_client(raise_server_exceptions=False))
 
 
-@pytest.mark.xfail(strict=True, reason="#1563: password policy detail is an object")
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS
                                       if op.method == "post" and op.path in {
                                           "/api/auth/accept-invite", "/api/auth/password-reset"}])
@@ -176,7 +175,6 @@ def test_pin_password_policy(operation, auth_world, api_client):
     check_case(case, api_client(raise_server_exceptions=False))
 
 
-@pytest.mark.xfail(strict=True, reason="#1555: malformed workspace selector detail is an object")
 @pytest.mark.parametrize("mode", ["jwt", "disabled"])
 def test_pin_workspace_selector(mode, auth_world, api_client, monkeypatch):
     """An authenticated me request with an invalid selector has an incompatible 422 body."""

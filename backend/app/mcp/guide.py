@@ -17,14 +17,9 @@ import httpx2 as httpx
 
 from app.mcp import ADAPTER_NAME, ADAPTER_VERSION
 from app.mcp.client import ROUTES, FermplotApi
+from app.mcp.refusals import REPAIR_HINTS
 from app.mcp.settings import AdapterSettings, DelegatedCredential
-from app.mcp.tools import (
-    REPAIR_HINTS,
-    SDK_PROTOCOL_VERSION,
-    SDK_VERSION,
-    TOOL_ROUTES,
-    build_server,
-)
+from app.mcp.tools import SDK_PROTOCOL_VERSION, SDK_VERSION, TOOL_ROUTES, build_server
 
 GUIDE_FILE = "agent-guide.md"
 TOOLS_FILE = "tools.json"
@@ -106,18 +101,52 @@ def render_guide(manifest: dict[str, Any]) -> str:
         "",
         "1. `get_capabilities` to learn the credential's ceiling and restriction.",
         "2. `find_experiments` (workspace credentials) and `find_runs` for stable ids.",
-        "3. `list_templates`, then `preview_evidence` with complete bindings; repair any 422",
-        "   using its `code`, `slots` and `repair` fields and preview again.",
-        "4. `query_science` for the same bounded reads the workbench UI performs.",
-        "5. `create_draft_evidence` with a fresh `draft_key` (a UUID) and keep it. Keys are",
-        "   scoped to the human who minted the credential, not to your process: two agents",
-        "   acting for the same human must never share a key prefix, or one replays the",
-        "   other's board (same bindings) or is refused (`idempotency_key_mismatch`).",
-        "6. If the response is lost or unsettled (`response_lost`, `command_busy`, a gateway",
-        "   5xx), `get_operation` with that key replays the retained receipt. A draft answered",
+        "3. `query_science` for the same bounded reads the workbench UI performs.",
+        "4. Draft from a template: `list_templates`, then `preview_evidence` with complete",
+        "   bindings, then `create_draft_evidence`. Or compose: `preview_artifact` then",
+        "   `create_draft_artifact` for each chart, table, KPI and narrative, then",
+        "   `create_draft_board` (see Drafting artifacts and boards). Repair any 422 using its",
+        "   `code`, `detail` and `repair` fields and preview again.",
+        "5. Give every create a fresh `draft_key` (a UUID) and keep it. Keys are scoped to the",
+        "   human who minted the credential, not to your process: two agents acting for the",
+        "   same human must never share a key prefix, or one replays the other's draft (same",
+        "   arguments) or is refused (`idempotency_key_mismatch`).",
+        "6. If the response is lost or unsettled (`response_lost`, `command_busy`, a 5xx),",
+        "   `get_operation` with that key replays the retained receipt. A draft answered",
         "   `401 invalid_token` may have committed: restart the adapter with a new credential",
-        "   and repeat `create_draft_evidence` with the same key and bindings.",
+        "   and repeat the same create call with the same key and arguments.",
         "7. Hand the `human_link` to the scientist, who reviews and publishes; no tool does.",
+        "   `get_compare_link` returns a link that opens a run cohort on the Compare page.",
+        "",
+        "## Drafting artifacts and boards",
+        "",
+        "Each artifact `spec` names its `kind` and the query behind it:",
+        "",
+        "- `timeseries:v1`: an overlay chart. `query` is a `series` query, the shape",
+        "  `query_science` takes: explicit `run_ids` and `metric_ids`, with optional",
+        "  `phase_filter`, `event_anchor`, window and quality filters.",
+        "- `response_table:v1`: one page of a study's response matrix. `query` is a `table`",
+        "  query: `experiment_id`, optional `response_ids`, matrix controls and sort.",
+        "- `kpi:v1`: one statistic of one response. `query` is a `table` query without",
+        "  matrix controls, and `response_id` is among the responses it selects. `statistic`",
+        "  is `run_count`, `minimum`, `median`, `maximum`, `mean`, `eligible_count`,",
+        "  `candidate_count` or a range count; a range count needs `block_label`, and a",
+        "  `sample_role` takes only a descriptive statistic.",
+        "- `markdown:v1`: a narrative of heading, paragraph and list blocks. A `citation`",
+        "  node names a saved `materialization_id`: the `head_materialization_id` that",
+        "  `create_draft_artifact` or `find_artifacts` reports.",
+        "",
+        "Board items need rendered evidence: place only an artifact whose",
+        "`head_materialization_id` is set, as every create through this adapter leaves it.",
+        "An item is `current` (it follows the artifact head) or `pinned` to one",
+        "`pinned_materialization_id`; in `grid` mode `layout` sets its column and row span.",
+        "",
+        "Citations must name materializations the board pins. A `markdown:v1` item lists one",
+        "`citations` entry per materialization its narrative cites, no more and no fewer.",
+        "Each entry's `evidence_item_key` is the `item_key` of the item on the same board",
+        "that shows the cited artifact, so the cited chart, table or KPI is placed too.",
+        "",
+        "No tool edits a board. To revise, draft new artifacts and a new board.",
         "",
         "## Routes",
         "",
@@ -131,12 +160,13 @@ def render_guide(manifest: dict[str, Any]) -> str:
         annotations = tool.get("annotations", {})
         read_only = annotations.get("readOnlyHint", False)
         idempotent = annotations.get("idempotentHint", read_only)
+        routes = manifest["tool_routes"][tool["name"]]
         lines += [
             f"### `{tool['name']}`",
             "",
             tool["description"],
             "",
-            f"Routes: {', '.join(f'`{op}`' for op in manifest['tool_routes'][tool['name']])}.",
+            f"Routes: {', '.join(f'`{op}`' for op in routes) or 'none'}.",
             f"Read-only: {str(read_only).lower()}; idempotent: {str(idempotent).lower()}.",
             "",
             "Arguments:",

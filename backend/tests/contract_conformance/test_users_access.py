@@ -192,7 +192,6 @@ def test_pin_missing_resource(key, access_world):
     check_case(operation.Case(**kwargs), access_world.client)
 
 
-@pytest.mark.xfail(strict=True, reason="#1606 contract-conformance body-schema: token validation envelope")
 def test_pin_token_validation(access_world):
     """Pin the token route's response envelope for a schema-invalid body."""
     operation = next(op for op in OPERATIONS if op.path == "/api/api-tokens" and op.method.upper() == "POST")

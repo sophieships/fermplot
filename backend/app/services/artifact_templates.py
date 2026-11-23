@@ -15,10 +15,11 @@ from fastapi import HTTPException
 from pydantic import TypeAdapter
 from sqlalchemy.orm import Session
 
+from app.core.board_limits import BOARD_ITEM_LIMIT
 from app.core.clock import utc_now
 from app.kernel.wire import NO_STORE
 from app.db.database import SCIENTIFIC_READ_TIMEOUT_MS, engine, scientific_read_session
-from app.models.domain import ARTIFACT_PAYLOAD_BYTES, BOARD_ITEM_LIMIT, Artifact
+from app.models.domain import ARTIFACT_PAYLOAD_BYTES, Artifact
 from app.schemas.artifact_templates import TemplateBindings
 from app.schemas.artifacts import ArtifactSpec, KpiSpec, TimeseriesSpec
 from app.schemas.auth import Principal

@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, MutableMapping
+from collections.abc import Mapping, MutableMapping, Sequence
 from dataclasses import dataclass
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 from uuid import UUID
 
 from app.core.env import env_float
@@ -144,3 +144,10 @@ class AdapterSettings:
     def board_link(self, board_id: UUID) -> str:
         """Return the human deep link to one draft board on the configured app origin."""
         return f"{self.app_origin}/boards/{board_id}"
+
+    def compare_link(self, run_ids: Sequence[UUID], metric_codes: Sequence[str]) -> str:
+        """Return the human Compare link for a run cohort and, optionally, its metrics."""
+        params = {"runs": ",".join(str(run_id) for run_id in run_ids)}
+        if metric_codes:
+            params["metrics"] = ",".join(metric_codes)
+        return f"{self.app_origin}/analytics/compare?{urlencode(params)}"

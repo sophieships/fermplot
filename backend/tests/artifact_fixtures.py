@@ -78,8 +78,11 @@ def _put(client, experiment_id, path, body):
     )
 
 
-def build_study(client, engine, actor, catalogue, tmp_path) -> Study:
-    """Create two planned, bound runs with verified observation sources."""
+def build_study(client, engine, actor, catalogue, tmp_path, run_values=RUN_VALUES) -> Study:
+    """Create one planned, bound run per value series (two by default), with verified sources.
+
+    The first run is the control unit's and every later run a treatment unit's.
+    """
     created = client.post(
         "/api/experiments",
         headers={"Idempotency-Key": str(uuid4())},
@@ -88,14 +91,17 @@ def build_study(client, engine, actor, catalogue, tmp_path) -> Study:
     assert created.status_code == 201, created.text
     experiment_id = UUID(created.json()["result"]["id"])
 
+    labels = [("Control", "control"), ("Treatment", "treatment")] + [
+        (f"Treatment {number}", "treatment") for number in range(3, len(run_values) + 1)
+    ]
     units = _put(
         client,
         experiment_id,
         "design-units",
         {
             "units": [
-                {"label": "Control", "sample_role": "control", "position": 1},
-                {"label": "Treatment", "sample_role": "treatment", "position": 2},
+                {"label": label, "sample_role": role, "position": position}
+                for position, (label, role) in enumerate(labels[: len(run_values)], start=1)
             ]
         },
     )
@@ -105,7 +111,7 @@ def build_study(client, engine, actor, catalogue, tmp_path) -> Study:
     run_ids = []
     with Session(engine) as db:
         metric = db.get(MeasurementType, catalogue["metric_id"])
-        for index, values in enumerate(RUN_VALUES):
+        for index, values in enumerate(run_values):
             run = Run(
                 id=uuid4(),
                 workspace_id=DEVELOPMENT_SANDBOX_ID,

@@ -4,6 +4,7 @@
 Backend tests are selected through a static import graph over ``app.*``/``scripts.*``;
 frontend tests through relative and ``@/`` imports under ``frontend/src``. A selection
 over its cap, or one the graphs cannot classify, runs static checks and ``core`` only.
+The test files the diff adds or edits run in both cases, outside the caps.
 Uncommitted changes count. ``--gate`` runs a sensitive diff's full lanes instead.
 """
 
@@ -132,6 +133,25 @@ def is_frontend_test(path: str) -> bool:
     return path.endswith((".test.ts", ".test.tsx"))
 
 
+def changed_test_files(paths: list[str]) -> tuple[list[str], list[str]]:
+    """Return the diff's (backend, frontend) test files that exist and pytest or vitest collects."""
+    backend: list[str] = []
+    frontend: list[str] = []
+    for raw in paths:
+        path = Path(raw)
+        if not (REPO_ROOT / raw).is_file():
+            continue
+        if raw.startswith("backend/tests/") and path.suffix == ".py" and (
+            path.name.startswith("test_") or path.stem.endswith("_test")
+        ):
+            backend.append(raw)
+        elif (raw.startswith("frontend/src/") and is_frontend_test(raw)) or (
+            path.parent == Path("frontend/eslint-rules") and raw.endswith(".test.mjs")
+        ):
+            frontend.append(raw)
+    return sorted(backend), sorted(frontend)
+
+
 def select_frontend_tests(paths: list[str], graph: dict[str, set[str]]) -> tuple[list[str], bool]:
     """Return (test files, fail_open) for a list of changed frontend paths."""
     selected: set[str] = set()
@@ -185,14 +205,20 @@ def gate_plan(
     notes: list[str] = []
     if any(path.startswith(DEPENDENCY_FILES) for path in paths):
         lanes.append("ci-security")
+    changed_backend, changed_frontend = changed_test_files(paths)
     backend_paths = [p for p in paths if p.startswith("backend/")]
     selected, fail_open = select_backend_tests(backend_paths, backend) if backend_paths else ([], False)
     selected = sorted({*selected, *script_tests(paths)})
     if fail_open:
-        notes.append("backend change the import graph cannot classify: core only")
+        notes.append(
+            "backend change the import graph cannot classify: core and the diff's test files only"
+        )
         selected = []
     elif len(selected) > BACKEND_SELECTION_CAP:
-        notes.append(f"{len(selected)} backend test files exceed the cap of {BACKEND_SELECTION_CAP}: core only")
+        notes.append(
+            f"{len(selected)} backend test files exceed the cap of {BACKEND_SELECTION_CAP}: "
+            "core and the diff's test files only"
+        )
         selected = []
     # Over the cap or not, a scientific input change runs the baselines and analysis
     # scoring it can move, and a route change runs the strict-xfail pins it can flip.
@@ -204,6 +230,7 @@ def gate_plan(
         *scientific_regression_tests(paths, backend),
         *analysis_scoring_tests(paths, backend),
         *conformance,
+        *changed_backend,
     })
     lanes += ["test-unit", "test-integration"]
     classified, unknown = classify_paths(paths)
@@ -215,14 +242,18 @@ def gate_plan(
     )
     frontend_tests = sorted({*frontend_tests, *golden_reader_tests(paths, frontend)})
     if fail_open:
-        notes.append("frontend change the import graph cannot classify: static checks only")
+        notes.append(
+            "frontend change the import graph cannot classify: "
+            "static checks and the diff's test files only"
+        )
         frontend_tests = []
     elif len(frontend_tests) > FRONTEND_SELECTION_CAP:
         notes.append(
             f"{len(frontend_tests)} frontend test files exceed the cap of {FRONTEND_SELECTION_CAP}: "
-            "static checks only"
+            "static checks and the diff's test files only"
         )
         frontend_tests = []
+    frontend_tests = sorted({*frontend_tests, *changed_frontend})
     if frontend_tests:
         lanes.append("test-frontend")
     if unknown:

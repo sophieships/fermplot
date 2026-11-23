@@ -19,6 +19,7 @@ from starlette.requests import Request
 from app.core import performance
 from app.core.auth_config import AuthMode, get_auth_mode, verify_api_key
 from app.core.quality import DEFAULT_QUALITY_FILTER
+from app.kernel.refusals import Refusal
 from app.main import app
 from app.models.domain import Measurement, Run
 from app.schemas.auth import Principal, WorkspaceAccess
@@ -32,7 +33,7 @@ from app.schemas.runs import (
     RunUpdate,
 )
 from app.api.endpoints.runs import get_run
-from app.services.run_data_revisions import parse_data_revision_wire
+from app.schemas.data_revision import parse_data_revision_wire
 from app.models.domain import CHANNEL_QUALITY_CODES
 from app.services.channel_fetch import NO_INSTANT
 from app.services.channel_series import (
@@ -1270,9 +1271,10 @@ class TestRunEndpointsWithMocks:
         )
 
         assert response.status_code == 422
-        assert response.json()["detail"] == (
-            "quality must be one of: good, suspect, bad (got 'questionable')"
-        )
+        assert response.json()["detail"] == {
+            "code": "invalid_quality_filter",
+            "message": "quality must be one of: good, suspect, bad (got 'questionable')",
+        }
 
     def test_compare_runs_returns_sparse_real_measurements(self):
         from app.api.endpoints.runs import compare_runs
@@ -1841,14 +1843,14 @@ class TestRunEndpointsWithMocks:
         ] == [("missing_absolute_timestamps", 1)]
 
     def test_compare_runs_strict_mode_fails_for_an_absolute_series_without_timestamps(self):
-        with pytest.raises(HTTPException) as exc:
+        with pytest.raises(Refusal) as exc:
             self._partial_timestamp_anchor_result(
                 self._create_mock_run(id=RUN_A_ID, name="Run A"),
                 compatibility_mode="strict",
                 alignment="absolute",
             )
 
-        assert exc.value.status_code == 422
+        assert (exc.value.status, exc.value.detail["code"]) == (422, "comparison_incompatible")
         assert exc.value.detail["warnings"][0]["code"] == "missing_absolute_timestamps"
 
     def test_compare_runs_strict_mode_fails_for_missing_phase(self):
@@ -1863,7 +1865,7 @@ class TestRunEndpointsWithMocks:
         measurement_query = self._measurement_rows_query([])
         mock_db.query.side_effect = [run_query, phase_query, measurement_query]
 
-        with pytest.raises(HTTPException) as exc:
+        with pytest.raises(Refusal) as exc:
             compare_runs(
                 request=make_mock_request(),
                 comparison=RunComparisonRequest(
@@ -1877,7 +1879,7 @@ class TestRunEndpointsWithMocks:
                 db=mock_db,
             )
 
-        assert exc.value.status_code == 422
+        assert (exc.value.status, exc.value.detail["code"]) == (422, "comparison_incompatible")
         assert exc.value.detail["warnings"][0]["code"] == "missing_phase"
 
     def test_compare_runs_filters_measurements_to_phase_interval(self):

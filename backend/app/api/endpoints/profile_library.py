@@ -14,7 +14,7 @@ from app.api.endpoints.source_profiles import (
     replay_profile_command,
     run_profile_command,
 )
-from app.api.refusals import coded_refusal, refusal_responses, validation_responses
+from app.api.refusals import TEXT, coded_refusal, refusal_responses, validation_responses
 from app.core.auth import require_auth
 from app.core.authorization import active_workspace, require_workspace_technician
 from app.core.commands import require_idempotency_key
@@ -41,7 +41,6 @@ router = APIRouter(route_class=no_store_route(
     "invalid_source_profile_request", max_body=BodyLimit(PREVIEW_BODY_BYTES, TOO_LARGE_CODE)
 ))
 
-_TEXT: dict[str, object] = {"type": "string"}
 _UNRESOLVED = coded_refusal(
     library.RULES_UNRESOLVED,
     rules={
@@ -50,9 +49,9 @@ _UNRESOLVED = coded_refusal(
             "type": "object",
             "required": ["channel", "field", "value", "reason"],
             "properties": {
-                "channel": _TEXT,
+                "channel": TEXT,
                 "field": {"type": "string", "enum": ["metric", "unit"]},
-                "value": _TEXT,
+                "value": TEXT,
                 "reason": {"type": "string", "enum": ["unknown", "incompatible"]},
             },
         },

@@ -98,7 +98,8 @@ canceling each other.
 Pull requests run `make ci-pr`: static checks, the backend core set and the
 import-selected tests, up to 30 backend and 25 frontend test files. A diff whose
 selection exceeds the cap, or that the selection cannot classify, runs static checks and
-core only, and main validates the rest. Over the cap or not, an `app` change that a
+core only, and main validates the rest. Over the cap or not, every backend and frontend
+test file the diff adds or edits runs, and an `app` change that a
 mounted router imports also runs the pins of the contract-conformance modules that
 cover that router's OpenAPI tags (`conformance_tests` in `scripts/test_sets.py`), so a
 strict-xfail pin the change fixes fails before merge. When more than 6 modules cover

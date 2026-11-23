@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.api.command_routes import command_receipt, no_store_route, run_scoped_command
 from app.api.endpoints import upload as upload_endpoint
-from app.api.refusals import coded_refusal, refusal_responses, validation_responses
+from app.api.refusals import TEXT, coded_refusal, refusal_responses, validation_responses
 from app.api.upload_files import (
     cleanup_upload_file,
     publish_staged_upload,
@@ -82,9 +82,8 @@ ARCHIVE_MEDIA_TYPES = {
 }
 STAGED_EXTENSIONS = (*DELIMITED_EXTENSIONS, *ARCHIVE_MEDIA_TYPES)
 
-_TEXT: dict[str, object] = {"type": "string"}
 _CODED: dict[str, object] = {
-    "type": "object", "required": ["code"], "properties": {"code": _TEXT}
+    "type": "object", "required": ["code"], "properties": {"code": TEXT}
 }
 _INVALID = coded_refusal("invalid_source_file_request")
 _KEY = (coded_refusal("idempotency_key_required"), coded_refusal("idempotency_key_invalid"))
@@ -98,15 +97,15 @@ _KEY_REUSED = refusal_responses(
     409, "The key was used for another request", coded_refusal("idempotency_key_mismatch")
 )
 _STAGE_RESPONSES = {
-    **refusal_responses(400, "The multipart body cannot be read", _TEXT),
+    **refusal_responses(400, "The multipart body cannot be read", TEXT),
     **refusal_responses(409, "The upload volume cannot hold it, or the key was reused", _CODED),
     **refusal_responses(413, "The file is over the size bound", coded_refusal("upload_too_large")),
-    **refusal_responses(415, "The leading bytes are not the format the name says", _TEXT),
+    **refusal_responses(415, "The leading bytes are not the format the name says", TEXT),
     **validation_responses(
         _INVALID,
         *_KEY,
-        coded_refusal("source_file_type_unsupported", extensions={"type": "array", "items": _TEXT}),
-        coded_refusal("layout_workbook_format_unsupported", message=_TEXT, extension=_TEXT),
+        coded_refusal("source_file_type_unsupported", extensions={"type": "array", "items": TEXT}),
+        coded_refusal("layout_workbook_format_unsupported", message=TEXT, extension=TEXT),
     ),
 }
 

@@ -14,7 +14,7 @@ from app.services import run_commands
 from app.services.audit_context import AuditContext
 from app.services.command_receipts import CommandContext, CommandRequest
 from app.services.event_anchors import resolve_event_anchor_alignment_inputs
-from app.services.run_data_revisions import RunDataRevision
+from app.schemas.data_revision import RunDataRevision
 from tests.db_doubles import FakeQuery
 
 

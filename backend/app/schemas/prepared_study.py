@@ -9,7 +9,7 @@ from pydantic import model_serializer, Field, TypeAdapter, field_validator, mode
 
 from app.core.response_job_status import ResponseFailureCode
 from app.core.study_limits import PLANNING_LIMITS, RESPONSE_DEFINITIONS
-from app.models.domain import ResponseObjective
+from app.core.response_objective import ResponseObjective
 from app.schemas.common import Closed, ClosedStrict, Digest, Revision
 from app.schemas.experiment_design import ConditionKindInput, DesignRoleInput, ReplicateKindInput
 from app.schemas.rate_interval import RateInterval
