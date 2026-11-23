@@ -80,6 +80,7 @@ def create_sample(
     sample = write_sample(
         db,
         run_id=run.id,
+        run_origin=run.origin_ts_utc,
         sample_code=payload.sample_code,
         sample_name=payload.sample_name,
         sample_time_hours=payload.sample_time_hours,

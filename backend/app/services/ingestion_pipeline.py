@@ -61,6 +61,7 @@ from app.models.domain import (
     MeasurementType,
     MetricMapping,
     Run,
+    RunOriginKind,
     Sample,
     SampleImport,
     TargetType,
@@ -88,6 +89,12 @@ from app.services.scientific_catalog import (
     unit_evidence_fingerprints,
 )
 from app.services.scientific_eligibility import record_normalization_unit_evidence
+from app.services.assay_samples import (
+    ASSAY_SAMPLE_FIELDS,
+    AssaySampleRefused,
+    assay_sample_hours,
+    reconcile_assay_sample,
+)
 from app.services.audit import log_event, stage_required_audit
 from app.services.attempt_lease import AttemptProgress
 from app.services.audit_context import AuditContext, is_audit_strict
@@ -107,7 +114,6 @@ from app.services.ingestion_artifacts import (
 from app.services.measurement_channels import write_generation_channels
 from app.services.metric_resolver import MetricResolver
 from app.services.quality_rules import RuleEngine, RulePoints
-from app.services.run_frame_hours import elapsed_hours_on_origin
 from app.services.run_time_frame_publication import RunOriginChanged, publish_run_time_frame
 from app.services.sample_writes import create_assay_result, create_sample
 from app.services.source_kinds import is_assay_source
@@ -1563,7 +1569,11 @@ class IngestionPipeline:
                 str(exc), code=exc.code, context=exc.context
             ) from exc
 
-        self._db.query(Run).filter(Run.id == run_id).with_for_update().one()
+        frame = self._db.execute(
+            select(Run.origin_ts_utc, Run.origin_kind).where(Run.id == run_id).with_for_update()
+        ).one()
+        origin = frame.origin_ts_utc
+        origin_declared = frame.origin_kind == RunOriginKind.DECLARED
         source = self._db.get(DataSource, data_source_id)
         if source is None:
             raise ValueError("Assay ingestion requires its recorded data source")
@@ -1612,26 +1622,36 @@ class IngestionPipeline:
                 sample = self._db.query(Sample).filter(
                     Sample.run_id == run_id, Sample.sample_code == row.sample_code
                 ).one_or_none()
-                if sample is not None:
-                    self._reconcile_assay_sample(
-                        sample, sample_metadata, row.row_number, data_source_id, job, ctx
-                    )
-                else:
-                    sample = create_sample(
-                        self._db,
-                        run_id=run_id,
-                        sample_code=row.sample_code,
-                        sample_name=sample_metadata.sample_name,
-                        sample_time_hours=sample_metadata.sample_time_hours,
-                        sample_ts_utc=sample_metadata.sample_ts_utc,
-                        sample_ts_raw=sample_metadata.sample_ts_raw,
-                        timezone=sample_metadata.timestamp_timezone,
-                        time_source="export",
-                        source_type="csv_upload",
-                        phase_label=sample_metadata.phase_label,
-                        keep_supplied_hours=True,
-                    )
-                    samples_created += 1
+                try:
+                    if sample is not None:
+                        self._reconcile_assay_sample(
+                            sample, sample_metadata, row.row_number, data_source_id, job, ctx,
+                            origin, origin_declared,
+                        )
+                    else:
+                        sample = create_sample(
+                            self._db,
+                            run_id=run_id,
+                            run_origin=origin,
+                            sample_code=row.sample_code,
+                            sample_name=sample_metadata.sample_name,
+                            sample_time_hours=assay_sample_hours(
+                                row.row_number, sample_metadata, origin,
+                                origin_declared=origin_declared,
+                            ),
+                            sample_ts_utc=sample_metadata.sample_ts_utc,
+                            sample_ts_raw=sample_metadata.sample_ts_raw,
+                            timezone=sample_metadata.timestamp_timezone,
+                            time_source="export",
+                            source_type="csv_upload",
+                            phase_label=sample_metadata.phase_label,
+                        )
+                        samples_created += 1
+                except AssaySampleRefused as exc:
+                    self._fail_step(job, step, str(exc), code=exc.code, context=exc.context)
+                    raise AssayRowResolutionError(
+                        str(exc), code=exc.code, context=exc.context
+                    ) from exc
                 self._stage_sample_import(sample, job, data_source_id)
                 samples_by_code[row.sample_code] = sample
 
@@ -1719,54 +1739,15 @@ class IngestionPipeline:
 
     def _reconcile_assay_sample(
         self, sample: Sample, metadata: ResolvedSampleMetadata, row_number: int,
-        data_source_id: str, job: IngestionJob, ctx: AuditContext,
+        data_source_id: str, job: IngestionJob, ctx: AuditContext, origin: datetime | None,
+        origin_declared: bool,
     ) -> None:
-        """Fill absent sample metadata and reject conflicting physical identities."""
-        fields = ("sample_name", "sample_time_hours", "sample_ts_utc", "phase_label")
-        snapshot_fields = (*fields, "sample_ts_raw", "timezone")
+        """Settle the file's metadata on an existing sample and audit what it filled."""
+        snapshot_fields = (*ASSAY_SAMPLE_FIELDS, "sample_ts_raw", "timezone")
         before = {field: getattr(sample, field) for field in snapshot_fields}
-        for field in fields:
-            incoming = getattr(metadata, field)
-            existing = getattr(sample, field)
-            if incoming is None:
-                continue
-            # A supported run rebase changes elapsed hours, not the physical instant;
-            # replaying retained source hours must not undo that rebase (#644).
-            if (
-                field == "sample_time_hours"
-                and existing is not None
-                and metadata.sample_ts_utc is not None
-                and sample.sample_ts_utc == metadata.sample_ts_utc
-            ):
-                continue
-            if existing is not None and existing != incoming:
-                sources = [str(value) for value, in self._db.query(
-                    SampleImport.data_source_id
-                ).filter(SampleImport.sample_id == sample.id).distinct().all()]
-                if sample.data_source_id is not None:
-                    sources.append(str(sample.data_source_id))
-                raise AssayRowResolutionError(
-                    f"Row {row_number}: sample {sample.sample_code!r} has conflicting "
-                    f"{field} from source {data_source_id}; existing sources: "
-                    f"{', '.join(sorted(set(sources))) or 'manual'}",
-                    code="assay_sample_metadata_conflict",
-                    context={"row": row_number, "sample_code": sample.sample_code,
-                             "field": field, "data_source_id": str(data_source_id),
-                             "existing_source_ids": sorted(set(sources))},
-                )
-            if existing is None:
-                setattr(sample, field, incoming)
-        if sample.sample_ts_raw is None:
-            sample.sample_ts_raw = metadata.sample_ts_raw
-        if sample.timezone is None:
-            sample.timezone = metadata.timestamp_timezone
-        sample.sample_time_hours = elapsed_hours_on_origin(
-            self._db,
-            sample.run_id,
-            "sample_time_hours",
-            sample.sample_ts_utc,
-            sample.sample_time_hours,
-            keep_supplied=True,
+        reconcile_assay_sample(
+            self._db, sample, metadata, row_number, data_source_id, origin,
+            origin_declared=origin_declared,
         )
         after = {field: getattr(sample, field) for field in snapshot_fields}
         if before != after:
