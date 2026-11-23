@@ -115,6 +115,11 @@ person enters by hand has its own acquisition. An assay result that points to a 
 uses the acquisition of that reading. If two probes measure the same metric,
 calculations use the acquisition to keep their readings apart.
 
+**Technical replicate**:
+A repeated measurement of the same metric on one run. Example: a second measurement of
+one sample. Each technical replicate has its own acquisition. It adds no run and no
+planned unit, so it is not a replicate.
+
 **Ingestion**:
 The work that reads a source and makes its observations. To **reprocess** a source is
 to ingest it again.
@@ -238,15 +243,16 @@ _Avoid_: condition, level, setpoint
 
 **Replicate**:
 One of two or more planned units that have the same planned factor values. Each
-replicate has its own run. A scientist declares the kind of each planned unit:
+replicate has its own run. A scientist declares the replicate kind of each planned unit:
 
-- `biological`: the planned unit is independent. A calculation of factor effects counts
-  it as one unit.
-- `technical`: the planned unit is not independent of the other planned units in its
-  replicate group. The calculation combines the group into one unit.
+- `independent`: the planned unit is independent of all other planned units. A
+  calculation of factor effects counts it as one unit.
+- `grouped`: the planned unit is not independent of the other planned units in its
+  replicate group. Example: three vessels that share one seed culture. The calculation
+  combines the group into one unit and uses the mean of its runs.
 - `unspecified`: not declared. fermPlot refuses to calculate factor effects.
 
-Two probes in one vessel are not replicates: they are two acquisitions of one run.
+_Avoid_: biological replicate
 
 **Binding**:
 The record that one run fills one planned unit. When a scientist removes the run from
