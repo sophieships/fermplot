@@ -215,8 +215,8 @@ reprocess that replaces a generation, and only those: a reprocess whose staged
 generation curates no rows replaces nothing, so it replays nothing. It aborts
 before the replay lock as a coded permanent input error and the whole attempt
 rolls back, leaving the prior generation, its actions and their resolved targets
-untouched — the actions are neither replayed nor orphaned. See the "Empty
-replacement amendment (2026-09-04)" of `docs/contracts/ingestion-worker.md` for
+untouched — the actions are neither replayed nor orphaned. See "Empty
+generation" in `docs/contracts/ingestion-worker.md` for
 the codes and the rolled-back state (#706).
 
 
@@ -276,9 +276,9 @@ every later reprocess of its source.
 Decided 2026-10-14 for issue #383. No user command edits or deletes an individual
 `Sample` or `AssayResult` row after it is written. The write API and ingestion create
 them, and the curation path (`CurationAction`, `CorrectionService`) covers curated
-measurements only. Three system behaviours that change these rows stay as the
-"Stable assay generations amendment (2026-09-05)" of
-`docs/contracts/ingestion-worker.md` defines them: ingestion fills absent sample
+measurements only. Three system behaviours that change these rows stay as
+"Assay generations" and "Replay and visibility" in
+`docs/contracts/ingestion-worker.md` define them: ingestion fills absent sample
 metadata with an audit event and rejects conflicting values; generation reset and
 canonical replacement delete generation-owned assay results and import associations,
 never physical samples; and the run-origin projection recomputes the derived
