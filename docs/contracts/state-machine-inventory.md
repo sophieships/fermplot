@@ -1,7 +1,7 @@
 # State Machine Inventory
 
 **Status:** Locked on 2026-11-08
-**Decision:** `docs/adr/0010-declared-state-machines.md`
+**Decision:** `docs/adr/0010-declared-status-moves.md`
 
 This inventory places every machine in
 `docs/evidence/2026-11-06-implicit-state-machines.md`, and the eight a census at

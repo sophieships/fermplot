@@ -220,10 +220,10 @@ flowchart LR
   file[source file] --> raw[raw] --> norm[normalized] --> cur[curated] --> plot[plots, exports, response jobs]
 ```
 
-The curated layer is sufficient by itself. A reader of curated data does not read the
-normalized layer to understand a value. A reading that has no number has a value
-condition that gives the reason. A CHECK constraint makes sure that the value condition
-is `finite` exactly when the reading has a number.
+fermPlot stores the readings of one channel together in one row, the channel row. Plots,
+exports and response jobs read only the channel rows, and need no other row to
+understand a value. A reading that has no number has a value condition that gives the
+reason.
 
 Rule: `docs/contracts/measurement-rw.md` and `docs/contracts/run-data.md`.
 Reason: ADR-0004.
@@ -248,8 +248,8 @@ mark or a changed number as an override of one reading. It applies the override 
 reads the channel. A reprocess of a time-series source applies each curation again to the new
 generation. If fermPlot cannot apply a curation again, it records the reason.
 
-Each command that changes data adds one entry to the audit trail, with the changed fields
-before and after. The database role of the application cannot change or delete an entry.
+Each command that changes data adds its entries to the audit trail, with the changed
+fields before and after. The database account of the application cannot change or delete an entry.
 No product read uses the audit trail.
 
 Rule: `docs/contracts/ingestion-worker.md` and `docs/contracts/measurement-rw.md`.
@@ -331,8 +331,9 @@ Rule: `docs/ops/stuck-states.md` and `docs/contracts/jobs.md`. Reason: ADR-0010.
 A bulk load of synthetic or historical data writes each generation through the ingestion
 pipeline, one full channel at a time. It moves the run to `completed` through the same
 step as an upload, with the same audit entry. A loader that builds rows with its own code
-does not go through the checks of the pipeline. An assay result belongs to an assay
-acquisition and never to a time-series acquisition. The database enforces this.
+does not go through the checks of the pipeline. An assay result with an
+acquisition has an assay acquisition. The database refuses an assay result on the
+acquisition of a time-series channel.
 
 Rule: `docs/contracts/ingestion-worker.md`. Reason: ADR-0007.
 
