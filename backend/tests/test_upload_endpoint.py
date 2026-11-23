@@ -62,7 +62,7 @@ def _call_upload(
         layout=upload_options.UploadLayout(None, None),
         assay_reader=None,
         destination=None,
-        idempotency_key=str(uuid4()),
+        key=str(uuid4()),
         if_match=None,
         actor=actor,
         db=db,
