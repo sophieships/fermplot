@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
@@ -107,22 +107,21 @@ export function ArtifactEditor({
   const [draft, setDraft] = useState<ArtifactDraft>(initial);
   const [preparation, setPreparation] = useState<PreparationMode>('inline');
   const [errors, setErrors] = useState<string[]>([]);
-  const { preview, error: previewError, busy: previewing, run, clear } = useArtifactPreview();
+  const built = useMemo(() => buildArtifactSpec(draft), [draft]);
+  const current = built.valid ? built.spec : null;
+  const { preview, error: previewError, busy: previewing, run } = useArtifactPreview(current);
   const command = useArtifactSave();
 
   const runPreview = useCallback(async () => {
-    const built = buildArtifactSpec(draft);
     if (!built.valid) {
       setErrors(built.errors);
-      clear();
       return;
     }
     setErrors([]);
-    await run(built.spec, draft.title.trim());
-  }, [clear, draft, run]);
+    await run(built.spec);
+  }, [built, run]);
 
   const save = useCallback(async () => {
-    const built = buildArtifactSpec(draft);
     if (!built.valid) {
       setErrors(built.errors);
       return;
@@ -130,7 +129,7 @@ export function ArtifactEditor({
     setErrors([]);
     const saved = await command.save(built.spec, preparation);
     if (saved) onSaved(saved);
-  }, [command, draft, onSaved, preparation]);
+  }, [built, command, onSaved, preparation]);
 
   return (
     <div className="min-w-0 space-y-4">
@@ -141,7 +140,6 @@ export function ArtifactEditor({
             value={draft.kind}
             onChange={(kind) => {
               setDraft(emptyDraft(kind));
-              clear();
               setErrors([]);
             }}
             options={(Object.keys(KIND_LABELS) as ArtifactKindName[]).map((kind) => ({
