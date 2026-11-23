@@ -244,12 +244,12 @@ ci-frontend-test:
 test-frontend:
 	@test -n "$(FRONTEND_TEST_PATHS)" || { echo "test-frontend requires FRONTEND_TEST_PATHS" >&2; exit 1; }
 	$(FRONTEND_INSTALL)
-	cd frontend && VITEST_MAX_WORKERS=$(CI_VITEST_WORKERS) bun run vitest run $(FRONTEND_TEST_PATHS)
+	cd frontend && VITEST_MAX_WORKERS=$(CI_VITEST_WORKERS) bun run test:run $(FRONTEND_TEST_PATHS)
 
 # Build through Node, not `bun run build`, to match docker/frontend/Dockerfile.
 ci-frontend-build:
 	$(FRONTEND_INSTALL)
-	cd frontend && node node_modules/next/dist/bin/next build
+	cd frontend && bun run generate:api-types && node node_modules/next/dist/bin/next build
 
 ci-conflict-markers:
 	scripts/check-conflict-markers.sh
