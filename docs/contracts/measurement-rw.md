@@ -6,17 +6,16 @@ see. The section "Samples and assay results" covers assay results.
 
 ## Stored forms
 
-Ingestion stores each reading of a generation in four places:
+Ingestion stores each reading of a generation in up to four places:
 
-- one row in `measurements_raw`, the raw layer, with the row and column of the reading
-  in the file;
-- one row in `measurements_normalized`, the normalized layer, with the metric, the unit
-  and the validation flags;
-- one row in `measurements`, the curated layer as ingestion wrote it;
-- the channel row of its channel in `measurement_channels` ("Channel rows").
-
-A reading whose unit state is in `UNCURATABLE_UNIT_STATES` gets no curated row and no
-channel row. No plot, export, comparison or response job reads the three per-reading
+- Each parsed reading gets one row in `measurements_raw`, the raw layer, with the row
+  and column of the reading in the file.
+- A reading gets one row in `measurements_normalized`, the normalized layer, when its
+  column has a metric mapping that keeps the column and names a metric. The row holds
+  the metric, the unit and the validation flags.
+- A normalized reading gets one row in `measurements`, the curated layer as ingestion
+  wrote it. It also gets a place in the channel row of its channel ("Channel rows"). A
+  reading whose unit state is in `UNCURATABLE_UNIT_STATES` gets neither. No plot, export, comparison or response job reads the three per-reading
 tables. These readers, and the quality review listing, read the channel rows with the
 overrides of "Point overrides" applied.
 
@@ -41,8 +40,14 @@ reading at array position `i` is the source cell (`data_source_id`, `column_name
 - `point_count`, `first_time_hours`, `last_time_hours`, `min_value`, `max_value` and
   `last_value` let a list read a channel without its arrays.
 
-Curation never writes a channel row. A change of the run's time origin rewrites
-`time_hours` and `ts_utc`, and a unit review rewrites `unit_review`.
+Curation never writes a channel row. Three programs change a channel row after
+ingestion (`workspace-writer-inventory.md`, "Measurement writers"):
+
+- A change of the run's time origin recalculates `time_hours` and the time summaries of
+  a channel with absolute times, and keeps `ts_utc`. For a channel with relative times
+  it clears `ts_utc`, and readers derive each instant from the current origin.
+- A unit review writes `unit_review`.
+- The unit-evidence operator command writes `unit_evidence`.
 
 ## Quality and validation flags
 
@@ -63,12 +68,17 @@ A validation flag is an object with these four keys:
 
 `severity` is `info`, `warn` or `error`. A reading can have several flags. The CHECK
 function `fermplot_validation_flags_are_valid` keeps this shape on
-`measurements_normalized.validation_flags`. Ingestion copies the flags of each reading
-into `flag_detail` of its channel row. Readers take the flags from `flag_detail`.
+`measurements_normalized.validation_flags`. Ingestion copies the quality of each
+normalized reading to its curated row and into the `quality` codes of its channel row.
+It copies the flags of each reading into `flag_detail` of its channel row. Readers take
+the quality and the flags from the channel row.
 
 A rule and the duplicate-time check read the readings of one group as arrays in time
 order (`RulePoints`, `services/quality_rules/base.py`). A group is one acquisition,
-metric, unit and time frame. The arrays hold the time in hours and the value in the
+metric, unit and native time frame. A reading whose time comes from the run origin
+stays in the relative frame, also when it has a UTC time. The duplicate-time check
+gives a repeated relative time `suspect` with a `duplicate_timestamp` warning, whatever
+the rule configuration of the metric. The arrays hold the time in hours and the value in the
 canonical unit. Ingestion puts only the readings that hold a number into the arrays. A
 rule names a flagged reading by its position in the arrays, never by row index. Two
 columns of one metric can put two readings of one group on one row of the file. Rules
@@ -77,7 +87,9 @@ never read a stored row; the ingestion pipeline builds the arrays and applies th
 ## Quality review listing
 
 The quality review listing, `GET /api/data/normalized`, returns the stored readings of
-one run. It gives one entry for each reading of each channel row, with its source cell.
+one run. It gives one entry, with its source cell, for each reading of each channel row. It
+leaves out a reading that has no elapsed time or does not pass the filters of the
+request.
 `value_numeric`, `quality` and `validation_flags` are the values that ingestion stored.
 The `quality` filter applies to that quality. `curated_value_numeric` and
 `curated_quality` give the same reading with its overrides applied. A curation target
@@ -163,13 +175,17 @@ workspace of the caller gets `404`.
 - `affected_count` in the response is the number of readings. The response holds no row
   ids.
 
-fermPlot rejects a stored identity whose `kind` is not `measurement`, or whose fields do
-not hold the values that the shape requires (`identity_cell`,
-`services/curation_target_identity.py`). `primary.data_source_id` must be a UUID,
-`primary.row_index` a non-negative integer and `primary.column_name` a string. The
-message names the field and the value. A reversal answers `422` with that message, so the
-caller does not take it for a deleted reading. Replay orphans the curation with
-`identity_rejected` ("Orphans").
+A metric remap holds an identity of `kind` `column`, which names a column and no row.
+
+fermPlot rejects a stored reading identity whose fields do not hold the values that the
+shape requires (`identity_cell`, `services/curation_target_identity.py`).
+`primary.data_source_id` must be a UUID, `primary.row_index` a non-negative integer and
+`primary.column_name` a string. The message names the field and the value. An identity
+with another `kind` or with no `primary` gets the message
+`Curation target identity names no source cell`. A reversal answers `422` with the
+message, so the caller does not take it for a deleted reading. Replay reads only the
+`measurement` identities of its source. When it rejects one, it orphans the curation
+with `identity_rejected` ("Orphans").
 
 ## Point overrides
 
@@ -245,6 +261,9 @@ source deletes the row.
 A scientist reverses a curation with `POST /api/curation/actions/{action_id}/reverse`.
 The reversal records a `reverse_action` that names the reversed curation. The reversed
 curation becomes `reversed` and names its reverser in `reversed_by_action_id`. The
+transaction that records a curation or a reversal also adds its audit entry, with the
+before-state and the after-state. The entry is required: when its insert fails, the
+command fails. The
 reversal of a `remap_metric` curation is a queued job ("Metric remap"). Every other
 reversal runs at once and answers `200` with the reversal.
 
@@ -282,8 +301,8 @@ reprocess brings its targets back.
 The only status move of a curation is from `applied` to `reversed`. `reversed` and
 `failed` are terminal. The trigger function `fermplot_guard_curation_action_status`
 refuses every other status change with SQLSTATE `23514`. Its message is
-`curation action <id> cannot move from <old> to <new>`. It also refuses any change to a
-recorded `reversed_by_action_id`. An update that keeps the status passes the status
+`curation action <id> cannot move from <old> to <new>`. It also refuses, with the same SQLSTATE, a change or a removal of a recorded
+`reversed_by_action_id`. That message is `curation action <id> keeps its reverser`. An update that keeps the status passes the status
 check, such as a remap reversal that records its reverser.
 
 `services/correction_service.py` and `services/curation/remap_handler.py` move a status
@@ -306,9 +325,12 @@ curation and a `reversed` curation.
 
 - Replay runs in the reprocess transaction, after the new generation replaces the old
   one and before the job completes.
-- Replay finds each reading through `target_identity`. A replayed curation deletes its
-  overrides on the source and writes them again from its after-state.
-- A `remap_metric` curation replays when its column is in the new generation.
+- Replay finds each reading through `target_identity`. It first deletes the overrides
+  of the curation on the source, also when the curation then becomes an orphan. It
+  writes them again from the after-state only when every target on the source passes
+  the checks.
+- A `remap_metric` curation replays when its column is in the new generation. Replay
+  records the outcome and writes no override for it.
 - A curation that sets a value (`edit_value`, or the `reverse_action` of one) replays
   only when the column of each target cell has the metric and unit that its after-state
   names. Otherwise replay orphans it with `channel_changed`. A quality mark, a quality
@@ -341,7 +363,7 @@ would lose that curation for good.
 | --- | --- |
 | `target_missing` | a target column or row holds no reading in the new generation |
 | `identity_rejected` | fermPlot rejects a stored target identity; `rejected_identity` holds the message, and is null for every other reason |
-| `after_state_names_no_cell` | each snapshot of the curation names a row id, recorded before snapshots named source cells, so its after-state cannot go on a source cell |
+| `after_state_names_no_cell` | replay cannot build the after-state, and at least one recorded snapshot has no `row_index`: it names a row id from before snapshots named source cells |
 | `after_state_incomplete` | the after-state holds no snapshot, or no quality, for a target cell |
 | `channel_changed` | the curation sets a value, and the column of a target cell is now on another metric or unit than the after-state names |
 
@@ -364,8 +386,8 @@ reversal.
 
 The curation history (`GET /api/runs/{run_id}/curation-actions`) reports the
 `replay_outcomes` of each curation. It gives one `{data_source_id, outcome,
-orphan_reason}` for each row, in `data_source_id` order. The list is empty when no
-reprocess has replayed the curation. The history shows an applied curation with an
+orphan_reason}` for each row, in `data_source_id` order. The list is empty when the curation has no outcome
+row. A curation whose only replay orphaned it has one row. The history shows an applied curation with an
 `orphaned` outcome as applied and orphaned. A reversal also reads these rows. The audit
 entries stay as evidence, and no product read uses them (`workspace-writer-inventory.md`,
 "Audit trail").
@@ -402,24 +424,29 @@ runner and queues one ingestion job. It answers `202` with a command receipt. Th
 of the receipt is `{"kind": "ingestion_job", "id"}`, and its `Location` is
 `/api/ingestions/{job_id}`.
 
-- Admission refuses what the job would fail on: two unit selectors, an inactive metric,
-  an unknown unit or an unconfirmed mapping. A reversal also needs an applied remap with
-  a recorded before-mapping.
+- Admission refuses what the job would fail on: more than one of `unit_id`,
+  `unit_symbol` and `clear_unit`, an inactive metric, or an unknown unit. It refuses an
+  unconfirmed mapping unless the request confirms it.
+- A reversal needs an applied remap with a recorded source and a before-mapping that
+  still exists in the workspace. The worker restores that mapping before it reprocesses.
 - Admission refuses a source with active ingestion work with
   `409 ingestion_already_active`.
 - Admission queues one job and its audit entry. It changes no mapping, reading,
   curation or data revision.
-- `Idempotency-Key` is required, and the receipt is the replay record. A repeat with the
-  same key and body answers the same receipt with `Command-Replayed: true`, whatever the
-  state of the job, and queues nothing. The same key with another body gets
-  `409 idempotency_key_mismatch`.
+- `Idempotency-Key` is required, and the receipt is the replay record. Two requests with
+  the same key, workspace, principal and operation run one after the other. A repeat
+  with the same route target and body answers the same receipt with
+  `Command-Replayed: true`, whatever the state of the job, and queues nothing. The same
+  key with another target or body gets `409 idempotency_key_mismatch`.
 
 The job runs once (`SINGLE_ATTEMPT_KINDS`, `workers/ingestion.py`). On success, the
 mapping change, the new generation with curation replay, the curation and one data
 revision increase commit together. Any failure is terminal, and neither the worker nor
 an operator retry applies it later. A failure inside the science savepoint of the handler
-keeps a `failed` curation. A database error outside it records only the terminal job
-failure. Neither failure changes a data revision.
+keeps a `failed` curation. When a database error leaves that savepoint, the worker
+rolls the attempt back. It then records the terminal job failure and the audit entry
+`<job>:<attempt>:failed`, and keeps no curation. Neither failure changes a data
+revision.
 
 `GET /api/ingestions/{job_id}` reports the status of the job, `error_code`,
 `safe_error_message`, `curation_action_id` and, on success, `result.data_revision`. The
@@ -445,8 +472,9 @@ assay generations amendment (2026-09-05)", defines them:
 `measurement_channels.metric_mapping_id` names the metric mapping that ingestion used for
 the generation. The mapping belongs to the source of the channel. fermPlot never rewrites
 the column. The database refuses, at commit, a transaction that deletes a mapping and
-leaves a channel row that names it. A reprocess deletes the unconfirmed mappings of the
-source and replaces the generation that named them in one transaction. Deleting a source
+leaves a channel row that names it. A reprocess keeps the confirmed mappings and the
+manual mappings of the source. It deletes the other mappings and replaces the generation
+that named them in one transaction. Deleting a source
 removes both.
 
 `measurement_channels.source_value` holds the value of each reading as the source
