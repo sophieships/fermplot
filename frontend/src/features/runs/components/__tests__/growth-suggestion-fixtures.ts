@@ -1,5 +1,5 @@
-import type { GrowthSuggestion, GrowthSuggestionCandidate } from '../growth-suggestion.schema';
-import { fixtureDescriptor } from './series-fixtures';
+import type { GrowthSuggestion, GrowthSuggestionCandidate } from '@/lib/api/endpoints/runs';
+import { fixtureDescriptor } from '@/lib/validation/__tests__/series-fixtures';
 
 export const SUGGESTION_RUN_ID = '123e4567-e89b-42d3-a456-426614174000';
 export const DCW_METRIC = {

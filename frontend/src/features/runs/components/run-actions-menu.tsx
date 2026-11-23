@@ -21,7 +21,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import type { RunDetail } from '@/lib/validation/runs.schema';
+import type { RunDetail } from '@/lib/api/endpoints/runs';
 import { useRunCommand } from '../hooks/use-run-command';
 import { ARCHIVE_DENIED, RENAME_DENIED } from '../lib/run-write';
 import { permitsWorkspaceWrite } from '../lib/workspace-role';
@@ -73,7 +73,7 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
       return;
     }
     setNameError(null);
-    // null, not "": the server stores what it is sent and `""` fails RunDetailSchema's `min(1)`.
+    // null, not "": the server stores "" as an empty description, not as none.
     const receipt = await rename.update({ name: trimmed, description: description.trim() || null });
     if (!receipt) return;
     setRenameOpen(false);

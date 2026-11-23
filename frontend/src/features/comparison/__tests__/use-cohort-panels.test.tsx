@@ -34,7 +34,7 @@ vi.mock('../hooks/use-comparison-data', () => ({
   }),
 }));
 
-import type { RunComparisonResponse, RunSummary } from '@/lib/validation/runs.schema';
+import type { RunComparisonResponse, RunSummary } from '@/lib/api/endpoints/runs';
 import type { SeriesDescriptor } from '@/lib/validation/series.schema';
 import { useCohortPanels } from '../hooks/use-cohort-panels';
 
@@ -44,7 +44,7 @@ const ORIGIN = '2025-01-01T00:00:00Z';
 const ANCHOR_EVENT_ID = '00000000-0000-4000-8000-0000000000a2';
 
 type Series = RunComparisonResponse['series'][number];
-type RunEvents = RunComparisonResponse['events'][string];
+type RunEvents = NonNullable<RunComparisonResponse['events']>[string];
 
 const COMPARISON = {
   eligibility_exclusions: [],

@@ -2,7 +2,7 @@
 
 import { IconX } from '@tabler/icons-react';
 import { countLabel } from '@/lib/count-label';
-import type { RunEligibilityExclusion } from '@/lib/validation/runs.schema';
+import type { RunEligibilityExclusion } from '@/lib/api/endpoints/runs';
 
 export interface UnavailableMetric {
   code: string;

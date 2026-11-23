@@ -13,7 +13,7 @@ import {
   fixtureSuggestionCandidate,
   SUGGESTION_RUN_ID,
   VCD_METRIC,
-} from '@/lib/validation/__tests__/growth-suggestion-fixtures';
+} from './growth-suggestion-fixtures';
 import { fixtureDescriptor } from '@/lib/validation/__tests__/series-fixtures';
 import { GrowthSuggestionCard } from '../growth-suggestion-card';
 

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { RunStatus } from '@/lib/run-status';
 import { APIError } from '@/lib/api/errors';
 import type { RequestConfig } from '@/lib/api/types';
-import type { RunDetail } from '@/lib/validation/runs.schema';
+import type { RunDetail } from '@/lib/api/endpoints/runs';
 import RunDetailPage from '../page';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
@@ -63,7 +63,7 @@ function run(hasData = true): RunDetail {
     origin_kind: null,
     created_at: '2026-08-17T00:00:00Z',
     updated_at: '2026-08-17T00:00:00Z',
-    run_metadata: {},
+    metadata: {},
   };
 }
 
@@ -334,7 +334,7 @@ describe('run detail overview corpus details', () => {
   }
 
   it('names each corpus field in the Details panel', async () => {
-    state.get.mockResolvedValue({ ...run(), run_metadata: CORPUS_METADATA });
+    state.get.mockResolvedValue({ ...run(), metadata: CORPUS_METADATA });
     renderPage();
     await screen.findByTestId('run-detail-title');
 
@@ -351,7 +351,7 @@ describe('run detail overview corpus details', () => {
   });
 
   it('names the source file in the Details panel, and repeats nothing', async () => {
-    state.get.mockResolvedValue({ ...run(), run_metadata: CORPUS_METADATA });
+    state.get.mockResolvedValue({ ...run(), metadata: CORPUS_METADATA });
     renderPage();
     await screen.findByTestId('run-detail-title');
 
@@ -364,7 +364,7 @@ describe('run detail overview corpus details', () => {
   it('shows a simulated run as synthetic and keeps generator internals behind Provenance', async () => {
     state.get.mockResolvedValue({
       ...run(),
-      run_metadata: {
+      metadata: {
         ...CORPUS_METADATA,
         synthetic: true,
         generator_revision: 'v4-mechanistic-6',
@@ -405,7 +405,7 @@ describe('run detail overview corpus details', () => {
   it('dashes a corpus field the run is missing', async () => {
     state.get.mockResolvedValue({
       ...run(),
-      run_metadata: { program: 'Upstream', scale_l: 2 },
+      metadata: { program: 'Upstream', scale_l: 2 },
     });
     renderPage();
     await screen.findByTestId('run-detail-title');
@@ -415,7 +415,7 @@ describe('run detail overview corpus details', () => {
   });
 
   it('shows nothing at all for a run that carries no corpus fields', async () => {
-    state.get.mockResolvedValue({ ...run(), run_metadata: { source_file: 'qa.csv' } });
+    state.get.mockResolvedValue({ ...run(), metadata: { source_file: 'qa.csv' } });
     renderPage();
     await screen.findByTestId('run-detail-title');
 
@@ -427,7 +427,7 @@ describe('run detail overview corpus details', () => {
   it('ignores a metadata value that is not text or a number', async () => {
     state.get.mockResolvedValue({
       ...run(),
-      run_metadata: { program: 'Upstream', site: '  ', scale_l: { nested: true } },
+      metadata: { program: 'Upstream', site: '  ', scale_l: { nested: true } },
     });
     renderPage();
     await screen.findByTestId('run-detail-title');

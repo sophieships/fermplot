@@ -142,8 +142,10 @@ study and revision names, and timestamp column defaults.
 - Tests assert behaviour through the public API, the database or rendered output. Do not
   assert constants, enum values, model field lists or generated SQL text. Put shared
   doubles and factories in `backend/tests/conftest.py` or an existing helper module.
-- TypeScript: no `any`, Zod-validate external data, Server Components by default. Name
-  files the way their neighbours are named.
+- TypeScript: no `any`, Server Components by default. Zod validates user input and data
+  that does not come from the project's own API. API responses take their types from
+  `frontend/src/lib/api/generated/openapi.d.ts`; a feature not yet moved still parses its
+  responses with Zod (ADR-0008). Name files the way their neighbours are named.
 - Plans and specs live in a GitHub issue labelled `spec`, or in a file on the feature
   branch that the last commit before merge deletes. `main` holds no plans; a delivered
   decision is recorded in the contract or guide it produced.

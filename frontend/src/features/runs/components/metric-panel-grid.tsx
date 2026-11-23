@@ -23,8 +23,9 @@ import {
 } from '@/features/runs/components/metric-panel-boundary';
 import type { ChartGapSpan } from '@/lib/chart-rules';
 import { nearestTemporalObservation } from '@/lib/temporal-nearest';
-import type { ObservationOrigin, SeriesDescriptor } from '@/lib/validation/series.schema';
+import type { ObservationOrigin } from '@/lib/validation/series.schema';
 import type { Quality } from '@/lib/validation/common.schema';
+import type { SeriesDescriptor } from '@/lib/series-identity';
 
 export interface MetricPanelSpec {
   descriptor: SeriesDescriptor;

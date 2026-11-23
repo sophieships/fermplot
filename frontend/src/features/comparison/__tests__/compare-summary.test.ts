@@ -6,7 +6,7 @@ import {
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
 import type { SeriesDescriptor } from '@/lib/validation/series.schema';
-import { RunComparisonResponseSchema } from '@/lib/validation/runs.schema';
+import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import type { CohortPanel } from '../lib/compare-cohort';
 import { cohortBundleCsv, cohortBundleLongCsv, cohortPanelCsv } from '../lib/compare-export';
 import { comparisonShareUrl, parseComparisonSnapshot } from '../lib/comparison-provenance';
@@ -198,7 +198,7 @@ it('counts an eligible acquisition even when all its points are quality-excluded
     ...titerA,
     acquisition: { ...titerA.acquisition, id: ACQUISITION_B_ID },
   };
-  const response = RunComparisonResponseSchema.parse({
+  const response: RunComparisonResponse = {
     series_representation: 'acquisition-v1',
     fingerprint: 'b'.repeat(64),
     catalog_fingerprint: 'a'.repeat(64),
@@ -209,6 +209,7 @@ it('counts an eligible acquisition even when all its points are quality-excluded
       alignment: 'relative',
       max_points_per_series: 1000,
       quality: ['good'],
+      compatibility_mode: 'warn',
     },
     input_revisions: [{ run_id: RUN_A_ID, data_revision: '1' }],
     events: {},
@@ -219,7 +220,6 @@ it('counts an eligible acquisition even when all its points are quality-excluded
         name: 'Run A',
         status: 'completed',
         data_revision: '1',
-        catalog_fingerprint: 'a'.repeat(64),
         created_at: '2026-08-24T00:00:00Z',
       },
     ],
@@ -265,7 +265,7 @@ it('counts an eligible acquisition even when all its points are quality-excluded
       quality: 'suspect',
       count: 2,
     })),
-  });
+  };
   expect(comparisonSeriesCounts(response).get(JSON.stringify([RUN_A_ID, 'titer']))).toBe(2);
 });
 

@@ -58,7 +58,7 @@ export const SampleListResponseSchema = z.object({
 });
 
 /** `left` when the true value is below the stated bound (`< 10.04`), `right` when above it. */
-export const CensoringSchema = z.enum(['left', 'right']);
+const CensoringSchema = z.enum(['left', 'right']);
 
 export const AssayResultReadSchema = z.object({
   id: UuidSchema,

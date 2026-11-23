@@ -4,7 +4,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import type { AssayExclusionReason, AssayOverlayExclusion } from '@/lib/assay-overlay';
 import { formatCount } from '@/lib/format-number';
 import { formatUnitSymbol } from '@/lib/units';
-import type { RunDataUnresolvedUnit, RunDataWarning } from '@/lib/validation/runs.schema';
+import type { RunDataUnresolvedUnit, RunDataWarning } from '@/lib/api/endpoints/runs';
 
 interface UnitResolutionNoticeProps {
   warnings: readonly RunDataWarning[];
@@ -14,7 +14,7 @@ interface UnitResolutionNoticeProps {
 function unresolvedColumns(warnings: readonly RunDataWarning[]): RunDataUnresolvedUnit[] {
   return warnings
     .filter((warning) => warning.code === 'unit_unresolved')
-    .flatMap((warning) => warning.detail)
+    .flatMap((warning) => warning.detail ?? [])
     .filter((entry): entry is RunDataUnresolvedUnit => 'column_name' in entry);
 }
 
@@ -71,7 +71,7 @@ export function UnitResolutionNotice({ warnings, excludedAssays }: UnitResolutio
         {mixed.map((warning) => (
           <span className="block" key={warning.code}>
             Different stored units are plotted in separate series; values are not converted:{' '}
-            {warning.detail
+            {(warning.detail ?? [])
               .filter((entry) => 'units' in entry)
               .map(
                 (entry) =>

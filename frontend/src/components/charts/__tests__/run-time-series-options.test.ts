@@ -6,7 +6,7 @@ import {
 } from '@/lib/validation/__tests__/series-fixtures';
 import { describe, expect, it } from 'vitest';
 import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
-import type { RunDataResponse } from '@/lib/validation/runs.schema';
+import type { RunDataResponse } from '@/lib/api/endpoints/runs';
 import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
 import { defaultAxisAssignment } from './fixtures/axis-assignment';
 import type { AxisId } from '@/lib/validation/plot-layout.schema';
@@ -27,6 +27,7 @@ function layoutFor(data: RunDataResponse) {
 const runData: RunDataResponse = {
   ...fixtureRunReadFields,
   run_id: 'run-1',
+  downsampled: false,
   catalog_fingerprint: 'a'.repeat(64),
   data_revision: '0',
   origin_ts_utc: '2026-01-01T00:00:00Z',
@@ -55,6 +56,9 @@ const runData: RunDataResponse = {
       qualities: ['good', 'good'],
       median_interval_hours: 2,
       gap_after: [false, false],
+      gap_reasons: [null, null],
+      original_point_count: 2,
+      downsampled: false,
     },
   ],
   quality_filter: ['good', 'suspect'],
@@ -138,6 +142,9 @@ describe('run time-series chart options', () => {
           qualities: ['good', 'good'],
           median_interval_hours: 2,
           gap_after: [false, false],
+          gap_reasons: [null, null],
+          original_point_count: 2,
+          downsampled: false,
         },
       ],
     };

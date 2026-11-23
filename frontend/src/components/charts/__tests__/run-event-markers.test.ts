@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { RunEventSummary } from '@/lib/validation/runs.schema';
+import type { RunEventSummary } from '@/lib/api/endpoints/runs';
 import { RUN_EVENT_SERIES_ID, runEventMarkers, runEventMarkLine } from '../run-event-markers';
 import { defaultAxisAssignment } from './fixtures/axis-assignment';
 import { buildRunTimeSeriesOption } from '../run-time-series-option';

@@ -19,7 +19,7 @@ import { analysisRunLabel } from '@/features/runs/lib/analysis-kinds';
 import { CORPUS_DETAILS, corpusValue, OPTIONAL_DETAILS } from '@/features/runs/lib/run-corpus';
 import { NO_VALUE } from '@/lib/format-measurement';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
-import type { RunDetail } from '@/lib/validation/runs.schema';
+import type { RunDetail } from '@/lib/api/endpoints/runs';
 import { countLabel } from '@/lib/count-label';
 import { formatFieldValue } from '@/lib/format-field';
 import { humanizeCode } from '@/lib/status';
@@ -69,7 +69,7 @@ function LatestAnalysisSummary({ runId }: { runId: string }) {
 
 export function OverviewTab({ run }: { run: RunDetail }) {
   const [provenanceOpen, setProvenanceOpen] = useState(false);
-  const metadata = run.run_metadata;
+  const metadata = run.metadata;
   const corpusDetails = CORPUS_DETAILS.map(
     ([key, label]) => [label, corpusValue(metadata, key)] as const
   );

@@ -1,9 +1,9 @@
 import type {
-  RunComparisonAlignmentMode,
   RunComparisonResponse,
   RunComparisonWarning,
   RunComparisonWarningCode,
-} from '@/lib/validation/runs.schema';
+} from '@/lib/api/endpoints/runs';
+import type { RunComparisonAlignmentMode } from '@/lib/validation/runs.schema';
 import { comparisonPlottedPointCount } from './comparison-chart-options';
 import { withRunNames } from './comparison-warnings';
 

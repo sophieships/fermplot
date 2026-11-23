@@ -448,11 +448,11 @@ export default function CompareView() {
         {comparison && (
           <div className="space-y-2">
             <EligibilityExclusionNotice
-              exclusions={comparison.eligibility_exclusions}
+              exclusions={comparison.eligibility_exclusions ?? []}
               runNames={runNames}
             />
             <QualityExclusionNotice
-              exclusions={comparison.quality_exclusions}
+              exclusions={comparison.quality_exclusions ?? []}
               runNames={runNames}
             />
           </div>

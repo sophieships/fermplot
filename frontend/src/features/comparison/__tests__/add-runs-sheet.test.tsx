@@ -17,8 +17,7 @@ vi.mock('@/providers/auth-provider', () => ({
 }));
 
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
-import { runsAPI } from '@/lib/api/endpoints/runs';
-import type { RunListItem } from '@/lib/validation/runs.schema';
+import { runsAPI, type RunListItem } from '@/lib/api/endpoints/runs';
 import { AddRunsSheet } from '../components/add-runs-sheet';
 import type { CohortRun } from '../components/cohort-strip';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';

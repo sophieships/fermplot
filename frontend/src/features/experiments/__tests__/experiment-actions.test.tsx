@@ -9,11 +9,10 @@ import { RunStatus } from '@/lib/run-status';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
-import { runsAPI } from '@/lib/api/endpoints/runs';
+import { runsAPI, type RunListItem } from '@/lib/api/endpoints/runs';
 import { APIError, NetworkError } from '@/lib/api/errors';
 import type { ExperimentDetail, ExperimentReceipt } from '@/lib/validation/experiments.schema';
 import type { PlannedUnit } from '@/lib/validation/experiment-design.schema';
-import type { RunListItem } from '@/lib/validation/runs.schema';
 import type {
   CompletionSnapshotDetail,
   ExperimentExport,
@@ -416,7 +415,7 @@ it('requires the complete parent map and explicit reference removal for atomic m
     id,
     run_id: runId,
     run_name: run.name,
-    run_status: run.status,
+    run_status: RunStatus.COMPLETED,
     label: 'Reference',
     position: 1,
     added_at: experiment.created_at,

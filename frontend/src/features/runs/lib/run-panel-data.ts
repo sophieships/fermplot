@@ -7,8 +7,8 @@ import {
   seriesCoordinateKey,
   seriesCoordinateLabel,
   withSuffix,
+  type SeriesDescriptor,
 } from '@/lib/series-identity';
-import type { SeriesDescriptor } from '@/lib/validation/series.schema';
 import type {
   MetricPanelFlaggedPoint,
   MetricPanelPhaseBand,
@@ -19,8 +19,12 @@ import { gapAwareSeries, type GapAwareSeries } from '@/lib/chart-rules';
 import { MS_PER_HOUR } from '@/lib/sample-elapsed-hours';
 import { formatUnitSymbol, metricNameWithoutUnit } from '@/lib/units';
 import type { MeasurementCategory } from '@/lib/validation/metrics.schema';
-import type { ProcessPhase, RunDataResponse, RunDataVariable } from '@/lib/validation/runs.schema';
-import type { AssayResultRead } from '@/lib/validation/samples.schema';
+import type {
+  ProcessPhase,
+  RunAssayResult,
+  RunDataResponse,
+  RunDataVariable,
+} from '@/lib/api/endpoints/runs';
 import type { PlottableMetric } from './plottable-metrics';
 
 export interface MetricCategoryEntry {
@@ -31,7 +35,7 @@ export interface MetricCategoryEntry {
 export function plottableMetrics(
   variables: readonly RunDataVariable[],
   catalog: readonly MetricCategoryEntry[] | undefined,
-  assays: readonly AssayResultRead[] = []
+  assays: readonly RunAssayResult[] = []
 ): PlottableMetric[] {
   const categoryByCode = new Map(
     (catalog ?? []).map((metric) => [metric.code, metric.measurement_category ?? null])
@@ -44,7 +48,7 @@ export function plottableMetrics(
       category: categoryByCode.get(variable.variable_name) ?? null,
     })),
     ...assays
-      .filter((result) => result.descriptor !== null)
+      .filter((result) => result.descriptor != null)
       .map((result) => ({
         code: result.metric_code,
         name: metricNameWithoutUnit(result.metric_display_name, result.descriptor!.unit_symbol),

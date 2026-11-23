@@ -1,9 +1,13 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { metricColumnParam, runsAPI } from '@/lib/api/endpoints/runs';
+import {
+  metricColumnParam,
+  runsAPI,
+  type RunSummaryEntry,
+  type RunSummaryResponse,
+} from '@/lib/api/endpoints/runs';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
-import type { RunSummaryEntry, RunSummaryResponse } from '@/lib/validation/run-summaries.schema';
 import { metricPreset } from '../lib/metric-presets';
 import type { MetricColumn } from '../lib/metric-columns';
 
@@ -72,7 +76,7 @@ export function useRunsSummary(
 
   const byRun = useMemo(() => {
     if (!response) return NO_ENTRIES;
-    return new Map(response.runs.map((entry) => [entry.run_id, entry]));
+    return new Map((response.runs ?? []).map((entry) => [entry.run_id, entry]));
   }, [response]);
 
   return { response, byRun, loading: current === undefined, error: current?.error };

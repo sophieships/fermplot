@@ -8,7 +8,7 @@ import {
 } from '@/features/comparison/lib/compare-alignment';
 import { DEFAULT_QUALITY_FILTER, DIAGNOSTIC_QUALITY_FILTER } from '@/lib/quality';
 import type { PreparedStudy } from '@/lib/validation/prepared-study.schema';
-import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
+import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import { humanizeCode } from '@/lib/status';
 import {
   SERIES_MAX_POINT_BUDGET,
@@ -79,7 +79,7 @@ export function compareEvidenceDraft(selection: CompareSelection): EvidenceHando
       descriptor: series.descriptor,
     })),
     ...comparison.missing_series.flatMap((missing) =>
-      missing.descriptor === null
+      missing.descriptor == null
         ? []
         : [{ variableName: missing.variable_name, descriptor: missing.descriptor }]
     ),
@@ -107,7 +107,7 @@ export function compareEvidenceDraft(selection: CompareSelection): EvidenceHando
     );
   }
   for (const missing of comparison.missing_series) {
-    if (missing.descriptor === null) {
+    if (missing.descriptor == null) {
       const metric = comparison.metrics.find(
         (entry) => entry.variable_name === missing.variable_name
       );

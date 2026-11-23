@@ -1,4 +1,4 @@
-import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
+import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
 
 /**
  * `absolute` answers with `timestamps` as x, and most runs carry no timestamps, so the chart

@@ -19,7 +19,7 @@ import { getApiErrorMessage } from '@/lib/error-utils';
 import { acquisitionTitleSuffixes } from '@/lib/series-identity';
 import { formatUnitSymbol, metricNameWithoutUnit } from '@/lib/units';
 import type { DataRevision } from '@/lib/validation/common.schema';
-import type { GrowthSuggestion } from '@/lib/validation/growth-suggestion.schema';
+import type { GrowthSuggestion } from '@/lib/api/endpoints/runs';
 
 function rounded(value: number): string {
   // Number() drops the zeros toPrecision pads: 0.42 stays "0.42".
@@ -49,7 +49,7 @@ function Outcome({ suggestion }: { suggestion: GrowthSuggestion }): React.ReactE
     return <p className="text-sm text-muted-foreground">More than one biomass metric</p>;
   }
   if (suggestion.outcome === 'series_choice_required') {
-    const series = suggestion.candidates.flatMap((candidate) =>
+    const series = (suggestion.candidates ?? []).flatMap((candidate) =>
       candidate.acquisition ? [{ acquisition: candidate.acquisition, unit: candidate.unit }] : []
     );
     const suffixes = acquisitionTitleSuffixes(series.map(({ acquisition }) => acquisition));

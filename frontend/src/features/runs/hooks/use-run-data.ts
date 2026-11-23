@@ -8,14 +8,17 @@ import {
   type RunDataSelection,
   runDataQueryKey,
 } from '@/features/runs/lib/run-data-query';
-import { runsAPI } from '@/lib/api/endpoints/runs';
+import {
+  runsAPI,
+  type RunAssayResult,
+  type RunDataResponse,
+  type RunDataVariable,
+  type RunEligibilityExclusion,
+} from '@/lib/api/endpoints/runs';
 import { isAPIError } from '@/lib/api/errors';
 import { problemDetail } from '@/lib/api/problem';
 import type { DataRevision } from '@/lib/validation/common.schema';
-import type {
-  RunDataResponse, RunDataVariable, RunEligibilityExclusion,
-} from '@/lib/validation/runs.schema';
-import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
+import type { SampleRead } from '@/lib/validation/samples.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 const RevisionMismatchDetailSchema = z.object({
@@ -25,7 +28,7 @@ const RevisionMismatchDetailSchema = z.object({
 });
 
 export interface RunOverlayState {
-  results: AssayResultRead[];
+  results: RunAssayResult[];
   samples: SampleRead[];
   resultTotal: number;
   sampleTotal: number;
@@ -38,7 +41,7 @@ export interface UseRunDataResult {
   availableVariables: readonly RunDataVariable[];
   availableExclusions: readonly RunEligibilityExclusion[];
   availableAssayExclusions: readonly RunEligibilityExclusion[];
-  availableAssays: readonly AssayResultRead[];
+  availableAssays: readonly RunAssayResult[];
   overlay: RunOverlayState;
   loading: boolean;
   refreshing: boolean;
@@ -55,8 +58,8 @@ const NO_OVERLAY: RunOverlayState = {
   samplesTruncated: false,
 };
 
-function plottedAssays(dataset: RunDataResponse): AssayResultRead[] {
-  return [...dataset.assay_results, ...dataset.assay_censored_results];
+function plottedAssays(dataset: RunDataResponse): RunAssayResult[] {
+  return [...dataset.assay_results, ...(dataset.assay_censored_results ?? [])];
 }
 
 export function overlayIsIncomplete(overlay: RunOverlayState): boolean {
@@ -136,7 +139,7 @@ export function useRunData(
         sampleTotal: dataset.sample_total,
         resultsTruncated:
           dataset.assay_results.length < dataset.assay_result_total ||
-          dataset.assay_censored_results.length < dataset.assay_censored_total,
+          (dataset.assay_censored_results?.length ?? 0) < dataset.assay_censored_total,
         samplesTruncated: dataset.samples.length < dataset.sample_total,
       }
     : NO_OVERLAY;
