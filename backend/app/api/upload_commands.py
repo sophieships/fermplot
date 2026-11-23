@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.command_routes import run_scoped_command
+from app.api.ingestion_queue import active_ingestion_job
 from app.api.upload_files import (
     StagedUpload,
     UploadRequest,
@@ -24,7 +25,6 @@ from app.api.upload_responses import (
     uploaded_file_for_source,
 )
 from app.api.upload_sources import (
-    active_ingestion_job,
     attach_to_existing_run,
     create_run_and_datasource,
     find_duplicate_datasource,
@@ -133,7 +133,7 @@ def queue_plain_upload(
     timezone: str | None,
     force_reprocess: bool,
     enqueue: Callable[..., IngestionJob],
-    enqueue_reprocess: Callable[..., IngestionJob],
+    enqueue_reprocess: Callable[[Session, CommandContext, DataSource], IngestionJob],
 ) -> tuple[PlainUploadResponse, Path | None]:
     """Queue a plain upload or answer its duplicate, returning the published path if any."""
     workspace_id = active_workspace(actor).id
@@ -172,7 +172,7 @@ def queue_plain_upload(
         )
         return CommandResult(202, _DUPLICATE_JOB, job.id, None, None)
 
-    def reprocess(source: DataSource, run: Run) -> CommandResult:
+    def reprocess(source: DataSource, run: Run, context: CommandContext) -> CommandResult:
         logger.info(
             "Force reprocessing duplicate upload for run %s; "
             "reusing data source %s for checksum %s (actor=%s)",
@@ -185,12 +185,7 @@ def queue_plain_upload(
         if job is None:
             savepoint = db.begin_nested()
             try:
-                job = enqueue_reprocess(
-                    db,
-                    data_source_id=str(source.id),
-                    actor=actor_name,
-                    workspace_id=workspace_id,
-                )
+                job = enqueue_reprocess(db, context, source)
                 savepoint.commit()
             except IntegrityError as exc:
                 savepoint.rollback()
@@ -226,7 +221,7 @@ def queue_plain_upload(
                 if duplicate.source_kind != staged.source_kind:
                     raise HTTPException(status_code=409, detail=_SOURCE_KIND_CONFLICT)
                 if force_reprocess:
-                    return reprocess(duplicate, run)
+                    return reprocess(duplicate, run, context)
                 job = active_ingestion_job(db, duplicate.id)
                 if job is not None:
                     return queued_duplicate(duplicate, run, job)
