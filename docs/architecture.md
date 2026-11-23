@@ -1,10 +1,9 @@
 # fermPlot architecture in plain words
 
-This document says how fermPlot is meant to work, in words a reader new to the code can
-follow. It describes the target the decisions in `docs/adr/` set. It holds no counts, no
-dates of delivery and no statement about which part is finished; those live in the places
-the last section names. When this document and an ADR disagree, the ADR is right and this
-document needs fixing.
+This document says how the parts of fermPlot connect, in words a reader new to the code
+can follow. Each part links to the contract that holds its rule and to the ADR that holds
+the reason. `docs/README.md` says which document holds which type of fact. When this
+document and a contract disagree, the contract is right and this document needs fixing.
 
 ## The two questions
 
@@ -374,21 +373,3 @@ outcome is unknown, and invalidates the keys the command names. Server Component
 the page shell and hold no workspace identity; the data path is client-side.
 
 Decision: ADR-0008.
-
-## Where each kind of knowledge lives
-
-Documents go stale when one file tries to hold facts that change at different speeds. Each
-kind of fact has one home, and the home decides how it may change.
-
-| kind of fact | home | how it changes |
-|---|---|---|
-| a decision and why | `docs/adr/NNNN-*.md`, dated | Decision and status edited in place; a replaced ADR is marked superseded; Context stays |
-| a rule the code must keep | `docs/contracts/`, with a gate in CI where one is possible | edited in place with the change in behaviour |
-| the rules agents follow | `AGENTS.md` | edited in place |
-| a measurement | `docs/evidence/YYYY-MM-DD-*.md`, naming the commit and the command | never; a new measurement is a new file |
-| a plan or progress | a GitHub issue labelled `spec` | edited and closed; `main` holds no plans |
-| the words | `GLOSSARY.md` | edited in place when a term is sharpened |
-| the mental model | this document | edited in place to match the ADRs |
-
-A living document cites a measurement by its evidence file. It never copies the number,
-so the number has one place to be right.
