@@ -70,7 +70,9 @@ scoped discovery and design GET/PUT routes, and the execution membership POST ro
 described below.
 Reads preserve the existing list envelope and detail fields, add bounded counts and
 resolved references, and send private, no-store. The activity page is bounded to
-200 changes; each stored snapshot contains only changed bounded metadata fields.
+200 changes; each stored snapshot contains only changed bounded metadata fields. Each
+change names the delegated credential its command acted through, or null, read from its
+receipt (delegated-credentials.md, "Receipts name the credential").
 
 The guarded workspace reset deletes experiments before their runs, permitting
 experiment-owned history cleanup while retaining audit and identity. Parent deletion

@@ -72,17 +72,7 @@ def _sample_time_source_length(case, response):
             and response.status_code == 500 and response.text == "Internal Server Error")
 
 
-def _sample_numeric_timestamp(case, response):
-    return (operation_key(case.operation) == "POST /api/runs/{run_id}/samples"
-            and isinstance(case.body, dict)
-            and type(case.body.get("sample_ts_utc")) in (int, float)
-            and response.status_code == 201
-            and response.json().get("operation") == "sample.create"
-            and response.json().get("result", {}).get("kind") == "sample")
-
-
 KNOWN = (
-    ("accepts-invalid", _sample_numeric_timestamp),
     ("server-error", _sample_time_source_length),
     ("undeclared-status", _sample_time_source_length),
     ("undeclared-status", _duplicate_sample),
@@ -162,7 +152,6 @@ NUL_LOCATIONS = {
     "sample-metadata-key-nul": ("body", "metadata", "\x00"),
 }
 PIN_REASONS = {
-    "sample-numeric-timestamp": "contract-conformance accepts-invalid: #1717",
     'duplicate-sample': "contract-conformance undeclared-status: #1626",
     'missing-get_analysis_run_api_analysis_runs__analysis_run_id__get': "contract-conformance undeclared-status: #1620",
     'missing-list_run_assay_results_api_runs__run_id__assay_results_get': "contract-conformance undeclared-status: #1629",
@@ -191,12 +180,13 @@ def test_pin_samples_analysis(pin, key, query, body, lane_world):
     if body is not None:
         kwargs["body"] = dict(body)
         kwargs["media_type"] = "application/json"
-    if pin == "sample-numeric-timestamp":
-        kwargs["body"]["sample_code"] = f"numeric-ts-{uuid4().hex}"
     case = operation.Case(**kwargs)
     response = check_case(case, client, invalid_body=pin == "sample-numeric-timestamp")
     if pin in NUL_LOCATIONS:
         assert_nul_refused(response, *NUL_LOCATIONS[pin])
+    elif pin == "sample-numeric-timestamp":
+        assert response.status_code == 422
+        assert response.json()["detail"][0]["loc"] == ["body", "sample_ts_utc"]
     elif pin.endswith("offset-overflow"):
         assert response.status_code == 422
         assert response.json()["detail"][0]["loc"] == ["query", "offset"]

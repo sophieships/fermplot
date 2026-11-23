@@ -52,7 +52,7 @@ from app.workers.failure_envelope import PRIVATE_CONTEXT_KEYS
 from app.workers.ingestion import (
     IngestionWorker,
     WorkerJobKind,
-    enqueue_reprocess_job,
+    enqueue_audited_reprocess_job,
     processed_row_count,
     single_attempt_job,
 )
@@ -402,22 +402,7 @@ def _stage_reprocess(db: Session, context: CommandContext, source_id: UUID) -> C
     """Queue a new reprocess generation for a source with no active one."""
     data_source = _visible_source(db, context.actor, source_id)
     refuse_active_generation(db, data_source.id)
-    job = enqueue_reprocess_job(
-        db,
-        data_source_id=str(data_source.id),
-        actor=context.actor.display_name or str(context.actor.id),
-        workspace_id=data_source.workspace_id,
-    )
-    log_event(
-        db,
-        ctx=context.audit,
-        action=AuditAction.CREATE,
-        target_type=TargetType.INGESTION_JOB,
-        target_id=str(job.id),
-        after={"data_source_id": str(data_source.id), "kind": "reprocess", "status": job.status},
-        workspace_id=context.workspace_id,
-        strict=True,
-    )
+    job = enqueue_audited_reprocess_job(db, context, data_source)
     return CommandResult(202, "ingestion_job", job.id, None, None)
 
 

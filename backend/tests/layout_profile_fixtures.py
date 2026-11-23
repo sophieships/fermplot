@@ -63,8 +63,9 @@ def document(
     series: str | None = None,
     target: str = "timeseries",
     unread_rows: dict[str, Any] | None = None,
+    blocks: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Return a grammar 1 profile document, with ``unread_rows`` only when one is given."""
+    """Return a grammar 1 profile document, with ``unread_rows`` and ``blocks`` when given."""
     body = {
         "grammar_version": 1,
         "container": {"kind": "delimited", "encoding": encoding, "delimiter": delimiter},
@@ -78,6 +79,8 @@ def document(
     }
     if unread_rows is not None:
         body["unread_rows"] = unread_rows
+    if blocks is not None:
+        body["blocks"] = blocks
     return body
 
 

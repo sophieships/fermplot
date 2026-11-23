@@ -5,16 +5,8 @@ from __future__ import annotations
 from collections.abc import Iterator, Sequence
 
 from app.core.layout_profile.cells import is_missing, trailing_unit
-from app.core.layout_profile.grammar import (
-    Column,
-    Elapsed,
-    ElapsedHms,
-    LayoutProfile,
-    MeasuredColumn,
-    Selection,
-    TimeColumn,
-    WorkbookContainer,
-)
+from app.core.layout_profile.columns import Column, MeasuredColumn, TimeColumn, Timestamp
+from app.core.layout_profile.grammar import LayoutProfile, Selection, WorkbookContainer
 from app.core.layout_profile.refusal import (
     LAYOUT_CELL_ERROR,
     LAYOUT_CELL_OUTSIDE_TABLE,
@@ -46,7 +38,7 @@ def combine(group: str, name: str) -> str:
 
 def _field(column: Column) -> str:
     if isinstance(column, TimeColumn):
-        return "time_hours" if isinstance(column.time, Elapsed | ElapsedHms) else "timestamp"
+        return "timestamp" if isinstance(column.time, Timestamp) else "time_hours"
     return column.role
 
 
@@ -84,7 +76,10 @@ class SheetTable:
         header_rows: How many rows the header takes.
         units: The units row's text, when the profile declares one and the sheet has it.
         total_rows: The sheet's rows from row 1 to its last row with content.
+        series_rows: Nothing: a sheet holds no blocks, so no read block names a series.
     """
+
+    series_rows: tuple[tuple[str, int, int], ...] = ()
 
     def __init__(
         self,

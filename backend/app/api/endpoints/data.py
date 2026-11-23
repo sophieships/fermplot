@@ -20,6 +20,7 @@ from app.db.database import get_db
 from app.models.domain import CHANNEL_QUALITY_CODES, MeasurementChannel, MeasurementType, Run
 from app.schemas.auth import Principal
 from app.schemas.bioprocess import StoredPointRead, StoredPointsResponse
+from app.schemas.common import FiniteFloat
 from app.services.channel_fetch import (
     EPOCH,
     MICROSECOND,
@@ -94,8 +95,8 @@ def get_normalized_data(
     run_id: str = Query(...),
     quality: str | None = Query(None, description="Comma-separated quality values."),
     measurement_type_id: UUID | None = Query(None),
-    start_hours: float | None = Query(None, allow_inf_nan=False),
-    end_hours: float | None = Query(None, allow_inf_nan=False),
+    start_hours: FiniteFloat | None = Query(None),
+    end_hours: FiniteFloat | None = Query(None),
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):

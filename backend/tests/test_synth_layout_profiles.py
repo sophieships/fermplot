@@ -26,10 +26,15 @@ pytestmark = [pytest.mark.synth, pytest.mark.integration]
 
 
 def _rules(layout: Layout, run: RunTable) -> dict[str, dict[str, str]]:
-    """Bind a channel the resolver cannot name: side-by-side vessels name each by its run."""
-    if layout is not Layout.VESSELS_SIDE_BY_SIDE:
-        return {}
-    return {f"Temperature {run.name} (C)": metric_rule("temperature", "C")}
+    """Bind a channel the resolver cannot name.
+
+    Side-by-side vessels name each by its run; stacked blocks name each by its vessel.
+    """
+    if layout is Layout.VESSELS_SIDE_BY_SIDE:
+        return {f"Temperature {run.name} (C)": metric_rule("temperature", "C")}
+    if layout is Layout.VESSEL_BLOCKS:
+        return {"Unit 1.Temperature.PV [°C]": metric_rule("temperature", "C")}
+    return {}
 
 
 def _ingested(job_id: str, revision_id: str) -> tuple[str, str | None, str | None]:

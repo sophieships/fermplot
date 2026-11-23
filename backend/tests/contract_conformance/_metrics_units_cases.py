@@ -93,22 +93,13 @@ def known_conditions(series_study, missing_ids):
                         and abs(case.body[field]) >= 1000000000
                         for field in ("validation_min", "validation_max")))
 
-    def boolean_numeric_update(case, response):
-        return (operation_key(case.operation) == "PUT /api/metrics/{code}" and response.status_code == 200
-                and isinstance(case.body, dict)
-                and response.headers.get("content-type", "").startswith("application/json")
-                and any(type(case.body.get(field)) is bool
-                        and response.json().get(field) == float(case.body[field])
-                        for field in ("molar_mass", "wavelength")))
-
     return tuple((cls, known_missing if predicate is missing_catalogue else predicate)
                   for cls, predicate in KNOWN) + (("undeclared-status", missing_unit_reference),
                                                  ("undeclared-status", duplicate_metric),
                                                  ("undeclared-status", null_display_name),
                                                  ("undeclared-status", create_missing_unit),
                                                  ("server-error", numeric_overflow),
-                                                 ("undeclared-status", numeric_overflow),
-                                                 ("accepts-invalid", boolean_numeric_update))
+                                                 ("undeclared-status", numeric_overflow))
 
 
 MISSING_ISSUES = {'GET /api/metric-types/selected': 1608, 'GET /api/metric-types/{metric_id}/quality-rules': 1609, 'PUT /api/metric-types/{metric_id}/quality-rules': 1609, 'DELETE /api/metrics/{code}': 1610, 'GET /api/metrics/{code}': 1610, 'PUT /api/metrics/{code}': 1610, 'GET /api/metrics/{code}/history': 1610, 'POST /api/metrics/{code}/review': 1610, 'GET /api/units/{unit_id}': 1611, 'PUT /api/units/{unit_id}': 1611}

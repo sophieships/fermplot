@@ -369,6 +369,17 @@
             "title": "Rows Excluded",
             "type": "integer"
           },
+          "rows_outside_block": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rows Outside Block"
+          },
           "rows_read": {
             "title": "Rows Read",
             "type": "integer"
@@ -7802,6 +7813,17 @@
             "title": "Created At",
             "type": "string"
           },
+          "delegated_credential_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delegated Credential Name"
+          },
           "digest": {
             "title": "Digest",
             "type": "string"
@@ -7869,6 +7891,7 @@
           "reason",
           "request_id",
           "receipt_id",
+          "delegated_credential_name",
           "record_revision",
           "context_revision",
           "changed_fields",
@@ -53434,7 +53457,7 @@
     },
     "/api/source-files/{source_file_id}/series": {
       "post": {
-        "description": "List the series a staged file holds under a profile that selects none, writing nothing.\n\nEach series key value, or each series label, comes in file order with the data rows\nit holds. A row the file's ingestion would refuse, such as one with no series key, is a\n200 with that refusal and no series.",
+        "description": "List the series a staged file holds under a profile that selects none, writing nothing.\n\nEach series key value, series label or read block comes in file order with the data\nrows it holds. A row the file's ingestion would refuse, such as one with no series key, is a\n200 with that refusal and no series.",
         "operationId": "list_source_file_series",
         "parameters": [
           {

@@ -92,14 +92,15 @@ def test_pin_update_nul_submetric(series_study, catalogue_admin, authed_client):
     assert_nul_refused(response, "body", "sub_metrics", 0, "code")
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance accepts-invalid: boolean metric numeric field coerced; #1716")
 @pytest.mark.parametrize("field", ["molar_mass", "wavelength"])
 def test_pin_boolean_numeric_update(field, series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/metrics/{code}")
     name, value = _disposable_target(series_study, operation)
-    check_case(operation.Case(path_parameters={name: value}, body={field: True},
-                              media_type="application/json", headers=authorized_headers(catalogue_admin)),
-               authed_client(series_study, catalogue_admin), invalid_body=True)
+    response = check_case(operation.Case(path_parameters={name: value}, body={field: True},
+                                         media_type="application/json", headers=authorized_headers(catalogue_admin)),
+                          authed_client(series_study, catalogue_admin), invalid_body=True)
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["body", field]
 
 
 @pytest.mark.parametrize("method, expected_status", [("000000000", 422), ("0000000", 201)])

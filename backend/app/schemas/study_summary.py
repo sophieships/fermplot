@@ -5,7 +5,7 @@ from uuid import UUID
 
 from pydantic import Field, model_serializer, model_validator
 
-from app.schemas.common import ClosedStrict, Digest, Revision
+from app.schemas.common import ClosedStrict, Digest, FiniteFloat, Revision
 from app.schemas.experiment_design import ConditionKindInput, ReplicateKindInput
 from app.schemas.prepared_study import (
     PreparedResponse,
@@ -59,10 +59,10 @@ class RunStatistics(ClosedStrict):
     """Finite descriptive values, with one retained scalar per eligible run."""
 
     run_count: int = Field(ge=0)
-    minimum: float | None = Field(allow_inf_nan=False)
-    median: float | None = Field(allow_inf_nan=False)
-    maximum: float | None = Field(allow_inf_nan=False)
-    mean: float | None = Field(allow_inf_nan=False)
+    minimum: FiniteFloat | None
+    median: FiniteFloat | None
+    maximum: FiniteFloat | None
+    mean: FiniteFloat | None
 
 
 class RoleStatistics(ClosedStrict):
@@ -118,7 +118,7 @@ class SummaryMember(ClosedStrict):
     """One eligible retained value, with optional dense objective rank."""
 
     run_id: UUID
-    value: float = Field(allow_inf_nan=False)
+    value: FiniteFloat
     analysis_run_id: UUID
     analysis_result_id: UUID
     input_manifest_id: UUID
@@ -142,7 +142,7 @@ class SummaryPlotPoint(ClosedStrict):
     """One eligible scalar with retained execution pins and selected conditions."""
 
     run_id: UUID
-    value: float = Field(allow_inf_nan=False)
+    value: FiniteFloat
     analysis_run_id: UUID
     analysis_result_id: UUID
     input_manifest_id: UUID

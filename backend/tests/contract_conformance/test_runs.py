@@ -36,6 +36,7 @@ OPERATIONS = operations(tag="runs")
 VALIDATION_PINS = {
     "runs-08", "runs-26", "runs-37", "runs-41", "runs-50", "runs-67", "runs-70", "runs-79",
     *(pin["id"] for pin in PINS if "location" in pin),
+    *(pin["id"] for pin in INVALID_BODY_PINS),
 }
 
 
@@ -124,24 +125,6 @@ def _matches_pin(pin, case, response, missing_run_id, existing_run_id, acquisiti
 
     body = response.json()
     expected = pin["response"]
-    if pin["failure_class"] == "accepts-invalid":
-        if pin["id"] in ("runs-72", "runs-78"):
-            invalid_value = isinstance(case.body, dict) and any(
-                isinstance(case.body.get(field), bool)
-                for field in ("start_time_hours", "end_time_hours")
-            )
-        else:
-            invalid_value = isinstance(case.body, dict) and any(
-                isinstance(case.body.get(field), (int, float))
-                and not isinstance(case.body[field], bool)
-                for field in ("start_ts_utc", "end_ts_utc")
-            )
-        operation = "run.phase.create" if pin["id"] == "runs-78" else "run.phase.update"
-        return (invalid_value
-                and body.get("operation") == operation and body.get("status_code") == pin["status"]
-                and body.get("result", {}).get("kind") == "process_phase"
-                and (pin["id"] == "runs-78"
-                     or body["result"].get("id") == (case.path_parameters or {}).get("phase_id")))
     if pin["status"] == 409:
         return body.get("detail", {}).get("code") == expected["detail"]["code"]
     return body == expected
@@ -193,7 +176,7 @@ def test_pin_runs(pin, series_study, authed_client, principal_factory):
     if pin["body"] is not None:
         kwargs.update(body=pin["body"], media_type="application/json")
     case = schema[pin["path"]][pin["method"].lower()].Case(**kwargs)
-    response = check_case(case, client, invalid_body=pin.get("failure_class") == "accepts-invalid")
+    response = check_case(case, client, invalid_body=pin in INVALID_BODY_PINS)
     if pin["id"] in VALIDATION_PINS:
         assert response.status_code == 422
     elif "issue" not in pin:

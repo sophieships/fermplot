@@ -192,8 +192,8 @@ def list_source_file_series(
 ):
     """List the series a staged file holds under a profile that selects none, writing nothing.
 
-    Each series key value, or each series label, comes in file order with the data rows
-    it holds. A row the file's ingestion would refuse, such as one with no series key, is a
+    Each series key value, series label or read block comes in file order with the data
+    rows it holds. A row the file's ingestion would refuse, such as one with no series key, is a
     200 with that refusal and no series.
     """
     row, path = _staged(db, actor, source_file_id)

@@ -4,7 +4,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
-from app.schemas.runs import FiniteFloat
+from app.schemas.common import FiniteFloat
 
 RunSummaryAggregation = Literal["last", "mean", "min", "max"]
 RunSummaryUnavailableReason = Literal[
@@ -41,7 +41,7 @@ class RunSummaryMetricValue(BaseModel):
     series_count: int = Field(default=0, ge=0)
     unavailable_reason: RunSummaryUnavailableReason | None = None
     excluded_observation_count: int = Field(default=0, ge=0)
-    value: Optional[float] = Field(default=None, allow_inf_nan=False)
+    value: Optional[FiniteFloat] = None
     unit: Optional[str] = None
     tie_count: Optional[int] = Field(
         default=None,

@@ -18,7 +18,13 @@ from app.core.listing import OffsetPage
 from app.core.quality import MeasurementQuality
 from app.core.run_status import RunPatchStatus, RunStatusValue
 from app.core.timezone import validate_iana_timezone
-from app.schemas.common import CommandReceiptRead, Digest
+from app.schemas.common import (
+    CommandReceiptRead,
+    Digest,
+    FiniteFloat,
+    StrictNumber,
+    TimestampText,
+)
 from app.schemas.metrics import MeasurementCategoryType
 from app.schemas.samples import AssayResultRead, SampleRead
 from app.services.run_data_revisions import DataRevision, RunDataRevision, parse_data_revision_wire
@@ -52,9 +58,6 @@ RunComparisonWarningCode = Literal[
 MIN_SEED = -(2**63)
 MAX_SEED = 2**63 - 1
 DiscoveryText = Annotated[str, Field(min_length=1)]
-# Starlette serializes with `allow_nan=False`, so an infinity reaching the encoder
-# is a 500 with no route context; reject it in the response model instead (#649).
-FiniteFloat = Annotated[float, Field(allow_inf_nan=False)]
 # Allowlist: the value reaches SQL, and three entries are JSON expressions, not columns.
 RunSortField = Literal[
     "name",
@@ -86,7 +89,7 @@ class RunSummary(BaseModel):
     experiment_id: Optional[str] = None
     program: Optional[DiscoveryText] = None
     site: Optional[DiscoveryText] = None
-    scale_l: Optional[float] = Field(default=None, allow_inf_nan=False)
+    scale_l: Optional[FiniteFloat] = None
     organism: Optional[DiscoveryText] = None
     product: Optional[DiscoveryText] = None
     model_key: Optional[DiscoveryText] = None
@@ -95,7 +98,7 @@ class RunSummary(BaseModel):
     campaign: Optional[DiscoveryText] = None
     seed: Optional[int] = Field(default=None, ge=MIN_SEED, le=MAX_SEED)
     tags: Optional[list[DiscoveryText]] = None
-    duration_hours: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
+    duration_hours: Optional[FiniteFloat] = Field(default=None, ge=0)
 
 
 class RunListItem(RunSummary):
@@ -124,7 +127,7 @@ class RunDetail(BaseModel):
     origin_kind: Optional[RunOriginKind] = None
     run_start_ts_utc: Optional[datetime] = None
     run_end_ts_utc: Optional[datetime] = None
-    duration_hours: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
+    duration_hours: Optional[FiniteFloat] = Field(default=None, ge=0)
     run_metadata: Optional[dict[str, Any]] = Field(default=None, alias="metadata")
     experiment_id: Optional[str] = None
     created_at: datetime
@@ -155,7 +158,7 @@ class RunUpdate(BaseModel):
     name: Annotated[str, Field(min_length=1, max_length=255)] | MISSING = MISSING
     description: Optional[str] = None
     status: RunPatchStatus | MISSING = MISSING
-    origin_ts_utc: Optional[datetime] = None
+    origin_ts_utc: Optional[TimestampText] = None
 
     @field_validator("name")
     @classmethod
@@ -657,7 +660,7 @@ class RunEventCreate(BaseModel):
     """Schema for creating a new run event."""
 
     event_type: str
-    event_ts_utc: Optional[datetime] = None
+    event_ts_utc: Optional[TimestampText] = None
     event_ts_raw: Optional[str] = None
     time_source: str = "manual"
     timezone: Optional[str] = None
@@ -707,10 +710,10 @@ class ProcessPhaseCreate(BaseModel):
     phase_type: str = Field(..., min_length=1, max_length=50)
     start_event_id: Optional[UUID] = None
     end_event_id: Optional[UUID] = None
-    start_ts_utc: Optional[datetime] = None
-    end_ts_utc: Optional[datetime] = None
-    start_time_hours: Optional[float] = None
-    end_time_hours: Optional[float] = None
+    start_ts_utc: Optional[TimestampText] = None
+    end_ts_utc: Optional[TimestampText] = None
+    start_time_hours: Optional[StrictNumber] = None
+    end_time_hours: Optional[StrictNumber] = None
     description: Optional[str] = None
     metadata: Optional[dict[str, Any]] = None
 
@@ -747,10 +750,10 @@ class ProcessPhaseUpdate(BaseModel):
     phase_type: str | MISSING = Field(default=MISSING, min_length=1, max_length=50)
     start_event_id: Optional[UUID] = None
     end_event_id: Optional[UUID] = None
-    start_ts_utc: Optional[datetime] = None
-    end_ts_utc: Optional[datetime] = None
-    start_time_hours: Optional[float] = None
-    end_time_hours: Optional[float] = None
+    start_ts_utc: Optional[TimestampText] = None
+    end_ts_utc: Optional[TimestampText] = None
+    start_time_hours: Optional[StrictNumber] = None
+    end_time_hours: Optional[StrictNumber] = None
     description: Optional[str] = None
     metadata: Optional[dict[str, Any]] = None
 
