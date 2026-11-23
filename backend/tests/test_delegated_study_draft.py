@@ -207,6 +207,31 @@ def test_a_drafting_credential_drafts_a_whole_planned_study(drafting):
     assert {credential for _, credential in recorded} == {credential_id}
 
 
+def test_study_activity_names_the_credential_behind_each_delegated_change(drafting):
+    client, _, agent, _ = drafting
+    created = _create(client, agent)
+    study = created.json()["result"]["id"]
+    drafted = _put(client, agent, study, "factors", _factors(), created.headers["ETag"])
+    renamed = client.patch(
+        f"/api/experiments/{study}",
+        headers=_keyed(HUMAN, drafted.headers["ETag"]),
+        json={"name": "Reviewed screen"},
+    )
+    assert drafted.status_code == renamed.status_code == 200, renamed.text
+
+    activity = client.get(f"/api/experiments/{study}/activity", headers=HUMAN)
+
+    assert activity.status_code == 200, activity.text
+    assert [
+        (change["operation"], change["actor"], change["delegated_credential_name"])
+        for change in activity.json()["changes"]
+    ] == [
+        ("experiment.update", "Developer", None),
+        ("experiment.factors.edit", "Developer", "local agent"),
+        ("experiment.create", "Developer", "local agent"),
+    ]
+
+
 def test_a_delegated_draft_is_owned_by_the_credential_holder(drafting):
     client, engine, agent, _ = drafting
     with Session(engine) as db:

@@ -138,13 +138,17 @@ def backdate_row(guarded_database):
     """Return a function that moves the named timestamp columns of one row ``age`` back.
 
     The guards make claim and deadline columns immutable or forward-only, so the owner
-    role lifts them for this one update.
+    role lifts them for this one update. It takes the table exclusively first: lifting
+    a trigger locks the table against writers but not against row locks, so a
+    heartbeat that has locked the row and goes on to update it would deadlock with
+    the update here.
     """
     owner = create_engine(guarded_database.migration_database_url)
 
     def backdate(table: str, row_id: UUID, age: timedelta, *columns: str) -> None:
         assignments = ", ".join(f"{column} = {column} - :age" for column in columns)
         with owner.begin() as connection:
+            connection.execute(text(f"LOCK TABLE {table} IN EXCLUSIVE MODE"))
             connection.execute(text(f"ALTER TABLE {table} DISABLE TRIGGER USER"))
             connection.execute(
                 text(f"UPDATE {table} SET {assignments} WHERE id = :id"),

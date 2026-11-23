@@ -8,7 +8,7 @@ from app.schemas.artifact_templates import TemplateRequest
 from app.schemas.artifacts import ArtifactCreate
 from app.schemas.boards import BoardCreate
 from app.schemas.reports import ReportPublishRequest
-from app.services.artifact_templates import TEMPLATES
+from app.services.starter_templates import TEMPLATES
 
 ORIGIN = datetime(2026, 11, 1, tzinfo=timezone.utc)
 GRAMS_PER_LITRE = str(uuid.uuid5(uuid.NAMESPACE_URL, "unit:g/L"))
@@ -90,6 +90,8 @@ class FakeDemoApi:
     def request(self, method, path, *, body=None, headers=None):
         if method == "GET":
             return self._read(path.split("?")[0])
+        if path.endswith("/preview"):
+            return {"items": self._template_items(path, body)}
         if self.throttle:
             self.throttle -= 1
             raise RuntimeError(f"{method} {path}: HTTP 429: rate limit exceeded")
@@ -161,13 +163,26 @@ class FakeDemoApi:
             return self._add_board(board.title, items, board.mode)
         template = next(t for t in TEMPLATES if t.key == path.split("/")[3])
         bindings = TemplateRequest.model_validate(body).bindings
-        items = []
-        for item in template.items:
-            row = self.add_artifact(item.kind, f"{bindings.title}: {item.item_key}")
-            if item.kind == "timeseries:v1":
+        items = self._template_items(path, body)
+        for item in items:
+            row = self.add_artifact(item["kind"], f"{bindings.title}: {item['item_key']}")
+            if item["kind"] == "timeseries:v1":
                 row["scope"]["run_count"] = len(bindings.run_ids)
-            items.append({"item_key": item.item_key, "kind": item.kind})
         return self._add_board(bindings.title, items, template.mode)
+
+    def _template_items(self, path, body):
+        template = next(t for t in TEMPLATES if t.key == path.split("/")[3])
+        bindings = TemplateRequest.model_validate(body).bindings
+        blocks = self.studies.get(str(bindings.experiment_id), {"blocks": 0})["blocks"]
+        return [
+            {"item_key": key, "kind": item.kind}
+            for item in template.items
+            for key in (
+                [f"{item.item_key}-{n}" for n in range(1, blocks + 1)]
+                if item.per_block and blocks
+                else [item.item_key]
+            )
+        ]
 
     def _add_board(self, title, items, mode):
         board_id = demo_uuid(f"board:{len(self.boards)}")
@@ -208,12 +223,6 @@ class FakeDemoApi:
         if parts[2] == "boards":
             board = next(row for row in self.boards if row["id"] == parts[3])
             return {"board": board, "items": board["items"]}
-        if parts[2] == "templates":
-            template = next(t for t in TEMPLATES if t.key == parts[3])
-            return {
-                "key": template.key,
-                "items": [{"item_key": i.item_key, "kind": i.kind} for i in template.items],
-            }
         if parts[2] == "runs":
             study = self.run_study[parts[3]]
             if parts[4] == "events":

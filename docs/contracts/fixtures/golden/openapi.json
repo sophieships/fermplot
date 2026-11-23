@@ -7780,6 +7780,17 @@
             "title": "Created At",
             "type": "string"
           },
+          "delegated_credential_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delegated Credential Name"
+          },
           "digest": {
             "title": "Digest",
             "type": "string"
@@ -7847,6 +7858,7 @@
           "reason",
           "request_id",
           "receipt_id",
+          "delegated_credential_name",
           "record_revision",
           "context_revision",
           "changed_fields",
