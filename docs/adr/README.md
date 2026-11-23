@@ -9,8 +9,8 @@ which document holds which type of fact.
 Write an ADR only when all three statements are true:
 
 - The decision is expensive to reverse.
-- A reader who does not know the reason will think that the decision is wrong.
-- There was a second option that could work, and it was rejected for a reason.
+- A reader who does not know the reason thinks that the decision is wrong.
+- A second option could work, and the team rejected it for a reason.
 
 If one of them is false, the contract is sufficient.
 
@@ -23,7 +23,7 @@ An ADR is short. A product owner who has not read the code can read it.
   observations that caused the decision, and cite their file in `docs/evidence/`.
 - **Decision.** What fermPlot does, in the present tense and in glossary terms. Do not
   give the names of functions, tables or migrations: the contract and the code hold them.
-- **Rejected options.** Each option that was considered, and the reason that it lost.
+- **Rejected options.** Each option that the team considered, and the reason that it lost.
 - **What would show it wrong.** A measurement or a check that a reader can do.
 - **Cost to reverse.** What a change of the decision costs.
 

@@ -41,7 +41,7 @@ Rule: `docs/contracts/workspace-writer-inventory.md`, "Audit trail".
 - The database role of the application completes an `UPDATE` or a `DELETE` on
   `audit_logs` or one of its partitions (`backend/tests/test_audit.py`).
 - An audit insert takes more than one second when the measurement in
-  `docs/performance/audit-contention.md` is done again.
+  `docs/performance/audit-contention.md` runs again.
 - A command changes data and adds no audit entry.
 
 ## Cost to reverse

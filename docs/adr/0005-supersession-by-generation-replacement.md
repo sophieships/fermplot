@@ -25,8 +25,8 @@ curations in five weeks. One writer broke the pattern: it rewrote the unit evide
   curation again and records the outcome for each one.
 - After a generation commits, only three writers change its rows: a change of the time
   origin, new unit evidence, and a unit review.
-- Tables have no soft-delete column. A row that is out of use is deleted, or its status
-  says so.
+- Tables have no soft-delete column. fermPlot deletes a row that is out of use, or the status
+  of the row says so.
 
 Rule: `docs/contracts/ingestion-worker.md`, "Replay and visibility", and
 `docs/contracts/workspace-writer-inventory.md`, "Measurement writers".

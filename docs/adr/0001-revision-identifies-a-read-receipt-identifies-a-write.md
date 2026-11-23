@@ -2,8 +2,8 @@
 
 ## Problem
 
-A client had three signs that its copy was current: the data revision of a run, the
-revision counters of a study and the ETag of a detail read. The browser kept the run
+A client had three signs that its copy was current. They were the data revision of a
+run, the revision counters of a study and the ETag of a detail read. The browser kept the run
 record and the run data in two caches that could disagree.
 
 The commands on the workspace runner stored a receipt for each write. Forty-eight other

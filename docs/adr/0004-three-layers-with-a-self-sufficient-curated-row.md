@@ -22,7 +22,7 @@ asks for whole channels, and no product read selects readings by their value.
   holds the metric, the unit and the unit evidence of the channel one time. A reader needs
   no other row to interpret a value.
 - fermPlot stores each curation as an override for one cell of the source file. It applies
-  the overrides each time it reads the channel, so the curated layer is not stored.
+  the overrides each time it reads the channel, so the database holds no curated copy.
 - A reader fetches the rows of the channels that it needs and reduces the readings in the
   application.
 - Assay results stay one row each.

@@ -3,7 +3,7 @@
 ## Problem
 
 The database accepted any text as the status of a run. No document said what `completed`
-meant: fermPlot gave it to a run when its first generation was stored, but the name
+meant. fermPlot gave it to a run when ingestion made its first generation, but the name
 suggests that the fermentation ended. The code that archived a run committed outside the
 command runner. The corpus loader wrote `completed` directly, so its runs had no audit
 entry for the change. (`docs/evidence/2026-10-24-architecture-assessment.md`, invariant

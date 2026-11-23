@@ -9,7 +9,7 @@ found 47 such columns and values.
 - Only the study status had a list of allowed moves, and two writers did not use it.
 - A `PATCH` could move a run from any status to almost any other. Four writers changed a
   run status with no entry in the audit trail.
-- Some states had no exit. A job stayed in its state after its container was replaced,
+- Some states had no exit. A job stayed in its state after a deploy replaced its container,
   and some queues had no worker.
 - Commands, workers, the corpus loader, migrations and plain SQL all write states. A
   check in one code path does not stop the others.
@@ -59,13 +59,13 @@ Rule: `docs/contracts/state-machine-inventory.md`, "Declared".
 
 ## What would show it wrong
 
-- A status column whose moves cannot be written as pairs of states.
+- A status column has moves that pairs of states cannot express.
 - `make ci-scale` shows that the trigger on ingestion jobs slows a corpus load too much.
 - A writer needs two moves for one change of status.
 - `make stuck-states` on alpha lists the same row for more than a month.
 
 ## Cost to reverse
 
-Medium. Each declared column has one declaration and one trigger, so one column can stop
-being declared without the others. The owner checks change runtime behavior, and each is
-removed separately.
+Medium. Each declared column has one declaration and one trigger, so fermPlot can remove the
+declaration of one column and keep the others. The owner checks change runtime behavior,
+and a change can remove each one separately.

@@ -3,8 +3,8 @@
 ## Problem
 
 Most write routes checked the role of the principal once, when the request arrived. The
-handler then wrote its rows and an audit entry, and committed by itself. Thus a
-membership that was removed during the request did not stop the commit. On alpha, these
+handler then wrote its rows and an audit entry, and committed by itself. Thus the
+commit succeeded even when an admin removed the membership during the request. On alpha, these
 routes had written 2,200 audit entries and no receipt. The corpus loader had made 540
 runs with no audit entry for their status.
 (`docs/evidence/2026-10-24-architecture-assessment.md`, "Counts from alpha that the ADRs

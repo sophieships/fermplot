@@ -189,9 +189,9 @@ The purpose of each step:
   prepares the entry for the audit trail.
 - **The commit.** Only the runner commits. A handler never commits.
 
-`backend/session-commit-allowlist.txt` lists each commit that is not in a runner: the
-commits of the background workers and the corpus loader, the maintenance commands, and
-the request commits that do not use a runner. `make lint-session-commits` fails for any
+`backend/session-commit-allowlist.txt` lists each commit that is not in a runner. These
+are the commits of the background workers, the corpus loader and the maintenance
+commands, and the request commits that do not use a runner. `make lint-session-commits` fails for any
 other commit.
 
 Rule: `docs/agents/write-path.md` and `docs/contracts/workspace-writer-inventory.md`.
@@ -281,8 +281,8 @@ Rule: `docs/contracts/state-machine-inventory.md`. Reason: ADR-0006 and ADR-0010
 An ingestion job is `pending`, `running`, `completed`, `failed`, `superseded` or
 `dead_letter`. Its uploaded file is `processing`, `completed` or `failed`, and its status
 follows the job. `INGESTION_JOB` and `UPLOADED_FILE` in `core/ingestion_status.py` list
-the moves. A trigger on each table refuses any other move. A new generation supersedes
-only jobs that are finished. A retry by an operator always runs, and it returns a failed
+the moves. A trigger on each table refuses any other move. A new generation replaces
+only the jobs that have ended. A retry by an operator always runs, and it returns a failed
 uploaded file to `processing`.
 
 Rule: `docs/contracts/ingestion-worker.md`. Reason: ADR-0010.
@@ -312,8 +312,8 @@ Reason: ADR-0010.
 Sessions and delegated credentials have no table of moves. Each has one SQL condition on
 the database clock that all readers use (`session_live`, `delegated_credential_live`).
 
-A job holds its slot while it runs, or while its backend is registered. The slot becomes
-free when the job body returns. It also becomes free when the worker is lost and fermPlot
+A job holds its slot while it runs, or while fermPlot has a record of its backend. The slot becomes
+free when the job body returns. It also becomes free when the worker stops and fermPlot
 confirms that the backend is absent. If a job reserved storage and did not publish it,
 the job body abandons the reservation before the slot becomes free. If the worker stopped
 first, the reconciler abandons it afterward.
@@ -341,7 +341,7 @@ function for each resource makes each cache key that holds a data revision. Thus
 one function puts the data revision into a key.
 
 A new write goes through one hook. The hook makes the idempotency key, keeps the key
-while the outcome is not known, and then invalidates the cache keys that its caller
+while the outcome is unknown, and then invalidates the cache keys that its caller
 names. Server Components render the page frame and hold no workspace identity.
 
 Rule: `frontend/README.md`, "Reads and writes". Reason: ADR-0008.

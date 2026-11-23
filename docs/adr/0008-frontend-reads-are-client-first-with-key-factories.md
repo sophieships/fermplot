@@ -7,8 +7,8 @@ fetched no data for the browser. All requests already went through one HTTP clie
 a schema validated each response.
 
 The cache was not uniform. The code built its cache keys in many places, and only one
-resource had a key factory. The run record was fetched outside TanStack Query, the cache
-library of the browser. The event reads had no data revision in their key. The features
+resource had a key factory. The browser fetched the run record outside TanStack Query, its
+cache library. The event reads had no data revision in their key. The features
 kept idempotency keys in five different ways.
 
 ## Decision
