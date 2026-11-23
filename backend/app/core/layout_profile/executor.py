@@ -15,16 +15,10 @@ from app.core.layout_profile.cells import (
     moment,
     trailing_unit,
 )
-from app.core.layout_profile.container import Table, read_table
+from app.core.layout_profile.columns import TimeColumn, Timestamp, ValueColumn
+from app.core.layout_profile.container import Table, read_table, require_one_series
 from app.core.layout_profile.fingerprint import signature
-from app.core.layout_profile.grammar import (
-    Elapsed,
-    ElapsedHms,
-    LayoutProfile,
-    TimeColumn,
-    ValueColumn,
-    WorkbookContainer,
-)
+from app.core.layout_profile.grammar import LayoutProfile, WorkbookContainer
 from app.core.layout_profile.refusal import (
     LAYOUT_IDENTIFIER_CHANGED,
     LAYOUT_SERIES_KEY_MISSING,
@@ -65,7 +59,7 @@ class _Execution:
         self.table = table
         self.timezone = timezone
         self.max_records = max_records
-        self.find = profile.header.find
+        self.find = profile.read_header()
         self.missing = frozenset(marker.casefold() for marker in profile.number.missing)
         self.long = profile.shape == "long"
         self.unselected = profile.outside_selection()
@@ -107,7 +101,7 @@ class _Execution:
 
     def _time_field(self, position: int) -> str:
         encoding = self._time_column(position).time
-        return "time_hours" if isinstance(encoding, Elapsed | ElapsedHms) else "timestamp"
+        return "timestamp" if isinstance(encoding, Timestamp) else "time_hours"
 
     def _refuse(
         self, code: str, rule: str, index: int, position: int, text: str, field: str, **extra: Any
@@ -126,6 +120,8 @@ class _Execution:
 
     def run(self) -> None:
         """Account for every data row, or raise the refusal of the first one that does not fit."""
+        if self.profile.series is None:
+            require_one_series(self.table.series_rows)
         labels = self.profile.labels()
         if self.profile.series is None and len(set(labels.values())) > 1:
             first, *rest = labels.items()
@@ -389,9 +385,8 @@ class _Execution:
         declared = origin_kind == "declared"
         instants = [record["ts_utc"] for record in self.records if record["ts_utc"] is not None]
         origin = elapsed_origin(origin_ts_utc, instants, declared=declared)
-        relative = all(
-            isinstance(self._time_column(position).time, Elapsed | ElapsedHms)
-            for position in self.times
+        relative = not any(
+            isinstance(self._time_column(position).time, Timestamp) for position in self.times
         )
         per_channel: dict[str, int] = {}
         for record in self.records:

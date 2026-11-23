@@ -21,6 +21,7 @@ from app.models.domain import (
 from app.services.ingestion_pipeline import CodedIngestionInputError
 from app.workers.ingestion import IngestionWorker
 from tests.delegated_fixtures import _bearer, _mint, delegated as delegated
+from tests.layout_profile_fixtures import HOURS, document, value
 from tests.migration_fixtures import _refused
 from tests.planning_fixtures import _design_seed, planning as planning
 from tests.unit_resolution_support import keyed
@@ -36,6 +37,7 @@ from tests.upload_fixtures import (
 pytestmark = pytest.mark.integration
 
 OTHER_LAYOUT = b"Time (h),pH\n0,7.0\n1,7.1\n"
+WORDY = ["Time (h)", "Vessel", "Operator", "Batch", "Media", "Note", "OD 600"]
 
 
 @pytest.fixture
@@ -226,6 +228,24 @@ def test_a_batch_with_a_bad_row_is_refused_whole_naming_each_row(batching):
         assert db.scalar(select(func.count()).select_from(SourceFileBatchFile)) == 0
     hidden = _plan(client, revision_id, [{"source_file_id": str(uuid4()), "run_id": taken}])
     assert hidden.status_code == 404, hidden.text
+    zoned = _plan(
+        client, revision_id, [{"source_file_id": first, "new_run_name": "Z", "timezone": "Mars/X"}]
+    )
+    assert zoned.status_code == 422, zoned.text
+    assert zoned.json()["detail"] == {"code": "invalid_source_file_batch_request"}
+
+
+def test_a_file_only_its_revision_s_layout_reads_is_listed_under_that_revision(batching):
+    client, _ = batching
+    unread = {"role": "unread", "reason": "comment"}
+    layout = document(WORDY, [HOURS, *[unread] * 5, value()])
+    rows = "".join(f"{hour},V1,Ann,B7,LB,ok,0.{hour + 1}\n" for hour in range(2))
+    content = (",".join(WORDY) + "\n" + rows).encode()
+    revision_id = _approved_revision(client, {}, _staged(client, content, "first.csv"), layout)[1]
+
+    _staged(client, content + b"2,V1,Ann,B7,LB,ok,0.3\n", "second.csv")
+
+    assert set(_listed(client, revision_id)) == {"second.csv"}
 
 
 def test_a_file_refused_at_ingest_is_recorded_and_the_others_go_on(batching):

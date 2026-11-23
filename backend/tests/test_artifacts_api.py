@@ -7,7 +7,7 @@ from time import sleep
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import cast, delete, event, select, text
+from sqlalchemy import cast, create_engine, delete, event, select, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
@@ -231,6 +231,52 @@ def test_semantic_dedup_and_transport_replay_are_separate(series_study):
     assert _detail(series_study, artifact_id)["head_materialization"]["id"] == head
     with Session(series_study.engine) as db:
         assert db.query(ArtifactMaterialization).filter_by(artifact_id=artifact_id).count() == 1
+
+
+def test_a_refresh_after_a_source_edit_pins_a_new_input_vector(series_study):
+    artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
+    before = _detail(series_study, artifact_id)["head_materialization"]
+    with Session(series_study.engine) as db:
+        bump_run_data_revisions(
+            db, workspace_id=DEVELOPMENT_SANDBOX_ID, run_ids=[series_study.run_ids[0]]
+        )
+        db.commit()
+
+    refreshed = series_study.client.post(
+        f"/api/artifacts/{artifact_id}/refresh",
+        headers={"Idempotency-Key": str(uuid4()), "If-Match": series_study.etag(artifact_id)},
+        json={"preparation": "inline"},
+    )
+
+    assert refreshed.status_code == 200, refreshed.text
+    after = _detail(series_study, artifact_id)["head_materialization"]
+    assert after["id"] != before["id"]
+    assert after["input_vector_hash"] != before["input_vector_hash"]
+
+
+@pytest.mark.parametrize(
+    "change",
+    ["renderer_build = 'artifact-payload-0'", "payload = payload - 'series'"],
+    ids=["retired-build", "invalid-payload"],
+)
+def test_stored_evidence_the_renderer_cannot_read_is_reported_unsupported(
+    series_study, guarded_database, change
+):
+    artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
+    head = UUID(_detail(series_study, artifact_id)["head_materialization"]["id"])
+    owner = create_engine(guarded_database.migration_database_url)
+    try:
+        with owner.begin() as connection:
+            connection.execute(text("ALTER TABLE artifact_materializations DISABLE TRIGGER USER"))
+            connection.execute(
+                text(f"UPDATE artifact_materializations SET {change} WHERE id = :id"), {"id": head}
+            )
+            connection.execute(text("ALTER TABLE artifact_materializations ENABLE TRIGGER USER"))
+    finally:
+        owner.dispose()
+
+    detail = _detail(series_study, artifact_id)
+    assert detail["artifact"]["freshness"]["render_state"] == "unsupported"
 
 
 def test_a_source_edit_between_preparation_and_publication_is_refused(series_study, monkeypatch):
@@ -978,6 +1024,40 @@ def test_a_saved_chart_keeps_the_run_label_it_was_captured_under(series_study):
         "Renamed run",
         "Artifact run 1",
     }
+
+
+def test_a_saved_kpi_names_each_contributor_by_the_run_label_it_was_captured_under(
+    artifact_study,
+):
+    kpi_id = _created_artifact(artifact_study, _kpi_spec(artifact_study))
+    captured = _detail(artifact_study, kpi_id)["head_materialization"]
+    labels = {
+        UUID(item["run_id"]): item["run_label"] for item in captured["payload"]["contributors"]
+    }
+    assert labels == {
+        run_id: f"Artifact run {index}" for index, run_id in enumerate(artifact_study.run_ids)
+    }
+
+    with Session(artifact_study.engine) as db:
+        db.execute(
+            text("UPDATE runs SET name = 'Renamed run' WHERE id = :id"),
+            {"id": artifact_study.run_ids[0]},
+        )
+        db.commit()
+    refreshed = artifact_study.client.post(
+        f"/api/artifacts/{kpi_id}/refresh",
+        headers={"Idempotency-Key": str(uuid4()), "If-Match": artifact_study.etag(kpi_id)},
+        json={"preparation": "inline"},
+    )
+    assert refreshed.status_code == 200, refreshed.text
+    rebuilt = _detail(artifact_study, kpi_id)["head_materialization"]["payload"]
+    assert {item["run_label"] for item in rebuilt["contributors"]} == {
+        "Renamed run",
+        "Artifact run 1",
+    }
+    kept = artifact_study.client.get(f"/api/artifact-materializations/{captured['id']}")
+    assert kept.status_code == 200, kept.text
+    assert kept.json()["payload"] == captured["payload"]
 
 
 def test_a_saved_chart_pins_runs_acquisitions_and_verified_sources(series_study):

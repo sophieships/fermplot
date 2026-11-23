@@ -113,6 +113,19 @@ multipart operation declares `MultipartParseError`, whose `detail` is FastAPI's 
 one of Starlette's. A multipart body cut off inside a part is not this `400`; the route
 answers it as a missing or invalid field.
 
+## Numbers and timestamps in JSON request bodies (2026-11-22)
+
+A JSON request body field the OpenAPI document declares as a number takes a JSON number
+only; `true`, `false` and a numeric string such as `"1.5"` are a `422` validation error.
+A field declared as a date-time takes an ISO 8601 string only; a JSON number, a numeric
+string such as `"30"` or a boolean is a `422`, never seconds since 1970. The field types
+are `StrictNumber`, `FiniteNumber` where the value must also be finite, and `TimestampText`
+in `backend/app/schemas/common.py`. A body model
+does not move to `ClosedStrict` or `strict=True` for this: FastAPI validates a body in
+Python mode, where strict mode also refuses a well-formed string UUID or timestamp. Form
+and multipart fields arrive as strings and keep lax parsing. A field declared as an
+integer is not covered yet and still reads `true` as `1`.
+
 ## Vocabulary (2026-09-11)
 
 **Study** and **experiment** name the same thing: one `experiments` row
@@ -136,7 +149,7 @@ Each revision counter belongs to one owner and advances for its own reason:
 
 ## Timestamp column defaults (2026-09-11)
 
-A new timestamp column with a database default is `TIMESTAMP(timezone=True)` with
+Every timestamp column is `TIMESTAMP(timezone=True)`. A new one with a database default has
 `server_default=text("CURRENT_TIMESTAMP")` in the model and
 `server_default=sa.text("CURRENT_TIMESTAMP")` in its Alembic revision. Existing columns
 that use `now()` keep it, because merged revisions are frozen

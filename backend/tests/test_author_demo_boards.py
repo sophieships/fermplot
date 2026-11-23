@@ -86,7 +86,7 @@ def test_the_plan_covers_every_artifact_kind_and_three_boards():
         f"study:{INDUCTION['name']}"
     )
     review, comparison = plan["templates"]
-    assert review["key"] == "study-response-review:v1"
+    assert review["key"] == "study-response-review:v2"
     assert review["bindings"]["experiment_id"] == demo_uuid(f"study:{INDUCTION['name']}")
     assert comparison["key"] == "run-comparison:v1"
     assert len(comparison["bindings"]["run_ids"]) == FEED["runs"]
@@ -166,35 +166,54 @@ def test_a_lead_without_any_current_value_refuses_the_plan():
         plan_workspace(FakeDemoApi([demo_study("Screen", 6, levels=2, values=(None,) * 6)]))
 
 
-def test_a_blocked_study_gets_the_review_table_but_never_a_kpi():
+def test_a_blocked_study_never_leads_and_reviews_with_one_indicator_per_block(journal):
     blocked = demo_study("FP-101 induction DoE", 28, levels=18, blocks=2)
     blocked_lead = demo_study("FP-505 blocked setpoint screen", 12, levels=6, blocks=2)
     campaign = demo_study("FP-411 manufacturing campaign", 24, kind=None)
-    plan = plan_workspace(FakeDemoApi([blocked, blocked_lead, campaign, FEED, SETPOINT]))
+    api = FakeDemoApi([blocked, blocked_lead, campaign, FEED, SETPOINT])
+    plan = plan_workspace(api)
 
     assert plan["lead"]["study"] == SETPOINT["name"]
     assert _spec(plan, "review-responses")["query"]["experiment_id"] == demo_uuid(
         f"study:{blocked['name']}"
     )
     review, comparison = plan["templates"]
-    assert review["bindings"]["experiment_id"] == demo_uuid(f"study:{campaign['name']}")
+    assert review["bindings"]["experiment_id"] == demo_uuid(f"study:{blocked['name']}")
+    assert [item["item_key"] for item in review["items"]] == [
+        "response_table",
+        "indicator-1",
+        "indicator-2",
+        "narrative",
+    ]
     assert len(comparison["bindings"]["run_ids"]) == FEED["runs"]
+
+    apply_plan(api, plan, journal, interval_s=0)
+    assert verify(api, plan)["boards"] == 3
 
 
 @pytest.mark.parametrize(
-    ("events", "phases", "expected"),
+    ("events", "phases", "expected", "phrase"),
     [
-        (("inoculation", "harvest"), ("batch", "production"), {"phase_filter": "production"}),
-        (("inoculation", "cooling"), ("batch",), {"event_anchor": "cooling"}),
-        ((), (), None),
+        (
+            ("inoculation", "harvest"),
+            ("batch", "production"),
+            {"phase_filter": "production"},
+            "in the production phase",
+        ),
+        (("inoculation", "cooling"), ("batch",), {"event_anchor": "cooling"}, "from cooling"),
+        ((), (), None, None),
     ],
 )
-def test_the_second_overlay_follows_what_every_run_records(events, phases, expected):
+def test_the_second_overlay_follows_what_every_run_records(events, phases, expected, phrase):
     study = demo_study("Screen", 6, levels=2, events=events, phases=phases)
     plan = plan_workspace(FakeDemoApi([study]))
 
     assert plan["lead"]["alignment"] == expected
     assert ("aligned-overlay" in _slugs(plan)) == (expected is not None)
+    if phrase is not None:
+        assert _spec(plan, "aligned-overlay")["title"].endswith(f" {phrase}")
+        checks = _spec(plan, "review-notes")["blocks"][-1]["items"]
+        assert checks[1][0]["value"] == f"The second chart shows the same runs {phrase}."
 
 
 def test_an_ungrouped_study_leads_only_when_no_study_varies():
@@ -203,7 +222,7 @@ def test_an_ungrouped_study_leads_only_when_no_study_varies():
     assert plan["lead"]["study"] == "Golden batch"
     assert "group_by" not in _spec(plan, "lead-responses")["query"]
     assert "review-responses" not in _slugs(plan)
-    assert [template["key"] for template in plan["templates"]] == ["study-response-review:v1"]
+    assert [template["key"] for template in plan["templates"]] == ["study-response-review:v2"]
 
 
 def test_no_study_of_six_to_twelve_runs_refuses_the_plan():

@@ -8,7 +8,7 @@ from typing import Annotated, ClassVar, TypeVar
 from pydantic import AfterValidator, BaseModel, ConfigDict, StringConstraints, ValidationError
 
 from app.core.digests import UTF8_COMPACT, canonical_bytes
-from app.core.layout_profile.grammar import METRIC_CODE_CHARS
+from app.core.layout_profile.columns import METRIC_CODE_CHARS
 from app.core.layout_profile.refusal import LayoutRefusal
 from app.core.record_producers import implements
 from app.core.source_interpretation import SourceInterpretation

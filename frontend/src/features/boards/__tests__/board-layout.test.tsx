@@ -11,6 +11,8 @@ import {
   boardIds,
   chartItem,
   chartMaterialization,
+  kpiItem,
+  kpiMaterialization,
   narrativeItem,
   narrativeMaterialization,
   versionedBoard,
@@ -120,6 +122,33 @@ describe('board editor layout', () => {
 
     const table = screen.getAllByRole('table')[0];
     expect(table.closest('.overflow-x-auto')).not.toBeNull();
+  });
+
+  it('names KPI contributors by run label and keeps each full value first in a 4-column cell', async () => {
+    vi.mocked(boardsAPI.get).mockResolvedValue(
+      versionedBoard(boardDetail([kpiItem()], { mode: 'grid' }))
+    );
+    vi.mocked(artifactsAPI.materialization).mockResolvedValue(kpiMaterialization());
+    renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
+
+    const kpi = await screen.findByRole('article', { name: 'Board item 1: Mean titer' });
+    expect(kpi).toHaveClass('lg:col-span-4');
+    const table = await within(kpi).findByRole('table');
+    expect(table.closest('.overflow-x-auto')).not.toBeNull();
+    const headers = within(table)
+      .getAllByRole('columnheader')
+      .map((header) => header.textContent);
+    expect(headers.slice(0, 2)).toEqual(['Run', 'Retained scalar(g/L-artifact)']);
+    const rows = within(table)
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => within(row).getAllByRole('cell'));
+    expect(rows.map((cells) => within(cells[0]).getByText(/^KOM510/).textContent)).toEqual([
+      'KOM510-OPT03-U01',
+      'KOM510-OPT03-U02',
+    ]);
+    expect(rows.map((cells) => cells[1].textContent)).toEqual(['12.34', '567.8']);
+    expect(within(table).queryByText('64810e7e-e135-4bac-88bb-76d9e68a1663')).toBeNull();
   });
 });
 

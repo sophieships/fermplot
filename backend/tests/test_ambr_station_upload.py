@@ -418,3 +418,36 @@ def test_a_value_token_that_is_not_a_number_fails_once_without_a_retry(
     )
     with SessionLocal() as db:
         assert IngestionWorker(db, heartbeat_session_factory=None).run_once() is None
+
+
+def test_a_history_line_that_is_not_utf8_fails_the_job_naming_the_member(
+    ingest_env, client, ambr_station_zip
+):
+    run_id = create_run("ambr-not-utf8")
+    line = b"REDACTED,REDACTED\r\n"
+    temperature = _member(TEMPERATURE)
+    offset = temperature.index(line) + len(line) - 3
+    response = _upload(
+        client,
+        ingest_env,
+        ambr_station_zip({TEMPERATURE: temperature.replace(line, line[:-3] + b"\xff\r\n", 1)}),
+        run_id,
+        options={"channels": [TEMPERATURE_KEY]},
+    )
+    assert response.status_code == 202, response.text
+
+    with SessionLocal() as db:
+        with pytest.raises(Exception, match="is not UTF-8 text"):
+            IngestionWorker(db, heartbeat_session_factory=None).run_once()
+
+    job_id = response.json()["job_id"]
+    detail = _job(client, ingest_env, job_id)
+    assert (detail["status"], detail["failure_kind"], detail["error_code"]) == (
+        "dead_letter",
+        "permanent",
+        "ambr_history_invalid",
+    )
+    with SessionLocal() as db:
+        context = db.get(IngestionJob, UUID(job_id)).error_detail
+        stored = db.query(MeasurementRaw).filter(MeasurementRaw.job_id == UUID(job_id)).count()
+    assert (context["member"], context["offset"], stored) == (TEMPERATURE, offset, 0)

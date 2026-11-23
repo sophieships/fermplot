@@ -1,18 +1,15 @@
 """Schemas for sample and offline assay read/write APIs."""
 
 from datetime import datetime
-from typing import Annotated, Any, Literal, Optional
+from typing import Any, Literal, Optional
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.core.quality import MeasurementQuality
-from app.schemas.common import RecordStamp
+from app.schemas.common import FiniteNumber, TimestampText
 from app.schemas.series import ObservationOrigin, SeriesDescriptor
 
-# The database refuses non-finite measurement numbers; rejecting them here turns
-# the constraint violation into a 422 naming the field (#649).
-FiniteFloat = Annotated[float, Field(allow_inf_nan=False)]
 
 
 class SampleRead(BaseModel):
@@ -34,8 +31,8 @@ class SampleRead(BaseModel):
     run_event_id: Optional[UUID] = None
     phase_label: Optional[str] = None
     sample_metadata: Optional[dict[str, Any]] = Field(default=None, alias="metadata")
-    created_at: RecordStamp
-    updated_at: RecordStamp
+    created_at: datetime
+    updated_at: datetime
 
 
 class SampleCreateRequest(BaseModel):
@@ -43,8 +40,8 @@ class SampleCreateRequest(BaseModel):
 
     sample_code: str = Field(..., min_length=1, max_length=100)
     sample_name: Optional[str] = Field(None, max_length=255)
-    sample_time_hours: Optional[FiniteFloat] = None
-    sample_ts_utc: Optional[datetime] = None
+    sample_time_hours: Optional[FiniteNumber] = None
+    sample_ts_utc: Optional[TimestampText] = None
     sample_ts_raw: Optional[str] = Field(None, max_length=100)
     timezone: Optional[str] = Field(None, max_length=64)
     time_source: str = Field(default="manual", min_length=1, max_length=20)
@@ -115,8 +112,8 @@ class AssayResultRead(BaseModel):
     quality: MeasurementQuality
     validation_flags: Optional[list[dict[str, Any]]] = None
     result_metadata: Optional[dict[str, Any]] = Field(default=None, alias="metadata")
-    created_at: RecordStamp
-    updated_at: RecordStamp
+    created_at: datetime
+    updated_at: datetime
 
     @model_validator(mode="after")
     def _validate_canonical_pair(self) -> "AssayResultRead":
@@ -134,12 +131,12 @@ class AssayResultCreateRequest(BaseModel):
     measurement_type_version: Optional[int] = Field(default=None, ge=1)
     unit_id: Optional[UUID] = None
     unit_symbol: Optional[str] = Field(default=None, min_length=1)
-    value_numeric: Optional[FiniteFloat] = None
+    value_numeric: Optional[FiniteNumber] = None
     value_text: Optional[str] = None
     value_json: Optional[dict[str, Any] | list[Any]] = None
     method: Optional[str] = None
     preparation: Optional[str] = None
-    dilution_factor: Optional[Annotated[float, Field(gt=0, allow_inf_nan=False)]] = None
+    dilution_factor: Optional[FiniteNumber] = Field(None, gt=0)
     quality: MeasurementQuality = "good"
     note: Optional[str] = Field(default=None, min_length=1)
     metadata: Optional[dict[str, Any]] = None

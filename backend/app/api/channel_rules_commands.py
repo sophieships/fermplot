@@ -24,7 +24,7 @@ from app.services.clock_alignment import visible_data_source
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.ingestion_pipeline import KEPT_MAPPING
 from app.services.source_profiles import approved_revision
-from app.workers.ingestion import enqueue_reprocess_job
+from app.workers.ingestion import enqueue_audited_reprocess_job
 
 APPLY_OPERATION = "data_source.channel_rules.apply"
 UNPROFILED = "channel_rules_source_unprofiled"
@@ -105,20 +105,5 @@ def apply_channel_rules(
         workspace_id=context.workspace_id,
         strict=True,
     )
-    job = enqueue_reprocess_job(
-        db,
-        data_source_id=str(source.id),
-        actor=context.actor.display_name or str(context.actor.id),
-        workspace_id=source.workspace_id,
-    )
-    log_event(
-        db,
-        ctx=context.audit,
-        action=AuditAction.CREATE,
-        target_type=TargetType.INGESTION_JOB,
-        target_id=str(job.id),
-        after={"data_source_id": str(source.id), "kind": "reprocess", "status": job.status},
-        workspace_id=context.workspace_id,
-        strict=True,
-    )
+    job = enqueue_audited_reprocess_job(db, context, source)
     return CommandResult(202, "ingestion_job", job.id, None, None)

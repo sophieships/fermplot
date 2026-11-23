@@ -125,7 +125,7 @@ The following rules apply to the nine routes and eight tools.
 
 - **Template keys are bounded.** `template_key` is `TemplateKey` in `app/mcp/schemas.py`:
   one catalogue key of the shape `StarterTemplate.key` uses in
-  `app/services/artifact_templates.py` (`^[a-z][a-z0-9]*(?:-[a-z0-9]+)*:v[1-9][0-9]*$`,
+  `app/services/starter_templates.py` (`^[a-z][a-z0-9]*(?:-[a-z0-9]+)*:v[1-9][0-9]*$`,
   at most 64 characters), refused by the tool schema before any request is built. A value
   carrying a dot segment, `?`, `#` or a percent-encoded separator sends nothing. A unit
   test drives every tool and compares the requests it emits with `TOOL_ROUTES`, and holds

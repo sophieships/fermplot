@@ -4,8 +4,12 @@ import json
 import shutil
 
 import pytest
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from app.core.digests import sha256_hex
+from app.db.database import engine
+from app.models.domain import Measurement, MeasurementNormalized, MeasurementRaw
 from app.services import profile_library
 from tests.channel_rules_fixtures import source_state
 from tests.delegated_fixtures import _bearer, _mint, delegated as delegated
@@ -88,6 +92,19 @@ def test_an_imported_entry_is_approved_on_the_persons_file_and_reads_by_its_rule
     }
     assert source["rows"]["curated"]["media_temp"] == 4
     assert {"od_setpoint", "heating_rate"} & set(source["rows"]["normalized"]) == set()
+    with Session(engine) as db:
+        named = db.execute(
+            select(
+                MeasurementRaw.column_name,
+                Measurement.measurement_metadata["variable_display_name"].astext,
+            )
+            .join(
+                MeasurementNormalized, MeasurementNormalized.raw_measurement_id == MeasurementRaw.id
+            )
+            .join(Measurement, Measurement.normalized_measurement_id == MeasurementNormalized.id)
+            .where(MeasurementRaw.data_source_id == source["source_id"])
+        ).all()
+    assert named and all(column == shown for column, shown in named)
 
 
 @pytest.mark.parametrize("entry_id", [entry.id for entry in profile_library.entries()])
@@ -141,6 +158,26 @@ def test_a_second_import_of_an_entry_needs_a_name_of_its_own(profiling, client):
     assert _refusal(again)[1]["code"] == "source_profile_name_taken"
     assert renamed.status_code == 201, renamed.text
     assert _profile(client, headers, renamed.json()["result"]["id"])["name"] == "Chi.Bio reactor 2"
+
+
+def test_a_retry_after_its_entry_changed_is_refused_as_another_request(
+    profiling, client, monkeypatch, tmp_path
+):
+    headers = keyed(profiling.session(), "library-import")
+    staged_id = _staged(client, headers, "chibio.csv", _skeleton())
+    body = {"source_file_id": staged_id, "timezone": "UTC"}
+    first = client.post(f"{LIBRARY}/{CHIBIO}/import", json=body, headers=headers)
+    assert first.status_code == 201, first.text
+    library = tmp_path / "library"
+    shutil.copytree(profile_library.entry(CHIBIO).directory, library / CHIBIO)
+    document = json.loads((library / CHIBIO / "profile.json").read_text())
+    document["channels"]["od_setpoint"]["reason"] = "controller_output"
+    (library / CHIBIO / "profile.json").write_text(json.dumps(document))
+    monkeypatch.setattr(profile_library, "LIBRARY_ROOT", library)
+
+    retried = client.post(f"{LIBRARY}/{CHIBIO}/import", json=body, headers=headers)
+
+    assert _refusal(retried) == (409, {"code": "idempotency_key_mismatch"})
 
 
 @pytest.mark.core

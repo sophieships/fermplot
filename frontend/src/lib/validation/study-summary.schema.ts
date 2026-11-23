@@ -37,155 +37,129 @@ const ExclusionReasonSchema = z.enum([
 
 const FiniteOrNull = z.number().finite().nullable();
 
-const SummaryOptionsSchema = z
-  .object({
-    factor_id: UuidSchema.nullable(),
-    second_factor_id: UuidSchema.nullable().optional(),
-    condition_kind: ConditionKindSchema.nullable(),
-  })
-  .strict();
+const SummaryOptionsSchema = z.object({
+  factor_id: UuidSchema.nullable(),
+  second_factor_id: UuidSchema.nullable().optional(),
+  condition_kind: ConditionKindSchema.nullable(),
+});
 
-const RunStatisticsSchema = z
-  .object({
-    run_count: CountSchema,
-    minimum: FiniteOrNull,
-    median: FiniteOrNull,
-    maximum: FiniteOrNull,
-    mean: FiniteOrNull,
-  })
-  .strict();
+const RunStatisticsSchema = z.object({
+  run_count: CountSchema,
+  minimum: FiniteOrNull,
+  median: FiniteOrNull,
+  maximum: FiniteOrNull,
+  mean: FiniteOrNull,
+});
 
-const RoleStatisticsSchema = z
-  .object({
-    sample_role: z.enum(['treatment', 'control']),
-    statistics: RunStatisticsSchema,
-  })
-  .strict();
+const RoleStatisticsSchema = z.object({
+  sample_role: z.enum(['treatment', 'control']),
+  statistics: RunStatisticsSchema,
+});
 
-const RangeCountsSchema = z
-  .object({ below: CountSchema, within: CountSchema, above: CountSchema })
-  .strict();
+const RangeCountsSchema = z.object({ below: CountSchema, within: CountSchema, above: CountSchema });
 
-const BlockSummarySchema = z
-  .object({
-    block_label: z.string().nullable(),
-    candidate_count: CountSchema,
-    exclusions: z.partialRecord(ExclusionReasonSchema, CountSchema),
-    statistics: RunStatisticsSchema,
-    roles: z.array(RoleStatisticsSchema),
-    range_counts: RangeCountsSchema.nullable(),
-  })
-  .strict();
+const BlockSummarySchema = z.object({
+  block_label: z.string().nullable(),
+  candidate_count: CountSchema,
+  exclusions: z.partialRecord(ExclusionReasonSchema, CountSchema),
+  statistics: RunStatisticsSchema,
+  roles: z.array(RoleStatisticsSchema),
+  range_counts: RangeCountsSchema.nullable(),
+});
 
-const FactorValueSummarySchema = z
-  .object({
-    block_label: z.string().nullable(),
-    factor_version_id: UuidSchema,
-    factor_name: z.string(),
-    value_numeric: ConditionDecimalSchema.nullable(),
-    value_categorical: z.string().nullable(),
-    unit_id: UuidSchema.nullable(),
-    dimensionless: z.boolean(),
-    statistics: RunStatisticsSchema,
-    roles: z.array(RoleStatisticsSchema),
-  })
-  .strict();
+const FactorValueSummarySchema = z.object({
+  block_label: z.string().nullable(),
+  factor_version_id: UuidSchema,
+  factor_name: z.string(),
+  value_numeric: ConditionDecimalSchema.nullable(),
+  value_categorical: z.string().nullable(),
+  unit_id: UuidSchema.nullable(),
+  dimensionless: z.boolean(),
+  statistics: RunStatisticsSchema,
+  roles: z.array(RoleStatisticsSchema),
+});
 
-const FactorSummarySchema = z
-  .object({
-    factor_id: UuidSchema,
-    condition_kind: ConditionKindSchema,
-    missing_condition_count: CountSchema,
-    groups: z.array(FactorValueSummarySchema),
-  })
-  .strict();
+const FactorSummarySchema = z.object({
+  factor_id: UuidSchema,
+  condition_kind: ConditionKindSchema,
+  missing_condition_count: CountSchema,
+  groups: z.array(FactorValueSummarySchema),
+});
 
-const SummaryMemberSchema = z
-  .object({
-    run_id: UuidSchema,
-    value: z.number().finite(),
-    analysis_run_id: UuidSchema,
-    analysis_result_id: UuidSchema,
-    input_manifest_id: UuidSchema,
-    rank: z.number().int().min(1).nullable(),
-    score: z.string().nullable(),
-    tied: z.boolean(),
-  })
-  .strict();
+const SummaryMemberSchema = z.object({
+  run_id: UuidSchema,
+  value: z.number().finite(),
+  analysis_run_id: UuidSchema,
+  analysis_result_id: UuidSchema,
+  input_manifest_id: UuidSchema,
+  rank: z.number().int().min(1).nullable(),
+  score: z.string().nullable(),
+  tied: z.boolean(),
+});
 
-const SummaryPlotConditionSchema = z
-  .object({
-    factor_version_id: UuidSchema,
-    factor_name: z.string(),
-    value_numeric: ConditionDecimalSchema.nullable(),
-    value_categorical: z.string().nullable(),
-    unit_id: UuidSchema.nullable(),
-    dimensionless: z.boolean(),
-  })
-  .strict();
+const SummaryPlotConditionSchema = z.object({
+  factor_version_id: UuidSchema,
+  factor_name: z.string(),
+  value_numeric: ConditionDecimalSchema.nullable(),
+  value_categorical: z.string().nullable(),
+  unit_id: UuidSchema.nullable(),
+  dimensionless: z.boolean(),
+});
 
-const SummaryPlotPointSchema = z
-  .object({
-    run_id: UuidSchema,
-    value: z.number().finite(),
-    analysis_run_id: UuidSchema,
-    analysis_result_id: UuidSchema,
-    input_manifest_id: UuidSchema,
-    primary: SummaryPlotConditionSchema.nullable(),
-    secondary: SummaryPlotConditionSchema.nullable(),
-  })
-  .strict();
+const SummaryPlotPointSchema = z.object({
+  run_id: UuidSchema,
+  value: z.number().finite(),
+  analysis_run_id: UuidSchema,
+  analysis_result_id: UuidSchema,
+  input_manifest_id: UuidSchema,
+  primary: SummaryPlotConditionSchema.nullable(),
+  secondary: SummaryPlotConditionSchema.nullable(),
+});
 
-const SummaryPlotSchema = z.object({ points: z.array(SummaryPlotPointSchema) }).strict();
+const SummaryPlotSchema = z.object({ points: z.array(SummaryPlotPointSchema) });
 
-const ResponseSummarySchema = z
-  .object({
-    response: PreparedResponseSchema,
-    output_unit: RetainedUnitSchema.nullable(),
-    candidate_count: CountSchema,
-    eligible_count: CountSchema,
-    exclusions: z.partialRecord(ExclusionReasonSchema, CountSchema),
-    blocks: z.array(BlockSummarySchema),
-    factor: FactorSummarySchema.nullable(),
-    members: z.array(SummaryMemberSchema),
-    plot: SummaryPlotSchema.nullable().optional(),
-  })
-  .strict();
+const ResponseSummarySchema = z.object({
+  response: PreparedResponseSchema,
+  output_unit: RetainedUnitSchema.nullable(),
+  candidate_count: CountSchema,
+  eligible_count: CountSchema,
+  exclusions: z.partialRecord(ExclusionReasonSchema, CountSchema),
+  blocks: z.array(BlockSummarySchema),
+  factor: FactorSummarySchema.nullable(),
+  members: z.array(SummaryMemberSchema),
+  plot: SummaryPlotSchema.nullable().optional(),
+});
 
-const SummaryRunContextSchema = z
-  .object({
-    id: UuidSchema,
-    name: z.string(),
-    data_revision: RevisionSchema,
-    membership: MembershipSchema,
-    archived: z.boolean(),
-    reference_label: z.string().nullable(),
-    reference_removed: z.boolean(),
-    sample_role: PreparedSampleRoleSchema.nullable(),
-    block_label: z.string().nullable(),
-    replicate_group: z.string().nullable(),
-    replicate_kind: ReplicateKindSchema.nullable(),
-  })
-  .strict();
+const SummaryRunContextSchema = z.object({
+  id: UuidSchema,
+  name: z.string(),
+  data_revision: RevisionSchema,
+  membership: MembershipSchema,
+  archived: z.boolean(),
+  reference_label: z.string().nullable(),
+  reference_removed: z.boolean(),
+  sample_role: PreparedSampleRoleSchema.nullable(),
+  block_label: z.string().nullable(),
+  replicate_group: z.string().nullable(),
+  replicate_kind: ReplicateKindSchema.nullable(),
+});
 
-export const PreparedSummarySchema = z
-  .object({
-    schema_version: z.literal(1),
-    experiment_id: UuidSchema,
-    experiment_name: z.string(),
-    record_revision: RevisionSchema,
-    context_revision: RevisionSchema,
-    catalogue_epoch: RevisionSchema,
-    active_plan_id: UuidSchema.nullable(),
-    active_plan_digest: DigestSchema.nullable(),
-    selection: PreparedSelectionSchema,
-    options: SummaryOptionsSchema,
-    totals: PreparedTotalsSchema,
-    runs: z.array(SummaryRunContextSchema),
-    specs: z.array(PreparedSpecSchema),
-    responses: z.array(ResponseSummarySchema),
-  })
-  .strict();
+export const PreparedSummarySchema = z.object({
+  schema_version: z.literal(1),
+  experiment_id: UuidSchema,
+  experiment_name: z.string(),
+  record_revision: RevisionSchema,
+  context_revision: RevisionSchema,
+  catalogue_epoch: RevisionSchema,
+  active_plan_id: UuidSchema.nullable(),
+  active_plan_digest: DigestSchema.nullable(),
+  selection: PreparedSelectionSchema,
+  options: SummaryOptionsSchema,
+  totals: PreparedTotalsSchema,
+  runs: z.array(SummaryRunContextSchema),
+  specs: z.array(PreparedSpecSchema),
+  responses: z.array(ResponseSummarySchema),
+});
 
 export type ExclusionReason = z.infer<typeof ExclusionReasonSchema>;
 export type SummaryOptions = z.infer<typeof SummaryOptionsSchema>;

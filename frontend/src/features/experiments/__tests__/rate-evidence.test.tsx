@@ -33,7 +33,7 @@ const scalar = RetainedScalarResultSchema.parse({
 });
 
 describe('retained rate evidence', () => {
-  it('preserves closed rate evidence and historical absence through shared prepared readers', () => {
+  it('preserves rate evidence and historical absence through shared prepared readers', () => {
     expect(PreparedCellSchema.parse(legacy)).toEqual(legacy);
     expect(RetainedScalarResultSchema.parse(legacy.scalar)).not.toHaveProperty('fit');
     expect(RetainedScalarResultSchema.parse(legacy.scalar).accounting).not.toHaveProperty(
@@ -53,15 +53,6 @@ describe('retained rate evidence', () => {
     expect(
       RetainedScalarResultSchema.safeParse({ ...scalar, fit: { ...scalar.fit, r_squared: 2 } })
         .success
-    ).toBe(false);
-    expect(
-      RetainedScalarResultSchema.safeParse({ ...scalar, fit: { ...scalar.fit, extra: 1 } }).success
-    ).toBe(false);
-    expect(
-      PreparedEvidenceSchema.safeParse({
-        ...current.evidence,
-        rate: { ...rate, guessed_symbol: '/h' },
-      }).success
     ).toBe(false);
     expect(
       RetainedScalarResultSchema.safeParse({

@@ -248,6 +248,40 @@ def test_a_run_without_the_anchor_is_excluded_with_a_reason(guarded_database, co
 
 
 @pytest.mark.integration
+def test_the_earliest_timestamped_anchor_event_sets_the_frame(guarded_database, compare_env):
+    cohort = _seed_cohort(guarded_database.database_url, timedelta(0))
+    earliest = BASE_TS + timedelta(hours=1)
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with Session(engine) as db:
+            events = [
+                RunEvent(
+                    id=uuid4(),
+                    run_id=cohort.no_anchor,
+                    event_type=ANCHOR,
+                    event_ts_utc=event_ts,
+                    time_source="manual",
+                )
+                for event_ts in (None, earliest + timedelta(minutes=30), earliest)
+            ]
+            for event in events:
+                db.add(event)
+                db.flush()
+            db.commit()
+            earliest_id = str(events[-1].id)
+    finally:
+        engine.dispose()
+
+    with TestClient(app) as client:
+        response = _compare(client, [cohort.no_anchor])
+
+    assert response.status_code == 200, response.text
+    [series] = response.json()["series"]
+    assert series["descriptor"]["view"]["anchor_event_id"] == earliest_id
+    assert series["times"] == [1.0]
+
+
+@pytest.mark.integration
 def test_partial_timestamps_without_an_origin_exclude_the_whole_series(
     guarded_database,
     compare_env,

@@ -9,6 +9,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import { comparisonWarningLabel } from '@/features/comparison/lib/comparison-empty-state';
 import {
+  ProcessPhaseSchema,
   RunComparisonRequestSchema,
   RunComparisonResponseSchema,
   RunDataResponseSchema,
@@ -480,6 +481,18 @@ describe('RunDataResponseSchema', () => {
         variables: [],
       })
     ).toThrow(/sorted and unique/);
+  });
+});
+
+describe('ProcessPhaseSchema', () => {
+  it('rejects a phase that starts without an offset', () => {
+    const phase = { id: 'phase-1', run_id: runAId, phase_type: 'batch' };
+    expect(
+      ProcessPhaseSchema.safeParse({ ...phase, start_ts_utc: '2025-02-19T20:00:00Z' }).success
+    ).toBe(true);
+    expect(
+      ProcessPhaseSchema.safeParse({ ...phase, start_ts_utc: '2025-02-19T20:00:00' }).success
+    ).toBe(false);
   });
 });
 

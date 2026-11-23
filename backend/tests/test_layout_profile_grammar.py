@@ -6,18 +6,14 @@ from typing import get_args
 
 import pytest
 
+from app.core.layout_profile.columns import TimestampFormat
 from app.core.layout_profile.executor import execute
-from app.core.layout_profile.grammar import (
-    TimestampFormat,
-    canonical_json,
-    parse_profile,
-    profile_digest,
-)
+from app.core.layout_profile.grammar import canonical_json, parse_profile, profile_digest
 from app.core.layout_profile.refusal import LayoutRefusal
 from tests.layout_profile_fixtures import (
     HOURS,
-    SERIES_KEY,
     SAMPLE_CODE,
+    SERIES_KEY,
     TAG,
     analyte,
     document,

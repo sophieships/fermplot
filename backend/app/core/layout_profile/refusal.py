@@ -40,6 +40,9 @@ LAYOUT_DISPLAY_SCALED = "layout_display_scaled"
 LAYOUT_WORKBOOK_FORMAT_UNSUPPORTED = "layout_workbook_format_unsupported"
 LAYOUT_WORKBOOK_PROFILE_REQUIRED = "layout_workbook_profile_required"
 LAYOUT_CONTAINER_MISMATCH = "layout_container_mismatch"
+LAYOUT_BLOCK_UNDECLARED = "layout_block_undeclared"
+LAYOUT_BLOCK_ABSENT = "layout_block_absent"
+LAYOUT_BLOCK_REPEATED = "layout_block_repeated"
 
 
 class LayoutRefusal(CodedError, ValueError):

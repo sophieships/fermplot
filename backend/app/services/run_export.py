@@ -192,10 +192,6 @@ class _ChunkedBuffer(io.RawIOBase):
         if self.member_bytes > BUNDLE_MAX_BYTES:
             raise BundleTooLarge()
 
-    def writable(self) -> bool:
-        """Declare the truth for anything that introspects the sink."""
-        return True
-
     def write(self, data: Any) -> int:
         """Buffer archive bytes until the caller drains them."""
         self.check()

@@ -11,7 +11,7 @@ export const StagedSourceFileReceiptSchema = z.object({
   idempotency_key: z.string().min(1),
   status_code: z.number().int(),
   committed_at: DatetimeSchema,
-  result: z.object({ kind: z.literal('staged_source_file'), id: UuidSchema }).strict(),
+  result: z.object({ kind: z.literal('staged_source_file'), id: UuidSchema }),
 });
 
 const RefusalSchema = z.object({
