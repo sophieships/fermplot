@@ -14,7 +14,12 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
-CHECKED = ("GLOSSARY.md", "docs/README.md", "docs/architecture.md", "docs/adr/*.md")
+CHECKED = (
+    "GLOSSARY.md",
+    "docs/README.md",
+    "docs/adr/*.md",
+    "docs/architecture.md",
+)
 
 MAX_SENTENCE_WORDS = 25
 MAX_ADR_WORDS = 700
