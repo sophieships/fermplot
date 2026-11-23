@@ -32,6 +32,26 @@ readiness status) have no stored moves and are not placed.
 `backend/tests/test_status_machines.py` makes every listed and unlisted move of each
 declared machine against the database.
 
+## Run status
+
+A run starts as `draft`. Its status changes only along these moves.
+
+| From | To | Who makes the move | Condition |
+|---|---|---|---|
+| `draft` | `completed` | ingestion, when a generation commits | the run holds an observation |
+| `completed` | `draft` | ingestion | an ingestion left the run with no observation |
+| `draft`, `running`, `completed` | `archived` | a person, with `DELETE /api/runs/{id}` | |
+| `archived` | `draft` | a person, with a `PATCH` of the status | |
+| `archived` | `completed` | a person, with a `PATCH` of the status | the run holds an observation |
+
+- Ingestion is the ingestion worker, a reprocess or the corpus loader.
+- No part of fermPlot moves a run into `running`.
+- A `PATCH` of the status only restores an archived run.
+- A writer changes the status only if the status is still the one that it read. If
+  ingestion finds that a person archived the run in the meantime, it leaves the status.
+- A move changes no other column. A change of status does not increase the data revision.
+- Each move adds one entry to the audit trail with the status before and after.
+
 ## Enforced by a hand-written guard
 
 A machine has a `StateMachine` declaration when its catalogue entry had no move check in
