@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -15,9 +15,10 @@ import {
   previewWindowSummary,
   sourceSummary,
 } from '../lib/preview-display';
-import { buildSpec, sameSpec, rateAuthoringError, type SpecDraft } from '../lib/response-drafts';
+import { buildSpec, rateAuthoringError, type SpecDraft } from '../lib/response-drafts';
 import { REASON_LABELS, scalarDisplay } from '@/lib/results-display';
 import { humanizeCode } from '@/lib/status';
+import { useWhileCurrent } from '@/hooks/use-matching-preview';
 import { useSelectedMetrics } from '@/hooks/use-metric-search';
 import { RateEvidence } from './rate-evidence';
 import { InputPages } from './response-bindings-editor';
@@ -146,16 +147,12 @@ export function ResponsePreviewControl({
   const page = !runs.error && !runs.isFetching && !disabled ? runs.data : undefined;
   const run = page?.runs.find((row) => row.id === runId);
   const built = buildSpec(spec);
-  const request = preview.request;
-  const mine = request?.key === draftKey;
-  const stale = Boolean(
-    mine && request && (request.runId !== runId || !built.ok || !sameSpec(request.spec, built.spec))
+  const { request } = preview;
+  const shown = useWhileCurrent(
+    request,
+    runId && built.ok ? { runId, spec: built.spec } : null,
+    draftKey
   );
-  const discard = preview.discard;
-  useEffect(() => {
-    if (stale) discard();
-  }, [discard, stale]);
-  const showing = mine && !stale;
   return (
     <section aria-label="Preview on a run" className="space-y-3 rounded-md border p-3">
       <h3 className="text-sm font-medium">Preview on a run</h3>
@@ -241,15 +238,15 @@ export function ResponsePreviewControl({
         <Button
           type="button"
           size="sm"
-          disabled={disabled || !run || !built.ok || Boolean(rateError) || preview.busy}
+          disabled={disabled || !run || !built.ok || Boolean(rateError) || request.busy}
           onClick={() => {
             if (!run || !built.ok || rateError) return;
-            void preview.start({ key: draftKey, runId: run.id, spec: built.spec });
+            void request.run({ runId: run.id, spec: built.spec }, draftKey);
           }}
         >
           Preview on this run
         </Button>
-        {showing && preview.busy && (
+        {shown.busy && (
           <>
             <span role="status" className="text-sm">
               Preparing preview…
@@ -264,23 +261,23 @@ export function ResponsePreviewControl({
             </Button>
           </>
         )}
-        {preview.busy && !mine && (
+        {request.busy && request.requested?.owner !== draftKey && (
           <span role="status" className="text-muted-foreground text-sm">
             Another response is being previewed.
           </span>
         )}
       </div>
-      {showing && preview.refusal && (
+      {shown.result?.refusal && (
         <p role="alert" className="flex flex-wrap items-center gap-3 text-sm">
-          {preview.refusal.text}
-          {preview.refusal.reload && (
+          {shown.result.refusal.text}
+          {shown.result.refusal.reload && (
             <Button type="button" size="sm" variant="outline" onClick={onReload}>
               Reload responses
             </Button>
           )}
         </p>
       )}
-      {showing && preview.preview && (
+      {shown.result?.preview && (
         <section
           aria-label="Preview result"
           className="border-primary space-y-3 rounded-md border-2 p-3"
@@ -291,10 +288,10 @@ export function ResponsePreviewControl({
               Computed from current data for {run ? runLabel(run) : 'the chosen run'}.
             </p>
           </div>
-          <PreviewFacts preview={preview.preview} />
+          <PreviewFacts preview={shown.result.preview} />
           <dl className="text-muted-foreground space-y-1 text-xs break-all">
             <dt>Approved plan registration</dt>
-            <dd className="font-mono">{preview.preview.plan_registration_id}</dd>
+            <dd className="font-mono">{shown.result.preview.plan_registration_id}</dd>
           </dl>
         </section>
       )}

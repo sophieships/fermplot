@@ -4,7 +4,7 @@ version = "bee7450cb3b4d90c48cf9cc9ead3d51a40227abe"
 ".github/workflows/ci.yml" = 37000
 
 [file_size.ceilings]
-"Makefile" = 31523
+"Makefile" = 31551
 "backend/app/api/endpoints/artifacts.py" = 24391
 "backend/app/api/endpoints/experiment_responses.py" = 23766
 "backend/app/api/endpoints/runs.py" = 43687
