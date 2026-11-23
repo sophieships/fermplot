@@ -492,7 +492,7 @@ def _write_source(
 def _manifest(
     db: Session,
     run: Run,
-    include: set[str],
+    include: frozenset[str],
     *,
     sources: _SourceSelection,
     audit_included: bool,
@@ -875,13 +875,13 @@ def _data_source_uploads(
     run: Run,
 ) -> list[tuple[DataSource, UploadedFile | None]]:
     """Load the run's data sources outer-joined to their upload, so sources without one show."""
-    return (
-        db.query(DataSource, UploadedFile)
+    return [
+        (source, upload)
+        for source, upload in db.query(DataSource, UploadedFile)
         .outerjoin(UploadedFile, DataSource.uploaded_file_id == UploadedFile.id)
         .filter(DataSource.run_id == run.id)
         .order_by(DataSource.created_at, DataSource.id)
-        .all()
-    )
+    ]
 
 
 def _resolve_sources(db: Session, run: Run) -> _SourceSelection:
@@ -891,7 +891,7 @@ def _resolve_sources(db: Session, run: Run) -> _SourceSelection:
     used: set[str] = set()
     for data_source, uploaded in _data_source_uploads(db, run):
         path, reason = _source_status(uploaded)
-        if path is None:
+        if uploaded is None or path is None:
             omitted.append(
                 {
                     "filename": uploaded.filename if uploaded is not None else "",

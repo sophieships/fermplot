@@ -91,9 +91,7 @@ def measure_volume(storage_root: Path) -> VolumeMeasurement:
     )
 
 
-def _capacity_record(row: RetainedStorageCapacity | None) -> CapacityRecord | None:
-    if row is None:
-        return None
+def _capacity_record(row: RetainedStorageCapacity) -> CapacityRecord:
     return CapacityRecord(
         volume_device=row.volume_device,
         minimum_free_bytes=row.minimum_free_bytes,
@@ -102,9 +100,7 @@ def _capacity_record(row: RetainedStorageCapacity | None) -> CapacityRecord | No
     )
 
 
-def _budget_record(row: ScientificStorageBudget | None) -> BudgetRecord | None:
-    if row is None:
-        return None
+def _budget_record(row: ScientificStorageBudget) -> BudgetRecord:
     return BudgetRecord(
         retained_limit_bytes=row.retained_limit_bytes,
         accounted_bytes=row.accounted_bytes,
@@ -272,13 +268,15 @@ def measure(
             .order_by(ScientificStorageBudget.workspace_id)
         ).scalars()
     )
+    capacity = db.get(RetainedStorageCapacity, 1)
+    budget = db.get(ScientificStorageBudget, workspace_id)
     measurement = RetainedStorageMeasurement(
         schema_version=1,
         workspace_id=workspace_id,
         volume=volume,
         database=_database_identity(db),
-        capacity=_capacity_record(db.get(RetainedStorageCapacity, 1)),
-        budget=_budget_record(db.get(ScientificStorageBudget, workspace_id)),
+        capacity=None if capacity is None else _capacity_record(capacity),
+        budget=None if budget is None else _budget_record(budget),
         budget_count=budget_count,
         volume_reservations=_reservation_totals(db, None),
         workspace_reservations=_reservation_totals(db, workspace_id),
@@ -461,8 +459,8 @@ def _locked_state(db: Session, workspace_id: UUID) -> AccountingState:
     volume_ledger = _ledger_totals(db, None)
     workspace_ledger = _ledger_totals(db, workspace_id)
     return AccountingState(
-        capacity=_capacity_record(capacity),
-        budget=_budget_record(budget),
+        capacity=None if capacity is None else _capacity_record(capacity),
+        budget=None if budget is None else _budget_record(budget),
         volume_remaining_bytes=volume.remaining_bytes,
         workspace_blob_bytes=workspace_ledger.blob_bytes,
         workspace_scalar_remaining_bytes=workspace.scalar_remaining_bytes,
@@ -519,6 +517,7 @@ def apply_plan(
     )
     plan_digest = document_digest(plan)
     if decision == "already_applied":
+        assert state.capacity is not None and state.budget is not None, "matched applied rows"
         return RetainedStorageApplyResult(
             schema_version=1,
             applied=False,

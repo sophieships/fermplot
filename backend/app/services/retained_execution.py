@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from time import monotonic
-from typing import Protocol
+from typing import Literal, Protocol
 from uuid import UUID, uuid4
 
 from sqlalchemy import Connection, Engine, func, null, or_, select, text
@@ -49,6 +49,7 @@ from app.models.domain import (
 from app.schemas.auth import Principal
 from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.schemas.retained_inputs import (
+    ResolverReason,
     RetainedChunkReference,
     RetainedManifestContext,
     RetainedObservation,
@@ -220,7 +221,7 @@ class _ChunkWriter:
         self.proofs: list[RetainedFile] = []
         self.buffer = bytearray()
         self.count = 0
-        self.kind = None
+        self.kind: Literal["observations", "provenance"] | None = None
 
     def append(self, record: RetainedObservation | RetainedProvenance) -> int:
         kind = "observations" if isinstance(record, RetainedObservation) else "provenance"
@@ -242,7 +243,7 @@ class _ChunkWriter:
         )
 
     def flush(self):
-        if not self.buffer:
+        if self.kind is None or not self.buffer:
             return
         self.checkpoint()
         blob_id, proof = store_scientific_chunk(
@@ -437,37 +438,57 @@ def _input(
     window: RetainedWindow,
     observations: Iterable[Observation],
 ) -> RunEvaluationInput:
-    instance = None
-    if window.kind == "unresolved":
-        instance = Unresolved(window.reason)
-    elif window.kind == "phase":
-        instance = ResolvedInterval(window.instance_id, window.start_hours, window.end_hours)
-    elif window.kind == "event":
-        instance = ResolvedEventInstant(window.instance_id, window.event_hours)
+    if acquisition is not None:
+        acquisition_slot = ResolvedAcquisition(acquisition.id)
+    elif acquisition_reason is not None:
+        acquisition_slot = Unresolved(acquisition_reason)
+    else:
+        raise ValueError("an unselected acquisition needs its reason")
     return RunEvaluationInput(
         run_id=run_id,
-        acquisition=ResolvedAcquisition(acquisition.id)
-        if acquisition
-        else Unresolved(acquisition_reason),
+        acquisition=acquisition_slot,
         values_unit_id=Unresolved(output_unit_reason)
         if output_unit_reason
         else evaluator_input_basis(spec).unit_id,
         values_dimensionless=(evaluator_input_basis(spec).dimensionless
                               and output_unit_reason is None),
         observations=observations,
-        window_instance=instance,
+        window_instance=_window_instance(window),
     )
 
 
+def _window_instance(
+    window: RetainedWindow,
+) -> ResolvedInterval | ResolvedEventInstant | Unresolved | None:
+    match window:
+        case RetainedWindow(kind="all" | "interval"):
+            return None
+        case RetainedWindow(kind="unresolved", reason=ReasonCode() as reason):
+            return Unresolved(reason)
+        case RetainedWindow(
+            kind="phase",
+            instance_id=UUID() as phase_id,
+            start_hours=float() as start,
+            end_hours=float() as end,
+        ):
+            return ResolvedInterval(phase_id, start, end)
+        case RetainedWindow(
+            kind="event", instance_id=UUID() as event_id, event_hours=float() as hours
+        ):
+            return ResolvedEventInstant(event_id, hours)
+    raise ValueError(f"a {window.kind} window lacks its resolved coordinates")
+
+
 def _observation(record: RetainedObservation) -> Observation:
+    origin, output = record.origin, record.output_value
+    if origin is None or output is None:
+        raise ValueError("an admitted observation needs its origin and output value")
     native = record.evaluation_time_hours.decode()
     return Observation(
-        origin_id=canonical_bytes(
-            record.origin.model_dump(mode="json"), ASCII_COMPACT_FINITE
-        ).decode(),
+        origin_id=canonical_bytes(origin.model_dump(mode="json"), ASCII_COMPACT_FINITE).decode(),
         acquisition_id=record.acquisition_id,
         quality=record.quality,
-        value=record.output_value.decode(),
+        value=output.decode(),
         time_hours=native if native is not None and math.isfinite(native) else None,
     )
 
@@ -833,7 +854,7 @@ def begin_retained_publication(
     )
 
 
-def resolver_exclusion_warnings(counts: Mapping[str, int]) -> list[AnalysisWarning]:
+def resolver_exclusion_warnings(counts: Mapping[ResolverReason, int]) -> list[AnalysisWarning]:
     """One canonical analysis warning per resolver reason that excluded selected records."""
     return [
         {
@@ -877,8 +898,9 @@ def publish_retained_scalar(
     upload_ids = sorted(
         {item.uploaded_file_id for item in prepared.sources}, key=lambda item: item.int
     )
-    sources = dict(
-        db.execute(
+    sources = {
+        source_id: checksum
+        for source_id, checksum in db.execute(
             select(DataSource.id, DataSource.checksum)
             .where(
                 DataSource.id.in_(source_ids),
@@ -887,10 +909,11 @@ def publish_retained_scalar(
             )
             .order_by(DataSource.id)
             .with_for_update(read=True)
-        ).all()
-    )
-    uploads = dict(
-        db.execute(
+        )
+    }
+    uploads = {
+        upload_id: file_path
+        for upload_id, file_path in db.execute(
             select(UploadedFile.id, UploadedFile.file_path)
             .where(
                 UploadedFile.id.in_(upload_ids),
@@ -898,8 +921,8 @@ def publish_retained_scalar(
             )
             .order_by(UploadedFile.id)
             .with_for_update(read=True)
-        ).all()
-    )
+        )
+    }
     if len(sources) != len(source_ids) or len(uploads) != len(upload_ids):
         raise workspace_not_found()
     for reference in prepared.sources:
