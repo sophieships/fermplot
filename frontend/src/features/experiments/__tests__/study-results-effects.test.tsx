@@ -93,10 +93,26 @@ describe('Study effects', () => {
 
     expect(panel).toHaveTextContent('Raw scale');
     expect(panel).toHaveTextContent('Runs not in the model: 1 blank, 3 validation');
-    expect(panel).toHaveTextContent('Residual standard deviation 0.2345 on 11 df · 16 units used');
+    expect(panel).toHaveTextContent('Residual standard deviation 0.2345 on 11 df · 16 units from 16 runs used');
     expect(panel).toHaveTextContent('Left out for no value: Flask 17');
     expect(panel).toHaveTextContent('Largest standardized residual: Flask 15 (-1.8)');
     expect(screen.getByRole('tabpanel')).not.toHaveTextContent(/significan/i);
+  });
+
+  it('counts the runs a grouped unit averages beside the units used', async () => {
+    const effects = read();
+    const responses = effects.responses.map((response) => {
+      if (response.outcome !== 'fitted' || response.fit.scale !== 'raw') return response;
+      const [first, second, ...rest] = response.fit.units;
+      const grouped = {
+        ...first,
+        run_ids: [...first.run_ids, ...second.run_ids],
+        value_count: 2,
+      };
+      return { ...response, fit: { ...response.fit, units: [grouped, ...rest] } };
+    });
+    const panel = await openEffects({ ...effects, responses });
+    expect(panel).toHaveTextContent('Residual standard deviation 0.2345 on 11 df · 15 units from 16 runs used');
   });
 
   it('shows log-scale effects as ratios', async () => {

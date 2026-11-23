@@ -159,12 +159,13 @@ function EffectsTable({ fit, label, unit }: { fit: EffectsFit; label: string; un
 
 function FitDetail({ fit }: { fit: EffectsFit }) {
   const largest = fit.largest_residual;
+  const runCount = fit.units.reduce((total, unit) => total + unit.run_ids.length, 0);
   return (
     <ul className="space-y-1 text-sm">
       <li>
         Residual standard deviation {formatMeasurementValue(fit.residual_sd)}
         {fit.scale === 'log' ? ' (natural log)' : ''} on {fit.residual_df} df ·{' '}
-        {countLabel(fit.units.length, 'unit')} used
+        {countLabel(fit.units.length, 'unit')} from {countLabel(runCount, 'run')} used
       </li>
       {fit.left_out.length > 0 && (
         <li>
