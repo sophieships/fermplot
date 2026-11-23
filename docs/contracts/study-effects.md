@@ -10,9 +10,10 @@ the [scientific workbench](scientific-workbench.md) accepts.
 
 ## Inputs
 
-- **Units.** Each unit is a biological replicate: an id, a block label or none, one level
-  per declared factor (text) and its values. A unit with several values holds its
-  technical replicates; a missing value is `None`. Each unit says whether the study
+- **Units.** The fit treats each unit as independent of every other unit. A unit has an
+  id, a block label or none, one level per declared factor (text) and its values. A unit
+  with several values holds one value per run it combines; a missing value is `None`.
+  Each unit says whether the study
   declared its replicate structure. The [study read](#the-study-read) groups runs into
   units.
 - **Factors.** The declared factor names, in the order results report them.
@@ -28,7 +29,7 @@ in that order is the reference for effects.
 ## The unit
 
 A unit's response is the mean of its present values on the analysis scale: on the log
-scale the mean of the logarithms, so technical replicates combine as a geometric mean.
+scale the mean of the logarithms, so a unit's values combine as a geometric mean.
 A unit with no present value is left out of the fit and counted as `missing_response`; it
 still declares the design. A unit whose replicate structure is undeclared refuses the
 whole fit.
@@ -187,14 +188,16 @@ shortest decimal form, so `0.50` and `0.5` are one level. Recorded values are no
 cohort, so none is ever a unit. A home run that is not a unit is counted under one reason:
 `archived`, `unplanned`, `blank` or `unclassified`, as in the summary, or `validation`
 when its design role is validation. Every other run becomes a unit by its design unit's
-replicate kind:
+replicate kind. The scientist declares `independent` when the design unit is independent of
+every other design unit, and `grouped` when it is not independent of the other design units
+in its replicate group, for example when their vessels share one seed culture.
 
-- `biological`: the design unit is one unit with its run's value.
-- `technical` with a replicate group: the design units sharing the group are one unit,
-  whose id is the smallest of theirs and whose values are its technical replicates. They
-  must agree on block and planned levels; otherwise every response refuses with
-  `replicate_group_inconsistent`, naming the first such group.
-- `unspecified`, or `technical` without a group: the structure is undeclared, and every
+- `independent`: the design unit is one unit with its run's value.
+- `grouped` with a replicate group: fermPlot combines the design units that share the
+  group into one unit. Its id is the smallest of theirs, and its values are their runs'
+  values. The design units must agree on block and planned levels; otherwise every
+  response refuses with `replicate_group_inconsistent`, naming the first such group.
+- `unspecified`, or `grouped` without a group: the structure is undeclared, and every
   response refuses with `undeclared_replicates`, naming the first such unit.
 
 The block is the design unit's block label. A unit missing a planned level of an active

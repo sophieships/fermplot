@@ -186,10 +186,10 @@ describe('Prepared results matrix', () => {
 
   it('shows declared replicate kinds without a group and keeps references distinct', () => {
     const cases = [
-      { id: ids.run, name: 'Biological run', kind: 'biological', membership: 'home' },
-      { id: ids.secondRun, name: 'Technical run', kind: 'technical', membership: 'home' },
+      { id: ids.run, name: 'Independent run', kind: 'independent', membership: 'home' },
+      { id: ids.secondRun, name: 'Grouped run', kind: 'grouped', membership: 'home' },
       { id: ids.job, name: 'Unspecified run', kind: 'unspecified', membership: 'home' },
-      { id: ids.reference, name: 'Reference run', kind: 'biological', membership: 'reference' },
+      { id: ids.reference, name: 'Reference run', kind: 'independent', membership: 'reference' },
     ] as const;
     const rows = cases.map((entry) =>
       run({
@@ -208,11 +208,11 @@ describe('Prepared results matrix', () => {
     renderWithProviders(
       <MatrixTable study={study({ rows })} selection={emptyMatrixSelection(50)} />
     );
-    expect(screen.getByRole('rowheader', { name: /Biological run/ })).toHaveTextContent(
-      'biological replicate'
+    expect(screen.getByRole('rowheader', { name: /Independent run/ })).toHaveTextContent(
+      'independent replicate'
     );
-    expect(screen.getByRole('rowheader', { name: /Technical run/ })).toHaveTextContent(
-      'technical replicate'
+    expect(screen.getByRole('rowheader', { name: /Grouped run/ })).toHaveTextContent(
+      'grouped replicate'
     );
     expect(screen.getByRole('rowheader', { name: 'Unspecified run' })).not.toHaveTextContent(
       'replicate'
@@ -1060,7 +1060,7 @@ describe('typed table controls', () => {
           unit: {
             ...original.unit!,
             replicate_group: 'R1',
-            replicate_kind: 'biological',
+            replicate_kind: 'independent',
             conditions,
           },
         },
@@ -1095,7 +1095,7 @@ describe('typed table controls', () => {
     );
     expect(screen.getByText(/continued from previous page/)).toHaveTextContent('51 runs');
     expect(screen.getByRole('row', { name: /Run A/ })).toHaveTextContent(
-      'R1 · biological replicate'
+      'R1 · independent replicate'
     );
     expect(screen.queryByText('12345678901234567890.25')).not.toBeInTheDocument();
     expect(screen.getByText('Page 2 of 2 · 1 of 51 runs shown · 120 runs in total')).toBeInTheDocument();

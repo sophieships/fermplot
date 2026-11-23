@@ -72,8 +72,8 @@ Event matching uses exact time equality, latest time at or before the event for
 `prior`, earliest time at or after it for `next`, and minimum absolute distance for
 `nearest`. Tolerance is inclusive. Ambiguity concerns ties at the winning
 instant/distance, not every case with multiple candidates inside tolerance.
-`sample_mean` is an arithmetic observation mean, not a time-weighted mean or a
-biological-replicate average. Only independently accepted existing methods may make
+`sample_mean` is an arithmetic observation mean, not a time-weighted mean or a mean over
+the runs of a replicate group. Only independently accepted existing methods may make
 new scientific claims; preserve earlier unvalidated results with honest provenance.
 
 Acquisition/origin identity distinguishes independent probes and technical replicates,

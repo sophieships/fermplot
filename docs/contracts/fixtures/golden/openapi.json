@@ -4448,8 +4448,8 @@
           "replicate_kind": {
             "default": "unspecified",
             "enum": [
-              "biological",
-              "technical",
+              "independent",
+              "grouped",
               "unspecified"
             ],
             "title": "Replicate Kind",
@@ -7352,10 +7352,6 @@
             ],
             "title": "Standardised Residual"
           },
-          "technical_replicates": {
-            "title": "Technical Replicates",
-            "type": "integer"
-          },
           "unit_id": {
             "title": "Unit Id",
             "type": "string"
@@ -7363,6 +7359,10 @@
           "unit_name": {
             "title": "Unit Name",
             "type": "string"
+          },
+          "value_count": {
+            "title": "Value Count",
+            "type": "integer"
           }
         },
         "required": [
@@ -7370,7 +7370,7 @@
           "unit_name",
           "run_ids",
           "response",
-          "technical_replicates",
+          "value_count",
           "standardised_residual"
         ],
         "title": "EffectsUnit",
@@ -15298,8 +15298,8 @@
           },
           "replicate_kind": {
             "enum": [
-              "biological",
-              "technical",
+              "independent",
+              "grouped",
               "unspecified"
             ],
             "title": "Replicate Kind",
@@ -28733,8 +28733,8 @@
             "anyOf": [
               {
                 "enum": [
-                  "biological",
-                  "technical",
+                  "independent",
+                  "grouped",
                   "unspecified"
                 ],
                 "type": "string"
@@ -30207,8 +30207,8 @@
           },
           "replicate_kind": {
             "enum": [
-              "biological",
-              "technical",
+              "independent",
+              "grouped",
               "unspecified"
             ],
             "title": "Replicate Kind",

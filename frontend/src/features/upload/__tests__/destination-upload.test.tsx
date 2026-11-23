@@ -89,7 +89,7 @@ function unit(id: string, overrides: Partial<PlannedUnit> = {}): PlannedUnit {
     position: id === unitId ? 1 : 2,
     sample_role: 'treatment',
     design_role: 'factorial',
-    replicate_kind: 'biological',
+    replicate_kind: 'independent',
     block_label: 'Block 1',
     replicate_group: null,
     placement: 'Bay 3',

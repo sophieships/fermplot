@@ -66,19 +66,19 @@ def test_runs_that_are_not_units_are_counted_by_reason_and_never_reach_the_fit(
     assert fitted == {run.id for run in blocked}
 
 
-def test_a_biological_design_unit_is_one_unit_with_one_value(prepared_studies, titer, blocked):
+def test_an_independent_design_unit_is_one_unit_with_one_value(prepared_studies, titer, blocked):
     entry = _fitted(prepared_studies, titer, blocked)
 
-    units = {unit.unit_id: (unit.run_ids, unit.technical_replicates) for unit in entry.fit.units}
+    units = {unit.unit_id: (unit.run_ids, unit.value_count) for unit in entry.fit.units}
     assert units == {str(run.unit.id): ([run.id], 1) for run in blocked}
 
 
-def test_design_units_sharing_a_technical_group_are_one_unit_of_their_mean(
+def test_design_units_sharing_a_replicate_group_are_one_unit_of_their_mean(
     prepared_studies, titer, blocked
 ):
     replicates = [
         prepared_studies.run(
-            {titer.id: value}, {DOSE.id: "1"}, replicate_kind="technical", replicate_group="G"
+            {titer.id: value}, {DOSE.id: "1"}, replicate_kind="grouped", replicate_group="G"
         ).model_copy(update={"name": name})
         for value, name in ((10.0, "Flask 1a"), (10.8, "Flask 1b"))
     ]
@@ -86,7 +86,7 @@ def test_design_units_sharing_a_technical_group_are_one_unit_of_their_mean(
     grouped = _fitted(prepared_studies, titer, [*blocked[:4], *replicates])
     single = _fitted(prepared_studies, titer, blocked)
 
-    (unit,) = [unit for unit in grouped.fit.units if unit.technical_replicates == 2]
+    (unit,) = [unit for unit in grouped.fit.units if unit.value_count == 2]
     assert (unit.unit_id, unit.unit_name) == min((str(run.unit.id), run.name) for run in replicates)
     assert unit.run_ids == sorted(run.id for run in replicates)
     assert unit.response == pytest.approx(10.4)
@@ -94,12 +94,12 @@ def test_design_units_sharing_a_technical_group_are_one_unit_of_their_mean(
 
 
 @pytest.mark.parametrize("second", [{"block_label": "2"}, {"dose": "2"}], ids=["block", "level"])
-def test_a_technical_group_that_disagrees_refuses_naming_the_group(
+def test_a_replicate_group_that_disagrees_refuses_naming_the_group(
     prepared_studies, titer, blocked, second
 ):
     def member(dose="1", **declarations):
         return prepared_studies.run(
-            {titer.id: 10.0}, {DOSE.id: dose}, replicate_kind="technical",
+            {titer.id: 10.0}, {DOSE.id: dose}, replicate_kind="grouped",
             replicate_group="Flask 7", **declarations,
         )
 
@@ -112,7 +112,7 @@ def test_a_technical_group_that_disagrees_refuses_naming_the_group(
     assert entry.inputs_digest is None
 
 
-@pytest.mark.parametrize("kind", ["unspecified", "technical"])
+@pytest.mark.parametrize("kind", ["unspecified", "grouped"])
 def test_a_unit_without_a_declared_replicate_structure_refuses_the_fit(
     prepared_studies, titer, blocked, kind
 ):

@@ -23,7 +23,7 @@ ExperimentType = Literal[
 ]
 SampleRole = Literal["treatment", "control", "blank"]
 DesignRole = Literal["factorial", "center_point", "validation", "unspecified"]
-ReplicateKind = Literal["biological", "technical", "unspecified"]
+ReplicateKind = Literal["independent", "grouped", "unspecified"]
 ResponseObjective = Literal["maximize", "minimize", "target", "within_range", "descriptive"]
 StudyStatus = Literal["active", "completed"]
 ConditionValue = float | int | str

@@ -363,12 +363,12 @@ def test_unblocked_units_form_their_own_block():
     ("scale", "values", "response"),
     [(Scale.RAW, (3.5, 4.5), 4.0), (Scale.LOG, (2.0, 8.0), math.log(4.0))],
 )
-def test_technical_replicates_are_averaged_on_the_analysis_scale(scale, values, response):
+def test_a_units_values_are_averaged_on_the_analysis_scale(scale, values, response):
     single = _fit([*_one_way_units(), _extra(4.0, level="10")], ("A",), scale)
     averaged = _fit([*_one_way_units(), _extra(*values, level="10")], ("A",), scale)
 
     replicated = next(unit for unit in averaged.units if unit.unit_id == "x")
-    assert (replicated.response, replicated.technical_replicates) == (response, 2)
+    assert (replicated.response, replicated.value_count) == (response, 2)
     for name in ("terms", "cells", "margins", "effects", "residual_sd"):
         assert getattr(averaged, name) == getattr(single, name)
 
@@ -384,7 +384,7 @@ def test_a_unit_without_a_response_is_left_out_and_counted():
     assert result.left_out == (LeftOutUnit("10-9", LeftOutReason.MISSING_RESPONSE),)
     assert "10-9" not in {unit.unit_id for unit in result.units}
     partial = next(unit for unit in result.units if unit.unit_id == "20-9")
-    assert (partial.response, partial.technical_replicates) == (5.0, 1)
+    assert (partial.response, partial.value_count) == (5.0, 1)
     assert (result.terms, result.effects) == (complete.terms, complete.effects)
 
 

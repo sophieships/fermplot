@@ -126,7 +126,7 @@ describe('Study effects', () => {
     );
     await openEffects({ ...effects, responses });
     expect(screen.getByRole('region', { name: 'Effects of Acetate' })).toHaveTextContent(
-      'Flask 9 does not say whether its replicates are biological or technical. In Experiment design, Units, set its Replicate kind to Biological, or to Technical with a Replicate group.'
+      'Flask 9 does not say whether it is independent of the other units. In Experiment design, Units, set its Replicate kind to Independent, or to Grouped with a Replicate group.'
     );
   });
 
