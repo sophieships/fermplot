@@ -12,6 +12,7 @@ from app.api import upload_commands
 from app.api.endpoints import upload
 from app.core.capabilities import configured_capabilities
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
+from app.kernel.wire import RECEIPT_ID_HEADER
 from app.models.domain import AuditLog, CommandReceipt
 from app.services.command_receipts import advisory_lock_key
 
@@ -75,6 +76,38 @@ def test_upload_commits_one_receipt_with_its_rows(uploads, monkeypatch):
         assert _plain_upload(client).status_code == 413
     assert _plain_upload(client, run_id="not-a-run").status_code == 404
     assert _receipts(engine) == before
+
+
+def test_a_forced_duplicate_audits_the_reprocess_it_queues(uploads):
+    client, engine, actor = uploads
+    run_id = _new_run(engine)
+    first = _plain_upload(client, run_id=run_id)
+    _finish_job(engine, first.json()["job_id"])
+
+    forced = _plain_upload(client, run_id=run_id, force_reprocess=True)
+    assert forced.status_code == 202, forced.text
+    while_active = _plain_upload(client, run_id=run_id, force_reprocess=True)
+    assert while_active.json()["job_id"] == forced.json()["job_id"]
+
+    with Session(engine) as db:
+        rows = db.query(AuditLog).filter_by(target_type="ingestion_job").all()
+    assert [
+        (row.action, row.target_id, row.after_json, row.workspace_id, row.principal_id)
+        for row in rows
+    ] == [
+        (
+            "create",
+            forced.json()["job_id"],
+            {
+                "data_source_id": forced.json()["data_source_id"],
+                "kind": "reprocess",
+                "status": "pending",
+            },
+            DEVELOPMENT_SANDBOX_ID,
+            actor.id,
+        )
+    ]
+    assert str(rows[0].receipt_id) == forced.headers[RECEIPT_ID_HEADER]
 
 
 def test_upload_budget_expiry_at_commit_rolls_back_everything(uploads, monkeypatch, tmp_path):

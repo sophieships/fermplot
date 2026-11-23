@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from app.core.ingestion_status import IngestionJobStatus, UploadedFileStatus
 from app.core.quality import MeasurementQuality
 from app.models.domain import UnitResolutionState
-from app.schemas.runs import FiniteFloat
+from app.schemas.common import FiniteFloat
 from app.schemas.source_profile_matches import SourceProfileReference
 from app.services.run_data_revisions import DataRevision
 

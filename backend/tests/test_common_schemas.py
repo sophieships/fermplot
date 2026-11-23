@@ -1,11 +1,13 @@
 """Shared schema policies preserve the distinct public lane contracts."""
 
 import json
+from datetime import UTC, datetime
 from uuid import UUID
 
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
+from app.mcp.schemas import SeriesQuery as McpSeriesQuery
 from app.schemas.artifacts import ArtifactReceiptRead
 from app.schemas.boards import BoardItemLayout, BoardReceiptRead
 from app.schemas.common import Digest, Revision
@@ -13,14 +15,71 @@ from app.schemas.experiment_moves import MoveCommandReceiptRead
 from app.schemas.experiment_design import FactorUpsert, UnitUpsert
 from app.schemas.experiment_responses import JobCommandReceiptRead, ResponseUpsert
 from app.schemas.experiments import CommandReceiptRead, ExperimentPatch
+from app.schemas.curation import EditValueRequest
 from app.schemas.metric_mappings import MetricMappingUpdate
-from app.schemas.metrics import MetricUpdate
+from app.schemas.metrics import MetricCreate, MetricUpdate
 from app.schemas.reports import ReportPublicationReceiptRead
 from app.schemas.response_input_discovery import DiscoverySelection
 from app.schemas.retained_inputs import RetainedProvenance
-from app.schemas.runs import ProcessPhaseUpdate, RunUpdate
+from app.schemas.runs import ProcessPhaseCreate, ProcessPhaseUpdate, RunEventCreate, RunUpdate
+from app.schemas.samples import AssayResultCreateRequest, SampleCreateRequest
+from app.schemas.scientific_queries import SeriesQuery
 
 IDENTITY = UUID("00000000-0000-4000-8000-000000000001")
+PHASE = {"phase_type": "production", "start_time_hours": 0}
+SAMPLE = {"sample_code": "S-1", "sample_time_hours": 0}
+ASSAY = {"measurement_type_code": "glucose", "unit_symbol": "g/L", "value_numeric": 1}
+EDIT = {
+    "point": {"data_source_id": str(IDENTITY), "column_name": "pH", "row_index": 0},
+    "measurement_type_id": str(IDENTITY), "unit": None, "reason": "typo", "value_numeric": 1,
+}
+SERIES = {"kind": "series", "series_representation": "acquisition-v1", "run_ids": [str(IDENTITY)]}
+NUMBER_FIELDS = [
+    (ProcessPhaseCreate, PHASE, "start_time_hours"), (ProcessPhaseCreate, PHASE, "end_time_hours"),
+    (ProcessPhaseUpdate, {}, "start_time_hours"), (ProcessPhaseUpdate, {}, "end_time_hours"),
+    (SampleCreateRequest, SAMPLE, "sample_time_hours"),
+    (AssayResultCreateRequest, ASSAY, "value_numeric"),
+    (AssayResultCreateRequest, ASSAY, "dilution_factor"),
+    (MetricCreate, {"display_name": "M"}, "molar_mass"),
+    (MetricCreate, {"display_name": "M"}, "wavelength"),
+    (MetricCreate, {"display_name": "M"}, "validation_min"),
+    (MetricCreate, {"display_name": "M"}, "validation_max"),
+    (MetricUpdate, {}, "molar_mass"), (MetricUpdate, {}, "wavelength"),
+    (MetricUpdate, {}, "validation_min"), (MetricUpdate, {}, "validation_max"),
+    (MetricMappingUpdate, {}, "confidence"),
+    (EditValueRequest, EDIT, "value_numeric"),
+    (SeriesQuery, SERIES, "start_hours"), (SeriesQuery, SERIES, "end_hours"),
+    (McpSeriesQuery, SERIES, "start_hours"), (McpSeriesQuery, SERIES, "end_hours"),
+]
+TIMESTAMP_FIELDS = [
+    (ProcessPhaseCreate, PHASE, "start_ts_utc"), (ProcessPhaseCreate, PHASE, "end_ts_utc"),
+    (ProcessPhaseUpdate, {}, "start_ts_utc"), (ProcessPhaseUpdate, {}, "end_ts_utc"),
+    (SampleCreateRequest, SAMPLE, "sample_ts_utc"),
+    (RunEventCreate, {"event_type": "note"}, "event_ts_utc"),
+    (RunUpdate, {}, "origin_ts_utc"),
+]
+
+
+def _field_id(case):
+    return f"{case[0].__name__}.{case[2]}"
+
+
+@pytest.mark.parametrize("model,body,field", NUMBER_FIELDS, ids=map(_field_id, NUMBER_FIELDS))
+def test_body_numbers_take_json_numbers_only(model, body, field):
+    for value in (2, 2.5):
+        assert getattr(model.model_validate({**body, field: value}), field) == value
+    for value in (True, False, "2.5"):
+        with pytest.raises(ValidationError, match="float_type"):
+            model.model_validate({**body, field: value})
+
+
+@pytest.mark.parametrize("model,body,field", TIMESTAMP_FIELDS, ids=map(_field_id, TIMESTAMP_FIELDS))
+def test_body_timestamps_take_iso_strings_only(model, body, field):
+    parsed = model.model_validate({**body, field: "2026-01-01T06:00:00+00:00"})
+    assert getattr(parsed, field) == datetime(2026, 1, 1, 6, tzinfo=UTC)
+    for value in (30, 0.0, True, "30", "0.0", "1700000000"):
+        with pytest.raises(ValidationError, match="ISO 8601 string"):
+            model.model_validate({**body, field: value})
 
 
 @pytest.mark.parametrize("model,body,fields", [

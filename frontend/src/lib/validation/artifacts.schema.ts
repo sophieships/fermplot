@@ -380,6 +380,7 @@ export const ResponseTablePayloadSchema = z
 const KpiContributorSchema = z
   .object({
     run_id: UuidSchema,
+    run_label: z.string(),
     sample_role: PreparedSampleRoleSchema.nullable(),
     block_label: z.string().nullable(),
     value: z.number().finite(),

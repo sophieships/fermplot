@@ -92,7 +92,7 @@ downgrade removes every table, trigger and function it added.
 | --- | --- | --- |
 | `timeseries:v1` | A `SeriesQuery` from the typed query contract plus its presentation | Exact sparse equal-length times, timestamps, values, qualities and gap markers per series, per-series original/retained/excluded counts, descriptors, each series' run label and each parsed source's retained SHA-256 as they stood at capture, missing-series reasons, quality filter, reduction algorithm and version, the consumed run revisions, the catalogue fingerprint and epoch |
 | `response_table:v1` | A `TableQuery` over the prepared study matrix | The frozen `PreparedStudy` page with its complete cohort totals, planned context, retained scalar cells and their execution, result and manifest pins |
-| `kpi:v1` | One approved summary statistic of one response, scoped by declared block and role | The named value, its unit, the cohort denominators and exclusions, and every contributing run's sample role and block as they stood at capture (a null role when the run had no planned unit), execution, result and retained manifest |
+| `kpi:v1` | One approved summary statistic of one response, scoped by declared block and role | The named value, its unit, the cohort denominators and exclusions, and every contributing run's label, sample role and block as they stood at capture (a null role when the run had no planned unit), execution, result and retained manifest |
 | `markdown:v1` | A sanitized declarative narrative AST | The same AST plus every citation resolved to an exact materialization and its frozen payload hash |
 
 There is no expression engine. `kpi:v1` names a statistic the prepared study summary

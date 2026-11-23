@@ -7,9 +7,10 @@ from typing import Any
 
 from app.core.assay_rows import ParsedAssayRow
 from app.core.layout_profile.cells import CellRejected, When, is_missing
+from app.core.layout_profile.columns import AnalyteColumn
 from app.core.layout_profile.container import Table
 from app.core.layout_profile.executor import MAX_RECORDS, _Execution, read_file
-from app.core.layout_profile.grammar import AnalyteColumn, LayoutProfile
+from app.core.layout_profile.grammar import LayoutProfile
 from app.core.layout_profile.refusal import (
     LAYOUT_SAMPLE_CODE_MISSING,
     LAYOUT_UNIT_CONFLICT,

@@ -9,7 +9,7 @@ from pydantic import Field, model_validator
 from app.core.listing import OffsetPage
 from app.core.run_status import RunStatusValue
 from app.schemas.catalogue_readiness import RateApproval, RateUnitPin
-from app.schemas.common import ClosedStrict, Revision
+from app.schemas.common import ClosedStrict, FiniteFloat, Revision
 from app.schemas.metrics import MeasurementCategoryType
 from app.schemas.series import NativeOrigin
 
@@ -125,8 +125,8 @@ class ResponsePhase(ClosedStrict):
     end_event_id: UUID | None
     start_ts_utc: datetime | None
     end_ts_utc: datetime | None
-    start_time_hours: float | None = Field(allow_inf_nan=False)
-    end_time_hours: float | None = Field(allow_inf_nan=False)
+    start_time_hours: FiniteFloat | None
+    end_time_hours: FiniteFloat | None
 
 
 class ResponsePhasePage(_Page):
@@ -156,7 +156,7 @@ class SelectedMetric(ClosedStrict):
     )
     method: str | None
     basis: str | None
-    wavelength: float | None = Field(allow_inf_nan=False)
+    wavelength: FiniteFloat | None
     assay_type: str | None
     is_timeseries: bool
     is_active: bool

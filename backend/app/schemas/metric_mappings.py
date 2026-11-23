@@ -9,6 +9,7 @@ from pydantic.experimental.missing_sentinel import MISSING
 
 from app.core.listing import OffsetPage
 from app.models.domain import ChannelIgnoreReason, UnitResolutionState
+from app.schemas.common import StrictNumber
 from app.schemas.source_profile_matches import SourceProfileReference
 
 MappingReviewMethod = Literal[
@@ -136,7 +137,7 @@ class MetricMappingUpdate(BaseModel):
     unit_symbol: Optional[str] = Field(None, min_length=1)
     clear_unit: bool = False
     resolution_method: MappingReviewMethod | MISSING = MISSING
-    confidence: float | MISSING = Field(MISSING, ge=0, le=100)
+    confidence: StrictNumber | MISSING = Field(MISSING, ge=0, le=100)
     candidates: Optional[list[str]] = None
     confirm: bool = False
 

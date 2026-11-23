@@ -21,6 +21,7 @@ import {
 import { KIND_LABELS } from '@/features/artifacts/lib/artifact-display';
 import { designTextareaClass } from '@/features/experiments/lib/design-utils';
 import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
+import { useMatchingPreview } from '@/hooks/use-matching-preview';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { PANEL_CHART_HEIGHT_PX } from '@/components/charts/metric-panel-option';
 import { templatesAPI } from '@/lib/api/endpoints/boards';
@@ -33,6 +34,7 @@ import {
 import { renderStoredPayload } from '@/lib/render/render-artifact';
 import { RENDERER_PROFILE } from '@/lib/validation/artifacts.schema';
 import type {
+  TemplateBindings,
   TemplatePreviewRead,
   TemplateRead,
   TemplateSlotRead,
@@ -55,6 +57,11 @@ const PREVIEW_RENDER: EvidenceRenderOptions = {
   timeZone: DEFAULT_RENDER_TIME_ZONE,
   profile: RENDERER_PROFILE,
 };
+
+type PreparedTemplate =
+  | { preview: TemplatePreviewRead; failure: null }
+  | { preview: null; failure: string };
+
 const NOT_FOUND =
   'One bound run, experiment, metric or response is not visible in this workspace. Nothing was prepared and no board was created.';
 
@@ -215,47 +222,54 @@ function TemplateBinder({ template }: { template: TemplateRead }) {
   const command = useBoardCommand(null);
   const [values, setValues] = useState<SlotValues>(() => emptyValues(template));
   const [errors, setErrors] = useState<string[]>([]);
-  const [failure, setFailure] = useState<string | null>(null);
-  const [previewing, setPreviewing] = useState(false);
-  const [preview, setPreview] = useState<TemplatePreviewRead | null>(null);
+  const built = useMemo(() => buildBindings(template, values), [template, values]);
+
+  const prepare = useCallback(
+    async (bindings: TemplateBindings, signal: AbortSignal): Promise<PreparedTemplate> => {
+      try {
+        const preview = await templatesAPI.preview(template.key, bindings, { signal });
+        return { preview, failure: null };
+      } catch (error) {
+        return {
+          preview: null,
+          failure: refusalMessage(
+            error,
+            'The template could not be prepared. Nothing was prepared and no board was created.',
+            NOT_FOUND
+          ),
+        };
+      }
+    },
+    [template.key]
+  );
+  const {
+    result,
+    busy: previewing,
+    run: prepareBindings,
+    discard,
+  } = useMatchingPreview(built.complete ? built.bindings : null, prepare);
+  const preview = result?.preview ?? null;
+  const failure = result?.failure ?? null;
 
   const runPreview = useCallback(async () => {
-    const built = buildBindings(template, values);
     if (!built.complete) {
       setErrors(built.errors);
-      setPreview(null);
       return;
     }
     setErrors([]);
-    setFailure(null);
-    setPreviewing(true);
-    try {
-      setPreview(await templatesAPI.preview(template.key, built.bindings));
-    } catch (error) {
-      setPreview(null);
-      setFailure(
-        refusalMessage(
-          error,
-          'The template could not be prepared. Nothing was prepared and no board was created.',
-          NOT_FOUND
-        )
-      );
-    } finally {
-      setPreviewing(false);
-    }
-  }, [template, values]);
+    await prepareBindings(built.bindings);
+  }, [built, prepareBindings]);
 
   const instantiate = useCallback(async () => {
-    const built = buildBindings(template, values);
     if (!built.complete) {
       setErrors(built.errors);
       return;
     }
     setErrors([]);
-    setFailure(null);
+    if (failure) discard();
     const receipt = await command.instantiate(template.key, built.bindings);
     if (receipt) router.push(`/boards/${receipt.result.id}`);
-  }, [command, router, template, values]);
+  }, [built, command, discard, failure, router, template.key]);
 
   return (
     <div className="space-y-4">

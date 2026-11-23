@@ -7,44 +7,26 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import Field, ValidationError, field_validator, model_validator
 
 from app.core.digests import UTF8_COMPACT, canonical_bytes, sha256_hex
+from app.core.layout_profile.blocks import Blocks, ReadBlock
+from app.core.layout_profile.columns import AnalyteColumn, Column, TimeColumn, ValueColumn
+from app.core.layout_profile.grammar_model import GrammarModel
 from app.core.layout_profile.refusal import LAYOUT_PROFILE_INVALID, LayoutRefusal, echo
 
 MAX_COLUMNS = 4_096
 MAX_SHEET_NAME_CHARS = 31
 REPORTED_PROBLEM_LIMIT = 20
-METRIC_CODE_CHARS = 50
-UNIT_CHARS = 50
-SERIES_LABEL_CHARS = 100
 UNREAD_TEXTS = 100
 UNREAD_TEXT_CHARS = 100
 
 Encoding = Literal["utf-8", "utf-16", "cp1252", "latin-1"]
 Delimiter = Literal["comma", "semicolon", "tab", "pipe"]
 Units = Literal["none", "in_header", "row_below_header"]
-ElapsedUnit = Literal["s", "min", "h", "d"]
-UnreadReason = Literal["text", "comment", "other"]
-TimestampFormat = Literal[
-    "iso8601", "dd.mm.yyyy hh:mm:ss", "mm/dd/yyyy hh:mm:ss am/pm", "mm/dd/yyyy hh:mm"
-]
 
 
-class _Closed(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
-
-    @field_validator("*")
-    @classmethod
-    def _no_nul(cls, value: object) -> object:
-        """Refuse a NUL character in any text, which no stored JSON or text column holds."""
-        texts = value if isinstance(value, tuple) else (value,)
-        if any(isinstance(text, str) and "\x00" in text for text in texts):
-            raise ValueError("must not contain a NUL character")
-        return value
-
-
-class DelimitedContainer(_Closed):
+class DelimitedContainer(GrammarModel):
     """How the bytes become rows: a delimited text file in one declared encoding."""
 
     kind: Literal["delimited"]
@@ -52,7 +34,7 @@ class DelimitedContainer(_Closed):
     delimiter: Delimiter
 
 
-class WorkbookContainer(_Closed):
+class WorkbookContainer(GrammarModel):
     """How the bytes become rows: one named sheet of an Excel workbook.
 
     With two header rows, the upper one holds group labels over the lower one's names.
@@ -66,7 +48,7 @@ class WorkbookContainer(_Closed):
 Container = Annotated[DelimitedContainer | WorkbookContainer, Field(discriminator="kind")]
 
 
-class Header(_Closed):
+class Header(GrammarModel):
     """The header row, found as the first row whose trimmed cells equal ``find``."""
 
     find: tuple[str, ...] = Field(min_length=1, max_length=MAX_COLUMNS)
@@ -80,7 +62,7 @@ class Header(_Closed):
         return find
 
 
-class NumberFormat(_Closed):
+class NumberFormat(GrammarModel):
     """The decimal separator and the extra missing markers of every read cell."""
 
     decimal: Literal[".", ","]
@@ -97,129 +79,7 @@ class NumberFormat(_Closed):
         return tuple(sorted(missing))
 
 
-class Timestamp(_Closed):
-    """An instant written in one enumerated format."""
-
-    kind: Literal["timestamp"]
-    format: TimestampFormat
-
-
-class Elapsed(_Closed):
-    """A number of elapsed seconds, minutes, hours or days."""
-
-    kind: Literal["elapsed"]
-    unit: ElapsedUnit
-
-
-class ElapsedHms(_Closed):
-    """Elapsed time written as hours, minutes and seconds, ``h:mm:ss``."""
-
-    kind: Literal["elapsed_hms"]
-
-
-TimeEncoding = Annotated[Timestamp | Elapsed | ElapsedHms, Field(discriminator="kind")]
-
-
-class TimeColumn(_Closed):
-    """A column of times in one declared encoding."""
-
-    role: Literal["time"]
-    time: TimeEncoding
-
-
-class ValueColumn(_Closed):
-    """A numeric column read against the time column at ``time_column``.
-
-    ``series`` labels the series the column belongs to, where a file writes several side by
-    side; the label need not appear in the header text.
-    """
-
-    role: Literal["value"]
-    time_column: int = Field(ge=0)
-    # Absent from the dump when undeclared, so a profile without labels keeps its digest.
-    series: str | None = Field(
-        default=None,
-        min_length=1,
-        max_length=SERIES_LABEL_CHARS,
-        exclude_if=lambda series: series is None,
-    )
-
-    @field_validator("series")
-    @classmethod
-    def _trimmed(cls, series: str | None) -> str | None:
-        if series is not None and series != series.strip():
-            raise ValueError("the series label has surrounding whitespace")
-        return series
-
-
-class IdentifierColumn(_Closed):
-    """A column that holds one value in the whole file."""
-
-    role: Literal["identifier"]
-
-
-class SeriesKeyColumn(_Closed):
-    """A column whose value names the series a row belongs to."""
-
-    role: Literal["series_key"]
-
-
-class TagColumn(_Closed):
-    """In a long table, the column that names each row's channel."""
-
-    role: Literal["tag"]
-
-
-class UnitColumn(_Closed):
-    """In a long table, the column that holds each row's unit."""
-
-    role: Literal["unit"]
-
-
-class SampleCodeColumn(_Closed):
-    """In a samples table, the column that names each row's sample."""
-
-    role: Literal["sample_code"]
-
-
-class AnalyteColumn(_Closed):
-    """In a samples table, a numeric column of one metric, with the unit the file omits."""
-
-    role: Literal["analyte"]
-    metric: str = Field(min_length=1, max_length=METRIC_CODE_CHARS)
-    unit: str | None = Field(default=None, min_length=1, max_length=UNIT_CHARS)
-
-    @field_validator("metric", "unit")
-    @classmethod
-    def _trimmed(cls, text: str | None) -> str | None:
-        if text is not None and text != text.strip():
-            raise ValueError("has surrounding whitespace")
-        return text
-
-
-class UnreadColumn(_Closed):
-    """A column that cannot be read as numbers, with the reason."""
-
-    role: Literal["unread"]
-    reason: UnreadReason
-
-
-Column = Annotated[
-    TimeColumn
-    | ValueColumn
-    | IdentifierColumn
-    | SeriesKeyColumn
-    | TagColumn
-    | UnitColumn
-    | SampleCodeColumn
-    | AnalyteColumn
-    | UnreadColumn,
-    Field(discriminator="role"),
-]
-MeasuredColumn = TimeColumn | ValueColumn | AnalyteColumn
-
-
-class Series(_Closed):
+class Series(GrammarModel):
     """The one series a file is read for: a series key's value or a value column's label."""
 
     select: str = Field(min_length=1)
@@ -232,7 +92,7 @@ class Series(_Closed):
         return select
 
 
-class UnreadRows(_Closed):
+class UnreadRows(GrammarModel):
     """The data rows left unread: those whose trimmed cell at ``column`` is one of ``texts``.
 
     ``column`` is a position in ``columns``; a text matches only exactly, case included.
@@ -282,7 +142,7 @@ class Selection:
         return self.unread if key in self.series else self.elsewhere
 
 
-class LayoutProfile(_Closed):
+class LayoutProfile(GrammarModel):
     """A closed, frozen description of one export's layout.
 
     ``columns[i]`` is the role of ``header.find[i]``; a value column's ``time_column``
@@ -299,7 +159,21 @@ class LayoutProfile(_Closed):
     series: Series | None = None
     # Absent from the dump when undeclared, so a profile without it keeps its digest.
     unread_rows: UnreadRows | None = Field(default=None, exclude_if=lambda rule: rule is None)
+    blocks: Blocks | None = Field(default=None, exclude_if=lambda rule: rule is None)
     target: Literal["timeseries", "samples"]
+
+    def read_block(self) -> ReadBlock | None:
+        """Return the block a reading reads: the selected series', else the first by marker."""
+        if self.blocks is None:
+            return None
+        if self.series is None:
+            return self.blocks.read[0]
+        return next(block for block in self.blocks.read if block.label == self.series.select)
+
+    def read_header(self) -> tuple[str, ...]:
+        """Return the header of the table a reading finds: its block's own, or ``header.find``."""
+        block = self.read_block()
+        return self.header.find if block is None or block.header is None else block.header
 
     def positions(self, role: str) -> list[int]:
         """Return the header positions of the columns with ``role``."""
@@ -345,13 +219,24 @@ class LayoutProfile(_Closed):
         measured = (*self.positions("time"), *labels)
         return Selection(unread=frozenset(index for index in measured if index not in read))
 
+    def _headers(self) -> list[tuple[str, tuple[str, ...]]]:
+        own = [] if self.blocks is None else self.blocks.read
+        return [
+            ("", self.header.find),
+            *((f"read block {b.marker!r}: ", b.header) for b in own if b.header is not None),
+        ]
+
     @model_validator(mode="after")
     def _roles_fit(self) -> Self:
         find = self.header.find
-        if len(self.columns) != len(find):
-            raise ValueError(
-                f"columns gives {len(self.columns)} roles for {len(find)} header cells"
-            )
+        for where, cells in self._headers():
+            if len(self.columns) != len(cells):
+                raise ValueError(
+                    f"{where}columns gives {len(self.columns)} roles for {len(cells)} header cells"
+                )
+            blank = [i for i, c in enumerate(cells) if not c and self.columns[i].role != "unread"]
+            if blank:
+                raise ValueError(f"{where}blank header cells {blank} are not unread")
         if self.unread_rows is not None and self.unread_rows.column >= len(find):
             raise ValueError(
                 f"unread_rows names column {self.unread_rows.column} of {len(find)} header cells"
@@ -360,22 +245,28 @@ class LayoutProfile(_Closed):
         values = self.positions("value")
         if not times:
             raise ValueError("no column has the time role")
-        frames = {c.time.kind == "timestamp" for c in self.columns if isinstance(c, TimeColumn)}
-        if len(frames) > 1:
-            raise ValueError("time columns mix timestamps and elapsed time, which share no zero")
+        clocks = [
+            (i, c.time.zero()) for i, c in enumerate(self.columns) if isinstance(c, TimeColumn)
+        ]
+        other = next(((i, zero) for i, zero in clocks if zero != clocks[0][1]), None)
+        if other is not None:
+            (first, zero), (second, other_zero) = clocks[0], other
+            raise ValueError(
+                f"time column {first} {find[first]!r} holds {zero} and time column {second} "
+                f"{find[second]!r} holds {other_zero}, which share no zero"
+            )
         for index in values:
             column = self.columns[index]
             if isinstance(column, ValueColumn) and column.time_column not in times:
                 raise ValueError(f"value column {index} names column {column.time_column}: no time")
-        blank = [i for i, cell in enumerate(find) if not cell and self.columns[i].role != "unread"]
-        if blank:
-            raise ValueError(f"blank header cells {blank} are not unread")
         if len(self.positions("series_key")) > 1:
             raise ValueError("more than one column has the series_key role")
+        if self.blocks is not None:
+            self._blocks_fit(self.blocks)
         labels = self.labels()
         if labels:
             self._labels_fit(values, labels)
-        elif self.series is not None and not self.positions("series_key"):
+        elif self.series is not None and not self.positions("series_key") and not self.blocks:
             raise ValueError(
                 "series selects a value but no column has the series_key role or a series label"
             )
@@ -410,16 +301,29 @@ class LayoutProfile(_Closed):
                 f"series selects {self.series.select!r}, which no value column declares"
             )
 
+    def _blocks_fit(self, blocks: Blocks) -> None:
+        if self.container.kind != "delimited" or self.target != "timeseries":
+            raise ValueError("blocks are read only from a delimited file for a timeseries target")
+        if self.positions("series_key") or self.labels():
+            raise ValueError("blocks name the series, so no column has a series_key or label")
+        if self.unread_rows is not None:
+            raise ValueError("a profile with blocks has no unread_rows")
+        if self.series is not None and self.series.select not in {b.label for b in blocks.read}:
+            raise ValueError(f"series selects {self.series.select!r}, which no block names")
+
     def _wide_fits(self, values: list[int]) -> None:
         if not values:
             raise ValueError("a wide table has no value column")
         if self.positions("tag") or self.positions("unit"):
             raise ValueError("a wide table has no tag or unit column")
         labels = self.labels()
-        names = Counter((labels.get(index), self.header.find[index]) for index in values)
-        repeated = sorted(name for (_, name), count in names.items() if count > 1)
-        if repeated:
-            raise ValueError(f"value columns of one series repeat the header text {repeated}")
+        for where, cells in self._headers():
+            names = Counter((labels.get(index), cells[index]) for index in values)
+            repeated = sorted(name for (_, name), count in names.items() if count > 1)
+            if repeated:
+                raise ValueError(
+                    f"{where}value columns of one series repeat the header text {repeated}"
+                )
 
     def _samples_fit(self, times: set[int], values: list[int]) -> None:
         if self.shape != "wide":
@@ -472,7 +376,9 @@ def select_series(profile: LayoutProfile, select: str) -> LayoutProfile:
     """Return the profile read for the one series ``select`` names.
 
     Raises:
-        ValidationError: When no value column declares ``select`` as its label.
+        ValidationError: When the value columns declare labels and none is ``select``,
+            when no read block names ``select``, or when the profile has no series key,
+            series labels or blocks.
     """
     return LayoutProfile.model_validate({**profile.model_dump(), "series": {"select": select}})
 
@@ -482,14 +388,14 @@ def require_splittable(profile: LayoutProfile) -> None:
 
     Raises:
         LayoutRefusal: ``layout_profile_invalid`` when the profile does not target
-            timeseries, selects a series, or has neither a series key nor series labels.
+            timeseries, selects a series, or has no series key, series labels or blocks.
     """
     if profile.target != "timeseries":
         problem = f"A {profile.target} layout_profile is not split into series"
     elif profile.series is not None:
         problem = "A layout_profile that selects a series is not split"
-    elif not profile.labels() and not profile.positions("series_key"):
-        problem = "A layout_profile with no series_key column or series label has no series"
+    elif not profile.labels() and not profile.positions("series_key") and not profile.blocks:
+        problem = "A layout_profile with no series_key column, series label or block has no series"
     else:
         return
     raise LayoutRefusal(LAYOUT_PROFILE_INVALID, problem, {})

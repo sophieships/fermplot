@@ -9,7 +9,7 @@ from uuid import UUID
 from pydantic import Field, StrictBool, StringConstraints, field_validator, model_validator
 
 from app.core.quality import SelectableQuality
-from app.schemas.common import Closed
+from app.schemas.common import Closed, FiniteNumber
 
 MethodName = Literal["min:v1", "max:v1", "sample_mean:v1", "last:v1", "event_value:v1", "rate:v1"]
 BalanceMethodName = Literal["net_formation:v1", "yield:v1", "growth_rate_on_amounts:v1"]
@@ -27,7 +27,6 @@ SourceKind = Literal["measurements", "assay_results"]
 EventSelection = Literal["exact", "prior", "next", "nearest"]
 WindowKind = Literal["all", "interval", "phase", "event"]
 
-FiniteFloat = Annotated[float, Field(allow_inf_nan=False, strict=True)]
 Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 # Responses default to good-only and may opt into suspect; ``bad`` never enters a new
@@ -136,8 +135,8 @@ class IntervalWindow(Closed):
     """Observations whose native time lies in the closed interval, in source-relative hours."""
 
     kind: Literal["interval"]
-    start_hours: FiniteFloat
-    end_hours: FiniteFloat
+    start_hours: FiniteNumber
+    end_hours: FiniteNumber
 
     @model_validator(mode="after")
     def _ordered(self) -> IntervalWindow:
@@ -213,7 +212,7 @@ class EventValueParameters(Closed):
     """
 
     selection: EventSelection
-    tolerance_hours: FiniteFloat
+    tolerance_hours: FiniteNumber
 
     @model_validator(mode="before")
     @classmethod
@@ -353,7 +352,7 @@ class BalanceSelection(SpecSelection):
 class BalanceParameters(Closed):
     """The widest gap between the two online readings an observation is placed between."""
 
-    max_bracket_gap_hours: FiniteFloat
+    max_bracket_gap_hours: FiniteNumber
 
     @field_validator("max_bracket_gap_hours")
     @classmethod

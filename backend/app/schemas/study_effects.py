@@ -5,11 +5,10 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
-from app.schemas.common import ClosedStrict, Digest, Revision
+from app.schemas.common import ClosedStrict, Digest, FiniteFloat, Revision
 from app.schemas.retained_inputs import RetainedUnit
 from app.schemas.study_summary import CohortExclusion
 
-Finite = Annotated[float, Field(allow_inf_nan=False)]
 EffectsExclusion = Literal[CohortExclusion, "validation", "levels_missing", "centre_point_off_grid"]
 EffectsRefusalReason = Literal[
     "no_factors",
@@ -29,11 +28,11 @@ class EffectsTerm(ClosedStrict):
     """One term's nested test; ``factors`` is empty for the block."""
 
     factors: list[str]
-    sum_of_squares: Finite
+    sum_of_squares: FiniteFloat
     numerator_df: int
     denominator_df: int
-    f_statistic: Finite | None = Field(description="Null when the residual is exactly zero.")
-    p_value: Finite
+    f_statistic: FiniteFloat | None = Field(description="Null when the residual is exactly zero.")
+    p_value: FiniteFloat
     resolved: bool
 
 
@@ -42,9 +41,9 @@ class EffectsCell(ClosedStrict):
 
     levels: list[str]
     units: int
-    estimate: Finite
-    low: Finite
-    high: Finite
+    estimate: FiniteFloat
+    low: FiniteFloat
+    high: FiniteFloat
 
 
 class EffectsMargin(ClosedStrict):
@@ -52,9 +51,9 @@ class EffectsMargin(ClosedStrict):
 
     factor: str | None
     level: str | None
-    estimate: Finite
-    low: Finite
-    high: Finite
+    estimate: FiniteFloat
+    low: FiniteFloat
+    high: FiniteFloat
 
 
 class EffectsEffect(ClosedStrict):
@@ -63,10 +62,10 @@ class EffectsEffect(ClosedStrict):
     factor: str | None
     level: str | None
     reference: str | None
-    estimate: Finite
-    low: Finite
-    high: Finite
-    smallest_resolvable: Finite
+    estimate: FiniteFloat
+    low: FiniteFloat
+    high: FiniteFloat
+    smallest_resolvable: FiniteFloat
     resolved: bool
 
 
@@ -76,9 +75,9 @@ class EffectsUnit(ClosedStrict):
     unit_id: str
     unit_name: str
     run_ids: list[UUID]
-    response: Finite
+    response: FiniteFloat
     technical_replicates: int
-    standardised_residual: Finite | None
+    standardised_residual: FiniteFloat | None
 
 
 class EffectsLeftOut(ClosedStrict):
@@ -96,9 +95,9 @@ class EffectsFit(ClosedStrict):
     model_version: int
     scale: Literal["raw", "log"]
     factors: list[str]
-    residual_sd: Finite
+    residual_sd: FiniteFloat
     residual_df: int
-    residual_sum_of_squares: Finite
+    residual_sum_of_squares: FiniteFloat
     terms: list[EffectsTerm]
     cells: list[EffectsCell]
     margins: list[EffectsMargin]

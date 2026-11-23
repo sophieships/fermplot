@@ -6,19 +6,18 @@ import pytest
 from sqlalchemy.orm import Session
 
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
-from app.models.domain import (
-    Artifact,
-    ArtifactDependency,
-    ArtifactMaterialization,
-    ArtifactVersion,
-    Board,
-    BoardCitation,
-    BoardItem,
-)
+from app.models.domain import Artifact, Board
 from app.schemas.scientific_queries import QueryRefusal
 from app.services import artifact_templates as templates
+from app.services import starter_templates
 from app.services.scientific_queries import QueryRefused
 from tests.artifact_fixtures import (
+    _board,
+    _counted_preparation,
+    _counts,
+    _instantiate,
+    _preview,
+    _review_bindings,
     _timeseries_spec,
     series_study as series_study,
     artifact_study as artifact_study,
@@ -27,24 +26,8 @@ from tests.artifact_fixtures import (
 pytestmark = pytest.mark.integration
 
 COMPARISON = "run-comparison:v1"
-REVIEW = "study-response-review:v1"
+REVIEW = "study-response-review:v2"
 DOCUMENT = "study-review-document:v1"
-
-
-def _counts(engine):
-    with Session(engine) as db:
-        return tuple(
-            db.query(model).count()
-            for model in (
-                Artifact,
-                ArtifactVersion,
-                ArtifactMaterialization,
-                ArtifactDependency,
-                Board,
-                BoardItem,
-                BoardCitation,
-            )
-        )
 
 
 def _comparison_bindings(study, **overrides):
@@ -57,35 +40,6 @@ def _comparison_bindings(study, **overrides):
     }
 
 
-def _review_bindings(study, **overrides):
-    return {
-        "experiment_id": str(study.experiment_id),
-        "run_ids": [str(run_id) for run_id in study.run_ids],
-        "response_id": str(study.response_id),
-        "title": "Response review",
-        "narrative": "Every planned unit reported a mean.",
-        **overrides,
-    }
-
-
-def _preview(study, key, bindings):
-    return study.client.post(f"/api/templates/{key}/preview", json={"bindings": bindings})
-
-
-def _instantiate(study, key, bindings, *, idempotency_key=None):
-    return study.client.post(
-        f"/api/templates/{key}/instantiate",
-        headers={"Idempotency-Key": idempotency_key or str(uuid4())},
-        json={"bindings": bindings},
-    )
-
-
-def _board(study, board_id):
-    read = study.client.get(f"/api/boards/{board_id}")
-    assert read.status_code == 200, read.text
-    return read.json()
-
-
 def test_templates_publish_typed_slots_and_carry_no_private_identity(artifact_study):
     listed = artifact_study.client.get("/api/templates")
     assert listed.status_code == 200, listed.text
@@ -93,10 +47,10 @@ def test_templates_publish_typed_slots_and_carry_no_private_identity(artifact_st
     entries = {entry["key"]: entry for entry in listed.json()["templates"]}
     assert set(entries) == {COMPARISON, REVIEW, DOCUMENT}
 
-    for template in templates.TEMPLATES:
+    for template in starter_templates.TEMPLATES:
         entry = entries[template.key]
         assert entry["hash"] == template.hash
-        assert entry["version"] == 1
+        assert entry["key"].endswith(f":v{entry['version']}")
         assert entry["mode"] == "document"
         assert {slot["slot_type"] for slot in entry["slots"]} <= {
             "run_ids",
@@ -235,12 +189,12 @@ def test_instantiate_publishes_the_whole_board_once_per_key(artifact_study):
         assert db.query(Artifact).count() == 3
 
     detail = _board(artifact_study, board_id)
-    template = next(entry for entry in templates.TEMPLATES if entry.key == REVIEW)
+    template = next(entry for entry in starter_templates.TEMPLATES if entry.key == REVIEW)
     assert detail["board"]["title"] == "Response review"
     assert detail["board"]["mode"] == "document"
     assert detail["board"]["template"] == {
         "key": REVIEW,
-        "version": 1,
+        "version": 2,
         "hash": template.hash,
         "slot": None,
     }
@@ -333,9 +287,9 @@ def test_a_failure_inside_the_command_publishes_no_part_of_the_board(series_stud
 
 def _twin_comparison(monkeypatch):
     """Register a three-item template whose first two items read the same series twice."""
-    base = next(entry for entry in templates.TEMPLATES if entry.key == COMPARISON)
+    base = next(entry for entry in starter_templates.TEMPLATES if entry.key == COMPARISON)
     comparison, narrative = base.items
-    synthetic = templates.StarterTemplate(
+    synthetic = starter_templates.StarterTemplate(
         key="twin-comparison:v1",
         version=1,
         title="Twin comparison",
@@ -344,10 +298,10 @@ def _twin_comparison(monkeypatch):
         slots=base.slots,
         items=(
             comparison,
-            templates.TemplateItem(
+            starter_templates.TemplateItem(
                 "second", comparison.kind, comparison.title, comparison.spec
             ),
-            templates.TemplateItem(
+            starter_templates.TemplateItem(
                 narrative.item_key,
                 narrative.kind,
                 narrative.title,
@@ -356,21 +310,8 @@ def _twin_comparison(monkeypatch):
             ),
         ),
     )
-    monkeypatch.setitem(templates._BY_KEY, synthetic.key, synthetic)
+    monkeypatch.setitem(starter_templates._BY_KEY, synthetic.key, synthetic)
     return synthetic.key
-
-
-def _counted_preparation(monkeypatch):
-    """Count how many items a template actually prepared."""
-    prepared: list = []
-    original = templates.prepare_artifact
-
-    def count(*arguments, **keywords):
-        prepared.append(arguments[2].title)
-        return original(*arguments, **keywords)
-
-    monkeypatch.setattr(templates, "prepare_artifact", count)
-    return prepared
 
 
 def test_a_later_item_over_the_allowance_prepares_none_of_the_template(series_study, monkeypatch):
