@@ -50,5 +50,5 @@ outside the runners".
 
 ## Cost to reverse
 
-High. A handler gets its ids, its body and the command context as arguments, so it can
-move back to a route. But clients depend on the receipt and the idempotency key.
+High. A handler can move back to a route easily, but clients depend on the receipt and
+the idempotency key.

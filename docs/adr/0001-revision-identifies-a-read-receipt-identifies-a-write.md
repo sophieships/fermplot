@@ -14,8 +14,8 @@ cite".)
 
 ## Decision
 
-- The data revision of a run identifies each read of its data. Each cache key for run
-  data in the browser holds the data revision.
+- The data revision of a run identifies each read of its data. Each browser cache key
+  for run data holds it.
 - When a newer data revision arrives, the browser removes the cached run data of older
   revisions.
 - The browser keys the run record by the run id. It reads the record again with the ETag
