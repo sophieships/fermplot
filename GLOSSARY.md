@@ -111,8 +111,7 @@ export. An assay source is one channel that holds all its assay results.
 **Acquisition**:
 The identity of one stream of observations on one run. Each channel of a time-series
 source has one acquisition, and each assay source has one. Each assay result that a
-person enters by hand has its own acquisition. An assay result that points to a reading
-uses the acquisition of that reading. If two probes measure the same metric,
+person enters by hand has its own acquisition. If two probes measure the same metric,
 calculations use the acquisition to keep their readings apart.
 
 **Technical replicate**:
@@ -177,7 +176,8 @@ A recorded action of a scientist on the readings of a run. The actions are:
 - reverse an earlier curation.
 
 fermPlot keeps the reading that ingestion made and applies the curations each time it
-reads the reading. A curation stays in effect after a reprocess. A scientist cannot
+reads the reading. A reprocess applies each curation again to the new generation. If
+fermPlot cannot apply a curation again, it records the reason. A scientist cannot
 reverse a reversal. No curation changes an assay result.
 
 **Deviation note**:
