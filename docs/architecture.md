@@ -20,7 +20,7 @@ Most of the rules below exist to make those two answers uniform.
 ## The words
 
 `GLOSSARY.md` defines the words of the lab domain: run, observation, generation, source,
-channel, acquisition, study, data revision, audit ledger. Read it first.
+channel, acquisition, study, data revision, audit trail. Read it first.
 This list adds the words the architecture itself needs and the ADRs use.
 
 - **Principal.** Whoever acts: a signed-in user, or a service principal that holds an API

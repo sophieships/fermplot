@@ -6,12 +6,21 @@ use them for it in code, UI text or documentation.
 
 The entries are in the sequence in which a scientist meets them.
 
-## Runs
+## Workspaces and runs
 
 **Workspace**:
 The team that owns private data: its runs, studies, artifacts and boards. A person works
 in one workspace at a time.
 _Avoid_: tenant, project
+
+**Role**:
+The set of actions that a person can do in one workspace. Each role includes the actions
+of the role before it.
+
+- `viewer`: reads the data of the workspace.
+- `technician`: also adds data to runs.
+- `scientist`: also corrects data, and plans and analyzes studies.
+- `admin`: also manages the workspace and reads its audit trail.
 
 **Run**:
 One fermentation in one vessel. A run belongs to one workspace. It belongs to one study
@@ -48,19 +57,23 @@ _Avoid_: scale
 The list of metrics and units. All workspaces use the same catalog.
 
 **Observation**:
-One reading of one metric at one time on one run, from a time-series file. Example:
-dissolved oxygen 41 % at 12.5 h. An observation can have no number.
-_Avoid_: data row
+One recorded value of one metric on one run. An observation is a reading or an assay
+result.
+_Avoid_: measurement, data point, data row
+
+**Reading**:
+An observation from a time-series file: the value of one metric at one time. Example:
+dissolved oxygen 41 % at 12.5 h. A reading can have no number.
 
 **Assay result**:
-A result that a laboratory reports for one sample. It is a number, a limit such as "less
-than 0.1 g/L", or text. A person uploads assay results in an assay sheet or enters them
-one at a time. An assay result can also point to an observation. Then the two are the
-same reading, and fermPlot counts the reading one time.
+An observation that a laboratory reports for one sample. It is a number, a limit such as
+"less than 0.1 g/L", or text. A person uploads assay results in an assay sheet or enters
+them one at a time. An assay result can also point to a reading. Then the two are the
+same observation, and fermPlot counts it one time.
 
 **Value condition**:
-What the file gave in the place of the number of an observation. A curation does not
-change it.
+What the file gave in the place of the number of a reading. A curation does not change
+it.
 
 - `finite`: a number.
 - `nan`: "not a number".
@@ -72,17 +85,16 @@ change it.
 _Avoid_: quality, status, flag
 
 **Quality**:
-A label on one observation or one assay result that controls its use.
+A label on one observation that controls its use.
 
 - `good`: fermPlot uses the value.
 - `suspect`: a check failed or a person doubts the value. Default plots show it.
 - `bad`: default plots and default calculations do not use the value.
 
-For an observation, the first quality is `good` or `suspect`, from automatic checks.
-Only a scientist can then change it, and only a scientist sets `bad`. For an assay
-result, the assay sheet or the person who enters the result gives the quality, and
-nothing changes it later. Quality does not tell you that a number exists: the value
-condition does.
+For a reading, the first quality is `good` or `suspect`, from automatic checks. Only a
+scientist can then change it, and only a scientist sets `bad`. For an assay result, the
+assay sheet or the person who enters the result gives the quality, and nothing changes
+it later. Quality does not tell you that a number exists: the value condition does.
 
 ## How data enters a run
 
@@ -97,21 +109,20 @@ One series of values in a source. Example: the dissolved oxygen column of a bior
 export. An assay source is one channel that holds all its assay results.
 
 **Acquisition**:
-The identity of one stream of readings on one run. Each channel of a time-series source
-has one acquisition, and each assay source has one. Each assay result that a person
-enters by hand has its own acquisition. An assay result that points to an observation
-uses the acquisition of that observation. If two probes measure the same metric,
+The identity of one stream of observations on one run. Each channel of a time-series
+source has one acquisition, and each assay source has one. Each assay result that a
+person enters by hand has its own acquisition. An assay result that points to a reading
+uses the acquisition of that reading. If two probes measure the same metric,
 calculations use the acquisition to keep their readings apart.
 
 **Ingestion**:
-The work that reads a source and makes its observations or its assay results. To
-**reprocess** a source is to ingest it again.
+The work that reads a source and makes its observations. To **reprocess** a source is
+to ingest it again.
 
 **Generation**:
-All the observations or assay results that one successful ingestion of one source made.
-A successful reprocess makes a new generation, and fermPlot deletes the old generation.
-A failed reprocess leaves the current generation. Thus a source has one generation at a
-time.
+All the observations that one successful ingestion of one source made. A successful
+reprocess makes a new generation, and fermPlot deletes the old generation. A failed
+reprocess leaves the current generation. Thus a source has one generation at a time.
 _Avoid_: version, batch, import
 
 **Metric mapping**:
@@ -141,31 +152,31 @@ selects one.
 ## Stored forms and corrections
 
 **Layer**:
-One of three stored forms of an observation. An assay result has no layers.
+One of three stored forms of a reading. An assay result has no layers.
 
 - **Raw**: the reading as the file gave it, with its row and column in the file.
 - **Normalized**: the reading after fermPlot identified its metric and its unit, where
   that was possible.
 - **Curated**: the reading that fermPlot plots and uses in calculations.
 
-An observation whose metric or unit fermPlot cannot identify has no curated form.
-"Curated" does not tell you that a person examined the reading.
+A reading whose metric or unit fermPlot cannot identify has no curated form. "Curated"
+does not tell you that a person examined the reading.
 
 **Curation**:
-A recorded action of a scientist on the observations of a run. The actions are:
+A recorded action of a scientist on the readings of a run. The actions are:
 
-- mark an observation `suspect` or `bad`, or remove that mark;
-- change the number of an observation;
+- mark a reading `suspect` or `bad`, or remove that mark;
+- change the number of a reading;
 - change the metric of a channel, after which fermPlot reprocesses the source;
 - add a deviation note;
 - reverse an earlier curation.
 
 fermPlot keeps the reading that ingestion made and applies the curations each time it
-reads the observation. A curation stays in effect after a reprocess. A scientist cannot
+reads the reading. A curation stays in effect after a reprocess. A scientist cannot
 reverse a reversal. No curation changes an assay result.
 
 **Deviation note**:
-A note that a scientist adds to observations to record something unusual. It changes no
+A note that a scientist adds to readings to record something unusual. It changes no
 value.
 
 **Data revision**:
@@ -183,13 +194,19 @@ deviation note does not increase it. fermPlot keeps only the current data, so it
 show the data of an earlier data revision.
 _Avoid_: version, updated-at, ETag
 
+**Audit trail**:
+The permanent list of changes to data. Each change adds one entry with the values before
+and after the change. fermPlot does not change or delete an entry. The audit trail is
+evidence for people. fermPlot does not read it to show product data.
+_Avoid_: audit ledger, audit log
+
 **Run status**:
 The state of the record of a run in fermPlot. It does not describe the fermentation.
 
 - `draft`: a new run. It usually holds no data. It can hold data: assay results that a
   person entered by hand, or the data of a run that a person restored from `archived`.
-- `completed`: an ingestion succeeded, and the run holds an observation or an assay
-  result. It does not tell you that the fermentation has ended.
+- `completed`: an ingestion succeeded, and the run holds at least one observation. It
+  does not tell you that the fermentation has ended.
 - `archived`: the run is out of use. fermPlot does not delete it. It keeps its data and
   its study. A person cannot add it to the design of a study.
 - `running`: for data that arrives during the fermentation. No part of fermPlot sets
@@ -199,7 +216,7 @@ The state of the record of a run in fermPlot. It does not describe the fermentat
 
 **Study**:
 A set of runs that a scientist plans and compares. A study has a design: its factors,
-its planned units and their conditions. The UI, the API and the code say `experiment`
+its planned units and their factor values. The UI, the API and the code say `experiment`
 for a study.
 _Avoid_: campaign, project
 
@@ -212,12 +229,24 @@ One place for a run in the design of a study. At most one run fills a planned un
 one time. Example: three planned repeats at 30 °C are three planned units.
 _Avoid_: design unit, experimental unit
 
-**Condition**:
-The value of one factor for one planned unit. A planned condition is the value that the
-design specifies. A recorded condition is the value that a person recorded. Example:
-planned 30 °C and recorded 29.6 °C for planned unit 4. The two kinds stay with the
-planned unit if a different run fills it. A condition is not a full combination of
-factor values.
+**Factor value**:
+The value of one factor for one planned unit. The planned factor value is the value that
+the design specifies. The recorded factor value is the value that a person recorded.
+Example: planned 30 °C and recorded 29.6 °C for planned unit 4. Both stay with the
+planned unit if a different run fills it.
+_Avoid_: condition, level, setpoint
+
+**Replicate**:
+One of two or more planned units that have the same planned factor values. Each
+replicate has its own run. A scientist declares the kind of each planned unit:
+
+- `biological`: the planned unit is independent. A calculation of factor effects counts
+  it as one unit.
+- `technical`: the planned unit is not independent of the other planned units in its
+  replicate group. The calculation combines the group into one unit.
+- `unspecified`: not declared. fermPlot refuses to calculate factor effects.
+
+Two probes in one vessel are not replicates: they are two acquisitions of one run.
 
 **Binding**:
 The record that one run fills one planned unit. When a scientist removes the run from
@@ -265,11 +294,11 @@ no number exists:
 The background work that calculates one response result.
 
 **Retained inputs**:
-The data that fermPlot keeps for one response result: the observations or assay results
-that the method used, the time interval, the units and the method. A person can use them
-to examine the calculation or to do it again.
+The data that fermPlot keeps for one response result: the observations that the method
+used, the time interval, the units and the method. A person can use them to examine the
+calculation or to do it again.
 
-## Saved outputs
+## Artifacts and boards
 
 **Artifact**:
 A chart, a response table, a summary number of one response (KPI) or a text that a
@@ -289,42 +318,9 @@ An ordered arrangement of artifacts with captions. A board is a document or a gr
 Each item shows the newest saved output of its artifact, or one saved output that the
 author selected. A board holds no observations and no results of its own.
 
-**Report publication**:
-A fixed edition of a document board. It holds the saved outputs, their sequence, their
-captions and their citations as the publisher examined them. Later changes to the board,
-its artifacts or their data do not change the edition. All members of the workspace can
-read it.
-
-## People and access
-
-**Principal**:
-The person or program that acts. A person signs in. A program holds an API key, or it
-acts as the user who gave it access.
-_Avoid_: account, tenant user
-
-**Membership**:
-The record that gives one principal one role in one workspace.
-
-**Role**:
-The set of actions that a membership permits. Each role includes the actions of the role
-before it.
-
-- `viewer`: reads the data of the workspace.
-- `technician`: also uploads and reprocesses sources, sets metric mappings, and records
-  events, phases, samples and assay results.
-- `scientist`: also curates, starts and completes studies, calculates responses and
-  saves artifacts.
-- `admin`: also does all other actions in the workspace and reads its audit ledger.
-
-**Platform data**:
-Data that no workspace owns: the catalog, the roles, the settings and the user accounts.
-It is the same for every workspace.
-
-**Platform admin**:
-The role that permits changes to platform data. It is separate from the workspace
-roles: a workspace `admin` is not a platform admin.
-
-**Audit ledger**:
-The permanent list of changes to data. Each change adds one entry with the values before
-and after the change. fermPlot does not change or delete an entry. The audit ledger is
-evidence for people. fermPlot does not read it to show product data.
+**Report edition**:
+A fixed copy of a document board, which a person publishes as a report. It holds the
+saved outputs, their sequence, their captions and their citations as the publisher
+examined them. Later changes to the board, its artifacts or their data do not change the
+edition. All members of the workspace can read it.
+_Avoid_: report publication, snapshot
