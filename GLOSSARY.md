@@ -109,15 +109,25 @@ One series of values in a source. Example: the dissolved oxygen column of a bior
 export. An assay source is one channel that holds all its assay results.
 
 **Acquisition**:
-The identity of one stream of observations on one run. Each channel of a time-series
-source has one acquisition, and each assay source has one. Each assay result that a
-person enters by hand has its own acquisition. If two probes measure the same metric,
-calculations use the acquisition to keep their readings apart.
+A set of observations of one run that come from the same place. The place is one of
+these:
+
+- one channel of a time-series source;
+- one assay source;
+- one assay result that a person entered by hand.
+
+fermPlot does not mix the observations of two acquisitions. Example: two pH probes in
+one vessel give two acquisitions, and fermPlot shows them as two series.
 
 **Technical replicate**:
-A repeated measurement of the same metric on one run. Example: a second measurement of
-one sample. Each technical replicate has its own acquisition. It adds no run and no
-planned unit, so it is not a replicate.
+A second measurement of the same material. The fermentation is not repeated: only the
+measurement is. Examples:
+
+- three injections from one HPLC vial;
+- an OD measurement that a person repeats on one sample;
+- the offline pH of a sample and the online pH at the same time.
+
+fermPlot keeps each measurement as a separate observation and does not average them.
 
 **Ingestion**:
 The work that reads a source and makes its observations. To **reprocess** a source is
