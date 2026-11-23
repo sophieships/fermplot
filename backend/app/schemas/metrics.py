@@ -8,10 +8,10 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from pydantic.experimental.missing_sentinel import MISSING
 
 from app.core.listing import OffsetPage
+from app.core.measurement_category import MeasurementCategoryType
 from app.schemas.common import StrictNumber
 from app.services.quality_rules import validate_rule_configs
 
-MeasurementCategoryType = Literal["process_variable", "offline_assay", "calculated", "derived"]
 QuantityKind = Literal[
     "concentration",
     "amount_in_vessel",

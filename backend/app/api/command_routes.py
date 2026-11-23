@@ -14,6 +14,7 @@ from pydantic import BaseModel
 from starlette.routing import BaseRoute
 from sqlalchemy.orm import Session
 
+from app.api.admission import PreparationSlot
 from app.core.authorization import active_workspace, parse_id_or_not_found
 from app.core.capabilities import PLANNING_LIMITS
 from app.api.refusals import coded_refusal, declare_bodies, refusal_body
@@ -38,6 +39,7 @@ from app.services.command_receipts import (
     CommandOutcome,
     CommandRequest,
     CommandResult,
+    replay_command,
 )
 from app.services.platform_commands import execute_platform_command
 
@@ -197,6 +199,49 @@ def run_scoped_command(
         request=command,
         check_visibility=check_visibility,
         handler=handler,
+    )
+
+
+def run_prepared_command[Prepared](
+    request: Request,
+    db: Session,
+    actor: Principal,
+    command: CommandRequest,
+    slot: PreparationSlot,
+    *,
+    prepare: Callable[[], Prepared],
+    handler: Callable[[CommandContext, Prepared], CommandResult],
+    check_visibility: Callable[[], None],
+    minimum_role: str,
+    capability: CapabilityName | None,
+) -> CommandOutcome:
+    """Answer a committed key from its receipt, or prepare once and run the command.
+
+    The receipt is looked up before the preparation, so a repeat of a committed command
+    neither pays for a preparation it would discard nor is refused by one. The slot is
+    given back as soon as the preparation ends.
+    """
+    outcome = replay_command(
+        db,
+        actor=actor,
+        minimum_role=minimum_role,
+        capability=capability,
+        request=command,
+        check_visibility=check_visibility,
+    )
+    if outcome is not None:
+        return outcome
+    prepared = prepare()
+    slot.release()
+    return run_scoped_command(
+        request,
+        db,
+        actor,
+        command,
+        handler=lambda context: handler(context, prepared),
+        check_visibility=check_visibility,
+        minimum_role=minimum_role,
+        capability=capability,
     )
 
 

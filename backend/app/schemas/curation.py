@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.core.listing import OffsetPage
 from app.models.domain import OrphanReason, ReplayOutcome
 from app.schemas.common import CommandReceiptRead, FiniteNumber
-from app.services.run_data_revisions import RunDataRevision
+from app.schemas.data_revision import RunDataRevision
 
 CurationActionType = Literal[
     "mark_invalid",

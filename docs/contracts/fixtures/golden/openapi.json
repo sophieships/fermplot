@@ -3589,11 +3589,13 @@
         "description": "One narrative citation: a same-board evidence key and the exact evidence pinned.",
         "properties": {
           "evidence_item_key": {
+            "description": "item_key of the item on this board that shows the cited artifact.",
             "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
             "title": "Evidence Item Key",
             "type": "string"
           },
           "materialization_id": {
+            "description": "The materialization the narrative's citation node names.",
             "format": "uuid",
             "title": "Materialization Id",
             "type": "string"
@@ -3868,6 +3870,7 @@
             "title": "Caption"
           },
           "citations": {
+            "description": "Only on a markdown:v1 item: one entry per materialization its narrative cites, no more and no fewer.",
             "items": {
               "$ref": "#/components/schemas/BoardCitationWrite"
             },
@@ -4802,6 +4805,28 @@
           "value"
         ],
         "title": "CodeNode",
+        "type": "object"
+      },
+      "CodedRefusal": {
+        "additionalProperties": true,
+        "description": "A refusal's snake_case code, the sentence a person reads, and any context beside them.",
+        "properties": {
+          "code": {
+            "not": {
+              "const": "nul_character"
+            },
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "CodedRefusal",
         "type": "object"
       },
       "CollectionOrigin": {
@@ -9774,50 +9799,6 @@
         "title": "GrowthSuggestionRead",
         "type": "object"
       },
-      "HTTPValidationError": {
-        "properties": {
-          "detail": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/ValidationError"
-                },
-                "title": "Detail",
-                "type": "array"
-              },
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "code": {
-                    "const": "nul_character",
-                    "type": "string"
-                  },
-                  "location": {
-                    "items": {
-                      "anyOf": [
-                        {
-                          "type": "string"
-                        },
-                        {
-                          "type": "integer"
-                        }
-                      ]
-                    },
-                    "type": "array"
-                  }
-                },
-                "required": [
-                  "code",
-                  "location"
-                ],
-                "type": "object"
-              }
-            ]
-          }
-        },
-        "title": "HTTPValidationError",
-        "type": "object"
-      },
       "HeadingNode": {
         "additionalProperties": false,
         "description": "One section heading of bounded depth.",
@@ -13277,6 +13258,37 @@
         "required": [
           "detail"
         ],
+        "type": "object"
+      },
+      "NulCharacterRefusal": {
+        "additionalProperties": false,
+        "description": "A request that carries NUL, and the first place it does.",
+        "properties": {
+          "code": {
+            "const": "nul_character",
+            "title": "Code",
+            "type": "string"
+          },
+          "location": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          }
+        },
+        "required": [
+          "code",
+          "location"
+        ],
+        "title": "NulCharacterRefusal",
         "type": "object"
       },
       "OptionRead": {
@@ -30255,6 +30267,70 @@
         "title": "UnitUpsert",
         "type": "object"
       },
+      "UnprocessableContent": {
+        "description": "A 422: FastAPI's validation errors, or a refusal with a code.",
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "items": {
+                  "properties": {
+                    "ctx": {
+                      "title": "Context",
+                      "type": "object"
+                    },
+                    "input": {
+                      "title": "Input"
+                    },
+                    "loc": {
+                      "items": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "integer"
+                          }
+                        ]
+                      },
+                      "title": "Location",
+                      "type": "array"
+                    },
+                    "msg": {
+                      "title": "Message",
+                      "type": "string"
+                    },
+                    "type": {
+                      "title": "Error Type",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "loc",
+                    "msg",
+                    "type"
+                  ],
+                  "title": "ValidationError",
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "$ref": "#/components/schemas/NulCharacterRefusal"
+              },
+              {
+                "$ref": "#/components/schemas/CodedRefusal"
+              }
+            ],
+            "title": "Detail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "UnprocessableContent",
+        "type": "object"
+      },
       "UploadDestination": {
         "additionalProperties": false,
         "description": "An existing planned unit; an upload cannot create or move design content.",
@@ -30567,46 +30643,6 @@
         "title": "UserUpdateRequest",
         "type": "object"
       },
-      "ValidationError": {
-        "properties": {
-          "ctx": {
-            "title": "Context",
-            "type": "object"
-          },
-          "input": {
-            "title": "Input"
-          },
-          "loc": {
-            "items": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "integer"
-                }
-              ]
-            },
-            "title": "Location",
-            "type": "array"
-          },
-          "msg": {
-            "title": "Message",
-            "type": "string"
-          },
-          "type": {
-            "title": "Error Type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "loc",
-          "msg",
-          "type"
-        ],
-        "title": "ValidationError",
-        "type": "object"
-      },
       "ValidationFlagResponse": {
         "description": "Structured validation flag returned with a stored point.",
         "properties": {
@@ -30723,6 +30759,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnprocessableContent"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Read Root"
@@ -30797,7 +30843,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -30918,7 +30964,26 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "unknown_role"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -31023,7 +31088,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -31117,7 +31182,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -31240,7 +31305,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -31332,7 +31397,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -31414,7 +31479,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -31532,7 +31597,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "$ref": "#/components/schemas/UnprocessableContent"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyRequired"
@@ -31632,7 +31697,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -31698,7 +31763,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -31843,7 +31908,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -31935,7 +32000,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -32045,7 +32110,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "$ref": "#/components/schemas/UnprocessableContent"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyInvalid"
@@ -32142,7 +32207,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -32313,7 +32378,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -32431,7 +32496,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "$ref": "#/components/schemas/UnprocessableContent"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyRequired"
@@ -32541,7 +32606,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -32633,7 +32698,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -32759,7 +32824,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "$ref": "#/components/schemas/UnprocessableContent"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyInvalid"
@@ -32910,7 +32975,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "$ref": "#/components/schemas/UnprocessableContent"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyRequired"
@@ -33039,7 +33104,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -33183,7 +33248,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "$ref": "#/components/schemas/UnprocessableContent"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyRequired"
@@ -33395,7 +33460,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -33447,7 +33512,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -33474,6 +33539,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnprocessableContent"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Get Demo Availability",
@@ -33494,6 +33569,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnprocessableContent"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Start Demo Session",
@@ -33541,7 +33626,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -33586,7 +33671,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -33638,7 +33723,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -33658,6 +33743,16 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnprocessableContent"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Logout",
@@ -33735,7 +33830,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -33780,7 +33875,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -33830,7 +33925,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -33857,6 +33952,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnprocessableContent"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Refresh Session",
@@ -33904,7 +34009,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -34032,7 +34137,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -34150,7 +34255,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "$ref": "#/components/schemas/UnprocessableContent"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyRequired"
@@ -34250,7 +34355,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -34394,7 +34499,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "$ref": "#/components/schemas/UnprocessableContent"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyInvalid"
@@ -34525,7 +34630,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "$ref": "#/components/schemas/UnprocessableContent"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyInvalid"
@@ -34676,7 +34781,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "$ref": "#/components/schemas/UnprocessableContent"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyRequired"
@@ -34766,7 +34871,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -34848,7 +34953,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -34986,7 +35091,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "$ref": "#/components/schemas/UnprocessableContent"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyRequired"
@@ -35124,7 +35229,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "$ref": "#/components/schemas/UnprocessableContent"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyRequired"
@@ -35252,7 +35357,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "$ref": "#/components/schemas/UnprocessableContent"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyRequired"
@@ -35447,7 +35552,26 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "value_kind_change"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -35595,7 +35719,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "$ref": "#/components/schemas/UnprocessableContent"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyRequired"
@@ -35723,7 +35847,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "$ref": "#/components/schemas/UnprocessableContent"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyRequired"
@@ -35851,7 +35975,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "$ref": "#/components/schemas/UnprocessableContent"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyRequired"
@@ -35989,7 +36113,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "$ref": "#/components/schemas/UnprocessableContent"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyRequired"
@@ -36188,7 +36312,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "$ref": "#/components/schemas/UnprocessableContent"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyRequired"
@@ -36309,7 +36433,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "$ref": "#/components/schemas/UnprocessableContent"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyRequired"
@@ -36448,7 +36572,26 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "clock_alignment_requires_relative_frame"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -36632,7 +36775,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -36790,7 +36933,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -36854,7 +36997,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -36918,7 +37061,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -37061,7 +37204,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -37179,7 +37322,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "$ref": "#/components/schemas/UnprocessableContent"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyRequired"
@@ -37311,7 +37454,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -37431,7 +37574,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "$ref": "#/components/schemas/UnprocessableContent"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyRequired"
@@ -37563,7 +37706,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -37655,7 +37798,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -37799,7 +37942,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "$ref": "#/components/schemas/UnprocessableContent"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyInvalid"
@@ -37920,7 +38063,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -38036,7 +38179,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -38162,7 +38305,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -38332,7 +38475,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -38476,7 +38619,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "$ref": "#/components/schemas/UnprocessableContent"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyInvalid"
@@ -38646,7 +38789,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -38790,7 +38933,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "$ref": "#/components/schemas/UnprocessableContent"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyRequired"
@@ -38944,7 +39087,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "$ref": "#/components/schemas/UnprocessableContent"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyRequired"
@@ -39181,7 +39324,26 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_effects_selection"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -39593,7 +39755,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -39719,7 +39881,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -39863,7 +40025,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "$ref": "#/components/schemas/UnprocessableContent"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyRequired"
@@ -40171,7 +40333,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -40297,7 +40459,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -40441,7 +40603,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "$ref": "#/components/schemas/UnprocessableContent"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyInvalid"
@@ -40609,7 +40771,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "$ref": "#/components/schemas/UnprocessableContent"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyInvalid"
@@ -40790,7 +40952,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -40986,7 +41148,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -41162,7 +41324,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -41338,7 +41500,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -41487,7 +41649,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -41613,7 +41775,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -41757,7 +41919,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "$ref": "#/components/schemas/UnprocessableContent"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyRequired"
@@ -41877,7 +42039,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -42023,7 +42185,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "$ref": "#/components/schemas/UnprocessableContent"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyRequired"
@@ -42177,7 +42339,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "$ref": "#/components/schemas/UnprocessableContent"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyRequired"
@@ -42317,7 +42479,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -42453,7 +42615,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -42599,7 +42761,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "$ref": "#/components/schemas/UnprocessableContent"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyRequired"
@@ -42763,7 +42925,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "$ref": "#/components/schemas/UnprocessableContent"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyInvalid"
@@ -43003,7 +43165,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -43177,7 +43339,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "$ref": "#/components/schemas/UnprocessableContent"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyInvalid"
@@ -43350,7 +43512,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -43459,7 +43621,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "$ref": "#/components/schemas/UnprocessableContent"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyRequired"
@@ -43558,7 +43720,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -43667,7 +43829,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "$ref": "#/components/schemas/UnprocessableContent"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyInvalid"
@@ -43802,7 +43964,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "$ref": "#/components/schemas/UnprocessableContent"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyRequired"
@@ -43947,7 +44109,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "$ref": "#/components/schemas/UnprocessableContent"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyInvalid"
@@ -44033,7 +44195,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -44109,7 +44271,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -44203,7 +44365,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -44345,7 +44507,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -44431,7 +44593,28 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "metric_code_too_long",
+                                      "metric_species_not_allowed",
+                                      "metric_species_required"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -44608,7 +44791,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -44676,7 +44859,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -44749,7 +44932,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -44844,7 +45027,27 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "metric_species_not_allowed",
+                                      "metric_species_required"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -45013,7 +45216,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -45088,7 +45291,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -45216,7 +45419,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -45308,7 +45511,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -45400,7 +45603,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -45526,7 +45729,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "$ref": "#/components/schemas/UnprocessableContent"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyInvalid"
@@ -46005,7 +46208,26 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_run_filter"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -46133,7 +46355,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -46548,7 +46770,26 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_run_filter"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -46710,7 +46951,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -46838,7 +47079,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "$ref": "#/components/schemas/UnprocessableContent"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyInvalid"
@@ -46948,7 +47189,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -47134,7 +47375,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "$ref": "#/components/schemas/UnprocessableContent"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyInvalid"
@@ -47315,7 +47556,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -47507,7 +47748,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -47623,7 +47864,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -47714,7 +47955,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -47933,7 +48174,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -48052,7 +48293,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -48143,7 +48384,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -48270,7 +48511,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "$ref": "#/components/schemas/UnprocessableContent"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyRequired"
@@ -48374,7 +48615,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -48550,7 +48791,26 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_growth_suggestion_request"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -48705,7 +48965,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -48861,7 +49121,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -48953,7 +49213,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -49081,7 +49341,27 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "elapsed_hours_disagree",
+                                      "invalid_process_phase"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -49289,7 +49569,27 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "elapsed_hours_disagree",
+                                      "invalid_process_phase"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -49497,7 +49797,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -49625,7 +49925,26 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "elapsed_hours_disagree"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -49761,7 +50080,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -49877,7 +50196,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -50005,7 +50324,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "$ref": "#/components/schemas/UnprocessableContent"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyRequired"
@@ -50145,7 +50464,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -50258,7 +50577,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -50328,7 +50647,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -50396,7 +50715,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -50471,7 +50790,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -50564,7 +50883,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -50811,7 +51130,28 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_source_file_batch_request",
+                                      "source_file_batch_invalid",
+                                      "source_file_batch_rows_exceeded"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -51070,7 +51410,26 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_source_file_batch_request"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -51247,7 +51606,26 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_source_file_batch_request"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -51394,7 +51772,26 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_source_file_split_request"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -51577,7 +51974,27 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_cursor",
+                                      "invalid_source_file_request"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -51835,7 +52252,28 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_source_file_request",
+                                      "layout_workbook_format_unsupported",
+                                      "source_file_type_unsupported"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -52043,7 +52481,26 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_source_file_request"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -52237,7 +52694,26 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_source_file_request"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -52385,7 +52861,26 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_source_file_request"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -52618,7 +53113,28 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_source_file_request",
+                                      "layout_header_row_out_of_range",
+                                      "layout_sheet_not_found"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -52916,7 +53432,29 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "channel_rule_invalid",
+                                      "invalid_source_file_request",
+                                      "layout_container_mismatch",
+                                      "layout_profile_invalid"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -52941,6 +53479,30 @@
                     {
                       "properties": {
                         "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "limit"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problem_count"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problems"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "target"
+                                ]
+                              }
+                            ]
+                          },
                           "properties": {
                             "code": {
                               "const": "layout_profile_invalid",
@@ -52965,13 +53527,32 @@
                     {
                       "properties": {
                         "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "problem_count"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problems"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "target"
+                                ]
+                              }
+                            ]
+                          },
                           "properties": {
                             "code": {
-                              "const": "layout_container_mismatch",
+                              "const": "layout_profile_invalid",
                               "type": "string"
                             },
-                            "container": {
-                              "type": "string"
+                            "limit": {
+                              "type": "integer"
                             },
                             "message": {
                               "type": "string"
@@ -52980,7 +53561,150 @@
                           "required": [
                             "code",
                             "message",
-                            "container"
+                            "limit"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "limit"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "target"
+                                ]
+                              }
+                            ]
+                          },
+                          "properties": {
+                            "code": {
+                              "const": "layout_profile_invalid",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "problem_count": {
+                              "type": "integer"
+                            },
+                            "problems": {
+                              "items": {
+                                "properties": {
+                                  "loc": {
+                                    "type": "string"
+                                  },
+                                  "message": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "loc",
+                                  "message"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "problems",
+                            "problem_count"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "limit"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problem_count"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problems"
+                                ]
+                              }
+                            ]
+                          },
+                          "properties": {
+                            "code": {
+                              "const": "layout_profile_invalid",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "target": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "target"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "layout_container_mismatch",
+                              "type": "string"
+                            },
+                            "container": {
+                              "type": "string"
+                            },
+                            "extensions": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "container",
+                            "extensions"
                           ],
                           "type": "object"
                         }
@@ -53238,7 +53962,28 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_source_file_request",
+                                      "layout_container_mismatch",
+                                      "layout_profile_invalid"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -53263,6 +54008,25 @@
                     {
                       "properties": {
                         "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "limit"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problem_count"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problems"
+                                ]
+                              }
+                            ]
+                          },
                           "properties": {
                             "code": {
                               "const": "layout_profile_invalid",
@@ -53287,13 +54051,27 @@
                     {
                       "properties": {
                         "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "problem_count"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problems"
+                                ]
+                              }
+                            ]
+                          },
                           "properties": {
                             "code": {
-                              "const": "layout_container_mismatch",
+                              "const": "layout_profile_invalid",
                               "type": "string"
                             },
-                            "container": {
-                              "type": "string"
+                            "limit": {
+                              "type": "integer"
                             },
                             "message": {
                               "type": "string"
@@ -53302,7 +54080,98 @@
                           "required": [
                             "code",
                             "message",
-                            "container"
+                            "limit"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "limit"
+                                ]
+                              }
+                            ]
+                          },
+                          "properties": {
+                            "code": {
+                              "const": "layout_profile_invalid",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "problem_count": {
+                              "type": "integer"
+                            },
+                            "problems": {
+                              "items": {
+                                "properties": {
+                                  "loc": {
+                                    "type": "string"
+                                  },
+                                  "message": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "loc",
+                                  "message"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "problems",
+                            "problem_count"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "layout_container_mismatch",
+                              "type": "string"
+                            },
+                            "container": {
+                              "type": "string"
+                            },
+                            "extensions": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "container",
+                            "extensions"
                           ],
                           "type": "object"
                         }
@@ -53597,7 +54466,32 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_source_file_split_request",
+                                      "layout_container_mismatch",
+                                      "layout_not_matched",
+                                      "layout_profile_invalid",
+                                      "source_file_split_invalid",
+                                      "source_file_split_rows_exceeded",
+                                      "upload_layout_conflict"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -53662,6 +54556,30 @@
                     {
                       "properties": {
                         "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "limit"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problem_count"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problems"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "series"
+                                ]
+                              }
+                            ]
+                          },
                           "properties": {
                             "code": {
                               "const": "layout_profile_invalid",
@@ -53674,6 +54592,196 @@
                           "required": [
                             "code",
                             "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "problem_count"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problems"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "series"
+                                ]
+                              }
+                            ]
+                          },
+                          "properties": {
+                            "code": {
+                              "const": "layout_profile_invalid",
+                              "type": "string"
+                            },
+                            "limit": {
+                              "type": "integer"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "limit"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "limit"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "series"
+                                ]
+                              }
+                            ]
+                          },
+                          "properties": {
+                            "code": {
+                              "const": "layout_profile_invalid",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "problem_count": {
+                              "type": "integer"
+                            },
+                            "problems": {
+                              "items": {
+                                "properties": {
+                                  "loc": {
+                                    "type": "string"
+                                  },
+                                  "message": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "loc",
+                                  "message"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "problems",
+                            "problem_count"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "limit"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problem_count"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problems"
+                                ]
+                              }
+                            ]
+                          },
+                          "properties": {
+                            "code": {
+                              "const": "layout_profile_invalid",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "series": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "series"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "layout_container_mismatch",
+                              "type": "string"
+                            },
+                            "container": {
+                              "type": "string"
+                            },
+                            "extensions": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "container",
+                            "extensions"
                           ],
                           "type": "object"
                         }
@@ -53908,7 +55016,27 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_cursor",
+                                      "invalid_source_profile_request"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -54200,7 +55328,28 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "channel_rule_invalid",
+                                      "invalid_source_profile_request",
+                                      "layout_profile_invalid"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -54225,6 +55374,25 @@
                     {
                       "properties": {
                         "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "limit"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problem_count"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problems"
+                                ]
+                              }
+                            ]
+                          },
                           "properties": {
                             "code": {
                               "const": "layout_profile_invalid",
@@ -54249,13 +55417,27 @@
                     {
                       "properties": {
                         "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "problem_count"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problems"
+                                ]
+                              }
+                            ]
+                          },
                           "properties": {
                             "code": {
-                              "const": "layout_container_mismatch",
+                              "const": "layout_profile_invalid",
                               "type": "string"
                             },
-                            "container": {
-                              "type": "string"
+                            "limit": {
+                              "type": "integer"
                             },
                             "message": {
                               "type": "string"
@@ -54264,7 +55446,63 @@
                           "required": [
                             "code",
                             "message",
-                            "container"
+                            "limit"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "limit"
+                                ]
+                              }
+                            ]
+                          },
+                          "properties": {
+                            "code": {
+                              "const": "layout_profile_invalid",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "problem_count": {
+                              "type": "integer"
+                            },
+                            "problems": {
+                              "items": {
+                                "properties": {
+                                  "loc": {
+                                    "type": "string"
+                                  },
+                                  "message": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "loc",
+                                  "message"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "problems",
+                            "problem_count"
                           ],
                           "type": "object"
                         }
@@ -54404,7 +55642,26 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_source_profile_request"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -54689,7 +55946,29 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "channel_rule_invalid",
+                                      "invalid_source_profile_request",
+                                      "layout_profile_invalid",
+                                      "library_rules_unresolved"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -54714,6 +55993,25 @@
                     {
                       "properties": {
                         "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "limit"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problem_count"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problems"
+                                ]
+                              }
+                            ]
+                          },
                           "properties": {
                             "code": {
                               "const": "layout_profile_invalid",
@@ -54738,13 +56036,27 @@
                     {
                       "properties": {
                         "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "problem_count"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problems"
+                                ]
+                              }
+                            ]
+                          },
                           "properties": {
                             "code": {
-                              "const": "layout_container_mismatch",
+                              "const": "layout_profile_invalid",
                               "type": "string"
                             },
-                            "container": {
-                              "type": "string"
+                            "limit": {
+                              "type": "integer"
                             },
                             "message": {
                               "type": "string"
@@ -54753,7 +56065,63 @@
                           "required": [
                             "code",
                             "message",
-                            "container"
+                            "limit"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "limit"
+                                ]
+                              }
+                            ]
+                          },
+                          "properties": {
+                            "code": {
+                              "const": "layout_profile_invalid",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "problem_count": {
+                              "type": "integer"
+                            },
+                            "problems": {
+                              "items": {
+                                "properties": {
+                                  "loc": {
+                                    "type": "string"
+                                  },
+                                  "message": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "loc",
+                                  "message"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "problems",
+                            "problem_count"
                           ],
                           "type": "object"
                         }
@@ -54981,7 +56349,26 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_source_profile_request"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -55174,7 +56561,26 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_source_profile_request"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -55507,7 +56913,28 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "channel_rule_invalid",
+                                      "invalid_source_profile_request",
+                                      "layout_profile_invalid"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -55532,6 +56959,25 @@
                     {
                       "properties": {
                         "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "limit"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problem_count"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problems"
+                                ]
+                              }
+                            ]
+                          },
                           "properties": {
                             "code": {
                               "const": "layout_profile_invalid",
@@ -55556,13 +57002,27 @@
                     {
                       "properties": {
                         "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "problem_count"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problems"
+                                ]
+                              }
+                            ]
+                          },
                           "properties": {
                             "code": {
-                              "const": "layout_container_mismatch",
+                              "const": "layout_profile_invalid",
                               "type": "string"
                             },
-                            "container": {
-                              "type": "string"
+                            "limit": {
+                              "type": "integer"
                             },
                             "message": {
                               "type": "string"
@@ -55571,7 +57031,63 @@
                           "required": [
                             "code",
                             "message",
-                            "container"
+                            "limit"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "limit"
+                                ]
+                              }
+                            ]
+                          },
+                          "properties": {
+                            "code": {
+                              "const": "layout_profile_invalid",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "problem_count": {
+                              "type": "integer"
+                            },
+                            "problems": {
+                              "items": {
+                                "properties": {
+                                  "loc": {
+                                    "type": "string"
+                                  },
+                                  "message": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "loc",
+                                  "message"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "problems",
+                            "problem_count"
                           ],
                           "type": "object"
                         }
@@ -55784,7 +57300,26 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_source_profile_request"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -56088,7 +57623,26 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_source_profile_request"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -56294,7 +57848,26 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_source_profile_request"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -56385,7 +57958,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -56460,7 +58033,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -56589,7 +58162,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "$ref": "#/components/schemas/UnprocessableContent"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyRequired"
@@ -56708,7 +58281,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -56778,7 +58351,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -56854,7 +58427,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -56950,7 +58523,26 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "conversion_factor_not_positive"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -57195,7 +58787,32 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/HTTPValidationError"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "assay_reader_invalid",
+                                      "layout_container_mismatch",
+                                      "layout_profile_invalid",
+                                      "layout_workbook_format_unsupported",
+                                      "layout_workbook_profile_required",
+                                      "upload_layout_conflict",
+                                      "upload_source_invalid"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
                     },
                     {
                       "properties": {
@@ -57240,10 +58857,37 @@
                     {
                       "properties": {
                         "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "file_kind"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problem_count"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problems"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "target"
+                                ]
+                              }
+                            ]
+                          },
                           "properties": {
                             "code": {
                               "const": "layout_profile_invalid",
                               "type": "string"
+                            },
+                            "limit": {
+                              "type": "integer"
                             },
                             "message": {
                               "type": "string"
@@ -57251,7 +58895,125 @@
                           },
                           "required": [
                             "code",
-                            "message"
+                            "message",
+                            "limit"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "file_kind"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "limit"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "target"
+                                ]
+                              }
+                            ]
+                          },
+                          "properties": {
+                            "code": {
+                              "const": "layout_profile_invalid",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "problem_count": {
+                              "type": "integer"
+                            },
+                            "problems": {
+                              "items": {
+                                "properties": {
+                                  "loc": {
+                                    "type": "string"
+                                  },
+                                  "message": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "loc",
+                                  "message"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "problems",
+                            "problem_count"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "limit"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problem_count"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "problems"
+                                ]
+                              }
+                            ]
+                          },
+                          "properties": {
+                            "code": {
+                              "const": "layout_profile_invalid",
+                              "type": "string"
+                            },
+                            "file_kind": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "target": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "target",
+                            "file_kind"
                           ],
                           "type": "object"
                         }
@@ -57272,6 +59034,12 @@
                             "container": {
                               "type": "string"
                             },
+                            "extensions": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
                             "message": {
                               "type": "string"
                             }
@@ -57279,7 +59047,8 @@
                           "required": [
                             "code",
                             "message",
-                            "container"
+                            "container",
+                            "extensions"
                           ],
                           "type": "object"
                         }
@@ -57344,9 +59113,26 @@
                     {
                       "properties": {
                         "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "errors"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "limit"
+                                ]
+                              }
+                            ]
+                          },
                           "properties": {
                             "code": {
                               "const": "assay_reader_invalid",
+                              "type": "string"
+                            },
+                            "file_kind": {
                               "type": "string"
                             },
                             "message": {
@@ -57355,7 +59141,95 @@
                           },
                           "required": [
                             "code",
-                            "message"
+                            "message",
+                            "file_kind"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "errors"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "file_kind"
+                                ]
+                              }
+                            ]
+                          },
+                          "properties": {
+                            "code": {
+                              "const": "assay_reader_invalid",
+                              "type": "string"
+                            },
+                            "limit": {
+                              "type": "integer"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "limit"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "file_kind"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "limit"
+                                ]
+                              }
+                            ]
+                          },
+                          "properties": {
+                            "code": {
+                              "const": "assay_reader_invalid",
+                              "type": "string"
+                            },
+                            "errors": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "errors"
                           ],
                           "type": "object"
                         }
@@ -57457,7 +59331,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -57523,7 +59397,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -57589,7 +59463,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -57673,7 +59547,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -57769,7 +59643,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -57858,7 +59732,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -57934,7 +59808,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -58030,7 +59904,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -58116,7 +59990,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -58211,7 +60085,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -58431,7 +60305,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/UnprocessableContent"
                 }
               }
             },
@@ -58456,6 +60330,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnprocessableContent"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Health Check"

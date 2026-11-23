@@ -195,7 +195,6 @@ def test_pin_experiments_core_batch_validation(suffix, series_study, authed_clie
     check_case(case, authed_client(series_study))
 
 
-@pytest.mark.xfail(strict=True, reason='#1590')
 def test_pin_experiments_core_summary_selection(series_study, authed_client):
     """Pin a summary condition kind supplied without its factor."""
     operation = next(op for op in OPERATIONS if op.path.endswith("/summary"))
@@ -272,7 +271,6 @@ def test_pin_experiments_core_storage_nul(target, series_study, authed_client, t
     assert_nul_refused(check_case(case, client), *location)
 
 
-@pytest.mark.xfail(strict=True, reason='#1584')
 def test_pin_experiments_core_export_selection(series_study, authed_client):
     """Pin the export query's invalid selection response."""
     operation = next(op for op in OPERATIONS if op.path.endswith("/export"))
@@ -299,28 +297,28 @@ def test_pin_experiments_core_completion_acknowledgment(series_study, authed_cli
 
 
 @pytest.mark.parametrize("candidate", [
-    pytest.param("unassign-list-body", marks=pytest.mark.xfail(strict=True, reason="body-schema; #1571")),
-    pytest.param("unassign-missing-reason-extra-key", marks=pytest.mark.xfail(strict=True, reason="body-schema; #1571")),
+    "unassign-list-body",
+    "unassign-missing-reason-extra-key",
     "patch-program-nul",
-    pytest.param("unassign-null-body", marks=pytest.mark.xfail(strict=True, reason="body-schema; #1571")),
+    "unassign-null-body",
     "create-program-nul",
     "patch-objective-nul",
-    pytest.param("unassign-reason-missing", marks=pytest.mark.xfail(strict=True, reason="body-schema; #1571")),
+    "unassign-reason-missing",
     pytest.param("summary-recorded-factor-missing", marks=pytest.mark.xfail(strict=True, reason="undeclared-status; #1573")),
     "search-nul",
     pytest.param("predecessor-missing", marks=pytest.mark.xfail(strict=True, reason="#1573")),
     "description-nul",
     pytest.param("duplicate-unit-missing", marks=pytest.mark.xfail(strict=True, reason="#1573")),
     pytest.param("export-unit-missing", marks=pytest.mark.xfail(strict=True, reason="#1592")),
-    pytest.param("unassign-whitespace", marks=pytest.mark.xfail(strict=True, reason="#1571")),
+    "unassign-whitespace",
     pytest.param("summary-response-missing", marks=pytest.mark.xfail(strict=True, reason="#1573")),
     "create-description-nul",
     "patch-name-nul",
     pytest.param("duplicate-override-missing", marks=pytest.mark.xfail(strict=True, reason="undeclared-status: missing override unit; #1573")),
-    pytest.param("unassign-invalid-json", marks=pytest.mark.xfail(strict=True, reason="body-schema: malformed unassign JSON; #1571")),
+    "unassign-invalid-json",
     "create-objective-nul",
     pytest.param("patch-predecessor-missing", marks=pytest.mark.xfail(strict=True, reason="undeclared-status: missing predecessor; #1573")),
-    pytest.param("unassign-reason-long", marks=pytest.mark.xfail(strict=True, reason="body-schema: overlong unassignment reason; #1571")),
+    "unassign-reason-long",
     pytest.param("summary-run-missing", marks=pytest.mark.xfail(strict=True, reason="undeclared-status: missing summary run; #1573")),
     pytest.param("summary-factor-missing", marks=pytest.mark.xfail(strict=True, reason="undeclared-status: missing summary factor; #1573")),
     "effects-response-missing",

@@ -6,7 +6,12 @@ from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Requ
 from pydantic import TypeAdapter
 from sqlalchemy.orm import Session
 
-from app.api.command_routes import no_store_route, run_scoped_command, versioned_command_response
+from app.api.command_routes import (
+    no_store_route,
+    run_prepared_command,
+    run_scoped_command,
+    versioned_command_response,
+)
 from app.core.auth import require_auth
 from app.core.authorization import (
     active_workspace,
@@ -199,14 +204,10 @@ def post_artifact(
             minimum_role="technician",
         )
         return _receipt(response, outcome)
-    prepared = service.prepare(actor, body.spec)
-    slot.release()
-    outcome = run_scoped_command(
-        request,
-        db,
-        actor,
-        command,
-        handler=lambda context: service.create_artifact(db, context, body.spec, prepared),
+    outcome = run_prepared_command(
+        request, db, actor, command, slot,
+        prepare=lambda: service.prepare(actor, body.spec),
+        handler=lambda context, prepared: service.create_artifact(db, context, body.spec, prepared),
         check_visibility=lambda: None,
         capability="artifacts",
         minimum_role="technician",
@@ -354,15 +355,10 @@ def post_artifact_version(
             minimum_role="technician",
         )
         return _receipt(response, outcome)
-    db.rollback()
-    prepared = service.prepare(actor, body.spec)
-    slot.release()
-    outcome = run_scoped_command(
-        request,
-        db,
-        actor,
-        command,
-        handler=lambda context: service.add_version(
+    outcome = run_prepared_command(
+        request, db, actor, command, slot,
+        prepare=lambda: service.prepare(actor, body.spec),
+        handler=lambda context, prepared: service.add_version(
             db, context, _commanded(db, context, artifact_id, if_match), body.spec, prepared
         ),
         check_visibility=check_visibility,
@@ -427,15 +423,10 @@ def post_artifact_refresh(
             minimum_role="technician",
         )
         return _receipt(response, outcome)
-    db.rollback()
-    prepared = service.prepare(actor, spec)
-    slot.release()
-    outcome = run_scoped_command(
-        request,
-        db,
-        actor,
-        command,
-        handler=lambda context: service.refresh_artifact(
+    outcome = run_prepared_command(
+        request, db, actor, command, slot,
+        prepare=lambda: service.prepare(actor, spec),
+        handler=lambda context, prepared: service.refresh_artifact(
             db,
             context,
             _commanded(db, context, artifact_id, if_match),

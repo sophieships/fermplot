@@ -145,7 +145,7 @@ PIN_CASES = [
                  f"{'body-schema' if kind in {'invalid-body', 'cursor'} else 'undeclared-status'}") if issue else ())
     for (op, kind), issue in zip(PIN_CASES, (
         1602, 1602, 1602, 1602, 1604,
-        1602, 1602, 1602, 1606, 1606, 1606, 1598, 1598, None, None,
+        1602, 1602, 1602, None, None, None, None, None, None, None,
     ), strict=True)
 ])
 def test_pin_boards_reports(operation, kind, report_world):

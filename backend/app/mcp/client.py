@@ -47,6 +47,14 @@ TEMPLATE_INSTANTIATE = Route(
     "POST", "/api/templates/{key}/instantiate", ("templates:read", "artifacts:draft")
 )
 BOARD = Route("GET", "/api/boards/{board_id}", ("artifacts:read",))
+ARTIFACTS = Route("GET", "/api/artifacts", ("artifacts:read",))
+ARTIFACT = Route("GET", "/api/artifacts/{artifact_id}", ("artifacts:read",))
+MATERIALIZATION = Route(
+    "GET", "/api/artifact-materializations/{materialization_id}", ("artifacts:read",)
+)
+ARTIFACT_PREVIEW = Route("POST", "/api/artifacts/preview", ("artifacts:draft",))
+ARTIFACT_CREATE = Route("POST", "/api/artifacts", ("artifacts:draft",))
+BOARD_CREATE = Route("POST", "/api/boards", ("artifacts:draft",))
 
 ROUTES: tuple[Route, ...] = (
     CAPABILITIES,
@@ -58,6 +66,12 @@ ROUTES: tuple[Route, ...] = (
     TEMPLATE_PREVIEW,
     TEMPLATE_INSTANTIATE,
     BOARD,
+    ARTIFACTS,
+    ARTIFACT,
+    MATERIALIZATION,
+    ARTIFACT_PREVIEW,
+    ARTIFACT_CREATE,
+    BOARD_CREATE,
 )
 
 
@@ -213,3 +227,33 @@ class FermplotApi:
     def board(self, board_id: UUID) -> ApiResponse:
         """Read one board with its items, attribution and citation state."""
         return self._send(BOARD, path={"board_id": str(board_id)})
+
+    def create_board(self, board: dict[str, Any], *, idempotency_key: str) -> ApiResponse:
+        """Create one draft board with its items under one idempotency key."""
+        return self._send(
+            BOARD_CREATE, body=board, headers={IDEMPOTENCY_KEY_HEADER: idempotency_key}
+        )
+
+    def artifacts(self, params: dict[str, Any]) -> ApiResponse:
+        """List workspace artifacts newest first under the given filters."""
+        return self._send(ARTIFACTS, params=params)
+
+    def artifact(self, artifact_id: UUID) -> ApiResponse:
+        """Read one artifact with its head definition and head evidence."""
+        return self._send(ARTIFACT, path={"artifact_id": str(artifact_id)})
+
+    def materialization(self, materialization_id: UUID) -> ApiResponse:
+        """Read one saved materialization exactly as it was captured."""
+        return self._send(MATERIALIZATION, path={"materialization_id": str(materialization_id)})
+
+    def preview_artifact(self, spec: dict[str, Any]) -> ApiResponse:
+        """Prepare an unsaved artifact definition without writing any row."""
+        return self._send(ARTIFACT_PREVIEW, body={"spec": spec})
+
+    def create_artifact(self, spec: dict[str, Any], *, idempotency_key: str) -> ApiResponse:
+        """Create one artifact and its first evidence, prepared inline, under one key."""
+        return self._send(
+            ARTIFACT_CREATE,
+            body={"spec": spec, "preparation": "inline"},
+            headers={IDEMPOTENCY_KEY_HEADER: idempotency_key},
+        )

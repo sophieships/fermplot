@@ -10,10 +10,13 @@ from uuid import uuid4
 from app.kernel.refusals import Refusal
 from app.main import app
 from app.services.curation_errors import (
+    CurationConflictError,
     CurationError,
     CurationNotFoundError,
+    CurationValidationError,
     RemapMetricError,
 )
+from app.services.upload_destination import UploadDestinationError
 
 
 def _mapped_response(http_request, exc: CurationError):
@@ -45,3 +48,33 @@ def test_remap_metric_error_preserves_failed_action_payload(http_request):
             "status": "failed",
         }
     }
+
+
+def test_a_curation_refusal_without_a_code_answers_a_coded_422(http_request):
+    response = _mapped_response(http_request, CurationValidationError("at least one point"))
+
+    assert response.status_code == 422
+    assert json.loads(response.body) == {
+        "detail": {"code": "invalid_curation_request", "message": "at least one point"}
+    }
+
+
+def test_a_coded_curation_refusal_answers_its_class_code(http_request):
+    response = _mapped_response(
+        http_request, UploadDestinationError("Upload destination is unavailable")
+    )
+
+    assert response.status_code == 422
+    assert json.loads(response.body) == {
+        "detail": {
+            "code": "upload_destination_unavailable",
+            "message": "Upload destination is unavailable",
+        }
+    }
+
+
+def test_a_curation_conflict_without_a_code_answers_its_message(http_request):
+    response = _mapped_response(http_request, CurationConflictError("already reversed"))
+
+    assert response.status_code == 409
+    assert json.loads(response.body) == {"detail": "already reversed"}

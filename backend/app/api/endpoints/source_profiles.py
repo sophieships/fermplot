@@ -1,6 +1,7 @@
 """Source profiles: naming one, proposing, approving and rejecting revisions, retiring, reading."""
 
 from collections.abc import Callable
+from functools import partial
 from typing import Any
 from uuid import UUID
 
@@ -11,7 +12,7 @@ from app.api import upload_options
 from app.api.command_routes import BodyLimit, command_receipt, no_store_route, run_scoped_command
 from app.api.endpoints import upload as upload_endpoint
 from app.api.endpoints.source_file_preview import PAST_BOUND, RULE_REFUSED
-from app.api.refusals import coded_refusal, refusal_responses, validation_responses
+from app.api.refusals import TEXT, coded_refusal, refusal_responses, validation_responses
 from app.core.authorization import (
     active_workspace,
     require_workspace_technician,
@@ -24,7 +25,6 @@ from app.core.commands import (
     versioned_etag,
 )
 from app.core.layout_profile.grammar import LayoutProfile, profile_digest
-from app.core.layout_profile.refusal import LAYOUT_PROFILE_INVALID
 from app.core.rate_limit import DATA_LIMIT, QUERY_LIMIT, limiter
 from app.db.database import get_db
 from app.schemas.auth import Principal
@@ -57,9 +57,8 @@ router = APIRouter(route_class=no_store_route(
     "invalid_source_profile_request", max_body=BodyLimit(PREVIEW_BODY_BYTES, TOO_LARGE_CODE)
 ))
 
-_TEXT: dict[str, object] = {"type": "string"}
 _CODED: dict[str, object] = {
-    "type": "object", "required": ["code"], "properties": {"code": _TEXT}
+    "type": "object", "required": ["code"], "properties": {"code": TEXT}
 }
 _INVALID = coded_refusal("invalid_source_profile_request")
 _NOT_FOUND = refusal_responses(
@@ -86,8 +85,7 @@ def proposal_responses(*details: dict[str, object]) -> dict[int | str, dict[str,
         ),
         **validation_responses(
             _INVALID,
-            coded_refusal(LAYOUT_PROFILE_INVALID, message=_TEXT),
-            coded_refusal("layout_container_mismatch", message=_TEXT, container=_TEXT),
+            *upload_options.LAYOUT_DOCUMENT_REFUSALS,
             RULE_REFUSED,
             *details,
         ),
@@ -135,11 +133,22 @@ def _visible(
 
 
 def replay_profile_command(
-    db: Session, actor: Principal, command: CommandRequest
+    db: Session,
+    actor: Principal,
+    command: CommandRequest,
+    check_visibility: Callable[[], None] = lambda: None,
 ) -> CommandOutcome | None:
-    """Return the outcome a reused key already committed, before any preview is read."""
+    """Return the outcome a reused key already committed, before any preview is read.
+
+    A hidden target is the generic 404 before the receipt is looked up, as on the runner.
+    """
     return replay_command(
-        db, actor=actor, minimum_role="technician", capability=None, request=command
+        db,
+        actor=actor,
+        minimum_role="technician",
+        capability=None,
+        request=command,
+        check_visibility=check_visibility,
     )
 
 
@@ -318,7 +327,8 @@ def propose_source_profile_revision(
         body=_proposed(body, layout),
         precondition=if_match,
     )
-    outcome = replay_profile_command(db, actor, command)
+    visible = partial(_visible, db, workspace_id, profile_id)
+    outcome = replay_profile_command(db, actor, command, visible)
     if outcome is None:
         service.check_proposal(db, workspace_id, profile_id, if_match)
         rules = pin_rules(db, body.channels)
@@ -331,7 +341,7 @@ def propose_source_profile_revision(
             lambda context: service.propose_revision(
                 db, context, profile_id, layout, rules, example
             ),
-            lambda: _visible(db, workspace_id, profile_id),
+            visible,
         )
     return profile_receipt(
         response,
@@ -396,7 +406,8 @@ def approve_source_profile_revision(
         path={"profile_id": str(profile_id), "revision_id": str(revision_id)},
         body=body.model_dump(mode="json"),
     )
-    outcome = replay_profile_command(db, actor, command)
+    visible = partial(_visible, db, workspace_id, profile_id, revision_id)
+    outcome = replay_profile_command(db, actor, command, visible)
     if outcome is None:
         service.check_approval(
             db,
@@ -415,7 +426,7 @@ def approve_source_profile_revision(
             lambda context: service.decide_revision(
                 db, context, profile_id, revision_id, body.preview_digest
             ),
-            lambda: _visible(db, workspace_id, profile_id, revision_id),
+            visible,
         )
     return profile_receipt(response, outcome, profile_id)
 

@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.api.admission import demo_preparation
 from app.api.run_discovery import run_discovery_filters
+from app.kernel.refusals import Refusal, RefusalKind
 from app.kernel.wire import NO_STORE
 from app.services.scientific_catalog import (
     read_catalog_epoch,
@@ -31,6 +32,7 @@ from app.core.authorization import (
 from app.api.command_routes import run_command
 from app.api.endpoints.samples import HOURS_DISAGREE
 from app.api.refusals import (
+    TEXT,
     coded_refusal,
     coded_validation_responses,
     refusal_responses,
@@ -44,7 +46,7 @@ from app.core.quality import (
     DEFAULT_QUALITY_FILTER,
     MeasurementQuality,
     normalize_quality_filter,
-    parse_quality_filter,
+    requested_quality_filter,
 )
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
@@ -61,6 +63,7 @@ from app.models.domain import (
 )
 from app.schemas.auth import Principal
 from app.schemas.common import DIGEST_PATTERN
+from app.schemas.data_revision import parse_data_revision_wire
 from app.schemas.series import (
     SERIES_REPRESENTATION,
     SeriesRepresentation,
@@ -123,9 +126,6 @@ from app.services.run_commands import (
     update_run_phase as update_run_phase_command,
     visible_run,
 )
-from app.services.run_data_revisions import (
-    parse_data_revision_wire,
-)
 from app.services.run_export import (
     BUNDLE_COMPONENTS,
     DEFAULT_COMPONENTS,
@@ -149,17 +149,20 @@ from app.services.run_discovery import (
     run_sort_criteria,
     run_summary_query,
 )
-from app.services.run_summaries import parse_summary_columns, summarize_runs
+from app.services.run_summaries import (
+    parse_summary_columns,
+    summarize_runs,
+    summary_request_refusal,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 RUN_DATA_PRIVATE_VARY = "Authorization, Cookie, X-Workspace-ID"
 RUN_DATA_IMMUTABLE_CACHE_CONTROL = "private, max-age=31536000, immutable"
 RUN_DETAIL_CACHE_CONTROL = "private, no-cache"
-_TEXT: dict[str, object] = {"type": "string"}
-_FILTER_REFUSED = coded_validation_responses(INVALID_RUN_FILTER, message=_TEXT)
+_FILTER_REFUSED = coded_validation_responses(INVALID_RUN_FILTER, message=TEXT)
 _PHASE_REFUSED = validation_responses(
-    coded_refusal(INVALID_PROCESS_PHASE, message=_TEXT), HOURS_DISAGREE
+    coded_refusal(INVALID_PROCESS_PHASE, message=TEXT), HOURS_DISAGREE
 )
 STRICT_COMPATIBILITY_WARNING_CODES = {
     AnalysisWarningCode.UNIT_MISMATCH.value,
@@ -406,10 +409,7 @@ def get_run_summaries(
     must be indistinguishable, and a per-run 404 inside a batch would distinguish them.
     """
     if len(ids) > MAX_SUMMARY_RUNS:
-        raise HTTPException(
-            status_code=422,
-            detail=f"at most {MAX_SUMMARY_RUNS} run ids per request",
-        )
+        raise summary_request_refusal(f"at most {MAX_SUMMARY_RUNS} run ids per request")
     requested = parse_summary_columns(columns)
     candidates = [code.strip() for code in (sparkline or "").split(",") if code.strip()]
 
@@ -517,12 +517,10 @@ def compare_runs(
             warning for warning in warnings if warning.code in STRICT_COMPATIBILITY_WARNING_CODES
         ]
         if strict_warnings:
-            raise HTTPException(
-                status_code=422,
-                detail={
-                    "message": "Comparison compatibility check failed",
-                    "warnings": [warning.model_dump(mode="json") for warning in strict_warnings],
-                },
+            raise Refusal(
+                RefusalKind.INVALID, "comparison_incompatible",
+                message="Comparison compatibility check failed",
+                warnings=[warning.model_dump(mode="json") for warning in strict_warnings],
             )
 
     with performance_phase("db_fetch"):
@@ -640,7 +638,7 @@ def get_run(
     responses=refusal_responses(
         409,
         "The status move is not one a command may make, or the key was reused",
-        coded_refusal("run_status_move_refused", **{"from": _TEXT, "to": _TEXT}),
+        coded_refusal("run_status_move_refused", **{"from": TEXT, "to": TEXT}),
         coded_refusal("idempotency_key_mismatch"),
     ),
     dependencies=[Depends(require_workspace_scientist)],
@@ -752,9 +750,8 @@ def get_run_data(
         try:
             requested_revision = parse_data_revision_wire(rev)
         except ValueError as exc:
-            raise HTTPException(
-                status_code=422,
-                detail=str(exc),
+            raise Refusal(
+                RefusalKind.INVALID, "invalid_data_revision", message=str(exc),
                 headers={
                     **NO_STORE,
                     "Vary": RUN_DATA_PRIVATE_VARY,
@@ -781,13 +778,9 @@ def get_run_data(
     )
     response.headers["Vary"] = RUN_DATA_PRIVATE_VARY
 
-    try:
-        allowed_qualities = normalize_quality_filter(
-            parse_quality_filter(quality),
-            default=DEFAULT_QUALITY_FILTER,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    allowed_qualities = normalize_quality_filter(
+        requested_quality_filter(quality), default=DEFAULT_QUALITY_FILTER
+    )
 
     selected_metrics: list[str] | None = None
     if metrics is not None:
@@ -796,7 +789,10 @@ def get_run_data(
         for raw_metric in metrics:
             metric = raw_metric.strip()
             if not metric:
-                raise HTTPException(status_code=422, detail="metrics entries must not be blank")
+                raise Refusal(
+                    RefusalKind.INVALID, "invalid_metric_filter",
+                    message="metrics entries must not be blank",
+                )
             if metric not in seen_metrics:
                 selected_metrics.append(metric)
                 seen_metrics.add(metric)
@@ -953,7 +949,9 @@ def export_run_bundle(
     try:
         components = parse_bundle_components(include)
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise Refusal(
+            RefusalKind.INVALID, "invalid_export_components", message=str(exc)
+        ) from exc
     path = None
     try:
         with scientific_read_session(db.get_bind()) as snapshot:

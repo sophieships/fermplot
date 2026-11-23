@@ -68,10 +68,34 @@ travel with it. `NotVisible` is the hidden-object `404 {"code": "not_found"}`.
 The API renders every `Refusal` in one handler, registered in `backend/app/main.py`. A
 route class or endpoint adds only the `Cache-Control: private, no-store` header, through
 `private_refusals()` in `backend/app/api/command_routes.py`; it never translates a
-refusal type. A refusal with no code answers its text as a plain-string `detail`.
+refusal type. A refusal with no code answers its text as a plain-string `detail`, so a
+refusal of kind `invalid` always has a code (see "Unprocessable content").
 
 Parser input errors with a stable code and context subclass `CodedError` from the same
 module.
+
+## Unprocessable content (2026-11-22)
+
+Every `422` body is `UnprocessableContent` from `backend/app/api/refusals.py`. Its
+`detail` is one of three things:
+
+- FastAPI's list of field errors, declared with FastAPI's own item schema;
+- the `nul_character` object (`NulCharacterRefusal`, see the amendment below);
+- a coded refusal (`CodedRefusal`): a snake_case `code`, the sentence a person reads as
+  `message`, and any context fields beside them.
+
+A `422` never answers a plain-string `detail`. A `Refusal` of kind `invalid` and an
+`HTTPException(422)` carry a code, and a message when they have a sentence to show. A
+curation error raised without a code answers its class's `code`, or
+`invalid_curation_request`, with its message.
+
+The app declares `UnprocessableContent` as every operation's `422` (`responses=` on
+`FastAPI(...)` in `backend/app/main.py`), so FastAPI adds no `HTTPValidationError`. A
+route that names its own refusals declares them with `validation_responses`, whose
+schema is one of the details it lists, or `UnprocessableContent` with a code none of them
+names. A code the route lists therefore validates only with the fields its details
+require. A code whose context fields differ by cause is listed once per set of fields,
+as `layout_profile_invalid` is in `backend/app/api/upload_options.py`.
 
 ## Amendment — 2026-11-08: NUL characters are refused at the request boundary
 

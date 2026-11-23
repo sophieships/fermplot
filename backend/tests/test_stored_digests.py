@@ -305,7 +305,7 @@ def test_a_series_id_is_unchanged():
 
 def test_an_mcp_draft_command_identity_is_unchanged():
     assert command_identity("µ.create", {"b": [-0.0, 1e20], "a": None}) == (
-        '{"bindings": {"a": null, "b": [-0.0, 1e+20]}, "template_key": "\\u00b5.create"}'
+        '{"arguments": {"a": null, "b": [-0.0, 1e+20]}, "operation": "\\u00b5.create"}'
     )
 
 

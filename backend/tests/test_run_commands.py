@@ -255,6 +255,10 @@ def test_events_and_phases_publish_data_revisions_only_when_the_plot_changes(
          "process phase requires start_event_id, start_ts_utc, or start_time_hours"),
         ("PUT", {"end_time_hours": -1},
          "end_time_hours must be greater than or equal to start_time_hours"),
+        ("PUT", {"start_time_hours": 5, "end_time_hours": 1},
+         "end_time_hours must be greater than or equal to start_time_hours"),
+        ("PUT", {"start_ts_utc": "2025-01-02T00:00:00Z", "end_ts_utc": "2025-01-01T00:00:00Z"},
+         "end_ts_utc must be greater than or equal to start_ts_utc"),
     ],
 )
 def test_a_refused_phase_answers_a_coded_422_and_changes_nothing(
@@ -287,9 +291,11 @@ def test_a_refused_phase_answers_a_coded_422_and_changes_nothing(
          "end_time_hours must be greater than or equal to start_time_hours"),
         ({"start_ts_utc": "2025-01-02T00:00:00Z", "end_ts_utc": "2025-01-01T00:00:00Z"},
          "end_ts_utc must be greater than or equal to start_ts_utc"),
+        ({"end_time_hours": 1},
+         "process phase requires start_event_id, start_ts_utc, or start_time_hours"),
     ],
 )
-def test_a_new_phase_that_ends_before_it_starts_is_refused_and_not_stored(
+def test_a_new_phase_with_an_impossible_interval_is_refused_and_not_stored(
     requires_postgres, client, monkeypatch, bounds, message
 ):
     authorize_ingest_api_key(monkeypatch, API_KEY)
@@ -301,8 +307,9 @@ def test_a_new_phase_that_ends_before_it_starts_is_refused_and_not_stored(
         headers=_headers(f"reversed-{uuid4()}"),
     )
 
-    assert refused.status_code == 422, refused.text
-    assert message in refused.text
+    assert (refused.status_code, refused.json()) == (
+        422, {"detail": {"code": "invalid_process_phase", "message": message}}
+    )
     assert client.get(f"/api/runs/{run_id}/phases", headers=_headers()).json()["total"] == 0
     assert client.get(f"/api/runs/{run_id}", headers=_headers()).json()["data_revision"] == "0"
 

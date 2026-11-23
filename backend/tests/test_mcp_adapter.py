@@ -15,27 +15,23 @@ from mcp.client.session import ClientSession
 from app.mcp import ADAPTER_NAME, ADAPTER_VERSION
 from app.kernel.wire import RECEIPT_ID_HEADER
 from app.mcp.guide import GUIDE_FILE, TOOLS_FILE, render_guide, render_manifest, tool_manifest
-from app.mcp.schemas import (
-    ResponsesQuery,
-    SeriesQuery,
-    TEMPLATE_KEY_MAX,
-    TEMPLATE_KEY_PATTERN,
-    TableQuery,
-    TemplateBindings,
-)
+from app.mcp.schemas import TEMPLATE_KEY_MAX, TEMPLATE_KEY_PATTERN
 from app.mcp.tools import SDK_PROTOCOL_VERSION, SDK_VERSION, TOOL_NAMES, TOOL_ROUTES, build_server
-from app.schemas import (
-    artifact_templates as api_templates,
-    scientific_queries as api_queries,
-)
 from app.services.starter_templates import TEMPLATES
 
 from tests.mcp_adapter_fixtures import (
+    ARTIFACT,
+    ARTIFACT_ID,
+    ARTIFACT_RECEIPT,
     BACKEND,
     BINDINGS,
     BOARD,
     BOARD_ID,
+    BOARD_RECEIPT,
     COMPARISON,
+    GRID,
+    MATERIALIZATION_ID,
+    NARRATIVE,
     RECEIPT,
     WORKSPACE,
     _api,
@@ -66,19 +62,7 @@ HOSTILE_TEMPLATE_KEYS = (
 )
 
 
-def _strip_descriptions(schema):
-    if isinstance(schema, dict):
-        return {
-            key: _strip_descriptions(value)
-            for key, value in schema.items()
-            if key != "description"
-        }
-    if isinstance(schema, list):
-        return [_strip_descriptions(value) for value in schema]
-    return schema
-
-
-def test_the_server_exposes_exactly_the_eight_tools_and_refuses_any_other():
+def test_the_server_exposes_exactly_its_tools_and_refuses_any_other():
     api, _, settings = _api()
     server = build_server(api, settings)
 
@@ -104,14 +88,18 @@ def test_the_server_exposes_exactly_the_eight_tools_and_refuses_any_other():
         "list_templates",
         "query_science",
         "preview_evidence",
+        "find_artifacts",
+        "preview_artifact",
+        "get_compare_link",
         "create_draft_evidence",
+        "create_draft_artifact",
+        "create_draft_board",
         "get_operation",
     }
+    drafting = {"create_draft_evidence", "create_draft_artifact", "create_draft_board"}
     for tool in tools:
         assert tool.annotations.open_world_hint is False
-        assert tool.annotations.read_only_hint is (
-            tool.name not in ("create_draft_evidence", "get_operation")
-        )
+        assert tool.annotations.read_only_hint is (tool.name not in drafting | {"get_operation"})
         assert tool.input_schema["additionalProperties"] is False, tool.name
     for result in refused:
         assert result.is_error
@@ -120,7 +108,13 @@ def test_the_server_exposes_exactly_the_eight_tools_and_refuses_any_other():
 
 def test_every_tool_emits_exactly_the_requests_its_route_table_declares():
     ok = httpx.Response(200, json={})
-    receipt = httpx.Response(201, json=RECEIPT, headers={RECEIPT_ID_HEADER: str(uuid4())})
+
+    def receipt(body):
+        return httpx.Response(201, json=body, headers={RECEIPT_ID_HEADER: str(uuid4())})
+
+    board = httpx.Response(200, json=BOARD)
+    artifact = httpx.Response(200, json=ARTIFACT)
+    lost = httpx.ReadTimeout("no response")
     api, recorder, settings = _api(
         ok,  # get_capabilities
         ok,  # find_experiments
@@ -129,11 +123,25 @@ def test_every_tool_emits_exactly_the_requests_its_route_table_declares():
         ok,  # query_science, estimate_only
         ok,  # query_science
         ok,  # preview_evidence
-        httpx.ReadTimeout("no response"),  # create_draft_evidence, response lost
-        receipt,  # get_operation replays the command ...
-        httpx.Response(200, json=BOARD),  # ... and reads the board
-        receipt,  # create_draft_evidence under a second key commits ...
-        httpx.Response(200, json=BOARD),  # ... and reads the board
+        ok,  # find_artifacts, a page
+        ok,  # find_artifacts, one artifact
+        ok,  # find_artifacts, one materialization
+        ok,  # preview_artifact
+        lost,  # create_draft_evidence
+        receipt(RECEIPT),  # get_operation replays the command ...
+        board,  # ... and reads the board
+        receipt(RECEIPT),  # create_draft_evidence under a second key commits ...
+        board,  # ... and reads the board
+        lost,  # create_draft_artifact
+        receipt(ARTIFACT_RECEIPT),
+        artifact,
+        receipt(ARTIFACT_RECEIPT),
+        artifact,
+        lost,  # create_draft_board
+        receipt(BOARD_RECEIPT),
+        board,
+        receipt(BOARD_RECEIPT),
+        board,
     )
     server = build_server(api, settings)
     query = {"kind": "series", "series_representation": "acquisition-v1", "run_ids": [str(uuid4())]}
@@ -145,6 +153,11 @@ def test_every_tool_emits_exactly_the_requests_its_route_table_declares():
         ("query_science", {"query": query, "estimate_only": True}),
         ("query_science", {"query": query}),
         ("preview_evidence", {"template_key": COMPARISON, "bindings": BINDINGS}),
+        ("find_artifacts", {}),
+        ("find_artifacts", {"search": {"artifact_id": str(ARTIFACT_ID)}}),
+        ("find_artifacts", {"search": {"materialization_id": str(MATERIALIZATION_ID)}}),
+        ("preview_artifact", {"spec": NARRATIVE}),
+        ("get_compare_link", {"run_ids": [str(uuid4())]}),
         (
             "create_draft_evidence",
             {"template_key": COMPARISON, "bindings": BINDINGS, "draft_key": "draft-0001"},
@@ -154,6 +167,12 @@ def test_every_tool_emits_exactly_the_requests_its_route_table_declares():
             "create_draft_evidence",
             {"template_key": COMPARISON, "bindings": BINDINGS, "draft_key": "draft-0002"},
         ),
+        ("create_draft_artifact", {"spec": NARRATIVE, "draft_key": "draft-0003"}),
+        ("get_operation", {"operation_id": "draft-0003"}),
+        ("create_draft_artifact", {"spec": NARRATIVE, "draft_key": "draft-0004"}),
+        ("create_draft_board", {"board": GRID, "draft_key": "draft-0005"}),
+        ("get_operation", {"operation_id": "draft-0005"}),
+        ("create_draft_board", {"board": GRID, "draft_key": "draft-0006"}),
     ]
     emitted: dict[str, set[tuple[str, str]]] = {name: set() for name in TOOL_NAMES}
 
@@ -163,13 +182,20 @@ def test_every_tool_emits_exactly_the_requests_its_route_table_declares():
         emitted[name] |= {(r.method, r.url.path) for r in recorder.requests[before:]}
 
     for name, routes in TOOL_ROUTES.items():
-        declared = {
-            (route.method, route.path.format(key=COMPARISON, board_id=BOARD_ID))
-            for route in routes
+        identities = {
+            "key": COMPARISON,
+            "board_id": BOARD_ID,
+            "artifact_id": ARTIFACT_ID,
+            "materialization_id": MATERIALIZATION_ID,
         }
+        declared = {(route.method, route.path.format(**identities)) for route in routes}
         assert emitted[name] == declared, name
     assert all(request.url.host == "api.example.test" for request in recorder.requests)
-    assert all(not request.url.query for request in recorder.requests[4:])
+    assert all(
+        not request.url.query
+        for request in recorder.requests[4:]
+        if request.url.path != "/api/artifacts"
+    )
 
 
 def test_the_template_key_grammar_admits_every_catalogue_key():
@@ -199,23 +225,6 @@ def test_a_template_key_outside_the_grammar_is_refused_before_any_request():
         assert preview.is_error and draft.is_error, key
         assert "template_key" in preview.content[0].text, key
     assert recorder.requests == []
-
-
-def test_tool_inputs_mirror_the_api_query_models():
-    for adapter_model, api_model in (
-        (SeriesQuery, api_queries.SeriesQuery),
-        (ResponsesQuery, api_queries.ResponsesQuery),
-        (TableQuery, api_queries.TableQuery),
-    ):
-        assert _strip_descriptions(adapter_model.model_json_schema()) == _strip_descriptions(
-            api_model.model_json_schema()
-        ), adapter_model.__name__
-
-
-def test_template_bindings_mirror_the_api_model():
-    assert _strip_descriptions(TemplateBindings.model_json_schema()) == _strip_descriptions(
-        api_templates.TemplateBindings.model_json_schema()
-    )
 
 
 def test_query_science_forwards_the_validated_query_and_returns_the_api_body():
@@ -343,8 +352,8 @@ def test_a_fixed_run_refusal_of_study_discovery_carries_no_counts():
         "status": 403,
         "detail": {"code": "delegated_resource_denied"},
         "repair": (
-            "The credential is fixed to explicit runs; study-wide discovery and study "
-            "templates are not available to it."
+            "The credential is fixed to explicit runs; study-wide discovery, study "
+            "templates and artifacts are not available to it."
         ),
     }
 

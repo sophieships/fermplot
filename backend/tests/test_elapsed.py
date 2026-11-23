@@ -114,7 +114,7 @@ def test_an_hour_window_is_refused(start, end, detail):
         validate_hour_window(start, end)
 
     assert refused.value.status == 422
-    assert refused.value.detail == detail
+    assert refused.value.detail == {"code": "invalid_hour_window", "message": detail}
 
 
 def test_an_hour_window_may_be_open_or_a_single_instant():

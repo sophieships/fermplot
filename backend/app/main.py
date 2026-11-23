@@ -70,7 +70,7 @@ from app.api.endpoints import (
 )
 from app.api.command_routes import declare_idempotency_keys
 from app.api.nul_characters import refuse_nul_characters
-from app.api.refusals import declare_bodies, refusal_handler, refusal_response
+from app.api.refusals import UNPROCESSABLE, declare_bodies, refusal_handler, refusal_response
 from app.core.access_log import install_access_log_redaction
 from app.core.auth_config import get_auth_mode
 from app.core.capabilities import configured_capabilities
@@ -125,23 +125,8 @@ app = FastAPI(
     dependencies=[
         Depends(enforce_delegated_policy, scope="function"), Depends(refuse_nul_characters),
     ],
+    responses=UNPROCESSABLE,
 )
-
-
-def _declare_nul_refusal(schemas: dict) -> None:
-    """Add the nul_character refusal any route can answer to FastAPI's validation detail."""
-    validation = schemas["HTTPValidationError"]["properties"]
-    validation["detail"] = {"anyOf": [validation["detail"], {
-        "type": "object",
-        "required": ["code", "location"],
-        "properties": {
-            "code": {"type": "string", "const": "nul_character"},
-            "location": {"type": "array", "items": {
-                "anyOf": [{"type": "string"}, {"type": "integer"}],
-            }},
-        },
-        "additionalProperties": False,
-    }]}
 
 
 BODY_PARSE_ERROR = "There was an error parsing the body"
@@ -186,10 +171,9 @@ def _declare_body_parse_refusal(document: dict) -> None:
 
 
 def _openapi() -> dict:
-    """Declare the request-boundary refusals any route can answer beside FastAPI's own."""
+    """Declare the body-parse refusal any route with a body can answer beside FastAPI's own."""
     if app.openapi_schema is None:
         document = FastAPI.openapi(app)
-        _declare_nul_refusal(document["components"]["schemas"])
         _declare_body_parse_refusal(document)
         declare_idempotency_keys(app.routes, document)
     return app.openapi_schema

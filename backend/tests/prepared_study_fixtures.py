@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import pytest
 
-from app.models.domain import ResponseObjective
+from app.core.response_objective import ResponseObjective
 from app.schemas.prepared_study import (
     PreparedCell, PreparedCondition, PreparedResponse, PreparedRun, PreparedSelection,
     PreparedStudy, PreparedTotals, PreparedUnit,

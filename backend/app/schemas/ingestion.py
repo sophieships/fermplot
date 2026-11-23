@@ -9,7 +9,7 @@ from app.core.ingestion_status import IngestionJobStatus
 from app.core.listing import OffsetPage
 from app.schemas.bioprocess import ResolutionStatus
 from app.schemas.upload_destination import BoundUploadDestination
-from app.services.run_data_revisions import DataRevision
+from app.schemas.data_revision import DataRevision
 
 
 class IngestionJobSummary(BaseModel):
