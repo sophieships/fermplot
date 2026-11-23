@@ -1579,14 +1579,6 @@
         "lineCount": 1
       }
     ],
-    "app/services/ingestion_failure_messages.py": [
-      {
-        "rule": "not-iterable",
-        "startColumn": 55,
-        "endColumn": 62,
-        "lineCount": 1
-      }
-    ],
     "app/services/ingestion_pipeline.py": [
       {
         "rule": "invalid-argument-type",
