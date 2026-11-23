@@ -1,4 +1,4 @@
-version = "4fd748427ca8a679541f9c6592302186b19bd68d"
+version = "bee7450cb3b4d90c48cf9cc9ead3d51a40227abe"
 
 [file_size.allowances]
 ".github/workflows/ci.yml" = 37000
@@ -21,7 +21,6 @@ version = "4fd748427ca8a679541f9c6592302186b19bd68d"
 "backend/app/models/retained.py" = 25563
 "backend/app/schemas/runs.py" = 32360
 "backend/app/services/artifact_kinds.py" = 30767
-"backend/app/services/artifact_templates.py" = 28735
 "backend/app/services/artifacts.py" = 42250
 "backend/app/services/boards.py" = 27969
 "backend/app/services/correction_service.py" = 24890
@@ -54,7 +53,6 @@ version = "4fd748427ca8a679541f9c6592302186b19bd68d"
 "backend/tests/scientific_regression/runner.py" = 27097
 "backend/tests/test_alpha_studies.py" = 24351
 "backend/tests/test_artifact_materialization.py" = 33403
-"backend/tests/test_artifact_templates_api.py" = 25367
 "backend/tests/test_artifacts_api.py" = 55989
 "backend/tests/test_assay_ingestion.py" = 31907
 "backend/tests/test_audit.py" = 34941
@@ -164,6 +162,7 @@ tool = "vulture"
 paths = ["app"]
 whitelist = "vulture_whitelist.py"
 ignore_decorators = ["@cli.command", "@*router.*", "@field_validator", "@model_validator", "@validates"]
+ignore_field_bases = ["BaseModel"]
 cwd = "backend"
 target = 0
 

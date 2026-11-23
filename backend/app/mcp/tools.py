@@ -296,7 +296,8 @@ def build_server(
         description=(
             "List the immutable code-owned starter templates: key, version, hash, typed "
             "binding slots (name, slot_type, required, minimum, maximum) and the items each "
-            "generates. Bind every required slot before preview_evidence."
+            "declares; preview_evidence reports the items a selection generates. Bind every "
+            "required slot before preview_evidence."
         ),
         annotations=read_only,
     )

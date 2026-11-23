@@ -123,7 +123,7 @@ Arguments:
 
 ### `list_templates`
 
-List the immutable code-owned starter templates: key, version, hash, typed binding slots (name, slot_type, required, minimum, maximum) and the items each generates. Bind every required slot before preview_evidence.
+List the immutable code-owned starter templates: key, version, hash, typed binding slots (name, slot_type, required, minimum, maximum) and the items each declares; preview_evidence reports the items a selection generates. Bind every required slot before preview_evidence.
 
 Routes: `GET /api/templates`.
 Read-only: true; idempotent: true.
@@ -257,8 +257,9 @@ Every refusal is `is_error` with a JSON text body `{code, status, detail, repair
 | `template_slot_unknown` | Remove the slots named in `slots`; this template does not declare them. |
 | `template_slot_too_small` | Bind at least `allowed` values to the named slot. |
 | `template_slot_too_large` | Bind at most `allowed` values to the named slot. |
-| `template_binding_invalid` | A bound identity is the wrong kind for the named item. |
+| `template_binding_invalid` | The bound values make no valid definition for the named item: a bound identity is the wrong kind, or the title is too long once the item's own suffix is added. |
 | `template_budget_exceeded` | The whole template exceeds one interactive allowance; choose fewer runs or a narrower template. |
+| `template_item_limit_exceeded` | The selection's blocks would place `requested` items on a board that holds `allowed`; bind run_ids from fewer blocks. |
 | `invalid_artifact_request` | The spec breaks a rule checked across fields: a repeated id, start_hours after end_hours, a KPI with matrix controls, a role-scoped KPI naming a count, or a range count without block_label; fix it and preview_artifact again. |
 | `artifact_response_not_selected` | The KPI's response_id is not among the responses its query selects; add it to query.response_ids or omit response_ids. |
 | `artifact_kpi_block_not_present` | block_label names no block the study declares; omit it for the unblocked cohort. |

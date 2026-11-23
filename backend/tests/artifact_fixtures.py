@@ -17,6 +17,13 @@ from app.db.seeds.workspaces import (
     DEVELOPMENT_SANDBOX_ID,
 )
 from app.models.domain import (
+    Artifact,
+    ArtifactDependency,
+    ArtifactMaterialization,
+    ArtifactVersion,
+    Board,
+    BoardCitation,
+    BoardItem,
     DataSource,
     Measurement,
     MeasurementType,
@@ -26,6 +33,7 @@ from app.models.domain import (
     Unit,
     UploadedFile,
 )
+from app.services import artifact_templates as templates
 from app.services.pilot_catalogue_plans import register_pilot_plan
 from app.workers import job_queue
 from app.workers.artifact_control import ARTIFACT_KIND, run_attempt as run_materialization
@@ -446,3 +454,61 @@ def _async_refresh(study, artifact_id, *, key=None):
         headers={"Idempotency-Key": key or str(uuid4()), "If-Match": study.etag(artifact_id)},
         json={"preparation": "async"},
     )
+
+
+def _counts(engine):
+    with Session(engine) as db:
+        return tuple(
+            db.query(model).count()
+            for model in (
+                Artifact,
+                ArtifactVersion,
+                ArtifactMaterialization,
+                ArtifactDependency,
+                Board,
+                BoardItem,
+                BoardCitation,
+            )
+        )
+
+
+def _review_bindings(study, **overrides):
+    return {
+        "experiment_id": str(study.experiment_id),
+        "run_ids": [str(run_id) for run_id in study.run_ids],
+        "response_id": str(study.response_id),
+        "title": "Response review",
+        "narrative": "Every planned unit reported a mean.",
+        **overrides,
+    }
+
+
+def _preview(study, key, bindings):
+    return study.client.post(f"/api/templates/{key}/preview", json={"bindings": bindings})
+
+
+def _instantiate(study, key, bindings, *, idempotency_key=None):
+    return study.client.post(
+        f"/api/templates/{key}/instantiate",
+        headers={"Idempotency-Key": idempotency_key or str(uuid4())},
+        json={"bindings": bindings},
+    )
+
+
+def _board(study, board_id):
+    read = study.client.get(f"/api/boards/{board_id}")
+    assert read.status_code == 200, read.text
+    return read.json()
+
+
+def _counted_preparation(monkeypatch):
+    """Count how many items a template actually prepared."""
+    prepared: list = []
+    original = templates.prepare_artifact
+
+    def count(*arguments, **keywords):
+        prepared.append(arguments[2].title)
+        return original(*arguments, **keywords)
+
+    monkeypatch.setattr(templates, "prepare_artifact", count)
+    return prepared

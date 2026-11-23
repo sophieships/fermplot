@@ -37,9 +37,13 @@ REPAIR_HINTS: dict[str, str] = {
     "declare them.",
     "template_slot_too_small": "Bind at least `allowed` values to the named slot.",
     "template_slot_too_large": "Bind at most `allowed` values to the named slot.",
-    "template_binding_invalid": "A bound identity is the wrong kind for the named item.",
+    "template_binding_invalid": "The bound values make no valid definition for the named item: "
+    "a bound identity is the wrong kind, or the title is too long once the item's own suffix "
+    "is added.",
     "template_budget_exceeded": "The whole template exceeds one interactive allowance; choose "
     "fewer runs or a narrower template.",
+    "template_item_limit_exceeded": "The selection's blocks would place `requested` items on a "
+    "board that holds `allowed`; bind run_ids from fewer blocks.",
     "invalid_artifact_request": "The spec breaks a rule checked across fields: a repeated id, "
     "start_hours after end_hours, a KPI with matrix controls, a role-scoped KPI naming a "
     "count, or a range count without block_label; fix it and preview_artifact again.",

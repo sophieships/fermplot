@@ -29,7 +29,6 @@ from app.schemas.retained_inputs import (
 )
 from app.schemas.series import AcquisitionRead, SeriesDescriptor, SeriesView
 from app.services import experiments
-from app.services.artifact_templates import StarterTemplate, TemplateItem, TemplateSlot
 from app.services.catalogue_readiness import catalogue_snapshot
 from app.services.command_receipts import advisory_lock_key, canonical_request_hash
 from app.services.experiment_context import encoded_context
@@ -43,6 +42,7 @@ from app.services.retained_storage_operations import document_digest
 from app.services.scientific_catalog import scientific_catalog_fingerprint, unit_evidence_fingerprints
 from app.services.scientific_methods import version_digest
 from app.services.scientific_readiness import readiness_digest
+from app.services.starter_templates import StarterTemplate, TemplateItem, TemplateSlot
 
 pytestmark = pytest.mark.core
 

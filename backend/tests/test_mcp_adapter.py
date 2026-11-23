@@ -17,7 +17,7 @@ from app.kernel.wire import RECEIPT_ID_HEADER
 from app.mcp.guide import GUIDE_FILE, TOOLS_FILE, render_guide, render_manifest, tool_manifest
 from app.mcp.schemas import TEMPLATE_KEY_MAX, TEMPLATE_KEY_PATTERN
 from app.mcp.tools import SDK_PROTOCOL_VERSION, SDK_VERSION, TOOL_NAMES, TOOL_ROUTES, build_server
-from app.services.artifact_templates import TEMPLATES
+from app.services.starter_templates import TEMPLATES
 
 from tests.mcp_adapter_fixtures import (
     ARTIFACT,
