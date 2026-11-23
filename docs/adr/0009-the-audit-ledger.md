@@ -1,56 +1,50 @@
-# ADR-0009: The audit ledger is append-only by privilege and written by every command
+# ADR-0009: Each command that changes data adds to the audit trail, and the application cannot change an entry
 
-Date: 2026-10-24, revised 2026-11-09 (#1988, #1981). Status: decided; append-only by
-privilege is delivered. The loader writes its runs' status rows (ADR-0007).
+## Problem
 
-## Context
+A database trigger linked each audit entry to the entry before it with a hash. Each audit
+insert held one shared row until its transaction ended, so each audited write waited for
+the others. With four concurrent ingestions, the longest audit insert took 47.191 s, and
+audit inserts took 60 % of the time of the attempts
+(`docs/performance/audit-contention.md`).
 
-`audit_logs` is partitioned by month. An idempotency-key table and closed vocabularies for
-action and target type sit beside it. Alpha held 3,580 rows after five weeks.
-
-Until 2026-11-09 a trigger hash-chained the rows, and every audit insert held one
-chain-head row until its transaction ended, so every audited write queued behind every
-other. Four concurrent ingestions of 10,000 source rows each measured a longest audit
-insert of 47.191 s, with audit inserts taking 60% of attempt time
-(`docs/performance/audit-contention.md`). Nothing read the chain, and with no anchor
-outside the database anyone who could write the database could recompute every hash.
-
-The writers outside the command runner, the corpus loader and until the slice the run
-writers, logged by hand or not at all.
+No code read the hashes. A person who can write to the database can also calculate each
+hash again, so the chain proved nothing against that person. The corpus loader added no
+audit entries for its runs (`docs/evidence/2026-10-24-architecture-assessment.md`).
 
 ## Decision
 
-- Every command on the workspace runner or the platform runner (ADR-0003) writes one audit
-  row in the transaction that commits the change, with `before` and `after` for the fields
-  it changed. A command that changes nothing writes no row and returns its receipt.
-- The ledger is append-only by privilege. The application role holds `SELECT` and `INSERT`
-  on the audit tables and no `UPDATE` or `DELETE` (`_revoke_audit_mutation_privileges` in
-  `backend/app/db/app_role.py`, re-applied on every role repair). An audit insert takes no
-  lock shared with other writers.
-- Workspace-owned targets carry `workspace_id` on the row. The one global retained-storage
-  capacity row is the only null, and invariant W9 stays at 0.
-- The ledger is evidence, not a lookup table. Replay uses receipts (ADR-0001), reads use
-  revisions, and nothing joins the ledger on the hot path.
+- Each command that changes data adds its entries to the audit trail, in the transaction
+  that commits the change. An entry holds the changed fields before and after the change.
+- A command that changes nothing adds no entry.
+- The database role of the application can add and read audit entries. It cannot change
+  or delete them.
+- An audit insert does not wait for other audit inserts.
+- The audit trail is evidence for people. fermPlot shows it to admins and puts it in the
+  run export. No product read and no retry uses it: a retry uses the receipt, and a read
+  uses the data revision.
 
-## Rejected alternatives
+Rule: `docs/contracts/workspace-writer-inventory.md`, "Audit trail".
 
-- **Event sourcing with the ledger as the event store.** The ledger records metadata
-  changes. The bulk data changes are generation replacements (ADR-0005) that no ledger
-  should carry row by row.
-- **A hash chain inside the database.** It serializes every audited write and proves
-  nothing against the database owner, who can recompute every hash. Tamper evidence that
-  resists the owner is a signed checkpoint exported outside the database on a schedule;
-  build it when a user states the requirement.
+## Rejected options
+
+- **A hash chain inside the database.** This was the earlier decision. It made each
+  audited write wait, and the owner of the database can calculate each hash again. A
+  record that the owner cannot change must be a signed checkpoint outside the database.
+  fermPlot adds one when a user asks for it.
+- **The audit trail as the store of events from which fermPlot rebuilds the state.** The
+  audit trail records changes to metadata. A generation replaces many readings at once
+  (ADR-0005), and no audit trail must hold them one by one.
 
 ## What would show it wrong
 
-- The application role completing an `UPDATE` or `DELETE` on `audit_logs` or one of its
-  partitions (`backend/tests/test_audit.py`).
-- A multi-second audit insert when the measurement in
-  `docs/performance/audit-contention.md` is rerun.
-- The run status transition count on alpha after the loader goes through the writers: it
-  must be 540 or more.
+- The database role of the application completes an `UPDATE` or a `DELETE` on
+  `audit_logs` or one of its partitions (`backend/tests/test_audit.py`).
+- An audit insert takes more than one second when the measurement in
+  `docs/performance/audit-contention.md` is done again.
+- A command changes data and adds no audit entry.
 
-## Reversibility
+## Cost to reverse
 
-Low by design. An append-only ledger that can be reversed is not one.
+Low. The privilege is one `REVOKE` that each repair of the application role applies again.
+A signed checkpoint, if added later, needs no change to the stored entries.

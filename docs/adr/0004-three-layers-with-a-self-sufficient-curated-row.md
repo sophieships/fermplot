@@ -1,82 +1,56 @@
-# ADR-0004: Three measurement layers, and the curated row is self-sufficient
+# ADR-0004: fermPlot stores each channel of a generation in one row, and applies curations when it reads that row
 
-Date: 2026-10-24, revised 2026-11-09 (#1981). Status: superseded by the decision in #1990
-(measurement storage as channel arrays), whose ADR is written when that work replaces the
-three layers. The curated `value_condition` column and its two CHECK constraints were
-delivered in PR #1485 (revision `run_slice_20261023_01`). The move of unit evidence onto
-the curated row was not delivered.
+## Problem
 
-## Context
+fermPlot stored each reading three times, as one database row in each layer. One reading
+used about 2,316 bytes in the database and about 10 bytes in the retained file
+(`docs/performance/same-dataset-baseline.md`). Alpha held 4.75 million curated rows
+(`docs/evidence/2026-10-24-architecture-assessment.md`).
 
-An observation is stored three times. `measurements_raw` holds what arrived.
-`measurements_normalized` holds how it was interpreted: the resolved unit, validation
-flags and the **value condition**, which says whether a number is present and if not why.
-`measurements` holds the **curated** row, the one the scientist reads. Alpha held 4.75
-million rows in each layer, with triggers that keep job, source, acquisition and workspace
-equal across layers; the lineage invariants M1 to M3, M16, W5 and W6 in
-`docs/evidence/2026-10-24-architecture-assessment.md` had 0 violations.
-
-Reads did not respect the layering. Every series read joined `measurements` to
-`measurements_normalized` for two facts, the value condition and the unit evidence
-(`services/retained_measurements.py`, `measurement_series_statement`). "No number here"
-was represented three ways: an enum on raw and normalized rows, a NaN sentinel on curated
-rows, and a join each reader performed to translate one into the other. Manual and corpus
-rows had no condition at all. The 2026-10-15 CHECK on the source tables encoded "carries a
-number" as `IS NOT NULL`, so the row `('finite', NaN)` passed it.
+No reader needed the raw rows: a reprocess reads the retained file again. Each read of a
+series joined two layers to get the value condition and the unit evidence. Each reader
+asks for whole channels, and no product read selects readings by their value.
 
 ## Decision
 
-Keep three layers. The curated row carries everything a reader needs to interpret its own
-value.
+- The retained file holds the raw layer. The database holds no copy of it.
+- fermPlot stores the normalized layer as one row for each channel of a generation. A very
+  long channel uses several rows.
+- The row holds the readings as arrays of equal length: elapsed time, value in the
+  canonical unit, and row in the file. The arrays hold numbers only.
+- The row also holds the value condition and the automatic quality of each reading. It
+  holds the metric, the unit and the unit evidence of the channel one time. A reader needs
+  no other row to interpret a value.
+- fermPlot stores each curation as an override for one cell of the source file. It applies
+  the overrides each time it reads the channel, so the curated layer is not stored.
+- A reader fetches the rows of the channels that it needs and reduces the readings in the
+  application.
+- Assay results stay one row each.
 
-- Raw and normalized rows are written by the generation that owns them and are not
-  changed afterwards. A new run origin restates the channel rows only
-  (`services/run_temporal_boundaries.py`), so the `time_hours` of a raw, normalized or
-  curated row is the one its generation wrote. Unit-evidence restamping writes channel
-  rows only (`restamp_superseded_evidence` in `services/unit_evidence_restamp.py`).
+Rule: `docs/contracts/measurement-rw.md`, "Channel rows".
 
-- `measurements.value_condition` is copied from the normalized row when the curated row
-  is written, under the corrected CHECK
-  `(value_condition = 'finite') = (value_numeric IS NOT NULL AND value_numeric <> 'NaN')`.
-  NaN stays in the column and on the wire, as the run-data contract names it. Readers test
-  the condition, not the sentinel.
-- Series reads still join the normalized layer, for unit evidence only. Unit evidence
-  stays in `norm_metadata`; no table keyed by (ingestion job, acquisition, metric) exists.
-- A backfill that cannot read lineage infers at most one thing: a finite number is
-  `finite` and NaN is `nan`. The revision says so in its docstring.
+## Rejected options
 
-## Rejected alternatives
-
-- **Two layers, dropping normalized.** The job that rewrote unit evidence in place changed
-  normalized metadata because unit evidence is a normalization fact. With two layers it would have rewritten the
-  rows the scientist sees, and a curator could then "fix" a unit resolution. The contract
-  separates those two decisions on purpose.
-- **Event-sourced observations.** Replay cost grows with history, 4.75 million events per
-  corpus load. Alpha had 0 curation actions, so a replayable curation history is not a
-  requirement.
-- **Keep the curated NaN as the only marker and the join as the translator.** The join
-  yields one boolean, not the condition, and only for rows with a normalized parent. The
-  sentinel and the enum can disagree, which is the case the CHECK had to patch.
+- **One row for each reading in each of three tables.** This was the earlier decision. It
+  used about 230 times the bytes of the file, and each read joined two layers.
+- **Keep the three tables, with fewer indexes or with TimescaleDB compression.** Each
+  reading still has three rows. fermPlot reads by run
+  and channel, not by a time range across runs.
+- **Store the readings in Parquet files.** The readings would be outside transactions,
+  backups and the workspace foreign keys.
+- **Reduce the readings in SQL.** PostgreSQL must first expand each array into rows again,
+  which costs the time that the arrays save.
 
 ## What would show it wrong
 
-- A reader that still needs the normalized join after unit evidence moves. Then the curated
-  layer was never self-sufficient and the model should collapse to two layers.
-- A real export that produces a condition the six values cannot name. Then the enum is the
-  problem, not the layer.
-- `alembic upgrade` on a copy of alpha: equal row counts in every table before and after,
-  and the curated CHECKs valid. Measured in `docs/evidence/2026-10-24-alpha-copy-upgrade.md`.
-- Golden outputs unchanged by the column. `test_golden_exports`, the scientific-method
-  goldens, the publication HTML golden and `series-data.json` all passed on the slice; only
-  the OpenAPI snapshot changed, for the receipt responses.
-- The test cost. Fixtures that seed non-finite curated rows must now state the condition;
-  ten backend test files changed for that and two new ones were added. Migration tests that seed a historical schema
-  through the current ORM needed Core inserts and a deferred column. Every new curated
-  column pays that second cost again, which argues for seeding historical schemas with
-  SQL, not the ORM.
+- A product read must select or sort readings by their value in SQL.
+- In real instrument files, many readings are not `good`, not `finite` or not numbers.
+  Then the shape of the arrays is wrong.
+- A read of a short time window in a long channel is slow. Then a long channel needs
+  shorter rows.
+- A reader on the channel rows gives an output that differs from its golden export.
 
-## Reversibility
+## Cost to reverse
 
-Medium. Dropping the column and the CHECKs is one revision and loses nothing the normalized
-row does not still hold. Moving unit evidence is the one-way step: once readers stop
-joining, the normalized table can be partitioned or archived without touching a chart.
+Medium. The retained files hold the raw layer, so a reprocess of each source can write any
+other storage form. Each reader and the code that applies curations must change.

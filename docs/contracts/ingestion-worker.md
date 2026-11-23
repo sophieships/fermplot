@@ -659,6 +659,21 @@ imports attached synthetic assay results without generation IDs to time-series
 sources. Reprocessing a time-series source preserves those samples and results,
 since the time-series pipeline cannot regenerate them.
 
+## Corpus loader
+
+The corpus loader (`db/corpus/loader.py`) writes each entry through the product writers.
+It inserts the run, its events and its phases itself. It then:
+
+- writes the time-series generation through `IngestionPipeline.run`;
+- writes the entry's assay columns as an assay upload of their own
+  (`ingest_assay_upload`, `db/corpus/assays.py`): a second source on the run, with its file
+  in retained storage, ingested through `IngestionPipeline.run_assay`;
+- moves the run from `draft` to `completed` through `publish_run_status`
+  (`services/run_status_moves.py`), with the same audit row as an upload.
+
+An assay column that reports no unit stays a time-series channel only, because an assay
+upload refuses a result without a unit.
+
 ## Scientific crash matrix completion (2026-09-05)
 
 The real-worker matrix now covers both initial ingestion and reprocess under
