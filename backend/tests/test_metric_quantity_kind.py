@@ -295,7 +295,8 @@ def test_every_column_the_synthetic_generator_emits_resolves_to_a_seeded_metric(
         {
             column
             for model_key, simulate in SIMULATORS.items()
-            for group in simulate(RunRecipe(model_key=model_key)).series_groups
+            # Each family declares its columns up front; a coarse step only shortens the run.
+            for group in simulate(RunRecipe(model_key=model_key, dt_h=0.5)).series_groups
             for column in group["metrics"]
         }
     )
