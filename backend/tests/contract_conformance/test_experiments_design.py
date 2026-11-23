@@ -253,7 +253,6 @@ def test_pin_design_offset_overflow(operation, series_study, design_world):
     assert response.json()["detail"][0]["loc"] == ["query", name]
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: batch validation detail is an object; #1571")
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS if op.method == "put" or (op.method == "post" and op.path.endswith("/reference-runs"))])
 def test_pin_design_batch_validation(operation, series_study, design_world):
     if operation.method == "put":
@@ -265,28 +264,24 @@ def test_pin_design_batch_validation(operation, series_study, design_world):
     check_case(case, client)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: filter conflict detail is an object; #1572")
 def test_pin_design_unit_filter_conflict(series_study, design_world):
     operation = next(op for op in OPERATIONS if op.method == "get" and op.path.endswith("/design-units"))
     case, client = _pin_case(operation, series_study, design_world, query={"unit_id": str(uuid4()), "unit_ids": [str(uuid4())]})
     check_case(case, client)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: matrix selection detail is an object; #1570")
 def test_pin_design_matrix_selection(series_study, design_world):
     operation = next(op for op in OPERATIONS if op.path.endswith("/matrix"))
     case, client = _pin_case(operation, series_study, design_world, query={"factor_version_ids": ""})
     check_case(case, client)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: reference removal validation detail is an object; #1571")
 def test_pin_design_reference_remove_validation(series_study, design_world):
     operation = next(op for op in OPERATIONS if op.path.endswith("/{run_id}/remove"))
     case, client = _pin_case(operation, series_study, design_world, body={"unknown": True})
     check_case(case, client)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: unselected sort response detail is an object; #1570")
 def test_pin_design_matrix_sort_response(series_study, design_world):
     operation = next(op for op in OPERATIONS if op.path.endswith("/matrix"))
     case, client = _pin_case(operation, series_study, design_world, query={

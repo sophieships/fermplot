@@ -79,6 +79,7 @@ export function destinationFormData(request: DestinationUploadRequest): FormData
 
 const FailureDetailSchema = z.object({
   code: z.string(),
+  message: z.string().optional(),
   etag: z.string().optional(),
 });
 
@@ -119,6 +120,7 @@ export function classifyDestinationUploadFailure(error: unknown): DestinationUpl
   if (code === 'command_busy') return { kind: 'busy' };
   const message =
     (code && REJECTION_MESSAGES[code]) ??
+    detail?.message ??
     (typeof error.body === 'object' &&
     error.body &&
     typeof (error.body as { detail?: unknown }).detail === 'string'

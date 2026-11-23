@@ -12,7 +12,7 @@ from app.api import upload_options
 from app.api.command_routes import BodyLimit, command_receipt, no_store_route, run_scoped_command
 from app.api.endpoints import upload as upload_endpoint
 from app.api.endpoints.source_file_preview import PAST_BOUND, RULE_REFUSED
-from app.api.refusals import coded_refusal, refusal_responses, validation_responses
+from app.api.refusals import TEXT, coded_refusal, refusal_responses, validation_responses
 from app.core.authorization import (
     active_workspace,
     require_workspace_technician,
@@ -20,7 +20,6 @@ from app.core.authorization import (
 )
 from app.core.commands import apply_receipt_headers, require_idempotency_key, versioned_etag
 from app.core.layout_profile.grammar import LayoutProfile, profile_digest
-from app.core.layout_profile.refusal import LAYOUT_PROFILE_INVALID
 from app.core.rate_limit import DATA_LIMIT, QUERY_LIMIT, limiter
 from app.db.database import get_db
 from app.schemas.auth import Principal
@@ -53,9 +52,8 @@ router = APIRouter(route_class=no_store_route(
     "invalid_source_profile_request", max_body=BodyLimit(PREVIEW_BODY_BYTES, TOO_LARGE_CODE)
 ))
 
-_TEXT: dict[str, object] = {"type": "string"}
 _CODED: dict[str, object] = {
-    "type": "object", "required": ["code"], "properties": {"code": _TEXT}
+    "type": "object", "required": ["code"], "properties": {"code": TEXT}
 }
 _INVALID = coded_refusal("invalid_source_profile_request")
 _KEY = (coded_refusal("idempotency_key_required"), coded_refusal("idempotency_key_invalid"))
@@ -84,8 +82,7 @@ def proposal_responses(*details: dict[str, object]) -> dict[int | str, dict[str,
         **validation_responses(
             _INVALID,
             *_KEY,
-            coded_refusal(LAYOUT_PROFILE_INVALID, message=_TEXT),
-            coded_refusal("layout_container_mismatch", message=_TEXT, container=_TEXT),
+            *upload_options.LAYOUT_DOCUMENT_REFUSALS,
             RULE_REFUSED,
             *details,
         ),

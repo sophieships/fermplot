@@ -127,11 +127,6 @@ def _matches_pin(pin, case, response, missing_run_id, existing_run_id, acquisiti
     expected = pin["response"]
     if pin["status"] == 409:
         return body.get("detail", {}).get("code") == expected["detail"]["code"]
-    if pin["status"] == 422 and isinstance(expected.get("detail"), str):
-        if expected["detail"].startswith("quality must be one of:"):
-            return isinstance(body.get("detail"), str) and body["detail"].startswith("quality must be one of: good, suspect, bad (got ")
-        if expected["detail"].startswith("unknown export components:"):
-            return isinstance(body.get("detail"), str) and body["detail"].startswith("unknown export components: ") and body["detail"].endswith("; choose from metadata, timeseries, assays, events, phases, sources, audit")
     return body == expected
 
 

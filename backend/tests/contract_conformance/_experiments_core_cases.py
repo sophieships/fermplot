@@ -188,13 +188,13 @@ NOT_FOUND_PINS = [
 
 BATCH_VALIDATION_PINS = [
     pytest.param('move-runs',
-                 id='move-runs', marks=pytest.mark.xfail(strict=True, reason='#1571')),
+                 id='move-runs'),
     pytest.param('{experiment_id}/runs',
-                 id='{experiment_id}/runs', marks=pytest.mark.xfail(strict=True, reason='#1571')),
+                 id='{experiment_id}/runs'),
     pytest.param('{experiment_id}/duplicate',
-                 id='{experiment_id}/duplicate', marks=pytest.mark.xfail(strict=True, reason='#1571')),
+                 id='{experiment_id}/duplicate'),
     pytest.param('{experiment_id}/transitions',
-                 id='{experiment_id}/transitions', marks=pytest.mark.xfail(strict=True, reason='#1571')),
+                 id='{experiment_id}/transitions'),
 ]
 
 

@@ -154,7 +154,9 @@ def test_export_rejects_unknown_include_components(include, principal_factory, a
     response = _get(api_client, principal_factory, db, f"/api/runs/{run.id}/export?include={include}")
 
     assert response.status_code == 422
-    assert "unknown export components" in response.json()["detail"]
+    detail = response.json()["detail"]
+    assert detail["code"] == "invalid_export_components"
+    assert "unknown export components" in detail["message"]
 
 
 def test_export_default_include_carries_the_documented_members(principal_factory, api_client):

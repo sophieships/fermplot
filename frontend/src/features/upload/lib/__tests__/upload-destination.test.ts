@@ -160,4 +160,14 @@ describe('destination upload failure classification', () => {
       )
     ).toEqual({ kind: 'rejected', message: 'Only CSV files' });
   });
+
+  it('shows the server message of a code it has no copy for', () => {
+    expect(
+      classifyDestinationUploadFailure(
+        new APIError(422, 'Unprocessable Content', {
+          detail: { code: 'upload_timezone_invalid', message: "Invalid timezone 'Mars/Base'" },
+        })
+      )
+    ).toEqual({ kind: 'rejected', message: "Invalid timezone 'Mars/Base'" });
+  });
 });
