@@ -19,6 +19,7 @@ CHECKED = (
     "docs/README.md",
     "docs/adr/*.md",
     "docs/architecture.md",
+    "docs/contracts/scientific-response-jobs.md",
 )
 
 MAX_SENTENCE_WORDS = 25
