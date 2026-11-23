@@ -8,9 +8,9 @@ from pydantic import Field, model_validator
 
 from app.core.quality import MeasurementQuality
 from app.schemas._series_coordinates import validate_series_coordinates
-from app.schemas.common import Closed, CommandReceiptRead, Digest, Revision
+from app.schemas.common import Closed, CommandReceiptRead, Digest, FiniteFloat, Revision
 from app.schemas.prepared_study import MATRIX_CONTROL_FIELDS, PreparedStudy, SampleRole
-from app.schemas.runs import FiniteFloat, ProcessPhaseRead, RunEventSummary
+from app.schemas.runs import ProcessPhaseRead, RunEventSummary
 from app.schemas.scientific_queries import (
     QueryMissingSeries,
     QueryRevision,
@@ -277,11 +277,12 @@ class ResponseTablePayload(Closed):
 class KpiContributor(Closed):
     """One eligible run whose retained scalar contributed to the reported value.
 
-    ``sample_role`` and ``block_label`` are the run's planned unit as declared at capture;
-    a null role means the run had no planned unit.
+    ``run_label``, ``sample_role`` and ``block_label`` are the run's name and planned unit
+    as they stood at capture; a null role means the run had no planned unit.
     """
 
     run_id: UUID
+    run_label: str
     sample_role: SampleRole | None
     block_label: str | None
     value: FiniteFloat

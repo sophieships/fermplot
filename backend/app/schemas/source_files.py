@@ -301,6 +301,7 @@ class AccountingRead(Closed):
     blank_rows: int
     unread_row_numbers: list[int]
     unread_sample: list[SampleRowRead]
+    rows_outside_block: int | None = None
     sheet: str | None = None
     sheet_hidden: bool | None = None
     date_epoch: int | None = None

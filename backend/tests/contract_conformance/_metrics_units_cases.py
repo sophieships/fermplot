@@ -110,14 +110,6 @@ def known_conditions(series_study, missing_ids):
         return bool(missing) and response.json() == {
             "detail": f"Unknown or inactive sub-metric codes: {', '.join(missing)}"}
 
-    def boolean_numeric_update(case, response):
-        return (operation_key(case.operation) == "PUT /api/metrics/{code}" and response.status_code == 200
-                and isinstance(case.body, dict)
-                and response.headers.get("content-type", "").startswith("application/json")
-                and any(type(case.body.get(field)) is bool
-                        and response.json().get(field) == float(case.body[field])
-                        for field in ("molar_mass", "wavelength")))
-
     return tuple((cls, known_missing if predicate is missing_catalogue else predicate)
                   for cls, predicate in KNOWN) + (("undeclared-status", missing_unit_reference),
                                                  ("undeclared-status", duplicate_metric),
@@ -125,8 +117,7 @@ def known_conditions(series_study, missing_ids):
                                                  ("undeclared-status", create_missing_unit),
                                                  ("server-error", numeric_overflow),
                                                  ("undeclared-status", numeric_overflow),
-                                                 ("body-schema", unknown_submetric),
-                                                 ("accepts-invalid", boolean_numeric_update))
+                                                 ("body-schema", unknown_submetric))
 
 
 MISSING_ISSUES = {'GET /api/metric-types/selected': 1608, 'GET /api/metric-types/{metric_id}/quality-rules': 1609, 'PUT /api/metric-types/{metric_id}/quality-rules': 1609, 'DELETE /api/metrics/{code}': 1610, 'GET /api/metrics/{code}': 1610, 'PUT /api/metrics/{code}': 1610, 'GET /api/metrics/{code}/history': 1610, 'POST /api/metrics/{code}/review': 1610, 'GET /api/units/{unit_id}': 1611, 'PUT /api/units/{unit_id}': 1611}

@@ -7,7 +7,8 @@ from dataclasses import dataclass, replace
 from datetime import timedelta
 
 from app.core.layout_profile.cells import trailing_unit
-from app.core.layout_profile.grammar import ElapsedHms, TimeEncoding, WorkbookContainer
+from app.core.layout_profile.columns import ElapsedHms, TimeEncoding
+from app.core.layout_profile.grammar import WorkbookContainer
 from app.core.layout_profile.proposal import Cell, Option, Proposal, Question, Table
 from app.core.layout_profile.proposer import propose_sheet
 from app.core.layout_profile.refusal import (
@@ -19,8 +20,8 @@ from app.core.layout_profile.refusal import (
 from app.core.layout_profile.sniff import Sheet, header_row_refusal
 from app.core.layout_profile.time_typing import EVIDENCE_CELLS
 from app.core.layout_profile.workbook_cells import raw_text, shown
-from app.core.layout_profile.xlsx_grid import read_grid
 from app.core.layout_profile.workbook_survey import Candidate, SheetCells, SheetSurvey, Survey
+from app.core.layout_profile.xlsx_grid import read_grid
 from app.core.layout_profile.xlsx_parts import REPORTED_SHEET_LIMIT
 from app.core.layout_profile.xlsx_sheet import SheetFacts, column_letters
 

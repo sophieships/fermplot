@@ -7,7 +7,7 @@ from dataclasses import replace
 from typing import Any, get_args
 
 from app.core.layout_profile.cells import is_missing, trailing_unit
-from app.core.layout_profile.grammar import Timestamp
+from app.core.layout_profile.columns import Timestamp
 from app.core.layout_profile.proposal import Cell, Option, Proposal, Question, QuestionKind
 from app.core.layout_profile.series import series_question
 from app.core.layout_profile.sniff import Sheet, read_sheet

@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.clock import utc_now
 from app.core.authorization import parse_id_or_not_found, workspace_not_found
-from app.core.ingestion_status import INGESTION_ACTIVE, INGESTION_FAILED
+from app.core.ingestion_status import INGESTION_FAILED
 from app.core.run_status import RunStatus
 from app.core.source_interpretation import SourceInterpretation
 from app.models.domain import AuditAction, DataSource, IngestionJob, Run, TargetType, UploadedFile
@@ -203,19 +203,6 @@ def is_duplicate_checksum_integrity_error(exc: IntegrityError) -> bool:
     if constraint_name is not None:
         return constraint_name == "ix_data_sources_run_checksum_interpretation"
     return "ix_data_sources_run_checksum_interpretation" in str(exc)
-
-
-def active_ingestion_job(db: Session, data_source_id: uuid.UUID) -> IngestionJob | None:
-    """Return the durable active generation for one source, if it has one."""
-    return (
-        db.query(IngestionJob)
-        .filter(
-            IngestionJob.data_source_id == data_source_id,
-            INGESTION_ACTIVE.sql(IngestionJob.status),
-        )
-        .order_by(IngestionJob.created_at.desc(), IngestionJob.id.desc())
-        .first()
-    )
 
 
 def queue_ingestion(

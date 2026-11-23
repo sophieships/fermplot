@@ -1,14 +1,14 @@
 """Pydantic schemas for curation correction APIs."""
 
 from datetime import datetime
-from typing import Annotated, Any, Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.core.listing import OffsetPage
 from app.models.domain import OrphanReason, ReplayOutcome
-from app.schemas.common import CommandReceiptRead
+from app.schemas.common import CommandReceiptRead, FiniteNumber
 from app.schemas.data_revision import RunDataRevision
 
 CurationActionType = Literal[
@@ -71,7 +71,7 @@ class EditValueRequest(BaseModel):
     measurement_type_id: UUID
     unit: str | None
     reason: str = Field(..., min_length=1)
-    value_numeric: Annotated[float, Field(allow_inf_nan=False)]
+    value_numeric: FiniteNumber
 
 
 class MetricRemapRequest(BaseModel):
