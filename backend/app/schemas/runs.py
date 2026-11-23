@@ -16,9 +16,14 @@ from pydantic.experimental.missing_sentinel import MISSING
 
 from app.core.listing import OffsetPage
 from app.core.quality import MeasurementQuality
+from app.core.run_event_limits import (
+    EVENT_TS_RAW_MAX,
+    EVENT_TYPE_MAX,
+    TIME_SOURCE_MAX,
+    TIMEZONE_MAX,
+)
 from app.core.run_status import RunPatchStatus, RunStatusValue
 from app.core.timezone import validate_iana_timezone
-from app.models.domain import RunEvent
 from app.schemas.common import (
     CommandReceiptRead,
     Digest,
@@ -657,17 +662,14 @@ class RunEventSummary(BaseModel):
     created_by: Optional[str] = None
 
 
-_EVENT_COLUMNS = RunEvent.__table__.c
-
-
 class RunEventCreate(BaseModel):
     """Schema for creating a new run event."""
 
-    event_type: str = Field(..., max_length=_EVENT_COLUMNS.event_type.type.length)
+    event_type: str = Field(..., max_length=EVENT_TYPE_MAX)
     event_ts_utc: Optional[TimestampText] = None
-    event_ts_raw: Optional[str] = Field(None, max_length=_EVENT_COLUMNS.event_ts_raw.type.length)
-    time_source: str = Field("manual", max_length=_EVENT_COLUMNS.time_source.type.length)
-    timezone: Optional[str] = Field(None, max_length=_EVENT_COLUMNS.timezone.type.length)
+    event_ts_raw: Optional[str] = Field(None, max_length=EVENT_TS_RAW_MAX)
+    time_source: str = Field("manual", max_length=TIME_SOURCE_MAX)
+    timezone: Optional[str] = Field(None, max_length=TIMEZONE_MAX)
     description: Optional[str] = None
     metadata: Optional[dict[str, Any]] = None
 

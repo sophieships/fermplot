@@ -12,6 +12,7 @@ from app.core.auth import require_auth
 from app.core.authorization import active_workspace, require_workspace_viewer
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, limiter
+from app.core.run_event_limits import EVENT_TYPE_MAX
 from app.db.database import get_scientific_db
 from app.schemas.auth import Principal
 from app.schemas.response_input_discovery import (
@@ -121,7 +122,7 @@ def get_input_events(
     experiment_id: UUID,
     run_id: UUID,
     as_reference: bool = False,
-    event_type: str | None = Query(None, min_length=1, max_length=50),
+    event_type: str | None = Query(None, min_length=1, max_length=EVENT_TYPE_MAX),
     selection: DiscoverySelection = Depends(_selection),
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db),
