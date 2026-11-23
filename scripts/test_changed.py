@@ -197,6 +197,7 @@ def gate_plan(
     lanes = [
         "ci-compose",
         "ci-conflict-markers",
+        "ci-doc-style",
         "lint-session-commits",
         "ci-scientific-versions",
         "ci-backend-docstyle",

@@ -1,0 +1,109 @@
+"""Contract tests for the plain-language check (scripts/check_doc_style.py)."""
+
+import importlib.util
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SCRIPT = REPO_ROOT / "scripts" / "check_doc_style.py"
+SPEC = importlib.util.spec_from_file_location("test_changed_doc_style", REPO_ROOT / "scripts" / "test_changed.py")
+assert SPEC is not None and SPEC.loader is not None
+test_changed = importlib.util.module_from_spec(SPEC)
+sys.modules[SPEC.name] = test_changed
+SPEC.loader.exec_module(test_changed)
+
+ADR = """# ADR-0042: A run has one vessel
+
+## Problem
+
+Two vessels shared one run.
+
+## Decision
+
+- A run has one vessel.
+
+Rule: `docs/contracts/run-data.md`, "Vessels".
+
+## Rejected options
+
+- **Two vessels.** The plots mixed their readings.
+
+## What would show it wrong
+
+- A scientist needs two vessels in one run.
+
+## Cost to reverse
+
+Low. One database revision removes the check.
+"""
+
+
+def _check(tmp_path: Path, name: str, text: str) -> subprocess.CompletedProcess[str]:
+    path = tmp_path / "docs" / "adr" / name
+    path.parent.mkdir(parents=True)
+    path.write_text(text)
+    return subprocess.run(
+        [sys.executable, str(SCRIPT), "--root", str(tmp_path), str(path)],
+        capture_output=True, check=False, text=True,
+    )
+
+
+def test_a_document_in_plain_sentences_passes(tmp_path: Path) -> None:
+    result = _check(tmp_path, "0042-one-vessel.md", ADR)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout == ""
+
+
+@pytest.mark.parametrize(
+    ("sentence", "fault"),
+    [
+        (
+            (
+                "A scientist records the pH, the dissolved oxygen, the temperature, the feed rate, "
+                "the stirrer speed, the gas flow, the pressure, the foam level and the weight of each vessel."
+            ),
+            "docs/adr/0042-one-vessel.md:5: 30 words in one sentence",
+        ),
+        ("The reading is deleted after one day.", 'passive, name the actor: "is deleted"'),
+        ("The audit ledger holds each change.", 'working word: "ledger"'),
+        ("One organisation owns the run.", 'replaced term or spelling: "organisation"'),
+        ("fermPlot will delete the reading.", 'future tense: "will"'),
+    ],
+)
+def test_each_kind_of_fault_fails_with_its_line(tmp_path: Path, sentence: str, fault: str) -> None:
+    result = _check(tmp_path, "0042-one-vessel.md", ADR.replace("Two vessels shared one run.", sentence))
+
+    assert result.returncode == 1
+    assert fault in result.stdout
+
+
+def test_a_code_name_and_an_avoid_line_are_not_prose(tmp_path: Path) -> None:
+    text = ADR.replace("Two vessels shared one run.", "The column `audit_ledger_is_stamped` holds it.\n_Avoid_: ledger")
+
+    assert _check(tmp_path, "0042-one-vessel.md", text).returncode == 0
+
+
+def test_an_adr_without_a_required_section_fails(tmp_path: Path) -> None:
+    text = ADR.replace("## Cost to reverse\n\nLow. One database revision removes the check.\n", "")
+
+    result = _check(tmp_path, "0042-one-vessel.md", text)
+
+    assert result.returncode == 1
+    assert "expected ['Problem', 'Decision', 'Rejected options'" in result.stdout
+
+
+def test_a_dated_heading_fails(tmp_path: Path) -> None:
+    result = _check(tmp_path, "0042-one-vessel.md", ADR.replace("## Problem", "## Problem (2026-08-29)"))
+
+    assert result.returncode == 1
+    assert "docs/adr/0042-one-vessel.md:3: heading holds a date or says amendment" in result.stdout
+
+
+def test_a_docs_only_pull_request_runs_the_check() -> None:
+    lanes, _, _, _ = test_changed.gate_plan(["docs/adr/0006-run-lifecycle.md"], {}, {})
+
+    assert "ci-doc-style" in lanes

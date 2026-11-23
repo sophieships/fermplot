@@ -30,6 +30,7 @@ def test_the_full_gate_runs_every_lane_main_validates_after_its_environment():
 
     assert set(order) == {
         "backend-env", "frontend-env", "ci-compose", "ci-conflict-markers", "ci-security",
+        "ci-doc-style",
         "ci-backend-docstyle", "ci-backend-docs-validate", "ci-backend-unit", "ci-integration",
         "ci-docs", "ci-frontend-static",
         "ci-frontend-test", "ci-frontend-build", "lint-imports", "lint-session-commits",
