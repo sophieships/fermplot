@@ -1,25 +1,25 @@
-# ADR-0006: A run status describes the record, and archiving is a status
+# ADR-0006: To archive a run is to change its status, and the status does not describe the fermentation
 
 ## Problem
 
 The database accepted any text as the status of a run. No document said what `completed`
 meant. fermPlot gave it to a run when ingestion made its first generation, but the name
 suggests that the fermentation ended. The code that archived a run committed outside the
-command runner. The corpus loader wrote `completed` directly, so its runs had no audit
-entry for the change. (`docs/evidence/2026-10-24-architecture-assessment.md`, invariant
-R1.)
+command runner. The corpus loader, the script that loads synthetic runs, wrote
+`completed` directly, so its runs had no audit entry for the change.
+(`docs/evidence/2026-10-24-architecture-assessment.md`, invariant R1.)
 
 ## Decision
 
 - A run has one of four statuses: `draft`, `running`, `completed` and `archived`. The
   database refuses any other value and any move that the contract does not list.
-- The status describes the record of the run in fermPlot. It does not describe the
-  fermentation. `completed` tells you that the run holds at least one observation.
+- The status tells you whether an ingestion succeeded for the run, and whether an admin
+  archived it. It does not describe the fermentation. `completed` tells you that an
+  ingestion succeeded and that the run holds at least one observation.
 - To archive a run is to change its status. fermPlot does not delete the run. The run
-  keeps its data, its study and its planned unit, and a person can restore it.
-- A person can restore an archived run to `draft`, or to `completed` if the run holds an
-  observation. A person cannot move a run between `draft` and `completed`: only ingestion
-  does.
+  keeps its data, its study and its planned unit. An admin archives a run.
+- A scientist can restore an archived run to `draft`, or to `completed` if the run holds
+  an observation. Only ingestion moves a run between `draft` and `completed`.
 - fermPlot keeps `running` for data that arrives during the fermentation. No part of
   fermPlot sets it.
 - Each change to a run is a command on the workspace runner (ADR-0002). Each change of
@@ -30,16 +30,17 @@ Rule: `docs/contracts/state-machine-inventory.md`, "Run status".
 
 ## Rejected options
 
-- **Delete the run.** A deleted run frees its key, and a later load can then make a
-  second run with that key. The delete also removes the data.
+- **Delete the run.** After a delete, a later load can make the same run a second time.
+  The delete also removes the data.
 - **Record the archive as a curation.** A curation is an action on readings, and an
   archive is an action on a run.
 - **Store an archive interval, with a start and an end, in place of a status.** Only the
   audit trail needs the time of the archive, and it records it.
 - **Let a person restore a run to any status.** A run with no data could then become
   `completed`.
-- **Let ingestion set `running`, or remove `running`.** No writer set it, and the run
-  list of the MCP server offers it as a filter. It stays for a later writer.
+- **Let ingestion set `running`, or remove `running`.** No part of fermPlot set it. The
+  run list that AI agents use offers it as a filter. It stays for data that arrives
+  during a fermentation.
 
 ## What would show it wrong
 

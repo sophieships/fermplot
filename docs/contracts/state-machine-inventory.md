@@ -34,7 +34,7 @@ other columns the move sets. The guard trigger refuses, for every writer, a chan
 state that its migration does not list as a literal pair. `guard_state_column` refuses an
 ORM write of an unlisted pair before flush. Only the application checks the actor. A
 writer makes a move with `transition`, a compare-and-set on the state it read and the
-caller's fences, or under a row lock it holds, through `move_locked` or an ORM write.
+caller's other conditions, or under a row lock it holds, through `move_locked` or an ORM write.
 `transition` and `move_locked` take no lock, so each caller keeps its own lock order.
 
 `backend/tests/test_status_machines.py` makes every listed and unlisted move of each
@@ -48,16 +48,18 @@ A run starts as `draft`. Its status changes only along these moves.
 |---|---|---|---|
 | `draft` | `completed` | ingestion, when a generation commits | the run holds an observation |
 | `completed` | `draft` | ingestion | an ingestion left the run with no observation |
-| `draft`, `running`, `completed` | `archived` | a person, with `DELETE /api/runs/{id}` | |
-| `archived` | `draft` | a person, with a `PATCH` of the status | |
-| `archived` | `completed` | a person, with a `PATCH` of the status | the run holds an observation |
+| `draft`, `running`, `completed` | `archived` | an admin, with `DELETE /api/runs/{id}` | |
+| `archived` | `draft` | a scientist, with a `PATCH` of the status | |
+| `archived` | `completed` | a scientist, with a `PATCH` of the status | the run holds an observation |
 
 - Ingestion is the ingestion worker, a reprocess or the corpus loader.
 - No part of fermPlot moves a run into `running`.
 - A `PATCH` of the status only restores an archived run.
 - A writer changes the status only if the status is still the one that it read. If
-  ingestion finds that a person archived the run in the meantime, it leaves the status.
-- A move changes no other column. A change of status does not increase the data revision.
+  ingestion finds that an admin archived the run in the meantime, it leaves the status.
+- A move changes no other column, with one exception. The move from `completed` to
+  `draft` sets the `ingestion_incomplete` mark on the run, and a restore removes the mark.
+- A change of status does not increase the data revision.
 - Each move adds one entry to the audit trail with the status before and after.
 
 ## Enforced by a hand-written guard

@@ -31,8 +31,11 @@ defines the words that only the architecture uses.
   from the workspace roles.
 - **Deployment.** One running copy of fermPlot with its own database. A deployment
   serves one organization. Its workspaces are the teams of that organization.
-- **Segment.** The part of one source that supplies one acquisition. Example: one column
-  of a time-series file.
+- **Segment.** The link between one acquisition and the channel that supplies it.
+- **Slot.** One of the limited number of jobs that a workspace can run at the same time.
+- **Backend.** The database process that does the database work of one job.
+- **Reservation.** A hold on storage space that a job takes before it writes a file.
+- **Reconciler.** A process that removes the leftovers of work that stopped early.
 - **Command.** One requested change to data. Its **operation** is the name of its kind,
   such as `run.archive`.
 - **Idempotency key.** A random string that the client makes one time for each intended
@@ -52,8 +55,8 @@ defines the words that only the architecture uses.
 
 ## The workspace is the boundary
 
-A workspace is the unit of ownership, visibility and permission. Each row of private data
-belongs to one workspace. A principal works in one workspace at a time, with one role. No
+Each row of private data belongs to one workspace. Only the members of that workspace
+can see or change the row. A principal works in one workspace at a time, with one role. No
 row in one workspace refers to a row in a different workspace.
 
 ```mermaid
@@ -87,7 +90,7 @@ A reader can check the code against these statements:
 - **Not visible means not found.** If the principal cannot see a workspace or an object,
   the server answers `404`. The answer does not show that the object exists. The server
   answers `403` only for an object that the principal can see but cannot change.
-- **The database enforces lineage.** A rule such as "an observation belongs to the
+- **The database checks the workspace of linked rows.** A rule such as "an observation belongs to the
   workspace of its run" is a foreign key, a CHECK constraint or a trigger. Application
   code can do the check again to give a clearer message.
 - **A membership can change during a request.** The runner reads the membership and the
@@ -240,9 +243,9 @@ flowchart LR
   g1 -. job status change .-> ledger[audit trail]
 ```
 
-A curation does not change the reading that ingestion made. fermPlot stores the curation
-as an override for one cell of the source file and applies the override when it reads the
-channel. A reprocess of a time-series source applies each curation again to the new
+A curation does not change the reading that ingestion made. fermPlot stores a quality
+mark or a changed number as an override of one reading. It applies the override when it
+reads the channel. A reprocess of a time-series source applies each curation again to the new
 generation. If fermPlot cannot apply a curation again, it records the reason.
 
 Each command that changes data adds one entry to the audit trail, with the changed fields
@@ -312,10 +315,10 @@ Reason: ADR-0010.
 Sessions and delegated credentials have no table of moves. Each has one SQL condition on
 the database clock that all readers use (`session_live`, `delegated_credential_live`).
 
-A job holds its slot while it runs, or while fermPlot has a record of its backend. The slot becomes
-free when the job body returns. It also becomes free when the worker stops and fermPlot
+A job holds its slot while it runs, or while fermPlot has a record of its backend. The
+slot becomes free when the code of the job returns. It also becomes free when the worker stops and fermPlot
 confirms that the backend is absent. If a job reserved storage and did not publish it,
-the job body abandons the reservation before the slot becomes free. If the worker stopped
+the code of the job abandons the reservation before the slot becomes free. If the worker stopped
 first, the reconciler abandons it afterward.
 
 `make stuck-states` lists the rows of each machine in `db/stuck_states.py` that are past
