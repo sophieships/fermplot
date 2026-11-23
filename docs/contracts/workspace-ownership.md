@@ -11,8 +11,11 @@ service principals receive access through active workspace memberships. Metric
 definitions, metric revisions, units, platform roles, and system settings remain
 global reference records.
 
-Organization ownership, PostgreSQL row-level security, production login, and
-custom role administration are outside this series.
+A deployment serves one organization, and its workspaces are that organization's teams.
+The global records and the platform admins belong to the whole deployment. fermPlot does
+not use PostgreSQL row-level security. A hosted service gives each customer its own
+deployment and database, and the owner columns below stay. Custom role administration is
+not built.
 
 ## Direct and Inherited Ownership
 

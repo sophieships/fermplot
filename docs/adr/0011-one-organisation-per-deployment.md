@@ -1,61 +1,55 @@
-# ADR-0011: One organisation per deployment
+# ADR-0011: One deployment serves one organization, and its workspaces are that organization's teams
 
-Date: 2026-11-09. Status: decided (#1979).
+## Problem
 
-## Context
+A deployment is one running copy of fermPlot with its own database. An organization is
+the company or lab whose people sign in to it.
 
-A **deployment** is one running copy of fermPlot with its own PostgreSQL database. An
-**organisation** is the company or lab that runs it and whose people sign in to it. A
-**tenant**, in the sense this ADR rejects, is an organisation that shares a deployment
-with other organisations and does not trust them.
+fermPlot separates private data by workspace. Each table that a workspace owns directly
+has a workspace column, and composite foreign keys keep linked rows in one workspace. A
+workspace or object that the caller cannot see is a generic `404`. The runner reads the
+membership again inside the write transaction. Metrics, units, roles, settings and user
+accounts are platform data, and all workspaces of a deployment share them.
 
-fermPlot already separates data by workspace (`docs/contracts/workspace-ownership.md`).
-Every table a workspace owns directly has a `workspace_id` column that is never null, composite
-foreign keys on (id, `workspace_id`) keep linked rows in one workspace, a workspace or
-object the caller cannot see answers a generic `404`, and the workspace runner re-reads
-membership inside the write transaction. Metrics, units, roles, settings and user accounts
-are platform data, global to the deployment. PostgreSQL row-level security is not used.
-
-The open question was whether these protections are meant to hold between teams of one
-organisation or between organisations that share a database. The second needs more:
-platform data that one customer may not change for another, row-level security as a
-second line behind the application, and per-tenant limits. Nothing in the product asked
-for it, and the one running deployment, alpha, serves one organisation's synthetic data.
+No document said whether these protections must hold between teams of one organization or
+between organizations that share one database. The second case needs more: platform data
+that one customer cannot change for another, row-level security behind the application
+checks, and limits for each customer. No customer asked for it.
 
 ## Decision
 
-- A deployment serves one organisation. Its workspaces are teams inside that
-  organisation. Platform data, platform admins and user accounts belong to the
-  organisation as a whole.
-- The workspace boundary stays as it is: the `workspace_id` columns, the composite
-  foreign keys and lineage triggers in the database, the generic `404` and the live
-  membership check are kept.
-- Protections against mutually hostile tenants are not extended. Row-level security,
-  per-tenant platform data and per-tenant resource limits are not built.
-- A hosted service runs one database per customer. That needs no change to the
-  open-source core: each customer is one deployment.
-- A pooled database shared by several customers stays reachable, because every directly
-  owned table keeps its workspace column and the composite foreign keys still hold.
+- A deployment serves one organization. Its workspaces are teams of that organization.
+  Platform data, platform admins and user accounts belong to the whole deployment.
+- The workspace boundary stays: the workspace columns, the composite foreign keys and
+  the lineage triggers, the generic `404` and the membership check in the transaction.
+- fermPlot does not add protection against organizations that do not trust each other.
+  It uses no row-level security, no platform data for each customer and no limits for
+  each customer.
+- A hosted service gives each customer its own deployment and database. The open-source
+  code does not change for it.
+- Each table that a workspace owns directly keeps its workspace column, so a database
+  shared by several customers stays possible later.
 
-## Rejected alternatives
+Rule: `docs/contracts/workspace-ownership.md`, "Boundary".
 
-- **Harden for pooled multi-tenancy now.** Row-level security on every owned table, a
-  tenant above the workspace, and per-tenant platform data. It costs work on every table
-  and every global write for customers who do not exist, and one database per customer
-  gives the same isolation with none of it.
-- **Drop the workspace columns.** One organisation per deployment does not make teams
-  unnecessary, and removing the owner column would close the route to a pooled database
-  for good.
+## Rejected options
+
+- **Prepare one shared database for many customers now.** It needs row-level security,
+  a customer level above the workspace, and platform data for each customer. That is work
+  on every table and every platform write for customers who do not exist. One database
+  for each customer gives the same separation without it.
+- **Remove the workspace columns.** One organization still has teams. Without the workspace
+  column, a shared database would need a migration of each table that a workspace owns.
 
 ## What would show it wrong
 
-- A concrete plan to run one shared database for customers who do not trust each other.
-  Then the hardening rejected above is the work, starting with row-level security on the
-  tables that carry `workspace_id`.
+- A plan to run one database for customers who do not trust each other. Then the work
+  rejected above starts, with row-level security on the tables that have a workspace
+  column.
 
-## Reversibility
+## Cost to reverse
 
-High in the direction of more isolation. The owner columns and composite foreign keys are
-kept, so a pooled database adds a tenant layer above them without a data migration of the
-owned tables. Platform data is the expensive part: metrics, units and settings are
-global, and making them per-tenant reaches every catalogue read.
+Low toward more separation. The workspace columns and the composite foreign keys stay,
+so a customer level needs no migration of the private data. Platform data is the
+expensive part: a copy of the catalog and the settings for each customer changes every
+read of them.
