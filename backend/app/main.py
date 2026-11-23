@@ -22,6 +22,7 @@ from app.api.endpoints import (
     activity,
     api_tokens,
     analysis,
+    artifact_requests,
     artifact_templates,
     artifacts,
     boards,
@@ -44,6 +45,7 @@ from app.api.endpoints import (
     experiment_moves,
     experiment_lifecycle,
     experiment_responses,
+    experiment_response_history,
     experiment_references,
     growth_suggestion,
     response_input_discovery,
@@ -66,8 +68,9 @@ from app.api.endpoints import (
     upload,
     users,
 )
+from app.api.command_routes import declare_idempotency_keys
 from app.api.nul_characters import refuse_nul_characters
-from app.api.refusals import UNPROCESSABLE, refusal_handler, refusal_response
+from app.api.refusals import UNPROCESSABLE, declare_bodies, refusal_handler, refusal_response
 from app.core.access_log import install_access_log_redaction
 from app.core.auth_config import get_auth_mode
 from app.core.capabilities import configured_capabilities
@@ -159,22 +162,20 @@ def _declare_body_parse_refusal(document: dict) -> None:
                 continue
             multipart = "multipart/form-data" in operation["requestBody"]["content"]
             name = "MultipartParseError" if multipart else "BodyParseError"
-            reference = {"$ref": f"#/components/schemas/{name}"}
-            response = operation["responses"].setdefault(
-                "400", {"description": "The request body cannot be parsed"}
+            declare_bodies(
+                operation,
+                400,
+                "The request body cannot be parsed",
+                {"$ref": f"#/components/schemas/{name}"},
             )
-            media = response.setdefault("content", {}).setdefault("application/json", {})
-            if "schema" not in media:
-                media["schema"] = reference
-                continue
-            branches = media["schema"].get("anyOf", [media["schema"]])
-            media["schema"] = {"anyOf": [*branches, reference]}
 
 
 def _openapi() -> dict:
     """Declare the body-parse refusal any route with a body can answer beside FastAPI's own."""
     if app.openapi_schema is None:
-        _declare_body_parse_refusal(FastAPI.openapi(app))
+        document = FastAPI.openapi(app)
+        _declare_body_parse_refusal(document)
+        declare_idempotency_keys(app.routes, document)
     return app.openapi_schema
 
 
@@ -323,12 +324,14 @@ app.include_router(experiment_design.router, prefix="/api", tags=["experiments"]
 app.include_router(experiment_membership.router, prefix="/api", tags=["experiments"])
 app.include_router(experiment_lifecycle.router, prefix="/api", tags=["experiments"])
 app.include_router(experiment_responses.router, prefix="/api", tags=["experiments"])
+app.include_router(experiment_response_history.router, prefix="/api", tags=["experiments"])
 app.include_router(experiment_references.router, prefix="/api", tags=["experiments"])
 app.include_router(response_input_discovery.router, prefix="/api", tags=["experiments"])
 app.include_router(response_preview.router, prefix="/api", tags=["experiments"])
 app.include_router(runs.router, prefix="/api", tags=["runs"])
 app.include_router(scientific_queries.router, prefix="/api", tags=["scientific-queries"])
 app.include_router(artifacts.router, prefix="/api", tags=["artifacts"])
+app.include_router(artifact_requests.router, prefix="/api", tags=["artifacts"])
 app.include_router(boards.router, prefix="/api", tags=["boards"])
 app.include_router(artifact_templates.router, prefix="/api", tags=["templates"])
 app.include_router(report_publications.router, prefix="/api", tags=["reports"])

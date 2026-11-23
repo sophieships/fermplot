@@ -299,6 +299,21 @@ def test_a_declaration_without_an_idempotency_key_is_refused(client, headers):
     assert _untouched(source_id, DECLARE)
 
 
+def test_a_withdrawal_without_an_idempotency_key_is_refused(client, headers):
+    source_id = _source()
+    assert _declare(client, headers, source_id).status_code == 200
+    declared = _alignment(source_id)
+
+    response = client.delete(f"/api/data-sources/{source_id}/clock-alignment", headers=headers)
+
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"] == {"code": "idempotency_key_required"}
+    assert _alignment(source_id).id == declared.id
+    assert _revision(source_id) == 1
+    assert len(_audits(source_id)) == 1
+    assert _receipts(WITHDRAW) == []
+
+
 def _run_of(source_id: UUID) -> UUID:
     with SessionLocal() as db:
         return db.get(DataSource, source_id).run_id

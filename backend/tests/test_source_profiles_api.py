@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.core.digests import sha256_hex
 from app.core.layout_profile.grammar import canonical_json, parse_profile
 from app.db.database import engine
+from app.kernel.wire import REPLAYED_HEADER
 from app.models.domain import AuditLog
 from tests.delegated_fixtures import _bearer, _mint, delegated as delegated
 from tests.layout_profile_fixtures import HOURS, SAMPLE_CODE, analyte, document, value
@@ -165,6 +166,25 @@ def test_the_example_staged_again_approves_and_other_bytes_do_not(profiling, cli
         preview_digest=revision["preview_digest"], source_file_id=again,
     )
     assert approved.status_code == 200, approved.text
+
+
+def test_an_approval_without_a_key_commits_and_its_keyless_repeat_is_refused(profiling, client):
+    headers = profiling.session()
+    staged_id = _staged(client, headers, "reader.csv", PLAIN_CSV)
+    profile_id = _propose(client, headers, staged_id).json()["result"]["id"]
+    revision = _profile(client, headers, profile_id)["revisions"][0]
+    url = f"/api/source-profiles/{profile_id}/revisions/{revision['id']}/approve"
+    body = {"preview_digest": revision["preview_digest"], "source_file_id": staged_id}
+
+    approved = client.post(url, json=body, headers=headers)
+    again = client.post(url, json=body, headers=headers)
+
+    assert approved.status_code == 200, approved.text
+    assert REPLAYED_HEADER not in approved.headers
+    assert approved.json()["result"]["id"] == revision["id"]
+    assert approved.json()["idempotency_key"]
+    assert (again.status_code, _code(again)) == (409, "source_profile_revision_decided")
+    assert _profile(client, headers, profile_id)["revisions"][0]["state"] == "approved"
 
 
 @pytest.mark.parametrize(

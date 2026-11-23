@@ -20,7 +20,7 @@ from app.core.authorization import (
     scope_workspace_query,
     workspace_not_found,
 )
-from app.core.commands import require_idempotency_key
+from app.core.commands import optional_idempotency_key, require_idempotency_key
 from app.core.ingestion_status import INGESTION_FAILED, IngestionJobOrigin, IngestionJobStatus
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
@@ -417,7 +417,7 @@ def retry_ingestion_job(
     request: Request,
     response: Response,
     job_id: str,
-    key: str = Depends(require_idempotency_key),
+    key: str | None = Depends(optional_idempotency_key),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
 ):

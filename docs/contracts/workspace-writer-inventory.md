@@ -74,11 +74,14 @@ The budget is `COMMAND_STATEMENT_TIMEOUT_MS` (default 15 s) and `COMMAND_LOCK_TI
 (default 5 s). A lock or statement timeout, a deadlock or an exhausted budget rolls back
 and answers `409 command_busy` with `Retry-After: 1`.
 
-Every workspace write requires `Idempotency-Key` (`require_idempotency_key`,
-`app/core/commands.py`): absent is `422 idempotency_key_required`, malformed is
-`422 idempotency_key_invalid`, both before anything is written. Delegated-credential
-revocation is the exception; its key is the credential id, so a repeat replays the first
-revocation.
+A workspace write that creates an object, or whose repeat could store what the first
+request did not, requires `Idempotency-Key` (`require_idempotency_key`,
+`app/core/commands.py`): absent is `422 idempotency_key_required`. Any other write takes
+`optional_idempotency_key`, and the runner mints the key of a request sent without one
+(`docs/contracts/conventions.md`, "Idempotency keys"). Malformed is
+`422 idempotency_key_invalid` on both. Each refusal comes before anything is written.
+Delegated-credential revocation takes no header; its key is the credential id, so a
+repeat replays the first revocation.
 
 `run_queue_command` turns a violation of `uq_ingestion_jobs_active_source` into
 `409 ingestion_already_active` after the rollback. Ingestion retry and reprocess, remap

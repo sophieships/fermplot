@@ -1,6 +1,7 @@
 """Render domain refusals as HTTP responses, and declare the bodies they answer with."""
 
 from collections import defaultdict
+from collections.abc import Mapping
 from typing import Annotated, Any, Literal, NotRequired, TypedDict, cast
 
 from fastapi import Request
@@ -75,15 +76,27 @@ def coded_refusal(code: str, **fields: dict[str, object]) -> dict[str, object]:
     }
 
 
-def _refused(detail: dict[str, object]) -> dict[str, object]:
+def refusal_body(detail: dict[str, object]) -> dict[str, object]:
+    """Describe the response body that carries this refusal detail."""
     return {"type": "object", "required": ["detail"], "properties": {"detail": detail}}
+
+
+def declare_bodies(
+    operation: dict[str, Any], status_code: int, description: str, *bodies: Mapping[str, object]
+) -> None:
+    """Add these bodies to the ones an OpenAPI operation already declares for a status."""
+    response = operation["responses"].setdefault(str(status_code), {"description": description})
+    media = response.setdefault("content", {}).setdefault("application/json", {})
+    declared = media["schema"].get("anyOf", [media["schema"]]) if "schema" in media else []
+    branches = [*declared, *bodies]
+    media["schema"] = branches[0] if len(branches) == 1 else {"anyOf": branches}
 
 
 def refusal_responses(
     status_code: int, description: str, *details: dict[str, object]
 ) -> dict[int | str, dict[str, Any]]:
     """Declare a refusal status whose body's ``detail`` is one of these."""
-    schema = {"anyOf": [_refused(detail) for detail in details]}
+    schema = {"anyOf": [refusal_body(detail) for detail in details]}
     return {
         status_code: {
             "description": description,
@@ -122,7 +135,7 @@ def validation_responses(*details: dict[str, object]) -> dict[int | str, dict[st
     A code these details name validates only against them, never as a bare coded refusal,
     and a body validates against one detail of its code at most.
     """
-    refusals = [_refused(detail) for detail in _one_variant_each(details)]
+    refusals = [refusal_body(detail) for detail in _one_variant_each(details)]
     codes = sorted({_declared_code(detail) for detail in details})
     unprocessable = {"$ref": f"#/components/schemas/{UnprocessableContent.__name__}"}
     undeclared = {"properties": {"detail": {"properties": {"code": {"not": {"enum": codes}}}}}}

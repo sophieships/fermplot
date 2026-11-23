@@ -9854,6 +9854,46 @@
         "title": "HeadingNode",
         "type": "object"
       },
+      "IdempotencyKeyInvalid": {
+        "properties": {
+          "detail": {
+            "properties": {
+              "code": {
+                "const": "idempotency_key_invalid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "code"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "type": "object"
+      },
+      "IdempotencyKeyRequired": {
+        "properties": {
+          "detail": {
+            "properties": {
+              "code": {
+                "const": "idempotency_key_required",
+                "type": "string"
+              }
+            },
+            "required": [
+              "code"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "type": "object"
+      },
       "IgnoreRule": {
         "additionalProperties": false,
         "description": "The channel is not wanted: it keeps its raw rows and normalises to nothing.",
@@ -30935,7 +30975,6 @@
                                 "code": {
                                   "not": {
                                     "enum": [
-                                      "idempotency_key_invalid",
                                       "unknown_role"
                                     ]
                                   }
@@ -30945,26 +30984,6 @@
                           }
                         }
                       ]
-                    },
-                    {
-                      "properties": {
-                        "detail": {
-                          "properties": {
-                            "code": {
-                              "const": "idempotency_key_invalid",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "code"
-                          ],
-                          "type": "object"
-                        }
-                      },
-                      "required": [
-                        "detail"
-                      ],
-                      "type": "object"
                     },
                     {
                       "properties": {
@@ -30989,6 +31008,9 @@
                         "detail"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
                     }
                   ]
                 }
@@ -31524,7 +31546,7 @@
           {
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
               "anyOf": [
                 {
@@ -31573,7 +31595,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnprocessableContent"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
                 }
               }
             },
@@ -32076,7 +32108,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnprocessableContent"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
                 }
               }
             },
@@ -32406,7 +32445,7 @@
           {
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
               "anyOf": [
                 {
@@ -32455,7 +32494,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnprocessableContent"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
                 }
               }
             },
@@ -32773,7 +32822,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnprocessableContent"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
                 }
               }
             },
@@ -32868,7 +32924,7 @@
           {
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
               "anyOf": [
                 {
@@ -32917,7 +32973,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnprocessableContent"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
                 }
               }
             },
@@ -33131,7 +33197,7 @@
           {
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
               "anyOf": [
                 {
@@ -33180,7 +33246,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnprocessableContent"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
                 }
               }
             },
@@ -34128,7 +34204,7 @@
           {
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
               "anyOf": [
                 {
@@ -34177,7 +34253,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnprocessableContent"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
                 }
               }
             },
@@ -34411,7 +34497,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnprocessableContent"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
                 }
               }
             },
@@ -34535,7 +34628,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnprocessableContent"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
                 }
               }
             },
@@ -34630,7 +34730,7 @@
           {
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
               "anyOf": [
                 {
@@ -34679,7 +34779,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnprocessableContent"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
                 }
               }
             },
@@ -34922,7 +35032,7 @@
           {
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
               "anyOf": [
                 {
@@ -34979,7 +35089,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnprocessableContent"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
                 }
               }
             },
@@ -35058,7 +35178,7 @@
           {
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
               "anyOf": [
                 {
@@ -35107,7 +35227,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnprocessableContent"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
                 }
               }
             },
@@ -35176,7 +35306,7 @@
           {
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
               "anyOf": [
                 {
@@ -35225,7 +35355,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnprocessableContent"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
                 }
               }
             },
@@ -35294,7 +35434,7 @@
           {
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
               "anyOf": [
                 {
@@ -35452,6 +35592,12 @@
                         "detail"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
                     }
                   ]
                 }
@@ -35522,7 +35668,7 @@
           {
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
               "anyOf": [
                 {
@@ -35571,7 +35717,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnprocessableContent"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
                 }
               }
             },
@@ -35640,7 +35796,7 @@
           {
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
               "anyOf": [
                 {
@@ -35689,7 +35845,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnprocessableContent"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
                 }
               }
             },
@@ -35758,7 +35924,7 @@
           {
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
               "anyOf": [
                 {
@@ -35807,7 +35973,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnprocessableContent"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
                 }
               }
             },
@@ -35886,7 +36062,7 @@
           {
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
               "anyOf": [
                 {
@@ -35935,7 +36111,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnprocessableContent"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
                 }
               }
             },
@@ -36014,7 +36200,7 @@
           {
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
               "anyOf": [
                 {
@@ -36126,67 +36312,13 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "allOf": [
-                        {
-                          "$ref": "#/components/schemas/UnprocessableContent"
-                        },
-                        {
-                          "properties": {
-                            "detail": {
-                              "properties": {
-                                "code": {
-                                  "not": {
-                                    "enum": [
-                                      "idempotency_key_invalid",
-                                      "idempotency_key_required"
-                                    ]
-                                  }
-                                }
-                              }
-                            }
-                          }
-                        }
-                      ]
+                      "$ref": "#/components/schemas/UnprocessableContent"
                     },
                     {
-                      "properties": {
-                        "detail": {
-                          "properties": {
-                            "code": {
-                              "const": "idempotency_key_required",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "code"
-                          ],
-                          "type": "object"
-                        }
-                      },
-                      "required": [
-                        "detail"
-                      ],
-                      "type": "object"
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
                     },
                     {
-                      "properties": {
-                        "detail": {
-                          "properties": {
-                            "code": {
-                              "const": "idempotency_key_invalid",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "code"
-                          ],
-                          "type": "object"
-                        }
-                      },
-                      "required": [
-                        "detail"
-                      ],
-                      "type": "object"
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
                     }
                   ]
                 }
@@ -36267,7 +36399,7 @@
           {
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
               "anyOf": [
                 {
@@ -36299,7 +36431,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnprocessableContent"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
                 }
               }
             },
@@ -36376,7 +36518,7 @@
           {
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
               "anyOf": [
                 {
@@ -36470,6 +36612,12 @@
                         "detail"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
                     }
                   ]
                 }
@@ -37123,7 +37271,7 @@
           {
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
               "anyOf": [
                 {
@@ -37172,7 +37320,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnprocessableContent"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
                 }
               }
             },
@@ -37365,7 +37523,7 @@
           {
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
               "anyOf": [
                 {
@@ -37414,7 +37572,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnprocessableContent"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
                 }
               }
             },
@@ -37772,7 +37940,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnprocessableContent"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
                 }
               }
             },
@@ -38442,7 +38617,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnprocessableContent"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
                 }
               }
             },
@@ -38700,7 +38882,7 @@
           {
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
               "anyOf": [
                 {
@@ -38749,7 +38931,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnprocessableContent"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
                 }
               }
             },
@@ -38844,7 +39036,7 @@
           {
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
               "anyOf": [
                 {
@@ -38893,7 +39085,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnprocessableContent"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
                 }
               }
             },
@@ -39772,7 +39974,7 @@
           {
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
               "anyOf": [
                 {
@@ -39821,7 +40023,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnprocessableContent"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
                 }
               }
             },
@@ -40389,7 +40601,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnprocessableContent"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
                 }
               }
             },
@@ -40550,7 +40769,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnprocessableContent"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
                 }
               }
             },
@@ -41642,7 +41868,7 @@
           {
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
               "anyOf": [
                 {
@@ -41691,7 +41917,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnprocessableContent"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
                 }
               }
             },
@@ -41898,7 +42134,7 @@
           {
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
               "anyOf": [
                 {
@@ -41947,7 +42183,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnprocessableContent"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
                 }
               }
             },
@@ -42042,7 +42288,7 @@
           {
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
               "anyOf": [
                 {
@@ -42091,7 +42337,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnprocessableContent"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
                 }
               }
             },
@@ -42454,7 +42710,7 @@
           {
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
               "anyOf": [
                 {
@@ -42503,7 +42759,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnprocessableContent"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
                 }
               }
             },
@@ -42657,7 +42923,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnprocessableContent"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
                 }
               }
             },
@@ -43064,7 +43337,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnprocessableContent"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
                 }
               }
             },
@@ -43310,7 +43590,7 @@
           {
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
               "anyOf": [
                 {
@@ -43339,7 +43619,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnprocessableContent"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
                 }
               }
             },
@@ -43537,7 +43827,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnprocessableContent"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
                 }
               }
             },
@@ -43616,7 +43913,7 @@
           {
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
               "anyOf": [
                 {
@@ -43665,7 +43962,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnprocessableContent"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
                 }
               }
             },
@@ -43800,7 +44107,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnprocessableContent"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
                 }
               }
             },
@@ -45413,7 +45727,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnprocessableContent"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
                 }
               }
             },
@@ -46756,7 +47077,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnprocessableContent"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
                 }
               }
             },
@@ -47045,7 +47373,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnprocessableContent"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
                 }
               }
             },
@@ -48125,7 +48460,7 @@
           {
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
               "anyOf": [
                 {
@@ -48174,7 +48509,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnprocessableContent"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
                 }
               }
             },
@@ -48945,7 +49290,7 @@
           {
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
               "anyOf": [
                 {
@@ -49077,6 +49422,12 @@
                         "detail"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
                     }
                   ]
                 }
@@ -49299,6 +49650,9 @@
                         "detail"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
                     }
                   ]
                 }
@@ -49520,7 +49874,7 @@
           {
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
               "anyOf": [
                 {
@@ -49627,6 +49981,12 @@
                         "detail"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
                     }
                   ]
                 }
@@ -49913,7 +50273,7 @@
           {
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
               "anyOf": [
                 {
@@ -49962,7 +50322,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnprocessableContent"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
                 }
               }
             },
@@ -50582,7 +50952,7 @@
           {
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
               "anyOf": [
                 {
@@ -50877,6 +51247,12 @@
                         "detail"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
                     }
                   ]
                 }
@@ -51727,7 +52103,7 @@
           {
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
               "anyOf": [
                 {
@@ -51887,8 +52263,6 @@
                                 "code": {
                                   "not": {
                                     "enum": [
-                                      "idempotency_key_invalid",
-                                      "idempotency_key_required",
                                       "invalid_source_file_request",
                                       "layout_workbook_format_unsupported",
                                       "source_file_type_unsupported"
@@ -51907,46 +52281,6 @@
                           "properties": {
                             "code": {
                               "const": "invalid_source_file_request",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "code"
-                          ],
-                          "type": "object"
-                        }
-                      },
-                      "required": [
-                        "detail"
-                      ],
-                      "type": "object"
-                    },
-                    {
-                      "properties": {
-                        "detail": {
-                          "properties": {
-                            "code": {
-                              "const": "idempotency_key_required",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "code"
-                          ],
-                          "type": "object"
-                        }
-                      },
-                      "required": [
-                        "detail"
-                      ],
-                      "type": "object"
-                    },
-                    {
-                      "properties": {
-                        "detail": {
-                          "properties": {
-                            "code": {
-                              "const": "idempotency_key_invalid",
                               "type": "string"
                             }
                           },
@@ -52015,6 +52349,12 @@
                         "detail"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
                     }
                   ]
                 }
@@ -52365,8 +52705,6 @@
                                 "code": {
                                   "not": {
                                     "enum": [
-                                      "idempotency_key_invalid",
-                                      "idempotency_key_required",
                                       "invalid_source_file_request"
                                     ]
                                   }
@@ -52398,44 +52736,7 @@
                       "type": "object"
                     },
                     {
-                      "properties": {
-                        "detail": {
-                          "properties": {
-                            "code": {
-                              "const": "idempotency_key_required",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "code"
-                          ],
-                          "type": "object"
-                        }
-                      },
-                      "required": [
-                        "detail"
-                      ],
-                      "type": "object"
-                    },
-                    {
-                      "properties": {
-                        "detail": {
-                          "properties": {
-                            "code": {
-                              "const": "idempotency_key_invalid",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "code"
-                          ],
-                          "type": "object"
-                        }
-                      },
-                      "required": [
-                        "detail"
-                      ],
-                      "type": "object"
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
                     }
                   ]
                 }
@@ -53959,7 +54260,7 @@
           {
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
               "anyOf": [
                 {
@@ -54564,6 +54865,12 @@
                         "detail"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
                     }
                   ]
                 }
@@ -54838,7 +55145,7 @@
           {
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
               "anyOf": [
                 {
@@ -55033,8 +55340,6 @@
                                   "not": {
                                     "enum": [
                                       "channel_rule_invalid",
-                                      "idempotency_key_invalid",
-                                      "idempotency_key_required",
                                       "invalid_source_profile_request",
                                       "layout_profile_invalid"
                                     ]
@@ -55052,46 +55357,6 @@
                           "properties": {
                             "code": {
                               "const": "invalid_source_profile_request",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "code"
-                          ],
-                          "type": "object"
-                        }
-                      },
-                      "required": [
-                        "detail"
-                      ],
-                      "type": "object"
-                    },
-                    {
-                      "properties": {
-                        "detail": {
-                          "properties": {
-                            "code": {
-                              "const": "idempotency_key_required",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "code"
-                          ],
-                          "type": "object"
-                        }
-                      },
-                      "required": [
-                        "detail"
-                      ],
-                      "type": "object"
-                    },
-                    {
-                      "properties": {
-                        "detail": {
-                          "properties": {
-                            "code": {
-                              "const": "idempotency_key_invalid",
                               "type": "string"
                             }
                           },
@@ -55278,6 +55543,12 @@
                         "detail"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
                     }
                   ]
                 }
@@ -55492,7 +55763,7 @@
           {
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
               "anyOf": [
                 {
@@ -55687,8 +55958,6 @@
                                   "not": {
                                     "enum": [
                                       "channel_rule_invalid",
-                                      "idempotency_key_invalid",
-                                      "idempotency_key_required",
                                       "invalid_source_profile_request",
                                       "layout_profile_invalid",
                                       "library_rules_unresolved"
@@ -55707,46 +55976,6 @@
                           "properties": {
                             "code": {
                               "const": "invalid_source_profile_request",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "code"
-                          ],
-                          "type": "object"
-                        }
-                      },
-                      "required": [
-                        "detail"
-                      ],
-                      "type": "object"
-                    },
-                    {
-                      "properties": {
-                        "detail": {
-                          "properties": {
-                            "code": {
-                              "const": "idempotency_key_required",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "code"
-                          ],
-                          "type": "object"
-                        }
-                      },
-                      "required": [
-                        "detail"
-                      ],
-                      "type": "object"
-                    },
-                    {
-                      "properties": {
-                        "detail": {
-                          "properties": {
-                            "code": {
-                              "const": "idempotency_key_invalid",
                               "type": "string"
                             }
                           },
@@ -55988,6 +56217,12 @@
                         "detail"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
                     }
                   ]
                 }
@@ -56337,8 +56572,6 @@
                                 "code": {
                                   "not": {
                                     "enum": [
-                                      "idempotency_key_invalid",
-                                      "idempotency_key_required",
                                       "invalid_source_profile_request"
                                     ]
                                   }
@@ -56370,44 +56603,7 @@
                       "type": "object"
                     },
                     {
-                      "properties": {
-                        "detail": {
-                          "properties": {
-                            "code": {
-                              "const": "idempotency_key_required",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "code"
-                          ],
-                          "type": "object"
-                        }
-                      },
-                      "required": [
-                        "detail"
-                      ],
-                      "type": "object"
-                    },
-                    {
-                      "properties": {
-                        "detail": {
-                          "properties": {
-                            "code": {
-                              "const": "idempotency_key_invalid",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "code"
-                          ],
-                          "type": "object"
-                        }
-                      },
-                      "required": [
-                        "detail"
-                      ],
-                      "type": "object"
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
                     }
                   ]
                 }
@@ -56504,7 +56700,7 @@
           {
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
               "anyOf": [
                 {
@@ -56729,8 +56925,6 @@
                                   "not": {
                                     "enum": [
                                       "channel_rule_invalid",
-                                      "idempotency_key_invalid",
-                                      "idempotency_key_required",
                                       "invalid_source_profile_request",
                                       "layout_profile_invalid"
                                     ]
@@ -56748,46 +56942,6 @@
                           "properties": {
                             "code": {
                               "const": "invalid_source_profile_request",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "code"
-                          ],
-                          "type": "object"
-                        }
-                      },
-                      "required": [
-                        "detail"
-                      ],
-                      "type": "object"
-                    },
-                    {
-                      "properties": {
-                        "detail": {
-                          "properties": {
-                            "code": {
-                              "const": "idempotency_key_required",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "code"
-                          ],
-                          "type": "object"
-                        }
-                      },
-                      "required": [
-                        "detail"
-                      ],
-                      "type": "object"
-                    },
-                    {
-                      "properties": {
-                        "detail": {
-                          "properties": {
-                            "code": {
-                              "const": "idempotency_key_invalid",
                               "type": "string"
                             }
                           },
@@ -56974,6 +57128,12 @@
                         "detail"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
                     }
                   ]
                 }
@@ -57474,8 +57634,6 @@
                                 "code": {
                                   "not": {
                                     "enum": [
-                                      "idempotency_key_invalid",
-                                      "idempotency_key_required",
                                       "invalid_source_profile_request"
                                     ]
                                   }
@@ -57507,44 +57665,7 @@
                       "type": "object"
                     },
                     {
-                      "properties": {
-                        "detail": {
-                          "properties": {
-                            "code": {
-                              "const": "idempotency_key_required",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "code"
-                          ],
-                          "type": "object"
-                        }
-                      },
-                      "required": [
-                        "detail"
-                      ],
-                      "type": "object"
-                    },
-                    {
-                      "properties": {
-                        "detail": {
-                          "properties": {
-                            "code": {
-                              "const": "idempotency_key_invalid",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "code"
-                          ],
-                          "type": "object"
-                        }
-                      },
-                      "required": [
-                        "detail"
-                      ],
-                      "type": "object"
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
                     }
                   ]
                 }
@@ -57738,8 +57859,6 @@
                                 "code": {
                                   "not": {
                                     "enum": [
-                                      "idempotency_key_invalid",
-                                      "idempotency_key_required",
                                       "invalid_source_profile_request"
                                     ]
                                   }
@@ -57771,44 +57890,7 @@
                       "type": "object"
                     },
                     {
-                      "properties": {
-                        "detail": {
-                          "properties": {
-                            "code": {
-                              "const": "idempotency_key_required",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "code"
-                          ],
-                          "type": "object"
-                        }
-                      },
-                      "required": [
-                        "detail"
-                      ],
-                      "type": "object"
-                    },
-                    {
-                      "properties": {
-                        "detail": {
-                          "properties": {
-                            "code": {
-                              "const": "idempotency_key_invalid",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "code"
-                          ],
-                          "type": "object"
-                        }
-                      },
-                      "required": [
-                        "detail"
-                      ],
-                      "type": "object"
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
                     }
                   ]
                 }
@@ -58029,7 +58111,7 @@
           {
             "in": "header",
             "name": "Idempotency-Key",
-            "required": false,
+            "required": true,
             "schema": {
               "anyOf": [
                 {
@@ -58078,7 +58160,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UnprocessableContent"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/UnprocessableContent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    }
+                  ]
                 }
               }
             },
@@ -58497,22 +58589,6 @@
         "parameters": [
           {
             "in": "header",
-            "name": "Idempotency-Key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
-            }
-          },
-          {
-            "in": "header",
             "name": "If-Match",
             "required": false,
             "schema": {
@@ -58573,6 +58649,22 @@
                 }
               ],
               "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
             }
           }
         ],
@@ -59146,6 +59238,12 @@
                         "detail"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
                     }
                   ]
                 }

@@ -402,23 +402,40 @@ def test_an_invalid_idempotency_key_is_refused(client, headers):
     assert _row(mapping_id)["is_confirmed"] is False
 
 
-@pytest.mark.parametrize("write", ["update", "confirm"])
-def test_a_mapping_write_without_an_idempotency_key_is_refused(client, headers, write):
+def test_an_update_without_an_idempotency_key_is_refused(client, headers):
     mapping_id = seed_mapping()
     before = _row(mapping_id)
 
-    response = (
-        client.patch(
-            f"/api/metric-mappings/{mapping_id}",
-            json={"measurement_type_code": "glucose"},
-            headers=headers,
-        )
-        if write == "update"
-        else client.post(f"/api/metric-mappings/{mapping_id}/confirm", headers=headers)
+    response = client.patch(
+        f"/api/metric-mappings/{mapping_id}",
+        json={"measurement_type_code": "glucose", "resolution_method": "exact"},
+        headers=headers,
     )
 
     assert response.status_code == 422, response.text
     assert response.json()["detail"] == {"code": "idempotency_key_required"}
     assert _row(mapping_id) == before
     assert _audits(mapping_id) == []
-    assert _receipts(f"metric_mapping.{write}") == []
+    assert _receipts("metric_mapping.update") == []
+
+
+def test_a_confirmation_without_an_idempotency_key_commits_and_its_repeat_changes_nothing(
+    client, headers
+):
+    mapping_id = seed_mapping()
+    path = f"/api/metric-mappings/{mapping_id}/confirm"
+
+    first = client.post(path, headers=headers)
+    repeat = client.post(path, headers=headers)
+
+    assert first.status_code == 200, first.text
+    assert repeat.status_code == 200, repeat.text
+    assert REPLAYED_HEADER not in repeat.headers
+    receipts = _receipts("metric_mapping.confirm")
+    assert {str(receipt.id) for receipt in receipts} == {
+        first.headers[RECEIPT_ID_HEADER],
+        repeat.headers[RECEIPT_ID_HEADER],
+    }
+    assert all(receipt.result_id == mapping_id for receipt in receipts)
+    assert _row(mapping_id)["is_confirmed"] is True
+    assert len(_audits(mapping_id)) == 1

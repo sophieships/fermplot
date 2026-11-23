@@ -182,7 +182,7 @@ class CommandRequest:
     """Identity and canonical content of one command as the client sent it."""
 
     operation: str
-    idempotency_key: str
+    idempotency_key: str | None
     path: Mapping[str, Any]
     body: Mapping[str, Any]
     precondition: str | None = None
@@ -270,6 +270,8 @@ def _committed_receipt(
         IdempotencyKeyMismatchError: The key was committed for a different request.
         HTTPException: The credential that committed it no longer covers a replay.
     """
+    if request.idempotency_key is None:
+        return None
     existing = (
         db.query(CommandReceipt)
         .filter(
@@ -439,6 +441,8 @@ def _execute_command(
     Each keeps every other gate, including live authority, visibility, receipt replay,
     precondition and the final credential check.
 
+    A request sent without a key runs under one the runner mints.
+
     Raises:
         IdempotencyKeyMismatchError: The key was committed for a different request.
         CommandBusyError: A lock or statement timeout or a deadlock ended the transaction.
@@ -446,6 +450,8 @@ def _execute_command(
     """
     if capability is None and request.operation not in UNGATED_OPERATIONS:
         raise ValueError(f"{request.operation} must name its capability gate")
+    if request.idempotency_key is None:
+        request = replace(request, idempotency_key=str(uuid4()))
     workspace = active_workspace(actor)
     with command_budget(db, request.operation) as deadline:
         db.execute(

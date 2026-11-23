@@ -8,7 +8,7 @@ from uuid import UUID
 import pytest
 from pydantic import Field, ValidationError
 
-from app.api.endpoints import experiment_responses
+from app.api.endpoints import experiment_response_history
 from app.core.listing import CursorInvalid, OffsetPage, decode_cursor, encode_cursor, escape_like
 from tests.db_doubles import FakeLookupDB, FakeQuery
 
@@ -101,7 +101,7 @@ def test_list_routes_refuse_out_of_range_offsets(path, parameter, offset, api_cl
     actor = principal_factory("admin", workspace_id=IDENTITY, platform_roles=["admin"])
     client = api_client(
         principal=actor, authorization=actor, db=object(), scientific_db=object(), lifespan=False,
-        overrides={experiment_responses._history_visibility: lambda: None},
+        overrides={experiment_response_history._history_visibility: lambda: None},
     )
     response = client.get(
         path.format(id=IDENTITY), params={parameter: offset, "run_id": str(IDENTITY)},

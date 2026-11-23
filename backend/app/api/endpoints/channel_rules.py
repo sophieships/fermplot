@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.api.channel_rules_commands import APPLY_OPERATION, apply_channel_rules
 from app.api.ingestion_queue import ingestion_command
-from app.api.refusals import coded_refusal, refusal_responses, validation_responses
+from app.api.refusals import coded_refusal, refusal_responses
 from app.core.auth import require_auth
 from app.core.authorization import active_workspace, require_workspace_technician
 from app.core.commands import require_idempotency_key
@@ -35,9 +35,6 @@ _RESPONSES = {
         "The source or the revision refuses the rules, the source has active ingestion work, "
         "or the key was reused",
         _CODED,
-    ),
-    **validation_responses(
-        coded_refusal("idempotency_key_required"), coded_refusal("idempotency_key_invalid")
     ),
 }
 

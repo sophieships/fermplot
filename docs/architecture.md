@@ -129,7 +129,7 @@ Decision: ADR-0001.
 
 ## Writes: the receipt
 
-Every workspace write carries an idempotency key. The server keeps one receipt per
+Every workspace receipt carries an idempotency key. The server keeps one receipt per
 workspace, principal, operation and key. The sequence below shows what the key buys.
 
 ```mermaid
@@ -149,7 +149,8 @@ sequenceDiagram
 - A retry with the same key and the same body returns the stored receipt and does no work.
 - The same key with a different body is refused. The client made two different changes
   under one key, which is a client bug the server must not guess around.
-- A write with no key is refused with `422 idempotency_key_required`.
+- A write that a retry could apply twice is refused without a key
+  (`422 idempotency_key_required`); for other writes the server mints one.
 - A refusal commits nothing and leaves no receipt. Only accepted writes have receipts.
 
 Decision: ADR-0001 and ADR-0002.

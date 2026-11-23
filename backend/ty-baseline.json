@@ -99,6 +99,14 @@
         "lineCount": 1
       }
     ],
+    "app/api/endpoints/artifact_requests.py": [
+      {
+        "rule": "invalid-argument-type",
+        "startColumn": 8,
+        "endColumn": 68,
+        "lineCount": 1
+      }
+    ],
     "app/api/endpoints/artifacts.py": [
       {
         "rule": "invalid-argument-type",
@@ -116,12 +124,6 @@
         "rule": "invalid-argument-type",
         "startColumn": 12,
         "endColumn": 19,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 8,
-        "endColumn": 68,
         "lineCount": 1
       }
     ],
