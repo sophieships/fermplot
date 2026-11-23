@@ -713,7 +713,7 @@ This supersedes the initial-ingestion exception in the empty replacement amendme
 `remap_metric_reprocess_failed` now allows neither automatic nor operator retry.
 This supersedes that code's transient retry policy above: a caller already received
 a synchronous failure, so later applying that job would contradict its response.
-See the synchronous remap and request replay amendment in `measurement-rw.md`.
+See `measurement-rw.md`, "Metric remap".
 
 
 ## Durable list polling and job statistics amendment (2026-09-05)
@@ -813,7 +813,7 @@ database error outside it rolls the attempt back and records the terminal failur
 the audit event `<job>:<attempt>:failed`. The action records the requester in
 `job.actor`, not the worker. This supersedes the "Synchronous remap retry amendment
 (2026-09-05)": the caller now received a queued receipt, and the job's status reports
-the failure. See the queued remap and reversal amendment in `measurement-rw.md`.
+the failure. See `measurement-rw.md`, "Metric remap".
 
 ## Declared job and upload moves amendment (2026-11-07)
 

@@ -1,541 +1,470 @@
 # Measurement Read/Write Contract
 
-**Status:** Locked on 2026-03-22  
-**Backlog references:** `#197`, `#171`, `#172`, `#173`, `#174`, `#175`, `#184`, `#188`
-
-## Summary
-
-The repo already has a staged flow of raw → normalized → curated measurements. This contract defines which layer is authoritative for each use case, how quality state is stored, and where data corrections execute.
-
-## Decisions
-
-### Canonical read surfaces
-
-- **Run detail:** read channel rows with point overrides applied
-- **Comparison and bulk data:** read channel rows with point overrides applied
-- **Export:** read channel rows with point overrides applied for user-facing values (`run-data.md`, "Acquisition series and prepared bundles amendment")
-- **Quality review:** read channel rows with point overrides applied ("Quality review listing amendment")
-
-Channel rows with point overrides applied are the public source of truth.
-
-### Canonical mutation surface
-
-- All actual user-facing data corrections execute through one correction service. It addresses a point by its source cell and writes point overrides ("Point overrides").
-- `CurationAction` records intent, history, and audit context around the executed correction.
-- There must not be a second mutation path for change control or curation-specific edits.
-
-### Action semantics
-
-- `mark_invalid`
-  - writes a point override
-  - records a `CurationAction`
-- `remap_metric`
-  - updates `MetricMapping`
-  - reprocesses affected curated rows through the same correction/reprocessing path
-  - records a `CurationAction`
-- `add_deviation_note`
-  - is ledger-only
-  - does not mutate measurement values
-
-### Reversal semantics
-
-- Reversal happens at the correction-service layer, not just by toggling a curation row.
-- A reversal must restore the prior state of each point and record the corresponding audit entries.
-
-### Quality vocabulary
-
-- The only quality enum values are `good`, `suspect`, and `bad`.
-- Interpolation is represented as a validation flag, not a quality enum.
-- The ingestion pipeline and database constraints must be updated to remove `questionable`.
-
-### Shared flag shape
-
-- Persist `validation_flags` as structured objects with this shape:
-  - `{rule, severity, message, params}`
-- `severity` is one of `info`, `warn`, or `error`.
-- Rules may append multiple flags to a measurement.
-- A rule and the duplicate-time check read the points of one group (one acquisition,
-  metric, unit and native time frame) as arrays in time order: time in hours and value
-  in the canonical unit, NaN where the source gave no usable number. They name a flagged
-  point by its position in those arrays, not by source row index, because two columns
-  of one metric put two points of a group on one source row. They never read a stored
-  row; the ingestion pipeline builds the arrays and applies the result.
-
-### Flag propagation
-
-- `MeasurementNormalized` is the authoritative storage location for rule output.
-- Curated read surfaces must expose relevant quality state without inventing a second flag model.
-- The default v1 behavior is:
-  - keep normalized flags on `MeasurementNormalized`
-  - propagate summary quality to curated rows as part of the normalize-to-curate step
-  - expose detailed validation flags through quality-focused APIs or joined read services when needed
-
-### Comparison and bulk-data behavior
-
-- Comparison endpoints should read curated data, not normalized rows directly.
-- Any normalized-data joins used internally for diagnostics must stay behind a service boundary and not redefine the public comparison contract.
-
-## Required downstream behavior
-
-### `#171`
-
-- Extend the validation pipeline beyond min/max checks.
-- Output structured `validation_flags` with the shared shape in this contract.
-
-### `#172`
-
-- Standardize existing `quality` and `validation_flags` fields instead of adding `quality_status` and `quality_reasons`.
-- Expose quality state in retrieval APIs consistently with the curated-read contract.
-
-### `#173`
-
-- Model `CurationAction` as the ledger around the correction service.
-- Store enough context to audit and reverse executable actions.
-
-### `#174`
-
-- Implement curation endpoints only.
-- Do not define `GET /api/audit-logs`; that belongs to `#139`.
-
-### `#175`
-
-- Build bulk comparison reads on curated data.
-- If normalized data is needed for diagnostics, keep that behind an internal service boundary.
-
-### `#188`
-
-- Change control should wrap curated corrections and metric edits in approval workflow.
-- It must reuse the correction service and the metric revision mechanism instead of creating parallel systems.
-
-## Non-goals
-
-- No second public read model for comparison based on normalized rows
-- No duplicate quality storage system
-- No standalone measurement-edit endpoint that bypasses the correction service
-
-## Value-fidelity oracle amendment (2026-09-02)
-
-[`fixtures/value-fidelity/`](fixtures/value-fidelity/) is the canonical
-value-fidelity oracle for the raw, normalized, and curated measurement layers and
-their public run-data and comparison reads. Regeneration must run the committed
-script through the real upload and ingestion pipeline against an explicitly
-selected test database. A change to `expected.json` is permitted only when the
-commit message cites the dated contract amendment that requires the new values.
-
-## Correction identity and replay-on-reprocess amendment (2026-09-02)
-
-Decided 2026-09-02 for issue #685. This section states the target behaviour. The
-schema revision, the replay step, and the fault-injection barrier that enforce it
-land in later commits; until they do, a reprocess still discards corrections and
-this section is the spec those commits must satisfy.
-
-### Stable correction identity
-
-- A point is addressed by its source cell, `(data_source_id, column_name, row_index)`.
-  The curation requests take it as `points` (or `point` for a value edit, with the
-  point's metric and unit, "Value edit guard"), and the quality review listing returns
-  it on every point. A cell that names no stored point
-  of the caller's workspace is a `404`.
-- Every `CurationAction` on points records the cell of each as `target_identity`,
-  `{"kind": "measurement", "primary": {data_source_id, row_index, column_name}}`.
-  The cell is unique within one generation of a data source and names no generation.
-- `time_hours` is never part of the identity, because the strict-origin work
-  rebases it and an identity keyed on it would break on the next backfill.
-- `before_state` and `after_state` hold, for each point, its cell, quality, numeric
-  value and metric. `affected_count` is the number of points. The action response
-  holds no row ids.
-
-### Replay on reprocess
-
-- A reprocess replays every non-reversed action for the data source onto the new
-  generation inside the same scientific transaction, after the canonical
-  generation is replaced and before the job is completed. Points are resolved
-  through `target_identity`. A replayed action writes its point overrides again
-  from its after-state.
-- A correction that waited behind a reprocess of the same data source applies to
-  the new generation when the cell is still there. A value edit also needs the cell's
-  metric and unit to be the ones it names ("Value edit guard").
-- An action that sets a value (`edit_value`, or the `reverse_action` of one) is replayed
-  only when the column of each target cell is on the metric and unit its after-state
-  names. Otherwise it is an orphan with `channel_changed`. A quality mark, a restore and
-  their reversals replay whatever the column's metric or unit.
-- Replay records each action's outcome on the source ("Replay outcomes"). Each
-  replayed action also appends one `curation_replayed` audit event. The audit key
-  is `<job>:<attempt>:<event>:<action>`, so replaying an action again within one
-  attempt leaves one event. The event is required: when its insert fails, the
-  replay fails with the database error, whatever `AUDIT_STRICT` is.
-- `remap_metric` triggers this replay like any other reprocess and reports the
-  replay summary in its result.
-- Reversal of a replayed action resolves the current points through
-  `target_identity`, so the ledger reverses cleanly across generations.
-
-### Orphans
-
-- An action whose target no longer exists in the new generation (the column or
-  row is gone from the re-uploaded file) is an orphan on that data source. Its
-  outcome on the source is `orphaned` ("Replay outcomes"). It is also audited with a
-  `curation_orphaned` event naming the action id, and the job result carries a coded
-  warning listing the orphaned action ids.
-- An orphan is never silently skipped, and a reprocess is never refused because
-  corrections exist. Refusing reprocess while corrections exist (a `409`) is an
-  acceptable interim guard only if replay cannot land before the stable-samples
-  work, and it must not be the end state.
-
-### Replay outcomes
-
-`curation_replay_outcomes` holds one row for each curation action and each data source
-it targets that was reprocessed while the action was applied: the ingestion job of the
-latest such reprocess, `outcome` (`replayed` or `orphaned`) and `orphan_reason`. `orphan_reason` is NULL
-exactly when the action replayed, and otherwise one of the reasons in "Rejected target
-identity amendment". Replay writes the row in the transaction that writes the action's
-overrides, and a later reprocess of the source replaces it. A source not reprocessed
-since the action has no row. A reprocess does not replay a reversed action, so a reversed
-action keeps the rows it had when it was reversed.
-
-The curation history and a reversal read these rows. The audit events stay as evidence;
-no product read uses them (`workspace-writer-inventory.md`, "Audit trail").
-
-The row's `workspace_id` is part of its reference to the action and to the data source,
-and its job is one of the source's jobs, so all four are in one workspace. Deleting the
-action, the source or the job deletes the row.
-
-### Crash boundary
-
-- Replay is inside the science transaction, so a crash after replay and before
-  commit leaves the prior generation and its corrections canonical, and a retry
-  converges to the replayed state with one revision increment. The
-  fault-injection suite gains a barrier at that point when replay lands, and the
-  ingestion-worker contract's barrier count is amended in the same change.
-
-## Empty reprocess amendment (2026-09-04)
-
-"Replay on reprocess" says a reprocess replays every non-reversed action onto the
-new generation after the canonical generation is replaced. That holds for every
-reprocess that replaces a generation, and only those: a reprocess whose staged
-generation curates no rows replaces nothing, so it replays nothing. It aborts
-before the replay lock as a coded permanent input error and the whole attempt
-rolls back, leaving the prior generation, its actions and their resolved targets
-untouched — the actions are neither replayed nor orphaned. See the "Empty
-replacement amendment (2026-09-04)" of `docs/contracts/ingestion-worker.md` for
-the codes and the rolled-back state (#706).
-
-
-## Synchronous remap failure and request replay amendment (2026-09-05)
-
-Metric remaps and their reversals remain synchronous. A reported execution failure
-terminally closes the job: neither the queue worker nor operator retry may apply it
-later, including when the cause was transient. The scientific savepoint rolls back
-before the failed action is committed. A database error outside the handler's
-scientific savepoint rolls back the outer attempt savepoint and records a terminal
-job failure and audit event instead of leaving a poisoned session or a pending job.
-
-The three remap/reversal HTTP endpoints accept an `Idempotency-Key` UUID header.
-Clients retain the same key when retrying one intent, and use a new key for a new
-intent. Keys are scoped to the authenticated principal and selected workspace.
-A repeated key with the same route target and body returns the recorded outcome,
-including the original action identity and run revisions, without executing work or
-advancing revisions. Reusing it for different input returns 409. Concurrent copies
-serialize before execution, and successful and failed outcomes survive a restart in
-the existing append-only audit ledger. A request without a key is a new intent.
-
-
-## Rejected target identity amendment (2026-09-20)
-
-A stored `target_identity` field that does not hold the value its shape requires —
-`primary.data_source_id` that is not a UUID, `primary.row_index` that is not an
-integer or `primary.column_name` that is not a string — is rejected with the field
-and the value named, not resolved to "no target found".
-
-Resolving current targets for a reversal raises a curation validation error whose
-message names the field and the value, so the caller sees a `422` naming what was
-rejected instead of a `404` that reads as a deleted row. Replay cannot fail a
-reprocess over one bad ledger row, so it records the action as an orphan as
-before, and the `curation_orphaned` audit event's `after` payload gains
-`rejected_identity`: the same message, or null when the orphan is an ordinary
-missing target.
-
-Every orphan records `orphan_reason`, on its outcome row ("Replay outcomes") and in its
-`curation_orphaned` event, so an orphan never reads as a vanished cell when it is not one:
-
-| `orphan_reason` | The action is an orphan because |
-| --- | --- |
-| `target_missing` | a target column or row holds no point in the new generation |
-| `identity_rejected` | a stored target identity is rejected; `rejected_identity` holds the message |
-| `after_state_names_no_cell` | the action was recorded when a snapshot named a measurement row id, so its after-state cannot be laid on a source cell |
-| `after_state_incomplete` | the after-state holds no snapshot, or no quality, for a target cell |
-| `channel_changed` | the action sets a value, and the column of a target cell is now on another metric or unit than the after-state names |
-
-An action with `after_state_names_no_cell` holds no override after the reprocess, so its
-points read as the generation stored them until a person applies the correction again.
-Its reversal still pairs each target identity with its before-state by position.
-Replay records the orphan and does not refuse: one unreadable ledger row must not fail
-every later reprocess of its source.
-
-## Sample and assay immutability amendment (2026-10-14)
-
-Decided 2026-10-14 for issue #383. No user command edits or deletes an individual
-`Sample` or `AssayResult` row after it is written. The write API and ingestion create
-them, and the curation path (`CurationAction`, `CorrectionService`) covers curated
-measurements only. Three system behaviours that change these rows stay as the
-"Stable assay generations amendment (2026-09-05)" of
-`docs/contracts/ingestion-worker.md` defines them: ingestion fills absent sample
-metadata with an audit event and rejects conflicting values; generation reset and
-canonical replacement delete generation-owned assay results and import associations,
-never physical samples; and the run-origin projection recomputes the derived
-`sample_time_hours` from `sample_ts_utc` when a run's origin changes.
-
-Reopen this decision when a user needs to correct an entered assay value. The
-correction then goes through the curation journal with before/after snapshots and
-reversal, which needs a new target type and taxonomy on `CurationAction` and an
-appended migration extending its `action_type` check.
-
-## Quality review listing amendment (2026-10-17)
-
-Decided 2026-10-17 for issue #1286, restated 2026-11-16 for #2205. The quality review
-listing, `GET /api/data/normalized`, returns the run's stored points: one entry for each
-point of each channel row, with its source cell. `value_numeric`, `quality` and
-`validation_flags` are what ingestion stored, and the `quality` filter applies to that
-quality. `curated_value_numeric` and `curated_quality` are the same point with its
-overrides applied. A curation target picker labels each point with its curated value and
-quality. A column that has no channel row, such as one whose unit did not resolve, has no
-entry. An unavailable point has a null `value_numeric` and `curated_value_numeric`.
-
-## Queued remap and reversal amendment (2026-10-27)
-
-Decided 2026-10-27 for issue #1340. This replaces "Metric remaps and their reversals
-remain synchronous" and the audit-ledger request replay of the "Synchronous remap
-failure and request replay amendment (2026-09-05)", and reverses the synchronous remap
-decision (F-18) of #886.
-
-A metric remap, by mapping or by data-source column, and the reversal of a
-`remap_metric` action are admitted on the scoped command runner and answer `202` with a
-command receipt whose result is `{"kind": "ingestion_job", "id"}` and whose `Location`
-is `/api/ingestions/{job_id}`. Admission refuses what the job would fail on (unit
-selector, active metric, unit, confirmed mapping; for a reversal, an applied remap with
-a recorded before-mapping and source) and a source that already has an active
-generation (`409 ingestion_already_active`), then queues one job and its audit row. It
-changes no mapping, measurement, action or revision.
-
-`Idempotency-Key` is required and the receipt is the replay record: a repeat with the
-same key and body answers the same receipt with `Command-Replayed: true` whatever the
-job's state, and queues nothing; the same key with a different body is
-`409 idempotency_key_mismatch`. Outcomes recorded under the earlier audit-ledger keys
-are no longer read.
-
-The job runs once. On success the mapping change, the reprocess generation with
-correction replay, the curation action and exactly one run revision increment commit
-together. Any failure is terminal and is never applied later, whether by the worker or
-by operator retry. A failure inside the handler's scientific savepoint keeps the failed
-action; a database error outside it records only the terminal job failure. Neither
-moves a revision. `GET /api/ingestions/{job_id}` is the status resource: it reports the
-job's status, `error_code`, `safe_error_message`, `curation_action_id` and, on success,
-`result.data_revision`. The 15 s command budget covers admission only; the ingestion
-lease bounds the job.
-
-Reversing any other action stays synchronous on the runner and answers `200` with the
-action, so the reverse route has two success shapes, predictable from `action_type`.
-
-## Value-kind preservation amendment (2026-10-28)
-
-Decided 2026-10-28 for #1660. A value edit, `POST /api/curation/measurements/edit-value`,
-takes one finite `value_numeric`, and a stored point is numeric. An edit of an unavailable
-point is refused before mutation with `422 {"detail": {"code": "value_kind_change"}}`.
-An edit of an available point uses the existing correction journal and reversal path.
-
-## Value edit guard (2026-11-18)
-
-Decided 2026-11-18 for #2205. A source cell names no metric and no unit, and a remap
-gives the cell's column another metric or unit without changing the cell. So a value edit
-also sends `measurement_type_id` and `unit`, exactly as the quality review listing gave
-them for the point (`unit` may be null). The edit reads the point after it holds the data
-source. If the point's metric or unit is not the one sent, the edit is refused before
-mutation with
-
-`409 {"detail": {"code": "point_channel_changed", "message": ..., "measurement_type_id": ..., "unit": ...}}`
-
-where `measurement_type_id` and `unit` are the point's current ones. It records no action
-and writes no override. This covers an edit sent from a listing read before a remap, and
-an edit that waited behind the remap's reprocess. The status is `409` because the request
-is well formed and the stored state it was made against has changed, as for the other
-changed-state refusals; `412` is kept for an `If-Match` precondition.
-
-Replay and reversal compare in the same way. Each snapshot an action records holds the
-point's `measurement_type_id` and `unit`, so a value replayed or restored is compared with
-the metric and unit it was recorded on:
-
-- Replay orphans an action that sets a value when a target's column is now on another
-  metric or unit (`channel_changed`, "Rejected target identity amendment").
-- A reversal that restores a value refuses with the same `409 point_channel_changed` when
-  a target is now on another metric or unit. A target on a source that orphaned the action
-  is skipped instead ("Orphaned action state amendment").
-
-A snapshot recorded before snapshots held `unit` names only the metric, so it is compared
-on the metric alone.
-
-A quality mark, a restore and a deviation note carry no guard: they mean the same on the
-cell whatever its metric or unit.
-
-## Single reversal amendment (2026-11-07)
-
-Decided 2026-11-07 for #1758. An action is reversed at most once, whatever the
-idempotency keys of the requests. A reversal locks the action row before it checks the
-action is applied, so a second reversal waits for the first to commit and is refused
-with `409`. The database allows one applied `reverse_action` per reversed action and
-refuses a recorded reverser on an action that is not `reversed`.
-
-## Reverser pair amendment (2026-11-07)
-
-Decided 2026-11-07 for #1820. A committed action is `reversed` exactly when it names its
-reverser. A deferred constraint trigger refuses, at commit, a `reversed` action with no
-`reversed_by_action_id`, so a remap reversal may still mark its action `reversed` before
-the reprocess and record the reverser after it, within one transaction.
-
-## Orphaned action state amendment (2026-11-07)
-
-Decided 2026-11-07 for #1840. An orphan keeps its `applied` status. "Replay on reprocess"
-replays every non-reversed action, so a later reprocess whose file holds the target again
-replays the orphan and puts the correction back on its row; a terminal status would drop
-that correction for good. The curation history reports each action's `replay_outcomes`,
-read from its outcome rows ("Replay outcomes"): one `{data_source_id, outcome,
-orphan_reason}` for each data source reprocessed while the action was applied, in
-`data_source_id` order. The list is empty when no reprocess has replayed the action. The history shows an
-applied action with an `orphaned` outcome as applied and orphaned.
-
-An orphan can be reversed. The reversal goes through the ordinary reversal command: it
-records a `reverse_action`, and the orphan becomes `reversed` and names it. A reversal
-treats each target by the action's outcome on the target's data source:
-
-- `orphaned`: the target is skipped. The action replays none of its targets on that
-  source, so it holds no override there to undo.
-- `replayed`, or no outcome because the source was not reprocessed since the action: the
-  target must hold a point, or the reversal is refused as not found. A value is restored
-  only to a point on the metric and unit its before-state names ("Value edit guard").
-
-A reversal whose targets are all skipped still retires the action, without changing any
-point. A reversed orphan is never replayed again, so it stays retired even when a later
-reprocess brings its targets back.
-
-## Terminal action status amendment (2026-11-08)
-
-Decided 2026-11-08 for #1912. A curation action's only status move is `applied` to
-`reversed`; `reversed` and `failed` are terminal. `fermplot_guard_curation_action_status`
-(revision `terminal_guards_20261108_01`) refuses every other move, and any change to a
-recorded `reversed_by_action_id`, with SQLSTATE `23514`. A remap reversal still marks its
-action `reversed` before it records the reverser. Its failure path rolls the savepoint
-back before it restores `applied`, so the database never sees `reversed` to `applied`.
-Deleting a reversal alone is refused at once, since its `SET NULL` clears a recorded
-reverser; deleting a workspace's actions in one statement, as the demo reset does, still
-commits.
-
-## Curation status guard lists its one move (2026-11-08)
-
-Decided 2026-11-08 for #1931. Revision `guard_allowlists_20261108_01` replaces
-`fermplot_guard_curation_action_status` so it allows a status change only from `applied`
-to `reversed` and refuses every other change, including one to a status added to the
-vocabulary later, with SQLSTATE `23514` and the message `curation action <id> cannot move
-from <old> to <new>`. An update that keeps the status, such as a remap reversal recording
-its reverser, passes the status check. The reverser rule is unchanged. The writers are
-`services/correction_service.py` and `services/curation/remap_handler.py`; each moves an
-action only from `applied` to `reversed`, and `failed` is only ever inserted.
+This contract covers the readings of time-series sources. It says where ingestion stores
+each reading, which stored form each reader uses, and how a curation changes what readers
+see. The section "Samples and assay results" covers assay results.
+
+## Stored forms
+
+Ingestion stores each reading of a generation in four places:
+
+- one row in `measurements_raw`, the raw layer, with the row and column of the reading
+  in the file;
+- one row in `measurements_normalized`, the normalized layer, with the metric, the unit
+  and the validation flags;
+- one row in `measurements`, the curated layer as ingestion wrote it;
+- the channel row of its channel in `measurement_channels` ("Channel rows").
+
+A reading whose unit state is in `UNCURATABLE_UNIT_STATES` gets no curated row and no
+channel row. No plot, export, comparison or response job reads the three per-reading
+tables. These readers, and the quality review listing, read the channel rows with the
+overrides of "Point overrides" applied.
 
 ## Channel rows
 
-A generation stores each channel of a time-series source in `measurement_channels`: one row
-for each acquisition segment, or several rows (`chunk_no`) when the channel has more than
-about 100,000 points (`CHUNK_POINTS`, `services/measurement_channels.py`). The point at
-array position `i` is the source cell (`data_source_id`, `column_name`, `row_index[i]`).
-The retained file is the raw form of each point.
+Ingestion stores each channel of a time-series source as channel rows in
+`measurement_channels`. Each acquisition segment gets one row. A channel with more than
+about 100,000 readings gets several rows, numbered by `chunk_no` (`CHUNK_POINTS`,
+`services/measurement_channels.py`). One row of the file never spans two chunks. The
+reading at array position `i` is the source cell (`data_source_id`, `column_name`,
+`row_index[i]`). The retained file holds the raw form of each reading.
 
-- `time_hours`, `value` and `row_index` have one element for each point. `value` is in the
-  canonical unit `unit_id`. The arrays hold numbers only.
-- `ts_utc` is NULL when time is projected from the run origin, and the reader derives each
+- `time_hours`, `value` and `row_index` have one element for each reading. `value` is in
+  the canonical unit `unit_id`. The arrays hold numbers only.
+- `ts_utc` is NULL when time comes from the run origin, and the reader derives each
   instant (`run-data.md`, "Channel read boundary").
 - `quality` and `value_condition` hold codes that index `CHANNEL_QUALITY_CODES` and
-  `CHANNEL_VALUE_CONDITION_CODES`. Each is NULL when every point is `good` or `finite`.
-  Where `value_condition` is NULL, every `value` is a finite number.
+  `CHANNEL_VALUE_CONDITION_CODES`. Each is NULL when every reading is `good` or
+  `finite`. Where `value_condition` is NULL, every `value` is a finite number.
 - `flag_detail` holds the validation flags, keyed by row index.
-- The metric, the units, `unit_evidence` and `unit_review` are stored once for the row.
+- The metric, the units, `unit_evidence` and `unit_review` appear once for the row.
 - `point_count`, `first_time_hours`, `last_time_hours`, `min_value`, `max_value` and
   `last_value` let a list read a channel without its arrays.
 
-## Point overrides (2026-11-16)
+Curation never writes a channel row. A change of the run's time origin rewrites
+`time_hours` and `ts_utc`, and a unit review rewrites `unit_review`.
 
-Decided 2026-11-16 for #2137. Channel rows (`measurement_channels`) hold a generation as
-ingestion wrote it. What curation did to a point is held apart, in
-`measurement_point_overrides`, and applied when the point is read.
+## Quality and validation flags
+
+Quality has three values: `good`, `suspect` and `bad` (`QUALITY_VALUES`,
+`core/quality.py`). A CHECK constraint keeps these three values on `measurements`,
+`measurements_normalized` and `measurement_point_overrides`. The channel row's `quality`
+codes index the same list.
+
+Ingestion gives each reading `good` or `suspect`. It gives `suspect` when a unit
+conversion failed, or when a rule flags the reading with severity `warn` or `error`. The
+duplicate-time check also gives `suspect`.
+
+A validation flag is an object with these four keys:
+
+```
+{rule, severity, message, params}
+```
+
+`severity` is `info`, `warn` or `error`. A reading can have several flags. The CHECK
+function `fermplot_validation_flags_are_valid` keeps this shape on
+`measurements_normalized.validation_flags`. Ingestion copies the flags of each reading
+into `flag_detail` of its channel row. Readers take the flags from `flag_detail`.
+
+A rule and the duplicate-time check read the readings of one group as arrays in time
+order (`RulePoints`, `services/quality_rules/base.py`). A group is one acquisition,
+metric, unit and time frame. The arrays hold the time in hours and the value in the
+canonical unit. Ingestion puts only the readings that hold a number into the arrays. A
+rule names a flagged reading by its position in the arrays, never by row index. Two
+columns of one metric can put two readings of one group on one row of the file. Rules
+never read a stored row; the ingestion pipeline builds the arrays and applies the result.
+
+## Quality review listing
+
+The quality review listing, `GET /api/data/normalized`, returns the stored readings of
+one run. It gives one entry for each reading of each channel row, with its source cell.
+`value_numeric`, `quality` and `validation_flags` are the values that ingestion stored.
+The `quality` filter applies to that quality. `curated_value_numeric` and
+`curated_quality` give the same reading with its overrides applied. A curation target
+picker labels each reading with its curated value and quality. A column without a
+channel row, such as one whose unit did not resolve, has no entry. A reading with no
+number has a null `value_numeric` and `curated_value_numeric`.
+
+## Curations
+
+A scientist curates readings through the routes under `/api/curation/`
+(`api/endpoints/curation.py`). Each route requires an `Idempotency-Key` and runs on the
+scoped command runner. Each curation is one row in `curation_actions`.
+
+| `action_type` | What it does |
+| --- | --- |
+| `mark_invalid` | sets the quality of the named readings to `bad` |
+| `mark_suspect` | sets the quality of the named readings to `suspect` |
+| `restore_quality` | sets the quality of the named readings to `good` |
+| `edit_value` | sets the value of one reading |
+| `add_deviation_note` | records a note and changes no reading |
+| `remap_metric` | changes the metric mapping of one channel and reprocesses the source ("Metric remap") |
+| `reverse_action` | retires an earlier curation ("Reversal") |
+
+`CorrectionService` (`services/correction_service.py`) writes every curation that names
+readings. `RemapHandler` (`services/curation/remap_handler.py`) writes every metric
+remap. No other code writes a curation. Only these two and replay ("Replay on
+reprocess") write overrides. A quality mark
+and a value edit write overrides ("Point overrides"). A deviation note and a metric remap
+write no override.
+
+`POST /api/curation/measurements/edit-value` takes one reading and one finite
+`value_numeric`. fermPlot refuses an edit of a reading with no number with
+`422 {"detail": {"code": "value_kind_change"}}` and changes nothing.
+
+### Value edit guard
+
+A source cell names no metric and no unit. A remap gives the column of the cell another
+metric or unit, and the cell stays the same. So a value edit also sends
+`measurement_type_id` and `unit` exactly as the quality review listing gave them for the
+reading (`unit` may be null). The edit reads the reading after it holds the source. If
+the metric or the unit of the reading differs from the one sent, fermPlot refuses the edit
+before any write with:
+
+```
+409 {"detail": {"code": "point_channel_changed", "message": ..., "measurement_type_id": ..., "unit": ...}}
+```
+
+The body names the current metric and unit of the reading. fermPlot records no curation
+and writes no override. This covers an edit sent from a listing read before a remap, and
+an edit that waited behind the reprocess of a remap. The status is `409` because the
+request is well formed and the stored state has changed. `412` stays for an `If-Match`
+precondition. fermPlot checks the metric and the unit before it checks for a number.
+
+Each snapshot that a curation records holds the `measurement_type_id` and the `unit` of
+the reading. Replay and reversal compare a value with the metric and unit of its snapshot:
+
+- Replay orphans a curation that sets a value when the column of a target is now on
+  another metric or unit (`channel_changed`, "Orphans").
+- A reversal that restores a value refuses with the same `409 point_channel_changed` when
+  a target is now on another metric or unit. A target on a source that orphaned the
+  curation does not count ("Reversal").
+
+A snapshot without `unit` predates that field, and fermPlot compares it on the metric
+alone. A quality mark, a quality restore and a deviation note have no guard. They mean
+the same on the cell whatever its metric or unit.
+
+## Stable correction identity
+
+A curation names each reading by its source cell, `(data_source_id, column_name,
+row_index)`: the column and the row of the reading in the retained file. The curation
+requests take cells as `points`, or as `point` for a value edit. The quality review
+listing returns the cell of every reading. A cell that names no stored reading in the
+workspace of the caller gets `404`.
+
+- `target_identity` holds the cell of each reading as
+  `{"kind": "measurement", "primary": {data_source_id, row_index, column_name}}`. A cell
+  is unique within one generation of a source and names no generation.
+- `time_hours` is never part of the identity, because a change of the time origin
+  moves it.
+- `before_state` and `after_state` hold one snapshot for each reading: its cell,
+  `quality`, `value_numeric`, `measurement_type_id`, `measurement_type_version` and
+  `unit` (`MeasurementSnapshot`, `services/audit_snapshots.py`).
+- `affected_count` in the response is the number of readings. The response holds no row
+  ids.
+
+fermPlot rejects a stored identity whose `kind` is not `measurement`, or whose fields do
+not hold the values that the shape requires (`identity_cell`,
+`services/curation_target_identity.py`). `primary.data_source_id` must be a UUID,
+`primary.row_index` a non-negative integer and `primary.column_name` a string. The
+message names the field and the value. A reversal answers `422` with that message, so the
+caller does not take it for a deleted reading. Replay orphans the curation with
+`identity_rejected` ("Orphans").
+
+## Point overrides
+
+Curation never writes a channel row. `measurement_point_overrides` holds what each
+curation set on a reading, and readers apply it when they read the reading.
 
 ### What an override holds
 
-A row is what one curation action set on one source cell: `curation_action_id` and the
-cell `(data_source_id, column_name, row_index)`, the identity of "Stable correction
-identity". It names no generation, so it outlives a reprocess. Curation writes nothing
-else: a point's curated state is its channel row with these rows applied.
+A row is what one curation set on one source cell: `curation_action_id` and the cell
+`(data_source_id, column_name, row_index)`, the identity of "Stable correction identity".
+It names no generation, so it outlives a reprocess. The curated state of a reading is its
+channel row with these rows applied.
 
-Curation changes two fields of a point, and the row has one nullable column for each:
+A curation changes two fields of a reading, and the row has one nullable column for each:
 
 | Column | Set by | Meaning of NULL |
 | --- | --- | --- |
-| `quality` | `mark_invalid` (`bad`), `mark_suspect` (`suspect`), `restore_quality`, and the `reverse_action` of one of them | the action left the quality alone |
-| `value` | `edit_value`, and the `reverse_action` of one | the action left the value alone |
+| `quality` | `mark_invalid` (`bad`), `mark_suspect` (`suspect`), `restore_quality`, and the `reverse_action` of one of them | the curation left the quality alone |
+| `value` | `edit_value`, and the `reverse_action` of one | the curation left the value alone |
 
-A row sets one of them. `value` is finite and in the channel's canonical unit.
-A `reverse_action` sets the field the action it reversed set, to that action's
-before-state, and leaves the other field as later actions left it: the reversal of a
-quality mark does not undo a later value edit, and the reversal of a value edit does not
-undo a later quality mark. Its after-state records the point as the reversal left it.
+A row sets one of them, and `chk_measurement_point_overrides_sets_a_field` refuses a row
+that sets neither. `value` is finite and in the canonical unit of the channel.
 
-Nothing else is stored, because curation changes nothing else:
+A `reverse_action` sets the field that the reversed curation set, to the before-state of
+that curation. It leaves the other field as later curations left it. Thus the reversal of
+a quality mark keeps a later value edit, and the reversal of a value edit keeps a later
+quality mark. The after-state of the reversal records the reading as the reversal left
+it.
 
-- **Value condition.** An edit writes a finite number and an unavailable point cannot be
-  edited, so a finite point stays finite. A point's value condition is always its channel's.
-- **Exclusion.** A point is excluded by its quality: `bad` is outside the default quality
-  set (`docs/contracts/run-data.md`, "Delivered quality semantics (2026-09-04)"). There is
-  no second exclusion state.
-- **Text and JSON values.** Channel rows are numeric.
-- `add_deviation_note` and `remap_metric` set no point field and hold no override.
+A curation changes nothing else, so an override holds nothing else:
 
-### Several overrides of one point
+- **Value condition.** An edit writes a finite number, and fermPlot refuses an edit of a
+  reading with no number. Thus the value condition of a reading is always its channel's.
+- **Exclusion.** Quality alone excludes a reading: `bad` is outside the default quality
+  set (`docs/contracts/run-data.md`, "Delivered quality semantics (2026-09-04)"). There
+  is no second exclusion state.
+- **Text and JSON values.** Channel rows hold numbers only.
+- `add_deviation_note` and `remap_metric` set no field and hold no override.
 
-An action holds at most one row per point; any number of actions may hold a row for the
-same point. A reader takes the rows whose action is `applied`, in the order replay uses,
-`(curation_actions.created_at, curation_actions.id)`, and lets each non-NULL column
-replace what came before. So each field of a point is the one the latest applied action
-that set it left, and the channel's own where none did. An action's `created_at` is the
-database wall clock at the moment the action is written, after its command holds the data
-sources of its points, and not the start of its transaction. A command holds them
-`FOR SHARE` and takes a transaction advisory lock for each of them. So two corrections of
-one data source, and a correction and a reprocess (which holds the source `FOR UPDATE`),
-run one after the other, and the later one reads the earlier one's result as its
-before-state. A reprocess writing its generation, which takes the source `FOR SHARE` in
-the measurement lineage trigger, does not wait for a correction. So "latest" is the
-action that applied last, also when its command began first and waited. A reversal holds
-the action it retires `FOR NO KEY UPDATE` before it holds the sources, so a reprocess that
-holds a source and writes a row referencing the action does not wait for the reversal.
+### Several overrides of one reading
 
-A `reversed` action's rows are not read; the `reverse_action` that retired it holds the
-restored field. An orphan ("Orphans") replays none of its targets on its source, so it
-holds no rows there until a reprocess of the source replays it again.
+A curation holds at most one row for each reading. Any number of curations can hold a row
+for the same reading. A reader takes the rows whose curation is `applied`, in the order
+that replay uses, `(curation_actions.created_at, curation_actions.id)`. Each non-NULL
+column replaces what came before. So each field of a reading is the one that the latest
+applied curation that set it left, or the channel's own where none did.
+
+`created_at` is the database wall clock at the moment fermPlot writes the curation
+(`clock_time()`), after its command holds the sources of its readings. A command holds
+them `FOR SHARE` and takes a transaction advisory lock for each of them
+(`lock_cell_sources`, `services/curation/points.py`). A reprocess holds the source
+`FOR UPDATE`. So two curations of one source, and a curation and a reprocess, run one
+after the other. The later one reads the result of the earlier one as its before-state.
+A reprocess that writes its generation takes the source `FOR SHARE` in the measurement
+lineage trigger, and it does not wait for a curation. So "latest" is the curation that
+applied last, also when its command began first and waited. A reversal holds the
+curation it retires `FOR NO KEY UPDATE` before it holds the sources. Thus a reprocess
+that holds a source and writes a row that references the curation does not wait for the
+reversal.
+
+Readers skip the rows of a `reversed` curation; the `reverse_action` that retired it
+holds the restored field. An orphaned curation holds no rows on its source until a later
+reprocess of the source replays it ("Orphans").
 
 ### Lineage
 
-The row's `workspace_id` is part of both its reference to the action and its reference to
-the data source, so the three are in one workspace. Deleting the action or the data source
-deletes the row.
+The `workspace_id` of the row is part of its reference to the curation and of its
+reference to the source. So all three are in one workspace. Deleting the curation or the
+source deletes the row.
 
-### Source values and the mapping on a channel row
+## Reversal
 
-`measurement_channels.metric_mapping_id` names the mapping the generation was normalized
-by. The mapping is one of the channel's own data source. The column is never rewritten:
-the database refuses, at commit, a transaction that deletes a mapping and leaves a channel
-row naming it. A reprocess deletes the source's unconfirmed mappings and replaces the
-generation that named them in one transaction, and deleting a data source removes both.
+A scientist reverses a curation with `POST /api/curation/actions/{action_id}/reverse`.
+The reversal records a `reverse_action` that names the reversed curation. The reversed
+curation becomes `reversed` and names its reverser in `reversed_by_action_id`. The
+reversal of a `remap_metric` curation is a queued job ("Metric remap"). Every other
+reversal runs at once and answers `200` with the reversal.
 
-`measurement_channels.source_value` holds each point's value as the source reported it, in
-`source_unit_id`, with NULL where the cell held no number. It is stored only where the
-source unit differs, and `source_unit_id` against `unit_id` is the record of that:
+- fermPlot refuses with `409` the reversal of a `reverse_action` and of a curation that
+  is not `applied`.
+- The reversal of a deviation note retires it and changes no reading.
+- fermPlot reverses a curation at most once, whatever the idempotency keys of the
+  requests. The reversal locks the curation row before it checks the status. A second reversal
+  waits for the first to commit, and fermPlot then refuses it with `409`.
+- The partial unique index `uq_curation_actions_one_applied_reversal` allows one applied
+  `reverse_action` for each reversed curation. `chk_curation_actions_reversed_by_status`
+  refuses a reverser on a curation that is not `reversed`.
+- A committed curation is `reversed` exactly when it names its reverser. The deferred
+  constraint trigger `trg_curation_actions_reverser_pair` refuses, at commit, a
+  `reversed` curation with no `reversed_by_action_id`. Thus a remap reversal can mark
+  its curation `reversed` before the reprocess and record the reverser after it, in one
+  transaction.
 
-| `source_unit_id` and `unit_id` | `source_value` | Reported value of a point |
+A reversal treats each target by the outcome of the curation on the source of the target
+("Replay outcomes"):
+
+- `orphaned`: the reversal skips the target. The curation holds no override on that
+  source to undo.
+- `replayed`, or no outcome because no reprocess of the source followed the curation:
+  the target must hold a reading. Otherwise fermPlot refuses the reversal with `404`.
+  fermPlot restores a value only to a reading on the metric and unit that its
+  before-state names ("Value edit guard").
+
+A reversal that skips all its targets still retires the curation and changes no reading.
+Replay skips a `reversed` curation, so a reversed orphan stays retired even when a later
+reprocess brings its targets back.
+
+### Curation status
+
+The only status move of a curation is from `applied` to `reversed`. `reversed` and
+`failed` are terminal. The trigger function `fermplot_guard_curation_action_status`
+refuses every other status change with SQLSTATE `23514`. Its message is
+`curation action <id> cannot move from <old> to <new>`. It also refuses any change to a
+recorded `reversed_by_action_id`. An update that keeps the status passes the status
+check, such as a remap reversal that records its reverser.
+
+`services/correction_service.py` and `services/curation/remap_handler.py` move a status
+only from `applied` to `reversed`. A `failed` curation exists only from its insert. On a
+failure, a remap reversal rolls its savepoint back before it restores `applied`. So the
+database never sees a move from `reversed` to `applied`.
+
+Deleting a reversal alone fails at once, because its `SET NULL` clears a recorded
+reverser. Deleting all curations of a workspace in one statement, as the demo reset does,
+still commits.
+
+## Replay on reprocess
+
+A reprocess applies the curations of its source again to the new generation
+(`services/curation_replay.py`). Replay takes each `applied` curation whose
+`target_identity` names the source and whose type is one of these: `mark_invalid`,
+`mark_suspect`, `restore_quality`, `edit_value`, `remap_metric` and `reverse_action`.
+It takes them in `(created_at, id)` order. Replay skips a deviation note, a `failed`
+curation and a `reversed` curation.
+
+- Replay runs in the reprocess transaction, after the new generation replaces the old
+  one and before the job completes.
+- Replay finds each reading through `target_identity`. A replayed curation deletes its
+  overrides on the source and writes them again from its after-state.
+- A `remap_metric` curation replays when its column is in the new generation.
+- A curation that sets a value (`edit_value`, or the `reverse_action` of one) replays
+  only when the column of each target cell has the metric and unit that its after-state
+  names. Otherwise replay orphans it with `channel_changed`. A quality mark, a quality
+  restore and their reversals replay whatever the metric or unit of the column.
+- A curation that waited behind a reprocess of the same source applies to the new
+  generation when the cell is still there. A value edit also needs the metric and unit
+  that it names ("Value edit guard").
+- Replay records the outcome of each curation on the source ("Replay outcomes"). It
+  also adds one audit entry for each curation, `curation_replayed` or
+  `curation_orphaned`. The audit key is `<job>:<attempt>:<event>:<action>`, so a second
+  replay within one attempt leaves one entry. The entry is required: when its insert
+  fails, the replay fails with the database error, whatever `AUDIT_STRICT` is.
+- A `remap_metric` job triggers replay like any other reprocess. The `curation_replay`
+  step of the job lists the replayed and the orphaned curation ids.
+
+### Orphans
+
+Replay orphans a curation on a source when it cannot apply the curation there. Example:
+the new file has lost the column or the row that the curation named. The outcome of the
+curation on that source is then `orphaned` ("Replay outcomes"). The audit entry
+`curation_orphaned` names the curation, `orphan_reason` and `rejected_identity`. The job
+result holds the warning `curation_orphaned: <ids>`, which lists the orphaned curations.
+
+Each orphan gets an outcome row and an audit entry. A reprocess never refuses because
+curations exist. An orphan keeps the status `applied`. Thus a later reprocess whose file
+holds the target again replays the orphan and puts its overrides back. A terminal status
+would lose that curation for good.
+
+| `orphan_reason` | The curation is an orphan because |
+| --- | --- |
+| `target_missing` | a target column or row holds no reading in the new generation |
+| `identity_rejected` | fermPlot rejects a stored target identity; `rejected_identity` holds the message, and is null for every other reason |
+| `after_state_names_no_cell` | each snapshot of the curation names a row id, recorded before snapshots named source cells, so its after-state cannot go on a source cell |
+| `after_state_incomplete` | the after-state holds no snapshot, or no quality, for a target cell |
+| `channel_changed` | the curation sets a value, and the column of a target cell is now on another metric or unit than the after-state names |
+
+A curation with `after_state_names_no_cell` holds no override after the reprocess. Its
+readings show the values of the generation until a scientist curates them again. Its
+reversal still pairs each target identity with its before-state by position. Replay
+records the orphan and does not refuse, because one unreadable curation must not fail
+every later reprocess of its source.
+
+### Replay outcomes
+
+`curation_replay_outcomes` holds one row for each curation and each source of its targets
+that a reprocess replaced while the curation stood `applied`. The row holds the ingestion
+job of the latest such reprocess, `outcome` (`replayed` or `orphaned`) and
+`orphan_reason`. `orphan_reason` is NULL exactly when the curation replayed. Replay writes
+the row in the transaction that writes the overrides of the curation. A later reprocess of
+the source replaces it. A source with no reprocess since the curation has no row. Replay
+skips a reversed curation, so a reversed curation keeps the rows that it had at its
+reversal.
+
+The curation history (`GET /api/runs/{run_id}/curation-actions`) reports the
+`replay_outcomes` of each curation. It gives one `{data_source_id, outcome,
+orphan_reason}` for each row, in `data_source_id` order. The list is empty when no
+reprocess has replayed the curation. The history shows an applied curation with an
+`orphaned` outcome as applied and orphaned. A reversal also reads these rows. The audit
+entries stay as evidence, and no product read uses them (`workspace-writer-inventory.md`,
+"Audit trail").
+
+The `workspace_id` of the row is part of its reference to the curation and to the source.
+Its job is one of the jobs of the source. So all four are in one workspace. Deleting the
+curation, the source or the job deletes the row.
+
+### Empty reprocess
+
+A reprocess whose new generation holds no curated reading replaces nothing and replays
+nothing. It stops before the replay lock with a coded permanent input error, and the whole
+attempt rolls back (`_require_curated_generation`, `services/ingestion_pipeline.py`). The
+prior generation, its curations and their targets stay as they were. Replay neither
+replays nor orphans them. `docs/contracts/ingestion-worker.md`, "Empty replacement
+amendment (2026-09-04)", gives the codes and the state after the rollback.
+
+### Crash boundary
+
+Replay runs inside the science transaction. A crash after replay and before commit leaves
+the prior generation and its curations current. A retry reaches the replayed state with
+one data revision increase.
+`test_kill_after_curation_replay_preserves_corrected_canonical_and_retry_converges`
+(`backend/tests/test_ingestion_worker_fault_injection.py`) holds a fault-injection
+barrier at that point.
+
+## Metric remap
+
+A scientist remaps the metric of a channel with
+`POST /api/curation/metric-mappings/{mapping_id}/remap` or
+`POST /api/curation/data-sources/{data_source_id}/columns/remap-metric`. The reverse route
+reverses a `remap_metric` curation. fermPlot admits each of these on the scoped command
+runner and queues one ingestion job. It answers `202` with a command receipt. The result
+of the receipt is `{"kind": "ingestion_job", "id"}`, and its `Location` is
+`/api/ingestions/{job_id}`.
+
+- Admission refuses what the job would fail on: two unit selectors, an inactive metric,
+  an unknown unit or an unconfirmed mapping. A reversal also needs an applied remap with
+  a recorded before-mapping.
+- Admission refuses a source with active ingestion work with
+  `409 ingestion_already_active`.
+- Admission queues one job and its audit entry. It changes no mapping, reading,
+  curation or data revision.
+- `Idempotency-Key` is required, and the receipt is the replay record. A repeat with the
+  same key and body answers the same receipt with `Command-Replayed: true`, whatever the
+  state of the job, and queues nothing. The same key with another body gets
+  `409 idempotency_key_mismatch`.
+
+The job runs once (`SINGLE_ATTEMPT_KINDS`, `workers/ingestion.py`). On success, the
+mapping change, the new generation with curation replay, the curation and one data
+revision increase commit together. Any failure is terminal, and neither the worker nor
+an operator retry applies it later. A failure inside the science savepoint of the handler
+keeps a `failed` curation. A database error outside it records only the terminal job
+failure. Neither failure changes a data revision.
+
+`GET /api/ingestions/{job_id}` reports the status of the job, `error_code`,
+`safe_error_message`, `curation_action_id` and, on success, `result.data_revision`. The
+15 s statement budget of the command runner covers admission only. The ingestion lease
+bounds the job.
+
+## Samples and assay results
+
+No user command edits or deletes a single `Sample` or `AssayResult` row after fermPlot
+writes it. The write API and ingestion create these rows. Curation covers readings only.
+Three system steps change these rows, as `docs/contracts/ingestion-worker.md`, "Stable
+assay generations amendment (2026-09-05)", defines them:
+
+- Ingestion fills absent sample metadata with an audit entry and rejects conflicting
+  values.
+- A generation reset and a generation replacement delete the assay results and import
+  links of the generation, never a sample.
+- A change of the time origin of the run recomputes `sample_time_hours` from
+  `sample_ts_utc`.
+
+## Source values and the mapping on a channel row
+
+`measurement_channels.metric_mapping_id` names the metric mapping that ingestion used for
+the generation. The mapping belongs to the source of the channel. fermPlot never rewrites
+the column. The database refuses, at commit, a transaction that deletes a mapping and
+leaves a channel row that names it. A reprocess deletes the unconfirmed mappings of the
+source and replaces the generation that named them in one transaction. Deleting a source
+removes both.
+
+`measurement_channels.source_value` holds the value of each reading as the source
+reported it, in `source_unit_id`, with NULL where the cell held no number. Ingestion
+writes it only where the source unit differs. `source_unit_id` against `unit_id` records
+that:
+
+| `source_unit_id` and `unit_id` | `source_value` | Reported value of a reading |
 | --- | --- | --- |
 | either is NULL, or they are equal | NULL (the database refuses an array) | its `value`, where its value condition is `finite` |
-| both set and different | an array | the array's element |
+| both set and different | an array | the element of the array |
 | both set and different | NULL | not stored: the row predates the writer |
+
+## Value-fidelity oracle
+
+`docs/contracts/fixtures/value-fidelity/` is the value-fidelity oracle. It covers the raw,
+normalized and curated layers and the public run-data and comparison reads.
+`backend/tests/test_value_fidelity.py` compares ingestion with `expected.json`. A developer
+regenerates `expected.json` with the committed script, through the real upload and
+ingestion path, against a test database that the developer names. A commit that changes
+`expected.json` names, in its message, the contract section that requires the new values.
