@@ -522,7 +522,8 @@ Run data, comparison and the growth suggestion read in their own transaction
   writer that commits meanwhile cannot change the response.
 - A revision that the snapshot does not hold returns the `409` above. Otherwise the
   whole snapshot is valid.
-- Each statement, each lock wait and the whole transaction have a time budget.
+- Each statement may take 5 seconds and each lock wait 250 milliseconds. The whole
+  transaction may take 10 seconds.
 - A spent budget or a lock timeout closes the snapshot. The response is
   `503 scientific_read_unavailable` with `Retry-After: 1` and `private, no-store`.
 - No partial response leaves the server. The server removes the transaction settings
