@@ -115,8 +115,7 @@ Examples: `glucose`, `ethanol`, `biomass`. fermPlot has no species table, and
   error of that field.
 
 A metric with no kind has no classification. That is the default and no error. A reader
-that needs a classification skips such a metric. In the seed, `od_600`, `feed_delivered`,
-the weights, the gas channels and the calculated metrics have no kind. `rate` is no kind.
+that needs a classification skips such a metric.
 
 Two metrics can share a species and a kind, such as glucose by HPLC and by enzymatic
 assay. The catalog does not rank them. When both have data on one run, a reader that
@@ -145,19 +144,14 @@ offset. The offset lets a unit such as °F convert to °C.
 
 ### Exact conversion ratios
 
-The database holds each factor and each offset as an integer ratio:
-`conversion_factor_numerator / conversion_factor_denominator` and
-`conversion_offset_numerator / conversion_offset_denominator`, all `bigint`.
+fermPlot holds each factor and each offset as an exact integer ratio in lowest terms.
 
-- Database checks keep each ratio in lowest terms with a positive denominator, with both
-  parts set or both empty (`chk_units_factor_ratio`, `chk_units_offset_ratio`).
 - The factor is positive. A negative factor reverses each order: a censored `< 10.04`
   becomes a bound on the wrong side, and a minimum becomes a maximum.
 - A zero factor maps each value to the offset. The database refuses a factor numerator
   that is zero or negative.
 - The units API refuses such a factor with `422 {"code":
   "conversion_factor_not_positive", "field": "conversion_factor"}` and writes nothing.
-  The conversion service refuses a zero factor.
 - A unit with no offset ratio has an offset of zero.
 
 The arithmetic is exact. The service takes the binary64 source value as the rational
@@ -176,10 +170,6 @@ JSON number (`parse_ratio`, `core/exact_ratio.py`). fermPlot reads a JSON number
 shortest decimal that gives the same binary64 value. Thus `0.1` is 1/10. fermPlot
 refuses with `422` a ratio whose reduced parts do not fit in `bigint`.
 
-A platform admin adds each derived unit as an exact ratio. The value-fidelity fixture
-(`docs/contracts/fixtures/value-fidelity/`) defines Fahrenheit as 5/9 and -160/9. It
-compares converted values by binary64 identity, with no tolerance.
-
 ### Dimensional compatibility
 
 Two units are compatible when their base-unit chains reach the same root
@@ -195,8 +185,8 @@ that unit. Ingestion and the assay writes read it through `UnitResolver.canonica
 - Ingestion converts each time-series reading to the canonical unit.
 - A metric with no canonical unit keeps the resolved source unit and value, with no
   conversion.
-- A `default_unit_id` that the catalog no longer holds leaves the reading in its source
-  unit and `suspect`. Its `norm_metadata.unit_normalization_error` names the missing
+- A canonical unit added after the job loaded the unit catalog leaves the reading in its
+  source unit and `suspect`. Its `norm_metadata.unit_normalization_error` names the
   unit, and the job goes on.
 - A converted reading keeps the number that the source reported and its resolved source
   unit beside the converted value and unit (`original_value`, `original_unit_id`; on a
@@ -218,8 +208,8 @@ say that g/L/h is the change of g/L in one hour.
 - The output is an existing root unit with factor one and offset zero. The numerator
   differs from the output and has no rate row of its own (`validate_rate_units`,
   `services/scientific_rate_units.py`).
-- A write to the table and an edit of a unit take the same catalog lock. Each checks
-  the rate rows again before it commits.
+- No committed catalog holds a rate row that breaks these rules, even under concurrent
+  writes to the table and to units.
 - fermPlot never reads a rate from a unit symbol or from `unit_type`.
 - The table holds no conversion. Products, powers, a rate of a rate and other unit algebra
   are outside its scope.
@@ -471,10 +461,6 @@ metric and no unit.
   `ignored_columns` with its reason, and never under `unresolved_columns`.
 - The notice for an empty run counts only unresolved mappings.
 
-The ignore is a mapping row for a reason. Review reads the mapping rows, and a reprocess
-writes them again. A channel with no row reads as one that the resolver skipped. Thus
-nobody could tell a reviewed "not wanted" from a channel that nobody examined.
-
 ## Mapping review
 
 The mapping review rows come from `GET /api/runs/{run_id}/metric-mappings`,
@@ -528,8 +514,8 @@ overrides.
 - `unit_raw_values` and the `unit_raw` of each sample give the symbol of the resolved
   source unit, or none when the source gave no unit. The text of the file is the
   `unit_symbol_raw` of the mapping.
-- `sample_values` are the first five readings of the first chunk of the column, in source
-  row order. A sample carries no source text, because channel rows hold none.
+- `sample_values` are up to five readings from the start of the column, in source row
+  order. A sample carries no source text.
 
 The audit entry of a metric change gives `affected_counts` for the same readings
 (`mapping_counts`, `services/audit_snapshots.py`). `raw_rows` counts each stored reading
