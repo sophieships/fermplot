@@ -60,7 +60,7 @@ export function pendingUntilAborted(): typeof authAPI.me {
     });
 }
 
-export function Probe(): React.ReactElement {
+function Probe(): React.ReactElement {
   const user = useCurrentUser();
   const [outcome, setOutcome] = useState('none');
   const settle = (action: Promise<void>) =>
