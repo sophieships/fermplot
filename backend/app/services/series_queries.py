@@ -43,7 +43,7 @@ from app.services.channel_series import (
     read_channel_series,
 )
 from app.services.event_anchors import resolve_event_anchor_alignment_inputs
-from app.services.run_data_revisions import RunDataRevision
+from app.schemas.data_revision import RunDataRevision
 from app.services.run_status_moves import has_curated_generation
 from app.services.scientific_catalog import (
     read_catalog_epoch,

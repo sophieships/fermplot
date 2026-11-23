@@ -189,7 +189,11 @@ def test_assay_create_stores_the_canonical_value_and_bumps_the_revision(client, 
         (
             {"measurement_type_code": "nothing", "unit_symbol": "g/L", "value_numeric": 1},
             422,
-            "Unknown measurement type code: nothing",
+            {
+                "code": "unknown_metric",
+                "message": "Unknown measurement type code: nothing",
+                "metric": "nothing",
+            },
         ),
         (
             {"measurement_type_code": "glucose", "unit_symbol": "furlong", "value_numeric": 1},
@@ -214,10 +218,7 @@ def test_assay_refusals_write_nothing(client, headers, body, status, detail):
 
     assert refused.status_code == status, refused.text
     answered = refused.json()["detail"]
-    if isinstance(detail, str):
-        assert answered == detail
-    else:
-        assert {key: answered[key] for key in detail} == detail
+    assert {key: answered[key] for key in detail} == detail
     assert _rows(AssayResult, run_id) == 0
     assert _receipts("assay_result.create") == before
     assert _revision(run_id) == 1

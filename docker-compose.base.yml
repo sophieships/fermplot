@@ -89,6 +89,8 @@ services:
     build:
       context: ./frontend
       dockerfile: ../docker/frontend/Dockerfile
+      additional_contexts:
+        golden: ./docs/contracts/fixtures/golden
     image: fermplot-frontend:${IMAGE_TAG:-0.0.0}
     container_name: ${CONTAINER_PREFIX:-fermplot}-frontend
     depends_on:

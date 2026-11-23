@@ -110,21 +110,6 @@ def _known(identifiers):
                      and (case.query or {}).get("run_id") != identifiers["run_id"][0]))
         )
 
-    def quality_filter(case, response):
-        if case.operation.path != "/api/data/normalized":
-            return False
-        detail = response.json().get("detail") if response.status_code == 422 else None
-        return isinstance(detail, str) and (
-            detail == "quality filter must include at least one of good, suspect, bad"
-            or detail.startswith("quality must be one of: good, suspect, bad (got ")
-        )
-
-    def mapping_identity(case, response):
-        detail = response.json().get("detail") if response.status_code == 422 else None
-        return (operation_key(case.operation) == "PATCH /api/metric-mappings/{mapping_id}"
-                and isinstance(detail, dict)
-                and detail.get("code") in {"unit_not_found", "metric_not_found"})
-
     def ingestion_conflict(case, response):
         expected = {
             "POST /api/ingestions/{job_id}/retry": "ingestion_not_retryable",
@@ -133,10 +118,7 @@ def _known(identifiers):
         return (expected is not None and response.status_code == 409
                 and response.json().get("detail", {}).get("code") == expected)
 
-    return (
-        ("undeclared-status", missing_resource), ("body-schema", quality_filter),
-        ("body-schema", mapping_identity), ("undeclared-status", ingestion_conflict),
-    )
+    return (("undeclared-status", missing_resource), ("undeclared-status", ingestion_conflict))
 
 
 @pytest.mark.parametrize("operation", [registered(op, marks=pytest.mark.xfail(
@@ -153,7 +135,6 @@ def test_pin_missing_resource(operation, ingestion_study, authed_client, ids):
     check_case(operation.Case(**kwargs), authed_client(study))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: quality refusal detail is a string; #1639")
 def test_pin_quality_filter(ingestion_study, authed_client):
     study = ingestion_study
     operation = schema["/api/data/normalized"]["get"]
@@ -161,7 +142,6 @@ def test_pin_quality_filter(ingestion_study, authed_client):
     check_case(operation.Case(query=query, headers=authorized_headers(study.actor)), authed_client(study))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: mapping identity refusal detail is an object; #1646")
 @pytest.mark.parametrize("field,value", [("unit_id", "00000000-0000-4000-8000-000000000099"),
                                         ("measurement_type_code", "missing-contract-metric")])
 def test_pin_mapping_identity(field, value, ingestion_study, authed_client):

@@ -1,3 +1,5 @@
+import { screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { artifactFixture } from '@/__tests__/artifact-fixtures';
 import {
   freshness,
@@ -343,4 +345,20 @@ export function templatePreview() {
     renderer_build: 'artifact-payload-1',
     captured_at: '2026-09-06T00:00:00Z',
   };
+}
+
+export async function pickMetric() {
+  await userEvent.click(await screen.findByRole('button', { name: /^Metric/ }));
+  await userEvent.click(await screen.findByRole('option', { name: /^Titer/ }));
+}
+
+export async function completeBinding() {
+  await userEvent.click(await screen.findByRole('checkbox', { name: 'Fed-batch 12' }));
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Fed-batch 13' }));
+  await pickMetric();
+  await userEvent.type(screen.getByRole('textbox', { name: /^Board title/ }), 'Aeration study');
+  await userEvent.type(
+    screen.getByRole('textbox', { name: /^Narrative/ }),
+    'The treated runs ran higher.'
+  );
 }

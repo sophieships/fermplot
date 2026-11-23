@@ -13,6 +13,7 @@ from sqlalchemy.dialects.postgresql import JSONPATH
 from sqlalchemy.orm import Session
 
 from app.core.response_job_status import ResponseFailureCode
+from app.core.response_objective import ResponseObjective
 from app.core.study_limits import PLANNING_LIMITS, PREPARED_BYTES, RESPONSE_DEFINITIONS
 from app.kernel.refusals import RefusalKind
 from app.models.domain import (
@@ -27,7 +28,6 @@ from app.models.domain import (
     PilotCatalogueRegistration,
     Job,
     ResponseJob,
-    ResponseObjective,
     Run,
     ScientificInputManifest,
     experiment_editable,

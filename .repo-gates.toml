@@ -4,8 +4,7 @@ version = "bee7450cb3b4d90c48cf9cc9ead3d51a40227abe"
 ".github/workflows/ci.yml" = 37000
 
 [file_size.ceilings]
-"Makefile" = 31523
-"backend/app/api/endpoints/artifacts.py" = 24391
+"Makefile" = 31551
 "backend/app/api/endpoints/experiment_responses.py" = 23766
 "backend/app/api/endpoints/runs.py" = 43687
 "backend/app/core/csv_processor.py" = 27380
@@ -14,7 +13,6 @@ version = "bee7450cb3b4d90c48cf9cc9ead3d51a40227abe"
 "backend/app/db/operator_database.py" = 25458
 "backend/app/db/seed_demo_corpus.py" = 43646
 "backend/app/db/test_database.py" = 28032
-"backend/app/mcp/tools.py" = 26102
 "backend/app/models/artifacts.py" = 39913
 "backend/app/models/core.py" = 108787
 "backend/app/models/experiments.py" = 53405
@@ -28,7 +26,7 @@ version = "bee7450cb3b4d90c48cf9cc9ead3d51a40227abe"
 "backend/app/services/correction_service.py" = 24890
 "backend/app/services/experiment_export.py" = 28322
 "backend/app/services/ingestion_pipeline.py" = 88371
-"backend/app/services/prepared_study.py" = 36477
+"backend/app/services/prepared_study.py" = 36507
 "backend/app/services/report_publication.py" = 37357
 "backend/app/services/retained_backup.py" = 24260
 "backend/app/services/retained_execution.py" = 41123

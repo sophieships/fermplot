@@ -224,7 +224,10 @@ export function ResponseEditor({
                   id={id}
                   draftKey={draft.key}
                   spec={draft.spec}
-                  disabled={disabled || (preview.busy && preview.request?.key !== draft.key)}
+                  disabled={
+                    disabled ||
+                    (preview.request.busy && preview.request.requested?.owner !== draft.key)
+                  }
                   preview={preview}
                   onReload={onReload}
                 />

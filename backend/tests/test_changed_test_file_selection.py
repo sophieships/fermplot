@@ -1,0 +1,119 @@
+"""The bounded gate runs the test files a diff adds or edits, whatever the selection does."""
+
+import io
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+import test_changed  # noqa: E402
+
+CHANGED_BACKEND_TESTS = [
+    "backend/tests/test_profiled_table_upload.py",
+    "backend/tests/test_ci_changed.py",
+]
+CONFTEST_GRAPH = {"tests.conftest": set()}
+OVER_THE_CAP_GRAPH = {
+    "app.core.units": set(),
+    **{f"tests.test_case_{i}": {"app.core.units"} for i in range(31)},
+    "tests.test_profiled_table_upload": set(),
+    "tests.test_ci_changed": set(),
+}
+FRONTEND_OVER_THE_CAP_GRAPH = {
+    "frontend/src/lib/units.ts": set(),
+    **{
+        f"frontend/src/lib/__tests__/case-{i}.test.ts": {"frontend/src/lib/units.ts"}
+        for i in range(26)
+    },
+}
+
+
+@pytest.mark.parametrize(
+    ("other_paths", "graph", "note"),
+    [
+        (["backend/app/core/units.py"], OVER_THE_CAP_GRAPH, "33 backend test files exceed the cap"),
+        (
+            ["backend/tests/conftest.py", "backend/tests/test_removed_by_this_diff.py"],
+            CONFTEST_GRAPH,
+            "cannot classify",
+        ),
+    ],
+    ids=["over-the-cap", "unclassifiable"],
+)
+def test_the_diffs_own_backend_test_files_run_when_the_selection_falls_back(
+    other_paths, graph, note
+):
+    lanes, selected, _, notes = test_changed.gate_plan(
+        [*other_paths, *CHANGED_BACKEND_TESTS], graph, {}
+    )
+
+    assert selected == [
+        "backend/tests/test_ci_changed.py",
+        "backend/tests/test_profiled_table_upload.py",
+    ]
+    assert {"test-unit", "test-integration"} <= set(lanes)
+    assert [n for n in notes if note in n]
+
+
+def test_a_conftest_helper_or_deleted_test_selects_no_test_file():
+    paths = [
+        "backend/tests/conftest.py",
+        "backend/tests/factories/run_discovery.py",
+        "backend/tests/test_removed_by_this_diff.py",
+    ]
+
+    _, selected, _, _ = test_changed.gate_plan(paths, CONFTEST_GRAPH, {})
+
+    assert selected == []
+
+
+@pytest.mark.parametrize(
+    ("paths", "graph"),
+    [
+        (["frontend/package.json"], {}),
+        (["frontend/src/lib/units.ts"], FRONTEND_OVER_THE_CAP_GRAPH),
+    ],
+    ids=["unclassifiable", "over-the-cap"],
+)
+def test_the_diffs_own_frontend_test_files_run_when_the_selection_falls_back(paths, graph):
+    paths = [
+        *paths,
+        "frontend/src/__tests__/middleware.test.ts",
+        "frontend/eslint-rules/no-swallowed-errors.test.mjs",
+        "frontend/src/__tests__/removed-by-this-diff.test.ts",
+    ]
+
+    lanes, _, frontend_tests, _ = test_changed.gate_plan(paths, {}, graph)
+
+    assert frontend_tests == [
+        "frontend/eslint-rules/no-swallowed-errors.test.mjs",
+        "frontend/src/__tests__/middleware.test.ts",
+    ]
+    assert {"ci-frontend-static", "test-frontend"} <= set(lanes)
+
+
+def test_a_changed_test_file_runs_in_full_beside_core_when_the_selection_falls_back(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        test_changed, "run", lambda command, **kwargs: calls.append((command, kwargs)) or 0
+    )
+    monkeypatch.setattr(
+        sys,
+        "stdin",
+        io.StringIO(
+            "backend/tests/conftest.py\n"
+            "backend/tests/test_workspace_invariants.py\n"
+            "frontend/package.json\n"
+            "frontend/src/__tests__/middleware.test.ts\n"
+        ),
+    )
+    monkeypatch.setattr(sys, "stderr", io.StringIO())
+
+    assert test_changed.main(["--paths-from-stdin", "--gate"]) == 0
+
+    command, kwargs = calls[0]
+    assert {"test-unit", "test-integration", "test-frontend"} <= set(command)
+    assert "tests/test_workspace_invariants.py" in kwargs["env"]["TEST_PATHS"].split()
+    assert "tests/test_workspace_invariants.py" not in kwargs["env"]["CORE_ONLY_TEST_PATHS"].split()
+    assert kwargs["env"]["FRONTEND_TEST_PATHS"] == "src/__tests__/middleware.test.ts"

@@ -975,20 +975,6 @@
         "lineCount": 1
       }
     ],
-    "app/mcp/tools.py": [
-      {
-        "rule": "deprecated",
-        "startColumn": 1,
-        "endColumn": 15,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 24,
-        "endColumn": 47,
-        "lineCount": 1
-      }
-    ],
     "app/schemas/response_history.py": [
       {
         "rule": "incompatible-mutable-override",

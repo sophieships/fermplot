@@ -60,6 +60,44 @@ BOARD = {
 }
 
 
+ARTIFACT_ID = UUID("00000000-0000-0000-0000-0000000a7f00")
+
+
+MATERIALIZATION_ID = UUID("00000000-0000-0000-0000-0000000a7f01")
+
+
+ARTIFACT_RECEIPT = {
+    **RECEIPT,
+    "operation": "artifacts.create",
+    "result": {"kind": "artifact", "id": str(ARTIFACT_ID), "record_revision": "1"},
+}
+
+
+BOARD_RECEIPT = {**RECEIPT, "operation": "boards.create"}
+
+
+ARTIFACT = {
+    "schema_version": 1,
+    "artifact": {"id": str(ARTIFACT_ID), "head_materialization_id": str(MATERIALIZATION_ID)},
+    "head_version": None,
+    "head_materialization": None,
+}
+
+
+NARRATIVE = {
+    "kind": "markdown:v1",
+    "title": "Notes",
+    "blocks": [{"type": "paragraph", "content": [{"type": "text", "value": "Titer rose."}]}],
+}
+
+
+GRID = {
+    "title": "Review",
+    "mode": "grid",
+    "items": [{"item_key": "notes", "artifact_id": str(ARTIFACT_ID)}],
+}
+
+
 BINDINGS = {"run_ids": [str(uuid4())], "metric_id": str(uuid4()), "title": "T", "narrative": "N"}
 
 

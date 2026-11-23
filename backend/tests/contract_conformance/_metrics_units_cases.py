@@ -93,31 +93,13 @@ def known_conditions(series_study, missing_ids):
                         and abs(case.body[field]) >= 1000000000
                         for field in ("validation_min", "validation_max")))
 
-    def unknown_submetric(case, response):
-        if (operation_key(case.operation) not in {"POST /api/metrics", "PUT /api/metrics/{code}"}
-                or response.status_code != 422 or not isinstance(case.body, dict)):
-            return False
-        children = case.body.get("sub_metrics")
-        if not isinstance(children, list) or not all(isinstance(child, dict) for child in children):
-            return False
-        codes = [child.get("code") for child in children]
-        if not codes or not all(isinstance(code, str) for code in codes):
-            return False
-        with Session(series_study.engine) as db:
-            active = {row.code for row in db.query(MeasurementType).filter(
-                MeasurementType.code.in_(codes), MeasurementType.is_active.is_(True))}
-        missing = sorted(set(codes) - active)
-        return bool(missing) and response.json() == {
-            "detail": f"Unknown or inactive sub-metric codes: {', '.join(missing)}"}
-
     return tuple((cls, known_missing if predicate is missing_catalogue else predicate)
                   for cls, predicate in KNOWN) + (("undeclared-status", missing_unit_reference),
                                                  ("undeclared-status", duplicate_metric),
                                                  ("undeclared-status", null_display_name),
                                                  ("undeclared-status", create_missing_unit),
                                                  ("server-error", numeric_overflow),
-                                                 ("undeclared-status", numeric_overflow),
-                                                 ("body-schema", unknown_submetric))
+                                                 ("undeclared-status", numeric_overflow))
 
 
 MISSING_ISSUES = {'GET /api/metric-types/selected': 1608, 'GET /api/metric-types/{metric_id}/quality-rules': 1609, 'PUT /api/metric-types/{metric_id}/quality-rules': 1609, 'DELETE /api/metrics/{code}': 1610, 'GET /api/metrics/{code}': 1610, 'PUT /api/metrics/{code}': 1610, 'GET /api/metrics/{code}/history': 1610, 'POST /api/metrics/{code}/review': 1610, 'GET /api/units/{unit_id}': 1611, 'PUT /api/units/{unit_id}': 1611}

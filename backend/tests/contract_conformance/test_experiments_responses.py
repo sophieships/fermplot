@@ -226,7 +226,6 @@ def test_pin_response_offset_overflow(operation, response_world):
     assert response.json()["detail"][0]["loc"] == ["query", "offset"]
 
 
-@pytest.mark.xfail(strict=True, reason="#1670")
 @pytest.mark.parametrize("operation", [registered(op) for op in DISCOVERY])
 def test_pin_response_discovery_validation(operation, response_world):
     study, client = response_world
@@ -235,10 +234,10 @@ def test_pin_response_discovery_validation(operation, response_world):
     check_case(case, client)
 
 
-@pytest.mark.parametrize("operation", [registered(op, marks=pytest.mark.xfail(
-    strict=True, reason="#1571" if not op.path.endswith("/preview")
-    else "#1606",
-)) for op in OPERATIONS if operation_key(op) in VALIDATION_CODES and op not in DISCOVERY])
+@pytest.mark.parametrize("operation", [
+    registered(op) for op in OPERATIONS
+    if operation_key(op) in VALIDATION_CODES and op not in DISCOVERY
+])
 def test_pin_response_body_validation(operation, response_world):
     study, client = response_world
     case = _minimal_case(operation, study)

@@ -33,6 +33,7 @@ from tests.mcp_fixtures import (
     body,
     call,
     grant_suite_password,
+    lose_first_response,
     refusal,
     settings_for,
     sign_in,
@@ -298,14 +299,7 @@ def test_a_lost_draft_response_is_recovered_through_the_receipt(workflow):
     minted = workflow.mint()
     journal = CommandJournal()
     server = workflow.adapter(minted["secret"], journal)
-    lose_once = {"armed": True}
-
-    def drop_first_instantiate(response: httpx.Response) -> None:
-        if lose_once["armed"] and response.request.url.path.endswith("/instantiate"):
-            lose_once["armed"] = False
-            raise httpx.ReadTimeout("response lost", request=response.request)
-
-    workflow.agent_http.event_hooks["response"].insert(0, drop_first_instantiate)
+    lose_first_response(workflow.agent_http, "/instantiate")
     arguments = {
         "template_key": COMPARISON,
         "bindings": workflow.bindings(),

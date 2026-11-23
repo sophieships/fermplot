@@ -4,6 +4,8 @@ import math
 from collections.abc import Mapping, Sequence
 from typing import Any, Literal, TypedDict, get_args
 
+from app.kernel.refusals import Refusal, RefusalKind
+
 MeasurementQuality = Literal["good", "suspect", "bad"]
 # Widening this set changes every default plot and reduction at once
 # (`docs/contracts/run-data.md`, "Quality display defaults amendment (2026-08-30)").
@@ -12,6 +14,7 @@ QUALITY_VALUES: tuple[MeasurementQuality, ...] = get_args(MeasurementQuality)
 DEFAULT_QUALITY_FILTER: tuple[SelectableQuality, ...] = get_args(SelectableQuality)
 ReadingClass = Literal["missing", "nonfinite", "finite"]
 FLAGGED_QUALITIES = ("suspect", "bad")
+INVALID_QUALITY_FILTER = "invalid_quality_filter"
 VALIDATION_FLAG_SEVERITIES = ("info", "warn", "error")
 
 
@@ -132,6 +135,21 @@ def parse_quality_filter(value: str | None) -> tuple[str, ...] | None:
     if not qualities:
         raise ValueError("quality filter must include at least one of good, suspect, bad")
     return normalize_quality_filter(qualities)
+
+
+def requested_quality_filter(value: str | None) -> tuple[str, ...] | None:
+    """Parse a request's comma-separated ``quality`` filter.
+
+    Raises:
+        Refusal: ``422 invalid_quality_filter`` whose message names the refused value.
+    """
+    try:
+        return parse_quality_filter(value)
+    except ValueError as exc:
+        message = str(exc)
+        raise Refusal(
+            RefusalKind.INVALID, INVALID_QUALITY_FILTER, message=message
+        ) from exc
 
 
 def normalize_quality_filter(

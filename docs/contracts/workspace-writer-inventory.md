@@ -109,7 +109,9 @@ the runner: `source_profiles.create`, `source_profiles.propose_revision`,
 (`app/api/endpoints/profile_library.py`) creates a profile from a library entry through the
 same handler as `source_profiles.create`, after resolving the entry's rules. A proposal and
 an approval read their example's preview before the command, after `replay_command`, so a
-replay never previews again; the handler locks the profile and re-checks its state. An upload or a split that names `source_profile_revision_id`
+replay never previews again. Their `replay_command` runs the route's visibility check
+before it looks up the receipt, as step 3 precedes step 5, so a reused key on a hidden
+profile or revision is the generic `404`. The handler locks the profile and re-checks its state. An upload or a split that names `source_profile_revision_id`
 share-locks the revision's profile in its command (`approved_revision`,
 `app/services/source_profiles.py`) and records the revision on each data source it
 inserts (`docs/contracts/source-profiles.md`). Its state is checked after step 5, so a

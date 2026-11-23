@@ -12,6 +12,7 @@ from pathlib import Path
 from uuid import UUID
 
 import anyio
+import httpx2 as httpx
 import uvicorn
 from mcp.client._memory import InMemoryTransport
 from mcp.client.session import ClientSession
@@ -149,3 +150,16 @@ async def stdio_session(settings: AdapterSettings, secret: str):
         async with ClientSession(read, write) as session:
             await session.initialize()
             yield session
+
+
+def lose_first_response(http_client, path_suffix: str) -> None:
+    """Drop the first POST response on a path, after the API has handled the request."""
+    armed = {"once": True}
+
+    def drop(response: httpx.Response) -> None:
+        request = response.request
+        if armed["once"] and request.method == "POST" and request.url.path.endswith(path_suffix):
+            armed["once"] = False
+            raise httpx.ReadTimeout("response lost", request=request)
+
+    http_client.event_hooks["response"].insert(0, drop)
