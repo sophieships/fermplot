@@ -42,9 +42,9 @@ function cellText(refusal: EffectsRefusal): string {
 const REFUSAL_TEXT: Record<EffectsRefusalReason, (refusal: EffectsRefusal, unit: string) => string> =
   {
     undeclared_replicates: (_, unit) =>
-      `${unit} does not say whether it is independent of the other units. In Experiment design, Units, set its Replicate kind to Independent, or to Grouped with a Replicate group.`,
+      `Run ${unit} has no replicate kind, or is Grouped with no replicate group. In Experiment design, Units, set the Replicate kind of its unit to Independent, or to Grouped with a Replicate group.`,
     replicate_group_inconsistent: (refusal) =>
-      `The units in replicate group ${refusal.replicate_group ?? NO_VALUE} do not share one block and one set of planned levels. Give every unit in the group the same block and levels.`,
+      `The units in replicate group ${refusal.replicate_group ?? NO_VALUE} do not have the same block and the same planned factor values. In Experiment design, give every unit in the group the same block and the same planned values.`,
     no_factors: () => 'The study has no active factor to model. Add a factor to the design.',
     single_level_factor: (refusal) =>
       `${termLabel(refusal.factors)} has only one planned level, so it has no effect to estimate. Plan at least two levels.`,
@@ -165,7 +165,7 @@ function FitDetail({ fit }: { fit: EffectsFit }) {
       <li>
         Residual standard deviation {formatMeasurementValue(fit.residual_sd)}
         {fit.scale === 'log' ? ' (natural log)' : ''} on {fit.residual_df} df ·{' '}
-        {countLabel(fit.units.length, 'unit')} from {countLabel(runCount, 'run')} used
+        {countLabel(fit.units.length, 'independent value')} from {countLabel(runCount, 'run')} used
       </li>
       {fit.left_out.length > 0 && (
         <li>
