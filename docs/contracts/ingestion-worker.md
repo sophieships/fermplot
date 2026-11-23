@@ -45,7 +45,8 @@ these moves:
 - from `failed` to `completed`, when a later attempt curates rows;
 - from `failed` to `processing`, on an operator retry.
 
-A `completed` upload never moves again.
+A `completed` upload never moves again. A guard trigger on `uploaded_files` and the ORM
+refuse any other pair, as they do for a job.
 
 ## Claim and lease
 
@@ -76,6 +77,12 @@ A lease is the right of one attempt to work on one job until a deadline.
   It writes every lease and job time from the database clock, `clock_timestamp()`. A
   worker host with a drifting clock thus neither reaps a live lease nor misses a lapsed
   one.
+- A claim and a heartbeat each read the clock once and derive their related times from
+  that one value. A progress write sets `updated_at` from `statement_timestamp()`.
+- The audit entries of the pipeline carry the same times that the pipeline writes on the
+  job (`backend/tests/test_ingestion_times_clock.py`).
+- After a database error, the pipeline writes no completion time. The worker rolls back
+  and then records the failure.
 
 The reaper returns the job of an expired lease to the queue:
 
@@ -184,8 +191,10 @@ An operator retry restarts one terminal generation:
 A metric remap or a remap reversal runs once:
 
 - `enqueue_remap_metric_job` and `enqueue_reverse_remap_job` queue the job with
-  `max_attempts = 1`. The first failure moves it to `dead_letter` with
-  `remap_metric_reprocess_failed`, whatever its cause.
+  `max_attempts = 1`. A failed attempt moves it to `dead_letter` with
+  `remap_metric_reprocess_failed`, whatever the cause of the failure. When its only
+  lease expires, the reaper moves it to `dead_letter` with `attempt_lease_expired`. An
+  operator retry refuses both.
 - A failure inside the remap handler's savepoint commits the failed curation action with
   the job. The job records the action ID as `curation_action_id`.
 - A database error outside the savepoint rolls the attempt back. The worker then records
@@ -193,8 +202,9 @@ A metric remap or a remap reversal runs once:
 - The curation action records the person who asked for the remap (`job.actor`), not the
   worker.
 - The remap handler writes the `started_at` and `completed_at` of a failed remap job
-  from the database clock. The job copy in its failed curation action holds the same
-  times.
+  from the database clock. The job copy in its failed curation action holds those
+  times. The worker then writes its own `completed_at` when it moves the job to
+  `dead_letter`.
 - `measurement-rw.md` holds the rules of the remap itself.
 
 ## Failure record and the upload status
@@ -269,13 +279,17 @@ A reprocess replaces the canonical generation of a source in that transaction:
 The audit trail of the worker holds each event once:
 
 - Each event of the worker or the pipeline on a job writes an entry with the key
-  `<job-id>:<attempt>:<event>`. A unique index on the key makes a replay write nothing
+  `<job-id>:<attempt>:<event>`. The audit writer first reserves the key in
+  `audit_idempotency_keys`. A key that is already there makes a replay write nothing
   new.
-- No retry deletes an audit entry.
+- Audit entries are append-only. The database account of the application cannot update
+  or delete one, and no retry deletes one.
 
 ## Empty generation
 
-A generation that curates no row never replaces data.
+A time-series generation that curates no row never replaces data. An assay reprocess
+has no such check: it writes its assay results and sample imports, and then replaces the
+prior generation.
 
 - A time-series reprocess counts its curated rows before the replay lock
   (`_require_curated_generation`). With zero rows it raises a permanent input error.
@@ -298,8 +312,10 @@ Two codes name the cause:
 - `no_rows_parsed`: the parser read no measurement. Each data row is blank or holds only
   missing cells. The detail names the step, `total_rows`, `rows_parsed` and the columns.
 
-A file whose columns match no metric gets the first code. A file with only a header,
-only text values or only unreadable times gets the second.
+A file whose columns match no metric gets the first code. A file with only a header gets
+the second. A cell that the parser cannot read fails the job with its own refusal code
+("Rejected parse values"). A time-series reprocess that normalizes rows and curates none
+also gets `no_rows_parsed`, with the true `rows_parsed` count.
 
 After an empty first ingestion:
 
@@ -326,14 +342,19 @@ An assay source and a time-series source both reprocess.
   sets it, and a database trigger refuses any change to it.
 - A reprocess reads the stored kind. For an assay source it parses the stored assay file
   with the stored interpretation.
-- An upload of the same file as another kind on the same run is
-  `409 source_kind_conflict`.
+- The operator command `python -m app.db.reprocess_uploads` reprocesses the time-series
+  sources that have no channel row. It leaves out assay sources, because an assay
+  source never has a channel row
+  (`backend/tests/test_assay_reprocess_guard.py`).
+- An upload that matches a stored source of the run ("Requests") and names another kind
+  is `409 source_kind_conflict`.
 
 A sample is one physical sample of a run:
 
 - `sample_code` identifies a sample within its run (`uq_samples_run_code`).
-- `sample_imports` links a sample to each assay generation that reports it. The source
-  and job fields of `samples` record only the first import.
+- `sample_imports` links a sample to each assay generation that reports it. The
+  database allows one row for each sample and ingestion job. The source and job fields
+  of `samples` record only the first import.
 - Ingestion locks sample resolution on the run. It fills an absent name, time, timestamp
   or phase of an existing sample, with an audit entry of action `update` on the sample.
 - A conflicting value fails the job with `assay_sample_metadata_conflict`. The detail
@@ -368,13 +389,17 @@ No HTTP handler runs scientific ingestion. Each request queues a job and answers
 
 An upload:
 
+- accepts a file of at most 50 MiB, and refuses a larger one with
+  `413 upload_too_large` before it queues anything;
 - stores the file, the source, the run and the job, and commits them;
 - answers `202` with their IDs and the status of the job;
 - never presents queued work as finished, and never reports a row, column, time range or
   resolution count before the job completes;
 - does not change the data revision of the run.
 
-An upload onto an existing run whose source already holds the same file:
+A duplicate is an upload onto an existing run that has a source with the same checksum
+and the same interpretation fingerprint. An upload of the same bytes with another
+interpretation is `409 source_interpretation_conflict`. A duplicate:
 
 - answers `202` for the active job of that source, if it has one, with
   `is_duplicate = true`;
@@ -440,9 +465,11 @@ The conflicts of these commands:
 
 - It returns the status, the current step, the public step details, the attempt and the
   times of the job.
-- A completed job also returns its `result`. It holds the data revision of the run, the
-  rows, the columns, the time ranges, the resolution status, the skipped measurements
-  and the warnings.
+- A job also returns its stored `result` when it has one, and null otherwise. A job
+  that the worker completes has one. A job that the corpus loader runs has none. A
+  `superseded` job keeps the one that it had.
+- The `result` holds the data revision of the run, the rows, the columns, the time
+  ranges, the resolution status, the skipped measurements and the warnings.
 - A `failed` or `dead_letter` job returns `error_code`, the safe sentence for that code,
   and `retry_allowed`. It never returns internal exception text.
 - `retry_allowed` is true for a technician when the code allows operator retry and the
@@ -460,11 +487,12 @@ The conflicts of these commands:
   `ingestion_job` or `duplicate_ingestion_job`.
 - That filter never matches on the display name in `actor`. A job that a caller ran
   directly has no receipt.
-- Each list row carries the counts of that job's own generation, from its `curate`,
-  `assay_ingest` and `result` step details. A count that the job did not record is
+- Each list row carries the counts of that job's own generation, from its `parse`,
+  `curate` and `assay_ingest` step details. A count that the job did not record is
   null.
 - A `superseded` job keeps its own counts. An assay job shows samples and assay results.
-- An operator retry clears the counts of the previous attempt.
+- An operator retry keeps the counts of the previous attempt until the next attempt
+  starts its generation.
 
 ## Upload page polling
 
@@ -479,7 +507,9 @@ The upload page shows each job of the person until the job ends, also after a re
   polls each job it finds the same way.
 - Recent uploads and the Data Library poll their list on the same 1, 2, 4, 5-second steps
   while a listed job is not terminal (`use-ingestion-jobs.ts`).
-- A failed status read waits with exponential backoff and jitter, at most 30 seconds.
+- A failed status read waits with exponential backoff and jitter. The poller caps the
+  upper limit of the wait at 30 seconds and then applies the jitter, so two waits at
+  the cap differ.
 - The poller owns its retries. The transport and the query library do not retry.
 - A `401`, `403` or `404` stops automatic reads until the person retries.
 - A `429` names the rate limit and uses the failure backoff.
@@ -507,8 +537,10 @@ no skip counters.
   (`value`, `time_hours` or `timestamp`) and the cell `value` as written.
 - A timestamp refusal names the `row`, the `column`, the trimmed `value` and the `rule`
   from "Timestamp interpretation" in `source-interpretation.md`.
-- The public message names the row, the column and the value. It cuts the value at
-  60 characters.
+- A `clock_restart` refusal also names `previous_row` and `previous_value`. A
+  `time_missing` refusal names the `value_column` of the reading.
+- The public message names the row, the column and the value, and the earlier value or
+  the reading column where the refusal records one. It cuts the value at 60 characters.
 
 ## Numeric cells
 
@@ -639,7 +671,8 @@ Named cases of the same file:
 `make stuck-states` lists, read-only:
 
 - a job past its deadline. It is `running` with a lease that expired over one lease
-  length ago, or `pending` for over one lease length after its `available_at`;
+  length ago. Or it is `pending` for over one lease length after its `available_at`,
+  with attempts left and no `terminal_failure`;
 - a job whose owner is absent: `running` with no lease, or `pending` with
   `terminal_failure` or with no attempts left;
 - an upload whose owner is absent: `processing` with no `pending` or `running` job for
