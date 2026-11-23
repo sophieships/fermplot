@@ -83,8 +83,7 @@ hides the readings that a scientist marked `bad`.
 - The markers are a hollow circle for `suspect` and a hollow diamond for `bad`. A
   censored assay result at its bound has a hollow triangle: down for `left`, up for
   `right`.
-- `frontend/src/lib/quality.ts` holds the one client copy of the default set. The
-  analysis controls and the diagnostic query value read it.
+- The client uses the same default set as the server.
 
 `read_channel_series` (`backend/app/services/channel_series.py`) applies the quality
 selection before `decimate_series` (`backend/app/services/channel_decimation.py`)
@@ -126,8 +125,7 @@ points and `M` the point budget:
 4. Of equal lowest or equal highest values, it keeps the earliest point in series order.
 5. It returns each kept point once, in series order.
 
-When `N > M` and `M` is odd, the reduction returns at most `M - 1` points. Equal-count buckets such as `ntile()` give
-other boundaries and must not replace this arithmetic.
+When `N > M` and `M` is odd, the reduction returns at most `M - 1` points.
 
 `original_point_count` is `N`. A series has `downsampled` true when `N > M`. The
 response has `downsampled` true when one of its series has. `downsample_method` is
@@ -135,18 +133,10 @@ response has `downsampled` true when one of its series has. `downsample_method` 
 refuses flags that disagree with the counts.
 
 `decimate_series` is the one production reduction for run data, comparison and the run
-list sparkline. `backend/tests/downsample_reference.py` (`downsample_series`) is an
-independent reference for it, and no production code calls it.
-
-`decimate_series` treats an infinite value as a plottable extremum. The database
-refuses an infinite value or time in a channel row (`chk_measurement_channels_value_not_infinite`,
-`chk_measurement_channels_time_hours`). `backend/tests/test_downsample.py` therefore
-checks the infinity case against the algorithm alone.
+list sparkline.
 
 [`fixtures/run-data-bounded-selection.json`](fixtures/run-data-bounded-selection.json)
-holds the inputs and expected point IDs of these rules. A test stores the rows in ID
-order, so the ID order and the source row order agree. Conformance tests read its rows
-and expected IDs directly. A separate expected-ID table in a test is not allowed.
+holds the inputs and expected point IDs of these rules.
 
 ## Cadence and gaps
 
@@ -188,8 +178,7 @@ The hover card never interpolates (`frontend/src/lib/temporal-nearest.ts`):
 
 - The base tolerance of a series is half `median_interval_hours`. For a reduced series it
   is the greater of that and half the width of one bucket.
-- The card finds the nearest observation with a linear scan of the sorted points. Each
-  panel row applies its own tolerance.
+- The card finds the nearest observation. Each panel row applies its own tolerance.
 - Outside the tolerance a row names the time of the nearest observation, shows no value
   and shows no quality marker.
 - If every adjacent interval of the nearest observation exceeds the base tolerance, the
@@ -206,11 +195,7 @@ A source can report an observation without a usable value: an empty cell, the te
 - The raw and normalized rows carry `value_condition`. Only a `finite` row has a
   `value_numeric`, and the database refuses another pairing
   (`chk_<table>_value_condition_numeric`).
-- The curated `measurements` row carries the `value_condition` of its normalized row. An
-  unavailable observation holds PostgreSQL NaN in `value_numeric`.
-- The database refuses a curated `finite` row without a finite number, and a row of
-  another condition with one (`chk_measurements_value_condition`,
-  `chk_measurements_value_condition_numeric`).
+- The curated `measurements` row carries the `value_condition` of its normalized row.
 - A channel row holds the value condition of each point. It leaves the list empty when
   each point is `finite`.
 - The channel reader marks a point unavailable from the value condition of its channel
@@ -269,8 +254,7 @@ warning returns an empty list.
   The warning tells the scientist that they exist.
 - The first two codes come from the step summaries of the newest completed ingestion
   job of each source. A reading without such a job adds nothing.
-- Thus their cost does not grow with the number of readings. The filters and the
-  reduction of the request do not change them.
+- The filters and the reduction of the request do not change them.
 - `unit_mismatch` depends on the request. The response returns each stored unit as its
   own series and converts no value.
 
@@ -354,15 +338,13 @@ summary and the growth suggestion: `read_channel_series`
 (`backend/app/services/channel_series.py`). It reads through `fetch_stored_channels`
 (`backend/app/services/channel_fetch.py`).
 
-1. One statement fetches the channel rows of the selection. It sends the point lists in
-   PostgreSQL's binary array form.
-2. The statement keeps only rows of the active workspace and the selected runs, metrics
-   and acquisitions. It leaves out a row wholly outside the requested hours.
-3. A channel with `time_source = 'projected'` stores no instants. The reader gives each point the
+1. The reader fetches only rows of the active workspace and the selected runs, metrics
+   and acquisitions.
+2. A channel with `time_source = 'projected'` stores no instants. The reader gives each point the
    time origin plus its elapsed hours (`source-interpretation.md`).
-4. The reader applies the point overrides of the applied curation actions. For each field
+3. The reader applies the point overrides of the applied curation actions. For each field
    the latest action wins.
-5. It then applies the hour window, the phase, the eligibility, the quality selection,
+4. It then applies the hour window, the phase, the eligibility, the quality selection,
    the counts and the reduction to the lists.
 
 No reader of points reads the row tables, and no fallback to them exists. A failed
@@ -378,22 +360,12 @@ null descriptor.
 ## Run list readers
 
 - `GET /api/runs/summary` (`backend/app/services/run_summaries.py`) reads its metric
-  columns and its sparklines through the channel reader, in one read for the page.
-- The sparkline keeps at most 40 points (`SPARKLINE_MAX_POINTS`) through
-  `decimate_series`.
-- `mean` is the exactly rounded sum of the usable values (`math.fsum`) divided by their
-  count.
+  columns and its sparklines through the channel reader.
+- `mean` is the mean of the usable values.
 - The quality counts are the stored points of the run by quality after the point
-  overrides. One statement counts the quality list of each channel.
-- The reader fetches and counts point by point only a channel with an applied quality
-  override.
+  overrides.
 - The `flagged` filter keeps a run with a channel point that is `suspect` or `bad` after
   the overrides (`backend/app/services/flagged_channel_points.py`).
-- That filter is one SQL condition and fetches no point list. A channel qualifies when
-  an applied override flags a point and no later applied override sets that point's
-  quality.
-- A channel also qualifies when it stores more flagged points than it has points with an
-  applied quality override among them.
 - A run has a curated generation when it holds a channel row or an assay result
   (`has_curated_generation`). The run read shows it, and the status moves check it
   (`state-machine-inventory.md`, "Run status").
@@ -422,13 +394,11 @@ Each run stores one `duration_hours`, counted from 0 h. `refresh_run_temporal_bo
 The data revision tells a client whether the data of a run that a plot or a comparison
 uses has changed. `GLOSSARY.md` lists the changes that increase it.
 
-- `runs.data_revision` is a non-null PostgreSQL `BIGINT` with default 0. The check
-  `chk_runs_data_revision_nonnegative` refuses a negative value.
+- A data revision is a whole number from 0 to 9223372036854775807.
 - A new run starts at 0. The first saved change to its plotted data makes it 1.
 - `bump_run_data_revisions` (`backend/app/services/run_data_revisions.py`) increases it
-  by one with an atomic database addition. It returns the new values in UUID order.
-- The counter never decreases and nothing resets it on a run that exists. An increase
-  past the `BIGINT` maximum fails the whole change.
+  by one.
+- The counter never decreases and nothing resets it on a run that exists.
 - The JSON and query form is a decimal string that matches `^(0|[1-9][0-9]{0,18})$`,
   with a value of at most `9223372036854775807`.
 - A JSON number, a sign, a leading zero, an exponent, a fraction or a value out of range
@@ -462,8 +432,7 @@ counter in each flow. Lower-level services and bulk writers never increase it.
   failure leaves the earlier value.
 - A request that changes no plotted data leaves the counter. Examples: an equal value, a
   retry of finished work, a dry run.
-- A change with an audit trail entry writes that entry after the data and before the
-  increase. A failed strict audit write rolls back the data and the increase.
+- A failed strict audit write rolls back the data and the increase.
 - When the non-strict audit policy drops an entry inside its savepoint, the increase
   still happens if the data change commits.
 - A change to one metric invalidates all chart data of the run.
@@ -549,27 +518,15 @@ does not replace it.
 Run data, comparison and the growth suggestion read in their own transaction
 (`get_scientific_db`, `backend/app/db/database.py`).
 
-- The transaction is `REPEATABLE READ, READ ONLY`, set before its first statement and
-  separate from the session of authentication.
 - One snapshot gives the revisions, the points, the warnings and the alignment inputs. A
   writer that commits meanwhile cannot change the response.
-- For run data and comparison, the dependency closes the transaction after it builds the
-  response and before it sends it. The growth suggestion keeps its transaction until
-  the request ends.
 - A revision that the snapshot does not hold returns the `409` above. Otherwise the
   whole snapshot is valid.
-- Each statement may take 5 seconds and each lock wait 250 milliseconds. The whole
-  transaction may take 10 seconds.
-- The server checks the deadline before each statement and before the commit. It does
-  not interrupt Python work, the wait for a connection, a network failure or a rollback.
+- Each statement, each lock wait and the whole transaction have a time budget.
 - A spent budget or a lock timeout closes the snapshot. The response is
   `503 scientific_read_unavailable` with `Retry-After: 1` and `private, no-store`.
 - No partial response leaves the server. The server removes the transaction settings
   and listeners before the connection serves another request.
-
-`backend/tests/test_run_data_snapshot_race.py` commits a writer between the revision
-read and the point read. It covers run data, and comparison with one or two changed
-runs. The run data case must pass and carries no expected-failure mark.
 
 ## Comparison pins
 
@@ -626,8 +583,6 @@ only its owner can read.
 
 - The limits are 64 MiB of uncompressed parts in total, 64 MiB of ZIP file and 10
   seconds. The 5-second statement and 250-millisecond lock limits also apply.
-- The server fetches channel rows one metric at a time. It fetches the other rows in
-  batches of 1,000 and starts each batch after the sort key of the last row (keyset). It copies source files in chunks of 64 KiB and checks the deadline between them.
 - A file over the limit returns `413 run_export_too_large`. A spent deadline returns
   `503 scientific_read_unavailable`.
 - The ZIP body starts only after the build and the snapshot finish.
@@ -742,21 +697,6 @@ and `rate.reason` say why.
 The response also carries `run_id`, the `data_revision` of the run, the `quality` used
 and the `evaluator_version`.
 
-`make analysis-scoring` scores the rule against the generator truth
-(`docs/analysis-scoring.md`). The first holdout measurement is
-`docs/evidence/2026-11-15-analysis-scoring-holdout.md`.
-
-## Value-fidelity oracle
-
-[`fixtures/value-fidelity/`](fixtures/value-fidelity/) holds the expected values of
-each CSV cell through raw, normalized and curated storage to the run data and comparison
-responses.
-
-- `generate_expected.py` writes `expected.json`. It runs the real upload and ingestion
-  against a test database that the caller names.
-- A commit that changes `expected.json` names, in its message, the contract section that
-  requires the new values.
-
 ## Enforcement
 
 | Surface | Where | What it enforces |
@@ -770,6 +710,7 @@ responses.
 | Frontend parameters | `frontend/src/lib/api/endpoints/runs.ts` (`RunDataParams`) | the parameters of the route |
 | Chart | `frontend/src/components/charts/run-time-series-options.ts` | pairs `times[i]` with `values[i]` |
 | Run detail UI | `frontend/src/features/runs/components/data-tab.tsx` | a notice with returned and original counts exactly when `downsampled`; the diagnostic label |
+| Value fidelity | [`fixtures/value-fidelity/`](fixtures/value-fidelity/) (`generate_expected.py`) | the expected value of each CSV cell from raw storage to the run data and comparison responses |
 
 ```bash
 cd backend && uv run pytest tests/test_runs_api.py tests/test_downsample.py \
