@@ -130,6 +130,7 @@ class ExperimentChangeRead(BaseModel):
     reason: str | None
     request_id: str | None
     receipt_id: UUID | None
+    delegated_credential_name: str | None
     record_revision: Revision
     context_revision: Revision
     changed_fields: list[str]

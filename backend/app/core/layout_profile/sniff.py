@@ -9,6 +9,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
 from app.core.layout_profile.cells import bare_unit
+from app.core.layout_profile.columns import ElapsedUnit, TimeEncoding
 from app.core.layout_profile.container import (
     DELIMITERS,
     data_rows,
@@ -19,9 +20,7 @@ from app.core.layout_profile.container import (
 from app.core.layout_profile.grammar import (
     DelimitedContainer,
     Delimiter,
-    ElapsedUnit,
     Encoding,
-    TimeEncoding,
     WorkbookContainer,
 )
 from app.core.layout_profile.refusal import (

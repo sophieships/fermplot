@@ -14,6 +14,7 @@ from typing import Mapping
 from app.core.layout_profile.refusal import listed_rows
 from app.services.ambr_failure_messages import AMBR_FAILURE_MESSAGES
 from app.services.bio_ht_failure_messages import bio_ht_message
+from app.services.block_failure_messages import BLOCK_FAILURE_MESSAGES, block_message
 from app.services.report_failure_messages import REPORT_FAILURE_MESSAGES, report_message
 from app.services.workbook_failure_messages import workbook_message
 
@@ -34,6 +35,7 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
             "The Cedex Bio HT export is from a software version the reader does not support."
         ),
         **REPORT_FAILURE_MESSAGES,
+        **BLOCK_FAILURE_MESSAGES,
         "channel_token_collision": (
             "Two source channels share one channel token with different descriptions."
         ),
@@ -196,7 +198,8 @@ def _named_refusal_message(code: str, detail: Mapping[str, object]) -> str | Non
     if code == "non_finite_value" and detail.get("canonical_unit") is not None:
         return _unconvertible_message(detail)
     whole = (
-        _whole_file_message(code, detail)
+        block_message(code, detail, _quoted)
+        or _whole_file_message(code, detail)
         or workbook_message(code, detail, _quoted)
         or report_message(code, detail, _quoted)
     )

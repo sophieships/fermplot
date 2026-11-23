@@ -69,4 +69,5 @@ publish() {
 }
 
 publish "$backend" --file docker/backend/Dockerfile ./backend
-publish "$frontend" --file docker/frontend/Dockerfile "$@" ./frontend
+publish "$frontend" --file docker/frontend/Dockerfile \
+    --build-context golden=docs/contracts/fixtures/golden "$@" ./frontend

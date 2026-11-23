@@ -61,6 +61,7 @@ function keyFactoryRule(feature, factory) {
 }
 
 const eslintConfig = [
+  { ignores: ['src/lib/api/generated/'] },
   ...compat.extends('next/core-web-vitals', 'next/typescript'),
   {
     files: ['src/**/*.ts', 'src/**/*.tsx'],

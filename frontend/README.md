@@ -27,8 +27,9 @@ listed in `../.env.example`.
 
 | Script | What it does |
 | --- | --- |
+| `bun run generate:api-types` | Write `src/lib/api/generated/openapi.d.ts` (not checked in) from `../docs/contracts/fixtures/golden/openapi.json`; `dev`, `build`, `typecheck` and the `test` scripts run it first |
 | `bun run dev` | Dev server with Turbopack |
-| `node node_modules/next/dist/bin/next build` | Production build. CI and `docker/frontend/Dockerfile` use this form; `bun run build` compiles under Bun and does not match them (#440, #450) |
+| `node node_modules/next/dist/bin/next build` | Production build; it typechecks, so generate the API types first. CI and `docker/frontend/Dockerfile` use this form; `bun run build` compiles under Bun and does not match them (#440, #450) |
 | `bun run build:analyze` | Build with the bundle analyser |
 | `bun run start` | Serve the production build |
 | `bun run lint`, `bun run typecheck` | ESLint; `tsc --noEmit` |

@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from pydantic.experimental.missing_sentinel import MISSING
 
 from app.core.listing import OffsetPage
+from app.schemas.common import StrictNumber
 from app.services.quality_rules import validate_rule_configs
 
 MeasurementCategoryType = Literal["process_variable", "offline_assay", "calculated", "derived"]
@@ -45,7 +46,7 @@ def _validate_sub_metric_codes_unique(
 # The largest magnitude measurement_types.valid_range_* (Numeric(15, 6)) stores. A float
 # just under 1e9 would round up to 1e9 on insert and overflow, so the bound is this value.
 NUMERIC_15_6_MAX = 999_999_999.999999
-RangeBound = Annotated[Optional[float], Field(ge=-NUMERIC_15_6_MAX, le=NUMERIC_15_6_MAX)]
+RangeBound = Annotated[Optional[StrictNumber], Field(ge=-NUMERIC_15_6_MAX, le=NUMERIC_15_6_MAX)]
 
 
 class SubMetricInput(BaseModel):
@@ -73,10 +74,10 @@ class MetricBase(BaseModel):
     description: Optional[str] = None
     measurement_category: Optional[MeasurementCategoryType] = None
     default_unit_id: Optional[UUID] = None
-    molar_mass: Optional[float] = None
+    molar_mass: Optional[StrictNumber] = None
     method: Optional[str] = Field(None, max_length=100)
     basis: Optional[str] = Field(None, max_length=100)
-    wavelength: Optional[float] = Field(None, gt=0)
+    wavelength: Optional[StrictNumber] = Field(None, gt=0)
     assay_type: Optional[str] = Field(None, max_length=50)
     quantity_kind: Optional[QuantityKind] = None
     species: Species = None
@@ -124,10 +125,10 @@ class MetricUpdate(BaseModel):
     description: Optional[str] = None
     measurement_category: Optional[MeasurementCategoryType] = None
     default_unit_id: Optional[UUID] = None
-    molar_mass: Optional[float] = None
+    molar_mass: Optional[StrictNumber] = None
     method: Optional[str] = Field(None, max_length=100)
     basis: Optional[str] = Field(None, max_length=100)
-    wavelength: Optional[float] = Field(None, gt=0)
+    wavelength: Optional[StrictNumber] = Field(None, gt=0)
     assay_type: Optional[str] = Field(None, max_length=50)
     quantity_kind: Optional[QuantityKind] = None
     species: Species = None

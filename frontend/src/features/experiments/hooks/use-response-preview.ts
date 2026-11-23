@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { usePreviewRequest } from '@/hooks/use-matching-preview';
 import { responsePreviewAPI } from '@/lib/api/endpoints/response-preview';
 import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
 import { problemDetail } from '@/lib/api/problem';
@@ -14,12 +15,16 @@ import { PREVIEW_CANCELLED, previewRefusal, type PreviewRefusal } from '../lib/p
 
 const PREVIEW_TICK_MS = 100;
 
-/** The draft and run one preview belongs to; a preview outlives none of them. */
-export type PreviewRequest = { key: string; runId: string; spec: ScientificSpecV1 };
+/** The run and specification one preview is prepared from. */
+export type PreviewInput = { runId: string; spec: ScientificSpecV1 };
+
+type PreviewOutcome = { preview: ResponsePreview | null; refusal: PreviewRefusal | null };
+
+const NOTHING: PreviewOutcome = { preview: null, refusal: null };
 
 /**
- * One preview at a time for the whole editor. The result is ephemeral: nothing is cached across
- * renders, the request is aborted on unmount, and `discard` drops a result whose draft moved on.
+ * One preview at a time for the whole editor, owned by the draft that asked for it. The
+ * result is ephemeral: nothing is cached across renders and the request is aborted on unmount.
  */
 export function useResponsePreview({
   experimentId,
@@ -28,21 +33,33 @@ export function useResponsePreview({
   experimentId: string;
   onDenied: () => void;
 }) {
-  const [request, setRequest] = useState<PreviewRequest | null>(null);
-  const [preview, setPreview] = useState<ResponsePreview | null>(null);
-  const [refusal, setRefusal] = useState<PreviewRefusal | null>(null);
-  const [busy, setBusy] = useState(false);
+  const prepare = useCallback(
+    async (input: PreviewInput, signal: AbortSignal): Promise<PreviewOutcome> => {
+      try {
+        const preview = await responsePreviewAPI.preview(
+          experimentId,
+          { run_id: input.runId, spec: input.spec },
+          { signal }
+        );
+        return { preview, refusal: null };
+      } catch (failure) {
+        if (signal.aborted) return NOTHING;
+        if (isAccessRefusal(failure)) {
+          onDenied();
+          return NOTHING;
+        }
+        const status = isAPIError(failure) ? failure.status : 0;
+        const detail = isAPIError(failure)
+          ? problemDetail(failure.body, PreviewRefusalSchema.shape.detail)
+          : null;
+        return { preview: null, refusal: previewRefusal(status, detail) };
+      }
+    },
+    [experimentId, onDenied]
+  );
+  const request = usePreviewRequest(prepare);
   const [elapsedMs, setElapsedMs] = useState(0);
-  const controller = useRef<AbortController | null>(null);
-  const mounted = useRef(true);
-
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-      controller.current?.abort();
-    };
-  }, []);
+  const busy = request.busy;
 
   useEffect(() => {
     if (!busy) return;
@@ -51,70 +68,19 @@ export function useResponsePreview({
       () => setElapsedMs(Math.min(Date.now() - startedAt, PREVIEW_TOTAL_SECONDS * 1000)),
       PREVIEW_TICK_MS
     );
-    return () => clearInterval(ticker);
+    return () => {
+      clearInterval(ticker);
+      setElapsedMs(0);
+    };
   }, [busy]);
 
-  const discard = useCallback(() => {
-    controller.current?.abort();
-    controller.current = null;
-    setRequest(null);
-    setPreview(null);
-    setRefusal(null);
-    setBusy(false);
-    setElapsedMs(0);
-  }, []);
-
-  // The abort ends the request the server is still holding open, and the editor is released
-  // here rather than when the rejection lands, so the cancelled notice never appears beside a
-  // reading that is still counting.
-  const cancel = useCallback(() => {
-    controller.current?.abort();
-    controller.current = null;
-    setBusy(false);
-    setRefusal({ text: PREVIEW_CANCELLED, reload: false });
-  }, []);
-
-  const start = useCallback(
-    async (next: PreviewRequest) => {
-      if (controller.current) return;
-      const attempt = new AbortController();
-      controller.current = attempt;
-      setRequest(next);
-      setPreview(null);
-      setRefusal(null);
-      setElapsedMs(0);
-      setBusy(true);
-      try {
-        const result = await responsePreviewAPI.preview(
-          experimentId,
-          { run_id: next.runId, spec: next.spec },
-          { signal: attempt.signal }
-        );
-        if (!mounted.current || attempt.signal.aborted) return;
-        setPreview(result);
-      } catch (failure) {
-        if (!mounted.current || attempt.signal.aborted) return;
-        if (isAccessRefusal(failure)) {
-          discard();
-          onDenied();
-          return;
-        }
-        const status = isAPIError(failure) ? failure.status : 0;
-        const detail = isAPIError(failure)
-          ? problemDetail(failure.body, PreviewRefusalSchema.shape.detail)
-          : null;
-        setRefusal(previewRefusal(status, detail));
-      } finally {
-        if (controller.current === attempt) {
-          controller.current = null;
-          if (mounted.current) setBusy(false);
-        }
-      }
-    },
-    [discard, experimentId, onDenied]
+  const cancelRequest = request.cancel;
+  const cancel = useCallback(
+    () => cancelRequest({ preview: null, refusal: { text: PREVIEW_CANCELLED, reload: false } }),
+    [cancelRequest]
   );
 
-  return { request, preview, refusal, busy, elapsedMs, start, cancel, discard };
+  return { request, elapsedMs, cancel };
 }
 
 export type ResponsePreviewState = ReturnType<typeof useResponsePreview>;

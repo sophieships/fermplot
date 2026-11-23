@@ -23,7 +23,7 @@ SUPPORTED = {
         "b244bf9e06197c32c1b6df0d253b48ad47b0e9b53a005460a0a38c3b40e018eb"
     ),
     "response-table-v1": "9cfffdd52bbacd26dad75539458fff94f3b051197346e29686133dae10d013d1",
-    "kpi-v1": "36764c1d0c173ff3678e70956cdd3d39e53ee6f6a9550ecefd6ee03dcaa408a9",
+    "kpi-v1": "c8c07be5b08e4dbb833bf5d6028df98e2eb010ea73218eb211e06e82211243c3",
     "markdown-v1": "3ae3ffd7063ad8cc9863b6df41fffe5be3468f7c5d314c1344be955a748797bf",
 }
 UNSUPPORTED = (
