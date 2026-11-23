@@ -41,6 +41,12 @@ from app.core.attempt_policies import ingestion_attempt_ceiling
 from app.core.ingestion_status import INGESTION_JOB, UPLOADED_FILE
 from app.core.state_machine import guard_state_column
 from app.core.quality import validate_quality_value, validate_validation_flags
+from app.core.run_event_limits import (
+    EVENT_TS_RAW_MAX,
+    EVENT_TYPE_MAX,
+    TIME_SOURCE_MAX,
+    TIMEZONE_MAX,
+)
 
 
 def no_infinity_check(column: str, *, nullable: bool) -> str:
@@ -1315,11 +1321,13 @@ class RunEvent(Base):
     run_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("runs.id", ondelete="CASCADE"), nullable=False
     )
-    event_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    event_type: Mapped[str] = mapped_column(String(EVENT_TYPE_MAX), nullable=False)
     event_ts_utc: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
-    event_ts_raw: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    time_source: Mapped[str] = mapped_column(String(20), nullable=False, server_default="export")
-    timezone: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    event_ts_raw: Mapped[str | None] = mapped_column(String(EVENT_TS_RAW_MAX), nullable=True)
+    time_source: Mapped[str] = mapped_column(
+        String(TIME_SOURCE_MAX), nullable=False, server_default="export"
+    )
+    timezone: Mapped[str | None] = mapped_column(String(TIMEZONE_MAX), nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     event_metadata: Mapped[Any | None] = mapped_column("metadata", JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(

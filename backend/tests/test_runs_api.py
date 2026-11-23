@@ -2284,3 +2284,20 @@ def test_list_runs_names_each_run_experiment_on_every_page(guarded_database):
             ] == [("A feed", "Feed study"), ("B unassigned", None), ("C strain", "Strain screen")]
     finally:
         engine.dispose()
+
+
+@pytest.mark.parametrize(
+    "field,max_length",
+    [("event_type", 50), ("event_ts_raw", 100), ("time_source", 20), ("timezone", 64)],
+)
+def test_overlong_run_event_field_returns_422(field, max_length, api_client, principal_factory):
+    principal = principal_factory("technician")
+    client = api_client(principal=principal, authorization=principal, lifespan=False)
+    response = client.post(
+        f"/api/runs/{uuid4()}/events",
+        json={"event_type": "note", field: "a" * (max_length + 1)},
+        headers={"Idempotency-Key": "overlong-event"},
+    )
+
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"][0]["loc"] == ["body", field]

@@ -7,6 +7,7 @@ from uuid import UUID
 from pydantic import Field, model_validator
 
 from app.core.listing import OffsetPage
+from app.core.run_event_limits import EVENT_TYPE_MAX
 from app.core.run_status import RunStatusValue
 from app.schemas.catalogue_readiness import RateApproval, RateUnitPin
 from app.schemas.common import ClosedStrict, FiniteFloat, Revision
@@ -104,7 +105,7 @@ class ResponseEvent(ClosedStrict):
     """Recorded event identity and timestamp, including explicitly untimed events."""
 
     id: UUID
-    event_type: str = Field(max_length=50)
+    event_type: str = Field(max_length=EVENT_TYPE_MAX)
     event_ts_utc: datetime | None
     time_source: str = Field(max_length=20)
 

@@ -16,6 +16,12 @@ from pydantic.experimental.missing_sentinel import MISSING
 
 from app.core.listing import OffsetPage
 from app.core.quality import MeasurementQuality
+from app.core.run_event_limits import (
+    EVENT_TS_RAW_MAX,
+    EVENT_TYPE_MAX,
+    TIME_SOURCE_MAX,
+    TIMEZONE_MAX,
+)
 from app.core.run_status import RunPatchStatus, RunStatusValue
 from app.core.timezone import validate_iana_timezone
 from app.schemas.common import (
@@ -659,11 +665,11 @@ class RunEventSummary(BaseModel):
 class RunEventCreate(BaseModel):
     """Schema for creating a new run event."""
 
-    event_type: str
+    event_type: str = Field(..., max_length=EVENT_TYPE_MAX)
     event_ts_utc: Optional[TimestampText] = None
-    event_ts_raw: Optional[str] = None
-    time_source: str = "manual"
-    timezone: Optional[str] = None
+    event_ts_raw: Optional[str] = Field(None, max_length=EVENT_TS_RAW_MAX)
+    time_source: str = Field("manual", max_length=TIME_SOURCE_MAX)
+    timezone: Optional[str] = Field(None, max_length=TIMEZONE_MAX)
     description: Optional[str] = None
     metadata: Optional[dict[str, Any]] = None
 
