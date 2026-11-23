@@ -63,11 +63,11 @@ Rule: `docs/contracts/state-machine-inventory.md`, "Declared".
 ## What would show it wrong
 
 - A status column has moves that pairs of statuses cannot express.
-- `make ci-scale` shows that the trigger on ingestion jobs slows a corpus load.
+- `make ci-scale` shows that the trigger on ingestion jobs slows a corpus load too much.
 - A program needs two moves for one change of status.
 - `make stuck-states` on the test deployment lists the same row for more than a month.
 
 ## Cost to reverse
 
 Medium. Each declared column has one declaration and one trigger, so fermPlot can remove
-one and keep the others. A change can also remove each owner check separately.
+one and keep the others. Each owner check can go separately.
