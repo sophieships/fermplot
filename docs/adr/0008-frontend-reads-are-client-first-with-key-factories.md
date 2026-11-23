@@ -1,65 +1,51 @@
-# ADR-0008: Frontend reads are client-first TanStack Query with key factories
+# ADR-0008: The browser fetches all data, and a key factory adds the data revision to each key
 
-Date: 2026-10-24, revised 2026-11-09 (#1981). Status: decided; the runs feature was
-converted in PR #1485. The lint rule covers `src/features/runs` and `src/features/reports`.
+## Problem
 
-## Context
+Almost every page was a Server Component that rendered one client view. The server
+fetched no data for the browser. All requests already went through one HTTP client, and
+a schema validated each response.
 
-A **Server Component** renders on the server and ships HTML. A **Client Component** is
-rendered once on the server, then runs in the browser, where it can hold state and fetch
-data. On the date, 25 of 26 pages were Server Components that rendered one `'use client'`
-view; nothing fetched data on the server for the browser to reuse.
-All HTTP went through one client (`src/lib/api/client.ts`) that attaches `X-Workspace-ID`
-and the session, into endpoint modules whose responses a Zod schema validates.
-
-Inside that uniform transport the cache was not uniform. A **query key** is the array that
-names one cached read in TanStack Query; a **key factory** is one function per resource
-that builds those arrays. There were 144 query-key sites and one exported factory,
-`experimentKeys`. The run detail hook fetched outside TanStack Query with its own ETag
-memory and `BroadcastChannel`. Run events, phases and counts were keyed without the
-revision. Writes minted and kept idempotency keys in five different ways across features.
+The cache was not uniform. The code built its cache keys in many places, and only one
+resource had a key factory. The run record was fetched outside TanStack Query, the cache
+library of the browser. The event reads had no data revision in their key. The features
+kept idempotency keys in five different ways.
 
 ## Decision
 
-- Every read is a TanStack Query whose response is validated by a schema in
-  `lib/validation`. A key that carries `data_revision` comes from its resource's factory
-  (`runKeys` in `src/features/runs/lib/query-keys.ts` is the shape), so the revision is a
-  key segment in one place (ADR-0001). Other keys may be literal arrays.
-- The run record is a query keyed by run id, fetched by conditional GET on the cached ETag
-  with `staleTime: 0` and refetch on focus. A newer `data_revision` installs itself in the
-  cache, removes every run-data entry keyed by an older revision, and is broadcast to other
-  tabs.
-- Every write goes through `useReceiptCommand`. It mints the idempotency key, keeps it
-  while the outcome is uncertain, and invalidates the keys the command names. Feature hooks
-  such as `useRunCommand` wrap it with the feature's own wording for a refused write.
-  Components do not call endpoint modules for writes.
-- An ESLint rule (`keyFactoryRule` in `frontend/eslint.config.mjs`) refuses a literal
-  `queryKey` array in `src/features/runs` and `src/features/reports`. It is not widened to
-  features whose keys carry no `data_revision`.
-- The Server Component of a page renders only the shell around the client view. The
-  server never holds a workspace identity.
+- The browser fetches all data. The Server Component of a page renders only the frame
+  around the client view, and the server holds no workspace identity.
+- Each new read is a TanStack Query, and a schema validates its response.
+- One key factory for each resource builds each cache key that holds a data revision.
+  Thus only one function puts the data revision into a key (ADR-0001). A lint rule
+  refuses a key written by hand in the run and report features.
+- Each new write goes through one hook. The hook makes the idempotency key, keeps it
+  while the outcome is unknown, and then invalidates the cache keys that its caller
+  names. Feature hooks wrap it with their own message for a refused write.
 
-## Rejected alternatives
+Rule: `frontend/README.md`, "Reads and writes".
 
-- **Server-first reads**, with async Server Components calling the API. Two identity paths
-  would carry `X-Workspace-ID`. A server render at revision N could hydrate at N+1. The demo
-  session is cookie-based. First paint is not the product's constraint: it is an
-  authenticated workspace tool with a five-minute `staleTime`.
-- **Hybrid with `HydrationBoundary`.** Every page gains a server and a client data path for
-  the same keys. The comparison page's 1.3 s is a backend join (ADR-0004) that hydration
-  would not hide.
+## Rejected options
+
+- **Fetch on the server.** Two code paths would then send the workspace header. A page
+  that the server rendered at data revision N could start in the browser at N+1.
+  fermPlot is a tool for signed-in teams, and the time to the first picture is not its
+  limit.
+- **Fetch on the server, then give the cache to the browser.** Each page would have two
+  data paths for the same keys. The slow pages are slow because of backend queries, and
+  this does not hide them.
 
 ## What would show it wrong
 
-- A server render of the dense run page that shows data in 82 ms while the client path is
-  visibly slower. Measure before converting a second feature.
-- The frontend mutation scores before and after, in
-  `docs/evidence/2026-10-24-mutation-scores-run-slice.md`. The hooks moved logic from
-  components into testable modules, and the score is the check that the tests moved with it.
-- A second feature whose keys cannot be expressed by a factory: a key that depends on
-  component state that is not a resource identity. Then the rule is too strict for that
-  feature, not wrong for the rest.
+- A measurement shows that a server render of the run page shows data much sooner than
+  the browser does.
+- The frontend mutation scores fall after logic moves from components into hooks
+  (`docs/evidence/2026-10-24-mutation-scores-run-slice.md`). Then the tests did not move
+  with the logic.
+- A feature needs a key that depends on the state of a component and not on a resource.
+  Then the key factory rule is too strict for that feature.
 
-## Reversibility
+## Cost to reverse
 
-High. The factories and the hook are additive; the lint rule is a config block.
+Low. The key factories and the hook add code and replace nothing on the server. The lint
+rule is one block of configuration.

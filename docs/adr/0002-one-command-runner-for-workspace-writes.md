@@ -1,80 +1,54 @@
-# ADR-0002: One command runner for every workspace write
+# ADR-0002: Each workspace write is a command on one runner, and only the runners commit
 
-Date: 2026-10-24, revised 2026-11-09 (#1981). Status: decided; the five run writers moved
-in PR #1485. At the slice base `ec08db56`, 48 routes remained on the older shape.
+## Problem
 
-## Context
-
-A **write shape** is the sequence of steps a route takes to change data. Two shapes
-coexisted.
-
-The newer shape is `run_scoped_command` in `backend/app/api/command_routes.py`. It runs a
-**handler**, the function that does the domain work, inside one transaction, after these
-steps: an advisory lock on (workspace, principal, operation, key); a fresh read of the
-caller's membership and role; a visibility check inside the lock; a replay check against
-stored receipts. It then stores a receipt and commits. The **runner** owns the commit.
-
-The older shape checks the caller's role once, when the request arrives, through a
-`Depends(require_workspace_*)` dependency. The handler then writes, logs an audit row by
-hand and calls `db.commit()` itself. A third shape appeared in October: a service module,
-`services/run_archive.py`, committed on its own.
-
-The older shape had three observable defects on alpha. A membership revoked during a
-request still committed. An upload retried after a lost response created a second run. The
-540 corpus runs carried no lifecycle audit row at all.
+Most write routes checked the role of the principal once, when the request arrived. The
+handler then wrote its rows and an audit entry, and committed by itself. Thus a
+membership that was removed during the request did not stop the commit. On alpha, these
+routes had written 2,200 audit entries and no receipt. The corpus loader had made 540
+runs with no audit entry for their status.
+(`docs/evidence/2026-10-24-architecture-assessment.md`, "Counts from alpha that the ADRs
+cite".)
 
 ## Decision
 
-Every workspace write enters through `run_scoped_command`. The handler receives a
-`CommandContext`, stages its rows and its audit entry, and returns a `CommandResult`. It
-never commits. The `require_workspace_*` dependencies stay as the route's role gate and do
-nothing else.
+- Each workspace write from a request is a command on the workspace runner.
+- The runner does each step in one transaction. It locks the idempotency key, reads the
+  membership again, checks that the target is visible and checks the capability. Then it
+  looks for a stored receipt, runs the handler, stores the receipt and commits.
+- The handler does only the domain work. It prepares its rows and its audit entry, and it
+  never commits.
+- Each workspace write needs an idempotency key. A run command returns its receipt with
+  the data revision of the run.
+- Each command runs under one time budget. Work that needs more time is a job.
+- Only the runners commit. A check in CI fails each other commit that a list does not
+  name, and the list only gets shorter. The few request writes that cannot use the
+  runner, such as the response preview, are on that list.
 
-Rules that come with it:
+Rule: `docs/contracts/workspace-writer-inventory.md`, "Workspace commands" and "Commits
+outside the runners".
 
-- `Idempotency-Key` is required on every workspace write; the runner already refuses a
-  write without one with `422 idempotency_key_required`. A replay answers the committed
-  receipt. The same key
-  with a different request body is `409 idempotency_key_mismatch`.
-- A write that creates or changes a run-scoped object returns the receipt with the new
-  `data_revision`. `DELETE /api/runs/{id}` therefore answers `200` with a receipt, not `204`.
-- A capability is a deployment-wide switch that turns a group of operations off. An
-  operation that no capability can turn off is named in one allow-list,
-  `UNGATED_OPERATIONS` in `services/command_receipts.py`. That list is the only way a
-  scoped command runs ungated.
-- Only the runners commit; ADR-0003 lists them. A commit anywhere else in `app/`,
-  including a worker's transaction fence, is named in the allow-list of
-  `make lint-session-commits` (`backend/session-commit-allowlist.txt`), which only
-  shrinks. An import contract cannot see a method call, so the gate is a script over
-  `app/` in `scripts/`, not an import-linter contract.
-- The per-command budget (statement timeout 15 s, lock wait 5 s) is a parameter of the
-  runner. An operation that needs more declares it and says why in its contract.
+## Rejected options
 
-## Rejected alternatives
-
-- **Two write models by data class**, authored evidence on the runner and "operational"
-  writes on a light path. The split falls exactly where the defects are: upload admission
-  and run metadata are the operational writes, and they are the ones with no replay safety.
-- **A database-side command function** in PL/pgSQL that takes the lock, checks authority
-  and writes the receipt and audit row. It wins only when a second application writes
-  without the Python app. The MCP server forwards to HTTP, and the corpus loader is the one
-  direct writer, which ADR-0007 brings onto the product writers.
-- **A commit-or-rollback helper** that wraps `db.commit()`. It sanctions commits in 39
-  files. The rule is fewer committers, not a nicer commit.
+- **Two write models by type of data.** Operational writes, such as upload and run
+  details, would use a lighter path. The faults were in exactly those writes.
+- **A command function in the database** that takes the lock, checks access and writes
+  the receipt. It helps only when a second application writes to the database. The MCP
+  server writes through the HTTP API, and the other writers run in the same Python code.
+- **A helper that wraps each commit.** It keeps commits in many files. The aim is fewer
+  places that commit.
 
 ## What would show it wrong
 
-- The runner's fixed cost measured on upload admission. The 204 receipt rows on alpha
-  show a median well under one second, and upload admission is one row. If a bulk admission needs more than
-  the budget, it becomes a job, not an exception to the rule.
-- The mutation score of the moved handlers against the base, recorded in
-  `docs/evidence/2026-10-24-mutation-scores-run-slice.md`. A lower score after a move means
-  the handlers lost tests, not that the shape is wrong, but it is the number to watch.
-- The import-contract ignore count: 50 before the slice, 50 after. A rise means a move
-  pulled in a wrong-way import.
+- The runner makes a small write slow. On alpha, the median command with a receipt took
+  well under one second (same evidence file).
+- The handlers lose tests when they move onto the runner. Compare the mutation scores in
+  `docs/evidence/2026-10-24-mutation-scores-run-slice.md`.
+- A new agent cannot find the steps from browser hook to receipt.
+  `docs/evidence/2026-10-24-cold-agent-benchmark.md` measured 29 turns, against 14
+  before the runner.
 
-## Reversibility
+## Cost to reverse
 
-Medium. A handler on the runner is a pure function of `(db, context, ids, body)`; moving it
-back to a route is mechanical. The receipt rows and the `Idempotency-Key` requirement are
-API surface that clients depend on once shipped, so the direction is one-way in practice.
+High. A handler can move back to a route easily, but clients depend on the receipt and
+the idempotency key.

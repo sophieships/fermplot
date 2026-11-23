@@ -48,14 +48,16 @@ shrinks.
 - **Lock.** The advisory lock serialises attempts with the same key, so two in-flight
   retries cannot both run the handler.
 - **Replay.** A committed receipt for the key answers the stored result with
-  `Command-Replayed: true`. The same key with a different body is
-  `409 idempotency_key_mismatch`.
+  `Command-Replayed: true`, after the authority and visibility checks pass again. The
+  same key with a different body is `409 idempotency_key_mismatch`.
 - **Authority.** Membership and role are re-read inside the lock; a revocation during
   the request refuses it. A capability gate applies unless the operation is in
   `UNGATED_OPERATIONS`.
 - **Receipt.** `command_receipts` is unique on (workspace, principal, operation, key)
   and its status code is `2xx` by CHECK; the receipt and the handler's rows commit
-  together or not at all.
+  together or not at all. It names the result's kind and id and, when one applies, the
+  result's revision: a run command's receipt carries the run's `data_revision` after the
+  command, changed or not.
 - **A deleted receipt re-arms its key.** Deleting a study deletes its commands'
   receipts and a workspace reset deletes the rest; the same key then runs the handler
   again. That is by design: the receipt's target is gone, so there is nothing to replay.

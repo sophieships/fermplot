@@ -308,11 +308,7 @@ post-commit reread. Multi-run mutation responses expose the returned
 `(run_id, data_revision)` values in canonical UUID order. No response may claim
 a new revision for a no-op or ledger-only action.
 
-This amendment defines freshness identity only. Cache headers, stale-revision
-request validation, frontend query keys, zoom fetches, cross-tab broadcast, and
-cache invalidation behavior remain separate work.
-
-## Revision-addressed cache amendment (2026-08-29)
+## Revision-addressed cache
 
 `GET /api/runs/{run_id}/data` accepts an optional `rev` query value in the same
 canonical decimal wire form as `data_revision`. When it is present, the server
@@ -334,6 +330,13 @@ invalidating older keys. Same-origin tabs broadcast revision advances, and
 focus/reconnect revalidates the small run-detail record so an external writer
 cannot leave a tab permanently stale. Window reads keep the last successful
 chart visible, debounce zoom changes, and abort superseded requests.
+
+`GET /api/runs/{run_id}` answers `private, no-cache` with an ETag derived from the
+run id, `data_revision`, `updated_at` and the scientific catalog fingerprint. A request
+whose `If-None-Match` equals that ETag answers `304` with no body. The frontend keys
+the run record by principal, workspace and run id only, and sends the cached ETag on
+each read. A record read that returns an older `data_revision` than the cached one does
+not replace it.
 
 ## Quality display defaults amendment (2026-08-30)
 

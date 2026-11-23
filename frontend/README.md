@@ -62,6 +62,23 @@ Configuration files: `next.config.ts`, `tsconfig.json`, `vitest.config.ts`,
 Code rules (no `any`, Zod-validated external data, Server Components by default) are in
 `../AGENTS.md`.
 
+## Reads and writes
+
+- Every request goes through `src/lib/api`. `client.ts` sends it and sets
+  `X-Workspace-ID` from the active workspace.
+- A page's Server Component renders only the frame around its client view. The server
+  holds no workspace identity and fetches no data for the browser.
+- A new read is a TanStack Query whose `queryFn` calls an endpoint module.
+- A query key that holds a data revision comes from the key factory of its resource, so
+  one function places the revision in the key (`runKeys` in
+  `src/features/runs/lib/query-keys.ts`). ESLint refuses a literal `queryKey` array in
+  `src/features/runs` and `src/features/reports`; elsewhere a key without a revision may
+  be a literal array.
+- A new write uses `useReceiptCommand` (`src/hooks/use-receipt-command.ts`), directly or
+  through a feature hook such as `useRunCommand`. It runs one command at a time, keeps
+  the idempotency key while the outcome is unknown, and after each answer invalidates
+  the keys that the caller names. `../docs/agents/write-path.md` names the rest of the chain.
+
 ## Troubleshooting
 
 - Build failures: `rm -rf .next` and rebuild.
