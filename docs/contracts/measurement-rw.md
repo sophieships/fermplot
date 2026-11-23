@@ -193,7 +193,7 @@ since the action has no row. A reprocess does not replay a reversed action, so a
 action keeps the rows it had when it was reversed.
 
 The curation history and a reversal read these rows. The audit events stay as evidence;
-no product read uses them (ADR-0009).
+no product read uses them (`workspace-writer-inventory.md`, "Audit trail").
 
 The row's `workspace_id` is part of its reference to the action and to the data source,
 and its job is one of the source's jobs, so all four are in one workspace. Deleting the

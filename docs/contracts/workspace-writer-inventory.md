@@ -314,10 +314,23 @@ does:
 - `db/operator_database.py` only reads; `db/test_database.py` manages disposable test
   databases.
 
+## Audit trail
+
+- A command stages its audit rows in the transaction that commits its change, with
+  `before` and `after` for the fields it changed. A command that changes nothing stages no
+  audit row.
+- The application role holds `SELECT` and `INSERT` on `audit_logs`, its partitions and
+  `audit_idempotency_keys`, and no `UPDATE` or `DELETE`
+  (`_revoke_audit_mutation_privileges`, `app/db/app_role.py`, applied at each role repair).
+- An audit insert waits only for an insert with the same audit key.
+- The audit lists (`app/api/endpoints/audit.py`) and the run export
+  (`app/services/run_export.py`) read audit rows to show them. The audit writer reads the
+  row that already holds an audit key (`app/services/audit.py`). No other code reads audit
+  rows: no product read and no receipt replay.
+
 ## Enforced elsewhere
 
 - Schema changes and the frozen baseline: `docs/pre-v0-1-migration-policy.md`.
-- No-op commands writing no audit row, and the append-only ledger: ADR-0009.
 - The run status vocabulary and archive as a status: ADR-0006 and `chk_runs_status`.
 - Session revocation reasons, the finality of a revocation and of an access-request
   decision, one pending request per address, and link generations only moving forward:
