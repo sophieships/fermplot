@@ -99,8 +99,8 @@ phase and workspace filters, also points with no number. The reduction does not 
 it. A series with no selected point still has its count. A request for every quality
 gets no exclusions.
 
-On the run list, the headline values, the sparklines and the stored duration use the
-default set. The quality counts of the run list include every quality. The diagnostic
+On the run list, the headline values and the sparklines use the default set. The stored
+duration uses it only for a run without a time origin ("Run duration"). The quality counts of the run list include every quality. The diagnostic
 control of comparison asks for every quality in a separate fetch and shows a warning.
 Both plot surfaces show the excluded counts of each series.
 
@@ -126,7 +126,7 @@ points and `M` the point budget:
 4. Of equal lowest or equal highest values, it keeps the earliest point in series order.
 5. It returns each kept point once, in series order.
 
-An odd `M` returns at most `M - 1` points. Equal-count buckets such as `ntile()` give
+When `N > M` and `M` is odd, the reduction returns at most `M - 1` points. Equal-count buckets such as `ntile()` give
 other boundaries and must not replace this arithmetic.
 
 `original_point_count` is `N`. A series has `downsampled` true when `N > M`. The
@@ -153,8 +153,10 @@ and expected IDs directly. A separate expected-ID table in a test is not allowed
 The cadence is the usual time between two readings of a series. A gap is a stretch with
 no reading that is much longer than the cadence. The chart breaks its line at a gap.
 
-- The reader calculates both from the selected plottable points before the reduction.
-  The reduction therefore cannot hide a gap.
+- The reader calculates the cadence and the cadence gaps from the selected plottable
+  points before the reduction. The reduction therefore cannot hide a gap.
+- An eligible reading with no number (`source_unavailable`) also breaks the line. This
+  break does not depend on the cadence or on the quality selection.
 - `median_interval_hours` is the median of the intervals greater than zero between
   consecutive points. Two points at one time add no interval. It is null with fewer than
   two points or no such interval.
@@ -180,7 +182,7 @@ one bucket of the stored gap. A request with no reduction gives its exact ends.
 The chart keeps `connectNulls: false`. After a point with `gap_after` true it adds a
 null point and shades the interval to the next point with the muted chart token
 (`frontend/src/lib/chart-rules.ts`). An irregular series whose intervals stay at or
-under four times the median has no break.
+under four times the median has no cadence break.
 
 The hover card never interpolates (`frontend/src/lib/temporal-nearest.ts`):
 
@@ -259,7 +261,8 @@ warning returns an empty list.
 - `source-interpretation.md` refuses a timestamped file that repeats an instant for one
   metric. Thus the duplicates come from a `Time (h)` column that repeats a time.
 - Validation flags each repeated reading `duplicate_timestamp` and gives it quality
-  `suspect`. The response returns both readings in source row order.
+  `suspect`. The quality selection and the reduction treat each one as its own point.
+  The response returns those that remain in series order. The warning counts them all.
 - `unit_unresolved` covers a unit symbol that matches no unit (`unresolved`). It also
   covers a unit of another dimension than the metric (`incompatible`).
 - Ingestion never curates the readings of such a column, so the plot cannot show them.
@@ -273,8 +276,9 @@ warning returns an empty list.
 
 ## Acquisition series
 
-A series is one acquisition with one metric version, effective unit, method, basis,
-native origin and coordinate view.
+A series is one acquisition with one metric and metric version, effective unit, method,
+basis, native origin and coordinate view. The descriptor carries the stable `metric_id`
+and the recorded `metric_version`.
 
 - `descriptor` carries those values and the catalog fingerprint.
 - `series_id` is `acquisition-v1:` and the SHA-256 of the canonical JSON of the
@@ -297,7 +301,10 @@ native origin and coordinate view.
 - A run list headline or sparkline uses exactly one eligible series. With zero or
   several, it shows no value, the series count and the reason.
 - The reasons are `no_eligible_series` and `multiple_series`. fermPlot never averages
-  two instruments or two technical replicates.
+  two instruments or two technical replicates. One eligible series with no usable
+  number gives `no_numeric_measurements`.
+- A reading that has no channel row adds nothing to the quality counts of the run list
+  or to `excluded_observation_count`.
 
 ## Assay results in the response
 
@@ -315,7 +322,9 @@ run in the same snapshot as the readings (`backend/app/services/run_companions.p
 - A censored result such as "less than 0.1 g/L" is ineligible as `result_censored`
   (`metric-identity.md`). Another unit or acquisition reason takes precedence.
 - The response returns a censored result on `assay_censored_results`, with its
-  descriptor and `censoring`. `assay_censored_total` counts them.
+  descriptor and `censoring`, when `result_censored` is its only reason and the request
+  selects its quality. `assay_censored_total` counts them. Each one still counts under
+  `result_censored` in `assay_eligibility_exclusions`.
 - `assay_results` and `assay_result_total` never hold a censored result. Thus no reader
   of the eligible results takes a bound for a number.
 - The run panels and the overlay draw a censored result at its bound with the censored
@@ -323,7 +332,9 @@ run in the same snapshot as the readings (`backend/app/services/run_companions.p
 - The response holds at most 5,000 samples, 5,000 eligible assay results and 5,000
   censored ones, in UUID order.
 - `sample_total`, `assay_result_total` and `assay_censored_total` give the exact counts,
-  so a cut list is visible. The response holds every event and phase.
+  so a cut list is visible.
+- The response holds every event, ordered by UTC timestamp with nulls first, then by
+  creation time and ID. It holds every phase, ordered by creation time and ID.
 - A direct read of assay results keeps the projection mark, so a caller can see it.
 - The client keeps or replaces the whole response at once, also when the revision or the
   selection changes. Chart exports use the shown response and load nothing again.
@@ -359,8 +370,10 @@ channel read fails the request.
 
 Comparison selects the kept points in series order, on the run's own clock, before event
 alignment. It aligns only the kept points, and then orders them by aligned time.
-Comparison applies its phase filter before the selection. A requested or found pair of
-run and metric with no remaining point becomes a `missing_series` entry.
+Comparison applies its phase filter before the selection. Comparison reports each series with no remaining point as a `missing_series` entry
+with its descriptor and the reason. It does so also when another acquisition of the
+metric plots. A requested or found pair of run and metric with no series at all gets an entry with a
+null descriptor.
 
 ## Run list readers
 
@@ -470,17 +483,19 @@ never changes. The address names the data revision and the catalog fingerprint.
 
 - A request can carry `rev` and `catalog`. The server compares both with the current
   values inside the snapshot, before it selects any point.
-- A `catalog` that is not current returns `409 run_data_revision_mismatch` with
-  `current_data_revision` and `current_catalog_fingerprint`.
+- A `catalog` that is not a SHA-256 digest returns a validation `422`. A digest that is
+  not current returns `409 run_data_revision_mismatch` with `current_data_revision` and
+  `current_catalog_fingerprint`.
 - A `rev` in the wrong form returns `422 invalid_data_revision`.
 - A valid `rev` that is not current returns the same `409`. The server never returns
   current points under an old address.
 - The address is the run ID, `rev`, `catalog`, `series_representation` and every
   selection parameter.
-- A response with both `rev` and `catalog` answers `Cache-Control: private, max-age=31536000, immutable`.
-  Without either, and on a refusal, it answers `private, no-store`.
-- Each run data response varies on `Authorization`, `Cookie` and `X-Workspace-ID`. No
-  shared proxy may cache it.
+- A successful response with both `rev` and `catalog` answers
+  `Cache-Control: private, max-age=31536000, immutable`. A successful response without
+  either answers `private, no-store`. So do the `409` and `invalid_data_revision`.
+- Those responses vary on `Authorization`, `Cookie` and `X-Workspace-ID`. No shared
+  proxy may cache them.
 
 `catalog` is the SHA-256 of the metric and unit rows of the catalog, in ID order with
 sorted keys (`scientific_catalog_fingerprint`). It covers the identity, labels and
@@ -492,7 +507,8 @@ the field change.
 | Response fields | Owner |
 | --- | --- |
 | `run_id` | the address |
-| `data_revision`, time origin, samples, events, phases, assay results, warnings | data revision |
+| `data_revision`, time origin, samples, events, phases, assay results, the warnings of completed generations | data revision |
+| the `unit_mismatch` warning | data revision, catalog fingerprint and selection together |
 | `metric_definitions`, catalog labels, symbols, metric identity, canonical units | catalog fingerprint, with the stored inputs of the run |
 | time lists, series, reduction fields | data revision, catalog fingerprint and selection |
 | `quality_filter`, `series_representation` | selection |
@@ -537,8 +553,9 @@ Run data, comparison and the growth suggestion read in their own transaction
   separate from the session of authentication.
 - One snapshot gives the revisions, the points, the warnings and the alignment inputs. A
   writer that commits meanwhile cannot change the response.
-- The dependency closes the transaction after it builds the response and before it sends
-  it.
+- For run data and comparison, the dependency closes the transaction after it builds the
+  response and before it sends it. The growth suggestion keeps its transaction until
+  the request ends.
 - A revision that the snapshot does not hold returns the `409` above. Otherwise the
   whole snapshot is valid.
 - Each statement may take 5 seconds and each lock wait 250 milliseconds. The whole
@@ -609,11 +626,11 @@ only its owner can read.
 
 - The limits are 64 MiB of uncompressed parts in total, 64 MiB of ZIP file and 10
   seconds. The 5-second statement and 250-millisecond lock limits also apply.
-- The server fetches channel rows one metric at a time and other rows in batches of
-  1,000. It copies source files in chunks of 64 KiB and checks the deadline between them.
+- The server fetches channel rows one metric at a time. It fetches the other rows in
+  batches of 1,000 and starts each batch after the sort key of the last row (keyset). It copies source files in chunks of 64 KiB and checks the deadline between them.
 - A file over the limit returns `413 run_export_too_large`. A spent deadline returns
   `503 scientific_read_unavailable`.
-- No response body starts before the build and the snapshot finish.
+- The ZIP body starts only after the build and the snapshot finish.
 - Delivery answers `private, no-store` and holds no transaction. The server deletes the
   file after delivery, after a failure and after a disconnect.
 - A copied source file with a stored SHA-256 must match it. A difference returns
@@ -643,7 +660,8 @@ each plotted series or marker group.
 ## Analysis runs
 
 `GET /api/analysis-runs` and `GET /api/analysis-runs/{id}` return a stored analysis run
-with every result that it stored, whatever its method version or result types.
+with every result that it stored, whatever its method version or result types. Each
+analysis run returns the quality selection that it used in `quality_filter`.
 
 ## Growth rate window
 
@@ -691,7 +709,8 @@ over the chosen window as one closed interval.
 - The route uses one candidate. `metric_id` names any other metric with a number on the
   run. It is the only way to a metric without a class, such as `od_600`.
 - The points come from the channel reader, after the point overrides, and only eligible
-  points count.
+  points count. The route reads the candidate metrics once, at every quality and with
+  no reduction. It then applies `quality` to the search and to the evaluation.
 - The reader gives one series for each acquisition, metric version and unit. The
   suggestion never joins two series and takes no acquisition parameter.
 
@@ -747,7 +766,7 @@ responses.
 | Series reader | `backend/app/services/channel_series.py` (`read_channel_series`) | channel rows only, overrides, eligibility and quality before counts and reduction |
 | Reduction | `backend/app/services/channel_decimation.py` (`decimate_series`) | the reduction, the cadence and the breaks |
 | Reference | `backend/tests/downsample_reference.py` (`downsample_series`) | an independent copy of the reduction for tests |
-| Frontend validation | `frontend/src/lib/validation/runs.schema.ts` | the same checks on arrival; requires `qualities` and `quality_filter`; accepts `original_point_count`, `downsampled`, `downsample_method` and `gap_reasons` as optional |
+| Frontend validation | `frontend/src/lib/validation/runs.schema.ts` | equal lengths, ascending `times`, the `unified_time` union and `gap_reasons` where present; requires `qualities` and a non-empty `quality_filter`; accepts `original_point_count`, `downsampled`, `downsample_method`, `gap_reasons` and `terminal_gap_reason` as optional; only the backend checks that counts and flags agree and that each returned quality is in `quality_filter` |
 | Frontend parameters | `frontend/src/lib/api/endpoints/runs.ts` (`RunDataParams`) | the parameters of the route |
 | Chart | `frontend/src/components/charts/run-time-series-options.ts` | pairs `times[i]` with `values[i]` |
 | Run detail UI | `frontend/src/features/runs/components/data-tab.tsx` | a notice with returned and original counts exactly when `downsampled`; the diagnostic label |
