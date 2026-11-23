@@ -3,8 +3,12 @@
 A response job calculates one response result: one response for one run. Example: the
 maximum titer of run R-12. This contract covers the trusted pilot plan, response
 authoring, recompute, refresh and the jobs. It also covers the reads: the results table,
-summary, completion, export, history and the preview of an unsaved response. The
-`responses` capability turns all of it off unless `FEATURE_RESPONSES_ENABLED=true`.
+summary, completion, export, history and the preview of an unsaved response.
+
+The `responses` capability is off unless `FEATURE_RESPONSES_ENABLED=true`. While it is
+off, fermPlot refuses response authoring, recompute, refresh and preview with
+`404 capability_unavailable`, and the worker claims no response job. The viewer reads
+and the cancellation of a job stay available.
 
 ## Trusted pilot plan
 
@@ -72,7 +76,8 @@ A batch advances the study's revisions once:
 
 Among the active responses, exactly one is primary. The batch check and a deferred
 database trigger (`fermplot_check_primary_response`) both keep this. A scientist retires
-a response, and a retired response refuses edits with `409 response_retired`. No route
+a response. An edit of a retired response gives `409 design_validation_failed` with the
+item code `response_retired`. A second retirement of the same response changes nothing. No route
 deletes a response; only the deletion of its study removes it. A response edit never
 changes `Run.data_revision`.
 
@@ -84,12 +89,12 @@ refuses with `response_scale_immutable` ([study effects](study-effects.md#the-st
 
 A scientist asks fermPlot to calculate selected responses for selected runs again.
 `POST /api/experiments/{experiment_id}/responses/recompute` takes unique, ordered
-`run_ids` (1 to 512) and active `spec_version_ids` (1 to 12). More than 6,144 pairs refuse
-with `selection_too_large`.
+`run_ids` (1 to 512) and active `spec_version_ids` (1 to 12), so at most 6,144 pairs. A
+body outside those bounds gives `422 response_validation_failed`.
 
 Unknown or foreign runs and versions give a generic 404 before the permission check and
-before replay. Other selection faults give `409 selection_ineligible` with a pointer and
-a code for each item:
+before replay. Admission stops at the first other selection fault. It gives
+`409 selection_ineligible` with the pointer and the code of that item:
 
 - `run_archived`: the run is `archived`;
 - `run_not_in_study`: the run is neither a member nor a current reference run of the study;
@@ -171,7 +176,8 @@ Cancellation is the one response command that runs while the `responses` capabil
 off. `response_job.cancel` is in `UNGATED_OPERATIONS` (`app/services/command_receipts.py`).
 It keeps scientist authority, visibility, receipt replay, the precondition, the deadline
 and the final credential check. No capability gates curation either, so the curation
-commands are in the same set. While the capability is off, the worker claims no response
+commands are in the same set, and they keep the same checks. A command outside
+`UNGATED_OPERATIONS` must name a capability. While the capability is off, the worker claims no response
 job, and queued jobs wait.
 
 A worker claims a job at most three times. A claim fixes an SQL deadline of 300 s and a
@@ -248,9 +254,9 @@ record `lease_expired`.
 
 ## Publishing a result
 
-Each cell of the study's results table, one response for one run, has a current pointer
-(`experiment_response_results`). The pointer names the response result that the table
-shows.
+A cell of the study's results table is one response for one run. A cell has a current
+pointer (`experiment_response_results`) once a result publishes to it. The pointer
+names the response result that the table shows.
 
 The job body publishes in one transaction, in this order:
 
@@ -266,13 +272,19 @@ The job body publishes in one transaction, in this order:
    audit entry;
 8. a recheck of the capability and the session, then the commit.
 
+Before it calculates, the worker checks the evaluator and the resolver that the job
+pins. A mismatch refuses the job with `implementation_changed`. Before it publishes, it
+checks the prepared run revision, the catalog epoch and the resolver against the pins
+of the admission.
+
 `finish` names the claim's lease token. It refuses a lost, lapsed or cancelled claim. Thus
 an owner that lost its claim, or whose body outlived its lease, publishes nothing. A
 retired response refuses with `response_retired`, a newer version with
 `spec_version_stale` and a different plan with `plan_changed`.
 
-The pointer moves only for the newest version, the current plan, matching run and catalog
-generations and current membership. Its `published_at` comes from the database clock,
+A job creates or moves the pointer only while the study is editable. It also needs the
+newest version, the current plan, matching run and catalog generations and current
+membership. Its `published_at` comes from the database clock,
 read after the check. The database trigger refuses a move to an older version, data
 revision, catalog epoch or `published_at`. Between jobs with the same dependency digest,
 it refuses a move to an earlier admission.
@@ -281,7 +293,7 @@ An earlier admission with other dependencies may replace the pointer under two
 conditions. Its job is `running` or `succeeded`, and the pointer names the active plan
 (`fermplot_order_response_results`). Example: a scientist switches the plan away and back
 while the job runs. A valid older result stays in history with a `succeeded` job. A failed
-refresh leaves the earlier pointer. Completion pins and immutable earlier executions never
+refresh leaves the earlier pointer. Completion pins, report edition pins and earlier executions never
 change. Admission order is the job's `enqueue_order`, never a transaction start time.
 
 Each audit entry that a job writes carries `request_id` `worker:<job id>`. It also carries
@@ -408,8 +420,10 @@ missing recorded factor value stays missing and never takes the planned value. R
 all their factor values, also those of hidden columns and of the other source. Reference
 and unplanned rows keep their own state and never take factor values from the home study.
 
-One sort names the run name, sample role, block, one factor-version column or one response
-column, ascending or descending. Numeric factors compare as exact decimals. Categorical
+One sort names the run name, sample role, block, one selected factor-version column or
+one selected response column, ascending or descending. A column that the request does
+not select refuses with `matrix_sort_factor_not_selected` or
+`matrix_sort_response_not_selected`. Numeric factors compare as exact decimals. Categorical
 factors, names, roles and blocks compare by case-sensitive Unicode code point. A response
 sort uses current finite values only. Missing factors, absent roles or blocks and unusable
 response values sort last in both directions. Ascending run UUID breaks every tie. A
@@ -431,14 +445,17 @@ A treatment is a set of rows that share membership, sample role, design role and
 label. They also share the replicate group label, or its absence, and every factor value
 of the selected source. A factor value comprises the factor id, the factor version id, the
 numeric or categorical value, the unit id and the dimensionless flag. Hidden columns
-count too. Equal decimals in different spellings are the same value. Different blocks,
+count too. fermPlot orders the factor values of a treatment by factor id and factor
+version id before it derives the identity. Equal decimals in different spellings are the
+same value. Different blocks,
 roles or non-null replicate groups never merge, and a missing replicate group differs from
 any group. Replicate kind and placement stay visible and claim no statistical
 independence. Each of these rows forms a group of its own, named by its run UUID:
 
 - an unplanned row;
 - a reference run without its own factor values;
-- a row that lacks a value for a factor that the cohort's selected source uses.
+- a row that lacks a value for a factor that the selected source uses anywhere in the
+  cohort before the filter.
 
 An empty set of factor values makes no treatment group.
 
@@ -470,8 +487,8 @@ An export describes its selected page, never every matching row. Summary request
 the table's factor columns, factor source, filter, grouping and sort. The summary keeps its own factor selection and eligibility.
 
 Frozen completion and artifact payloads stay immutable. Parsing and serializing an older
-retained object keeps the newer fields absent and keeps its original bytes, including
-embedded selection and query objects. Older sort fields stay readable unchanged. A new
+retained object keeps the newer fields absent, including in embedded selection and query
+objects. Its canonical serialization gives the same bytes as before. Older sort fields stay readable unchanged. A new
 projection of frozen evidence may derive selection and group data from that evidence
 only. It never reads current labels, factor values, pointers or catalog data, and never
 changes the stored copy.
@@ -486,8 +503,9 @@ and phases that the response can use. The viewer-scoped routes are
 The run page defaults to current home members that are not `archived`.
 `include_references=true` adds current labeled reference runs. `include_archived=true`
 adds archived members with their status. A child page needs current home membership,
-unless `as_reference=true` selects current reference membership. A removed reference run
-and a run that moved away give a generic 404. A reference run never takes the home
+unless `as_reference=true` selects current reference membership. A run that moved away
+stays readable that way while it is a current reference. A removed reference run, and a
+run that moved away and is no current reference, give a generic 404. A reference run never takes the home
 study's factor values.
 
 Each page has `total` for the whole filtered scope, `limit` (default 50, at most 200),
@@ -582,7 +600,8 @@ fit, adjustment, effect, significance or independence claim.
 
 For a within-range objective, the low and high bounds show as horizontal limits, with
 the inclusive counts. The complete-cohort and 5 MiB limits apply to the larger answer. A
-request above them refuses whole; fermPlot never truncates or thins the points. The plot
+request above them refuses whole; fermPlot never truncates or thins the points. The summary
+keeps its statistics and its paged member table on screen beside the plot. The plot
 adds no observation read, method, retained store, artifact kind or query kind. Summary
 fields absent from older retained data stay absent on serialization.
 
@@ -604,8 +623,10 @@ These states need an explicit acknowledgment and a written reason
 - planned units without a run.
 
 Current values need no acknowledgment. While the `responses` capability is off,
-completion stores the version 1 unavailable manifest and needs an acknowledgment with
-the reason `responses_unavailable`.
+completion stores the version 1 unavailable manifest. It needs
+`acknowledge_incomplete: true` and a reason that the scientist writes. Without either,
+it gives `409 completion_acknowledgment_required` with `responses_unavailable` in
+`reasons`.
 
 Completion locks the study, the runs in UUID order, the active responses in UUID order
 and the current pointers in run and response order. It then locks the active plan and
@@ -631,6 +652,9 @@ response, with context, consumed evidence, outcome, freshness and the job state.
 complete cohort identities and disjoint totals come before the page. The CSV safety rules
 and the 16 MiB limit apply.
 
+Both exports need viewer access in the workspace, run under the scientific read
+deadlines and answer `Cache-Control: private, no-store`.
+
 A completion export reads only the frozen manifest, with its original labels, units,
 objectives, memberships and evidence. It never reads current pointers or current catalog
 labels. A version 1 unavailable snapshot keeps its design export and refuses the matrix
@@ -644,7 +668,10 @@ links between job, execution, result and manifest, in the same workspace. A fore
 mixed nested id gives a generic 404. The comparison shows scientific evidence, including
 the window proof, apart from incidental execution and build identifiers. Older formats
 stay readable. fermPlot never rebuilds an old admission's dependencies from today's state.
-Retention, capacity, signed expiry and live revocation checks apply.
+Retention, signed expiry and live revocation checks apply. History returns 20 entries
+by default and at most 100 on a page. History and diff check the size of the selected
+data before they load it, and they cap the serialized answer at 5 MiB. Above either
+limit they give `413 response_history_too_large`.
 
 The entry whose result the cell's pointer names carries `publication`. Its
 `freshness_reasons` are those that `stale_reasons` gives the table's cell. Every other
@@ -670,7 +697,8 @@ The preview has these limits:
 
 - ten seconds in total from admission, for dispatch, the capped count, source hashing,
   extraction, calculation and the release of the output;
-- five seconds for each SQL statement;
+- five seconds for each SQL statement of the scientific snapshot, and at most 250 ms of
+  wait for a lock there;
 - 1,000,000 eligible input rows, a 5 MiB payload and a 64 KiB request;
 - one attempt, with no retry and no move onto the background job's 300 s and 600 s limits.
 
