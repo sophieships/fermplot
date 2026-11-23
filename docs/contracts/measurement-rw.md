@@ -6,12 +6,13 @@ see. The section "Samples and assay results" covers assay results.
 
 ## Stored forms
 
-Ingestion keeps one per-reading table for each layer: `measurements_raw`,
-`measurements_normalized` and `measurements`. A normalized reading gets a place in the
-channel row of its channel ("Channel rows"). A reading whose unit state is in
-`UNCURATABLE_UNIT_STATES` gets none. No plot, export, comparison or response job reads
-the three per-reading tables. These readers, and the quality review listing, read the
-channel rows with the overrides of "Point overrides" applied.
+Ingestion puts a reading in the channel row of its channel ("Channel rows") when its
+column has a metric mapping. The mapping must keep the column and name a metric. A
+reading whose unit state is in `UNCURATABLE_UNIT_STATES` gets no place. Plots, exports, comparison,
+response jobs and the quality review listing read the channel rows with the overrides of
+"Point overrides" applied. Ingestion also keeps one per-reading table for each layer
+(`measurements_raw`, `measurements_normalized`, `measurements`). None of these readers
+reads them.
 
 ## Channel rows
 
@@ -446,5 +447,4 @@ that:
 normalized and curated layers and the public run-data and comparison reads.
 `backend/tests/test_value_fidelity.py` compares ingestion with `expected.json`. A developer
 regenerates `expected.json` with the committed script, through the real upload and
-ingestion path, against a test database that the developer names. A commit that changes
-`expected.json` names, in its message, the contract section that requires the new values.
+ingestion path, against a test database that the developer names.
