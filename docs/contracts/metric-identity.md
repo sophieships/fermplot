@@ -1,566 +1,86 @@
-# Metric Identity Contract
-
-**Status:** Locked on 2026-03-22  
-**Backlog references:** `#196`, `#165`, `#166`, `#168`, `#188`
-
-## Summary
-
-This contract defines how metrics are identified, versioned, auto-created, and normalized. It exists to stop `#165`, `#166`, and `#168` from inventing incompatible implementations.
-
-## Decisions
-
-### Canonical identity
-
-- A metric is represented by one mutable `MeasurementType` row.
-- The stable public identifier is the metric `code`.
-- `display_name` is descriptive and is not the uniqueness key by itself.
-- Qualifier fields extend identity semantics without creating a second family/version model.
-
-### Qualifier fields
-
-- Add qualifier fields to `MeasurementType` for method, basis, wavelength, and assay type.
-- Qualifiers distinguish semantically different metrics that may share a display name.
-- The uniqueness rule is:
-  - `code` remains globally unique
-  - qualifier fields are part of metric semantics and must be considered by resolver logic and CSV auto-creation
-
-### Code generation
-
-- Code generation must not rely on `display_name` alone once qualifiers exist.
-- When qualifiers are present, generated codes should produce a stable slug that incorporates distinguishing fields.
-- Existing codes remain valid and should not be rewritten unless an explicit migration requires it.
-
-### Auto-created metrics
-
-- Platform-admin catalog workflows may create `MeasurementType` rows and mark them
-  unreviewed for later review.
-- Ordinary workspace ingestion must never create or mutate a global
-  `MeasurementType` from a private CSV header.
-- An unknown workspace column remains unresolved in workspace-owned ingestion
-  metadata until a platform admin promotes a definition. Raw rows remain
-  reprocessable; normalized and curated rows are skipped until a global metric
-  can be resolved or a technician confirms a mapping to an existing metric.
-- A slug collision with an existing global metric never adopts or changes that
-  metric's qualifiers, ranges, quality rules, or unit.
-
-#### Workspace amendment (2026-07-17)
-
-This amendment supersedes the original pre-workspace rule that allowed CSV
-ingestion to auto-create unreviewed global metrics. Global codes remain unique,
-and promotion continues to use the existing review/revision workflow; the
-workspace ingestion path does not introduce a private `MeasurementType` family.
-
-### Versioning strategy
-
-- Use mutable `MeasurementType` rows plus a `MetricRevision` history table.
-- Every metric edit writes a revision snapshot before the change is applied. The snapshot
-  holds the sub-metric links (child code and priority), so a hierarchy-only edit shows what
-  changed.
-- The metric seed (`db/seeds/runner.py`, run at every container start) inserts the seeded
-  metrics that are missing and never changes one that exists, so a restart keeps an
-  administrator's edit. A change to an existing seeded metric ships as an Alembic revision
-  in plain SQL, with no `app` import, that writes the metric and its `metric_revisions`
-  row. On an empty database that revision finds no row, and the seed then inserts the
-  current values.
-- `#188` must reuse this revision mechanism instead of introducing a second `MetricVersion` system.
-
-### Historical references
-
-- Historical measurement rows continue pointing at the current `MeasurementType` identity in v1.
-- The revision history captures definition changes over time.
-- If future regulatory requirements demand immutable metric-definition references on measurements, that should be a later expansion of this contract rather than a v1 blocker.
-
-### Unit normalization
-
-- Extend the existing `Unit` model in v1.
-- Do not introduce a parallel unit-conversion system unless the existing model proves insufficient in implementation.
-- Conversion logic must support offset-aware transforms.
-- Do not ship a generic `mmHg ↔ %DO` seeded conversion.
-
-## Required downstream behavior
-
-### `#165`
-
-- Add qualifier fields to the model, schemas, metrics API, CSV processor, and metric resolver.
-- Explicitly document how resolver logic matches qualifier-aware metrics.
-- Treat unknown workspace CSV columns as unresolved metadata rather than
-  auto-created global catalog rows.
-
-### `#166`
-
-- Implement `MetricRevision` and current-version reporting using the mutable-row strategy above.
-- Expose revision history without forking the canonical metric identity.
-
-### `#168`
-
-- Normalize values using the extended `Unit` model.
-- Preserve original value and original unit alongside normalized value when conversion is applied.
-
-### `#188`
-
-- Treat change control as workflow around metric edits.
-- Call the `#166` revision writer on apply.
-- Do not introduce separate metric-version tables or duplicate history APIs.
-
-## Non-goals
-
-- No immutable metric-family/version graph in v1
-- No second unit conversion framework in parallel with `Unit`
-- No automatic backfill that rewrites existing metric codes without a targeted migration plan
-
-## Unit resolution amendment (2026-08-30)
-
-Decided 2026-08-30, adopting the 2026-08-29 external audit recommendation. The
-delivered behavior is described in the "Unit resolution delivery amendment
-(2026-09-04)" below; this section states the decisions it implements.
-
-It extends "Unit normalization" above. The existing decisions stay in force: one
-extended `Unit` model, no parallel conversion framework, offset-aware transforms,
-and no seeded `mmHg` <-> `%DO` conversion.
-
-### Tri-state resolution
-
-Unit resolution for an incoming value produces exactly one of three outcomes,
-and the outcome is persisted, not inferred later:
-
-- **ABSENT** — the source supplied no unit at all. The metric's default unit may
-  be adopted, but only under a documented policy, and the adoption is recorded as
-  an explicit assumption on the row rather than presented as a source-supplied
-  unit.
-- **RESOLVED** — the supplied symbol matched an entry in the controlled alias
-  table. Matching is case-sensitive: `mS` and `ms` are different symbols, and
-  case folding may not be used to widen a match.
-- **EXPLICIT_UNRESOLVED** — the source supplied a unit symbol and no alias
-  matched it. Such a value **never** inherits the metric default and **never**
-  enters a canonical plot row. It is retained for review with its original symbol
-  intact; it is not silently normalized, and it is not represented as a good
-  measurement in a default unit.
-
-An unresolved symbol is a resolution failure, not a quality nuance. Marking such
-a row `suspect` while still plotting it in the default unit does not satisfy this
-contract.
-
-### Dimensional validation and scope
-
-- Dimensional compatibility is validated **before** any conversion is attempted.
-  A conversion between incompatible dimensions is refused; it is never performed
-  and then flagged.
-- One unit-resolution service governs every write path that carries a unit:
-  time-series ingestion, assay-result CSV ingestion, and manual sample and
-  assay-result writes. A second, path-local unit interpretation is forbidden, as
-  a second conversion framework already is.
-- Every converted row persists the original value, the original unit symbol as
-  supplied, and the identity and version of the conversion rule applied, so a
-  later correction to a rule can be located and reprocessed.
-
-## Unit resolution delivery amendment (2026-09-04)
-
-Delivered for `#634` and `#637` by revision `unit_resolution_20260904_01`. It
-states how the 2026-08-30 unit resolution amendment above is implemented; it
-changes none of those decisions.
-
-### The resolution service and its alias table
-
-`app/services/unit_resolution.py` is the one service. It takes the supplied
-symbol text and returns the state, the resolved `Unit`, and the text as supplied.
-Every write path that carries a unit calls it: time-series column mapping,
-operator mapping edits, assay CSV ingestion, and the manual assay-result API. No
-path keeps its own symbol dictionary.
-
-Matching is against `units.symbol` and the `unit_aliases` table, which pairs one
-alias text with one unit. A catalog symbol outranks an alias, so an alias cannot
-shadow a real unit. Two normalizations apply to the supplied text and to nothing
-else: surrounding whitespace is trimmed, and the micro sign U+00B5 is folded onto
-the Greek small letter mu U+03BC, so `µg/L` and `μg/L` are one symbol. Case is
-never folded: `mS` and `ms`, `Pa` and `pA`, `RPM` and `rpm` are different
-symbols, and a spelling that should match is added as an alias.
-
-### Where the state is persisted
-
-`metric_mappings.unit_resolution` and `measurements_normalized.unit_resolution`
-hold one of `absent`, `absent_default`, `resolved`, `explicit_unresolved`,
-`incompatible`, under a database CHECK; the mapping's CHECK admits only the first
-four, because `incompatible` is a normalized row's record of a refused conversion.
-The first, third and fourth are the three
-outcomes the 2026-08-30 amendment names. The other two are the ingestion policy's
-record of what was done with an outcome, and only a normalized row can hold the
-second of them: `absent_default` says the metric's default unit was adopted
-because the source supplied no unit at all, and the row also carries
-`norm_metadata.unit_assumption = "metric_default"`; `incompatible` says the
-resolved unit shares no base-unit root with the metric's canonical unit.
-`metric_mappings.unit_symbol_raw` keeps the unit text the file states, trimmed of
-surrounding whitespace and then cut to the column's 50 characters, and is NULL exactly
-when that text is blank. Every reader keeps it this way (`stated_unit`). The cut can
-change the unit: `C`, 49 spaces and `K` becomes `C` and
-spaces, which trims to `C`. So a channel binds a stated unit that reaches 50 characters
-as `explicit_unresolved`, whether it was cut or not (`UnitResolver.resolve_stated`,
-which the preview, normalisation and unit evidence all read it through). It is never
-`resolved` and never `absent`, so neither a metric default nor a channel rule's unit
-replaces it: without a rule its rows are withheld as unresolved, and under a metric
-rule the read is refused as a unit the catalogue does not hold (`source-profiles.md`).
-A unit a person declares on such a mapping is recorded as the mapping's, not the
-header's.
-
-An `explicit_unresolved` column keeps `unit_id` NULL on both the mapping and its
-normalized rows, keeps `original_unit_id` NULL, keeps the original value, and is
-`quality = 'suspect'`. An `incompatible` row keeps the unit and the value the
-source reported, in both `unit_id` and `original_unit_id`, is `quality =
-'suspect'`, and records `norm_metadata.code = "unit_incompatible"`. Neither is
-curated into `measurements`, so neither ever enters a canonical plot row. The
-normalize step counts both per column and says which of the two each column is;
-the counts reach the reader as one `unit_unresolved` warning on
-`GET /runs/{id}/data`, whose detail entries carry a `reason` of `unresolved` or
-`incompatible`, and as a job warning per reason on `GET /ingestions/{job_id}`.
-`MetricMappingRead` serves the state and the supplied symbol for a review screen
-that does not exist yet; no UI reads them today. Naming a unit through the
-metric-mapping API records `resolved` and the chosen unit; the rows already
-written keep their state until the data source is reprocessed, which is when
-normalization runs again.
-
-`original_unit_id` is the resolved source unit or NULL. It is never a substituted
-default. Whenever a metric default is adopted in place of a unit the source did
-not supply, the row records `norm_metadata.unit_assumption = "metric_default"`,
-whichever absent state its mapping holds.
-
-Revision `unit_resolution_20260904_01` reconstructs a mapping's state from its
-column header, in the same transaction that seeds the aliases: the header's first
-parenthetical, which is the one ingestion reads, becomes `unit_symbol_raw` and is
-resolved against the catalog and the aliases under the same key rule. A confirmed
-mapping that carries a unit keeps it and is `resolved`: a technician's choice is
-itself a resolution, and nothing could restore a unit the revision erased. Every
-other mapping follows the header. A symbol that resolves is `resolved` and keeps
-the unit the mapping carries, or adopts the header's unit when it carries none; a
-symbol that resolves to nothing is `explicit_unresolved` and drops the unit, which
-is the substitution `#634` records; a header with no parenthetical is
-`absent_default` when the mapping carries a unit and `absent` when it does not.
-Nothing re-resolves a mapping at ingestion time: the header did not change, so an
-operator's chosen unit is never revisited.
-
-Every normalized row written before the revision takes the state of the mapping
-that produced it; its own columns cannot tell a converted row from a substituted
-one. The revision changes no value, no `unit_id` and no curated row, so a legacy
-row labelled `explicit_unresolved` keeps the unit and the curated measurement the
-old pipeline gave it until its data source is reprocessed. That reprocess is the
-repair.
-
-### Dimensional compatibility
-
-Two units are compatible exactly when their `base_unit` chains reach the same
-root, which is the condition under which the conversion service is defined.
-`Unit.unit_type` stays an informational label. Compatibility is checked before
-any conversion runs; an incompatible pair is refused, never converted and then
-flagged. A refused time-series row keeps its source unit and value, is `suspect`,
-holds the `incompatible` state, and is not curated: a reading on another
-dimension is not a reading of that metric.
-
-Time-series ingestion reads a metric's canonical unit through
-`UnitResolver.canonical_unit`, as the assay path does, and converts each row to
-it. A metric with no default unit has no canonical unit, so its rows keep the
-resolved source unit and value with no conversion. A `default_unit_id` the
-catalogue no longer holds leaves the row in its source unit, `suspect`, with
-`norm_metadata.unit_normalization_error` naming it; the job does not fail. A
-stored row keeps its unit until its data source is reprocessed.
-
-A converted row records `norm_metadata.conversion_rule`, the ratios applied on
-both chains as text (`"°F[5/9,-160/9]>°C|°C"`), so a later correction to a unit's
-ratios can find the rows the old rule produced.
-
-### Assay dimensions and canonical values
-
-A `MeasurementType`'s canonical unit is its `default_unit_id`, and its dimension
-is that unit's root. On every assay write, a unit whose root differs from the
-canonical unit's root is refused with the row-scoped code
-`assay_unit_incompatible`, naming the row, analyte, unit, and canonical unit. The
-CSV path validates every parsed row before it writes a sample or a result, so a
-file with one bad row leaves the run untouched; the manual API returns 422 with
-the same code. A metric with no default unit accepts any unit and normalizes
-nothing.
-
-`assay_results.canonical_value_numeric` and `canonical_unit_id` hold the value in
-the analyte's canonical unit beside the reported `value_numeric` and `unit_id`,
-which are never overwritten. The database keeps the two canonical fields set or
-unset together.
-
-`assay_results.censoring` marks a `value_numeric` that is an analyser's reporting
-bound, not a measured value: `left` when the true value is below it (`< 10.04`),
-`right` when it is above it (`> 0.264`), and NULL for a measured value. The check
-`chk_assay_results_censoring` allows a non-null `censoring` only on a row that holds a
-`value_numeric` and does not project a curated measurement (`measurement_id` NULL): a
-measurement has no censoring, and its channel would read the same observation as
-exact. The bound converts to the canonical value like any other value. The Cedex Bio
-HT, Vi-CELL XR and NucleoView readers and a samples target's analyte cells write it
-(`source-interpretation.md`); every other way an assay result is written leaves it NULL. A
-censored result is stored, and the assay read APIs return it with its `censoring`, but
-it is never used as a number: run reads, run exports and input resolution withhold it
-under `result_censored` (`run-data.md`, `scientific-specifications.md`). A run read
-returns it apart from the eligible results, so a plot draws it at its bound with the
-open censored marker. Wherever an assay value is shown as text, a censored one is its
-bound behind the sign, `< 10.04` or `> 0.264`, in the same number format as a measured
-value. The run export's `assays.csv` carries `censoring` (`left`, `right` or empty)
-beside the reported value.
-
-The assay read APIs return both, plus `canonical_status`, which separates the
-reasons a canonical value can be missing: `no_canonical_unit` when the analyte
-defines none, `no_value` when the result is not numeric, and `unconvertible` when
-one was expected and could not be produced. Only the last is a defect, and only
-its results are excluded from the overlay for being one. A write now refuses an
-incompatible unit outright, so `unconvertible` can only describe a row written
-before this revision.
-
-Every assay point is drawn only on a panel whose axis states the unit that point
-is in: the canonical unit symbol for a converted result, the reported symbol for
-one whose analyte defines no canonical unit. On any other panel the point is
-excluded and counted under its own reason — a different unit, or no unit reported
-at all — because drawing a reported `1000 mg/L` on a `g/L` axis is the defect
-`#637` names, and a canonical `1 g/L` on an axis labelled `RPM` is the same
-defect. Symbols are compared after the display normalisation only, so a result
-reporting the dimensionless `1` is not drawn on an axis that states no unit. That
-is a comparison of unit symbols, not a conversion: no conversion happens in the
-frontend.
-
-The built-in metric catalog sets no `default_unit_id`, so until a platform
-administrator gives an analyte a canonical unit, its assay results are
-`no_canonical_unit` and the dimension check has nothing to check against.
-
-## Scientific series identity amendment (2026-08-30)
-
-Decided 2026-08-30, adopting the 2026-08-29 external audit recommendation.
-
-This amendment extends metric identity to **series** identity. Metric identity
-answers "which quantity is this"; series identity answers "which single plottable
-sequence does this point belong to".
-
-- The minimum series key is run + metric identity + canonical unit + coordinate
-  frame. Two points that differ in any of those four components belong to
-  different series, however they are labeled.
-- One public metric may legitimately return **more than one** series for a run.
-  Returning several series is the correct outcome for mixed-unit or mixed-frame
-  data; collapsing them into one is not.
-- Merging two streams into one series requires a named, versioned merge policy
-  recorded with the result. There is no implicit merge, and "same metric code" is
-  not itself a merge policy.
-- Reduction never crosses a series identity. Bucketing, extrema selection, and
-  every other step of the reduction defined in `docs/contracts/run-data.md` apply
-  within one series key and never span two.
-
-## Read-path uniqueness amendment (2026-09-02)
-
-Metric `code` is globally unique and is not scoped to a workspace. The read
-path's code-to-id resolution in `metric_filter` and `stored_channel_statement`
-depends on that uniqueness. Workspace-scoping the metric catalog requires both
-call sites to resolve metric ids per workspace before filtering measurements.
-
-The read path does not consult `is_active` or `is_reviewed`. Deactivating a
-metric therefore does not hide its data, and that behavior is deliberate.
-
-## Exact conversion ratio amendment (2026-09-03)
-
-Decided 2026-09-03 for `#690` part 2. Extends "Unit normalization" and the
-2026-08-30 unit resolution amendment; the existing decisions stay in force.
-
-`Unit.conversion_factor` and `conversion_offset` were `Numeric(15,6)` columns.
-A decimal column cannot hold 5/9 or -160/9, so every Fahrenheit conversion
-applied -17.777778 instead of -160/9: a bias of about 2e-7 °C written into every
-stored normalized value, below any instrument but systematic, and a
-representation in which exact ratios could not be expressed at all.
-
-- From revision `unit_ratios_20260903_01` a unit's factor and offset are stored
-  as reduced integer ratios: `conversion_factor_numerator /
-  conversion_factor_denominator` and `conversion_offset_numerator /
-  conversion_offset_denominator`, both `bigint`. The database enforces that the
-  numerator and denominator of a ratio are set together, that the denominator is
-  positive, and that the pair is in lowest terms. A factor is positive: the
-  database refuses a zero or negative factor numerator (`chk_units_factor_ratio`),
-  because a negative factor reverses every ordering a conversion carries (a
-  censored `< 10.04` becomes a bound on the wrong side, a minimum a maximum) and a
-  zero factor maps every value to the offset. The units API refuses such a factor
-  with `422 {"code": "conversion_factor_not_positive", "field": "conversion_factor"}`
-  and writes nothing, and the conversion service refuses a zero factor. A unit
-  with no offset ratio has an offset of zero.
-- Conversion arithmetic is exact. The source value, a binary64, is taken as the
-  rational it exactly is; every step of the base-unit chain applies its factor
-  and offset in rational arithmetic; the result is rounded to binary64 once.
-  68 °F is exactly 20 °C, and a value converted and converted back is exactly
-  itself whenever the source value is representable in the target unit.
-- Legacy values were migrated exactly, not reinterpreted: a stored decimal `d`
-  became `d × 10^6 / 10^6` in lowest terms, a zero factor included (0/1); the
-  later revision `positive_unit_factor_20261119_01` does not run while a unit
-  holds a factor that is not positive, and names the unit. A
-  factor that was `0.555556` is still 0.555556 (138889/250000), not 5/9. Making
-  it 5/9 is a catalog edit by a platform administrator, recorded like any other
-  unit edit. `numeric` could hold `NaN` and the old API accepted one; no ratio
-  can, so the revision refuses to run while such a row exists and names the unit.
-- The units API returns the binary64 approximation as before
-  (`conversion_factor`, `conversion_offset`) and the exact text alongside
-  (`conversion_factor_exact`, `conversion_offset_exact`, e.g. `"5/9"`, `"-160/9"`,
-  `"1/1000"`). An update accepts a JSON string holding a ratio (`"5/9"`) or
-  decimal text (`"0.001"`), or a JSON number. A JSON number is interpreted as the
-  shortest decimal that round-trips to its binary64 value, so `0.1` is 1/10 and
-  never 3602879701896397/36028797018963968. A ratio whose reduced numerator or
-  denominator does not fit in `bigint` is rejected with 422.
-- The built-in catalog in `alembic/baseline/structural_rows.sql` defines 17 root
-  units and no derived unit, so it carries no ratios today. A derived unit added
-  to the built-in catalog must be added as an exact ratio.
-- The value-fidelity fixture (`docs/contracts/fixtures/value-fidelity/`) seeds
-  Fahrenheit as 5/9 and -160/9 and asserts converted values with binary64
-  identity, no tolerance.
-
-
-## Unit-series delivery amendment (2026-09-05)
-
-Retained selection partitions every count, rank, bucket, cadence and gap window
-by run, metric and stored unit, including a distinct no-unit population. A read
-never converts or merges these populations. Normalized values already converted
-during ingestion share their stored canonical unit and therefore one population.
-
-Run-data variables expose a stable `series_id` encoding metric, unit and run-relative
-frame within their parent run. Comparison IDs additionally encode the run and the
-alignment frame/anchor. A metric can return multiple series. Run data reports
-`unit_mismatch` with the affected metrics, unit populations and undecimated point
-count. Both layouts draw those populations on their own unit axes. Comparison Warn
-uses separate unit panels; Strict excludes populations outside the selected axis
-and names them. Summary cells remain scoped to the majority-unit panel. No client
-converts numeric values.
-
-The current Measurement schema records no instrument/channel/replicate identity.
-Adding those distinctions requires explicit persisted fields and an extension of
-the series key; this delivery neither infers them from filenames nor silently
-merges future recorded distinctions. The value-fidelity fixture gains only the
-new series identity fields; its numeric and timing oracle is unchanged.
-## Unit-resolution visibility (2026-09-05)
-
-`GET /data/normalized` exposes each stored point's persisted `unit_resolution`. It
-describes the generation that produced the point, including default-unit assumptions;
-it is not recomputed from a mapping that may have been edited afterward. A column whose
-conversion was refused has no stored point; the mapping API reports it.
-
-The mapping review interface consumes `unit_resolution` and `unit_symbol_raw`
-from the mapping API. It distinguishes resolved units, absent assignments,
-metric-default assumptions and explicitly unresolved symbols, and shows the
-original file symbol independently of the resolved unit. An absent assignment is
-not presented as proof that a metric is dimensionless. Editing or confirming a
-mapping explicitly explains that existing data and plots remain unchanged until
-the source is reprocessed.
-
-## Historical canonical adoption amendment (2026-09-05)
-
-A reviewed operational plan may adopt global canonical units and repair historical
-assays in one transaction, preserving reported values, sample identities and source
-lineage. Each changed run advances its data revision with a workspace-scoped audit;
-catalog changes retain metric revision history and a global audit. Repeating the
-same plan is a no-op. A numeric assay without convertible reported provenance
-refuses adoption rather than silently disappearing from canonical views.
-
-The legacy corpus writer's source-owned `synthetic_csv` assay records stored the
-original `column_name` and `synthetic: true` but omitted their reported-unit foreign
-key. For those records only, an explicit unit in the retained header may recover
-the missing reported-unit ID through the ingestion header parser and unit resolver.
-The repair audits recovered unit counts and before/after digests. It never infers a
-reported unit from the selected canonical default. Metrics without sufficient unit
-provenance may explicitly retain no canonical unit in the plan.
-
-## Explicit native-hour result relationship (2026-09-19)
-
-`scientific_rate_units` extends the existing Unit catalogue with exactly
-`output_unit_id` (PK/FK to Unit, RESTRICT) and nullable `numerator_unit_id` (FK to Unit,
-RESTRICT). Each row means the exact numerator difference per one native hour; null
-numerator explicitly means inverse hours. Absence means no known rate relation.
-Output is an existing root with identity transform. Numerator cannot equal output or
-itself have a rate relation. Catalogue validation and serialized guarded operator/unit
-writes validate these cross-row requirements. Symbols and unit_type never infer meaning.
-
-This is semantic metadata, not a conversion edge or new conversion graph. Arbitrary
-products, powers, denominator choices, rate-of-rate, alternate output conversion and
-universal unit algebra are outside v1. The append-only migration creates an empty table,
-changes no Unit row, and attaches the existing global catalogue-epoch statement trigger
-for INSERT/UPDATE/DELETE/TRUNCATE. No separate epoch is introduced.
-
-## Bracketed header units (2026-10-27)
-
-A column header may write its unit in square brackets as well as parentheses: `pH [pH]`
-and `OD600 [AU]` report `pH` and `AU`. The first parenthetical or bracketed text is
-`unit_symbol_raw`, and metric resolution and generated metric codes drop a bracketed
-unit as they drop a parenthetical one.
-
-## Absent units are decided per metric and column (2026-10-28)
-
-This applies the ABSENT outcome of "Unit resolution amendment (2026-08-30)". The
-documented policy under which a metric's default unit may be adopted is the active
-pilot plan's `absent_unit: adopt_canonical` for that metric, behind the mapping gate.
-For every other metric a person decides on the column mapping, not on observations:
-there is no per-observation confirmation that a metric is unitless. "Unit-resolution
-visibility (2026-09-05)" stands; the run's data view lists rows withheld for a missing
-unit as an exclusion and offers no review.
-
-## Mapping unit pairing and operator edits (2026-11-07)
-
-A CHECK on `metric_mappings` (`chk_metric_mappings_unit_resolution_unit`, revision
-`mapping_unit_check_20261107_01`) ties the state to the unit: `resolved` and
-`absent_default` carry a `unit_id`, and `absent` and `explicit_unresolved` carry none.
-Restoring a mapping snapshot written before the state was recorded keeps the current
-state when it fits the restored unit, and otherwise records `resolved` for a unit and
-`absent` for none.
-
-"An operator's chosen unit is never revisited" (2026-09-04) holds across a reprocess.
-A reprocess deletes and re-resolves only the unconfirmed mappings whose
-`resolution_method` is not `manual`; a confirmed or `manual` mapping is kept and reused.
-An edit that changes a mapping's metric or unit records `manual` unless its body names
-another method.
-
-## Metric and unit edits are always manual (2026-11-07)
-
-This replaces the last sentence of "Mapping unit pairing and operator edits
-(2026-11-07)". An edit that changes a mapping's metric or unit records
-`resolution_method = 'manual'` whatever method its body names, so a reprocess keeps it.
-A method named on such an edit is ignored, not refused: neither the web client nor the
-local MCP adapter sends one. An edit that changes neither the metric nor the unit
-records the method its body names, and a reprocess re-resolves it unless it is
-confirmed or `manual`.
-
-## Channel rules (2026-11-15)
-
-Normalisation binds each channel of a source in this order: a kept mapping of the source
-(confirmed or `manual`); else the rule for its exact name in the source profile revision
-the source pins (`data_sources.channel_rules_revision_id`, `source-profiles.md`); else
-the metric resolver. A rule becomes an ordinary unconfirmed `metric_mappings` row with
-`resolution_method = 'profile'`. A metric rule's row names the rule's metric and unit,
-`resolved`, with confidence 100. A `profile` mapping is neither confirmed nor `manual`,
-so a reprocess deletes it and normalisation writes it again from the pinned revision;
-confirmed or edited, it is kept like any other. An edit cannot name `profile`, which only
-normalisation writes, and an edit that moves a mapping off `profile` clears its ignore
-reason.
-
-A mapping review row (`GET /api/runs/{run_id}/metric-mappings`,
-`GET /api/data-sources/{data_source_id}/metric-mappings` and each mapping write's
-response) names in `source_profile` the profile and revision whose rule gives a `profile`
-mapping its binding: the revision the source's rules pin names, when that revision's rule
-for the column binds it to the mapping's metric and unit, or ignores it for the mapping's
-reason. It is null for a mapping of any other method, and for a `profile` mapping that
-the pinned revision's rule binds otherwise: from applying newer rules until a reprocess
-writes them, and on a confirmed mapping, which a reprocess keeps. The review
-panel offers no Confirm on an unconfirmed `profile` mapping and shows it as
-"From <profile>, revision <n>" when the row names one: the binding was approved with the
-revision, and a confirmed mapping is kept, so confirming would keep this binding when a
-later revision changes the rule. Its metric and unit pickers stay. Picking the unit the
-mapping already has offers no Confirm either; a different metric or unit records
-`manual` as any edit does.
-
-An ignore rule's row names no metric and no unit, `absent`, and records the rule's reason
-in `ignore_reason` (`chk_metric_mappings_ignore_reason`: `setpoint`, `controller_output`
-or `not_wanted`, only on a `profile` row with no metric and no unit). The channel keeps its
-raw rows and has no normalised or curated row. An ignored channel is not unresolved: the
-normalise step lists it under `ignored_columns` with its reason, never under
-`unresolved_columns`, and the empty-run notice counts only unresolved mappings. The ignore
-is a mapping row, not a missing one, because the mapping row is what review reads and what
-a reprocess derives again: a channel with no row reads as one the resolver skipped, and
-nobody could tell a reviewed "not wanted" from a channel nobody looked at.
-
-## Quantity kind and species (2026-11-15)
-
-A metric states what **kind** of quantity it reports and, for an amount, the **species** it
-is a quantity of. Both are nullable columns of `measurement_types` (revision
-`metric_quantity_20261115_01`), edited like every other metric field: a platform command,
-a `metric_revisions` snapshot of the previous values and a version bump.
+# Metric identity contract
+
+This contract states how fermPlot names a metric, holds its unit and converts values
+between units. It also states how a channel of a source gets its metric mapping, and
+which observations one plotted series holds.
+
+The catalog of metrics and units is platform data. A platform admin changes it through
+the platform runner, `run_platform_command`. Its rules are in
+`workspace-writer-inventory.md`, "Platform commands".
+
+## Metric identity
+
+A metric is a quantity that a lab measures on a run, such as glucose by HPLC. Each
+metric is one row of `measurement_types`.
+
+- The `code` names the metric in every API, plan and export. It is unique in the
+  deployment, and no workspace has its own codes. Examples: `glucose`, `od_600`.
+- The display name (`name`) describes the metric. Two metrics can have the same display
+  name.
+- Four qualifier fields tell such metrics apart: `method`, `basis`, `wavelength` and
+  `assay_type`. Example: glucose by HPLC and glucose by enzymatic assay are two metrics.
+- fermPlot makes the code when a platform admin creates a metric
+  (`_generate_code`, `api/endpoints/metrics.py`). The code is the display name in
+  lower-case snake case, then each qualifier that the admin sets. Example: "Glucose" with
+  the method "HPLC" gives `glucose_method_hplc`.
+- fermPlot refuses a code longer than 50 characters with `422 metric_code_too_long`, and
+  a code that exists with `409`.
+- A metric edit leaves `code`, `is_active` and `data_type` unchanged
+  (`_PROTECTED_FIELDS`). fermPlot never rewrites an existing code.
+- A metric has one row and no version graph. Each observation records the metric and its
+  `current_version` at the time of the write (`measurement_type_version`). A later edit
+  changes neither field on the observation.
+
+Reads select observations by metric code (`stored_channel_statement`,
+`services/channel_fetch.py`). That works only because the code is unique in the
+deployment. Reads ignore `is_active` and `is_reviewed`, so a deactivated metric keeps its
+data visible.
+
+## Catalog changes
+
+- Each edit of a metric stages a `metric_revisions` row that holds the definition before
+  the edit (`stage_metric_revision`, `services/metric_revisions.py`). The same
+  transaction increases `current_version` by one.
+- The snapshot holds the sub-metric links, as child code and priority. Thus a change to
+  the links alone shows in the history.
+- Each edit also adds one entry to the audit trail with the definition before and after.
+- `DELETE /metrics/{code}` sets `is_active` to false. `POST /metrics/{code}/review` sets
+  `is_reviewed` to true. Neither flag moves back.
+- The metric resolver, a metric mapping edit and a sub-metric link accept only an active
+  metric.
+
+The metric seed (`db/seeds/runner.py`) runs at each container start. It inserts each
+seeded metric that is missing and leaves each existing metric unchanged. Thus a restart
+keeps the edit of a platform admin.
+
+- A change to an existing seeded metric needs an Alembic revision in plain SQL, with no
+  `app` import. The revision writes the metric and its `metric_revisions` row.
+- On an empty database that revision finds no row. The seed then inserts the values of
+  `db/seeds/metrics.py`.
+- The seed gives no metric a `default_unit_id`.
+
+## Unknown columns in workspace files
+
+Ingestion of a workspace file never creates or changes a metric. Each reader resolves
+its columns with `allow_metric_creation=False` (`core/csv_processor.py`).
+
+- Only the metric resolver binds a column to a metric (`resolve_column`,
+  `services/column_resolution.py`). It compares the column header, without its unit,
+  with the code, the display name and the alternative names of each active metric.
+- A header that equals the code of a metric only after fermPlot reformats it binds no
+  metric. Ingestion never changes the unit, the ranges or the quality rules of a metric.
+- The resolver ignores the qualifier fields. Two active metrics with the same name or
+  alternative name make a header ambiguous, and the column binds no metric.
+- A column that binds no metric gets a metric mapping with no metric. Ingestion keeps its
+  raw readings and writes no normalized or curated reading for it.
+- A technician can map the column to an existing metric, or a platform admin can add a
+  metric. The next reprocess then writes the readings of the column.
+
+## Quantity kind and species
+
+A metric states what kind of quantity it reports. For an amount, it also states the
+species that the amount is of. Both are nullable columns of `measurement_types`. A
+platform admin edits them as any other metric field, with a revision and a new version.
 
 `quantity_kind` is one of:
 
@@ -570,62 +90,460 @@ a `metric_revisions` snapshot of the previous values and a version bump.
 - `volume`: working volume of broth;
 - `cumulative_volume_withdrawn`: broth removed by sampling since the start of the record.
 
-`species` is a lower-case code matching `^[a-z][a-z0-9_]*$`, at most 50 characters, such
-as `glucose`, `ethanol` or `biomass`. There is no species table: a species is a code, and
+`species` is a lower-case code that matches `^[a-z][a-z0-9_]*$`, at most 50 characters.
+Examples: `glucose`, `ethanol`, `biomass`. fermPlot has no species table, and
 `molar_mass` stays on the metric.
 
-The database enforces the pairing with CHECK constraints: the three amount kinds require a
-species, the two volume kinds have none, and a metric with no kind has none. The metrics
-API refuses a write that breaks the pairing with `422 metric_species_required` or
-`422 metric_species_not_allowed`, whose detail carries `field: "species"` and the
-`quantity_kind` the species was checked against; an edit is checked against the stored
-half of the pair, so changing a concentration to a volume names `species: null` in the
-same request. A kind outside the vocabulary or a malformed species is FastAPI's
-validation error on that field.
+- Database checks keep the pair: each amount kind has a species, and each volume kind
+  and a metric with no kind have none.
+- The metrics API refuses a write that breaks the pair with `422 metric_species_required`
+  or `422 metric_species_not_allowed`. The detail carries `field: "species"` and the
+  `quantity_kind` of the check.
+- fermPlot checks an edit against the stored half of the pair. To change a concentration
+  to a volume, the request also sends `species: null`.
+- A kind outside the list, or a species in the wrong form, gets the FastAPI validation
+  error of that field.
 
-A metric with no kind is unclassified. That is the default and not an error: a reader of
-the classification does not read it. `od_600` (a proxy, not an amount), `feed_delivered`
-(a solution, not a species), the weights, the gas channels and the calculated metrics are
-unclassified in the seed. `rate` is not a kind.
+A metric with no kind has no classification. That is the default and no error. A reader
+that needs a classification skips such a metric. In the seed, `od_600`, `feed_delivered`,
+the weights, the gas channels and the calculated metrics have no kind. `rate` is no kind.
 
-Two metrics may share a species and a kind, such as glucose by HPLC and by enzymatic
-assay. Nothing in the catalogue ranks them; choosing between two that both have data in
-one run is the reader's refusal.
+Two metrics can share a species and a kind, such as glucose by HPLC and by enzymatic
+assay. The catalog does not rank them. When both have data on one run, a reader that
+needs one of them asks the caller to choose. Example: the growth suggestion answers
+`metric_choice_required` with both metrics (`services/growth_suggestion_read.py`).
 
-The classification is not part of the per-metric unit-evidence fingerprint
-(`unit_evidence_fingerprints`): it does not change what a value converts to, so editing it
-stales no normalized row. It is part of `scientific_catalog_fingerprint` and of the
-`catalogue_digest` a pilot catalogue plan pins, as every metric column is, so editing it
-stales every plan registration and every pinned catalogue fingerprint.
+The classification takes no part in the unit evidence fingerprint of a metric
+(`unit_evidence_fingerprints`, `services/scientific_catalog.py`). Thus an edit of it
+leaves stored readings eligible. It takes part in `scientific_catalog_fingerprint` and
+in the `catalogue_digest` of a pilot catalog plan. Thus an edit of it makes each plan
+registration and each pinned catalog fingerprint out of date.
 
-`product` is the product mass in the vessel, concentration times volume, and falls when
-broth is sampled. Its former name "Cumulative product mass" is one of its alternative
-names, so a header carrying it resolves to `product`.
+`product` is the product mass in the vessel, concentration times volume. It falls when a
+person samples broth. "Cumulative product mass" is one of its alternative names, so a
+header with that name resolves to `product`.
 
-## Mapping review source context (2026-11-16)
+## Units and conversion
 
-`source_data_context` on a mapping review row (`GET /api/runs/{run_id}/metric-mappings`,
-`GET /api/data-sources/{data_source_id}/metric-mappings`) summarises the channel rows
-(`measurement_channels`) of the mapping's source and column, as ingestion stored them and
-before point overrides:
+A unit is a root, or it names a `base_unit_id` and the ratio that converts a value to
+that base unit. The value in the base unit is the value times the factor, plus the
+offset. The offset lets a unit such as °F convert to °C.
 
-- `raw_count` is the number of stored points of the column, every chunk counted. A cell
-  normalisation did not keep is not counted. A column with no channel row (an ignored
-  channel, a column with no metric, a unit that did not resolve) reports `raw_count: null`,
-  no range and no samples: its file cells exist but none is stored, so `0` would read as an
-  empty column. The review panel shows `—` for it.
-- `time_hours_min` and `time_hours_max` are the column's first and last elapsed hours on
-  the current time basis.
-- `value_numeric_min`, `value_numeric_max` and each sample's `value_numeric` are finite
-  values as the source reported them: the stored source values where the source unit
-  differs from the canonical unit, else the stored values. A point with no finite value
+- One service converts values between units (`services/unit_conversion.py`). No other
+  code converts units, and no client converts numeric values.
+- The catalog holds no conversion between mmHg and % of dissolved oxygen.
+
+### Exact conversion ratios
+
+The database holds each factor and each offset as an integer ratio:
+`conversion_factor_numerator / conversion_factor_denominator` and
+`conversion_offset_numerator / conversion_offset_denominator`, all `bigint`.
+
+- Database checks keep each ratio in lowest terms with a positive denominator, with both
+  parts set or both empty (`chk_units_factor_ratio`, `chk_units_offset_ratio`).
+- The factor is positive. A negative factor reverses each order: a censored `< 10.04`
+  becomes a bound on the wrong side, and a minimum becomes a maximum.
+- A zero factor maps each value to the offset. The database refuses a factor numerator
+  that is zero or negative.
+- The units API refuses such a factor with `422 {"code":
+  "conversion_factor_not_positive", "field": "conversion_factor"}` and writes nothing.
+  The conversion service refuses a zero factor.
+- A unit with no offset ratio has an offset of zero.
+
+The arithmetic is exact. The service takes the binary64 source value as the rational
+number that it is. It applies each step of both base-unit chains in rational arithmetic
+and rounds to binary64 one time at the end. Example: 68 °F converts to exactly 20 °C. A
+value converted and converted back is itself when the target unit can represent it.
+
+The units API returns each ratio two ways:
+
+- as a binary64 approximation, `conversion_factor` and `conversion_offset`;
+- as exact text, `conversion_factor_exact` and `conversion_offset_exact`. Examples:
+  `"5/9"`, `"-160/9"`, `"1/1000"`.
+
+An update accepts a JSON string with a ratio (`"5/9"`) or decimal text (`"0.001"`), or a
+JSON number (`parse_ratio`, `core/exact_ratio.py`). fermPlot reads a JSON number as the
+shortest decimal that gives the same binary64 value. Thus `0.1` is 1/10. fermPlot
+refuses with `422` a ratio whose reduced parts do not fit in `bigint`.
+
+A platform admin adds each derived unit as an exact ratio. The value-fidelity fixture
+(`docs/contracts/fixtures/value-fidelity/`) defines Fahrenheit as 5/9 and -160/9. It
+compares converted values by binary64 identity, with no tolerance.
+
+### Dimensional compatibility
+
+Two units are compatible when their base-unit chains reach the same root
+(`units_share_dimension`). `Unit.unit_type` is a label and decides nothing. Each write
+path checks compatibility before it converts, and refuses an incompatible pair. No path
+converts first and marks the value afterwards.
+
+### Canonical unit
+
+The canonical unit of a metric is its `default_unit_id`. Its dimension is the root of
+that unit. Ingestion and the assay writes read it through `UnitResolver.canonical_unit`.
+
+- Ingestion converts each time-series reading to the canonical unit.
+- A metric with no canonical unit keeps the resolved source unit and value, with no
+  conversion.
+- A `default_unit_id` that the catalog no longer holds leaves the reading in its source
+  unit and `suspect`. Its `norm_metadata.unit_normalization_error` names the missing
+  unit, and the job goes on.
+- A converted reading records `norm_metadata.conversion_rule`: the ratios of both
+  chains as text, such as `"°F[5/9,-160/9]>°C|°C"`. A later correction of a ratio can
+  thus find the readings that the old ratio produced.
+- A stored reading keeps its unit until a reprocess of its source.
+
+## Rate units
+
+`scientific_rate_units` says which unit a rate per native hour has. Example: a row can
+say that g/L/h is the change of g/L in one hour.
+
+- Each row has an `output_unit_id`, the key, and a nullable `numerator_unit_id`. Both
+  refer to `units` with `RESTRICT`.
+- A row means the numerator difference per one native hour. A null numerator means
+  inverse hours. A unit with no row has no known rate.
+- The output is an existing root unit. The numerator differs from the output and has no
+  rate row of its own (`validate_rate_units`, `services/scientific_rate_units.py`).
+- fermPlot never reads a rate from a unit symbol or from `unit_type`.
+- The table holds no conversion. Products, powers, a rate of a rate and other unit algebra
+  are outside its scope.
+- A write to the table advances the catalog epoch through the same trigger as `units`.
+
+## Unit resolution
+
+A file gives the unit of a channel as text, such as "g/L" in the header "Glucose (g/L)".
+Unit resolution turns that text into a unit of the catalog, or says why it cannot.
+
+### The resolution service and its alias table
+
+`services/unit_resolution.py` is the one service that resolves unit text. It returns the
+state, the unit and the text as the source gave it. Each write path that carries a unit
+calls it:
+
+- time-series column mapping;
+- metric mapping edits and curation remaps;
+- assay file ingestion;
+- the manual assay-result API.
+
+No path keeps its own list of symbols.
+
+The service compares the text with `units.symbol` and with `unit_aliases`, which pairs
+one alias text with one unit. A catalog symbol wins over an alias, so an alias cannot
+hide a unit.
+
+- The service trims the surrounding whitespace of the text.
+- It turns the micro sign U+00B5 into the Greek small letter mu U+03BC, so `µg/L` and
+  `μg/L` are one symbol.
+- It never folds case. `mS` and `ms`, `Pa` and `pA`, `RPM` and `rpm` are different
+  symbols. A platform admin adds a spelling that must match as an alias.
+
+A column header gives its unit in parentheses or in square brackets: `pH [pH]` and
+`OD600 [AU]` give `pH` and `AU`. The first such text is the unit text of the column. The
+metric resolver and code generation drop a unit in brackets as they drop one in
+parentheses.
+
+The unit text is one of three outcomes:
+
+- `absent`: the source gave no unit text.
+- `resolved`: the text matched a catalog symbol or an alias.
+- `explicit_unresolved`: the source gave unit text, and nothing matched it.
+
+An `explicit_unresolved` reading never takes the default unit of the metric. It never
+enters a curated reading, so no plot or calculation uses it. It keeps the text that the
+source gave. A `suspect` mark on a plotted reading does not meet this rule.
+
+### Where the state is persisted
+
+`metric_mappings.unit_resolution` and `measurements_normalized.unit_resolution` hold one
+of five states under a database check.
+
+| State | Meaning | Mapping | Normalized reading |
+| --- | --- | --- | --- |
+| `absent` | the source gave no unit | yes | yes |
+| `absent_default` | the source gave no unit, and fermPlot took the default unit of the metric | yes | yes |
+| `resolved` | the text named a unit | yes | yes |
+| `explicit_unresolved` | the text named no unit | yes | yes |
+| `incompatible` | the unit is on another dimension than the canonical unit | no | yes |
+
+- A check on `metric_mappings` ties the state to the unit
+  (`chk_metric_mappings_unit_resolution_unit`). `resolved` and `absent_default` have a
+  `unit_id`, and `absent` and `explicit_unresolved` have none.
+- A normalized reading that uses a default unit also records
+  `norm_metadata.unit_assumption = "metric_default"`, whatever absent state its mapping
+  holds.
+- `original_unit_id` is the resolved source unit or NULL. It never holds a default unit.
+
+`metric_mappings.unit_symbol_raw` keeps the unit text of the file. Readers trim the
+surrounding whitespace and then cut the text to 50 characters (`stated_unit`). The
+column is NULL when the text is blank.
+
+The cut can change the unit. Example: `C`, 49 spaces and `K` becomes `C` and spaces,
+which trims to `C`. Thus unit text of 50 characters or more is always
+`explicit_unresolved` (`UnitResolver.resolve_stated`). The preview, normalization and
+unit evidence all read the text through that function.
+
+- Neither a metric default nor the unit of a channel rule replaces such text.
+- With no channel rule, ingestion withholds the readings as unresolved.
+- Under a metric rule, ingestion refuses the file with `layout_unit_conflict`
+  (`source-profiles.md`).
+- A unit that a person sets on such a mapping belongs to the mapping. The header keeps
+  its text.
+
+An `explicit_unresolved` channel has no `unit_id` on the mapping and on its normalized
+readings, and no `original_unit_id`. Its readings keep the original value and are
+`suspect`. An `incompatible` reading keeps the source unit in `unit_id` and
+`original_unit_id`, and the source value. It is `suspect` and records
+`norm_metadata.code = "unit_incompatible"`.
+
+The curate step writes neither state into `measurements` (`UNCURATABLE_UNIT_STATES`).
+The normalize step counts both, by column and by reason. The reader sees the counts in
+two places:
+
+- `GET /runs/{id}/data` returns one `unit_unresolved` warning. Each detail entry has a
+  `reason` of `unresolved` or `incompatible`.
+- `GET /ingestions/{job_id}` returns one job warning for each reason.
+
+`GET /data/normalized` returns the `unit_resolution` that the generation stored for each
+reading, including a default unit. fermPlot does not compute it again from a mapping that
+a person edited later. A channel whose conversion fermPlot refused has no stored reading.
+The mapping API reports it.
+
+### Absent units
+
+A pilot catalog plan decides whether fermPlot uses the canonical unit of a metric for a
+channel with no unit. The active plan says `absent_unit: adopt_canonical` for that
+metric. The channel must also pass the mapping check. That check withholds a mapping
+that came from neither an exact match nor a channel rule, unless a person confirmed it.
+
+- For any other metric, the eligibility check withholds such readings as
+  `reported_unit_missing` (`services/stored_channel_eligibility.py`).
+- A person decides the unit on the metric mapping. fermPlot asks for no confirmation on
+  each observation that a metric has no unit.
+- The data view of the run lists the withheld readings as an exclusion and offers no
+  review of them.
+
+## Assay units and canonical values
+
+The assay writes check the unit of each assay result against the canonical unit of its
+metric.
+
+- fermPlot refuses a unit whose root differs from the root of the canonical unit, with
+  `assay_unit_incompatible`. The refusal names the row, the metric, the unit and the
+  canonical unit.
+- The assay file path checks each parsed row before it writes a sample or an assay
+  result. Thus a file with one bad row leaves the run unchanged.
+- The manual API returns `422` with the same code.
+- A metric with no canonical unit accepts any unit and converts nothing.
+
+`assay_results.canonical_value_numeric` and `canonical_unit_id` hold the value in the
+canonical unit. They sit beside the reported `value_numeric` and `unit_id`, which nothing
+overwrites. A database check keeps the two canonical fields both set or both empty
+(`chk_assay_results_canonical_pair`).
+
+The assay read APIs return both values and `canonical_status`
+(`services/assay_reads.py`):
+
+| `canonical_status` | Meaning |
+| --- | --- |
+| `converted` | the canonical value exists |
+| `no_canonical_unit` | the metric has no canonical unit |
+| `no_value` | the assay result has no number |
+| `unconvertible` | the metric has a canonical unit, and the result has no canonical value |
+
+Only `unconvertible` is a defect, and the overlay excludes only those assay results for
+that reason. A write refuses an incompatible unit, so only an older assay result can be
+`unconvertible`.
+
+A run read withholds an assay result whose metric has no canonical unit, as
+`canonical_unit_missing` (`run_assay_ineligibility_reason`,
+`services/scientific_eligibility.py`). The run page draws each other assay result at its
+canonical value. Its series descriptor names the canonical unit.
+
+### Censored assay results
+
+An analyzer can report a bound in place of a measured value. Examples: `< 10.04` means
+the value is below 10.04, and `> 0.264` means it is above 0.264.
+`assay_results.censoring` records this.
+
+- `left` means the true value is below `value_numeric`. `right` means it is above. NULL
+  means a measured value.
+- The check `chk_assay_results_censoring` allows a `censoring` only on a row with a
+  `value_numeric` and no `measurement_id`. A curated reading has no censoring, and its
+  channel would read the bound as exact.
+- The bound converts to the canonical value as any other value does.
+- Some readers write `censoring` (`source-interpretation.md`). Every other assay write
+  leaves it NULL.
+
+fermPlot stores a censored assay result and never uses it as a number.
+
+- The assay read APIs return it with its `censoring`.
+- Run reads, run exports and input resolution withhold it as `result_censored`
+  (`run-data.md`, `scientific-specifications.md`).
+- A run read returns it apart from the eligible assay results. A plot draws it at its
+  bound with the open censored marker.
+- Text shows a censored value as its bound behind the sign, `< 10.04` or `> 0.264`, in
+  the number format of a measured value.
+- The run export's `assays.csv` has a `censoring` column: `left`, `right` or empty.
+
+## Metric mappings
+
+A metric mapping gives one channel of a source its metric and unit. A technician edits
+and confirms mappings. Both actions change no stored reading until a reprocess of the
+source.
+
+A reprocess keeps each mapping that a person confirmed or that has `resolution_method =
+'manual'` (`KEPT_MAPPING`, `services/ingestion_pipeline.py`). It deletes every other
+mapping of the source and resolves those channels again. Thus a reprocess never revisits
+the unit that a person chose.
+
+- An edit that changes the metric or the unit records `resolution_method = 'manual'`
+  (`update_mapping`, `services/metric_mapping_commands.py`). It ignores any method that
+  the request names. Neither the web client nor the local MCP adapter sends one.
+- An edit that changes neither records the method that its request names. A reprocess
+  then resolves it again, unless a person confirmed it or its method is `manual`.
+- An edit that names a unit records `resolved` and that unit.
+- An edit can name only an active metric and a unit of the catalog.
+- fermPlot refuses to confirm a mapping with no metric (`422 mapping_unresolved`).
+
+A restore of a mapping snapshot keeps the `unit_resolution` of the snapshot. A snapshot
+with no state keeps the current state when that state fits the restored unit. Otherwise
+the restore records `resolved` for a unit and `absent` for none (`restore_mapping_state`).
+
+A change of the metric of a channel is a curation by a scientist (`remap_metric`,
+`services/curation/remap_handler.py`). It sets the mapping to `manual` and confirmed,
+then reprocesses the source. It makes no override on a reading. Its audit entry gives
+`affected_counts`, as stated in "Mapping review".
+
+## Channel rules
+
+Normalization gives each channel of a source its binding in this order:
+
+1. a kept mapping of the source, confirmed or `manual`;
+2. the rule for the exact channel name in the source profile revision that the source
+   pins (`data_sources.channel_rules_revision_id`, `source-profiles.md`);
+3. the metric resolver.
+
+A rule becomes an ordinary unconfirmed `metric_mappings` row with `resolution_method =
+'profile'` (`bind_channel`, `services/channel_rules.py`). The mapping of a metric rule
+names the metric and unit of the rule, `resolved`, with confidence 100.
+
+- A `profile` mapping is neither confirmed nor `manual`. A reprocess deletes it, and
+  normalization writes it again from the pinned revision.
+- A person can confirm or edit a `profile` mapping. A reprocess then keeps it as any
+  other.
+- No edit can name `profile`. An edit that moves a mapping off `profile` clears its
+  `ignore_reason`.
+
+The mapping of an ignore rule names no metric and no unit, and holds `absent`. It records
+the reason of the rule in `ignore_reason`. The check `chk_metric_mappings_ignore_reason`
+allows `setpoint`, `controller_output` or `not_wanted`, only on a `profile` row with no
+metric and no unit.
+
+- An ignored channel keeps its raw readings and has no normalized or curated reading.
+- An ignored channel differs from an unresolved channel. The normalize step lists it under
+  `ignored_columns` with its reason, and never under `unresolved_columns`.
+- The notice for an empty run counts only unresolved mappings.
+
+The ignore is a mapping row for a reason. Review reads the mapping rows, and a reprocess
+writes them again. A channel with no row reads as one that the resolver skipped. Thus
+nobody could tell a reviewed "not wanted" from a channel that nobody examined.
+
+## Mapping review
+
+The mapping review rows come from `GET /api/runs/{run_id}/metric-mappings`,
+`GET /api/data-sources/{data_source_id}/metric-mappings` and the response of each mapping
+write (`api/metric_mapping_views.py`). Each row gives `unit_resolution` and
+`unit_symbol_raw`.
+
+The review panel (`mapping-review-panel.tsx`) shows these facts:
+
+- the state of the unit: resolved, absent, a metric default or unresolved;
+- the unit text of the file, apart from the resolved unit;
+- that an edit or a confirmation changes existing data and plots only after a reprocess.
+
+The panel never presents an absent unit as proof that a metric has no dimension.
+
+`source_profile` names the profile and revision whose rule gives a `profile` mapping its
+binding. It names the revision that the source pins, under one condition. The rule of
+that revision for the channel gives the metric and unit of the mapping. Or the rule
+ignores the channel for the reason of the mapping.
+
+- It is null for a mapping of any other method.
+- It is null for a `profile` mapping that the pinned revision binds otherwise. That
+  happens after a person applies newer rules and before a reprocess writes them. It also
+  happens on a confirmed mapping, which a reprocess keeps.
+
+The panel offers no Confirm on an unconfirmed `profile` mapping. It shows the mapping as
+"From <profile>, revision <n>" when the row names a revision. A person approved the
+binding with the revision. A confirmed mapping stays, so a confirmation would keep this
+binding after a later revision changes the rule. The metric and unit pickers stay.
+
+- A pick of the unit that the mapping already has offers no Confirm either.
+- A different metric or unit records `manual`, as any edit does.
+
+`source_data_context` summarizes the channel rows (`measurement_channels`) of the
+source and column of the mapping. It reads them as ingestion stored them, before
+overrides.
+
+- `raw_count` is the number of stored readings of the column, over all chunks. A cell that
+  normalization did not keep is not in the count.
+- A column with no channel row reports `raw_count: null`, no range and no samples. Such a
+  column is an ignored channel, a column with no metric, or a column whose unit did not
+  resolve. Its file cells exist, but fermPlot stores none of them. The panel shows `—`.
+- `time_hours_min` and `time_hours_max` are the first and last elapsed hours of the
+  column on the current time basis.
+- `value_numeric_min`, `value_numeric_max` and the `value_numeric` of each sample are
+  finite values as the source reported them.
+- Where the source unit differs from the canonical unit, these values are the stored
+  source values. Otherwise they are the stored values. A reading with no finite value
   reports `null`.
-- `unit_raw_values` and each sample's `unit_raw` give the symbol of the resolved source
-  unit, none when the source gave no unit. The text the file wrote is the mapping's
-  `unit_symbol_raw`.
-- `sample_values` are the first five points of the column's first chunk, in source-row
-  order. A sample carries no source text: channel rows hold none.
+- `unit_raw_values` and the `unit_raw` of each sample give the symbol of the resolved
+  source unit, or none when the source gave no unit. The text of the file is the
+  `unit_symbol_raw` of the mapping.
+- `sample_values` are the first five readings of the first chunk of the column, in source
+  row order. A sample carries no source text, because channel rows hold none.
 
-The remap audit's `affected_counts` counts the same points: `raw_rows` every stored point
-of the mapping's column and `curated_rows` those normalised by the mapping itself. Both are
-`0` for a column with no channel row, since an audit snapshot counts stored points.
+The audit entry of a metric change gives `affected_counts` for the same readings
+(`mapping_counts`, `services/audit_snapshots.py`). `raw_rows` counts each stored reading
+of the column. `curated_rows` counts those that the mapping itself normalized. Both are
+`0` for a column with no channel row.
+
+## Series identity
+
+Metric identity says which quantity an observation is. Series identity says which
+plotted line an observation belongs to.
+
+- One series holds the observations of one acquisition of one run, with one metric, one
+  unit and one coordinate frame. Observations that differ in any of these belong to
+  different series.
+- One metric can give several series on one run. That is the correct result for data in
+  several units or frames.
+- fermPlot never merges two series implicitly. The same metric code is no merge policy.
+  A merge needs a named policy with a version, recorded with the result.
+- Each reduction step works inside one series: bucketing, extreme selection and the rest
+  of the reduction in `run-data.md`.
+- A read never converts or merges observations in different units. Ingestion already
+  converted readings to the canonical unit, so those readings share one unit.
+
+`run-data.md` states the `series_id`, the descriptor and the `unit_mismatch` warning.
+`run-comparison.md` states how a comparison handles several units.
+
+## Historical canonical adoption
+
+An operator can give metrics a canonical unit and convert the existing assay results in
+one transaction (`db/adopt_canonical_units.py`). The operator writes a plan that names
+the unit of each metric. A null unit keeps a metric with no canonical unit.
+
+- The adoption keeps reported values, sample identities and source links unchanged.
+- Each changed run gets a new data revision and an audit entry in its workspace.
+- Each catalog change gets a metric revision and a global audit entry.
+- A second run of the same plan changes nothing.
+- A numeric assay result with no reported unit that converts makes the adoption refuse.
+  Thus no assay result leaves the canonical views without notice.
+- A plan replaces an existing canonical unit only where its `replaces` names that unit.
+
+The old corpus loader wrote `synthetic_csv` assay results with the `column_name` and
+`synthetic: true`, but with no reported unit. For those assay results only, the adoption
+reads the unit from the stored header through the header parser and unit resolution. It
+audits the counts of the units it found and digests before and after. It never takes a
+reported unit from the chosen canonical unit.

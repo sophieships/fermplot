@@ -628,8 +628,7 @@ cd frontend && bun run test:run src/lib/validation/__tests__/runs.schema.test.ts
 same one-entry-per-code rule. A column whose header supplied a unit symbol that
 matched no unit, and a column whose unit is on another dimension than the metric,
 are both normalized with the reported symbol intact and never curated
-(`docs/contracts/metric-identity.md`, "Unit resolution delivery amendment
-(2026-09-04)"), so their readings are absent from the response and would otherwise
+(`docs/contracts/metric-identity.md`, "Unit resolution"), so their readings are absent from the response and would otherwise
 be invisible. The entry's `count` is the number of such rows, and its `detail`
 names each column as `{column_name, unit_symbol, row_count, reason}`, where
 `reason` is `unresolved` or `incompatible`. One code carries both because they are

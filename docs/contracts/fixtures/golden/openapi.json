@@ -29948,7 +29948,7 @@
         "type": "object"
       },
       "UnitResolutionState": {
-        "description": "Persisted outcome of resolving one supplied unit symbol.\n\n``ABSENT``, ``RESOLVED`` and ``EXPLICIT_UNRESOLVED`` are the three outcomes the\nresolution service returns. ``ABSENT_DEFAULT`` and ``INCOMPATIBLE`` are the\ningestion policy's records of what was done with a resolution: a metric default was\nadopted because the source supplied no unit, and a resolved unit shares no base-unit\nroot with the metric's canonical unit (``docs/contracts/metric-identity.md``, \"Unit\nresolution amendment (2026-08-30)\" and its 2026-09-04 delivery amendment).",
+        "description": "Persisted outcome of resolving one supplied unit symbol.\n\n``ABSENT``, ``RESOLVED`` and ``EXPLICIT_UNRESOLVED`` are the three outcomes the\nresolution service returns. ``ABSENT_DEFAULT`` and ``INCOMPATIBLE`` are the\ningestion policy's records of what was done with a resolution: a metric default was\nadopted because the source supplied no unit, and a resolved unit shares no base-unit\nroot with the metric's canonical unit (``docs/contracts/metric-identity.md``, \"Unit\nresolution\").",
         "enum": [
           "absent",
           "absent_default",

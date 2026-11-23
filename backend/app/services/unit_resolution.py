@@ -2,8 +2,7 @@
 
 Every write path that carries a unit resolves through it: time-series column mapping,
 operator mapping edits, curation remaps, assay CSV ingestion, and the manual
-assay-result API (docs/contracts/metric-identity.md, "Unit resolution amendment
-(2026-08-30)" and "Unit resolution delivery amendment (2026-09-04)").
+assay-result API (docs/contracts/metric-identity.md, "Unit resolution").
 """
 
 from __future__ import annotations
