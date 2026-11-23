@@ -7,7 +7,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.core.digests import UTF8_COMPACT, canonical_bytes
-from app.core.layout_profile.grammar import Column, LayoutProfile, ValueColumn, parse_profile
+from app.core.layout_profile.columns import Column, ValueColumn
+from app.core.layout_profile.grammar import LayoutProfile, parse_profile
 from app.core.layout_profile.proposal import Proposal
 from app.core.layout_profile.refusal import LayoutRefusal
 

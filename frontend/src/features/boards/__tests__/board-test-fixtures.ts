@@ -27,6 +27,8 @@ export const boardIds = {
   narrative: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
   rewrittenNarrative: 'ffffffff-ffff-4fff-8fff-ffffffffffff',
   foreignArtifact: 'aaaa1111-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+  kpiArtifact: 'abababab-abab-4bab-8bab-abababababab',
+  kpi: 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcdcd',
   principal: '66666666-6666-4666-8666-666666666666',
   receipt: '99999999-9999-4999-8999-999999999999',
 };
@@ -97,6 +99,20 @@ export function narrativeItem(overrides: Partial<BoardItemRead> = {}): BoardItem
   };
 }
 
+export function kpiItem(overrides: Partial<BoardItemRead> = {}): BoardItemRead {
+  return chartItem({
+    id: '10000000-0000-4000-8000-000000000003',
+    item_key: 'indicator',
+    artifact_id: boardIds.kpiArtifact,
+    kind: 'kpi:v1',
+    title: 'Mean titer',
+    materialization_id: boardIds.kpi,
+    caption: null,
+    layout: { column_span: 4, row_span: 1 },
+    ...overrides,
+  });
+}
+
 export function boardRead(overrides: Partial<BoardRead> = {}): BoardRead {
   return {
     id: boardIds.board,
@@ -154,6 +170,30 @@ export function chartMaterialization(
     artifact_id: boardIds.chartArtifact,
     version_id: boardIds.chartVersion,
     ...overrides,
+  });
+}
+
+/** The shared `kpi-v1` payload with contributors named and valued like alpha's runs. */
+export function kpiMaterialization(
+  contributors: { run_label: string; value: number }[] = [
+    { run_label: 'KOM510-OPT03-U01', value: 12.34 },
+    { run_label: 'KOM510-OPT03-U02', value: 567.8 },
+  ]
+): ArtifactMaterializationRead {
+  const payload = artifactFixture('kpi-v1') as Record<string, unknown> & {
+    contributors: Record<string, unknown>[];
+  };
+  return materializationRead({
+    id: boardIds.kpi,
+    artifact_id: boardIds.kpiArtifact,
+    payload: {
+      ...payload,
+      value: contributors.reduce((sum, item) => sum + item.value, 0) / contributors.length,
+      contributors: payload.contributors.map((contributor, index) => ({
+        ...contributor,
+        ...contributors[index],
+      })),
+    },
   });
 }
 
@@ -226,11 +266,11 @@ export function runComparisonTemplate(overrides: Partial<TemplateRead> = {}): Te
 
 export function studyResponseTemplate(): TemplateRead {
   return {
-    key: 'study-response-review:v1',
-    version: 1,
+    key: 'study-response-review:v2',
+    version: 2,
     hash: TEMPLATE_HASH,
-    title: 'Study response table with one indicator',
-    description: 'The prepared response table for the selected cohort and one indicator.',
+    title: 'Study response table with indicators',
+    description: 'The prepared response table for the selected cohort and one indicator per block.',
     mode: 'document',
     slots: [
       { name: 'experiment_id', slot_type: 'experiment_id', required: true, minimum: null, maximum: null },

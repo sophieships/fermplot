@@ -19,7 +19,7 @@ from app.core.quality import MeasurementQuality
 from app.core.run_status import RunStatus
 from app.kernel.wire import IDEMPOTENCY_KEY_PATTERN
 from app.core.experiment_status import ExperimentStatus
-from app.schemas.common import Closed
+from app.schemas.common import Closed, StrictNumber
 from app.schemas.prepared_study import MatrixControls
 
 SeriesRepresentation = Literal["acquisition-v1"]
@@ -34,7 +34,7 @@ TITLE_MAX = 200
 NARRATIVE_TEXT_MAX = 2000
 DISCOVERY_PAGE_MAX = 100
 RUN_ID_FILTER_MAX = 200
-# One catalogue key as ``StarterTemplate.key`` spells it in ``app/services/artifact_templates.py``
+# One catalogue key as ``StarterTemplate.key`` spells it in ``app/services/starter_templates.py``
 # (``run-comparison:v1``): a lowercase hyphenated name, a colon and a version. No character in
 # it is a path, query, fragment or percent-encoding separator, so a key can name a template
 # and nothing else about the request.
@@ -53,8 +53,8 @@ class SeriesQuery(Closed):
     alignment: Literal["relative", "absolute"] = "relative"
     event_anchor: str | None = Field(default=None, min_length=1, max_length=120)
     phase_filter: str | None = Field(default=None, min_length=1, max_length=120)
-    start_hours: float | None = None
-    end_hours: float | None = None
+    start_hours: StrictNumber | None = None
+    end_hours: StrictNumber | None = None
     quality: list[MeasurementQuality] | None = Field(default=None, min_length=1)
     point_budget: int = SERIES_DEFAULT_POINT_BUDGET
     include_events: bool = False

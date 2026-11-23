@@ -23,6 +23,8 @@ from app.core.rate_limit import DATA_LIMIT, limiter
 from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.db.database import get_db
 from app.models.domain import (
+    CommandReceipt,
+    DelegatedCredential,
     Experiment,
     ExperimentChange,
     ExperimentDesignUnit,
@@ -439,7 +441,23 @@ def get_experiment_activity(
         ExperimentChange.experiment_id == experiment_id,
     )
     total = query.count()
-    rows = query.order_by(ExperimentChange.record_revision.desc()).offset(offset).limit(limit).all()
+    rows = (
+        query.outerjoin(
+            CommandReceipt,
+            (CommandReceipt.id == ExperimentChange.receipt_id)
+            & (CommandReceipt.workspace_id == workspace_id),
+        )
+        .outerjoin(
+            DelegatedCredential,
+            (DelegatedCredential.id == CommandReceipt.delegated_credential_id)
+            & (DelegatedCredential.workspace_id == workspace_id),
+        )
+        .add_columns(DelegatedCredential.name)
+        .order_by(ExperimentChange.record_revision.desc())
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
     response.headers.update(NO_STORE)
     return ExperimentActivityResponse(
         changes=[
@@ -452,6 +470,7 @@ def get_experiment_activity(
                 reason=row.reason,
                 request_id=row.request_id,
                 receipt_id=row.receipt_id,
+                delegated_credential_name=credential_name,
                 record_revision=str(row.record_revision),
                 context_revision=str(row.context_revision),
                 changed_fields=sorted(row.after_snapshot),
@@ -460,7 +479,7 @@ def get_experiment_activity(
                 digest=row.digest,
                 created_at=row.created_at,
             )
-            for row in rows
+            for row, credential_name in rows
         ],
         total=total,
         limit=limit,

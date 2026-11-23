@@ -86,6 +86,10 @@ repeat replays the first revocation.
 `run_queue_command` turns a violation of `uq_ingestion_jobs_active_source` into
 `409 ingestion_already_active` after the rollback. Ingestion retry and reprocess, remap
 and remap reversal queue their work through it; the ingestion worker applies that work.
+A duplicate plain upload with `force_reprocess` queues a reprocess generation on the
+existing source inside `uploads.create` and stages the same `ingestion_job` audit row as
+`ingestion.reprocess`. When the source already has an active generation, it answers that
+generation and writes no audit row.
 
 Staging and deleting a source file (`app/api/endpoints/source_files.py`) run through the
 runner as `source_files.stage` and `source_files.delete`; staging writes the tables the file
@@ -261,8 +265,10 @@ through `app/services/correction_service.py` and change no measurement row. ADR-
 - User administration and access-request decisions are platform commands (above). Each
   stages its identity audit row (`app/services/identity_audit.py`) with `strict=True`;
   access-request decisions are recorded under target type `access_request`, account and
-  invite rows under `user`. The sign-in password rehash and session lifecycle write no
-  audit row.
+  invite rows under `user`. The sign-in password rehash writes no audit row: it stores the
+  same password under new hash parameters. Session lifecycle (sign-in, refresh, sign-out,
+  demo entry and refresh's committed revocations) writes none either; its `user_sessions`
+  rows are the record.
 - Revoking a membership sets `workspace_memberships.is_active` to false; the row is kept.
 - `users.link_generation` (invite links) and `users.reset_generation` (reset links) retire
   earlier links. Issuing an invite, deactivating an account, and accepting an invite or

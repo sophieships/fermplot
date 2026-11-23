@@ -14,8 +14,8 @@ instead (`source-interpretation.md`, "Profiled samples adapter"). The executor r
 every cell of every declared column, or refuses the whole file with a code that names
 the rule and a context that names the cell; it infers nothing. Under series labels it
 reads only the selected series' columns ("Series labels"), under a series key only the
-selected series' rows ("Rows"), and it leaves the rows `unread_rows` names unread
-("Unread rows"). No model is called. The package imports nothing
+selected series' rows ("Rows"), under blocks only the selected series' block ("Blocks"),
+and it leaves the rows `unread_rows` names unread ("Unread rows"). No model is called. The package imports nothing
 from `app.api`, `app.models`, `app.db` or `app.services` (`backend/.importlinter`).
 
 ## Grammar version 1
@@ -34,14 +34,16 @@ The schema is closed and frozen. An unknown field, a value of the wrong JSON typ
 | `number` | `decimal` `.` or `,`; `missing`, extra missing markers added to `read_cell`'s set, none blank, padded or repeated ignoring case |
 | `columns` | One role per header cell, in header order: `columns[i]` is the role of `header.find[i]` |
 | `shape` | `wide` or `long` |
-| `series` | Optional: `{"select": "<key>"}`, the one series a `series_key` column or the value columns' labels pick |
+| `series` | Optional: `{"select": "<key>"}`, the one series a `series_key` column, the value columns' labels or the read blocks pick |
 | `unread_rows` | Optional: `{"column": <position>, "texts": ["<text>", …]}`, the data rows left unread ("Unread rows") |
+| `blocks` | Optional: `{"read": [{"marker": "<text>", "series": "<text>", "header": ["<cell>", …]}, …], "unread": ["<marker>", …]}`, tables stacked in one file ("Blocks") |
 | `target` | `timeseries`, or `samples` for an assay upload ("Samples") |
 
 Column roles:
 
 - `time`, with `time` one of `{"kind": "timestamp", "format": …}`,
-  `{"kind": "elapsed", "unit": "s" | "min" | "h" | "d"}` or `{"kind": "elapsed_hms"}`.
+  `{"kind": "elapsed", "unit": "s" | "min" | "h" | "d"}`, `{"kind": "elapsed_hms"}` or
+  `{"kind": "elapsed_date", "epoch": "<YYYY-MM-DD>", "format": …}`.
 - `value`, with `time_column`: the zero-based position, in `columns`, of its time
   column. Side-by-side tables name their time columns; nothing is "nearest on the left".
   It may declare `series`, the label of the series it belongs to ("Series labels").
@@ -60,16 +62,31 @@ carry a fraction of one to six digits after `.`. `am/pm` is a space and then `AM
 `PM` in either case, with an hour from 1 to 12. `mm/dd/yyyy hh:mm` has no seconds and a
 24-hour clock from 0 to 23. The declared format settles day-first against month-first.
 
+An `elapsed_date` time is elapsed time written as a date and time in one of these formats:
+the hours from its `epoch`'s midnight. `epoch` is an ISO date, `YYYY-MM-DD`. Under epoch
+`1899-12-30`, the zero of spreadsheet date serials, `1899-12-30 20:51:19` is 20.855 hours
+and `1899-12-31 01:00` is 25; a time before the epoch is negative. A time with an offset
+refuses with `timestamp_format_invalid`, and so does one outside the format. A typed
+workbook cell refuses with `layout_cell_type_mismatch`: calamine reads a date serial
+below 1 as a time of day and counts serials below 61 from 1899-12-31, so a typed cell
+counts from no one epoch. An elapsed time written as a decimal number of days, such as
+` 1.38888888888889E-03` or `.0430555555555556`, is `elapsed` with `unit` `d`.
+
 A profile also refuses when:
 
 - Any text in it holds a NUL character, which no stored JSON or text column can hold.
   The refusal names the field.
 - `columns` and `header.find` differ in length.
 - No column is a time column, or a value column names a position that is not one.
-- Time columns mix `timestamp` with `elapsed` or `elapsed_hms`, which share no zero.
+- Its time columns count from more than one zero; a profile has exactly one.
+  `elapsed` and `elapsed_hms` columns share the run's elapsed zero, every `timestamp`
+  column names its own instant, and an `elapsed_date` column counts from its epoch's
+  midnight. So `timestamp` columns go only with each other, `elapsed` and
+  `elapsed_hms` likewise, and `elapsed_date` columns only with others of the same
+  epoch. The refusal names the first time column and the first that differs from it.
 - A blank header cell is not `unread`.
-- More than one column is a `series_key`, or `series` is set without one or a series
-  label.
+- More than one column is a `series_key`, or `series` is set without one, a series
+  label or blocks.
 - A value column declares a series label and another does not; or the profile is not
   `wide` and `timeseries`, has a `series_key` column, or selects a label no value column
   declares. Each names a value column, or the selected label.
@@ -84,13 +101,16 @@ A profile also refuses when:
   or names one metric in two analyte columns.
 - `unread_rows` names a `column` past the header, or lists no text, more than 100, or a
   text that is blank, over 100 characters, padded with whitespace or repeated.
+- `blocks` does not hold together, or the profile's other fields do not fit it
+  ("Blocks").
 
 `canonical_json` is the profile's full JSON-mode dump, defaults included, with sorted
 keys, no whitespace and non-ASCII kept (`UTF8_COMPACT`, the form the ambr250 options
-use), except that a value column without a series label has no `series` key, and a profile
-without unread rows no `unread_rows` key, so a profile stored before either existed keeps
-its canonical form and digest. Missing markers and unread texts are stored sorted, so key
-order, marker or text order and a spelled-out default do not change it.
+use), except that a value column without a series label has no `series` key, a profile
+without unread rows no `unread_rows` key, and a profile without blocks no `blocks` key, so
+a profile stored before any of them existed keeps its canonical form and digest. Missing
+markers, unread texts, read blocks and unread block markers are stored sorted, so key
+order, marker, text or block order and a spelled-out default do not change it.
 `profile_digest` is the SHA-256 hex digest of its UTF-8 bytes.
 
 ### Series labels
@@ -136,6 +156,55 @@ without the row it names keeps no silent rule. Under a workbook profile the file
 sheet read. A samples read and the series listing leave the same rows unread and refuse
 the same way. Adapting a reviewed layout to another set of columns moves `column` to where
 the file holds that header cell; when the file lacks it, no adapted layout is offered.
+
+### Blocks
+
+Some exports stack several tables in one delimited file, each below a marker line: a
+DASware export writes one `[TrackData1]` to `[TrackData4]` block per vessel, each with
+its own header, between `[Info]`, `[Profiles]` and `[Events]` blocks. `blocks` declares
+them. `read` lists 1 to 1,024 blocks, each read as one series, and `unread` up to 1,024
+markers of blocks that are counted and never read. A marker is 1 to 100 characters with
+no surrounding whitespace, declared once across `read` and `unread`. A read block's
+`series`, a part of its marker, names its series; without it the marker does, and no two
+read blocks name one series. A read block's `header` is the header it holds, one cell per
+column, with no surrounding whitespace, blank cells only at `unread` columns and, in a
+`wide` profile, no value column's text twice; without `header` the block holds
+`header.find`. `columns` gives the roles of every read block's header.
+
+A marker line is a line whose first cell, trimmed, is a declared marker and whose other
+cells are blank. A block runs from its marker line to the next empty line, which holds
+nothing but whitespace, to the next marker line or to the end of the file. A line of
+blank cells, such as `"";"";""`, is not empty: it stays in its block, and in the read
+block it is a blank row. Every line is accounted for:
+
+- A line with a non-blank cell in no block, before the first marker line or after an
+  empty line, refuses with `layout_block_undeclared`, naming its `row` and its first
+  non-blank cell as `value`. A marker the profile does not declare starts no block, so
+  it refuses here.
+- A declared marker that marks no block refuses with `layout_block_absent`, naming the
+  first such `marker` in sorted order.
+- An unread marker may mark several blocks. A read marker marks one, or
+  `layout_block_repeated` names the `marker`, its `rows` (the first 20, one-based) and
+  `row_count`.
+
+Every read block holds its header, whichever series is read: the header is found within
+the block as "Delimited container" finds it in a file, and `layout_header_not_found` or
+`layout_header_cell_unnamed` there also names the block's `marker`. A header repeated in
+another block is not a repeat. Its header row and units row tokenize, and its data rows
+tokenize strictly with the header's field count. The
+executor reads the block whose series `series.select` names. Without `select` it reads
+the only read block; more than one refuses with `layout_several_series` at the second
+read block's marker line in file order, with `row`, its series as `value`, `first_row`
+and `first_value`. No cell of an unread block or of another read block's data rows is
+read, so a bad cell in one block refuses only its series' reading. Within the read block,
+every rule of a profile without blocks holds. The listing ("Listing series") names each
+read block's series, so a split reads each block into its own run.
+
+A profile with `blocks` refuses when it is not `delimited` or does not target
+`timeseries`, has a `series_key` column, a series label or `unread_rows`, or selects a
+series no read block names; and when a marker is padded or declared twice, a read block's
+`series` is not part of its marker or names another block's series, or a read block's
+`header` breaks the rules above. Each problem names the field or the read block.
 
 ## Executor
 
@@ -350,9 +419,11 @@ The rules below hold for both containers.
 
 ### Listing series
 
-`list_series(data, profile, read)` returns, for a profile with a `series_key` column or series
-labels and no `select`, each series in file order with its row count. Unread rows count
-toward none. A series key counts the data rows that name it; a label counts the data rows
+`list_series(data, profile, read)` returns, for a profile with a `series_key` column, series
+labels or blocks and no `select`, each series in file order with its row count. Unread
+rows count toward none. A read block counts its data rows that hold a non-blank cell,
+so a line of blank cells in it counts toward none. A series key counts the data rows that
+name it; a label counts the data rows
 in which any of its value columns holds content, an error value included, so every declared
 label is listed, with a count of 0 when its columns are empty. It runs the executor's container rules and its identifier and series key checks
 over every row, so it refuses as the executor would, with the same code and context, and
@@ -395,7 +466,10 @@ and it ends before the first row that would take its cells, counting one charact
 for each, past 4,096 × 201, so one row of the widest table always fits) and
 `records_per_channel`. The preamble, the header's rows, the units row, and the rows
 read, excluded, unread and blank sum to `total_rows`, a workbook's sheet rows from row 1 to
-its last with content. A workbook's accounting
+its last with content. Under blocks, `preamble_rows` counts the read block's marker line
+and its rows above the header, and `rows_outside_block` the lines outside the read block,
+blank lines and other blocks included; they and the rest sum to `total_rows`. A
+workbook's accounting
 also holds `sheet`, `sheet_hidden`, `date_epoch` (`1900` or `1904`), `header_rows`, and
 `hidden_rows` and `hidden_columns`, the hidden data rows and table columns.
 
@@ -408,7 +482,8 @@ is `layout-v<version>:` followed by the SHA-256 of the signature's canonical JSO
 
 - `container`: a delimited file's `kind`, `encoding` and `delimiter`, or a workbook's
   `kind` and `header_rows`;
-- `header`: the header cells, as `header.find` names them, in order with repeats;
+- `header`: the header cells, as `header.find` or the read block's `header` names them,
+  in order with repeats;
 - `units`: the units row's cells trimmed, or null when the profile reads no units row;
 - `groups`: a two-row header's group label over each header cell, a merged label
   repeated over its span, or null for a one-row header. The joined `header` text alone
@@ -417,13 +492,14 @@ is `layout-v<version>:` followed by the SHA-256 of the signature's canonical JSO
 
 It leaves out every value, date and preamble cell, the row the header stands at, the
 column it starts at, the sheet that holds it, and the profile's cell, row and time
-rules, `unread_rows` among them. Two files of one layout that differ only in those share
+rules, `unread_rows` and the blocks' markers among them. Two files of one layout that differ only in those share
 a fingerprint. A change to what the signature holds is a new version. Ingestion stores a
 source's signature and fingerprint (`source-interpretation.md`, "Profiled table
 adapter"), a source profile revision stores its example's, and matching a file to reviewed
 layouts compares them (`source-profiles.md`, "Matching a file to a profile"). Matching and
 adapting a reviewed layout to another set of columns are pure functions of the bytes and
-the layouts (`app.core.layout_profile.matching`, `app.core.layout_profile.adaptation`).
+the layouts (`app.core.layout_profile.matching`, `app.core.layout_profile.adaptation`). A
+layout with blocks matches only exactly; it is not adapted to another set of columns.
 
 ### Samples
 
@@ -485,9 +561,10 @@ refusal's context holds `bound`, `limit` and `found`.
 | `layout_cell_type_mismatch`, `layout_display_scaled` | A typed workbook cell |
 | `layout_elapsed_hms_invalid` | An `elapsed_hms` cell |
 | `layout_identifier_changed` | An identifier column |
-| `layout_series_key_missing`, `layout_several_series` | The series key |
+| `layout_series_key_missing`, `layout_several_series` | The series key; `layout_several_series` also series labels and read blocks |
 | `layout_tag_missing` | A long table |
 | `layout_unread_text_absent` | A text `unread_rows` lists that no data row holds |
+| `layout_block_undeclared`, `layout_block_absent`, `layout_block_repeated` | A line in no declared block, a declared block the file lacks, a read block marked twice |
 | `layout_sample_code_missing` | A samples row with no sample code |
 | `layout_unit_missing`, `layout_unit_conflict` | A samples analyte column's unit; `layout_unit_conflict` also a channel's unit against its channel rule (`source-profiles.md`) |
 

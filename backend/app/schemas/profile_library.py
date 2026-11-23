@@ -4,7 +4,8 @@ from typing import Annotated, Literal
 
 from pydantic import Field, StringConstraints
 
-from app.core.layout_profile.grammar import METRIC_CODE_CHARS, UNIT_CHARS, LayoutProfile
+from app.core.layout_profile.columns import METRIC_CODE_CHARS, UNIT_CHARS
+from app.core.layout_profile.grammar import LayoutProfile
 from app.core.listing import OffsetPage
 from app.schemas.channel_rules import CHANNEL_RULES_MAX, ChannelName, IgnoreRule
 from app.schemas.common import Closed, Digest

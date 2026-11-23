@@ -517,7 +517,7 @@ five-attempt ceiling.
 | `non_finite_value` | no | no | A value cell is not finite, or is too large for a float in its canonical unit; the same bytes fail on every attempt. |
 | `assay_unit_incompatible` | no | no | A row reports a unit outside its analyte's dimension. |
 | `timestamp_format_invalid`, `timestamp_locale_ambiguous`, `timestamp_timezone_required`, `timestamp_nonexistent_local_time`, `timestamp_ambiguous_local_time` | no | no | The file's timestamps do not satisfy the strict policy the job was queued under. |
-| `layout_bound_exceeded`, `layout_elapsed_hms_invalid`, `layout_header_cell_unnamed`, `layout_header_not_found`, `layout_header_repeated`, `layout_identifier_changed`, `layout_series_key_missing`, `layout_several_series`, `layout_tag_missing`, `layout_unit_changed`, `layout_unread_text_absent` | no | no | The file does not match the layout profile it was queued under; only a new upload changes it. |
+| `layout_block_absent`, `layout_block_repeated`, `layout_block_undeclared`, `layout_bound_exceeded`, `layout_elapsed_hms_invalid`, `layout_header_cell_unnamed`, `layout_header_not_found`, `layout_header_repeated`, `layout_identifier_changed`, `layout_series_key_missing`, `layout_several_series`, `layout_tag_missing`, `layout_unit_changed`, `layout_unread_text_absent` | no | no | The file does not match the layout profile it was queued under; only a new upload changes it. |
 | `invalid_worker_payload`, `curation_failed` | no | no | The queued work is one this worker refuses on every attempt. |
 | `attempt_lease_expired` | yes | yes | The worker running the attempt stopped; another can run it. |
 | `run_origin_changed` | yes | yes | The run's origin moved while the file was parsed; the next attempt parses against the current origin. |
