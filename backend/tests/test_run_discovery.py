@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select, text
+from sqlalchemy import create_engine, event, select, text
 from sqlalchemy.orm import Session
 from starlette.requests import Request
 
@@ -30,7 +30,7 @@ from app.schemas.runs import RunSortField
 from app.api.run_discovery import run_discovery_filters
 from app.kernel.refusals import Refusal
 from app.core.elapsed import InvalidRunFilter
-from app.services.run_discovery import RunDiscoveryFilters
+from app.services.run_discovery import RunDiscoveryFilters, apply_run_discovery_filters
 from tests.factories.run_discovery import create_run_discovery_fixture
 from tests.database_synchronization import _count_statements
 
@@ -659,6 +659,65 @@ def test_discovery_contract_is_workspace_local_and_bounded(
             assert filtered_facets.facets.program.missing_count == 0
     finally:
         engine.dispose()
+
+
+@pytest.mark.core
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("filters", "index"),
+    [
+        ({"tags": ("golden_batch_candidate",)}, "idx_runs_metadata_tags_gin"),
+        ({"seed": 900_010}, "idx_runs_workspace_seed"),
+    ],
+)
+def test_a_metadata_filter_probes_its_expression_index(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+    filters: dict,
+    index: str,
+):
+    monkeypatch.setenv("ENV", "development")
+    engine = create_engine(guarded_database.database_url)
+    statements = []
+
+    def capture(_connection, _cursor, statement, parameters, _context, _executemany):
+        statements.append((statement, parameters))
+
+    try:
+        with Session(engine) as db:
+            seed_development(db)
+            company = db.get(Workspace, COMPANY_HISTORY_ID)
+            assert company is not None
+            create_run_discovery_fixture(db, company.id)
+            db.commit()
+            db.execute(text("ANALYZE runs"))
+            query = apply_run_discovery_filters(select(Run.id), _filters(**filters))
+            event.listen(engine, "before_cursor_execute", capture)
+            try:
+                matched = db.scalars(query).all()
+            finally:
+                event.remove(engine, "before_cursor_execute", capture)
+            assert matched
+            connection = db.connection()
+            # A bitmap scan needs an index condition, so with every other scan off a plan
+            # names an index only when the filter's expression matches it. Other indexes
+            # cannot win on cost.
+            for scan in ("seqscan", "indexscan", "indexonlyscan"):
+                connection.exec_driver_sql(f"SET LOCAL enable_{scan} = off")
+            [(statement, parameters)] = statements
+            [plan] = connection.exec_driver_sql(
+                f"EXPLAIN (FORMAT JSON) {statement}", parameters
+            ).scalar_one()
+            indexes = set()
+            nodes = [plan["Plan"]]
+            while nodes:
+                node = nodes.pop()
+                indexes.add(node.get("Index Name"))
+                nodes.extend(node.get("Plans", []))
+    finally:
+        engine.dispose()
+
+    assert index in indexes, indexes
 
 
 def _sort_value(run: Run, field: str):

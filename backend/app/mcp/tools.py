@@ -86,9 +86,13 @@ REPAIR_HINTS: dict[str, str] = {
     "declare them.",
     "template_slot_too_small": "Bind at least `allowed` values to the named slot.",
     "template_slot_too_large": "Bind at most `allowed` values to the named slot.",
-    "template_binding_invalid": "A bound identity is the wrong kind for the named item.",
+    "template_binding_invalid": "The bound values make no valid definition for the named item: "
+    "a bound identity is the wrong kind, or the title is too long once the item's own suffix "
+    "is added.",
     "template_budget_exceeded": "The whole template exceeds one interactive allowance; choose "
     "fewer runs or a narrower template.",
+    "template_item_limit_exceeded": "The selection's blocks would place `requested` items on a "
+    "board that holds `allowed`; bind run_ids from fewer blocks.",
     "idempotency_key_mismatch": "This draft_key was already used with different bindings; "
     "choose a new draft_key.",
     "command_busy": "The same command is executing; call get_operation shortly.",
@@ -459,7 +463,8 @@ def build_server(
         description=(
             "List the immutable code-owned starter templates: key, version, hash, typed "
             "binding slots (name, slot_type, required, minimum, maximum) and the items each "
-            "generates. Bind every required slot before preview_evidence."
+            "declares; preview_evidence reports the items a selection generates. Bind every "
+            "required slot before preview_evidence."
         ),
         annotations=read_only,
     )

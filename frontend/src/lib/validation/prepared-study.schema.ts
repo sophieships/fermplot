@@ -18,10 +18,6 @@ import {
 } from './experiment-responses.schema';
 import { RevisionSchema } from './experiments.schema';
 
-/**
- * Every object is strict: the server freezes these
- * projections, so a payload it would not produce must never render as retained science.
- */
 export const DigestSchema = z.string().regex(/^[0-9a-f]{64}$/);
 
 import { JsonValueSchema } from './common.schema';
@@ -77,17 +73,15 @@ export const ResolverReasonSchema = z.enum([
 ]);
 
 
-const RetainedAccountingSchema = z
-  .object({
-    quality_excluded: CountSchema,
-    missing_value: CountSchema,
-    untimed: CountSchema,
-    outside_window: CountSchema,
-    non_finite: CountSchema,
-    included: CountSchema,
-    nonpositive: CountSchema.optional(),
-  })
-  .strict();
+const RetainedAccountingSchema = z.object({
+  quality_excluded: CountSchema,
+  missing_value: CountSchema,
+  untimed: CountSchema,
+  outside_window: CountSchema,
+  non_finite: CountSchema,
+  included: CountSchema,
+  nonpositive: CountSchema.optional(),
+});
 
 const rateFitShape = {
   n: CountSchema,
@@ -116,7 +110,7 @@ function consistentFit(fit: {
 
 const FIT_MESSAGE = 'Fit evidence needs consistent R² and included bounds.';
 
-const RetainedRateFitV1Schema = z.object(rateFitShape).strict().refine(consistentFit, FIT_MESSAGE);
+const RetainedRateFitV1Schema = z.object(rateFitShape).refine(consistentFit, FIT_MESSAGE);
 
 const RetainedRateFitSchema = z
   .object({
@@ -126,19 +120,16 @@ const RetainedRateFitSchema = z
     residual_autocorrelation: z.number().min(-1).max(1).nullable(),
     standard_error_reason: z.enum(['autocorrelated_residuals', 'fit_unavailable']).nullable(),
   })
-  .strict()
   .refine(consistentFit, FIT_MESSAGE)
   .refine(
     (fit) => (fit.standard_error === null) === (fit.standard_error_reason !== null),
     'A standard error needs a value or its withheld reason.'
   );
 
-export const RateIntervalSchema = z
-  .object({
-    interval_low: z.number().finite().nullable(),
-    interval_high: z.number().finite().nullable(),
-  })
-  .strict();
+export const RateIntervalSchema = z.object({
+  interval_low: z.number().finite().nullable(),
+  interval_high: z.number().finite().nullable(),
+});
 
 export const RetainedScalarResultSchema = z
   .object({
@@ -157,7 +148,6 @@ export const RetainedScalarResultSchema = z
     implementation_digest: DigestSchema,
     fit: z.union([RetainedRateFitSchema, RetainedRateFitV1Schema]).optional(),
   })
-  .strict()
   .refine(
     (scalar) =>
       !scalar.fit || (scalar.method === 'rate:v1' && scalar.fit.n === scalar.accounting.included),
@@ -168,29 +158,25 @@ export const RetainedScalarResultSchema = z
     'Rate fit evidence must match its evaluator version.'
   );
 
-export const RetainedUnitSchema = z
-  .object({
-    id: UuidSchema,
-    symbol: z.string(),
-    base_unit_id: UuidSchema.nullable(),
-    factor_numerator: z.number().int().nullable(),
-    factor_denominator: z.number().int().nullable(),
-    offset_numerator: z.number().int().nullable(),
-    offset_denominator: z.number().int().nullable(),
-  })
-  .strict();
+export const RetainedUnitSchema = z.object({
+  id: UuidSchema,
+  symbol: z.string(),
+  base_unit_id: UuidSchema.nullable(),
+  factor_numerator: z.number().int().nullable(),
+  factor_denominator: z.number().int().nullable(),
+  offset_numerator: z.number().int().nullable(),
+  offset_denominator: z.number().int().nullable(),
+});
 
-export const RetainedWindowSchema = z
-  .object({
-    kind: z.enum(['all', 'interval', 'phase', 'event', 'unresolved']),
-    instance_id: UuidSchema.nullable(),
-    start_hours: z.number().finite().nullable(),
-    end_hours: z.number().finite().nullable(),
-    event_hours: z.number().finite().nullable(),
-    reason: ReasonCodeSchema.nullable(),
-    evidence: z.record(z.string(), JsonValueSchema),
-  })
-  .strict();
+export const RetainedWindowSchema = z.object({
+  kind: z.enum(['all', 'interval', 'phase', 'event', 'unresolved']),
+  instance_id: UuidSchema.nullable(),
+  start_hours: z.number().finite().nullable(),
+  end_hours: z.number().finite().nullable(),
+  event_hours: z.number().finite().nullable(),
+  reason: ReasonCodeSchema.nullable(),
+  evidence: z.record(z.string(), JsonValueSchema),
+});
 
 export const PreparedSampleRoleSchema = z.enum(['treatment', 'control', 'blank', 'unclassified']);
 const FreshnessSchema = z.enum(['current', 'stale', 'uncomputed', 'unavailable']);
@@ -303,98 +289,83 @@ export const PreparedSelectionSchema = z
     sort_response_id: UuidSchema.nullable(),
     direction: SortDirectionSchema,
   })
-  .strict()
   .superRefine(refineMatrixControls);
 
-export const PreparedSpecSchema = z
-  .object({
-    id: UuidSchema,
-    response_id: UuidSchema,
-    version: z.number().int().positive(),
-    spec_digest: DigestSchema,
-    spec: ScientificSpecV1Schema,
-  })
-  .strict();
+export const PreparedSpecSchema = z.object({
+  id: UuidSchema,
+  response_id: UuidSchema,
+  version: z.number().int().positive(),
+  spec_digest: DigestSchema,
+  spec: ScientificSpecV1Schema,
+});
 
-export const PreparedResponseSchema = z
-  .object({
-    id: UuidSchema,
-    label: z.string(),
-    position: z.number().int().positive(),
-    objective: ResponseObjectiveSchema,
-    target_value: ResponseDecimalSchema.nullable(),
-    range_low: ResponseDecimalSchema.nullable(),
-    range_high: ResponseDecimalSchema.nullable(),
-    is_primary: z.boolean(),
-    spec_version_id: UuidSchema,
-  })
-  .strict();
+export const PreparedResponseSchema = z.object({
+  id: UuidSchema,
+  label: z.string(),
+  position: z.number().int().positive(),
+  objective: ResponseObjectiveSchema,
+  target_value: ResponseDecimalSchema.nullable(),
+  range_low: ResponseDecimalSchema.nullable(),
+  range_high: ResponseDecimalSchema.nullable(),
+  is_primary: z.boolean(),
+  spec_version_id: UuidSchema,
+});
 
-const PreparedConditionSchema = z
-  .object({
-    id: UuidSchema,
-    factor_id: UuidSchema,
-    factor_version_id: UuidSchema,
-    factor_name: z.string(),
-    kind: ConditionKindSchema,
-    value_numeric: ConditionDecimalSchema.nullable(),
-    value_categorical: z.string().nullable(),
-    unit_id: UuidSchema.nullable(),
-    dimensionless: z.boolean(),
-    provenance: z.string().nullable(),
-    reason: z.string().nullable(),
-  })
-  .strict();
+const PreparedConditionSchema = z.object({
+  id: UuidSchema,
+  factor_id: UuidSchema,
+  factor_version_id: UuidSchema,
+  factor_name: z.string(),
+  kind: ConditionKindSchema,
+  value_numeric: ConditionDecimalSchema.nullable(),
+  value_categorical: z.string().nullable(),
+  unit_id: UuidSchema.nullable(),
+  dimensionless: z.boolean(),
+  provenance: z.string().nullable(),
+  reason: z.string().nullable(),
+});
 
-const PreparedUnitSchema = z
-  .object({
-    id: UuidSchema,
-    label: z.string().nullable(),
-    position: z.number().int(),
-    sample_role: PreparedSampleRoleSchema,
-    design_role: DesignRoleSchema,
-    block_label: z.string().nullable(),
-    replicate_group: z.string().nullable(),
-    replicate_kind: ReplicateKindSchema,
-    placement: z.string().nullable(),
-    conditions: z.array(PreparedConditionSchema),
-  })
-  .strict();
+const PreparedUnitSchema = z.object({
+  id: UuidSchema,
+  label: z.string().nullable(),
+  position: z.number().int(),
+  sample_role: PreparedSampleRoleSchema,
+  design_role: DesignRoleSchema,
+  block_label: z.string().nullable(),
+  replicate_group: z.string().nullable(),
+  replicate_kind: ReplicateKindSchema,
+  placement: z.string().nullable(),
+  conditions: z.array(PreparedConditionSchema),
+});
 
-const PreparedJobSchema = z
-  .object({
-    id: UuidSchema,
-    spec_version_id: UuidSchema,
-    state: ResponseJobStateSchema,
-    failure_code: ResponseFailureCodeSchema.nullable(),
-    control_revision: RevisionSchema,
-    created_at: DatetimeSchema,
-  })
-  .strict();
+const PreparedJobSchema = z.object({
+  id: UuidSchema,
+  spec_version_id: UuidSchema,
+  state: ResponseJobStateSchema,
+  failure_code: ResponseFailureCodeSchema.nullable(),
+  control_revision: RevisionSchema,
+  created_at: DatetimeSchema,
+});
 
-const PreparedAcquisitionSchema = z
-  .object({
-    id: UuidSchema,
-    source_kind: z.enum(['timeseries', 'assay']),
-    instrument_label: z.string().nullable(),
-    channel_label: z.string().nullable(),
-    technical_replicate_label: z.string().nullable(),
-  })
-  .strict();
+const PreparedAcquisitionSchema = z.object({
+  id: UuidSchema,
+  source_kind: z.enum(['timeseries', 'assay']),
+  instrument_label: z.string().nullable(),
+  channel_label: z.string().nullable(),
+  technical_replicate_label: z.string().nullable(),
+});
 
-export const PreparedEvidenceSchema = z
-  .object({
-    rate: RetainedRateContextSchema.optional(),
-    output: SpecOutputSchema,
-    output_unit: RetainedUnitSchema.nullable(),
-    acquisition: PreparedAcquisitionSchema.nullable(),
-    metric_id: UuidSchema,
-    metric_name: z.string(),
-    window: RetainedWindowSchema,
-    selected_count: CountSchema.max(25_000_000),
-    resolver_exclusions: z.partialRecord(ResolverReasonSchema, CountSchema),
-  })
-  .strict();
+export const PreparedEvidenceSchema = z.object({
+  rate: RetainedRateContextSchema.optional(),
+  output: SpecOutputSchema,
+  output_unit: RetainedUnitSchema.nullable(),
+  acquisition: PreparedAcquisitionSchema.nullable(),
+  metric_id: UuidSchema,
+  metric_name: z.string(),
+  window: RetainedWindowSchema,
+  selected_count: CountSchema.max(25_000_000),
+  resolver_exclusions: z.partialRecord(ResolverReasonSchema, CountSchema),
+});
 
 const PreparedRefreshStatusSchema = z.enum([
   'current',
@@ -415,121 +386,106 @@ export const TerminalPreparedRefreshStatusSchema = PreparedRefreshStatusSchema.e
   'cancelled',
 ]);
 
-export const PreparedCellSchema = z
-  .object({
-    response_id: UuidSchema,
-    spec_version_id: UuidSchema.nullable(),
-    analysis_run_id: UuidSchema.nullable(),
-    analysis_result_id: UuidSchema.nullable(),
-    input_manifest_id: UuidSchema.nullable(),
-    method: MethodNameSchema.nullable(),
-    implementation_digest: DigestSchema.nullable(),
-    // Inserting defaults into a frozen cell changes the payload its retained hash names.
-    resolver_implementation_digest: DigestSchema.nullable().optional(),
-    refresh: z
-      .object({
-        dependency_digest: DigestSchema,
-        status: PreparedRefreshStatusSchema,
-        job_id: UuidSchema.nullable(),
-      })
-      .strict()
-      .nullable()
-      .optional(),
-    run_data_revision: RevisionSchema.nullable(),
-    catalogue_epoch: RevisionSchema.nullable(),
-    plan_registration_id: UuidSchema.nullable(),
-    plan_digest: DigestSchema.nullable(),
-    freshness: FreshnessSchema,
-    freshness_reasons: z.array(FreshnessReasonSchema),
-    unavailable_reason: z.literal('retained_payload_unavailable').nullable(),
-    scalar: RetainedScalarResultSchema.nullable(),
-    rate_interval: RateIntervalSchema.optional(),
-    evidence: PreparedEvidenceSchema.nullable(),
-    latest_job: PreparedJobSchema.nullable(),
-  })
-  .strict();
+export const PreparedCellSchema = z.object({
+  response_id: UuidSchema,
+  spec_version_id: UuidSchema.nullable(),
+  analysis_run_id: UuidSchema.nullable(),
+  analysis_result_id: UuidSchema.nullable(),
+  input_manifest_id: UuidSchema.nullable(),
+  method: MethodNameSchema.nullable(),
+  implementation_digest: DigestSchema.nullable(),
+  // Inserting defaults into a frozen cell changes the payload its retained hash names.
+  resolver_implementation_digest: DigestSchema.nullable().optional(),
+  refresh: z
+    .object({
+      dependency_digest: DigestSchema,
+      status: PreparedRefreshStatusSchema,
+      job_id: UuidSchema.nullable(),
+    })
+    .nullable()
+    .optional(),
+  run_data_revision: RevisionSchema.nullable(),
+  catalogue_epoch: RevisionSchema.nullable(),
+  plan_registration_id: UuidSchema.nullable(),
+  plan_digest: DigestSchema.nullable(),
+  freshness: FreshnessSchema,
+  freshness_reasons: z.array(FreshnessReasonSchema),
+  unavailable_reason: z.literal('retained_payload_unavailable').nullable(),
+  scalar: RetainedScalarResultSchema.nullable(),
+  rate_interval: RateIntervalSchema.optional(),
+  evidence: PreparedEvidenceSchema.nullable(),
+  latest_job: PreparedJobSchema.nullable(),
+});
 
-const PreparedRunSchema = z
-  .object({
-    id: UuidSchema,
-    name: z.string(),
-    data_revision: RevisionSchema,
-    archived: z.boolean(),
-    membership: MembershipSchema,
-    reference_label: z.string().nullable(),
-    reference_removed_at: DatetimeSchema.nullable(),
-    unit: PreparedUnitSchema.nullable(),
-    cells: z.array(PreparedCellSchema),
-  })
-  .strict();
+const PreparedRunSchema = z.object({
+  id: UuidSchema,
+  name: z.string(),
+  data_revision: RevisionSchema,
+  archived: z.boolean(),
+  membership: MembershipSchema,
+  reference_label: z.string().nullable(),
+  reference_removed_at: DatetimeSchema.nullable(),
+  unit: PreparedUnitSchema.nullable(),
+  cells: z.array(PreparedCellSchema),
+});
 
-const PreparedGroupCountSchema = z
-  .object({
-    membership: MembershipSchema,
-    archived: z.boolean(),
-    sample_role: PreparedSampleRoleSchema.nullable(),
-    block_label: z.string().nullable(),
-    count: CountSchema,
-  })
-  .strict();
+const PreparedGroupCountSchema = z.object({
+  membership: MembershipSchema,
+  archived: z.boolean(),
+  sample_role: PreparedSampleRoleSchema.nullable(),
+  block_label: z.string().nullable(),
+  count: CountSchema,
+});
 
-export const PreparedTotalsSchema = z
-  .object({
-    home_runs: CountSchema,
-    references: CountSchema,
-    runs: CountSchema,
-    active_responses: CountSchema,
-    unexecuted_units: CountSchema,
-    groups: z.array(PreparedGroupCountSchema),
-  })
-  .strict();
+export const PreparedTotalsSchema = z.object({
+  home_runs: CountSchema,
+  references: CountSchema,
+  runs: CountSchema,
+  active_responses: CountSchema,
+  unexecuted_units: CountSchema,
+  groups: z.array(PreparedGroupCountSchema),
+});
 
-const PreparedFactorColumnSchema = z
-  .object({
-    factor_id: UuidSchema,
-    factor_version_id: UuidSchema,
-    factor_name: z.string(),
-    kind: z.enum(['numeric', 'categorical']),
-    unit_id: UuidSchema.nullable(),
-    dimensionless: z.boolean(),
-  })
-  .strict();
-const PreparedTreatmentGroupSchema = z
-  .object({
-    id: DigestSchema,
-    run_ids: z.array(UuidSchema),
-    total_runs: z.number().int().positive(),
-    first_member_index: CountSchema,
-    visible_runs: z.number().int().positive(),
-    continued_before: z.boolean(),
-    continued_after: z.boolean(),
-  })
-  .strict();
+const PreparedFactorColumnSchema = z.object({
+  factor_id: UuidSchema,
+  factor_version_id: UuidSchema,
+  factor_name: z.string(),
+  kind: z.enum(['numeric', 'categorical']),
+  unit_id: UuidSchema.nullable(),
+  dimensionless: z.boolean(),
+});
+const PreparedTreatmentGroupSchema = z.object({
+  id: DigestSchema,
+  run_ids: z.array(UuidSchema),
+  total_runs: z.number().int().positive(),
+  first_member_index: CountSchema,
+  visible_runs: z.number().int().positive(),
+  continued_before: z.boolean(),
+  continued_after: z.boolean(),
+});
 export type PreparedFactorColumn = z.infer<typeof PreparedFactorColumnSchema>;
 
-export const PreparedStudySchema = z
-  .object({
-    schema_version: z.literal(1),
-    experiment_id: UuidSchema,
-    experiment_name: z.string(),
-    record_revision: RevisionSchema,
-    context_revision: RevisionSchema,
-    catalogue_epoch: RevisionSchema,
-    active_plan_id: UuidSchema.nullable(),
-    active_plan_digest: DigestSchema.nullable(),
-    selection: PreparedSelectionSchema,
-    resolved_run_ids: z.array(UuidSchema),
-    cohort_complete: z.boolean(),
-    over_capacity: z.boolean(),
-    totals: PreparedTotalsSchema,
-    factor_columns: z.array(PreparedFactorColumnSchema).optional(),
-    filtered_runs: CountSchema.nullable().optional(),
-    treatment_groups: z.array(PreparedTreatmentGroupSchema).optional(),
-    responses: z.array(PreparedResponseSchema),
-    specs: z.array(PreparedSpecSchema),
-    rows: z.array(PreparedRunSchema),
-  })
-  .strict();
+export const PreparedStudySchema = z.object({
+  schema_version: z.literal(1),
+  experiment_id: UuidSchema,
+  experiment_name: z.string(),
+  record_revision: RevisionSchema,
+  context_revision: RevisionSchema,
+  catalogue_epoch: RevisionSchema,
+  active_plan_id: UuidSchema.nullable(),
+  active_plan_digest: DigestSchema.nullable(),
+  selection: PreparedSelectionSchema,
+  resolved_run_ids: z.array(UuidSchema),
+  cohort_complete: z.boolean(),
+  over_capacity: z.boolean(),
+  totals: PreparedTotalsSchema,
+  factor_columns: z.array(PreparedFactorColumnSchema).optional(),
+  filtered_runs: CountSchema.nullable().optional(),
+  treatment_groups: z.array(PreparedTreatmentGroupSchema).optional(),
+  responses: z.array(PreparedResponseSchema),
+  specs: z.array(PreparedSpecSchema),
+  rows: z.array(PreparedRunSchema),
+});
 
 export type Outcome = z.infer<typeof OutcomeSchema>;
 export type ReasonCode = z.infer<typeof ReasonCodeSchema>;

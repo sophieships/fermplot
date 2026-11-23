@@ -44,7 +44,7 @@ describe('response input metadata contract', () => {
     expect(config.signal).toBeInstanceOf(AbortSignal);
   });
 
-  it('accepts closed metadata with revisions, source identity and absent event or phase times', () => {
+  it('accepts metadata with revisions, source identity and absent event or phase times', () => {
     const context = { study, run };
     expect(ResponseInputRunPageSchema.parse({ ...page, study, runs: [run] }).total).toBe(1000);
     expect(
@@ -91,10 +91,6 @@ describe('response input metadata contract', () => {
       }).success
     ).toBe(true);
     expect(
-      ResponseInputRunPageSchema.safeParse({ ...page, study, runs: [{ ...run, duration: 12 }] })
-        .success
-    ).toBe(false);
-    expect(
       ResponseInputRunPageSchema.safeParse({
         ...page,
         study: { ...study, context_revision: 2 },
@@ -122,17 +118,11 @@ describe('response input metadata contract', () => {
     mockFetch.mockResolvedValue(jsonResponse({ metrics: [metric], catalogue_epoch: '7' }));
     expect((await responseInputAPI.metrics([id])).metrics[0].is_active).toBe(false);
     expect(String(mockFetch.mock.calls[0][0])).toContain(`/metric-types/selected?ids=${id}`);
-    expect(
-      SelectedMetricsReadSchema.safeParse({
-        metrics: [{ ...metric, approved: true }],
-        catalogue_epoch: '7',
-      }).success
-    ).toBe(false);
   });
 });
 
 describe('reviewed rate metadata', () => {
-  it('preserves absent choices and validates every supplied choice as closed', () => {
+  it('preserves absent choices and keeps every supplied choice', () => {
     const metric = {
       id,
       code: 'x',
@@ -161,11 +151,5 @@ describe('reviewed rate metadata', () => {
     };
     const current = { ...legacy, metrics: [{ ...metric, rate_choices: [choice] }] };
     expect(SelectedMetricsReadSchema.parse(current)).toEqual(current);
-    expect(
-      SelectedMetricsReadSchema.safeParse({
-        ...legacy,
-        metrics: [{ ...metric, rate_choices: [{ ...choice, guessed: true }] }],
-      }).success
-    ).toBe(false);
   });
 });

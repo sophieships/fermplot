@@ -47,7 +47,7 @@ def signature(
     profile: LayoutProfile, units: Sequence[str] | None, groups: Sequence[str] | None
 ) -> dict[str, Any]:
     """Return the signature of the table a profile found, given its units and group rows."""
-    return draft_signature(profile.container, profile.header.find, units, groups)
+    return draft_signature(profile.container, profile.read_header(), units, groups)
 
 
 def fingerprint(layout_signature: Mapping[str, Any]) -> str:

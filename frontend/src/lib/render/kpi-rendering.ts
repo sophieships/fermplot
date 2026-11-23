@@ -76,7 +76,7 @@ export function kpiContributorTable(payload: KpiPayload): RenderTable {
       key: contributor.analysis_result_id,
       cells: [
         {
-          text: contributor.run_id,
+          text: contributor.run_label,
           value: null,
           detail:
             contributor.sample_role === null

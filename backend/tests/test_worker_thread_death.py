@@ -46,9 +46,15 @@ worker.start_job_threads = start_job_threads
 worker.main()
 """
 
+
 def _run(script: str, *args: str) -> subprocess.CompletedProcess:
+    # The child imports the whole worker app, which took over 20 s on a loaded CI runner.
     return subprocess.run(
-        [sys.executable, "-c", script, *args], capture_output=True, check=False, text=True, timeout=20
+        [sys.executable, "-c", script, *args],
+        capture_output=True,
+        check=False,
+        text=True,
+        timeout=120,
     )
 
 

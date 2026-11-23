@@ -9,10 +9,10 @@ one study: among those with six to twelve bound runs and at least two distinct t
 then the first name. Its metrics are the metrics of that study's responses, primary
 first, as many as four and as the 48-series ceiling admits. A second overlay anchors the
 same runs on an event they all record, else filters to a phase they all have. The review
-table shows the study with the most bound runs; the review template takes the study with
-the most bound runs among those without blocks; the comparison study is the runner-up for
-the lead. A blocked study neither leads nor takes the template: a KPI reads one block, and
-neither the lead's KPIs nor the template's name one.
+table and the review template show the study with the most bound runs; the comparison
+study is the runner-up for the lead. A blocked study never leads: a KPI reads one block,
+and the lead's KPIs name none. The review template gives a blocked study one indicator
+per block.
 
 The lead board is a document that opens with a finding read from the primary response of
 the lead's treatment groups, the same groups its response table shows, and it is published
@@ -30,7 +30,7 @@ LEAD_METRICS = 4
 ANCHOR_EVENTS = ("induction", "temperature_shift", "production_start", "feed_start")
 BOOKEND_EVENTS = frozenset({"inoculation", "harvest"})
 ALIGNED_PHASES = ("production", "feed")
-REVIEW_TEMPLATE = "study-response-review:v1"
+REVIEW_TEMPLATE = "study-response-review:v2"
 COMPARISON_TEMPLATE = "run-comparison:v1"
 KPI_STATISTICS = (
     ("mean", "mean across runs"),
@@ -61,7 +61,6 @@ def plan_workspace(api: StudyApi, lead_bounds: tuple[int, int] = LEAD_RUN_BOUNDS
         )
     lead = candidates[0]
     review = min(studies, key=_most_runs)
-    unblocked = [study for study in studies if not study["blocked"]]
     lead_metrics = _response_metrics(lead, metrics)[
         : min(LEAD_METRICS, SERIES_CEILING // len(lead["run_ids"]))
     ]
@@ -70,9 +69,7 @@ def plan_workspace(api: StudyApi, lead_bounds: tuple[int, int] = LEAD_RUN_BOUNDS
     artifacts = _lead_artifacts(lead, lead_metrics, alignment, finding)
     if review is not lead:
         artifacts.insert(-1, _table_artifact("review-responses", review))
-    templates = []
-    if unblocked:
-        templates.append(_review_template(api, min(unblocked, key=_most_runs)))
+    templates = [_review_template(api, review)]
     if len(candidates) > 1:
         templates.append(_comparison_template(api, candidates[1], metrics))
     return {
@@ -456,19 +453,24 @@ def _lead_board(lead: dict, alignment: dict | None) -> dict:
 
 
 def _template(api: StudyApi, slug: str, key: str, bindings: dict) -> dict:
-    definition = api.request("GET", f"/api/templates/{key}")
+    preview = api.request("POST", f"/api/templates/{key}/preview", body={"bindings": bindings})
     return {
         "slug": slug,
         "key": key,
         "bindings": bindings,
         "items": [
-            {"item_key": item["item_key"], "kind": item["kind"]} for item in definition["items"]
+            {"item_key": item["item_key"], "kind": item["kind"]} for item in preview["items"]
         ],
     }
 
 
 def _review_template(api: StudyApi, study: dict) -> dict:
     primary = study["responses"][0]
+    indicator = (
+        "each indicator is its mean over one block's runs"
+        if study["blocked"]
+        else "the indicator is its mean over the runs"
+    )
     return _template(
         api,
         "study-review",
@@ -479,8 +481,8 @@ def _review_template(api: StudyApi, study: dict) -> dict:
             "title": f"{study['name']} review",
             "narrative": (
                 f"Retained responses for the {len(study['run_ids'])} runs of {study['name']}. "
-                f"{primary['label']} is the primary response; the indicator is its mean over "
-                "the runs with a retained result."
+                f"{primary['label']} is the primary response; {indicator} with a retained "
+                "result."
             ),
         },
     )

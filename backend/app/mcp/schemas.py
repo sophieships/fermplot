@@ -34,7 +34,7 @@ TITLE_MAX = 200
 NARRATIVE_TEXT_MAX = 2000
 DISCOVERY_PAGE_MAX = 100
 RUN_ID_FILTER_MAX = 200
-# One catalogue key as ``StarterTemplate.key`` spells it in ``app/services/artifact_templates.py``
+# One catalogue key as ``StarterTemplate.key`` spells it in ``app/services/starter_templates.py``
 # (``run-comparison:v1``): a lowercase hyphenated name, a colon and a version. No character in
 # it is a path, query, fragment or percent-encoding separator, so a key can name a template
 # and nothing else about the request.

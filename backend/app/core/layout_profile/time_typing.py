@@ -8,7 +8,7 @@ from datetime import date
 from typing import Any, get_args
 
 from app.core.layout_profile.cells import TIMESTAMP_PATTERNS, CellRejected, read_time, read_value
-from app.core.layout_profile.grammar import (
+from app.core.layout_profile.columns import (
     Elapsed,
     ElapsedHms,
     ElapsedUnit,

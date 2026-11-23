@@ -28,7 +28,7 @@ from app.schemas import (
     artifact_templates as api_templates,
     scientific_queries as api_queries,
 )
-from app.services.artifact_templates import TEMPLATES
+from app.services.starter_templates import TEMPLATES
 
 from tests.mcp_adapter_fixtures import (
     BACKEND,

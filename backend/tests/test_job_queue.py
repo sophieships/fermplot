@@ -5,7 +5,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi import Request
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -21,6 +21,7 @@ from app.workers.job_kinds import JobKind, register_kind
 from app.workers.job_queue import JobRefused
 
 from tests.planning_fixtures import planning as planning
+from tests.response_fixtures import started_thread, wait_until
 
 pytestmark = [pytest.mark.core, pytest.mark.integration]
 
@@ -241,6 +242,36 @@ def test_a_lapsed_lease_requeues_only_once_its_backend_is_gone_then_fails_at_the
     failed = _stored(engine, job_id)
     assert (failed.state, failed.error_code) == ("failed", "lease_expired")
     assert _claim(engine, kind).job_id == waiting
+
+
+def test_a_row_is_backdated_while_a_heartbeat_holds_it(queue, backdate_row):
+    """A backdate that arrives between a heartbeat's row lock and its update waits for it."""
+    engine, actor, kind = queue
+    job_id = _enqueue(engine, actor)
+    claimed = _claim(engine, kind)
+    claimed_at = _stored(engine, job_id).claimed_at
+
+    def backdate_waits() -> bool:
+        with Session(engine) as db:
+            return db.scalar(
+                text(
+                    "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted"
+                    " AND relation = 'jobs'::regclass AND database ="
+                    " (SELECT oid FROM pg_database WHERE datname = current_database()))"
+                )
+            )
+
+    with Session(engine) as db:
+        db.execute(select(Job).where(Job.id == job_id).with_for_update())
+        backdate = started_thread(_lapse, backdate_row, job_id, 5)
+        wait_until(backdate_waits)
+        refusal = job_queue.heartbeat(db, claimed)
+        db.commit()
+    backdate.join(30)
+
+    assert not backdate.is_alive()
+    assert refusal is None
+    assert _stored(engine, job_id).claimed_at == claimed_at - timedelta(seconds=5)
 
 
 def test_a_passed_deadline_fails_the_job_while_attempts_remain(queue, backdate_row):
