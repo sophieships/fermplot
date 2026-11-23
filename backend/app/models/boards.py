@@ -21,6 +21,7 @@ from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP, UUID
 from sqlalchemy.sql import text
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.core.board_limits import BOARD_ITEM_LIMIT
 from app.models.base import Base
 from app.models.artifacts import _ARTIFACT_AUTHORITY
 from app.models.core import vocabulary_check
@@ -48,7 +49,6 @@ class BoardItemOrigin(StrEnum):
     DETACHED = "detached"
 
 
-BOARD_ITEM_LIMIT = 24
 BOARD_LAYOUT_BYTES = 4 * 1024
 BOARD_BINDINGS_BYTES = 16 * 1024
 _BOARD_TEMPLATE_PROVENANCE = (

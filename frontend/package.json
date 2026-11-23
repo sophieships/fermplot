@@ -3,12 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev --turbopack",
-    "build": "next build",
-    "build:analyze": "ANALYZE=true next build",
+    "generate:api-types": "node scripts/generate-api-types.mjs",
+    "dev": "node scripts/generate-api-types.mjs && next dev --turbopack",
+    "build": "node scripts/generate-api-types.mjs && next build",
+    "build:analyze": "node scripts/generate-api-types.mjs && ANALYZE=true next build",
     "start": "next start",
     "lint": "eslint src",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node scripts/generate-api-types.mjs && tsc --noEmit",
     "check": "biome check .",
     "format": "biome format . --write",
     "lint:biome": "biome lint .",
@@ -16,9 +17,9 @@
     "perf:dev": "tsx scripts/performance/run-test.ts",
     "perf:compare": "tsx scripts/performance/compare-with-main.ts",
     "perf:verify": "tsx scripts/performance/verify-branch-state.ts",
-    "test": "vitest",
-    "test:ui": "vitest --ui",
-    "test:run": "vitest run"
+    "test": "node scripts/generate-api-types.mjs && vitest",
+    "test:ui": "node scripts/generate-api-types.mjs && vitest --ui",
+    "test:run": "node scripts/generate-api-types.mjs && vitest run"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
@@ -82,6 +83,7 @@
     "happy-dom": "^21.0.4",
     "knip": "6.41.0",
     "madge": "8.0.0",
+    "openapi-typescript": "7.13.0",
     "puppeteer": "^25.14.0",
     "tailwindcss": "^4",
     "tsx": "^4.19.4",

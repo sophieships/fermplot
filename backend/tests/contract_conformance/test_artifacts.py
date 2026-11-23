@@ -111,7 +111,6 @@ def test_pin_missing_preview_input(artifact_study, authed_client):
 
 
 @pytest.mark.parametrize("path", ["/api/artifacts", "/api/artifacts/{artifact_id}/versions"])
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: invalid cursor detail is an object; #1598")
 def test_pin_cursor(path, artifact_study, authed_client):
     """A schema-valid empty cursor returns a detail object instead of validation errors."""
     artifact_id = _created_artifact(artifact_study, _markdown_spec())
@@ -147,7 +146,6 @@ def test_pin_missing_command(method, path, parameter, body, artifact_study, auth
     check_case(missing_artifact_case(method, path, parameter, body, artifact_study), authed_client(artifact_study))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: request listing cursor detail is an object; #1598")
 def test_pin_request_cursor(artifact_study, authed_client):
     """An empty request-list cursor returns the undeclared validation-error shape."""
     case = schema["/api/artifact-materialization-requests"]["get"].Case(query={"cursor": ""}, headers=authorized_headers(artifact_study.actor))
@@ -182,7 +180,6 @@ def test_pin_missing_kpi_experiment(artifact_study, authed_client):
     check_case(case, authed_client(artifact_study))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: malformed refresh body returns object detail; #1606")
 def test_pin_refresh_nul(artifact_study, authed_client):
     """A malformed JSON refresh body returns an object in the validation error detail."""
     artifact_id = _created_artifact(artifact_study, _markdown_spec())
@@ -190,7 +187,6 @@ def test_pin_refresh_nul(artifact_study, authed_client):
     check_case(case, authed_client(artifact_study), invalid_body=True)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: empty factor version selection returns object detail; #1606")
 def test_pin_version_empty_factors(artifact_study, authed_client):
     """A schema-valid empty factor selection returns the artifact validation detail object."""
     case = validation_case(artifact_study, "version-empty-factors")
@@ -204,7 +200,6 @@ def test_pin_create_missing_table_experiment(artifact_study, authed_client):
     check_case(case, authed_client(artifact_study))
 
 
-@pytest.mark.xfail(strict=True, reason="#1606 contract-conformance body-schema: range KPI without block returns object detail")
 def test_pin_kpi_range_without_block(artifact_study, authed_client):
     """A schema-valid range KPI lacking its required block returns object error detail."""
     case = validation_case(artifact_study, "preview-kpi-range-without-block")
@@ -228,14 +223,12 @@ def test_pin_create_missing_kpi_experiment(artifact_study, authed_client):
     check_case(case, authed_client(artifact_study))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: preview empty factors return object detail; #1606")
 def test_pin_preview_empty_factors(artifact_study, authed_client):
     """A table preview with empty factor selection returns object validation detail."""
     case = validation_case(artifact_study, "preview-empty-factors")
     check_case(case, authed_client(artifact_study))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: treatment grouping without condition returns object detail; #1606")
 def test_pin_version_treatment_without_condition(artifact_study, authed_client):
     """A table version grouping treatment without condition kind returns object detail."""
     case = validation_case(artifact_study, "version-treatment-without-condition")
@@ -243,22 +236,22 @@ def test_pin_version_treatment_without_condition(artifact_study, authed_client):
 
 
 @pytest.mark.parametrize("example", [
-    pytest.param("create-kpi-condition", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: KPI condition kind returns object detail; #1606")),
+    "create-kpi-condition",
     pytest.param("preview-missing-citation", marks=pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: missing citation returns 404; #1696")),
-    pytest.param("refresh-invalid-preparation", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: invalid preparation returns object detail; #1606")),
-    pytest.param("version-factor-sort-without-condition", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: factor sort without condition returns object detail; #1606")),
-    pytest.param("create-kpi-recorded-condition", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: recorded KPI condition; #1606")),
-    pytest.param("preview-factor-sort-without-condition", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: preview factor sort; #1606")),
-    pytest.param("refresh-empty-preparation", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: empty preparation; #1606")),
-    pytest.param("version-nonempty-factors-without-condition", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: nonempty factors; #1606")),
-    pytest.param("create-table-treatment-without-condition", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: create treatment grouping; #1606")),
-    pytest.param("preview-nonempty-factors-without-condition", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: preview nonempty factors; #1606")),
-    pytest.param("refresh-zero-preparation", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: zero preparation; #1606")),
-    pytest.param("version-block-sort-with-response", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: competing sorts; #1606")),
-    pytest.param("create-kpi-treatment-without-condition", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: KPI treatment grouping; #1606")),
-    pytest.param("preview-two-factors-without-condition", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: preview factor list; #1606")),
-    pytest.param("refresh-empty-field", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: unknown refresh field; #1606")),
-    pytest.param("version-block-sort-with-legacy-direction", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: competing direction; #1606")),
+    "refresh-invalid-preparation",
+    "version-factor-sort-without-condition",
+    "create-kpi-recorded-condition",
+    "preview-factor-sort-without-condition",
+    "refresh-empty-preparation",
+    "version-nonempty-factors-without-condition",
+    "create-table-treatment-without-condition",
+    "preview-nonempty-factors-without-condition",
+    "refresh-zero-preparation",
+    "version-block-sort-with-response",
+    "create-kpi-treatment-without-condition",
+    "preview-two-factors-without-condition",
+    "refresh-empty-field",
+    "version-block-sort-with-legacy-direction",
     pytest.param("create-markdown-missing-citation", marks=pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: create missing citation; #1696")),
     "version-markdown-nul-title",
 ])

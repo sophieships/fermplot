@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy.orm import Session
 
 from app.api.command_routes import run_command
-from app.api.refusals import coded_refusal, validation_responses
+from app.api.refusals import TEXT, coded_refusal, validation_responses
 from app.core.auth import require_auth
 from app.core.authorization import (
     require_workspace_technician,
@@ -15,10 +15,11 @@ from app.core.authorization import (
     workspace_not_found,
 )
 from app.core.commands import require_idempotency_key
-from app.core.quality import parse_quality_filter
+from app.core.quality import requested_quality_filter
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
+from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import AssayResult, MeasurementType, Run, Sample
 from app.schemas.auth import Principal
 from app.schemas.runs import RunCommandReceiptRead
@@ -41,15 +42,21 @@ from app.services.sample_commands import (
 from app.services.unit_resolution import AssayUnitIncompatibleError
 
 router = APIRouter(dependencies=[Depends(require_auth)])
-_TEXT: dict[str, object] = {"type": "string"}
 _NUMBER: dict[str, object] = {"type": "number"}
 HOURS_DISAGREE = coded_refusal(
     ELAPSED_HOURS_DISAGREE,
-    message=_TEXT,
-    field=_TEXT,
+    message=TEXT,
+    field=TEXT,
     supplied_hours=_NUMBER,
     derived_hours=_NUMBER,
 )
+
+
+def _after_id_without_cursor() -> Refusal:
+    return Refusal(
+        RefusalKind.INVALID, "after_id_requires_cursor",
+        message="after_id requires cursor pagination",
+    )
 
 
 def _get_scoped_run_or_404(
@@ -124,7 +131,7 @@ def list_run_samples(
     query = db.query(Sample).filter(Sample.run_id == run_id)
     total = query.count()
     if after_id is not None and not cursor:
-        raise HTTPException(status_code=422, detail="after_id requires cursor pagination")
+        raise _after_id_without_cursor()
     if cursor:
         cursor_query = query
         if after_id is not None:
@@ -230,10 +237,7 @@ def list_run_assay_results(
 ):
     """List assay results for a run, optionally filtered by sample, metric, or quality."""
     _get_scoped_run_or_404(db, run_id, principal)
-    try:
-        allowed_qualities = parse_quality_filter(quality)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    allowed_qualities = requested_quality_filter(quality)
 
     query = assay_result_query(db).filter(AssayResult.run_id == run_id)
     if sample_id is not None:
@@ -244,7 +248,7 @@ def list_run_assay_results(
         query = query.filter(AssayResult.quality.in_(allowed_qualities))
 
     if after_id is not None and not cursor:
-        raise HTTPException(status_code=422, detail="after_id requires cursor pagination")
+        raise _after_id_without_cursor()
     if cursor:
         total = query.count()
         if after_id is not None:

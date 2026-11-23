@@ -13,6 +13,8 @@ import TemplatesView from '../templates-view';
 import {
   boardIds,
   boardReceipt,
+  completeBinding,
+  pickMetric,
   runComparisonTemplate,
   studyResponseTemplate,
   templatePreview,
@@ -89,19 +91,6 @@ beforeEach(() => {
 async function bind() {
   renderWithProviders(<TemplatesView />);
   await userEvent.click(await screen.findByRole('button', { name: 'Bind this template' }));
-}
-
-async function pickMetric() {
-  await userEvent.click(await screen.findByRole('button', { name: /^Metric/ }));
-  await userEvent.click(await screen.findByRole('option', { name: /^Titer/ }));
-}
-
-async function completeBinding() {
-  await userEvent.click(await screen.findByRole('checkbox', { name: 'Fed-batch 12' }));
-  await userEvent.click(screen.getByRole('checkbox', { name: 'Fed-batch 13' }));
-  await pickMetric();
-  await userEvent.type(screen.getByRole('textbox', { name: /^Board title/ }), 'Aeration study');
-  await userEvent.type(screen.getByRole('textbox', { name: /^Narrative/ }), 'The treated runs ran higher.');
 }
 
 describe('starter template library', () => {
@@ -207,15 +196,19 @@ describe('binding, preview and instantiation', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
 
     expect(await screen.findByRole('region', { name: 'Template preview' })).toBeInTheDocument();
-    expect(preview).toHaveBeenCalledWith('run-comparison:v1', {
-      run_ids: [RUN_A, RUN_B],
-      acquisition_ids: null,
-      metric_id: METRIC,
-      experiment_id: null,
-      response_id: null,
-      title: 'Aeration study',
-      narrative: 'The treated runs ran higher.',
-    });
+    expect(preview).toHaveBeenCalledWith(
+      'run-comparison:v1',
+      {
+        run_ids: [RUN_A, RUN_B],
+        acquisition_ids: null,
+        metric_id: METRIC,
+        experiment_id: null,
+        response_id: null,
+        title: 'Aeration study',
+        narrative: 'The treated runs ran higher.',
+      },
+      expect.anything()
+    );
     expect(screen.getByTestId('chart')).toBeInTheDocument();
     expect(screen.getByText(/Nothing is saved yet/)).toBeInTheDocument();
   });
@@ -262,15 +255,19 @@ describe('binding, preview and instantiation', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
 
     await waitFor(() =>
-      expect(preview).toHaveBeenCalledWith('study-response-review:v2', {
-        run_ids: null,
-        acquisition_ids: null,
-        metric_id: null,
-        experiment_id: EXPERIMENT,
-        response_id: RESPONSE,
-        title: 'Titer review',
-        narrative: 'Titer held.',
-      })
+      expect(preview).toHaveBeenCalledWith(
+        'study-response-review:v2',
+        {
+          run_ids: null,
+          acquisition_ids: null,
+          metric_id: null,
+          experiment_id: EXPERIMENT,
+          response_id: RESPONSE,
+          title: 'Titer review',
+          narrative: 'Titer held.',
+        },
+        expect.anything()
+      )
     );
   });
 

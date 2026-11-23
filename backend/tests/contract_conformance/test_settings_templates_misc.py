@@ -91,7 +91,6 @@ def test_settings_templates_misc(operation, series_study, authed_client, ids):
         exercise_pass(missing, invalid_body)
 
 
-@pytest.mark.xfail(strict=True, reason="#1555: invalid workspace selector response schema")
 def test_pin_invalid_workspace_capabilities(series_study, authed_client):
     operation = schema["/api/capabilities"]["get"]
     case = operation.Case(headers={**authorized_headers(series_study.actor),
@@ -142,7 +141,6 @@ def test_pin_setting_nul(series_study, authed_client):
 
 
 @pytest.mark.parametrize("operation", TEMPLATE_OPERATIONS)
-@pytest.mark.xfail(strict=True, reason="#1594: incomplete template422 response schema")
 def test_pin_incomplete_template(operation, series_study, authed_client):
     case = template_case(operation, series_study, {"bindings": {}})
     check_case(case, authed_client(series_study))
@@ -165,14 +163,12 @@ def test_pin_missing_query_run(operation, series_study, authed_client):
 
 
 @pytest.mark.parametrize("operation", TEMPLATE_OPERATIONS)
-@pytest.mark.xfail(strict=True, reason="#1594 body-schema: unknown template slot422 response")
 def test_pin_unknown_template_slot(operation, series_study, authed_client):
     case = template_case(operation, series_study, {"bindings": {"experiment_id": str(uuid4())}})
     check_case(case, authed_client(series_study))
 
 
 @pytest.mark.parametrize("operation", QUERY_OPERATIONS)
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: duplicate query quality422; #1606")
 def test_pin_duplicate_query_quality(operation, series_study, authed_client):
     case = json_case(operation, series_study, {
         "kind": "series", "run_ids": [str(series_study.run_ids[0])],
@@ -182,7 +178,6 @@ def test_pin_duplicate_query_quality(operation, series_study, authed_client):
 
 
 @pytest.mark.parametrize("operation", QUERY_OPERATIONS)
-@pytest.mark.xfail(strict=True, reason="#1606 contract-conformance body-schema: factor selection without condition kind422")
 def test_pin_query_factor_selection(operation, series_study, authed_client):
     case = json_case(operation, series_study, {
         "kind": "table", "experiment_id": str(series_study.experiment_id), "factor_version_ids": [],
@@ -191,7 +186,6 @@ def test_pin_query_factor_selection(operation, series_study, authed_client):
 
 
 @pytest.mark.parametrize("operation", TEMPLATE_OPERATIONS)
-@pytest.mark.xfail(strict=True, reason="#1594 contract-conformance body-schema: template run selection too small422")
 def test_pin_template_short_run_list(operation, series_study, authed_client):
     case = template_case(operation, series_study, {"bindings": {
         "run_ids": [str(series_study.run_ids[0])], "metric_id": str(series_study.catalogue["metric_id"]),
@@ -211,7 +205,6 @@ def test_pin_template_missing_run(operation, series_study, authed_client):
 
 
 @pytest.mark.parametrize("operation", QUERY_OPERATIONS)
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: competing query sort fields422; #1606")
 def test_pin_query_competing_sort(operation, series_study, authed_client):
     case = json_case(operation, series_study, {
         "kind": "table", "experiment_id": str(series_study.experiment_id),
@@ -221,7 +214,6 @@ def test_pin_query_competing_sort(operation, series_study, authed_client):
 
 
 @pytest.mark.parametrize("operation", QUERY_OPERATIONS)
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: grouping without condition kind422; #1606")
 def test_pin_query_grouping(operation, series_study, authed_client):
     case = json_case(operation, series_study, {
         "kind": "table", "experiment_id": str(series_study.experiment_id), "group_by": "treatment",
@@ -230,7 +222,6 @@ def test_pin_query_grouping(operation, series_study, authed_client):
 
 
 @pytest.mark.parametrize("suffix", ["preview", "instantiate"])
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: missing template bindings422; #1606")
 def test_pin_template_missing_bindings(suffix, series_study, authed_client):
     operation = schema[f"/api/templates/{{key}}/{suffix}"]["post"]
     case = template_case(operation, series_study, {})
@@ -238,7 +229,6 @@ def test_pin_template_missing_bindings(suffix, series_study, authed_client):
 
 
 @pytest.mark.parametrize("operation", QUERY_OPERATIONS)
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: factor filter without condition kind; #1606")
 def test_pin_query_factor_filter(operation, series_study, authed_client):
     case = json_case(operation, series_study, {
         "kind": "table", "experiment_id": str(series_study.experiment_id),
@@ -248,16 +238,11 @@ def test_pin_query_factor_filter(operation, series_study, authed_client):
 
 
 @pytest.mark.parametrize("suffix,body", [
-    pytest.param("instantiate", {"bindings": {"response_id": ""}}, id="invalid-response-id",
-                 marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: invalid binding UUID; #1606")),
-    pytest.param("instantiate", {"bindings": {"response_id": "0"}}, id="nonempty-invalid-response-id",
-                 marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: invalid response binding; #1606")),
-    pytest.param("preview", {"bindings": {"": None}}, id="unknown-binding-field",
-                 marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: unknown binding field; #1606")),
-    pytest.param("instantiate", {"bindings": {"experiment_id": ""}}, id="invalid-experiment-id",
-                 marks=pytest.mark.xfail(strict=True, reason="body-schema: invalid experiment binding; #1606")),
-    pytest.param("preview", {"bindings": {"acquisition_ids": False, "experiment_id": False}}, id="boolean-bindings",
-                 marks=pytest.mark.xfail(strict=True, reason="body-schema: boolean binding types; #1606")),
+    pytest.param("instantiate", {"bindings": {"response_id": ""}}, id="invalid-response-id"),
+    pytest.param("instantiate", {"bindings": {"response_id": "0"}}, id="nonempty-invalid-response-id"),
+    pytest.param("preview", {"bindings": {"": None}}, id="unknown-binding-field"),
+    pytest.param("instantiate", {"bindings": {"experiment_id": ""}}, id="invalid-experiment-id"),
+    pytest.param("preview", {"bindings": {"acquisition_ids": False, "experiment_id": False}}, id="boolean-bindings"),
 ])
 def test_pin_template_binding(suffix, body, series_study, authed_client):
     case = template_case(schema[f"/api/templates/{{key}}/{suffix}"]["post"], series_study, body)
@@ -265,7 +250,6 @@ def test_pin_template_binding(suffix, body, series_study, authed_client):
 
 
 @pytest.mark.parametrize("operation", QUERY_OPERATIONS)
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: factor sort without condition kind; #1606")
 def test_pin_query_factor_sort(operation, series_study, authed_client):
     case = json_case(operation, series_study, {
         "kind": "table", "experiment_id": str(series_study.experiment_id),
@@ -275,7 +259,6 @@ def test_pin_query_factor_sort(operation, series_study, authed_client):
 
 
 @pytest.mark.parametrize("operation", QUERY_OPERATIONS)
-@pytest.mark.xfail(strict=True, reason="body-schema: competing query sort directions; #1606")
 def test_pin_query_competing_direction(operation, series_study, authed_client):
     case = json_case(operation, series_study, {
         "kind": "table", "experiment_id": str(series_study.experiment_id),

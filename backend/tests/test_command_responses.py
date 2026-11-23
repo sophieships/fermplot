@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from app.api import command_routes
 from app.api.refusals import refusal_handler
 from app.core.commands import apply_receipt_headers
-from app.kernel.refusals import Refusal
+from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import CommandReceipt
 from app.schemas.artifacts import ArtifactReceiptRead, ArtifactResultRead
 from app.services.artifacts import InputsChanged
@@ -49,6 +49,14 @@ def test_command_refusals_render_their_envelopes(error, status, detail, headers)
         name: value for name, value in response.headers.items()
         if name not in {"content-length", "content-type"}
     } == headers
+
+
+def test_a_refusal_message_is_in_the_body_and_names_the_exception():
+    refusal = Refusal(RefusalKind.INVALID, "unknown_unit", message="Unknown unit 'g/Z'", unit="g/Z")
+    assert refusal.status == 422
+    assert refusal.detail == {"code": "unknown_unit", "message": "Unknown unit 'g/Z'", "unit": "g/Z"}
+    assert str(refusal) == "Unknown unit 'g/Z'"
+    assert str(Refusal(RefusalKind.INVALID, "invalid_cursor")) == "invalid_cursor"
 
 
 def _receipt():

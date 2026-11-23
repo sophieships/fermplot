@@ -59,7 +59,8 @@ class Refusal(Exception):
     """A request the domain refuses, with the detail and headers its response carries.
 
     A refusal with a code answers ``{"code": code, **fields}``; one without answers its
-    ``text`` as a plain string. ``text`` is also the exception's message.
+    ``text`` as a plain string. The exception's message is ``text``, else the ``message``
+    field, the sentence a person reads beside the code, else the code.
     """
 
     def __init__(
@@ -71,7 +72,8 @@ class Refusal(Exception):
         headers: Mapping[str, str] | None = None,
         **fields: object,
     ) -> None:
-        super().__init__(text if text is not None else code)
+        said = text if text is not None else fields.get("message", code)
+        super().__init__(said)
         self.kind = kind
         self.detail: object = text if code is None else {"code": code, **fields}
         self.headers = dict(headers or {})

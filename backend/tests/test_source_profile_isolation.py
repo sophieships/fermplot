@@ -4,15 +4,17 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.core.digests import sha256_hex
 from app.db.database import engine
 from app.models.domain import (
+    CommandReceipt,
     DataSource,
     Run,
+    ServicePrincipal,
     SourceProfile,
     SourceProfileRevision,
     Workspace,
@@ -142,6 +144,69 @@ def test_another_workspaces_revision_and_batch_are_not_found_to_list_count_plan_
     assert (foreign_file.status_code, foreign_file.json()) == NOT_FOUND
     read = client.get(f"/api/source-file-batches/{batch_id}", headers=owner)
     assert [entry["status"] for entry in read.json()["files"]] == ["pending"]
+
+
+def test_a_key_reused_on_a_hidden_profile_or_revision_is_not_found(
+    profiling, client, monkeypatch
+):
+    owner = profiling.session()
+    example = _staged(client, owner, "reader.csv", PLAIN_CSV)
+    proposed = _propose(client, owner, example)
+    assert proposed.status_code == 201, proposed.text
+    profile_id = proposed.json()["result"]["id"]
+    revision = _profile(client, owner, profile_id)["revisions"][0]
+    approval = {"preview_digest": revision["preview_digest"], "source_file_id": example}
+    approvals = f"/api/source-profiles/{profile_id}/revisions"
+    owner_key = keyed(owner, f"approve-{uuid4()}")
+    approved = client.post(
+        f"{approvals}/{revision['id']}/approve", json=approval, headers=owner_key
+    )
+    assert approved.status_code == 200, approved.text
+    replayed = client.post(
+        f"{approvals}/{revision['id']}/approve", json=approval, headers=owner_key
+    )
+    missing_revision = client.post(
+        f"{approvals}/{uuid4()}/approve", json=approval, headers=owner_key
+    )
+
+    other = other_workspace()
+    with Session(engine) as db:
+        stranger_id = db.scalar(
+            select(ServicePrincipal.id).where(ServicePrincipal.name == "profiles-other")
+        )
+        for operation in ("source_profiles.propose_revision", "source_profiles.approve_revision"):
+            db.add(
+                CommandReceipt(
+                    workspace_id=other,
+                    principal_id=stranger_id,
+                    principal_type="service",
+                    operation=operation,
+                    idempotency_key="stranger-key",
+                    request_hash="0" * 64,
+                    status_code=201,
+                    result_kind="source_profile_revision",
+                    result_id=uuid4(),
+                )
+            )
+        db.commit()
+    monkeypatch.setenv("AUTH_MODE", "api_key")
+    monkeypatch.setenv("API_KEY_HASH", sha256_hex(OTHER_KEY.encode()))
+    stranger = keyed({"X-Api-Key": OTHER_KEY}, "stranger-key")
+    hidden = [
+        client.post(
+            approvals,
+            json={"source_file_id": example, "timezone": "UTC", "layout": PROFILE_LAYOUT},
+            headers={**stranger, "If-Match": f'"source_profile:{profile_id}:2"'},
+        ),
+        client.post(f"{approvals}/{revision['id']}/approve", json=approval, headers=stranger),
+    ]
+
+    assert (replayed.status_code, replayed.headers.get("Command-Replayed")) == (200, "true")
+    assert replayed.json()["result"] == {
+        "kind": "source_profile_revision", "id": revision["id"], "record_revision": "2"
+    }
+    assert (missing_revision.status_code, missing_revision.json()) == NOT_FOUND
+    assert [(row.status_code, row.json()) for row in hidden] == [NOT_FOUND] * 2
 
 def test_the_database_refuses_a_change_to_a_decided_revision_and_any_foreign_lineage(
     requires_postgres,

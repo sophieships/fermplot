@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -69,7 +69,9 @@ export function SaveViewForm({
 }) {
   const [title, setTitle] = useState(initial.title);
   const [errors, setErrors] = useState<string[]>([]);
-  const { preview, error: previewError, busy: previewing, run } = useArtifactPreview();
+  const built = useMemo(() => buildArtifactSpec({ ...initial, title }), [initial, title]);
+  const current = built.valid ? built.spec : null;
+  const { preview, error: previewError, busy: previewing, run } = useArtifactPreview(current);
   const command = useArtifactSave();
   // Preparation follows the catalogue, so a catalogue that did not load is not guessed at:
   // saving inline instead would quietly change how the artifact is built.
@@ -81,14 +83,13 @@ export function SaveViewForm({
   const titled = title.trim().length > 0;
 
   const build = () => {
-    const built = buildArtifactSpec({ ...initial, title });
     setErrors(built.valid ? [] : built.errors);
     return built.valid ? built.spec : null;
   };
 
   const runPreview = async () => {
     const spec = build();
-    if (spec) await run(spec, title.trim());
+    if (spec) await run(spec);
   };
 
   const save = async () => {

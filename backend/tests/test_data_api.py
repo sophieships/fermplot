@@ -3,10 +3,10 @@
 from unittest.mock import MagicMock
 
 import pytest
-from fastapi import HTTPException
 from pydantic import ValidationError
 
 from app.api.endpoints.data import get_normalized_data
+from app.kernel.refusals import Refusal
 from app.schemas.bioprocess import FileUploadResponse, StoredPointRead
 
 NON_FINITE = [float("inf"), float("-inf"), float("nan")]
@@ -15,7 +15,7 @@ NON_FINITE = [float("inf"), float("-inf"), float("nan")]
 def test_get_normalized_data_rejects_invalid_quality_filter(http_request, principal_factory):
     db = MagicMock()
 
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises(Refusal) as exc:
         get_normalized_data(
             request=http_request(path="/api/data/normalized?run_id=run-1&quality=questionable"),
             run_id="3f2e1d0c-9b8a-4765-a432-10fedcba9876",
@@ -24,7 +24,11 @@ def test_get_normalized_data_rejects_invalid_quality_filter(http_request, princi
             db=db,
         )
 
-    assert exc.value.status_code == 422
+    assert exc.value.status == 422
+    assert exc.value.detail == {
+        "code": "invalid_quality_filter",
+        "message": "quality must be one of: good, suspect, bad (got 'questionable')",
+    }
 
 
 @pytest.mark.parametrize("bad", NON_FINITE)

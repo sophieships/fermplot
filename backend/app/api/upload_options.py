@@ -7,6 +7,8 @@ from fastapi import Depends, Form, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from sqlalchemy.orm import Session
 
+from app.api import refusals
+from app.api.refusals import INTEGER, TEXT
 from app.core.ambr.options import plan_interpretation
 from app.core.ambr.refusal import AmbrRefusal
 from app.core.assay_reader_options import ReaderOptions
@@ -14,7 +16,11 @@ from app.core.authorization import active_workspace, require_workspace_technicia
 from app.core.cedex_bio_ht import CedexBioHtOptions
 from app.core.digests import UTF8_COMPACT, canonical_bytes
 from app.core.layout_profile.grammar import LayoutProfile, parse_profile
-from app.core.layout_profile.refusal import LAYOUT_PROFILE_INVALID, LayoutRefusal
+from app.core.layout_profile.refusal import (
+    LAYOUT_CONTAINER_MISMATCH,
+    LAYOUT_PROFILE_INVALID,
+    LayoutRefusal,
+)
 from app.core.nucleoview import NucleoViewOptions
 from app.core.source_interpretation import SourceInterpretation
 from app.core.vi_cell_xr import ViCellXrOptions
@@ -27,6 +33,37 @@ AMBR_OPTIONS_MAX_BYTES = 64 * 1024
 LAYOUT_PROFILE_MAX_BYTES = 512 * 1024
 ASSAY_READER_MAX_BYTES = 64 * 1024
 LAYOUT_CONFLICT = "upload_layout_conflict"
+_EXTENSIONS: dict[str, object] = {"type": "array", "items": TEXT}
+LAYOUT_FIELD_REFUSALS = (
+    refusals.coded_refusal(LAYOUT_PROFILE_INVALID, message=TEXT, limit=INTEGER),
+    refusals.coded_refusal(
+        LAYOUT_PROFILE_INVALID,
+        message=TEXT,
+        problems={
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["loc", "message"],
+                "properties": {"loc": TEXT, "message": TEXT},
+            },
+        },
+        problem_count=INTEGER,
+    ),
+)
+LAYOUT_DOCUMENT_REFUSALS = (
+    refusals.coded_refusal(LAYOUT_PROFILE_INVALID, message=TEXT),
+    *LAYOUT_FIELD_REFUSALS,
+)
+CONTAINER_MISMATCH = refusals.coded_refusal(
+    LAYOUT_CONTAINER_MISMATCH, message=TEXT, container=TEXT, extensions=_EXTENSIONS
+)
+ASSAY_READER_REFUSALS = (
+    refusals.coded_refusal("assay_reader_invalid", message=TEXT, file_kind=TEXT),
+    refusals.coded_refusal("assay_reader_invalid", message=TEXT, limit=INTEGER),
+    refusals.coded_refusal(
+        "assay_reader_invalid", message=TEXT, errors={"type": "array", "items": TEXT}
+    ),
+)
 _ASSAY_READERS = TypeAdapter(
     Annotated[
         CedexBioHtOptions | ViCellXrOptions | NucleoViewOptions, Field(discriminator="reader")
