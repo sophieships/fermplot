@@ -2,9 +2,7 @@
 
 ``independent`` declares that the planned unit is independent of every other planned unit.
 ``grouped`` declares that it is not independent of the other planned units in its replicate
-group. fermPlot reserves "technical replicate" for a repeated measurement on one run, which
-an acquisition's technical replicate label identifies (docs/contracts/study-effects.md,
-"Runs to units").
+group (docs/contracts/study-effects.md, "Runs to units").
 
 The upgrade rewrites every design unit's replicate kind in place and replaces
 ``chk_experiment_design_units_replicate_kind``. No declaration, fit or inputs digest
