@@ -1,150 +1,332 @@
-# Glossary
+# fermPlot glossary
 
-The terms fermPlot uses for what a fermentation scientist records and reads. One term per
-concept; the synonyms listed under a term are not used in code, copy or documentation.
+The words fermPlot uses for fermentation data and for the work that people do on it. Each
+concept has one term. The words after _Avoid_ are other names for that concept: do not
+use them for it in code, UI text or documentation.
 
-## Workspace
+The entries are in the sequence in which a scientist meets them.
 
-The owner of private product data: runs, studies, artifacts, boards and their evidence.
-A person or service acts in one workspace at a time. Catalogue entries, roles and settings are not
-owned by a workspace; they are **platform** data, global to every workspace. A
-deployment serves one organisation, and its workspaces are that organisation's teams
-(ADR-0011).
-Not: tenant, organization, project.
+## Workspaces and runs
 
-## Principal, membership and role
+**Workspace**:
+The team that owns private data: its runs, studies, artifacts and boards. A person works
+in one workspace at a time.
+_Avoid_: tenant, project
 
-A **principal** is whoever acts: a signed-in user, or a service principal that holds an
-API key. The local MCP adapter acts as the user who issued its delegated credential. A
-**membership** admits one principal to one workspace with one **role**: `viewer`,
-`technician`, `scientist` or `admin`. A **platform admin** is a grant outside any
-workspace that allows platform writes.
-Not: account, tenant user.
+**Role**:
+The set of actions that a person can do in one workspace. Each role includes the actions
+of the role before it.
 
-## Run
+- `viewer`: reads the data of the workspace.
+- `technician`: also adds data to runs.
+- `scientist`: also corrects data, and plans and analyzes studies.
+- `admin`: also manages the workspace and reads its audit trail.
 
-One fermentation: a vessel, a start, a set of recorded channels, events and samples. A
-run has a **lifecycle status**, one of `draft`, `running`, `completed`, `archived`.
-`completed` means a curated generation of its observations exists, not that the
-fermentation finished. **Archived** is a status, not a deletion: an archived run keeps its
-observations and its study home and accepts no new binding.
-Not: experiment, batch, trial.
+**Run**:
+One fermentation in one vessel. A run belongs to one workspace. It belongs to one study
+or to no study.
+_Avoid_: experiment, batch, trial
 
-## Observation
+**Time origin**:
+The moment that is 0 h for a run. fermPlot counts the elapsed time of all the data of the
+run from it. A person declares the time origin, or fermPlot uses the earliest time in the
+data of the run. A run whose files give only elapsed time has no time origin.
 
-One recorded value at one time on one run: a concentration, a temperature, a pH. An
-observation exists in three **layers** that describe the same reading:
+**Event**:
+Something that occurred on a run at one time, which a person records. Examples:
+inoculation, induction, start of feed.
 
-- **Raw**: the value as it arrived, with its row and column in the source.
-- **Normalized**: the reading after interpretation, with its resolved metric and unit.
-- **Curated**: the reading a scientist sees and queries. A curated observation carries its
-  own **value condition**.
+**Phase**:
+A named interval of a run, which a person records. Examples: batch phase, feed phase,
+production phase.
 
-## Value condition
+**Sample**:
+Material that a person took from a run at one time.
 
-Why a curated observation does or does not carry a number: `finite` (it does), `nan`,
-`pos_inf`, `neg_inf`, `blank` or `invalid_lexical` (the source said why it does not).
-Not: quality (see below), status, flag.
+## What is measured
 
-## Quality
+**Metric**:
+A quantity that fermPlot records for a run. Examples: biomass, glucose, dissolved oxygen.
+_Avoid_: parameter, variable, signal
 
-A curator's judgement of a curated observation: `good`, `suspect`, `bad`. Quality is
-authored; the value condition is observed.
+**Unit**:
+The unit of measurement of a number. Example: in "glucose 4.2 g/L", the unit is g/L.
+_Avoid_: scale
 
-## Generation
+**Catalog**:
+The list of metrics and units. All workspaces use the same catalog.
 
-All the observations one ingestion of one source produced. Reprocessing a source produces
-a new generation that **supersedes** the old one: the old generation's rows are deleted
-in the same transaction, so readers see the current generation only.
-Not: version, batch, import.
+**Observation**:
+One recorded value of one metric on one run. An observation is a reading or an assay
+result.
+_Avoid_: measurement, data point, data row
 
-## Source
+**Reading**:
+An observation from a time-series file: the value of one metric at one time. Example:
+dissolved oxygen 41 % at 12.5 h. A reading can have no number.
 
-A file or feed a run's observations come from, and how it is interpreted: a time-series
-upload, an assay sheet, a manual entry. A source has **channels**.
+**Assay result**:
+An observation that a laboratory reports for one sample. It is a number, a limit such as
+"less than 0.1 g/L", or text. A person uploads assay results in an assay sheet or enters
+them one at a time. An assay result can also point to a reading. Then the two are the
+same observation, and fermPlot counts it one time.
 
-## Layout profile, source profile and layout fingerprint
+**Value condition**:
+What the file gave in the place of the number of a reading. A curation does not change
+it.
 
-A **layout profile** declares what a lab export's file cannot settle about itself: its
-container, header, units, number format and the role of each column. An upload reads a
-file under one, and the source keeps it in its interpretation.
-A **source profile** is a workspace's reviewed layout for one kind of lab file, approved
-once against the preview a person saw and reused for every file of that kind. It changes
-by numbered **revisions**, each proposed, then approved or rejected once.
-A **layout fingerprint** identifies a file's layout so that a new file can be matched to
-a source profile; #2041 defines it.
-Not: template, parser config, import preset.
+- `finite`: a number.
+- `nan`: "not a number".
+- `pos_inf`: positive infinity.
+- `neg_inf`: negative infinity.
+- `blank`: an empty cell.
+- `invalid_lexical`: text that fermPlot cannot read as a number.
 
-## Channel
+_Avoid_: quality, status, flag
 
-One stream of values inside a source: a parser column in a time-series file, the result
-column of an assay sheet. An **acquisition** is the identity of one whole channel of one
-source on one run; every observation and every assay result belongs to exactly one
-acquisition, and an assay result belongs to an assay acquisition, never a time-series one.
+**Quality**:
+A label on one observation that controls its use.
 
-## Metric and unit
+- `good`: fermPlot uses the value.
+- `suspect`: a check failed or a person doubts the value. Default plots show it.
+- `bad`: default plots and default calculations do not use the value.
 
-A **metric** names what is measured (biomass, glucose, dissolved oxygen); a **unit** names
-how (g/L, %, pH). Both are global catalogue entries with versions. A **metric mapping**
-records which metric and unit a channel was resolved to, and the **unit evidence** that
-justified it. Not: parameter, variable, signal.
+For a reading, the first quality is `good` or `suspect`, from automatic checks. Only a
+scientist can then change it, and only a scientist sets `bad`. For an assay result, the
+assay sheet or the person who enters the result gives the quality, and nothing changes
+it later. Quality does not tell you that a number exists: the value condition does.
 
-## Event and phase
+## How data enters a run
 
-An **event** is something that happened to a run at a time (induction, feed, sample
-taken). A **phase** is a named interval of a run (batch, fed-batch, stationary). Both are
-authored; neither is an observation.
+**Source**:
+The data that one uploaded file gives to one run, with the rules that fermPlot uses to
+read it. A source is a time-series source or an assay source. If one file holds data for
+two runs, each run has its own source. An assay result that a person enters by hand has
+no source.
 
-## Sample and assay result
+**Channel**:
+One series of values in a source. Example: the dissolved oxygen column of a bioreactor
+export. An assay source is one channel that holds all its assay results.
 
-A **sample** is material taken from a run at a time. An **assay result** is a value
-measured on a sample off-line, later. Assay results are observations on an assay
-acquisition.
+**Acquisition**:
+The identity of one stream of observations on one run. Each channel of a time-series
+source has one acquisition, and each assay source has one. Each assay result that a
+person enters by hand has its own acquisition. An assay result that points to a reading
+uses the acquisition of that reading. If two probes measure the same metric,
+calculations use the acquisition to keep their readings apart.
 
-## Study
+**Technical replicate**:
+A repeated measurement of the same metric on one run. Example: a second measurement of
+one sample. Each technical replicate has its own acquisition. It adds no run and no
+planned unit, so it is not a replicate.
 
-A planned set of runs compared under a design: factors, conditions, design units and the
-runs bound to them. A study has its own lifecycle (`planned`, `active`, `completed`,
-`archived`, and `legacy` for a study from before planning existed that an admin has
-not yet classified) and a **completion snapshot** that fixes what was compared.
-Not: experiment (the table name is historical), campaign, project.
+**Ingestion**:
+The work that reads a source and makes its observations. To **reprocess** a source is
+to ingest it again.
 
-## Response
+**Generation**:
+All the observations that one successful ingestion of one source made. A successful
+reprocess makes a new generation, and fermPlot deletes the old generation. A failed
+reprocess leaves the current generation. Thus a source has one generation at a time.
+_Avoid_: version, batch, import
 
-A quantity computed from a study's runs by a declared method, for example a peak titer or a
-rate over a phase. A **response job** is a job that computes responses from
-**retained inputs**: the exact observations, pinned by the run's **data revision** and the
-catalogue's **fingerprint**, so a result can be reproduced.
+**Metric mapping**:
+The record of how fermPlot reads one channel. It gives the metric and the unit of the
+channel when fermPlot knows them. It can also say that fermPlot ignores the channel.
 
-## Data revision
+**Unit evidence**:
+The facts that show why fermPlot gave a channel its unit.
 
-A counter on a run that moves only when what a reader of its observations would see has
-changed: a new generation, a curation, a phase or event edit, a new time origin. A reader at one revision
-sees one consistent run. Not: version, updated-at, ETag.
+**Layout profile**:
+A description of how to read one lab file. It gives the facts that the file does not make
+clear: its container, its header, its units, its number format and the purpose of each
+column.
 
-## Command and receipt
+**Source profile**:
+The rules that a workspace keeps for one type of lab file: a layout profile and,
+optionally, a rule for each channel. Each change makes a new numbered revision. A person
+approves or rejects each revision one time. A person selects an approved revision for an
+upload.
+_Avoid_: template, parser config, import preset
 
-A **command** is one requested change to a workspace's data, named by an **operation**
-such as `run.archive` and an **idempotency key**, a string the client makes once per
-intended change and sends again on every retry. A **receipt** is the durable record that
-the command was applied: what it produced and the data revision it left. Retrying a
-command returns its receipt. A command that is refused leaves no receipt.
-Not: mutation, request id, transaction.
+**Layout fingerprint**:
+A short code that fermPlot calculates from the header of a file and from other parts of
+its layout. fermPlot uses it to suggest the source profiles that fit a new file. A person
+selects one.
 
-## Audit ledger
+## Stored forms and corrections
 
-The append-only record of every command that changed data, with what
-changed before and after.
-The ledger is evidence; it is not consulted to answer a product read.
+**Layer**:
+One of three stored forms of a reading. An assay result has no layers.
 
-## Artifact, board and report
+- **Raw**: the reading as the file gave it, with its row and column in the file.
+- **Normalized**: the reading after fermPlot identified its metric and its unit, where
+  that was possible.
+- **Curated**: the reading that fermPlot plots and uses in calculations.
 
-An **artifact** is a rendered, versioned output (a chart, a table) that cites the data
-revisions it was built from. A **board** arranges artifacts. A **report publication**
-freezes a board for readers outside the workspace.
+A reading whose metric or unit fermPlot cannot identify has no curated form. "Curated"
+does not tell you that a person examined the reading.
 
-## Curation
+**Curation**:
+A recorded action of a scientist on the readings of a run. The actions are:
 
-A scientist's authored change to curated observations: marking quality, adding a deviation
-note, remapping a channel. Every curation is a recorded action that can be reversed.
-Curation never changes a raw or normalized observation.
+- mark a reading `suspect` or `bad`, or remove that mark;
+- change the number of a reading;
+- change the metric of a channel, after which fermPlot reprocesses the source;
+- add a deviation note;
+- reverse an earlier curation.
+
+fermPlot keeps the reading that ingestion made and applies the curations each time it
+reads the reading. A curation stays in effect after a reprocess. A scientist cannot
+reverse a reversal. No curation changes an assay result.
+
+**Deviation note**:
+A note that a scientist adds to readings to record something unusual. It changes no
+value.
+
+**Data revision**:
+A counter on a run. It increases by one each time a saved change alters the data that
+fermPlot uses to plot or to compare the run. One change increases it one time, even if
+the change alters many observations. These changes increase it:
+
+- a new generation;
+- a curation that changes a number, a quality or a metric;
+- a change to an event, a phase, a sample or an assay result;
+- a change to the time origin, or to the time alignment of a source.
+
+A change to the name, the description or the status of the run does not increase it. A
+deviation note does not increase it. fermPlot keeps only the current data, so it cannot
+show the data of an earlier data revision.
+_Avoid_: version, updated-at, ETag
+
+**Audit trail**:
+The permanent list of changes to data. Each change adds one entry with the values before
+and after the change. fermPlot does not change or delete an entry. The audit trail is
+evidence for people. fermPlot does not read it to show product data.
+_Avoid_: audit ledger, audit log
+
+**Run status**:
+The state of the record of a run in fermPlot. It does not describe the fermentation.
+
+- `draft`: a new run. It usually holds no data. It can hold data: assay results that a
+  person entered by hand, or the data of a run that a person restored from `archived`.
+- `completed`: an ingestion succeeded, and the run holds at least one observation. It
+  does not tell you that the fermentation has ended.
+- `archived`: the run is out of use. fermPlot does not delete it. It keeps its data and
+  its study. A person cannot add it to the design of a study.
+- `running`: for data that arrives during the fermentation. No part of fermPlot sets
+  this status yet.
+
+## Studies
+
+**Study**:
+A set of runs that a scientist plans and compares. A study has a design: its factors,
+its planned units and their factor values. The UI, the API and the code say `experiment`
+for a study.
+_Avoid_: campaign, project
+
+**Factor**:
+A process input that a study changes on purpose. A factor is numeric, such as
+temperature or feed rate, or categorical, such as strain.
+
+**Planned unit**:
+One place for a run in the design of a study. At most one run fills a planned unit at
+one time. Example: three planned repeats at 30 °C are three planned units.
+_Avoid_: design unit, experimental unit
+
+**Factor value**:
+The value of one factor for one planned unit. The planned factor value is the value that
+the design specifies. The recorded factor value is the value that a person recorded.
+Example: planned 30 °C and recorded 29.6 °C for planned unit 4. Both stay with the
+planned unit if a different run fills it.
+_Avoid_: condition, level, setpoint
+
+**Replicate**:
+One of two or more planned units that have the same planned factor values. Each
+replicate has its own run. A scientist declares the replicate kind of each planned unit:
+
+- `independent`: the planned unit is independent of all other planned units. A
+  calculation of factor effects counts it as one unit.
+- `grouped`: the planned unit is not independent of the other planned units in its
+  replicate group. Example: three vessels that share one seed culture. The calculation
+  combines the group into one unit and uses the mean of its runs.
+- `unspecified`: not declared. fermPlot refuses to calculate factor effects.
+
+_Avoid_: biological replicate
+
+**Binding**:
+The record that one run fills one planned unit. When a scientist removes the run from
+the planned unit, fermPlot closes the binding and keeps it as history.
+
+**Reference run**:
+A run that a study shows for comparison. The run does not belong to that study.
+
+**Study status**:
+The state of a study. A person can change the design only while the study is `planned`
+or `active`.
+
+- `planned`: the study has not started.
+- `active`: the study has started. A scientist starts it, or the first binding starts
+  it.
+- `completed`: the study is closed. A scientist completes an active study with a
+  conclusion, and can open it again. An admin can also give this status to a `legacy`
+  study.
+- `archived`: the study is out of use. fermPlot does not delete it. An admin archives
+  it and can restore it.
+- `legacy`: the study is older than study planning, and an admin has not given it one
+  of the other statuses.
+
+**Completion snapshot**:
+The fixed record that fermPlot makes each time a scientist completes a study. It holds
+the conclusion, the design, the runs and the response results that exist at that moment.
+It also holds the list of missing results that the scientist accepted, with the reason.
+
+## Responses
+
+**Response**:
+A quantity that a study compares across its runs, with the method that calculates it.
+Examples: maximum titer, glucose uptake rate in the feed phase. A change to the method
+makes a new version of the response. One response of a study is its primary response.
+
+**Response result**:
+The outcome of one response for one run. It is a number, or one of three reasons that
+no number exists:
+
+- `missing`: the run has no value that the method can use.
+- `incompatible`: the values do not fit the method.
+- `ambiguous`: two or more values fit, and the method cannot select one.
+
+**Response job**:
+The background work that calculates one response result.
+
+**Retained inputs**:
+The data that fermPlot keeps for one response result: the observations that the method
+used, the time interval, the units and the method. A person can use them to examine the
+calculation or to do it again.
+
+## Artifacts and boards
+
+**Artifact**:
+A chart, a response table, a summary number of one response (KPI) or a text that a
+workspace keeps.
+
+**Artifact version**:
+One fixed definition of what an artifact shows. A change to the definition makes a new
+version.
+
+**Saved output**:
+The fixed content that fermPlot makes for one artifact version at one time, with a
+record of the data that it used. A refresh makes a new saved output for the same
+version. The API calls a saved output a `materialization`.
+
+**Board**:
+An ordered arrangement of artifacts with captions. A board is a document or a grid.
+Each item shows the newest saved output of its artifact, or one saved output that the
+author selected. A board holds no observations and no results of its own.
+
+**Report edition**:
+A fixed copy of a document board, which a person publishes as a report. It holds the
+saved outputs, their sequence, their captions and their citations as the publisher
+examined them. Later changes to the board, its artifacts or their data do not change the
+edition. All members of the workspace can read it.
+_Avoid_: report publication, snapshot
