@@ -61,6 +61,7 @@ from app.models.domain import (
 )
 from app.schemas.auth import Principal
 from app.schemas.common import DIGEST_PATTERN
+from app.schemas.data_revision import parse_data_revision_wire
 from app.schemas.series import (
     SERIES_REPRESENTATION,
     SeriesRepresentation,
@@ -122,9 +123,6 @@ from app.services.run_commands import (
     update_run as update_run_command,
     update_run_phase as update_run_phase_command,
     visible_run,
-)
-from app.services.run_data_revisions import (
-    parse_data_revision_wire,
 )
 from app.services.run_export import (
     BUNDLE_COMPONENTS,

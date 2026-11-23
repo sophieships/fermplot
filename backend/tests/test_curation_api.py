@@ -25,7 +25,7 @@ from app.services.curation_errors import (
     CurationValidationError,
 )
 from app.services.curation_target_identity import SourceCell, cell_target_identities
-from app.services.run_data_revisions import RunDataRevision
+from app.schemas.data_revision import RunDataRevision
 from tests.db_doubles import FakeQuery
 from tests.identity_doubles import FakeQuery as FilteringQuery
 from tests.unit_resolution_support import (

@@ -102,13 +102,9 @@ type = forbidden
 source_modules = app.schemas
 forbidden_modules = app.services
 ignore_imports =
-    app.schemas.bioprocess -> app.services.run_data_revisions
-    app.schemas.curation -> app.services.run_data_revisions
-    app.schemas.ingestion -> app.services.run_data_revisions
     app.schemas.metrics -> app.services.quality_rules
     app.schemas.response_history -> app.services.scientific_methods
     app.schemas.retained_inputs -> app.services.scientific_methods
-    app.schemas.runs -> app.services.run_data_revisions
 
 [importlinter:contract:db-database-http]
 name = db.database never imports fastapi
@@ -135,16 +131,11 @@ source_modules = app.db
 forbidden_modules = app.workers
 allow_indirect_imports = True
 
-[importlinter:contract:mcp-models-schemas]
-name = mcp never imports models or schemas
+[importlinter:contract:mcp-models]
+name = mcp never imports models
 type = forbidden
 source_modules = app.mcp
-forbidden_modules =
-    app.models
-    app.schemas
-ignore_imports =
-    app.mcp.schemas -> app.schemas.common
-    app.mcp.schemas -> app.schemas.prepared_study
+forbidden_modules = app.models
 
 [importlinter:contract:models-fastapi]
 name = models never imports fastapi

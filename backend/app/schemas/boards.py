@@ -6,7 +6,7 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
-from app.models.domain import BOARD_ITEM_LIMIT
+from app.core.board_limits import BOARD_ITEM_LIMIT
 from app.schemas.artifacts import (
     ArtifactAttribution,
     ArtifactFreshness,
@@ -36,8 +36,13 @@ class BoardItemLayout(Closed):
 class BoardCitationWrite(Closed):
     """One narrative citation: a same-board evidence key and the exact evidence pinned."""
 
-    evidence_item_key: str = Field(pattern=ITEM_KEY_PATTERN)
-    materialization_id: UUID
+    evidence_item_key: str = Field(
+        pattern=ITEM_KEY_PATTERN,
+        description="item_key of the item on this board that shows the cited artifact.",
+    )
+    materialization_id: UUID = Field(
+        description="The materialization the narrative's citation node names."
+    )
 
 
 class BoardItemWrite(Closed):
@@ -50,7 +55,12 @@ class BoardItemWrite(Closed):
     caption: str | None = Field(default=None, min_length=1, max_length=CAPTION_MAX)
     layout: BoardItemLayout = BoardItemLayout()
     detached: bool = False
-    citations: list[BoardCitationWrite] = Field(default_factory=list, max_length=256)
+    citations: list[BoardCitationWrite] = Field(
+        default_factory=list,
+        max_length=256,
+        description="Only on a markdown:v1 item: one entry per materialization its narrative "
+        "cites, no more and no fewer.",
+    )
 
     @model_validator(mode="after")
     def _binding_names_its_evidence(self) -> "BoardItemWrite":

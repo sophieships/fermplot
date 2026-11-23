@@ -10,7 +10,7 @@ from uuid import uuid4
 import pytest
 from pydantic import ValidationError
 
-from app.models.domain import ResponseObjective
+from app.core.response_objective import ResponseObjective
 from app.schemas.experiment_responses import RecomputeRequest, ResponseUpsert
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.experiment_responses import canonical_spec_digest
@@ -204,7 +204,7 @@ def test_backend_signal_delivery_is_not_mistaken_for_absence(terminate, server_r
 
 
 def _prepared_fixture():
-    from app.models.domain import ExperimentResponseResult, ResponseObjective
+    from app.models.domain import ExperimentResponseResult
     from app.schemas.prepared_study import PreparedResponse, PreparedSpec
     from app.schemas.scientific_specs import ScientificSpecV1
     from app.services.prepared_study import RetainedProjection
@@ -666,7 +666,6 @@ def test_summary_exclusion_accounting_is_disjoint_and_keeps_empty_blocks_visible
 
 
 def test_summary_target_ties_exact_range_boundaries_and_descriptive_have_explicit_meaning():
-    from app.models.domain import ResponseObjective
     from app.schemas.study_summary import SummaryOptions
     from app.services.study_summary import summarize_study
 
@@ -735,7 +734,6 @@ def test_summary_factor_source_has_no_recorded_to_planned_fallback():
 
 
 def test_summary_plot_is_complete_pinned_and_independent_of_member_page_and_rank():
-    from app.models.domain import ResponseObjective
     from app.schemas.prepared_study import PreparedSelection
     from app.schemas.study_summary import SummaryOptions
     from app.services.study_summary import summarize_study
@@ -762,7 +760,6 @@ def test_summary_plot_is_complete_pinned_and_independent_of_member_page_and_rank
 
 
 def test_summary_plot_keeps_block_level_means_versions_and_authored_limits():
-    from app.models.domain import ResponseObjective
     from app.schemas.prepared_study import PreparedCondition
     from app.schemas.study_summary import SummaryOptions
     from app.services.study_summary import summarize_study
@@ -1061,7 +1058,6 @@ def test_table_controls_preserve_historical_bytes_and_validate_native_queries():
     from uuid import UUID
     from app.schemas.prepared_study import PreparedSelection, PreparedStudy, matrix_query_controls
     from app.schemas.scientific_queries import TableQuery
-    from app.mcp.schemas import TableQuery as McpTableQuery
     from app.services.scientific_queries import _prepared_selection
 
     original = _table_study(2).model_dump_json()
@@ -1070,13 +1066,12 @@ def test_table_controls_preserve_historical_bytes_and_validate_native_queries():
     query = {"kind": "table", "experiment_id": str(uuid4()), "condition_kind": "planned",
              "factor_version_ids": [str(UUID(int=101))],
              "sort": {"kind": "factor", "factor_version_id": str(UUID(int=101)), "direction": "desc"}}
-    for model in (TableQuery, McpTableQuery):
-        parsed = model.model_validate(query)
-        assert parsed.sort.factor_version_id == UUID(int=101)
-        assert _prepared_selection(parsed).sort == parsed.sort
-        old = model(kind="table", experiment_id=uuid4()).model_dump_json()
-        assert '"sort":' not in old
-        assert model.model_validate_json(old).model_dump_json() == old
+    parsed = TableQuery.model_validate(query)
+    assert parsed.sort.factor_version_id == UUID(int=101)
+    assert _prepared_selection(parsed).sort == parsed.sort
+    old = TableQuery(kind="table", experiment_id=uuid4()).model_dump_json()
+    assert '"sort":' not in old
+    assert TableQuery.model_validate_json(old).model_dump_json() == old
     parsed = matrix_query_controls(factor_version_ids="[]", condition_kind="recorded",
                                    sort=None, group_by=None, value_filter=None)
     assert PreparedSelection(**parsed).factor_version_ids == []

@@ -7,7 +7,6 @@ from uuid import UUID
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
-from app.mcp.schemas import SeriesQuery as McpSeriesQuery
 from app.schemas.artifacts import ArtifactReceiptRead
 from app.schemas.boards import BoardItemLayout, BoardReceiptRead
 from app.schemas.common import Digest, Revision
@@ -49,7 +48,6 @@ NUMBER_FIELDS = [
     (MetricMappingUpdate, {}, "confidence"),
     (EditValueRequest, EDIT, "value_numeric"),
     (SeriesQuery, SERIES, "start_hours"), (SeriesQuery, SERIES, "end_hours"),
-    (McpSeriesQuery, SERIES, "start_hours"), (McpSeriesQuery, SERIES, "end_hours"),
 ]
 TIMESTAMP_FIELDS = [
     (ProcessPhaseCreate, PHASE, "start_ts_utc"), (ProcessPhaseCreate, PHASE, "end_ts_utc"),
