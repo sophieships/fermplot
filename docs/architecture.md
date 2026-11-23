@@ -107,11 +107,11 @@ Rule: `docs/contracts/workspace-ownership.md`. Reason: ADR-0011.
 Each run has a data revision. A client that holds a data revision can tell if its copy
 of the data is old.
 
-In the browser, each cached read of run data has the data revision in its cache key.
-When a newer data revision arrives, the browser removes the entries that have the older
-one. Thus no code keeps a list of the entries to remove.
+In the browser, the cached reads of the readings and the events of a run have the data
+revision in their cache keys. When a newer data revision arrives, the browser removes
+the cached readings that have the older one.
 
-Rule: `docs/contracts/run-data.md`. Reason: ADR-0001.
+Rule: `docs/contracts/run-data.md`, "Revision-addressed cache". Reason: ADR-0001.
 
 ## Writes: the receipt
 
@@ -336,12 +336,12 @@ Rule: `docs/contracts/ingestion-worker.md`. Reason: ADR-0007.
 ## The frontend reads on the client with one key factory
 
 The browser fetches through one HTTP client that adds the workspace header and the
-session. Each read is a TanStack Query, and a schema validates the response. One factory
-function for each resource makes the cache keys, so only one place puts the data revision
-into a key.
+session. A new read is a TanStack Query, and a schema validates the response. One factory
+function for each resource makes each cache key that holds a data revision. Thus only
+one function puts the data revision into a key.
 
-Each write goes through one hook. The hook makes the idempotency key, keeps the key while
-the outcome is not known, and invalidates the cache keys that the command names. Server
-Components render the page frame and hold no workspace identity.
+A new write goes through one hook. The hook makes the idempotency key, keeps the key
+while the outcome is not known, and then invalidates the cache keys that its caller
+names. Server Components render the page frame and hold no workspace identity.
 
-Reason: ADR-0008.
+Rule: `frontend/README.md`, "Reads and writes". Reason: ADR-0008.
