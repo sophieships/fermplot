@@ -1,7 +1,7 @@
 # Engineering conventions
 
-Defaults for new backend code where no other contract decides: list pagination, service
-refusals, the study and revision vocabulary, and timestamp column defaults. Existing code
+Defaults for new code where no other contract decides: list pagination, service refusals,
+state vocabularies, the study and revision vocabulary, and timestamp column defaults. Existing code
 that differs converts when a change touches it; nothing converts on its own.
 
 ## List pagination (2026-09-11)
@@ -171,6 +171,24 @@ Each revision counter belongs to one owner and advances for its own reason:
 | `manifest_revision` | `RetainedProjection` in `backend/app/services/prepared_study.py` | never; it is the `run_revision` read back from a retained manifest, compared with the current pointer |
 | `schema_revision` | a database identity in retained backup, restore and storage measurements | never; it records the database's Alembic `version_num` |
 
+## State vocabularies
+
+A state field in a response schema is a `Literal` or an enum, so the golden OpenAPI
+snapshot holds its vocabulary. A list's status filter takes its machine's vocabulary,
+and an undeclared value is a `422`: the run list and facets, both ingestion lists and the
+study list. The artifact, materialization request and board `state` filters use a regex
+`pattern`.
+
+The frontend parses a state vocabulary as a closed `z.enum` in
+`frontend/src/lib/validation/`. `state-vocabularies.test.ts` checks that each vocabulary
+it lists parses exactly the values the snapshot allows. A vocabulary that a poller
+watches also has an open set and a terminal set, which the test checks are disjoint and
+together equal the snapshot's values. Pollers, button locks and open-job lists read these
+sets, and a poller reads again only while its job is open. A status poller that uses
+`boundedStatusRetry` stops after ten failed reads in a row. The runs list keeps a status
+from its URL that the vocabulary lacks as a filter that matches no row, and never sends
+it to the API.
+
 ## Timestamp column defaults (2026-09-11)
 
 Every timestamp column is `TIMESTAMP(timezone=True)`. A new one with a database default has
@@ -182,7 +200,7 @@ that use `now()` keep it, because merged revisions are frozen
 ## Clock reads (2026-11-08)
 
 Every clock read in `backend/app` goes through `app/core/clock.py`, which names one
-function per instant (ADR-0010, "Release exceptions and clocks"): `utc_now()` is the
+function per instant (ADR-0010): `utc_now()` is the
 application clock; `statement_time()`, `clock_time()` and `transaction_time()` are SQL
 `statement_timestamp()`, `clock_timestamp()` and `now()`; `database_now(db)` and
 `transaction_now(db)` read the last two as values. A time compared with a database stamp

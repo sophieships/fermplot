@@ -686,7 +686,7 @@ live.
 
 ## Preparation admissions on the database clock (2026-11-07)
 
-Decided for #1868 under ADR-0010 rule 6. `admit_preparation` reads the database clock
+Decided for #1868 under ADR-0010. `admit_preparation` reads the database clock
 after the principal's advisory lock and the workspace control row lock. The minute's
 rate, the live count and the new admission's `admitted_at` and `expires_at` all use that
 instant, and a preview takes its `deadline_at` from its admission. The

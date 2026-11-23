@@ -29,6 +29,14 @@ readiness status) have no stored moves and are not placed.
 | Job | `JOB` (`core/job_status.py`) | `fermplot_guard_job` (0093); [jobs](jobs.md). A materialization request is the subject row of a job: `fermplot_guard_artifact_request` and `fermplot_check_artifact_request_outcome` (0094) keep it immutable and published exactly when its job succeeded. A response job's `response_jobs` row is too: `fermplot_guard_response_job` and `fermplot_check_response_job_outcome` (0098) keep it immutable but for its result, set once, and with a result exactly when its job succeeded |
 | Session, delegated credential | predicates only: `session_live`, `delegated_credential_live` | hand-written guards, below |
 
+A declaration names the states, each allowed move, the actors who may make it and the
+other columns the move sets. The guard trigger refuses, for every writer, a change of
+state that its migration does not list as a literal pair. `guard_state_column` refuses an
+ORM write of an unlisted pair before flush. Only the application checks the actor. A
+writer makes a move with `transition`, a compare-and-set on the state it read and the
+caller's fences, or under a row lock it holds, through `move_locked` or an ORM write.
+`transition` and `move_locked` take no lock, so each caller keeps its own lock order.
+
 `backend/tests/test_status_machines.py` makes every listed and unlisted move of each
 declared machine against the database.
 
@@ -85,18 +93,18 @@ A machine with neither is under "Left implicit".
 | Machine | What enforces it | Why it has no declaration | Tracking |
 |---|---|---|---|
 | Corpus load ledger and item | vocabulary CHECK | an operator runs each load; `make stuck-states` lists a load left `running` | none |
-| Preparation admission | time CHECK, the live count in `admit_preparation`, the expiry sweep | a timestamp machine (rule 1); `make stuck-states` lists an expired one | none |
+| Preparation admission | time CHECK, the live count in `admit_preparation`, the expiry sweep | a timestamp machine, with no move table; `make stuck-states` lists an expired one | none |
 | Workspace | vocabulary CHECK | no API changes its state | none |
 | Membership, user account, initiating authority | application code; `fermplot_guard_membership_workspace_status` (0073) refuses an active membership in a workspace that is not active | the auth spec owns them | #1372 |
 | Metric mapping | pairing CHECK (0056) | its state is the pairing of `unit_resolution` and `unit_id` | none |
 | Metric mapping kept by reprocess | application code: `KEPT_MAPPING` (`services/ingestion_pipeline.py`); `resolution_method` has no CHECK | one predicate, confirmed or `manual`, read only by reprocess; edits and snapshot restores set the method (`docs/contracts/metric-identity.md`, "Metric and unit edits are always manual (2026-11-07)") | none |
 | Metric review and active flags | application code: `POST /metrics/{code}/review` and `DELETE /metrics/{code}` (`api/endpoints/metrics.py`) | each flag moves one way, in one platform command that records a metric revision; the read path does not consult them (`docs/contracts/metric-identity.md`, "Read-path uniqueness amendment (2026-09-02)") | none |
 | Scientific unit review | application code: `apply_readiness_batch` (`services/scientific_readiness.py`) writes `unit_review` on the channel row that stores the point | a pinned decision, not a lifecycle: it counts only while its pins match the channel row (`docs/contracts/scientific-unit-evidence.md`), and its writer is an operator apply under the run lock and revision | none |
-| Session token rotation | the session row lock in `rotate_session` (`services/sessions.py`); nothing in the database | a timestamp machine (rule 1): `current_token_id`, `previous_token_id` and `last_rotated_at` within `ROTATION_GRACE`, written only by `rotate_session` | none |
+| Session token rotation | the session row lock in `rotate_session` (`services/sessions.py`); nothing in the database | a timestamp machine, with no move table: `current_token_id`, `previous_token_id` and `last_rotated_at` within `ROTATION_GRACE`, written only by `rotate_session` | none |
 | Service principal | application code: `_resolve_service_principal` (`core/auth.py`) and `_lock_live_credential` (`core/authorization.py`) refuse an inactive one | nothing in the app inserts a row or writes `is_active`, so deactivation has no owner | #1932 |
 | Retired definitions | application code; a response definition's `NOT is_primary OR retired_at IS NULL` CHECK | writers retire and restore inside one batch to swap names or the primary flag under partial indexes (`services/experiment_design.py`, `services/experiment_responses.py`); the API refuses an edit of a retired definition with `409`, the database allows restoring one | none |
 | MCP drafts | nothing; the adapter keeps them in memory (`mcp/journal.py`) | not stored; the server's receipt is the durable record | none |
-| Frontend client machines | nothing; `state-vocabularies.test.ts` pins the server vocabularies they read, not their own states | ADR-0010, "Frontend vocabularies and job polling"; named in "Census 2 (2026-11-08)" | #1940, #1944, #1945 |
+| Frontend client machines | nothing; `state-vocabularies.test.ts` pins the server vocabularies they read, not their own states | [conventions](conventions.md), "State vocabularies"; named in "Census 2 (2026-11-08)" | #1940, #1944, #1945 |
 
 ## Census 2 (2026-11-08)
 
