@@ -8,6 +8,7 @@ import pytest
 
 from app.core.layout_profile.matching import Known, Matches, match
 from app.core.layout_profile.proposer import propose_sheet
+from app.core.layout_profile.refusal import LayoutRefusal
 from app.core.layout_profile.sniff import read_sheet
 from app.core.layout_profile.workbook_proposer import propose_workbook
 from app.core.layout_profile.workbook_survey import survey_workbook
@@ -58,10 +59,17 @@ def filename(layout: Layout) -> str:
 
 
 def matched(data: bytes, layout: Layout, known: list[Known]) -> Matches:
-    """Match a file to reviewed layouts with the draft an inspection would give it."""
+    """Match a file to reviewed layouts with the draft an inspection would give it.
+
+    A delimited file the proposer finds no table in is matched exactly only, as an
+    inspection that refuses the draft matches it.
+    """
     if layout in WORKBOOK_LAYOUTS:
         survey = survey_workbook(data)
         drafted = propose_workbook(data, survey, None, None)
         return match(data, known, survey=survey, draft=drafted.table, proposal=drafted.proposal)
-    draft = read_sheet(data)
+    try:
+        draft = read_sheet(data)
+    except LayoutRefusal:
+        return match(data, known)
     return match(data, known, draft=draft, proposal=propose_sheet(draft))

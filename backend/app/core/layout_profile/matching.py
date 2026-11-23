@@ -122,9 +122,9 @@ def _exact_delimited[Key: Hashable](
         lines = text.lines(container.encoding)
         if lines is None:
             continue
-        found = _holding(lines, container, {item.layout.header.find for item in group})
+        found = _holding(lines, container, {item.layout.read_header() for item in group})
         for item in group:
-            if item.layout.header.find not in found:
+            if item.layout.read_header() not in found:
                 continue
             found_signature = _confirmed(item, partial(read_table, data, item.layout, container))
             if found_signature is not None:
@@ -217,7 +217,7 @@ def match[Key: Hashable](
     drafted = settled_columns(proposal)
     sheet = draft.container.sheet if isinstance(draft.container, WorkbookContainer) else None
     for item in known:
-        if item.key in exact or not _reads_draft(item, draft, text):
+        if item.key in exact or item.layout.blocks or not _reads_draft(item, draft, text):
             continue
         if _holds_a_reading(item.layout, draft.header):
             matches.partial[item.key] = adapt(item.layout, draft.header, drafted, sheet)

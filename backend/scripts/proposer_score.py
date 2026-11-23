@@ -36,8 +36,8 @@ from tests.layout_profile_fixtures import (
 
 PREVIEW_DIR = Path(__file__).resolve().parents[1] / "sample-data" / "v3" / "company_history_preview"
 _COUNTED = ("right", "wrong", "open", "asked", "answerable")
-# The proposer drafts no series label.
-UNDRAFTED = frozenset({Layout.VESSELS_SIDE_BY_SIDE})
+# The proposer drafts no series label and no blocks.
+UNDRAFTED = frozenset({Layout.VESSELS_SIDE_BY_SIDE, Layout.VESSEL_BLOCKS})
 
 
 def file_scores(data: bytes, layout: Layout, profiles: list[LayoutProfile]) -> list[Score]:

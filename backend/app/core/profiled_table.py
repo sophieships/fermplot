@@ -87,7 +87,7 @@ def _too_wide(
 
 def _unstorable(profile: LayoutProfile, result: ParseResult) -> LayoutRefusal | None:
     """Return the refusal of the first record its channel cannot store, if any."""
-    find = profile.header.find
+    find = profile.read_header()
     tag = next(iter(profile.positions("tag")), None)
     unit_column = next(iter(profile.positions("unit")), None)
     header_row = result["metadata"]["accounting"]["header_row"]
