@@ -13,8 +13,9 @@ the platform runner, `run_platform_command`. Its rules are in
 A metric is a quantity that a lab measures on a run, such as glucose by HPLC. Each
 metric is one row of `measurement_types`.
 
-- The `code` names the metric in every API, plan and export. It is unique in the
-  deployment, and no workspace has its own codes. Examples: `glucose`, `od_600`.
+- The `code` is the stable public name of the metric. It is unique in the deployment,
+  and no workspace has its own codes. Examples: `glucose`, `od_600`. Scientific
+  specifications and pilot catalog plans select a metric by its UUID.
 - The display name (`name`) describes the metric. Two metrics can have the same display
   name.
 - Four qualifier fields tell such metrics apart: `method`, `basis`, `wavelength` and
@@ -27,14 +28,17 @@ metric is one row of `measurement_types`.
   a code that exists with `409`.
 - A metric edit leaves `code`, `is_active` and `data_type` unchanged
   (`_PROTECTED_FIELDS`). fermPlot never rewrites an existing code.
-- A metric has one row and no version graph. Each observation records the metric and its
-  `current_version` at the time of the write (`measurement_type_version`). A later edit
-  changes neither field on the observation.
+- A metric has one row and no version graph. Each observation records the metric and a
+  metric version (`measurement_type_version`). Normalization records the
+  `current_version` at the time of the write. A manual assay result records the
+  version that its request names, or the current one when the request names none. A
+  later edit changes neither field on the observation.
 
 Reads select observations by metric code (`stored_channel_statement`,
 `services/channel_fetch.py`). That works only because the code is unique in the
-deployment. Reads ignore `is_active` and `is_reviewed`, so a deactivated metric keeps its
-data visible.
+deployment. These reads ignore `is_active` and `is_reviewed`, so a deactivated metric
+keeps its data visible. The metric list (`GET /api/metrics`) leaves out inactive
+metrics unless the request asks for them.
 
 ## Catalog changes
 
@@ -44,6 +48,9 @@ data visible.
 - The snapshot holds the sub-metric links, as child code and priority. Thus a change to
   the links alone shows in the history.
 - Each edit also adds one entry to the audit trail with the definition before and after.
+- `GET /api/metrics/{code}` returns the `version` of the current definition.
+  `GET /api/metrics/{code}/history` returns the earlier definitions of that metric,
+  newest version first.
 - `DELETE /metrics/{code}` sets `is_active` to false. `POST /metrics/{code}/review` sets
   `is_reviewed` to true. Neither flag moves back.
 - The metric resolver, a metric mapping edit and a sub-metric link accept only an active
@@ -64,11 +71,14 @@ keeps the edit of a platform admin.
 Ingestion of a workspace file never creates or changes a metric. Each reader resolves
 its columns with `allow_metric_creation=False` (`core/csv_processor.py`).
 
-- Only the metric resolver binds a column to a metric (`resolve_column`,
+- For a column with no kept mapping and no channel rule ("Channel rules"), only the
+  metric resolver binds the column to a metric (`resolve_column`,
   `services/column_resolution.py`). It compares the column header, without its unit,
   with the code, the display name and the alternative names of each active metric.
-- A header that equals the code of a metric only after fermPlot reformats it binds no
-  metric. Ingestion never changes the unit, the ranges or the quality rules of a metric.
+- The resolver binds one exact match. With no exact match, it binds the only metric
+  whose similarity score is 90 or more. Two or more such metrics bind none.
+- The review slug that fermPlot makes from a header binds no metric by itself. Ingestion
+  never changes the unit, the ranges or the quality rules of a metric.
 - The resolver ignores the qualifier fields. Two active metrics with the same name or
   alternative name make a header ambiguous, and the column binds no metric.
 - A column that binds no metric gets a metric mapping with no metric. Ingestion keeps its
@@ -188,6 +198,9 @@ that unit. Ingestion and the assay writes read it through `UnitResolver.canonica
 - A `default_unit_id` that the catalog no longer holds leaves the reading in its source
   unit and `suspect`. Its `norm_metadata.unit_normalization_error` names the missing
   unit, and the job goes on.
+- A converted reading keeps the number that the source reported and its resolved source
+  unit beside the converted value and unit (`original_value`, `original_unit_id`; on a
+  channel row, `source_value` and `source_unit_id`).
 - A converted reading records `norm_metadata.conversion_rule`: the ratios of both
   chains as text, such as `"°F[5/9,-160/9]>°C|°C"`. A later correction of a ratio can
   thus find the readings that the old ratio produced.
@@ -202,8 +215,11 @@ say that g/L/h is the change of g/L in one hour.
   refer to `units` with `RESTRICT`.
 - A row means the numerator difference per one native hour. A null numerator means
   inverse hours. A unit with no row has no known rate.
-- The output is an existing root unit. The numerator differs from the output and has no
-  rate row of its own (`validate_rate_units`, `services/scientific_rate_units.py`).
+- The output is an existing root unit with factor one and offset zero. The numerator
+  differs from the output and has no rate row of its own (`validate_rate_units`,
+  `services/scientific_rate_units.py`).
+- A write to the table and an edit of a unit take the same catalog lock. Each checks
+  the rate rows again before it commits.
 - fermPlot never reads a rate from a unit symbol or from `unit_type`.
 - The table holds no conversion. Products, powers, a rate of a rate and other unit algebra
   are outside its scope.
@@ -310,10 +326,13 @@ The mapping API reports it.
 
 ### Absent units
 
-A pilot catalog plan decides whether fermPlot uses the canonical unit of a metric for a
-channel with no unit. The active plan says `absent_unit: adopt_canonical` for that
-metric. The channel must also pass the mapping check. That check withholds a mapping
-that came from neither an exact match nor a channel rule, unless a person confirmed it.
+Normalization can store the canonical unit of the metric for a channel with no unit, and
+it records that assumption. A run read shows those readings only when the active pilot
+catalog plan says `absent_unit: adopt_canonical` for that metric and canonical unit.
+The readings need no reprocess when a plan becomes active
+(`backend/tests/test_absent_unit_admission.py`). The channel must also pass the mapping
+check and the unit evidence check. The mapping check withholds a mapping that came from
+neither an exact match nor a channel rule, unless a person confirmed it.
 
 - For any other metric, the eligibility check withholds such readings as
   `reported_unit_missing` (`services/stored_channel_eligibility.py`).
@@ -327,12 +346,13 @@ that came from neither an exact match nor a channel rule, unless a person confir
 The assay writes check the unit of each assay result against the canonical unit of its
 metric.
 
-- fermPlot refuses a unit whose root differs from the root of the canonical unit, with
-  `assay_unit_incompatible`. The refusal names the row, the metric, the unit and the
+- fermPlot refuses a known unit whose root differs from the root of the canonical unit,
+  with `assay_unit_incompatible`. The refusal names the metric, the unit and the
   canonical unit.
-- The assay file path checks each parsed row before it writes a sample or an assay
-  result. Thus a file with one bad row leaves the run unchanged.
-- The manual API returns `422` with the same code.
+- Assay file ingestion makes this check on each parsed row before it writes a sample or
+  an assay result. Its refusal also names the row. Thus a file with one such row leaves
+  the run unchanged. It handles an unknown analyte or unit later, row by row.
+- The manual API returns `422` with the same code for a numeric result.
 - A metric with no canonical unit accepts any unit and converts nothing.
 
 `assay_results.canonical_value_numeric` and `canonical_unit_id` hold the value in the
@@ -351,13 +371,15 @@ The assay read APIs return both values and `canonical_status`
 | `unconvertible` | the metric has a canonical unit, and the result has no canonical value |
 
 Only `unconvertible` is a defect, and the overlay excludes only those assay results for
-that reason. A write refuses an incompatible unit, so only an older assay result can be
-`unconvertible`.
+that reason. A write refuses an incompatible unit. So `unconvertible` marks an assay
+result from before that check, or one whose metric got its canonical unit later.
 
-A run read withholds an assay result whose metric has no canonical unit, as
-`canonical_unit_missing` (`run_assay_ineligibility_reason`,
-`services/scientific_eligibility.py`). The run page draws each other assay result at its
-canonical value. Its series descriptor names the canonical unit.
+A run read applies its reasons in this order (`run_assay_ineligibility_reason`,
+`services/scientific_eligibility.py`): no acquisition, no canonical unit
+(`canonical_unit_missing`), another unit evidence reason, then `result_censored`. The
+check for a canonical unit takes the unit that the result stores before the current
+default of the metric. The run page draws each eligible assay result at its canonical
+value. Its series descriptor names the canonical unit.
 
 ### Censored assay results
 
@@ -379,8 +401,9 @@ fermPlot stores a censored assay result and never uses it as a number.
 - The assay read APIs return it with its `censoring`.
 - Run reads, run exports and input resolution withhold it as `result_censored`
   (`run-data.md`, `scientific-specifications.md`).
-- A run read returns it apart from the eligible assay results. A plot draws it at its
-  bound with the open censored marker.
+- A run read returns it apart from the eligible assay results, when censoring is its only
+  reason and the request selects its quality. A plot draws it at its bound with the
+  open censored marker.
 - Text shows a censored value as its bound behind the sign, `< 10.04` or `> 0.264`, in
   the number format of a measured value.
 - The run export's `assays.csv` has a `censoring` column: `left`, `right` or empty.
@@ -401,7 +424,9 @@ the unit that a person chose.
   the request names. Neither the web client nor the local MCP adapter sends one.
 - An edit that changes neither records the method that its request names. A reprocess
   then resolves it again, unless a person confirmed it or its method is `manual`.
-- An edit that names a unit records `resolved` and that unit.
+- An edit that names a unit records `resolved` and that unit. An edit that names the
+  default unit that fermPlot assumed also records `resolved` and `manual`, although the
+  unit ID stays the same.
 - An edit can name only an active metric and a unit of the catalog.
 - fermPlot refuses to confirm a mapping with no metric (`422 mapping_unresolved`).
 
@@ -409,9 +434,10 @@ A restore of a mapping snapshot keeps the `unit_resolution` of the snapshot. A s
 with no state keeps the current state when that state fits the restored unit. Otherwise
 the restore records `resolved` for a unit and `absent` for none (`restore_mapping_state`).
 
-A change of the metric of a channel is a curation by a scientist (`remap_metric`,
-`services/curation/remap_handler.py`). It sets the mapping to `manual` and confirmed,
-then reprocesses the source. It makes no override on a reading. Its audit entry gives
+A technician can change the metric of a mapping with the edit above, and the change
+applies at the next reprocess. A scientist can change it with a curation
+(`remap_metric`, `services/curation/remap_handler.py`). The curation sets the mapping
+to `manual` and confirmed, then reprocesses the source. It makes no override on a reading. Its audit entry gives
 `affected_counts`, as stated in "Mapping review".
 
 ## Channel rules
@@ -429,8 +455,9 @@ names the metric and unit of the rule, `resolved`, with confidence 100.
 
 - A `profile` mapping is neither confirmed nor `manual`. A reprocess deletes it, and
   normalization writes it again from the pinned revision.
-- A person can confirm or edit a `profile` mapping. A reprocess then keeps it as any
-  other.
+- A person can confirm a `profile` mapping, or make an edit that changes its metric or
+  unit. A reprocess then keeps it as any other. An edit that changes neither leaves it
+  `profile`.
 - No edit can name `profile`. An edit that moves a mapping off `profile` clears its
   `ignore_reason`.
 
@@ -478,7 +505,8 @@ The panel offers no Confirm on an unconfirmed `profile` mapping. It shows the ma
 binding with the revision. A confirmed mapping stays, so a confirmation would keep this
 binding after a later revision changes the rule. The metric and unit pickers stay.
 
-- A pick of the unit that the mapping already has offers no Confirm either.
+- On a `profile` mapping, a pick of the unit that the mapping already has offers no
+  Confirm either.
 - A different metric or unit records `manual`, as any edit does.
 
 `source_data_context` summarizes the channel rows (`measurement_channels`) of the
@@ -514,8 +542,10 @@ Metric identity says which quantity an observation is. Series identity says whic
 plotted line an observation belongs to.
 
 - One series holds the observations of one acquisition of one run, with one metric, one
-  unit and one coordinate frame. Observations that differ in any of these belong to
-  different series.
+  recorded metric version, one unit and one coordinate view. Observations that differ
+  in any of these belong to different series.
+- A plot can draw several acquisitions of manual assay results with one marker group.
+  Each acquisition keeps its own series.
 - One metric can give several series on one run. That is the correct result for data in
   several units or frames.
 - fermPlot never merges two series implicitly. The same metric code is no merge policy.
@@ -526,13 +556,20 @@ plotted line an observation belongs to.
   converted readings to the canonical unit, so those readings share one unit.
 
 `run-data.md` states the `series_id`, the descriptor and the `unit_mismatch` warning.
-`run-comparison.md` states how a comparison handles several units.
+`run-comparison.md` states how the comparison API handles several units. The comparison
+page has two unit modes (`frontend/src/features/comparison/lib/compare-cohort.ts`):
+
+- Warn draws each unit of a metric in its own panel.
+- Strict keeps the unit that most series have, and names each series that it leaves out.
+- A summary cell shows a value only when the run has exactly one series of the metric.
+- No client converts a value.
 
 ## Historical canonical adoption
 
 An operator can give metrics a canonical unit and convert the existing assay results in
 one transaction (`db/adopt_canonical_units.py`). The operator writes a plan that names
-the unit of each metric. A null unit keeps a metric with no canonical unit.
+the unit of each metric. A null unit leaves a metric that has no canonical unit as it
+is. The adoption refuses a `replaces` entry with a null unit.
 
 - The adoption keeps reported values, sample identities and source links unchanged.
 - Each changed run gets a new data revision and an audit entry in its workspace.
