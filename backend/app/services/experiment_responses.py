@@ -16,7 +16,7 @@ from app.models.domain import (
     MeasurementType,
     Unit,
 )
-from app.schemas.scientific_specs import ScientificSpecV1
+from app.schemas.scientific_specs import ScientificSpecV1, dimensionless_pointer
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.experiment_design import (
     _batch_error,
@@ -162,7 +162,11 @@ def edit_responses(db: Session, context: CommandContext, experiment_id: UUID) ->
         # The command body is the unset-excluded request; the stored spec is the effective
         # specification with every default applied.
         if item.get("spec") is not None:
-            spec = ScientificSpecV1.model_validate(item["spec"]).model_dump(mode="json")
+            parsed = ScientificSpecV1.model_validate(item["spec"])
+            pointer = dimensionless_pointer(parsed)
+            if pointer is not None:
+                _batch_error(f"/responses/{index}/spec{pointer}", "dimensionless_unsupported")
+            spec = parsed.model_dump(mode="json")
         else:
             assert previous is not None, "a new response carries its spec"
             spec = previous.spec

@@ -13,6 +13,7 @@ import { newIdempotencyKey } from '@/lib/api/idempotency';
 import type { DesignBatch } from '@/lib/validation/experiment-design.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { designFieldLabels } from '../lib/design-utils';
+import { DIMENSIONLESS_UNSUPPORTED } from '../lib/response-drafts';
 
 const ErrorDetailSchema = z.object({
   code: z.string(),
@@ -58,6 +59,7 @@ const diagnosticMessages: Record<string, string> = {
   response_scale_immutable: 'An existing response cannot change its analysis scale.',
   metric_unknown: 'Choose a metric from the current catalog.',
   unit_unknown: 'Choose a unit from the current catalog.',
+  dimensionless_unsupported: DIMENSIONLESS_UNSUPPORTED,
 };
 
 type PendingCommand<TBody> = {

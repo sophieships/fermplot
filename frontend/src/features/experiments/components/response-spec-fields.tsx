@@ -274,9 +274,7 @@ export function ResponseSpecFields({
             onChange={(event) => set('outputChoice', event.target.value)}
           >
             <option value="">Choose a unit</option>
-            {!isRate && <option value="dimensionless">Dimensionless</option>}
             {draft.outputChoice &&
-              draft.outputChoice !== 'dimensionless' &&
               !outputUnits.some((unit) => unit.id === draft.outputChoice) && (
                 <option value={draft.outputChoice}>
                   {units.find((unit) => unit.id === draft.outputChoice)?.symbol ??

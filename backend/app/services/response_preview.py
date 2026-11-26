@@ -35,7 +35,7 @@ from app.schemas.response_preview import (
     ResponsePreview,
     ResponsePreviewRequest,
 )
-from app.schemas.scientific_specs import ScientificSpecV1
+from app.schemas.scientific_specs import ScientificSpecV1, dimensionless_pointer
 from app.services.experiment_responses import canonical_spec_digest
 from app.services.experiments import visible_experiment
 from app.services.jobs import NewJob, enqueue_unreceipted, request_cancel
@@ -151,12 +151,19 @@ def admit_preview(
     release frees it.
 
     Raises:
-        Refusal: 429 when the workspace or principal preparation limits are exhausted, or
-            409 when the active plan is absent or does not cover this specification.
+        Refusal: 422 when the specification declares a dimensionless identity, 429 when
+            the workspace or principal preparation limits are exhausted, or 409 when the
+            active plan is absent or does not cover this specification.
     """
     require_capability_enabled("responses")
     workspace_id = active_workspace(actor).id
     assert_live_workspace_authority(db, actor, "scientist")
+    pointer = dimensionless_pointer(request.spec)
+    if pointer is not None:
+        raise Refusal(
+            RefusalKind.INVALID, "dimensionless_unsupported", headers=NO_STORE,
+            pointer=f"/spec{pointer}",
+        )
     try:
         admission = admit_preparation(
             db,

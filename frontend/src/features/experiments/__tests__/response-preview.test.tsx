@@ -338,7 +338,7 @@ describe('Response preview request', () => {
     const user = await openWithRun([incomplete]);
     expect(screen.getByRole('button', { name: 'Preview on this run' })).toBeDisabled();
     expect(screen.getByRole('alert')).toHaveTextContent(
-      'Choose an output unit or declare the value dimensionless.'
+      'Choose an output unit.'
     );
     await user.click(screen.getByRole('button', { name: 'Preview on this run' }));
     expect(responsePreviewAPI.preview).not.toHaveBeenCalled();
@@ -489,6 +489,7 @@ describe('Response preview refusals', () => {
     [413, 'preview_payload_too_large', 'larger than a preview returns'],
     [413, 'preview_request_too_large', 'larger than the 64 KiB a preview accepts'],
     [422, 'preview_validation_failed', 'The server refused this draft definition.'],
+    [422, 'dimensionless_unsupported', 'No approved plan covers a dimensionless value.'],
     [500, 'preview_internal_error', 'The preview returned no result.'],
   ])('names the %s refusal %s in words', async (status, code, text) => {
     refuse(status, { code });

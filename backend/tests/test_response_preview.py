@@ -274,11 +274,25 @@ def test_a_specification_the_trusted_plan_does_not_cover_is_refused_before_dispa
     metric = _post(previewable, spec=unapproved)
     assert metric.status_code == 409
     assert metric.json()["detail"] == {"code": "metric_not_approved"}
-    dimensionless = _spec(previewable.catalogue)
-    dimensionless["output"] = {"unit_id": None, "dimensionless": True}
-    conversion = _post(previewable, spec=dimensionless)
+    unapproved_unit = _spec(previewable.catalogue)
+    unapproved_unit["output"] = {"unit_id": str(uuid4())}
+    conversion = _post(previewable, spec=unapproved_unit)
     assert conversion.status_code == 409
     assert conversion.json()["detail"] == {"code": "output_conversion_not_approved"}
+    assert _rows(previewable.engine, Job) == 0
+    assert _rows(previewable.engine, ScientificPreparationAdmission) == 0
+
+
+@pytest.mark.integration
+def test_a_dimensionless_specification_is_refused_before_admission(previewable):
+    dimensionless = _spec(previewable.catalogue)
+    dimensionless["output"] = {"unit_id": None, "dimensionless": True}
+    refused = _post(previewable, spec=dimensionless)
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["detail"] == {
+        "code": "dimensionless_unsupported", "pointer": "/spec/output/dimensionless",
+    }
+    assert refused.headers["Cache-Control"] == "private, no-store"
     assert _rows(previewable.engine, Job) == 0
     assert _rows(previewable.engine, ScientificPreparationAdmission) == 0
 

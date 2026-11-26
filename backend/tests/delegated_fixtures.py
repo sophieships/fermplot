@@ -43,6 +43,7 @@ SECOND_RUN = UUID("00000000-0000-0000-0000-0000000005a2")
 STUDY = UUID("00000000-0000-0000-0000-0000000005e1")
 METRIC = UUID("00000000-0000-0000-0000-0000000005c1")
 METRIC_CODE = "delegated_probe_metric"
+METRIC_UNIT = UUID("00000000-0000-0000-0000-0000000005c2")
 
 
 def _sign_in(client, email: str) -> None:
@@ -82,7 +83,7 @@ def delegated(guarded_database, monkeypatch):
         )
         db.add(Experiment(id=STUDY, workspace_id=DEVELOPMENT_SANDBOX_ID, name="Probe study"))
         unit = Unit(
-            id=uuid4(), symbol="dpm", name="Delegated probe unit", unit_type="concentration"
+            id=METRIC_UNIT, symbol="dpm", name="Delegated probe unit", unit_type="concentration"
         )
         db.add(unit)
         db.flush()
