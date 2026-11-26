@@ -948,9 +948,10 @@ class TestRunEndpointsWithMocks:
         assert not_modified.status_code == 304
         assert not_modified.headers["etag"] == wire_response.headers["etag"]
 
-    def test_get_run_data_aggregates_variables(self):
+    def test_get_run_data_aggregates_variables(self, monkeypatch: pytest.MonkeyPatch):
         from app.api.endpoints.runs import get_run_data
 
+        monkeypatch.setenv("IMAGE_TAG", "sha-test")
         mock_db = MagicMock()
         mock_run = self._create_mock_run()
 
@@ -1019,6 +1020,7 @@ class TestRunEndpointsWithMocks:
             quality=None,
             rev="0",
             catalog="a" * 64,
+            release="sha-test",
             actor=self.actor,
             db=mock_db,
         )

@@ -93,6 +93,7 @@ export function RunTabs({ run, activeTab, onTabChange, events, onRunDataChanged 
           dataRevision={run.data_revision}
           runName={run.name}
           catalogFingerprint={run.catalog_fingerprint}
+          serverRelease={run.server_release}
           onDataRevisionObserved={onRunDataChanged}
         />
       </TabsContent>

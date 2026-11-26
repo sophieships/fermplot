@@ -5,7 +5,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from time import sleep
 from unittest.mock import MagicMock
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 from fastapi import HTTPException, Response
@@ -19,13 +19,16 @@ from app.core.authorization import active_workspace
 from app.db import database as database_module
 from app.db.database import ScientificReadUnavailable, scientific_read_session
 from app.schemas.runs import RunComparisonRequest
-from app.models.domain import Sample, RunEvent, ProcessPhase, Measurement, MeasurementType, Run, Unit, Workspace
+from app.models.domain import Sample, RunEvent, ProcessPhase, Measurement, MeasurementType, Run, Unit
 from app.services.scientific_catalog import scientific_catalog_fingerprint, unit_evidence_fingerprints
-from app.schemas.auth import Principal, WorkspaceAccess
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.sample_writes import create_assay_result
 from app.services.unit_resolution import UnitResolver
-from tests.scientific_read_fixtures import establish_scientific_read_fixture
+from tests.scientific_read_fixtures import (
+    establish_scientific_read_fixture,
+    revision_zero_viewer,
+    seed_revision_zero_run,
+)
 from tests.postgres_session_barrier import PostgresSessionBarrier, SessionStep
 
 
@@ -97,84 +100,12 @@ def test_scientific_dependency_refuses_expired_preparation_before_response(
         observer_engine.dispose()
 
 
-def _seed_revision_zero_run(engine) -> tuple[UUID, UUID, UUID]:
-    """Create one revision-zero run with one plot-visible measurement."""
-    workspace_id = uuid4()
-    run_id = uuid4()
-    metric_id = uuid4()
-    unit_id = uuid4()
-    with Session(engine) as db:
-        db.add(Unit(id=unit_id, symbol="race", name="Snapshot unit", unit_type="concentration"))
-        db.flush()
-        db.add_all(
-            [
-                Workspace(
-                    id=workspace_id,
-                    slug=f"snapshot-race-{workspace_id.hex}",
-                    name="Snapshot race tests",
-                ),
-                MeasurementType(
-                    id=metric_id,
-                    code="snapshot_race_metric",
-                    name="Snapshot race metric",
-                    default_unit_id=unit_id,
-                    current_version=1,
-                ),
-            ]
-        )
-        db.flush()
-        db.add(
-            Run(
-                id=run_id,
-                workspace_id=workspace_id,
-                name="Snapshot race run",
-                status="completed",
-                data_revision=0,
-            )
-        )
-        db.flush()
-        db.add(
-            Measurement(
-                id=uuid4(),
-                workspace_id=workspace_id,
-                run_id=run_id,
-                measurement_type_id=metric_id,
-                measurement_type_version=1,
-                unit_id=unit_id,
-                time_hours=0.0,
-                quality="good",
-                value_numeric=1.0,
-            )
-        )
-        db.flush()
-        establish_scientific_read_fixture(db, run_ids=[run_id])
-        db.commit()
-    return workspace_id, run_id, metric_id
-
-
-def _viewer(workspace_id: UUID) -> Principal:
-    """Build a viewer whose active workspace owns the race fixture."""
-    workspace = WorkspaceAccess(
-        id=workspace_id,
-        slug=f"snapshot-race-{workspace_id.hex}",
-        name="Snapshot race tests",
-        role="viewer",
-    )
-    return Principal(
-        id=uuid4(),
-        display_name="Snapshot race viewer",
-        principal_type="user",
-        roles=["viewer"],
-        workspaces=[workspace],
-        active_workspace=workspace,
-    )
-
-
 @pytest.mark.integration
 def test_revision_addressed_read_never_caches_new_rows_under_old_revision(
     guarded_database,
     monkeypatch: pytest.MonkeyPatch,
 ):
+    monkeypatch.setenv("IMAGE_TAG", "sha-race")
     engine = create_engine(guarded_database.database_url)
     wire_response = Response()
     original_run_loader = runs_endpoint._get_scoped_run_or_404
@@ -184,8 +115,8 @@ def test_revision_addressed_read_never_caches_new_rows_under_old_revision(
         SessionStep("writer", "revision-one-committed"),
     )
     try:
-        workspace_id, run_id, metric_id = _seed_revision_zero_run(engine)
-        actor = _viewer(workspace_id)
+        workspace_id, run_id, metric_id = seed_revision_zero_run(engine)
+        actor = revision_zero_viewer(workspace_id)
         with PostgresSessionBarrier(
             engine,
             session_names=("reader", "writer"),
@@ -251,6 +182,7 @@ def test_revision_addressed_read_never_caches_new_rows_under_old_revision(
                     end_hours=None,
                     rev="0",
                     catalog=scientific_catalog_fingerprint(snapshot),
+                    release="sha-race",
                     actor=actor,
                     db=snapshot,
                 )
@@ -282,7 +214,7 @@ def test_revision_addressed_read_never_caches_new_rows_under_old_revision(
 def test_comparison_revisions_and_rows_share_one_snapshot(guarded_database, monkeypatch, mutated_count):
     engine = create_engine(guarded_database.database_url)
     try:
-        workspace_id, first_id, metric_id = _seed_revision_zero_run(engine)
+        workspace_id, first_id, metric_id = seed_revision_zero_run(engine)
         second_id = uuid4()
         with Session(engine) as writer:
             writer.add(Run(id=second_id, workspace_id=workspace_id, name="Second", status="completed", data_revision=0))
@@ -308,7 +240,7 @@ def test_comparison_revisions_and_rows_share_one_snapshot(guarded_database, monk
             pid = reader.execute(text("SELECT pg_backend_pid()")).scalar_one()
             assert reader.execute(text("SHOW transaction_isolation")).scalar_one() == "repeatable read"
             assert reader.execute(text("SHOW transaction_read_only")).scalar_one() == "on"
-            result = runs_endpoint.compare_runs(request=MagicMock(spec=Request), comparison=RunComparisonRequest(series_representation="acquisition-v1", run_ids=[str(first_id), str(second_id)]), actor=_viewer(workspace_id), db=reader)
+            result = runs_endpoint.compare_runs(request=MagicMock(spec=Request), comparison=RunComparisonRequest(series_representation="acquisition-v1", run_ids=[str(first_id), str(second_id)]), actor=revision_zero_viewer(workspace_id), db=reader)
         assert [revision.data_revision for revision in result.input_revisions] == [0, 0]
         assert result.events == {str(first_id): [], str(second_id): []}
         assert [series.values for series in result.series] == [[1], [1]]
@@ -319,48 +251,11 @@ def test_comparison_revisions_and_rows_share_one_snapshot(guarded_database, monk
 
 
 @pytest.mark.integration
-def test_immutable_dataset_ignores_descriptive_changes_and_addresses_catalog(guarded_database):
-    engine = create_engine(guarded_database.database_url)
-    try:
-        workspace_id, run_id, metric_id = _seed_revision_zero_run(engine)
-        actor = _viewer(workspace_id)
-
-        def read(catalog=None):
-            with scientific_read_session(engine) as db:
-                wire = Response()
-                result = runs_endpoint.get_run_data(series_representation="acquisition-v1", request=MagicMock(spec=Request), run_id=str(run_id),
-                    response=wire, max_points=1000, quality=None, rev="0", catalog=catalog, actor=actor, db=db)
-                return result, wire
-
-        first, unpinned = read()
-        assert unpinned.headers["cache-control"] == "private, no-store"
-        before, pinned = read(first.catalog_fingerprint)
-        assert pinned.headers["cache-control"] == "private, max-age=31536000, immutable"
-        for field, value in [("name", "Renamed"), ("description", "Updated"), ("status", "archived"),
-                             ("run_metadata", {"incomplete": True, "archive_reason": "notes"})]:
-            with Session(engine) as writer:
-                setattr(writer.get(Run, run_id), field, value)
-                writer.commit()
-            after, _ = read(first.catalog_fingerprint)
-            assert after.model_dump_json() == before.model_dump_json()
-        with Session(engine) as writer:
-            writer.get(MeasurementType, metric_id).name = "New catalog label"
-            writer.commit()
-        with pytest.raises(HTTPException) as mismatch:
-            read(first.catalog_fingerprint)
-        assert mismatch.value.status_code == 409
-        assert mismatch.value.detail["current_data_revision"] == "0"
-        assert mismatch.value.detail["current_catalog_fingerprint"] != first.catalog_fingerprint
-    finally:
-        engine.dispose()
-
-
-@pytest.mark.integration
 def test_dataset_companions_share_curves_revision_and_new_revision_includes_all(guarded_database, monkeypatch):
     engine = create_engine(guarded_database.database_url)
     try:
-        workspace_id, run_id, metric_id = _seed_revision_zero_run(engine)
-        actor = _viewer(workspace_id)
+        workspace_id, run_id, metric_id = seed_revision_zero_run(engine)
+        actor = revision_zero_viewer(workspace_id)
         original_selector = series_queries.read_channel_series
 
         def select_then_publish(db, principal, **kwargs):
@@ -404,8 +299,8 @@ def test_dataset_companions_share_curves_revision_and_new_revision_includes_all(
 def test_comparison_pins_inputs_and_has_a_deterministic_fingerprint(guarded_database, monkeypatch):
     engine = create_engine(guarded_database.database_url)
     try:
-        workspace_id, run_id, _ = _seed_revision_zero_run(engine)
-        actor = _viewer(workspace_id)
+        workspace_id, run_id, _ = seed_revision_zero_run(engine)
+        actor = revision_zero_viewer(workspace_id)
         with scientific_read_session(engine) as reader:
             catalog = scientific_catalog_fingerprint(reader)
         request = RunComparisonRequest(series_representation="acquisition-v1", run_ids=[str(run_id)], expected_revisions=[

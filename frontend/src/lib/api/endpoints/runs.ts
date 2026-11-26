@@ -119,6 +119,7 @@ export interface RunDataParams {
   series_representation?: typeof SERIES_REPRESENTATION;
   catalog?: string;
   rev?: DataRevision;
+  release?: string;
   max_points?: number;
   quality?: string;
   metrics?: readonly [string, ...string[]];

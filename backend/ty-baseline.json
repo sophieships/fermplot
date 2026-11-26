@@ -1699,6 +1699,14 @@
         "lineCount": 1
       }
     ],
+    "app/services/run_detail.py": [
+      {
+        "rule": "invalid-argument-type",
+        "startColumn": 8,
+        "endColumn": 35,
+        "lineCount": 1
+      }
+    ],
     "app/services/run_temporal_boundaries.py": [
       {
         "rule": "invalid-argument-type",
@@ -2002,12 +2010,6 @@
         "rule": "invalid-argument-type",
         "startColumn": 28,
         "endColumn": 98,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 8,
-        "endColumn": 35,
         "lineCount": 1
       }
     ],

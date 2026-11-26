@@ -70,7 +70,7 @@ export function useRunData(
   runId: string,
   dataRevision: DataRevision,
   params: Omit<RunDataSelection, 'rev'> = {},
-  onRevisionMismatch?: (dataRevision: DataRevision, catalogFingerprint?: string) => void
+  onRevisionMismatch?: (dataRevision?: DataRevision, catalogFingerprint?: string) => void
 ): UseRunDataResult {
   const { scopeKey } = useCurrentUser();
   const selection: RunDataSelection = {
@@ -84,7 +84,14 @@ export function useRunData(
     } catch (error) {
       if (isAPIError(error) && error.status === 409) {
         const mismatch = problemDetail(error.body, RevisionMismatchDetailSchema);
-        if (mismatch !== null) {
+        // Both identities the client sent are current, so the server release changed;
+        // only a fresh run detail record names the new one.
+        if (
+          mismatch?.current_data_revision === read.rev &&
+          mismatch.current_catalog_fingerprint === read.catalog
+        ) {
+          onRevisionMismatch?.();
+        } else if (mismatch !== null) {
           onRevisionMismatch?.(
             mismatch.current_data_revision as DataRevision,
             mismatch.current_catalog_fingerprint

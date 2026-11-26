@@ -56,7 +56,7 @@ from app.services.scientific_catalog import (
     unit_evidence_fingerprints,
 )
 from app.services.scientific_eligibility import run_assay_ineligibility_reason
-from app.services.series_queries import run_detail_read
+from app.services.run_detail import run_detail_read
 
 logger = logging.getLogger(__name__)
 

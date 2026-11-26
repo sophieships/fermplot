@@ -5,6 +5,7 @@
   "status": "completed",
   "has_curated_generation": true,
   "catalog_fingerprint": "catalog-1",
+  "server_release": null,
   "data_revision": "1",
   "timezone": "America/Los_Angeles",
   "origin_ts_utc": "2025-11-02T07:15:00Z",

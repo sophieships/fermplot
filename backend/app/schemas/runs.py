@@ -127,6 +127,7 @@ class RunDetail(BaseModel):
     status: RunStatusValue
     has_curated_generation: bool
     catalog_fingerprint: str
+    server_release: Optional[str] = None
     data_revision: DataRevision
     timezone: Optional[str] = None
     origin_ts_utc: Optional[datetime] = None
