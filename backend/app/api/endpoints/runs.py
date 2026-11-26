@@ -41,6 +41,7 @@ from app.api.refusals import (
 from app.core.commands import optional_idempotency_key, require_idempotency_key
 from app.core.digests import ASCII_COMPACT, canonical_digest, sha256_hex
 from app.core.elapsed import INVALID_RUN_FILTER, validate_hour_window
+from app.core.metric_filter import normalize_metric_filter
 from app.core.performance import performance_phase
 from app.core.quality import (
     DEFAULT_QUALITY_FILTER,
@@ -782,20 +783,7 @@ def get_run_data(
         requested_quality_filter(quality), default=DEFAULT_QUALITY_FILTER
     )
 
-    selected_metrics: list[str] | None = None
-    if metrics is not None:
-        selected_metrics = []
-        seen_metrics: set[str] = set()
-        for raw_metric in metrics:
-            metric = raw_metric.strip()
-            if not metric:
-                raise Refusal(
-                    RefusalKind.INVALID, "invalid_metric_filter",
-                    message="metrics entries must not be blank",
-                )
-            if metric not in seen_metrics:
-                selected_metrics.append(metric)
-                seen_metrics.add(metric)
+    selected_metrics = normalize_metric_filter(metrics) if metrics is not None else None
 
     validate_hour_window(start_hours, end_hours)
 

@@ -13,7 +13,10 @@ backend schema, and the fixtures in `docs/contracts/fixtures/`.
 - `run_ids` is required, deduplicated in request order, and capped at 12 runs.
 - `metrics` is optional. When provided, values match joined `MeasurementType.code`;
   metadata `variable_name` is only a fallback for legacy rows that cannot be joined
-  safely. When omitted, all returned numeric metrics are included.
+  safely. When omitted, all returned numeric metrics are included. Entries are
+  trimmed and deduplicated in first-occurrence order; a blank entry, including one
+  beside nonblank entries, or an empty list is `422 invalid_metric_filter`, the
+  same rule as run data (`run-data.md`, "Additive filters and validation").
 - `quality` is optional and uses the locked `good`, `suspect`, `bad` vocabulary.
 - `event_anchor` is optional. Under `alignment=relative` it resolves matching
   `event_anchors` for each run and returns `times` measured from that anchor;

@@ -15,6 +15,7 @@ from pydantic import (
 from pydantic.experimental.missing_sentinel import MISSING
 
 from app.core.listing import OffsetPage
+from app.core.metric_filter import normalize_metric_filter
 from app.core.quality import MeasurementQuality
 from app.core.run_event_limits import (
     EVENT_TS_RAW_MAX,
@@ -294,10 +295,7 @@ class RunComparisonRequest(BaseModel):
     def _normalize_metrics(cls, value: Optional[list[str]]) -> Optional[list[str]]:
         if value is None:
             return None
-        normalized = [metric.strip() for metric in value if metric.strip()]
-        if not normalized:
-            raise ValueError("metrics must include at least one metric when provided")
-        return list(dict.fromkeys(normalized))
+        return normalize_metric_filter(value)
 
     @field_validator("event_anchor", "phase_filter", "requested_unit")
     @classmethod
