@@ -13,13 +13,10 @@ from tests.contract_conformance._harness import (
 )
 
 
-def known_artifact_defect(case, response, study, identifiers):
-    """Match pinned refusals and absent-resource conditions for their operations."""
-    if response.status_code not in {202, 404, 409, 422}:
-        return False
+def missing_artifact_target(case, response, study, identifiers):
+    """Return whether a 404 answers a request that names an absent artifact target."""
     key = operation_key(case.operation)
-    body = response.json()
-    if response.status_code == 404 and body == {"detail": {"code": "not_found"}}:
+    if response.status_code == 404 and response.json() == {"detail": {"code": "not_found"}}:
         absent_paths = {
             "GET /api/artifact-materialization-requests/{request_id}": "request_id",
             "GET /api/artifact-materializations/{materialization_id}": "materialization_id",
@@ -59,20 +56,21 @@ def known_artifact_defect(case, response, study, identifiers):
                          for node in _inline_nodes(block) if node.type == "citation"]
                 with Session(study.engine) as db:
                     return any(db.get(ArtifactMaterialization, identity) is None for identity in cited)
+    return False
+
+
+def known_artifact_defect(case, response):
+    """Match the pinned validation refusals the artifact routes do not declare yet."""
+    if response.status_code != 422:
         return False
-    if response.status_code == 202 and key == "POST /api/artifacts" and isinstance(case.body, dict):
-        spec = case.body.get("spec")
-        return case.body.get("preparation") == "async" and isinstance(spec, dict) and body.get("operation") == "artifacts.create" and body.get("status_code") == 202 and isinstance(body.get("result"), dict) and body["result"].get("kind") == "artifact_request"
-    if response.status_code == 422 and body == {"detail": {"code": "invalid_artifact_request"}}:
+    key = operation_key(case.operation)
+    body = response.json()
+    if body == {"detail": {"code": "invalid_artifact_request"}}:
         return key in {"POST /api/artifacts", "POST /api/artifacts/preview",
                        "POST /api/artifacts/{artifact_id}/refresh", "POST /api/artifacts/{artifact_id}/versions"}
-    if response.status_code == 422 and body == {"detail": {"code": "invalid_cursor"}}:
+    if body == {"detail": {"code": "invalid_cursor"}}:
         return key in {"GET /api/artifacts", "GET /api/artifacts/{artifact_id}/versions", "GET /api/artifact-materialization-requests"} and "cursor" in (case.query or {})
-    if response.status_code == 409 and body == {"detail": {"code": "artifact_async_preparation_unsupported"}}:
-        return isinstance(case.body, dict) and case.body.get("preparation") == "async" and (key in {"POST /api/artifacts/{artifact_id}/refresh", "POST /api/artifacts/{artifact_id}/versions"} or (key == "POST /api/artifacts" and isinstance(case.body.get("spec"), dict) and case.body["spec"].get("kind") == "markdown:v1"))
-    if key == "POST /api/artifacts/{artifact_id}/versions" and response.status_code == 409 and body == {"detail": {"code": "artifact_kind_mismatch"}}:
-        return isinstance(case.body, dict) and isinstance(case.body.get("spec"), dict) and case.body["spec"].get("kind") != "markdown:v1" and (case.path_parameters or {}).get("artifact_id") == identifiers["artifact_id"][0]
-    return key == "POST /api/artifact-materialization-requests/{request_id}/cancel" and response.status_code == 409 and body == {"detail": {"code": "artifact_request_terminal"}}
+    return False
 
 
 def validation_case(study, example):
