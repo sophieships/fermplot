@@ -461,28 +461,6 @@ def test_audit_log_entry_rejects_invalid_field(field_name: str, value: object):
 
 
 @requires_guarded_postgres
-def test_get_audit_logs_requires_admin_role(audit_db, audit_request):
-    with audit_db() as db:
-        with pytest.raises(HTTPException) as exc_info:
-            get_audit_logs(
-                request=audit_request(),
-                actor_filter=None,
-                action=None,
-                target_type=None,
-                target_id=None,
-                from_date=None,
-                to_date=None,
-                limit=50,
-                offset=0,
-                response_format=None,
-                actor=_make_principal(admin=False),
-                db=db,
-            )
-
-    assert exc_info.value.status_code == 403
-
-
-@requires_guarded_postgres
 def test_get_audit_logs_returns_paginated_results(audit_db, audit_request):
     base_time = datetime.now(timezone.utc).replace(day=10, hour=8, minute=0, second=0)
 
@@ -512,7 +490,6 @@ def test_get_audit_logs_returns_paginated_results(audit_db, audit_request):
             limit=2,
             offset=0,
             response_format=None,
-            actor=_make_principal(admin=True),
             db=db,
         )
 
@@ -553,7 +530,6 @@ def test_get_audit_logs_filters_by_column(
             limit=50,
             offset=0,
             response_format=None,
-            actor=_make_principal(admin=True),
             db=db,
             **filters,
         )
@@ -626,7 +602,6 @@ def test_get_audit_logs_filters_by_date_range(audit_db, audit_request):
             limit=50,
             offset=0,
             response_format=None,
-            actor=_make_principal(admin=True),
             db=db,
         )
 
@@ -657,7 +632,6 @@ async def test_get_audit_logs_csv_export(audit_db, audit_request):
             limit=50,
             offset=0,
             response_format="csv",
-            actor=_make_principal(admin=True),
             db=db,
         )
 

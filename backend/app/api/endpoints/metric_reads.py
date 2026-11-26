@@ -15,6 +15,7 @@ from app.core.auth import require_auth
 from app.core.listing import Offset, Page, escape_like
 from app.core.rate_limit import DATA_LIMIT, QUERY_LIMIT, limiter
 from app.db.database import get_db
+from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import MeasurementType, MetricHierarchy, MetricRevision
 from app.schemas.auth import Principal
 from app.schemas.metrics import (
@@ -33,16 +34,14 @@ from app.services.metric_resolver import MetricResolver
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+METRIC_NOT_FOUND = "metric_not_found"
 
 
 def get_metric_or_404(code: str, db: Session) -> MeasurementType:
     """Retrieve metric by code or raise 404."""
     metric = db.query(MeasurementType).filter(MeasurementType.code == code).first()
     if not metric:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Metric with code '{code}' not found",
-        )
+        raise Refusal(RefusalKind.NOT_FOUND, METRIC_NOT_FOUND)
     return metric
 
 
@@ -50,10 +49,7 @@ def get_metric_by_id_or_404(metric_id: UUID, db: Session) -> MeasurementType:
     """Retrieve metric by UUID or raise 404."""
     metric = db.query(MeasurementType).filter(MeasurementType.id == metric_id).first()
     if not metric:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Metric type with id '{metric_id}' not found",
-        )
+        raise Refusal(RefusalKind.NOT_FOUND, METRIC_NOT_FOUND)
     return metric
 
 

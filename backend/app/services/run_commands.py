@@ -3,13 +3,12 @@
 from datetime import datetime
 from uuid import UUID
 
-from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.authorization import workspace_not_found
 from app.core.run_status import ARCHIVED_RUN_STATUS, RUN_ARCHIVED, RUN_STATUS, RunStatusActor
 from app.core.state_machine import MoveRefused
-from app.kernel.refusals import Refusal, RefusalKind
+from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.models.domain import AuditAction, ProcessPhase, Run, RunEvent, TargetType
 from app.schemas.runs import ProcessPhaseCreate, ProcessPhaseUpdate, RunEventCreate, RunUpdate
 from app.services.audit import stage_required_audit
@@ -230,7 +229,7 @@ def process_phase_or_404(db: Session, run_id: UUID, phase_id: UUID) -> ProcessPh
     """Return the phase of this run, or 404."""
     phase = db.get(ProcessPhase, phase_id)
     if phase is None or phase.run_id != run_id:
-        raise HTTPException(404, "Process phase not found")
+        raise NotVisible()
     return phase
 
 

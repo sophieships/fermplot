@@ -296,21 +296,20 @@ class TestMetricsEndpointsWithMocks:
 
     def test_get_metric_not_found_returns_404(self):
         from app.api.endpoints.metric_reads import get_metric
-        from fastapi import HTTPException
 
         mock_db = MagicMock()
         mock_query = MagicMock()
         mock_query.filter.return_value.first.return_value = None
         mock_db.query.return_value = mock_query
 
-        with pytest.raises(HTTPException) as exc_info:
+        with pytest.raises(Refusal) as exc_info:
             get_metric(
                 request=self.request(),
                 code="nonexistent",
                 db=mock_db,
             )
 
-        assert exc_info.value.status_code == 404
+        assert (exc_info.value.status, exc_info.value.detail) == (404, {"code": "metric_not_found"})
 
     @pytest.mark.parametrize(
         "params,message",
