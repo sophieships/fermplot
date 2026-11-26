@@ -36794,7 +36794,7 @@
     },
     "/api/data/normalized": {
       "get": {
-        "description": "Return the run's stored points for quality review, each with its curated state.\n\nThe quality filter applies to the quality ingestion gave the point. The metric and the\ninclusive hour bounds, when given, narrow the points.",
+        "description": "Return the run's stored points for quality review, each with its curated state.\n\nThe quality filter applies to the point's curated quality. The metric and the\ninclusive hour bounds, when given, narrow the points.",
         "operationId": "get_normalized_data_api_data_normalized_get",
         "parameters": [
           {

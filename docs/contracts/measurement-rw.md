@@ -294,9 +294,9 @@ appended migration extending its `action_type` check.
 Decided 2026-10-17 for issue #1286, restated 2026-11-16 for #2205. The quality review
 listing, `GET /api/data/normalized`, returns the run's stored points: one entry for each
 point of each channel row, with its source cell. `value_numeric`, `quality` and
-`validation_flags` are what ingestion stored, and the `quality` filter applies to that
-quality. `curated_value_numeric` and `curated_quality` are the same point with its
-overrides applied. A curation target picker labels each point with its curated value and
+`validation_flags` are what ingestion stored. `curated_value_numeric` and
+`curated_quality` are the same point with its overrides applied, and the `quality` filter
+applies to `curated_quality`, as run data's quality set does. A curation target picker labels each point with its curated value and
 quality. A column that has no channel row, such as one whose unit did not resolve, has no
 entry. An unavailable point has a null `value_numeric` and `curated_value_numeric`.
 
