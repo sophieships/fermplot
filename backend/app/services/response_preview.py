@@ -196,19 +196,20 @@ def admit_preview(
     return preview
 
 
-def cancel_preview(db: Session, workspace_id: UUID, job_id: UUID) -> None:
+def cancel_preview(db: Session, workspace_id: UUID, job_id: UUID) -> bool:
     """Request the preview job's cancellation, so its body stops and publishes nothing.
 
     A job no loop claimed started nothing, so its admission finishes here; a claimed one
     keeps it until its loop frees the job's slot. A payload already published is cleared:
     the caller that cancels never receives it. A job the sweep already removed needs
-    nothing.
+    nothing. Returns whether a loop had claimed the job.
     """
     try:
         job = request_cancel(db, workspace_id, job_id)
     except NotVisible:
-        return
-    if job.state == JobState.CANCELLED and job.attempt_count == 0:
+        return False
+    claimed = job.attempt_count > 0
+    if job.state == JobState.CANCELLED and not claimed:
         release_job(db, job)
     db.execute(
         update(PreviewJob)
@@ -216,6 +217,7 @@ def cancel_preview(db: Session, workspace_id: UUID, job_id: UUID) -> None:
         .values(payload=None, payload_bytes=None)
         .execution_options(synchronize_session=False)
     )
+    return claimed
 
 
 def preview_outcome(db: Session, workspace_id: UUID, job_id: UUID) -> str | None:

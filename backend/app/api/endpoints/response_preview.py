@@ -145,12 +145,14 @@ def _release(db: Session, actor: Principal, job_id: UUID, stop: float) -> Respon
     return released
 
 
-def _cancel(db: Session, workspace_id: UUID, job_id: UUID) -> None:
+def _cancel(db: Session, workspace_id: UUID, job_id: UUID) -> bool:
     # A cancel that cannot be written in its budget leaves the job to its own deadline;
     # the caller still gets the refusal it was owed.
+    claimed = False
     with suppress(PreviewBusy), _bounded(db):
-        cancel_preview(db, workspace_id, job_id)
+        claimed = cancel_preview(db, workspace_id, job_id)
         db.commit()
+    return claimed
 
 
 async def _await_outcome(
@@ -179,6 +181,6 @@ async def _await_outcome(
         if reason is not None:
             return reason
         if monotonic() >= stop:
-            await anyio.to_thread.run_sync(lambda: _cancel(db, workspace_id, job_id))
-            return "preview_runtime_unavailable"
+            claimed = await anyio.to_thread.run_sync(lambda: _cancel(db, workspace_id, job_id))
+            return "preview_deadline_exceeded" if claimed else "preview_runtime_unavailable"
         await anyio.sleep(POLL_SECONDS)

@@ -449,6 +449,20 @@ def test_the_sweep_deletes_ended_previews_and_keeps_one_with_a_backend(
 
 
 @pytest.mark.integration
+def test_a_preview_still_calculating_at_its_deadline_answers_deadline_exceeded(
+    previewable, unanswered_budget, monkeypatch
+):
+    _on_first_poll(monkeypatch, lambda: claim_preview(previewable.engine))
+    response = _post(previewable)
+    assert response.status_code == 504, response.text
+    assert response.json()["detail"] == {"code": "preview_deadline_exceeded"}
+    job, preview = preview_job(previewable.engine), _only_preview(previewable.engine)
+    assert (job.state, job.attempt_count) == ("running", 1)
+    assert job.cancel_requested_at is not None
+    assert preview.payload is None
+
+
+@pytest.mark.integration
 def test_a_caller_whose_queued_preview_was_swept_gets_the_unanswered_refusal(
     previewable, unanswered_budget, monkeypatch, backdate_row
 ):
