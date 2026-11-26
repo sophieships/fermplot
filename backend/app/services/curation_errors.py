@@ -13,7 +13,7 @@ class CurationError(Refusal):
     """Base class for curation errors.
 
     A 422 without a code answers the class's ``code``, or ``invalid_curation_request``,
-    with the message beside it; any other status without one answers the bare message.
+    with the message beside it. Every other status names its own code.
     """
 
     refusal_kind = RefusalKind.INVALID
@@ -52,6 +52,9 @@ class CurationConflictError(CurationError):
     """Raised when a curation request conflicts with current state."""
 
     refusal_kind = RefusalKind.CONFLICT
+
+    def __init__(self, message: str, code: str, /, **fields: object) -> None:
+        super().__init__(message, code, **{"message": message, **fields})
 
 
 class RemapMetricError(CurationError):
