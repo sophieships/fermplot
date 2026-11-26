@@ -5656,7 +5656,7 @@
         "properties": {
           "batch": {
             "$ref": "#/$defs/ResponseBatch",
-            "description": "`responses`: new responses with label, position and a scientific spec (and optional objective, target or range and is_primary), patches by id naming only the fields to change, or {id, retire: true}."
+            "description": "`responses`: new responses with label, position and a scientific spec (and optional objective, target or range and is_primary), patches by id naming only the fields to change, or {id, retire: true}. Once the batch applies, exactly one active response has is_primary true, so the first batch names one."
           },
           "draft_key": {
             "description": "Idempotency key for this draft, 8-128 characters of A-Z a-z 0-9 . _ ~ : -; use a fresh UUID. Repeating it with the same arguments returns the same draft.",

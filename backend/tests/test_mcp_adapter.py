@@ -121,6 +121,8 @@ def test_the_server_exposes_exactly_its_tools_and_refuses_any_other():
         assert tool.annotations.open_world_hint is False
         assert tool.annotations.read_only_hint is (tool.name not in creating | retiring)
         assert (tool.annotations.destructive_hint is True) is (tool.name in retiring), tool.name
+        if tool.name in creating | retiring:
+            assert tool.annotations.idempotent_hint is True, tool.name
         assert tool.input_schema["additionalProperties"] is False, tool.name
     for result in refused:
         assert result.is_error

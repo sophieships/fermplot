@@ -101,6 +101,19 @@ def test_a_study_is_created_then_edited_at_its_revision_with_only_the_fields_nam
     }
 
 
+def test_a_batch_is_sent_as_utf8_so_it_takes_the_bytes_rest_would():
+    api, recorder, settings = _api(_receipt("2"))
+    server = build_server(api, settings)
+    batch = {"units": [{"position": 1, "sample_role": "control", "label": "Kultur µ-1"}]}
+
+    edited = anyio.run(_call, server, *_edit("edit_study_design_units", batch))
+
+    assert edited.is_error is False, edited.content
+    (sent,) = recorder.requests
+    assert "Kultur µ-1".encode() in sent.content
+    assert b"\\u00b5" not in sent.content
+
+
 def test_an_exact_event_value_needs_no_tolerance_as_the_api_accepts_it():
     api, recorder, settings = _api(_receipt("2"))
     server = build_server(api, settings)
@@ -225,8 +238,11 @@ def test_a_stale_revision_is_refused_with_its_repair_and_the_key_is_released():
 
 
 def test_find_study_design_reads_one_page_of_one_part():
-    page = {"items": [], "total": 0, "limit": 10, "offset": 20}
-    api, recorder, settings = _api(httpx.Response(200, json=page), httpx.Response(200, json=page))
+    factor_page = {"items": [], "total": 21, "limit": 10, "offset": 20}
+    condition_page = {"items": [], "total": 0, "limit": 50, "offset": 0}
+    api, recorder, settings = _api(
+        httpx.Response(200, json=factor_page), httpx.Response(200, json=condition_page)
+    )
     server = build_server(api, settings)
 
     factors = anyio.run(
@@ -256,8 +272,8 @@ def test_find_study_design_reads_one_page_of_one_part():
         {"search": {"experiment_id": str(STUDY_ID), "part": "conditions", "include_retired": True}},
     )
 
-    assert factors.structured_content == page
-    assert conditions.structured_content == page
+    assert factors.structured_content == {"items": [], "total": 21, "limit": 10, "offset": 20}
+    assert conditions.structured_content == {"items": [], "total": 0, "limit": 50, "offset": 0}
     assert retired_conditions.is_error
     assert "include_retired" in retired_conditions.content[0].text
     first, second = recorder.requests

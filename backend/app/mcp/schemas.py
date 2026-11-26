@@ -165,7 +165,6 @@ class StudyDesignSearch(Closed):
 
 
 DraftKey = Annotated[str, Field(pattern=IDEMPOTENCY_KEY_PATTERN.pattern)]
-RecordRevision = Annotated[str, Field(pattern=r"^(0|[1-9][0-9]*)$")]
 TemplateKey = Annotated[str, Field(pattern=TEMPLATE_KEY_PATTERN, max_length=TEMPLATE_KEY_MAX)]
 MetricCode = Annotated[
     str, Field(min_length=1, max_length=METRIC_CODE_MAX, pattern=r"^[^,]+$")

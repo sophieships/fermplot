@@ -163,7 +163,7 @@ class FermplotApi:
             route.method,
             route.path.format(**(path or {})),
             params=params,
-            content=json.dumps(body).encode() if body is not None else None,
+            content=json.dumps(body, ensure_ascii=False).encode() if body is not None else None,
             headers={
                 "Authorization": authorization,
                 WORKSPACE_ID_HEADER: str(self._settings.workspace_id),

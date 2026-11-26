@@ -24,8 +24,9 @@ from app.mcp.drafts import (
     Drafts,
 )
 from app.mcp.journal import DraftCommand
-from app.mcp.schemas import DraftKey, RecordRevision
+from app.mcp.schemas import DraftKey
 from app.mcp.settings import AdapterSettings
+from app.schemas.common import Revision
 from app.schemas.experiment_design import ConditionBatch, FactorBatch, UnitBatch
 from app.schemas.experiment_responses import ResponseBatch
 from app.schemas.experiments import ExperimentCreate
@@ -122,7 +123,7 @@ def register_study_tools(server: MCPServer, drafts: Drafts) -> None:
 
     def edit_study_factors(
         experiment_id: Annotated[UUID, Field(description=EXPERIMENT_DESCRIPTION)],
-        record_revision: Annotated[RecordRevision, Field(description=REVISION_DESCRIPTION)],
+        record_revision: Annotated[Revision, Field(description=REVISION_DESCRIPTION)],
         batch: Annotated[
             FactorBatch,
             Field(
@@ -138,7 +139,7 @@ def register_study_tools(server: MCPServer, drafts: Drafts) -> None:
 
     def edit_study_design_units(
         experiment_id: Annotated[UUID, Field(description=EXPERIMENT_DESCRIPTION)],
-        record_revision: Annotated[RecordRevision, Field(description=REVISION_DESCRIPTION)],
+        record_revision: Annotated[Revision, Field(description=REVISION_DESCRIPTION)],
         batch: Annotated[
             UnitBatch,
             Field(
@@ -153,7 +154,7 @@ def register_study_tools(server: MCPServer, drafts: Drafts) -> None:
 
     def edit_study_conditions(
         experiment_id: Annotated[UUID, Field(description=EXPERIMENT_DESCRIPTION)],
-        record_revision: Annotated[RecordRevision, Field(description=REVISION_DESCRIPTION)],
+        record_revision: Annotated[Revision, Field(description=REVISION_DESCRIPTION)],
         batch: Annotated[
             ConditionBatch,
             Field(
@@ -169,13 +170,15 @@ def register_study_tools(server: MCPServer, drafts: Drafts) -> None:
 
     def edit_study_responses(
         experiment_id: Annotated[UUID, Field(description=EXPERIMENT_DESCRIPTION)],
-        record_revision: Annotated[RecordRevision, Field(description=REVISION_DESCRIPTION)],
+        record_revision: Annotated[Revision, Field(description=REVISION_DESCRIPTION)],
         batch: Annotated[
             ResponseBatch,
             Field(
                 description="`responses`: new responses with label, position and a "
                 "scientific spec (and optional objective, target or range and is_primary), "
-                "patches by id naming only the fields to change, or {id, retire: true}."
+                "patches by id naming only the fields to change, or {id, retire: true}. "
+                "Once the batch applies, exactly one active response has is_primary true, so "
+                "the first batch names one."
             ),
         ],
         draft_key: Annotated[DraftKey, Field(description=DRAFT_KEY_DESCRIPTION)],
