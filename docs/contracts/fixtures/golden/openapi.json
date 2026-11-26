@@ -2491,18 +2491,6 @@
             "title": "Measurement Type Code",
             "type": "string"
           },
-          "measurement_type_version": {
-            "anyOf": [
-              {
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Measurement Type Version"
-          },
           "metadata": {
             "anyOf": [
               {

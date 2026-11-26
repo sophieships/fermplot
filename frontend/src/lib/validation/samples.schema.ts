@@ -97,7 +97,6 @@ export const AssayResultReadSchema = z.object({
 export const AssayResultCreateRequestSchema = z
   .object({
     measurement_type_code: z.string().min(1),
-    measurement_type_version: z.number().int().min(1).nullable().optional(),
     unit_id: UuidSchema.nullable().optional(),
     unit_symbol: z.string().min(1).nullable().optional(),
     value_numeric: z.number().nullable().optional(),

@@ -77,7 +77,6 @@ def create_assay_result(
     unit: Unit | None,
     resolver: UnitResolver,
     catalogue_fingerprint: str,
-    measurement_type_version: int | None = None,
     value_numeric: float | None = None,
     censoring: Censoring | None = None,
     value_text: str | None = None,
@@ -137,7 +136,7 @@ def create_assay_result(
         acquisition_source_segment_id=segment_id,
         observation_origin=origin,
         measurement_type_id=metric.id,
-        measurement_type_version=measurement_type_version or metric.current_version,
+        measurement_type_version=metric.current_version,
         unit_id=unit.id if unit is not None else None,
         canonical_unit_id=(
             canonical_unit.id

@@ -67,6 +67,8 @@ workspace ingestion path does not introduce a private `MeasurementType` family.
 ### Historical references
 
 - Historical measurement rows continue pointing at the current `MeasurementType` identity in v1.
+- Every observation, a manual assay result included, records the metric's `current_version`
+  at the time of the write as `measurement_type_version`; no request names it.
 - The revision history captures definition changes over time.
 - If future regulatory requirements demand immutable metric-definition references on measurements, that should be a later expansion of this contract rather than a v1 blocker.
 

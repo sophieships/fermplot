@@ -128,7 +128,6 @@ class AssayResultCreateRequest(BaseModel):
     """Request body for one offline assay result; exactly one value field and one unit selector."""
 
     measurement_type_code: str = Field(..., min_length=1)
-    measurement_type_version: Optional[int] = Field(default=None, ge=1)
     unit_id: Optional[UUID] = None
     unit_symbol: Optional[str] = Field(default=None, min_length=1)
     value_numeric: Optional[FiniteNumber] = None
