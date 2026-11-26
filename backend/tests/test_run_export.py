@@ -109,6 +109,7 @@ def _manifest(archive):
     return json.loads(archive.read("manifest.json"))
 
 
+@pytest.mark.core
 def test_default_bundle_carries_every_component(principal_factory):
     run = _run()
     db = FakeExportDB(
