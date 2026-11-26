@@ -50,7 +50,7 @@ def canonical_status(result: AssayResult, metric: MeasurementType) -> CanonicalS
         return "no_value"
     if result.canonical_value_numeric is not None:
         return "converted"
-    return "no_canonical_unit" if metric.default_unit_id is None else "unconvertible"
+    return "canonical_unit_missing" if metric.default_unit_id is None else "unconvertible"
 
 
 def assay_result_read(

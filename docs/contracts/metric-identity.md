@@ -302,16 +302,17 @@ value. The run export's `assays.csv` carries `censoring` (`left`, `right` or emp
 beside the reported value.
 
 The assay read APIs return both, plus `canonical_status`, which separates the
-reasons a canonical value can be missing: `no_canonical_unit` when the analyte
+reasons a canonical value can be missing: `canonical_unit_missing` when the analyte
 defines none, `no_value` when the result is not numeric, and `unconvertible` when
 one was expected and could not be produced. Only the last is a defect, and only
-its results are excluded from the overlay for being one. A write now refuses an
+its results are excluded from the overlay for being one. A run read withholds a
+`canonical_unit_missing` result and counts it under the same code, so it is stored
+and not plotted until its analyte has a canonical unit. A write now refuses an
 incompatible unit outright, so `unconvertible` can only describe a row written
 before this revision.
 
-Every assay point is drawn only on a panel whose axis states the unit that point
-is in: the canonical unit symbol for a converted result, the reported symbol for
-one whose analyte defines no canonical unit. On any other panel the point is
+Every assay point is drawn at its canonical value, only on a panel whose axis
+states its canonical unit symbol. On any other panel the point is
 excluded and counted under its own reason — a different unit, or no unit reported
 at all — because drawing a reported `1000 mg/L` on a `g/L` axis is the defect
 `#637` names, and a canonical `1 g/L` on an axis labelled `RPM` is the same
@@ -322,7 +323,7 @@ frontend.
 
 The built-in metric catalog sets no `default_unit_id`, so until a platform
 administrator gives an analyte a canonical unit, its assay results are
-`no_canonical_unit` and the dimension check has nothing to check against.
+`canonical_unit_missing` and the dimension check has nothing to check against.
 
 ## Scientific series identity amendment (2026-08-30)
 

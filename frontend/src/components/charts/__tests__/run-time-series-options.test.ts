@@ -93,8 +93,9 @@ function makeAssay(overrides: Partial<AssayResultRead> = {}): AssayResultRead {
     measurement_type_id: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
     metric_code: 'OD600',
     metric_display_name: 'OD600',
-    canonical_status: 'no_canonical_unit',
+    canonical_status: 'converted',
     value_numeric: 0.5,
+    canonical_value_numeric: 0.5,
     unit_symbol: 'AU',
     quality: 'good',
     created_at: '2026-06-01T00:00:00Z',
@@ -224,7 +225,12 @@ describe('assay scatter overlay', () => {
     const overlay = {
       results: [
         makeAssay({ metric_code: 'other' }),
-        makeAssay({ id: 'second', metric_code: 'other', value_numeric: 2 }),
+        makeAssay({
+          id: 'second',
+          metric_code: 'other',
+          value_numeric: 2,
+          canonical_value_numeric: 2,
+        }),
       ],
       samples: [makeSample()],
     };
@@ -283,7 +289,15 @@ describe('assay scatter overlay', () => {
   });
 
   it.each<[string, AssayResultRead, SampleRead]>([
-    ['nonnumeric', makeAssay({ value_numeric: null }), makeSample()],
+    [
+      'nonnumeric',
+      makeAssay({
+        canonical_status: 'no_value',
+        value_numeric: null,
+        canonical_value_numeric: null,
+      }),
+      makeSample(),
+    ],
     ['untimed', makeAssay(), makeSample({ sample_time_hours: null })],
   ])('does not plot a %s assay', (_name, result, sample) => {
     const overlay = { results: [result], samples: [sample] };
