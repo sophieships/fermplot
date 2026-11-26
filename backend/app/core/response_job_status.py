@@ -43,5 +43,4 @@ class ResponseFailureCode(StrEnum):
 RESPONSE_TRANSIENT_FAILURES = frozenset({
     ResponseFailureCode.WORKER_STOPPED,
     ResponseFailureCode.BUSY_CONTENTION,
-    ResponseFailureCode.CATALOGUE_CHANGED,
 })
