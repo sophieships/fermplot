@@ -6,6 +6,7 @@ from time import monotonic
 from uuid import UUID
 
 import anyio
+from anyio import to_thread
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
@@ -110,13 +111,13 @@ async def post_preview(
 ):
     """Evaluate an unsaved specification for one run without saving or publishing anything."""
     workspace_id = active_workspace(actor).id
-    job_id, stop = await anyio.to_thread.run_sync(
+    job_id, stop = await to_thread.run_sync(
         lambda: _admit(db, actor, experiment_id, body)
     )
     reason = await _await_outcome(request, db, workspace_id, job_id, stop)
     if reason != "prepared":
         raise preview_refusal(reason)
-    return await anyio.to_thread.run_sync(lambda: _release(db, actor, job_id, stop))
+    return await to_thread.run_sync(lambda: _release(db, actor, job_id, stop))
 
 
 def _admit(db: Session, actor: Principal, experiment_id: UUID, body: ResponsePreviewRequest):
@@ -169,18 +170,18 @@ async def _await_outcome(
     """
     while True:
         if await request.is_disconnected():
-            await anyio.to_thread.run_sync(lambda: _cancel(db, workspace_id, job_id))
+            await to_thread.run_sync(lambda: _cancel(db, workspace_id, job_id))
             return "preview_cancelled"
         try:
-            reason = await anyio.to_thread.run_sync(
+            reason = await to_thread.run_sync(
                 lambda: _read(db, lambda: preview_outcome(db, workspace_id, job_id))
             )
         except PreviewBusy:
-            await anyio.to_thread.run_sync(lambda: _cancel(db, workspace_id, job_id))
+            await to_thread.run_sync(lambda: _cancel(db, workspace_id, job_id))
             raise
         if reason is not None:
             return reason
         if monotonic() >= stop:
-            claimed = await anyio.to_thread.run_sync(lambda: _cancel(db, workspace_id, job_id))
+            claimed = await to_thread.run_sync(lambda: _cancel(db, workspace_id, job_id))
             return "preview_deadline_exceeded" if claimed else "preview_runtime_unavailable"
         await anyio.sleep(POLL_SECONDS)
