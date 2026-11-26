@@ -55,6 +55,16 @@ MATERIALIZATION = Route(
 ARTIFACT_PREVIEW = Route("POST", "/api/artifacts/preview", ("artifacts:draft",))
 ARTIFACT_CREATE = Route("POST", "/api/artifacts", ("artifacts:draft",))
 BOARD_CREATE = Route("POST", "/api/boards", ("artifacts:draft",))
+EXPERIMENT_CREATE = Route("POST", "/api/experiments", ("experiments:draft",))
+DESIGN_PARTS = ("factors", "design-units", "conditions", "responses")
+DESIGN_READS: dict[str, Route] = {
+    part: Route("GET", f"/api/experiments/{{experiment_id}}/{part}", ("experiments:read",))
+    for part in DESIGN_PARTS
+}
+DESIGN_EDITS: dict[str, Route] = {
+    part: Route("PUT", f"/api/experiments/{{experiment_id}}/{part}", ("experiments:draft",))
+    for part in DESIGN_PARTS
+}
 
 ROUTES: tuple[Route, ...] = (
     CAPABILITIES,
@@ -72,6 +82,9 @@ ROUTES: tuple[Route, ...] = (
     ARTIFACT_PREVIEW,
     ARTIFACT_CREATE,
     BOARD_CREATE,
+    EXPERIMENT_CREATE,
+    *DESIGN_READS.values(),
+    *DESIGN_EDITS.values(),
 )
 
 
@@ -256,4 +269,33 @@ class FermplotApi:
             ARTIFACT_CREATE,
             body={"spec": spec, "preparation": "inline"},
             headers={IDEMPOTENCY_KEY_HEADER: idempotency_key},
+        )
+
+    def create_experiment(self, study: dict[str, Any], *, idempotency_key: str) -> ApiResponse:
+        """Create one planned study under one idempotency key."""
+        return self._send(
+            EXPERIMENT_CREATE, body=study, headers={IDEMPOTENCY_KEY_HEADER: idempotency_key}
+        )
+
+    def study_design(self, part: str, experiment_id: UUID, params: dict[str, Any]) -> ApiResponse:
+        """Read one page of one part of a study's authored design."""
+        return self._send(
+            DESIGN_READS[part], path={"experiment_id": str(experiment_id)}, params=params
+        )
+
+    def edit_study_design(
+        self,
+        part: str,
+        experiment_id: UUID,
+        batch: dict[str, Any],
+        *,
+        if_match: str,
+        idempotency_key: str,
+    ) -> ApiResponse:
+        """Apply one atomic batch to one part of a study at the revision ``if_match`` names."""
+        return self._send(
+            DESIGN_EDITS[part],
+            path={"experiment_id": str(experiment_id)},
+            body=batch,
+            headers={IDEMPOTENCY_KEY_HEADER: idempotency_key, "If-Match": if_match},
         )
