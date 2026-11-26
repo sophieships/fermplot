@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.authorization import workspace_not_found
 from app.core.digests import ASCII_COMPACT, canonical_digest
 from app.core.attempt_policies import FAMILY_POLICIES
-from app.core.commands import versioned_etag
+from app.kernel.wire import versioned_etag
 from app.core.job_status import JOB_TERMINAL
 from app.core.response_job_status import RESPONSE_JOB_KIND
 from app.core.run_status import ARCHIVED_RUN_STATUS

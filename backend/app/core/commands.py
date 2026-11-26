@@ -13,6 +13,7 @@ from app.kernel.wire import (
     NO_STORE,
     RECEIPT_ID_HEADER,
     REPLAYED_HEADER,
+    versioned_etag,
 )
 from app.models.domain import CommandReceipt
 from app.services.command_receipts import (
@@ -61,11 +62,6 @@ def optional_idempotency_key(
         HTTPException: 422 ``idempotency_key_invalid`` when outside the accepted pattern.
     """
     return None if idempotency_key is None else require_idempotency_key(idempotency_key)
-
-
-def versioned_etag(kind: str, object_id: UUID, record_revision: int) -> str:
-    """Return the strong ETag ``"<kind>:<id>:<record_revision>"`` for a versioned record."""
-    return f'"{kind}:{object_id}:{record_revision}"'
 
 
 def apply_receipt_headers(

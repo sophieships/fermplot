@@ -16,7 +16,7 @@ from app.core.authorization import (
     workspace_not_found,
 )
 from app.kernel.roles import WORKSPACE_ROLES, role_at_least
-from app.kernel.wire import NO_STORE
+from app.kernel.wire import NO_STORE, versioned_etag
 from app.core.experiment_status import ExperimentStatus
 from app.core.listing import Offset, escape_like
 from app.core.rate_limit import DATA_LIMIT, limiter
@@ -51,7 +51,7 @@ from app.schemas.experiments import (
     CommandReceiptRead,
 )
 
-from app.core.commands import optional_idempotency_key, require_idempotency_key, versioned_etag
+from app.core.commands import optional_idempotency_key, require_idempotency_key
 from app.services.command_receipts import (
     CommandRequest,
 )
