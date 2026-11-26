@@ -73,7 +73,7 @@ export const AssayResultReadSchema = z.object({
   unit_symbol: z.string().nullable().optional(),
   canonical_unit_id: UuidSchema.nullable().optional(),
   canonical_unit_symbol: z.string().nullable().optional(),
-  canonical_status: z.enum(['converted', 'no_canonical_unit', 'unconvertible', 'no_value']),
+  canonical_status: z.enum(['converted', 'canonical_unit_missing', 'unconvertible', 'no_value']),
   measurement_id: UuidSchema.nullable().optional(),
   acquisition_id: UuidSchema.nullable(),
   acquisition_source_segment_id: UuidSchema.nullable(),

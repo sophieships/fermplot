@@ -80,10 +80,7 @@ export function assaySeriesForSnapshot(
       exclude(result, 'unconvertible');
       continue;
     }
-    const value =
-      result.canonical_status === 'converted'
-        ? result.canonical_value_numeric
-        : result.value_numeric;
+    const value = result.canonical_value_numeric;
     if (value == null || !Number.isFinite(value)) {
       exclude(result, 'no_numeric_value');
       continue;

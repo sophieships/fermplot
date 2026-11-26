@@ -201,9 +201,9 @@ const assayResult = {
   metric_display_name: 'Optical Density (600nm)',
   value_numeric: 4.2,
   unit_symbol: null,
-  canonical_value_numeric: null,
+  canonical_value_numeric: 4.2,
   canonical_unit_symbol: null,
-  canonical_status: 'no_canonical_unit',
+  canonical_status: 'converted',
   quality: 'suspect',
 };
 
@@ -476,7 +476,7 @@ describe('DataTab panel footnotes', () => {
     expect(screen.queryByTestId('flag-marker-note')).not.toBeInTheDocument();
   });
 
-  it('plots an assay independently in its own reported unit', async () => {
+  it('plots a converted assay on the panel of its metric whatever unit it reported', async () => {
     vi.mocked(runsAPI.getData).mockResolvedValue(
       runData({
         assay_results: [{ ...assayResult, unit_symbol: 'mg/L' }],

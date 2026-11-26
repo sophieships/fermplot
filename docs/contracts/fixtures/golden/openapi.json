@@ -2710,7 +2710,7 @@
           "canonical_status": {
             "enum": [
               "converted",
-              "no_canonical_unit",
+              "canonical_unit_missing",
               "unconvertible",
               "no_value"
             ],
