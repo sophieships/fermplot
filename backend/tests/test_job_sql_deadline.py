@@ -11,6 +11,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.core.attempt_policies import TERMINATE_GRACE_SECONDS
+from app.db import database as database_module
 from app.models.domain import Artifact, AuditLog, Experiment, Job
 from app.services import retained_execution
 from app.workers import artifact_control, job_queue, response_control
@@ -64,6 +65,16 @@ def _blocked_read(sqlstates: list):
             raise
 
     return read
+
+
+def _only_the_reaper_ends_scientific_reads(monkeypatch) -> None:
+    """Lift the scientific session's statement and transaction caps above the blocked read.
+
+    The 5 s statement cap would otherwise cancel the read itself (57014) whenever a loaded
+    runner reaches the reap that late, and the termination case would see a cancel.
+    """
+    monkeypatch.setattr(database_module, "SCIENTIFIC_STATEMENT_TIMEOUT_MS", 60_000)
+    monkeypatch.setattr(database_module, "SCIENTIFIC_READ_TIMEOUT_MS", 60_000)
 
 
 def _job(engine, job_id: UUID) -> Job:
@@ -170,6 +181,7 @@ def test_an_artifact_read_the_reaper_ends_past_the_sql_deadline_fails_on_its_fir
     study = series_study
     _queued_materialization(study)
     sqlstates = []
+    _only_the_reaper_ends_scientific_reads(monkeypatch)
     monkeypatch.setattr(artifact_control, "prepare_artifact", _blocked_read(sqlstates))
     claim = claim_materialization(study.engine)
     overdue_by = partial(_past_sql_deadline, backdate_row, study.engine, claim, overdue)
