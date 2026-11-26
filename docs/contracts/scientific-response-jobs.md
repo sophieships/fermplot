@@ -601,8 +601,8 @@ credential is current while that family is live: not revoked and inside its refr
 window, read on the database clock through the one session-liveness predicate. The access token's own expiry no longer gates publication. A
 job queued a minute before its access token expires publishes once the browser has
 refreshed, and a sign-out, password change, reuse detection or deactivation before
-publication refuses it as revoked authority: `authority_revoked` for response jobs,
-`authorization_revoked` for artifact requests. An API key is
+publication refuses it as revoked authority, `authority_revoked` for response jobs and
+artifact requests alike. An API key is
 still matched against its live hash, and a delegated credential is still checked against
 its own expiry.
 

@@ -254,7 +254,7 @@ def test_a_revoked_membership_publishes_nothing(series_study):
         ).is_active = False
         db.commit()
 
-    assert materialize(claim, series_study.engine) == "authorization_revoked"
+    assert materialize(claim, series_study.engine) == "authority_revoked"
     assert _request(series_study.engine, request_id).materialization_id is None
     with Session(series_study.engine) as db:
         assert db.query(ArtifactMaterialization).count() == 1
