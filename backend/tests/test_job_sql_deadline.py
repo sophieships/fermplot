@@ -98,11 +98,22 @@ def _sleeping_backend(engine, job_id: UUID) -> None:
     wait_until(sleeping)
 
 
+def _first_beat(engine, claim: JobClaim) -> None:
+    """Wait until the claim's watch has renewed its lease once.
+
+    The watch beats as the claim starts and holds the job row while it does, and a reap
+    pass skips a held row. The next beat is a whole heartbeat interval away.
+    """
+    claimed_lease = claim.claimed_at + timedelta(seconds=claim.lease_seconds)
+    wait_until(lambda: _job(engine, claim.job_id).lease_expires_at > claimed_lease)
+
+
 def _reap_while_running(loop: KindLoop, engine, claim: JobClaim, overdue_by) -> None:
-    """Run ``claim`` on ``loop``; once its snapshot sleeps, pass the SQL deadline and reap."""
+    """Run ``claim`` on ``loop``; backdate and reap it once its read sleeps and it has beaten."""
     worker = started_thread(loop.run_claim, claim)
     try:
         _sleeping_backend(engine, claim.job_id)
+        _first_beat(engine, claim)
         # Backdated only now: the time a loaded runner takes to reach the read would
         # otherwise add to the overdue time and turn a cancel into a termination.
         overdue_by()
