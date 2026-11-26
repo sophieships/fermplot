@@ -69,6 +69,7 @@ interface DataTabProps {
   dataRevision: DataRevision;
   runName: string;
   catalogFingerprint: string;
+  serverRelease?: string | null;
   onDataRevisionObserved?: (dataRevision?: DataRevision, catalogFingerprint?: string) => void;
 }
 
@@ -77,6 +78,7 @@ export function DataTab({
   dataRevision,
   runName,
   catalogFingerprint,
+  serverRelease,
   onDataRevisionObserved,
 }: DataTabProps) {
   const [selection, setSelection] = useState<Omit<RunDataSelection, 'rev'>>({});
@@ -88,9 +90,10 @@ export function DataTab({
     () => ({
       ...selection,
       catalog: catalogFingerprint,
+      release: serverRelease ?? undefined,
       quality: showInvalidated ? DIAGNOSTIC_QUALITY_PARAM : undefined,
     }),
-    [selection, showInvalidated, catalogFingerprint]
+    [selection, showInvalidated, catalogFingerprint, serverRelease]
   );
   const {
     data, availableVariables, availableExclusions, availableAssayExclusions, availableAssays,

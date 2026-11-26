@@ -42,6 +42,7 @@ from app.core.commands import optional_idempotency_key, require_idempotency_key
 from app.core.digests import ASCII_COMPACT, canonical_digest, sha256_hex
 from app.core.elapsed import INVALID_RUN_FILTER, validate_hour_window
 from app.core.performance import performance_phase
+from app.core.release import running_release
 from app.core.quality import (
     DEFAULT_QUALITY_FILTER,
     MeasurementQuality,
@@ -114,9 +115,9 @@ from app.services.series_queries import (
     process_phase_read,
     read_cohort_events,
     resolve_series_scope,
-    run_detail_read,
     run_event_summary,
 )
+from app.services.run_detail import run_detail_read
 from app.services.run_commands import (
     INVALID_PROCESS_PHASE,
     archive_run as archive_run_command,
@@ -616,7 +617,7 @@ def get_run(
     catalog_fingerprint = scientific_catalog_fingerprint(db)
     identity = (
         f"{RUN_DETAIL_REPRESENTATION}:{run.id}:{run.data_revision}:"
-        f"{run.updated_at.isoformat()}:{catalog_fingerprint}"
+        f"{run.updated_at.isoformat()}:{catalog_fingerprint}:{running_release()}"
     ).encode()
     etag = f'"{sha256_hex(identity)}"'
     cache_headers = {
@@ -727,6 +728,10 @@ def get_run_data(
         str | None,
         Query(description="Exact canonical run data revision expected by this read."),
     ] = None,
+    release: Annotated[
+        str | None,
+        Query(description="The server release the run detail record reported."),
+    ] = None,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db, scope="function"),
 ):
@@ -735,7 +740,9 @@ def get_run_data(
         run = _get_scoped_run_or_404(db, run_id, actor)
 
     catalog_fingerprint = scientific_catalog_fingerprint(db)
-    if catalog is not None and catalog != catalog_fingerprint:
+    if (catalog is not None and catalog != catalog_fingerprint) or (
+        release is not None and release != running_release()
+    ):
         raise HTTPException(
             status_code=409,
             detail={
@@ -773,7 +780,7 @@ def get_run_data(
 
     response.headers["Cache-Control"] = (
         RUN_DATA_IMMUTABLE_CACHE_CONTROL
-        if rev is not None and catalog is not None
+        if rev is not None and catalog is not None and release is not None
         else NO_STORE["Cache-Control"]
     )
     response.headers["Vary"] = RUN_DATA_PRIVATE_VARY

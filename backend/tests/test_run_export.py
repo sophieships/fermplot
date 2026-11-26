@@ -58,7 +58,11 @@ from tests.unit_resolution_support import keyed, seen_channel
 @pytest.fixture(autouse=True)
 def _catalog_fingerprint(monkeypatch, request):
     """Keep bundle tests focused on exported component contents."""
-    for module in ("app.services.run_export", "app.services.series_queries"):
+    for module in (
+        "app.services.run_export",
+        "app.services.run_detail",
+        "app.services.series_queries",
+    ):
         monkeypatch.setattr(f"{module}.scientific_catalog_fingerprint", lambda db: "a" * 64)
     if request.node.get_closest_marker("integration") is None:
         monkeypatch.setattr(

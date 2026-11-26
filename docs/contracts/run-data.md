@@ -329,8 +329,8 @@ and `immutable`. Unaddressed responses and revision-mismatch responses are
 `private, no-store`. No run-data response is eligible for shared proxy caching.
 
 Frontend run-data cache identity includes workspace, run, exact revision,
-selected metric codes, quality, inclusive time bounds, and per-series point
-budget. A mutation installs the revision returned by its own transaction before
+catalog, server release, selected metric codes, quality, inclusive time bounds,
+and per-series point budget. A mutation installs the revision returned by its own transaction before
 invalidating older keys. Same-origin tabs broadcast revision advances, and
 focus/reconnect revalidates the small run-detail record so an external writer
 cannot leave a tab permanently stale. Window reads keep the last successful
@@ -562,9 +562,11 @@ re-deriving it from its own request. It is a valid field of a body served as
 immutable under `data_revision` because it is not run state: a default read
 pins `DEFAULT_QUALITY_FILTER` as it stood when the response was built, and
 nothing a writer does to the run can change it. The constant is not owned by
-`data_revision` either — a deploy that widens it changes what a fixed request
-URL returns, with no revision advance — so widening it is a cache-invalidating
-release, the same as any change to the response builder. The run-detail view
+`data_revision` either: a deploy that widens it changes what a request returns
+with no revision advance. The server release is part of the immutable address
+(see "Coherent scientific dataset amendment"), so after any deploy, including
+one that widens the default or changes the response builder, the client
+requests every read at a new address. The run-detail view
 labels a read whose set contains `bad` as diagnostic and offers the toggle that
 asks for one.
 
@@ -672,14 +674,21 @@ provenance. Run name, description, status, and run metadata (including the
 ingestion incomplete flag) belong to the separately revalidated run detail.
 They are not fields of `RunDataResponse`.
 
-The immutable address consists of the run ID, `rev`, `catalog`, and all selection
-parameters. `catalog` is a SHA-256 digest of the metric and unit catalog rows,
+The immutable address consists of the run ID, `rev`, `catalog`, `release` and all
+selection parameters. `release` is the server release, the `IMAGE_TAG` of the
+running image, which the run detail record reports as `server_release` and
+its ETag covers. A request whose `release` is not the running one returns the
+same `409 run_data_revision_mismatch`, with the current revision and catalog
+fingerprint, and the client then reads the run detail record again. A process
+started with no `IMAGE_TAG` reports `server_release: null` and serves no
+immutable response, because nothing names the code that built it.
+`catalog` is a SHA-256 digest of the metric and unit catalog rows,
 serialized in ID order with sorted object keys. It owns mutable catalog identity,
 labels, symbols, canonical-unit availability, and conversion definitions. The
 server computes this digest and validates both expected identities within the
 same repeatable-read scientific snapshot used to assemble the response. A stale
 identity returns `409` with the current run revision and catalog fingerprint.
-Requests omitting either identity use `private, no-store`.
+Requests omitting `rev`, `catalog` or `release` use `private, no-store`.
 
 | Response fields | Freshness owner |
 | --- | --- |

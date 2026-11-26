@@ -91,6 +91,7 @@ import { DataTab } from '@/features/runs/components/data-tab';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { runsAPI } from '@/lib/api/endpoints/runs';
+import { APIError } from '@/lib/api/errors';
 import type { IngestionJobStatus } from '@/lib/validation/ingestion-status.schema';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
@@ -350,6 +351,46 @@ beforeEach(() => {
     const metric = catalog.find((entry) => entry.code === code);
     if (!metric) throw new Error(`No metric ${code}`);
     return metric as never;
+  });
+});
+
+describe('DataTab cache address', () => {
+  function mismatch(currentDataRevision: string, currentCatalogFingerprint: string) {
+    return new APIError(409, 'Conflict', {
+      detail: {
+        code: 'run_data_revision_mismatch',
+        current_data_revision: currentDataRevision,
+        current_catalog_fingerprint: currentCatalogFingerprint,
+      },
+    });
+  }
+
+  it('names the server release beside the revision and catalog', async () => {
+    renderTab({ serverRelease: 'sha-first' });
+
+    await screen.findAllByTestId('metric-panel');
+    expect(vi.mocked(runsAPI.getData)).toHaveBeenCalledWith(
+      RUN_ID,
+      expect.objectContaining({ rev: '0', catalog: 'a'.repeat(64), release: 'sha-first' }),
+      expect.anything()
+    );
+  });
+
+  it('asks for a fresh run record when only the release is stale', async () => {
+    vi.mocked(runsAPI.getData).mockRejectedValue(mismatch('0', 'a'.repeat(64)));
+    const onDataRevisionObserved = vi.fn();
+    renderTab({ serverRelease: 'sha-first', onDataRevisionObserved });
+
+    await waitFor(() => expect(onDataRevisionObserved).toHaveBeenCalled());
+    expect(onDataRevisionObserved.mock.calls.every((call) => call.length === 0)).toBe(true);
+  });
+
+  it('installs the current revision and catalog when they are stale', async () => {
+    vi.mocked(runsAPI.getData).mockRejectedValue(mismatch('3', 'b'.repeat(64)));
+    const onDataRevisionObserved = vi.fn();
+    renderTab({ serverRelease: 'sha-first', onDataRevisionObserved });
+
+    await waitFor(() => expect(onDataRevisionObserved).toHaveBeenCalledWith('3', 'b'.repeat(64)));
   });
 });
 

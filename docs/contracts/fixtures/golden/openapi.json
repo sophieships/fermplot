@@ -22192,6 +22192,17 @@
             ],
             "title": "Run Start Ts Utc"
           },
+          "server_release": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Server Release"
+          },
           "status": {
             "enum": [
               "draft",
@@ -51912,6 +51923,24 @@
               ],
               "description": "Exact canonical run data revision expected by this read.",
               "title": "Rev"
+            }
+          },
+          {
+            "description": "The server release the run detail record reported.",
+            "in": "query",
+            "name": "release",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The server release the run detail record reported.",
+              "title": "Release"
             }
           },
           {
