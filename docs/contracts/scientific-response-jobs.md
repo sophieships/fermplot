@@ -721,9 +721,10 @@ database clock read after the publication fence.
 Decided for #1916 under ADR-0010. This extends "Remaining wall time on the database
 clock" to the preview route. Inside the admission transaction, after the admission's
 locks, the route reads the database clock once and turns the preview's `deadline_at` into
-a `monotonic()` stop time. Its wait for the job gives up with
-`preview_runtime_unavailable` at that stop time, and the release's transaction budget is
-the time left until it. A host whose clock runs ahead of the database no longer cancels a
+a `monotonic()` stop time. Its wait for the job gives up at that stop time with
+`504 preview_deadline_exceeded` when a worker claimed the job, and with
+`503 preview_runtime_unavailable` when the job is still queued or the sweep removed it.
+The release's transaction budget is the time left until it. A host whose clock runs ahead of the database no longer cancels a
 live preview or refuses a prepared one, and one running behind no longer waits past the
 database's deadline when no worker claims the preview.
 
