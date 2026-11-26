@@ -85,7 +85,7 @@ successful reference-only no-op without audit.
 
 A job is claimed at most three times. A claim fixes absolute SQL (300 s) and wall (600 s)
 deadlines and a renewable lease (120 s, heartbeat 20 s). Only `lease_expired`,
-`worker_stopped`, `busy_contention` and `catalogue_changed` retry. A workspace runs at most
+`worker_stopped` and `busy_contention` retry. A workspace runs at most
 two response jobs at once: a job holds one of those slots while it is `running` or while
 its scientific backend is registered.
 
