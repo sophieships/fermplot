@@ -15,8 +15,8 @@ from app.core.commands import (
     assert_record_revision,
     optional_idempotency_key,
     require_idempotency_key,
-    versioned_etag,
 )
+from app.kernel.wire import versioned_etag
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import Board

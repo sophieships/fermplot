@@ -11,7 +11,8 @@ from app.core.authorization import (
     require_workspace_scientist,
     require_workspace_viewer,
 )
-from app.core.commands import require_idempotency_key, versioned_etag
+from app.core.commands import require_idempotency_key
+from app.kernel.wire import versioned_etag
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
 from app.schemas.auth import Principal

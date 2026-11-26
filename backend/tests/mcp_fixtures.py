@@ -152,13 +152,13 @@ async def stdio_session(settings: AdapterSettings, secret: str):
             yield session
 
 
-def lose_first_response(http_client, path_suffix: str) -> None:
-    """Drop the first POST response on a path, after the API has handled the request."""
+def lose_first_response(http_client, path_suffix: str, method: str = "POST") -> None:
+    """Drop the first response to a method on a path, after the API has handled the request."""
     armed = {"once": True}
 
     def drop(response: httpx.Response) -> None:
         request = response.request
-        if armed["once"] and request.method == "POST" and request.url.path.endswith(path_suffix):
+        if armed["once"] and request.method == method and request.url.path.endswith(path_suffix):
             armed["once"] = False
             raise httpx.ReadTimeout("response lost", request=request)
 

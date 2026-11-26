@@ -35,10 +35,9 @@ from app.core.commands import (
     apply_receipt_headers,
     optional_idempotency_key,
     require_idempotency_key,
-    versioned_etag,
 )
 from app.kernel.refusals import BatchRefusal, Refusal
-from app.kernel.wire import NO_STORE
+from app.kernel.wire import NO_STORE, versioned_etag
 from app.models.domain import CommandReceipt
 from app.schemas.auth import Principal
 from app.schemas.capabilities import CapabilityName

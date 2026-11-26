@@ -22,8 +22,8 @@ from app.core.commands import (
     apply_receipt_headers,
     optional_idempotency_key,
     require_idempotency_key,
-    versioned_etag,
 )
+from app.kernel.wire import versioned_etag
 from app.core.layout_profile.grammar import LayoutProfile, profile_digest
 from app.core.rate_limit import DATA_LIMIT, QUERY_LIMIT, limiter
 from app.db.database import get_db

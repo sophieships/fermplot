@@ -13,7 +13,7 @@ from app.core.authorization import (
     workspace_not_found,
 )
 from app.core.capabilities import require_capability_enabled
-from app.core.commands import versioned_etag
+from app.kernel.wire import versioned_etag
 from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.core.study_limits import PLANNING_LIMITS
 from app.models.domain import (
