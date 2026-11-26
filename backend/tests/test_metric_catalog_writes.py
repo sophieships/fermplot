@@ -73,7 +73,7 @@ def test_create_stores_qualifiers_and_sub_metrics_without_a_revision(client):
         ("post", "/api/metrics", {"display_name": "Cw Existing"},
          (409, "Metric with code 'cw_existing' already exists")),
         ("post", "/api/metrics", {"display_name": "-"},
-         (400, "Cannot generate metric code: display_name produced an empty slug")),
+         (422, {"code": "metric_code_empty"})),
         ("post", "/api/metrics", {"display_name": "Cw Fresh", "default_unit_id": str(UNKNOWN)},
          (409, "Metric with code 'cw_fresh' already exists")),
         ("post", "/api/metrics", {"display_name": "Cw Parent", "sub_metrics": [{"code": "cw_parent"}]},

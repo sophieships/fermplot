@@ -6,6 +6,7 @@ from uuid import uuid4
 
 import pytest
 
+from app.kernel.refusals import Refusal
 from app.models.domain import MeasurementType
 from app.schemas.metrics import MetricCreate, MetricUpdate, QualityRuleConfigList
 from tests.db_doubles import FakeQuery
@@ -122,8 +123,9 @@ class TestGenerateCode:
     def test_generate_code_raises_on_empty_slug(self, display_name):
         from app.api.endpoints.metrics import _generate_code
 
-        with pytest.raises(ValueError, match="empty slug"):
+        with pytest.raises(Refusal) as refused:
             _generate_code(display_name)
+        assert (refused.value.status, refused.value.detail) == (422, {"code": "metric_code_empty"})
 
 
 class TestMetricsEndpointsWithMocks:

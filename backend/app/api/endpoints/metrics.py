@@ -86,7 +86,7 @@ def _generate_code(
 
     code = "_".join(part for part in code_parts if part)
     if not code:
-        raise ValueError("Cannot generate metric code: display_name produced an empty slug")
+        raise Refusal(RefusalKind.INVALID, "metric_code_empty")
     if len(code) > CODE_LENGTH:
         raise Refusal(RefusalKind.INVALID, "metric_code_too_long", limit=CODE_LENGTH)
     return code
@@ -281,6 +281,7 @@ def update_metric_quality_rules(
     response_model_by_alias=False,
     status_code=status.HTTP_201_CREATED,
     responses=validation_responses(
+        coded_refusal("metric_code_empty"),
         coded_refusal("metric_code_too_long", limit={"type": "integer", "const": CODE_LENGTH}),
         *_SPECIES_REFUSALS,
     ),
@@ -294,16 +295,13 @@ def create_metric(
     db: Session = Depends(get_db),
 ):
     """Create a new metric with auto-generated code from display_name and qualifier fields."""
-    try:
-        code = _generate_code(
-            metric_data.display_name,
-            method=metric_data.method,
-            basis=metric_data.basis,
-            wavelength=metric_data.wavelength,
-            assay_type=metric_data.assay_type,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    code = _generate_code(
+        metric_data.display_name,
+        method=metric_data.method,
+        basis=metric_data.basis,
+        wavelength=metric_data.wavelength,
+        assay_type=metric_data.assay_type,
+    )
     _require_species_pairing(metric_data.quantity_kind, metric_data.species)
     audit = AuditContext.from_request(request, actor)
     duplicate = f"Metric with code '{code}' already exists"

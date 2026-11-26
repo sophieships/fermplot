@@ -44866,6 +44866,7 @@
                                 "code": {
                                   "not": {
                                     "enum": [
+                                      "metric_code_empty",
                                       "metric_code_too_long",
                                       "metric_species_not_allowed",
                                       "metric_species_required"
@@ -44877,6 +44878,26 @@
                           }
                         }
                       ]
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "metric_code_empty",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
                     },
                     {
                       "properties": {

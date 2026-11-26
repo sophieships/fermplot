@@ -26,12 +26,7 @@ def missing_catalogue(case, response, missing_ids):
     return False
 
 
-def _empty_slug(case, response):
-    return (operation_key(case.operation) == "POST /api/metrics" and response.status_code == 400
-            and response.json() == {"detail": "Cannot generate metric code: display_name produced an empty slug"})
-
-
-KNOWN = (("undeclared-status", missing_catalogue), ("body-schema", _empty_slug))
+KNOWN = (("undeclared-status", missing_catalogue),)
 
 
 def known_conditions(series_study, missing_ids):
