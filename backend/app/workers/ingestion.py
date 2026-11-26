@@ -780,10 +780,11 @@ class IngestionWorker:
             raise CurationNotFoundError("IngestionJob", str(job_id))
         if not INGESTION_FAILED.holds(job.status):
             raise CurationConflictError(
-                f"Ingestion job {job.id} is not in a terminal failure state"
+                f"Ingestion job {job.id} is not in a terminal failure state",
+                "ingestion_job_not_failed",
             )
         if single_attempt_job(job) or (job.error_detail or {}).get("code") == REMAP_FAILED_CODE:
-            raise CurationConflictError("Remap jobs cannot be retried")
+            raise CurationConflictError("Remap jobs cannot be retried", "remap_job_not_retryable")
         job.status = IngestionJobStatus.PENDING
         job.current_step = "operator_retry"
         job.job_attempt = 0
@@ -996,7 +997,7 @@ class IngestionWorker:
         running = job.status == IngestionJobStatus.RUNNING
         if running and job.lease_owner != self._worker_id:
             raise CurationConflictError(
-                f"Ingestion job {job.id} is leased by another worker"
+                f"Ingestion job {job.id} is leased by another worker", "ingestion_job_leased"
             )
         if not running and INGESTION_JOB.move(job.status, IngestionJobStatus.RUNNING) is None:
             raise CurationValidationError(

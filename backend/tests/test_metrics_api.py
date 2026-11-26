@@ -6,6 +6,7 @@ from uuid import uuid4
 
 import pytest
 
+from app.kernel.refusals import Refusal
 from app.models.domain import MeasurementType
 from app.schemas.metrics import MetricCreate, MetricUpdate, QualityRuleConfigList
 from tests.db_doubles import FakeQuery
@@ -122,8 +123,9 @@ class TestGenerateCode:
     def test_generate_code_raises_on_empty_slug(self, display_name):
         from app.api.endpoints.metrics import _generate_code
 
-        with pytest.raises(ValueError, match="empty slug"):
+        with pytest.raises(Refusal) as refused:
             _generate_code(display_name)
+        assert (refused.value.status, refused.value.detail) == (422, {"code": "metric_code_empty"})
 
 
 class TestMetricsEndpointsWithMocks:
@@ -294,21 +296,20 @@ class TestMetricsEndpointsWithMocks:
 
     def test_get_metric_not_found_returns_404(self):
         from app.api.endpoints.metric_reads import get_metric
-        from fastapi import HTTPException
 
         mock_db = MagicMock()
         mock_query = MagicMock()
         mock_query.filter.return_value.first.return_value = None
         mock_db.query.return_value = mock_query
 
-        with pytest.raises(HTTPException) as exc_info:
+        with pytest.raises(Refusal) as exc_info:
             get_metric(
                 request=self.request(),
                 code="nonexistent",
                 db=mock_db,
             )
 
-        assert exc_info.value.status_code == 404
+        assert (exc_info.value.status, exc_info.value.detail) == (404, {"code": "metric_not_found"})
 
     @pytest.mark.parametrize(
         "params,message",

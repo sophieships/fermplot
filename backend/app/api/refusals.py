@@ -92,6 +92,53 @@ def declare_bodies(
     media["schema"] = branches[0] if len(branches) == 1 else {"anyOf": branches}
 
 
+REFUSED = "Refused"
+RETRY_AFTER: dict[str, dict[str, object]] = {
+    "Retry-After": {
+        "description": "Seconds to wait before retrying a busy command",
+        "schema": INTEGER,
+    }
+}
+
+
+def _component(name: str) -> dict[str, object]:
+    return {"$ref": f"#/components/schemas/{name}"}
+
+
+def _excluding(name: str, codes: list[str]) -> dict[str, object]:
+    # A body of this component whose code is none of the details the route names itself.
+    if not codes:
+        return _component(name)
+    undeclared = {"properties": {"detail": {"properties": {"code": {"not": {"enum": codes}}}}}}
+    return {"allOf": [_component(name), undeclared]}
+
+
+def _body_code(body: Mapping[str, Any]) -> str | None:
+    detail = body.get("properties", {}).get("detail", {})
+    return detail.get("properties", {}).get("code", {}).get("const")
+
+
+def declare_refusal(
+    operation: dict[str, Any],
+    status_code: int,
+    description: str,
+    *,
+    headers: dict[str, dict[str, object]] | None = None,
+) -> None:
+    """Add the shared coded ``Refused`` body to a status, beside the details the route names.
+
+    The route's own description, details and headers stay. A code its details name validates
+    only against them.
+    """
+    response = operation["responses"].get(str(status_code), {})
+    schema = response.get("content", {}).get("application/json", {}).get("schema")
+    branches = schema.get("anyOf", [schema]) if schema else []
+    codes = sorted({code for body in branches if (code := _body_code(body))})
+    declare_bodies(operation, status_code, description, _excluding(REFUSED, codes))
+    if headers:
+        operation["responses"][str(status_code)].setdefault("headers", {}).update(headers)
+
+
 def refusal_responses(
     status_code: int, description: str, *details: dict[str, object]
 ) -> dict[int | str, dict[str, Any]]:
@@ -137,9 +184,7 @@ def validation_responses(*details: dict[str, object]) -> dict[int | str, dict[st
     """
     refusals = [refusal_body(detail) for detail in _one_variant_each(details)]
     codes = sorted({_declared_code(detail) for detail in details})
-    unprocessable = {"$ref": f"#/components/schemas/{UnprocessableContent.__name__}"}
-    undeclared = {"properties": {"detail": {"properties": {"code": {"not": {"enum": codes}}}}}}
-    schema = {"anyOf": [{"allOf": [unprocessable, undeclared]}, *refusals]}
+    schema = {"anyOf": [_excluding(UnprocessableContent.__name__, codes), *refusals]}
     return {
         422: {
             "description": "Validation Error",

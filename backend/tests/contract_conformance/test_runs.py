@@ -66,6 +66,10 @@ def test_runs(operation, series_study, authed_client, ids, principal_factory):
             )}
     known = _known(identifiers, acquisition_ids)
 
+    def not_found(case, response):
+        return any(_matches_pin(pin, case, response, identifiers["run_id"][1], identifiers["run_id"][0],
+                                acquisition_ids) for pin in PINS if pin.get("status") == 404)
+
     def prepare(case, client):
         case.headers = {**(case.headers or {}), "Idempotency-Key": str(uuid4())}
         if case.method == "DELETE":
@@ -81,18 +85,18 @@ def test_runs(operation, series_study, authed_client, ids, principal_factory):
     @settings
     @given(case=cases(operation, identifiers, headers=headers))
     def valid(case):
-        check_case(case, client, prepare=prepare, known=known)
+        check_case(case, client, prepare=prepare, known=known, not_found=not_found)
 
     @settings
     @given(case=cases(operation, identifiers, missing=True, headers=headers))
     def missing(case):
         case.headers = {**(case.headers or {}), "Idempotency-Key": str(uuid4())}
-        check_case(case, client, known=known)
+        check_case(case, client, known=known, not_found=not_found)
 
     @settings
     @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
     def invalid(case):
-        check_case(case, client, invalid_body=True, prepare=prepare, known=known)
+        check_case(case, client, invalid_body=True, prepare=prepare, known=known, not_found=not_found)
 
     valid()
     if operation.path_parameters:
@@ -171,6 +175,12 @@ def test_pin_runs(pin, series_study, authed_client, principal_factory):
     response = check_case(case, client, invalid_body=pin in INVALID_BODY_PINS)
     if pin["id"] in VALIDATION_PINS:
         assert response.status_code == 422
+    elif "issue" not in pin and pin["id"] == "runs-15":
+        detail = response.json()["detail"]
+        assert len(detail.pop("current_catalog_fingerprint")) == 64
+        assert (response.status_code, detail) == (409, {
+            "code": "run_data_revision_mismatch", "current_data_revision": "0",
+        })
     elif "issue" not in pin:
         assert (response.status_code, response.json()) == (pin["status"], pin["response"])
     if "location" in pin:

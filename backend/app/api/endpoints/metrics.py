@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from typing import Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Request, status
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -44,7 +44,9 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 _CATALOG_LOCK = advisory_lock_key("metric_catalog")
-_CONCURRENT_UPDATE = "Concurrent metric update detected; please retry"
+_CATALOG_CONFLICT = "metric_catalog_conflict"
+_CODE_TAKEN = "metric_code_taken"
+_CONCURRENT_UPDATE = (_CATALOG_CONFLICT, "Concurrent metric update detected; please retry")
 
 
 def _slugify_code_part(value: str) -> str:
@@ -86,7 +88,7 @@ def _generate_code(
 
     code = "_".join(part for part in code_parts if part)
     if not code:
-        raise ValueError("Cannot generate metric code: display_name produced an empty slug")
+        raise Refusal(RefusalKind.INVALID, "metric_code_empty")
     if len(code) > CODE_LENGTH:
         raise Refusal(RefusalKind.INVALID, "metric_code_too_long", limit=CODE_LENGTH)
     return code
@@ -116,12 +118,12 @@ def _require_species_pairing(quantity_kind: str | None, species: str | None) -> 
 
 
 @contextmanager
-def _integrity_conflict(detail: str) -> Iterator[None]:
+def _integrity_conflict(code: str, message: str) -> Iterator[None]:
     try:
         yield
     except IntegrityError as exc:
         logger.warning("Integrity error in a metric catalog write: %s", exc)
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail) from exc
+        raise Refusal(RefusalKind.CONFLICT, code, message=message) from exc
 
 
 def _run_catalog_command[ResultT](
@@ -129,7 +131,7 @@ def _run_catalog_command[ResultT](
     actor: Principal,
     stage: Callable[[], ResultT],
     *,
-    conflict: str = _CONCURRENT_UPDATE,
+    conflict: tuple[str, str] = _CONCURRENT_UPDATE,
 ) -> ResultT:
     return run_platform_command(
         db,
@@ -138,7 +140,7 @@ def _run_catalog_command[ResultT](
         serializer=lambda: db.execute(
             text("SELECT pg_advisory_xact_lock(:key)"), {"key": _CATALOG_LOCK}
         ),
-        errors=_integrity_conflict(conflict),
+        errors=_integrity_conflict(*conflict),
     )
 
 
@@ -228,9 +230,10 @@ def _apply_sub_metrics(
             parent_code,
             e,
         )
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Failed to update sub-metrics. Please refresh and try again.",
+        raise Refusal(
+            RefusalKind.CONFLICT,
+            _CATALOG_CONFLICT,
+            message="Failed to update sub-metrics. Please refresh and try again.",
         ) from e
     return True
 
@@ -281,6 +284,7 @@ def update_metric_quality_rules(
     response_model_by_alias=False,
     status_code=status.HTTP_201_CREATED,
     responses=validation_responses(
+        coded_refusal("metric_code_empty"),
         coded_refusal("metric_code_too_long", limit={"type": "integer", "const": CODE_LENGTH}),
         *_SPECIES_REFUSALS,
     ),
@@ -294,23 +298,20 @@ def create_metric(
     db: Session = Depends(get_db),
 ):
     """Create a new metric with auto-generated code from display_name and qualifier fields."""
-    try:
-        code = _generate_code(
-            metric_data.display_name,
-            method=metric_data.method,
-            basis=metric_data.basis,
-            wavelength=metric_data.wavelength,
-            assay_type=metric_data.assay_type,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    code = _generate_code(
+        metric_data.display_name,
+        method=metric_data.method,
+        basis=metric_data.basis,
+        wavelength=metric_data.wavelength,
+        assay_type=metric_data.assay_type,
+    )
     _require_species_pairing(metric_data.quantity_kind, metric_data.species)
     audit = AuditContext.from_request(request, actor)
     duplicate = f"Metric with code '{code}' already exists"
 
     def stage() -> MetricResponse:
         if db.query(MeasurementType).filter(MeasurementType.code == code).first():
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=duplicate)
+            raise Refusal(RefusalKind.CONFLICT, _CODE_TAKEN, message=duplicate)
         metric = MeasurementType(
             code=code,
             name=metric_data.display_name,
@@ -348,7 +349,7 @@ def create_metric(
         db.refresh(metric)
         return build_metric_response(db, metric)
 
-    return _run_catalog_command(db, actor, stage, conflict=duplicate)
+    return _run_catalog_command(db, actor, stage, conflict=(_CODE_TAKEN, duplicate))
 
 
 _PROTECTED_FIELDS = frozenset({"code", "is_active", "data_type", "created_at", "updated_at"})

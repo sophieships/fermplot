@@ -479,6 +479,9 @@ jobs:
       - name: Session commits outside the runners
         run: make lint-session-commits
 
+      - name: Plain-string 422 refusals
+        run: make lint-string-refusals
+
       - name: Scientific versions
         if: github.event_name == 'pull_request'
         run: make ci-scientific-versions

@@ -98,11 +98,11 @@ def test_pin_pagination_overflow(operation, series_study, catalogue_admin, authe
     assert response.json()["detail"][0]["loc"] == ["query", "page" if operation.path.endswith("history") else "offset"]
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: empty metric slug 400; #1614")
 def test_pin_empty_metric_slug(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "POST /api/metrics")
-    check_case(operation.Case(body={"display_name": ""}, media_type="application/json",
-                              headers=authorized_headers(catalogue_admin)), authed_client(series_study, catalogue_admin))
+    response = check_case(operation.Case(body={"display_name": ""}, media_type="application/json",
+                                         headers=authorized_headers(catalogue_admin)), authed_client(series_study, catalogue_admin))
+    assert (response.status_code, response.json()) == (422, {"detail": {"code": "metric_code_empty"}})
 
 
 def test_pin_nullable_names(series_study, catalogue_admin, authed_client):

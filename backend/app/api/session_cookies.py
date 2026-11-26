@@ -10,6 +10,7 @@ from fastapi import HTTPException, Response, status
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
+from app.api.refusals import coded_refusal, refusal_responses
 from app.core.auth import (
     JWT_ACCESS_COOKIE,
     JWT_CHALLENGE,
@@ -29,6 +30,9 @@ REFRESH_COOKIE_PATH = "/api/auth"
 INVALID_CREDENTIALS_DETAIL = {"code": "invalid_credentials"}
 INVALID_REFRESH_DETAIL = {"code": "invalid_refresh_token"}
 SESSION_LOGIN_UNAVAILABLE_DETAIL = {"code": "session_login_unavailable"}
+SESSION_MODE_RESPONSES = refusal_responses(
+    503, "Session sign-in is off in this deployment", coded_refusal("session_login_unavailable")
+)
 INVALID_INVITE_DETAIL = {"code": "invalid_invite"}
 INVALID_PASSWORD_RESET_DETAIL = {"code": "invalid_password_reset"}
 DEMO_UNAVAILABLE_DETAIL = {"code": "demo_unavailable"}

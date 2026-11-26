@@ -15,9 +15,21 @@ from starlette.routing import BaseRoute
 from sqlalchemy.orm import Session
 
 from app.api.admission import PreparationSlot
-from app.core.authorization import active_workspace, parse_id_or_not_found
+from app.core.authorization import (
+    active_workspace,
+    get_authorization_context,
+    parse_id_or_not_found,
+    require_platform_admin,
+)
 from app.core.capabilities import PLANNING_LIMITS
-from app.api.refusals import coded_refusal, declare_bodies, refusal_body
+from app.api.refusals import (
+    REFUSED,
+    RETRY_AFTER,
+    coded_refusal,
+    declare_bodies,
+    declare_refusal,
+    refusal_body,
+)
 from app.core.commands import (
     IDEMPOTENCY_KEY_HEADER,
     apply_receipt_headers,
@@ -384,3 +396,42 @@ def declare_idempotency_keys(routes: Iterable[BaseRoute], document: dict[str, An
             declare_bodies(
                 operation, 422, "Validation Error", *([missing] if required else []), invalid
             )
+
+
+_SHARED_REFUSALS: tuple[tuple[Callable[..., object], int, str], ...] = (
+    (require_idempotency_key, 409, "The request conflicts with the current state, or was busy"),
+    (optional_idempotency_key, 409, "The request conflicts with the current state, or was busy"),
+    (get_authorization_context, 403, "The caller sees the object, but its role may not do this"),
+    (get_authorization_context, 404, "No such workspace or object, or the caller cannot see it"),
+    (get_authorization_context, 409, "The request names no workspace, or conflicts with its state"),
+    (require_platform_admin, 403, "The caller is not a platform administrator"),
+)
+
+
+def declare_shared_refusals(routes: Iterable[BaseRoute], document: dict[str, Any]) -> None:
+    """Declare the 403, 404 and 409 that each route's authorization or command dependency answers.
+
+    Each is the coded ``Refused`` body beside the details the route names itself. A route
+    with an idempotency key runs a command, whose 409 names the ``Retry-After`` that
+    ``command_busy`` sets.
+    """
+    document["components"]["schemas"][REFUSED] = refusal_body(
+        {"$ref": "#/components/schemas/CodedRefusal"}
+    )
+    for route in routes:
+        if not isinstance(route, APIRoute) or not route.include_in_schema:
+            continue
+        declared: dict[int, str] = {}
+        for dependency, status_code, description in _SHARED_REFUSALS:
+            if _takes(route.dependant, dependency):
+                declared.setdefault(status_code, description)
+        command = _takes(route.dependant, require_idempotency_key) or _takes(
+            route.dependant, optional_idempotency_key
+        )
+        for method in route.methods:
+            operation = document["paths"][route.path_format][method.lower()]
+            for status_code, description in declared.items():
+                busy = command and status_code == 409
+                declare_refusal(
+                    operation, status_code, description, headers=RETRY_AFTER if busy else None
+                )

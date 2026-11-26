@@ -68,7 +68,7 @@ from app.api.endpoints import (
     upload,
     users,
 )
-from app.api.command_routes import declare_idempotency_keys
+from app.api.command_routes import declare_idempotency_keys, declare_shared_refusals
 from app.api.nul_characters import refuse_nul_characters
 from app.api.refusals import UNPROCESSABLE, declare_bodies, refusal_handler, refusal_response
 from app.core.access_log import install_access_log_redaction
@@ -176,6 +176,7 @@ def _openapi() -> dict:
         document = FastAPI.openapi(app)
         _declare_body_parse_refusal(document)
         declare_idempotency_keys(app.routes, document)
+        declare_shared_refusals(app.routes, document)
     return app.openapi_schema
 
 

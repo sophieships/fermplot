@@ -225,7 +225,9 @@ class RemapHandler:
         if action.workspace_id != self._workspace_id:
             raise CurationNotFoundError("CurationAction", str(action.id))
         if action.status != "applied":
-            raise CurationConflictError(f"CurationAction {action.id} is not applied")
+            raise CurationConflictError(
+                f"CurationAction {action.id} is not applied", "curation_action_not_applied"
+            )
         before_mapping = cast(
             MappingSnapshot | None,
             (action.before_state or {}).get("mapping"),

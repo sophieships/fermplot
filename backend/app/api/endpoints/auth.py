@@ -14,6 +14,7 @@ from app.api.session_cookies import (
     DEMO_UNAVAILABLE_DETAIL,
     INVALID_CREDENTIALS_DETAIL,
     JWT_REFRESH_COOKIE,
+    SESSION_MODE_RESPONSES,
     SIGNED_IN_DETAIL,
     SignedIn,
     clear_session_cookies,
@@ -98,6 +99,7 @@ def get_current_principal(
 @router.post(
     "/auth/login",
     response_model=Principal,
+    responses=SESSION_MODE_RESPONSES,
 )
 @limiter.limit(LOGIN_LIMIT)
 def login(
@@ -197,6 +199,7 @@ def logout(request: Request, db: Session = Depends(get_db)) -> Response:
 @router.post(
     "/auth/refresh",
     response_model=Principal,
+    responses=SESSION_MODE_RESPONSES,
 )
 @limiter.limit(AUTH_LIMIT)
 def refresh_session(
@@ -281,7 +284,7 @@ def get_demo_availability(request: Request, db: Session = Depends(get_db)) -> De
     return DemoAvailability(available=True)
 
 
-@router.post("/auth/demo", response_model=Principal)
+@router.post("/auth/demo", response_model=Principal, responses=SESSION_MODE_RESPONSES)
 @limiter.limit(LOGIN_LIMIT)
 def start_demo_session(
     request: Request,

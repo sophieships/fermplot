@@ -68,8 +68,9 @@ travel with it. `NotVisible` is the hidden-object `404 {"code": "not_found"}`.
 The API renders every `Refusal` in one handler, registered in `backend/app/main.py`. A
 route class or endpoint adds only the `Cache-Control: private, no-store` header, through
 `private_refusals()` in `backend/app/api/command_routes.py`; it never translates a
-refusal type. A refusal with no code answers its text as a plain-string `detail`, so a
-refusal of kind `invalid` always has a code (see "Unprocessable content").
+refusal type. A refusal with no code answers its text as a plain-string `detail`; only
+the `429` rate limit does. Every other refusal carries a code (see "Unprocessable
+content" and "Shared refusals").
 
 Parser input errors with a stable code and context subclass `CodedError` from the same
 module.
@@ -96,6 +97,30 @@ schema is one of the details it lists, or `UnprocessableContent` with a code non
 names. A code the route lists therefore validates only with the fields its details
 require. A code whose context fields differ by cause is listed once per set of fields,
 as `layout_profile_invalid` is in `backend/app/api/upload_options.py`.
+
+## Shared refusals (2026-11-26)
+
+A `403`, `404` or `409` always answers a coded `detail`. A route declares these statuses
+when a dependency it takes can answer them; `declare_shared_refusals` in
+`backend/app/api/command_routes.py` adds them from the dependency tree when `_openapi`
+builds the document:
+
+- `get_authorization_context` (every workspace route): `403` for a role that may not do
+  this, `404` for a workspace or object the caller cannot see, `409` for a request that
+  names no workspace;
+- `require_platform_admin`: `403 platform_admin_required`;
+- `require_idempotency_key` or `optional_idempotency_key` (every command): `409`, with
+  the optional `Retry-After` header that `command_busy` sets.
+
+Each declared status is the `Refused` body (`CodedRefusal`) beside any details the route
+declares itself. A route that lists its own refusals for one of these statuses keeps
+them, and the shared branch excludes the codes they name, as `validation_responses` does
+for `422`. A route that declares only a description for one of these statuses gets the
+shared body under that description.
+
+A route that takes none of these dependencies declares none of them; `/` and `/health`
+declare only `200` and `422`. Such a route that can answer one of these statuses declares
+it itself with `refusal_responses`.
 
 ## Amendment — 2026-11-08: NUL characters are refused at the request boundary
 

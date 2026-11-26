@@ -252,12 +252,10 @@ def _upload_source(
     status_code=status.HTTP_202_ACCEPTED,
     responses={
         **refusal_responses(404, "Not in this workspace", refusals.coded_refusal("not_found")),
-        **refusal_responses(
-            409,
-            "Conflicts with a stored upload, a receipt or a promoted staged source file",
-            {"type": "string"},
-            {"type": "object", "required": ["code"], "properties": {"code": {"type": "string"}}},
-        ),
+        409: {
+            "description": "Conflicts with a stored upload, a receipt or a promoted staged "
+            "source file, or the command was busy"
+        },
         **validation_responses(
             refusals.coded_refusal("upload_source_invalid"),
             refusals.coded_refusal(LAYOUT_CONFLICT),
