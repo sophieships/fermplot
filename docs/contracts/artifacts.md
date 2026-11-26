@@ -353,7 +353,7 @@ cancellation was requested, reauthorizes the initiating credential under those l
 requires the head the request observed to still be the current head, re-fences the input
 vector, inserts the evidence, ends the job `succeeded` and re-checks the credential's
 expiry immediately before the commit. Only a refused authorization is
-`authorization_revoked`; a lock timeout or a lost connection is `busy_contention` and is
+`authority_revoked`; a lock timeout or a lost connection is `busy_contention` and is
 retried. The strict audit row of the publication carries the claim's lease token as its
 idempotency key.
 

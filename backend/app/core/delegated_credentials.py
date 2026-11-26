@@ -283,7 +283,7 @@ def assert_inline_preparation(principal: Principal, preparation: str) -> None:
     ``initiating_authority_fields`` stores the credential kind and its expiry but no
     credential identity, so ``restore_initiating_authority`` cannot hand the worker back
     the grant that publication must still hold, and every deferred publication under a
-    delegation would report ``authorization_revoked`` however live the credential is.
+    delegation would report ``authority_revoked`` however live the credential is.
     Inline preparation authorizes, prepares and commits inside the request that presented
     the secret.
 
