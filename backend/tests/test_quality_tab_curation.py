@@ -145,7 +145,7 @@ def test_quality_tab_rows_show_the_curated_value_and_quality_after_an_edit(
 
 
 @pytest.mark.integration
-def test_quality_tab_rows_carry_what_ingestion_found_and_filter_on_it(
+def test_quality_tab_rows_carry_what_ingestion_found_and_filter_on_the_curated_quality(
     requires_postgres, client, monkeypatch, tmp_path
 ):
     api_key = prepare_ingest_env(monkeypatch, tmp_path)
@@ -177,9 +177,19 @@ def test_quality_tab_rows_carry_what_ingestion_found_and_filter_on_it(
     )
     assert restored.status_code == 200, restored.text
 
-    (flagged,) = listing(quality=out_of_range["quality"])
-    assert (flagged["row_index"], flagged["curated_quality"]) == (1, "good")
-    assert [row["row_index"] for row in listing(quality="good")] == [0]
+    marked = client.post(
+        "/api/curation/measurements/mark-invalid",
+        json={"points": [_point(in_range)], "reason": "Bubble on the probe"},
+        headers=keyed(headers),
+    )
+    assert marked.status_code == 200, marked.text
+
+    assert [
+        (row["row_index"], row["quality"], row["curated_quality"])
+        for row in listing(quality="bad")
+    ] == [(0, "good", "bad")]
+    assert [row["row_index"] for row in listing(quality="good")] == [1]
+    assert listing(quality="suspect") == []
 
 
 @pytest.mark.integration
