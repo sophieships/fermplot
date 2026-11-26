@@ -171,7 +171,6 @@ def create_assay_result(
         unit=unit,
         resolver=resolver,
         catalogue_fingerprint=unit_evidence_fingerprints(db)[str(metric.id)],
-        measurement_type_version=payload.measurement_type_version,
         value_numeric=payload.value_numeric,
         value_text=payload.value_text,
         value_json=payload.value_json,
