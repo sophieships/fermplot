@@ -619,7 +619,9 @@ before point overrides:
 - `value_numeric_min`, `value_numeric_max` and each sample's `value_numeric` are finite
   values as the source reported them: the stored source values where the source unit
   differs from the canonical unit, else the stored values. A point with no finite value
-  reports `null`.
+  reports `null`, and so does every point of a channel row whose source unit differs and
+  that holds no source values (measurement-rw, "Source values and the mapping on a
+  channel row").
 - `unit_raw_values` and each sample's `unit_raw` give the symbol of the resolved source
   unit, none when the source gave no unit. The text the file wrote is the mapping's
   `unit_symbol_raw`.
