@@ -4,7 +4,7 @@ import math
 from uuid import UUID
 
 from fastapi import HTTPException, status
-from sqlalchemy import case, func, select
+from sqlalchemy import and_, case, func, null, select
 from sqlalchemy.orm import Session
 
 from app.models.domain import (
@@ -93,20 +93,36 @@ _SAMPLE_POINTS = 5
 _FINITE = CHANNEL_VALUE_CONDITION_CODES.index(ValueCondition.FINITE)
 
 
+_UNITS_DIFFER = and_(
+    MeasurementChannel.unit_id.is_not(None),
+    MeasurementChannel.source_unit_id.is_not(None),
+    MeasurementChannel.source_unit_id != MeasurementChannel.unit_id,
+)
+
+
 def _reported_bound(aggregate, summary):
     reported = func.unnest(MeasurementChannel.source_value).column_valued("reported")
     return case(
-        (MeasurementChannel.source_value.is_(None), summary),
-        else_=select(aggregate(reported)).scalar_subquery(),
+        (
+            MeasurementChannel.source_value.is_not(None),
+            select(aggregate(reported)).scalar_subquery(),
+        ),
+        (_UNITS_DIFFER, null()),
+        else_=summary,
     )
 
 
 def _sample_values(row) -> list[MetricMappingSampleValue]:
-    conditions = row.value_condition or [_FINITE] * len(row.row_index)
-    reported = row.source_value or [
-        value if condition == _FINITE and value is not None and not math.isnan(value) else None
-        for value, condition in zip(row.value, conditions, strict=True)
-    ]
+    if row.source_value is not None:
+        reported = row.source_value
+    elif row.units_differ:
+        reported = [None] * len(row.row_index)
+    else:
+        conditions = row.value_condition or [_FINITE] * len(row.row_index)
+        reported = [
+            value if condition == _FINITE and value is not None and not math.isnan(value) else None
+            for value, condition in zip(row.value, conditions, strict=True)
+        ]
     return [
         MetricMappingSampleValue(
             row_index=row_index,
@@ -172,6 +188,7 @@ def _load_raw_source_contexts(
                 MeasurementChannel.value[window].label("value"),
                 MeasurementChannel.source_value[window].label("source_value"),
                 MeasurementChannel.value_condition[window].label("value_condition"),
+                _UNITS_DIFFER.label("units_differ"),
                 Unit.symbol.label("unit_symbol"),
             )
             .outerjoin(Unit, Unit.id == MeasurementChannel.source_unit_id)
