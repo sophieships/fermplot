@@ -198,6 +198,7 @@ def gate_plan(
         "ci-compose",
         "ci-conflict-markers",
         "lint-session-commits",
+        "lint-string-refusals",
         "ci-scientific-versions",
         "ci-backend-docstyle",
         "ci-backend-docs-validate",
