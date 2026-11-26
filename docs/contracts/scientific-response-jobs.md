@@ -560,8 +560,14 @@ approval names the metric's `canonical_unit_id` and an `absent_unit` rule, `with
 `adopt_canonical`, and its rationale records why the rule holds. An approval carrying
 `dimensionless` is refused with `dimensionless_approval_removed`, naming the approval and
 the value; the operator command reports it as an issue and writes nothing. No approval
-covers a dimensionless output or rate basis, so such a definition refuses with
-`output_conversion_not_approved` or `rate_input_basis_not_approved`.
+covers a dimensionless output or rate input basis, so a spec that declares one is refused
+before it is stored or previewed: `PUT /responses` refuses a new or changed spec as
+`422 design_validation_failed` with the item code `dimensionless_unsupported` at the
+spec's `dimensionless` pointer, and preview refuses it as
+`422 {"code": "dimensionless_unsupported", "pointer": ...}` before admission. The
+response editor offers no dimensionless output. A definition stored earlier with one
+keeps its spec, accepts edits that leave the spec unchanged, and refuses recompute with
+`output_conversion_not_approved`.
 
 A registration stored under schema version 1 stays immutable and audited, but reads as
 inactive: admission refuses with `pilot_plan_inactive`, preparation reports no active

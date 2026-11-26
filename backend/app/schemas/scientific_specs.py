@@ -314,6 +314,22 @@ def evaluator_input_basis(spec: ScientificSpecV1) -> SpecOutput:
     return spec.output
 
 
+def dimensionless_pointer(spec: ScientificSpecV1) -> str | None:
+    """Return the pointer, inside the spec, of a dimensionless identity, or None.
+
+    No plan approval covers a dimensionless output or rate input basis, so a spec that
+    declares one can never be calculated. Stored specs that declare one stay readable.
+    """
+    if spec.output.dimensionless:
+        return "/output/dimensionless"
+    if (
+        isinstance(spec.calculation, RateCalculation)
+        and spec.calculation.parameters.input_basis.dimensionless
+    ):
+        return "/calculation/parameters/input_basis/dimensionless"
+    return None
+
+
 BalanceWindow = Annotated[AllWindow | IntervalWindow | PhaseWindow, Field(discriminator="kind")]
 
 _REQUIRED_ROLES: Mapping[BalanceMethodName, frozenset[BalanceRole]] = {
