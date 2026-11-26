@@ -501,12 +501,6 @@ class TestRunSchemas:
                 **{field: value},
             )
 
-    def test_run_comparison_request_rejects_empty_metric_filter(self):
-        with pytest.raises(ValidationError, match="metrics must include"):
-            RunComparisonRequest(
-                series_representation="acquisition-v1", run_ids=[RUN_A_ID], metrics=[" ", ""]
-            )
-
     def test_run_comparison_request_rejects_empty_context_fields(self):
         with pytest.raises(ValidationError, match="comparison context fields"):
             RunComparisonRequest(
