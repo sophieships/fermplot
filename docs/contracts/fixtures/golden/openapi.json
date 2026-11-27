@@ -27981,6 +27981,254 @@
         "title": "SpecVersionRead",
         "type": "object"
       },
+      "SpeciesListResponse": {
+        "description": "One offset page of the catalogue, ordered by name.",
+        "properties": {
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "species": {
+            "items": {
+              "$ref": "#/components/schemas/SpeciesRead"
+            },
+            "title": "Species",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "species",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "SpeciesListResponse",
+        "type": "object"
+      },
+      "SpeciesPartRead": {
+        "description": "One part a row gives, with the grams of it in one gram of the row, computed on read.",
+        "properties": {
+          "grams_per_gram": {
+            "title": "Grams Per Gram",
+            "type": "number"
+          },
+          "moles": {
+            "title": "Moles",
+            "type": "number"
+          },
+          "species": {
+            "title": "Species",
+            "type": "string"
+          }
+        },
+        "required": [
+          "species",
+          "moles",
+          "grams_per_gram"
+        ],
+        "title": "SpeciesPartRead",
+        "type": "object"
+      },
+      "SpeciesRead": {
+        "description": "One catalogue row with the numbers its formula gives, computed on read.",
+        "properties": {
+          "alternative_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Alternative Names",
+            "type": "array"
+          },
+          "ash_fraction": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ash Fraction"
+          },
+          "carbon_fraction": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carbon Fraction"
+          },
+          "charge": {
+            "title": "Charge",
+            "type": "integer"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "degree_of_reduction": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Degree Of Reduction"
+          },
+          "formula": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Formula"
+          },
+          "formula_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "molecular",
+                  "empirical"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Formula Kind"
+          },
+          "fraction_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fraction Source"
+          },
+          "gives": {
+            "items": {
+              "$ref": "#/components/schemas/SpeciesPartRead"
+            },
+            "title": "Gives",
+            "type": "array"
+          },
+          "inchikey": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inchikey"
+          },
+          "molar_mass": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Grams per mole, per carbon mole for an empirical formula",
+            "title": "Molar Mass"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "nitrogen_fraction": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nitrogen Fraction"
+          },
+          "pubchem_cid": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pubchem Cid"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "used_by_cells": {
+            "enum": [
+              "yes",
+              "no",
+              "not_known"
+            ],
+            "title": "Used By Cells",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "formula",
+          "formula_kind",
+          "charge",
+          "ash_fraction",
+          "carbon_fraction",
+          "nitrogen_fraction",
+          "fraction_source",
+          "alternative_names",
+          "inchikey",
+          "pubchem_cid",
+          "used_by_cells",
+          "gives",
+          "molar_mass",
+          "degree_of_reduction",
+          "version",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "SpeciesRead",
+        "type": "object"
+      },
       "SplitFailureGroupRead": {
         "additionalProperties": false,
         "description": "One failure code, how many series it failed, and their labels in row order.",
@@ -64282,6 +64530,131 @@
         "summary": "Reject Source Profile Revision",
         "tags": [
           "upload"
+        ]
+      }
+    },
+    "/api/species": {
+      "get": {
+        "description": "List catalogue species by name; ``name`` finds the row a code or any of its names names.",
+        "operationId": "list_species_api_species_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 2147483647,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Search"
+            }
+          },
+          {
+            "in": "query",
+            "name": "name",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Name"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpeciesListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnprocessableContent"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Species",
+        "tags": [
+          "species"
         ]
       }
     },

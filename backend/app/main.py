@@ -60,6 +60,7 @@ from app.api.endpoints import (
     scientific_queries,
     samples,
     settings,
+    species,
     source_file_preview,
     source_file_batches,
     source_file_split,
@@ -350,6 +351,7 @@ app.include_router(metrics.router, prefix="/api", tags=["metrics"])
 app.include_router(metric_reads.router, prefix="/api", tags=["metrics"])
 app.include_router(units.router, prefix="/api", tags=["units"])
 app.include_router(organisms.router, prefix="/api", tags=["organisms"])
+app.include_router(species.router, prefix="/api", tags=["species"])
 app.include_router(settings.router, prefix="/api", tags=["settings"])
 app.include_router(ingestion.router, prefix="/api", tags=["ingestion"])
 app.include_router(users.router, prefix="/api", tags=["users"])

@@ -1,6 +1,7 @@
-"""Species catalogue rules: what a row may hold and the parts it gives."""
+"""Species catalogue rules: what a row may hold, the parts it gives and its numbers."""
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from math import isclose
 
 from sqlalchemy import exists, func, or_, select
@@ -10,6 +11,8 @@ from app.core.composition import (
     Formula,
     FormulaError,
     FormulaKind,
+    degree_of_reduction,
+    molar_mass,
     read_formula,
     species_fraction,
 )
@@ -26,6 +29,24 @@ _BALANCE = 1e-9
 CATALOG_LOCK = advisory_lock_key("species_catalog")
 
 type Parts = tuple[tuple[str, float], ...]
+
+
+@dataclass(frozen=True)
+class PartNumbers:
+    """One part a row gives, with the grams of it in one gram of the row."""
+
+    species: str
+    moles: float
+    grams_per_gram: float
+
+
+@dataclass(frozen=True)
+class SpeciesNumbers:
+    """What a row's formula gives on read: never stored."""
+
+    molar_mass: float | None
+    degree_of_reduction: float | None
+    gives: tuple[PartNumbers, ...]
 
 
 def composition(row: Species) -> Formula | None:
@@ -173,3 +194,43 @@ def stage_species(db: Session, row: Species, parts: Parts) -> None:
         for species, moles in parts
     )
     db.flush()
+
+
+def numbers(db: Session, rows: Sequence[Species]) -> dict[str, SpeciesNumbers]:
+    """Compute each row's molar mass, degree of reduction and part fractions from formulas."""
+    codes = [row.code for row in rows]
+    parts: dict[str, list[tuple[str, float]]] = {code: [] for code in codes}
+    for code, species, moles in db.execute(
+        select(SpeciesPart.species_code, SpeciesPart.gives_species, SpeciesPart.gives_moles)
+        .where(SpeciesPart.species_code.in_(codes))
+        .order_by(SpeciesPart.species_code, SpeciesPart.gives_species)
+    ):
+        parts[code].append((species, moles))
+    given = {species for listed in parts.values() for species, _ in listed}
+    formulas: dict[str, Formula | None] = {row.code: composition(row) for row in rows}
+    missing = given - formulas.keys()
+    if missing:
+        formulas |= _formulas(db.scalars(select(Species).where(Species.code.in_(missing))))
+    return {
+        row.code: _numbers(formulas[row.code], parts[row.code], formulas) for row in rows
+    }
+
+
+def _formulas(rows: Iterable[Species]) -> dict[str, Formula | None]:
+    return {row.code: composition(row) for row in rows}
+
+
+def _numbers(
+    formula: Formula | None,
+    parts: Sequence[tuple[str, float]],
+    formulas: Mapping[str, Formula | None],
+) -> SpeciesNumbers:
+    if formula is None:
+        return SpeciesNumbers(None, None, ())
+    gives = []
+    for species, moles in parts:
+        part = formulas[species]
+        if part is None:
+            raise ValueError(f"part {species} has no formula")
+        gives.append(PartNumbers(species, moles, species_fraction(formula, part, moles)))
+    return SpeciesNumbers(molar_mass(formula), degree_of_reduction(formula), tuple(gives))

@@ -191,6 +191,7 @@ ALLOWED_REQUESTS = {
     "GET /api/organisms/{organism_code}": Probe("get", "/api/organisms/escherichia_coli", 200),
     "GET /api/runs": Probe("get", "/api/runs", 200),
     "GET /api/runs/{run_id}": Probe("get", f"/api/runs/{FIRST_RUN}", 200),
+    "GET /api/species": Probe("get", "/api/species", 200),
     "POST /api/scientific-queries": Probe("post", "/api/scientific-queries", 200, _series_query),
     "POST /api/scientific-queries/estimate": Probe(
         "post", "/api/scientific-queries/estimate", 200, _series_query
@@ -564,6 +565,7 @@ def test_the_issue_time_ceiling_clamps_a_higher_live_role(delegated):
         "GET /api/organisms/{organism_code}",
         "GET /api/runs",
         "GET /api/runs/{run_id}",
+        "GET /api/species",
         "POST /api/scientific-queries",
         "POST /api/scientific-queries/estimate",
     ]
