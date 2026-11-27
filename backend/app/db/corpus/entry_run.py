@@ -8,6 +8,7 @@ from uuid import uuid4
 from sqlalchemy.orm import Session
 
 from app.core.run_status import RunStatus
+from app.db.corpus.organisms import corpus_organism
 from app.kernel.refusals import CodedError
 from app.models.domain import DataSource, Run, Workspace
 
@@ -56,7 +57,6 @@ def _run_metadata(entry: dict[str, Any]) -> dict[str, Any]:
         "program": entry.get("program"),
         "site": entry.get("site"),
         "scale_l": entry.get("scale_l"),
-        "organism": entry.get("organism"),
         "product": entry.get("product"),
         "model_key": entry.get("model_key"),
         "operation_mode": entry.get("operation_mode"),
@@ -69,6 +69,7 @@ def _run_metadata(entry: dict[str, Any]) -> dict[str, Any]:
 
 def build_corpus_run(entry: dict[str, Any], timezone_name: str, workspace: Workspace) -> Run:
     """Build a corpus run from its manifest entry."""
+    organism_code, strain = corpus_organism(entry)
     return Run(
         id=uuid4(),
         workspace_id=workspace.id,
@@ -76,6 +77,8 @@ def build_corpus_run(entry: dict[str, Any], timezone_name: str, workspace: Works
         description=f"Synthetic {entry['organism']} process for {entry['product']}",
         status=RunStatus.DRAFT,
         timezone=timezone_name,
+        organism_code=organism_code,
+        strain=strain,
         run_metadata=_run_metadata(entry),
     )
 

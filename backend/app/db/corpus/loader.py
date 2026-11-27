@@ -43,6 +43,7 @@ from app.db.corpus.fingerprint import (
     manifest_fingerprint_payload as _manifest_fingerprint_payload,
 )
 from app.db.corpus.manifest import SyntheticRunManifest
+from app.db.corpus.organisms import validate_corpus_organisms
 from app.db.corpus.workspace_lock import workspace_corpus_lock
 from app.models.domain import (
     CorpusLoad,
@@ -310,6 +311,8 @@ def load_corpus(
             manifest is invalid, or the workspace is not persisted and active.
         MetricCatalogNotReadyError: If the global metric catalog cannot resolve
             a metric the corpus measures.
+        CorpusOrganismError: If an entry's organism string is unknown, or its code
+            has no active catalogue row.
         RuntimeError: If an existing ledger disagrees with the manifest.
     """
     if not actor.strip():
@@ -319,6 +322,7 @@ def load_corpus(
     base_dir = manifest_path.parent
     metric_names = _validate_artifacts(base_dir, entries)
     _validate_metric_readiness(db, metric_names)
+    validate_corpus_organisms(db, entries)
     first = entries[0]
     summary = CorpusLoadSummary(
         corpus_name=first["corpus_name"],
