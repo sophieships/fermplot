@@ -1,0 +1,416 @@
+"""Net oxygen uptake and net carbon dioxide release across a vessel, from its gas.
+
+Off-gas composition, controller rates or controller totals in, two signed cumulative series
+in grams or a closed refusal out; no database (``docs/contracts/reactor-gas.md``).
+"""
+
+from __future__ import annotations
+
+import math
+from bisect import bisect_left, bisect_right
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
+from enum import StrEnum
+from itertools import groupby, pairwise
+
+from app.core.composition import FormulaKind, mass_from_amount, molar_mass, read_formula
+from app.services.reactor_balance import (
+    Channel,
+    Refusal,
+    RefusalReason,
+    cumulative_from_rate,
+    online_value,
+)
+from app.services.reactor_gas_record import (
+    ControllerRate,
+    ControllerTotal,
+    FlowSource,
+    Fraction,
+    GasBasis,
+    InertGas,
+    InletLine,
+    Outlet,
+    Sign,
+)
+from app.services.reactor_reading import check_call, check_gap, knots, linear, trapezoid
+from app.services.reactor_record import Series
+
+_OXYGEN = read_formula("O2", FormulaKind.MOLECULAR)
+_CARBON_DIOXIDE = read_formula("CO2", FormulaKind.MOLECULAR)
+_UPTAKE = (Channel.DELIVERED, "oxygen")
+_RELEASE = (Channel.REMOVED, "carbon_dioxide")
+
+_Read = tuple[Fraction | None, Channel, str]
+
+
+class GasForm(StrEnum):
+    """Which of the three input forms a result was computed from."""
+
+    COMPOSITION = "composition"
+    RATES = "rates"
+    TOTALS = "totals"
+
+
+class OutletFlowMethod(StrEnum):
+    """Where a composition result's outlet flow comes from."""
+
+    MEASURED = "measured"
+    INERT_RATIO = "inert_ratio"
+    REMAINDER = "remainder"
+
+
+@dataclass(frozen=True, slots=True)
+class NegativeSpan:
+    """A run of consecutive falling steps of a total, and the grams it falls by, above 0."""
+
+    start_hours: float
+    end_hours: float
+    amount_g: float
+
+
+@dataclass(frozen=True, slots=True)
+class GasTotals:
+    """Net exchange across the vessel as two signed cumulative series in grams.
+
+    Net oxygen uptake is oxygen in minus oxygen out, and net carbon dioxide release is carbon
+    dioxide out minus carbon dioxide in. Neither is clipped; each span over which one falls is
+    listed. A composition result names its outlet-flow method, the inert gas it used and every
+    inlet line whose flow is a setpoint.
+    """
+
+    form: GasForm
+    outlet_flow_method: OutletFlowMethod | None
+    inert_gas: InertGas | None
+    setpoint_lines: tuple[str, ...]
+    net_oxygen_uptake_g: Series
+    net_carbon_dioxide_release_g: Series
+    oxygen_given_back: tuple[NegativeSpan, ...]
+    carbon_dioxide_taken_up: tuple[NegativeSpan, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _Stream:
+    flow_basis: GasBasis
+    fraction_basis: GasBasis
+    oxygen: Fraction
+    carbon_dioxide: Fraction
+    inert: Fraction | None
+    water: Series | None
+
+    @property
+    def usable(self) -> bool:
+        return self.flow_basis is self.fraction_basis or self.water is not None
+
+    @property
+    def remainder_known(self) -> bool:
+        return self.water is not None or self.flow_basis is self.fraction_basis is GasBasis.DRY
+
+    def reads(self) -> list[_Read]:
+        return [
+            (self.oxygen, *_UPTAKE),
+            (self.carbon_dioxide, *_RELEASE),
+            (self.inert, *_UPTAKE),
+            (self.water, *_UPTAKE),
+        ]
+
+    def per_mole(self, time: float) -> tuple[float, float, float]:
+        """Return oxygen, carbon dioxide and the conserved gas per mole of the stream's flow.
+
+        The conserved gas is the inert gas where the stream carries one, else the remainder.
+        """
+        water = 0.0 if self.water is None else linear(self.water, time)
+        dry = 1 - water
+        to_flow_basis = (dry if self.fraction_basis is GasBasis.DRY else 1.0) / (
+            dry if self.flow_basis is GasBasis.DRY else 1.0
+        )
+        oxygen = to_flow_basis * _at(self.oxygen, time)
+        carbon_dioxide = to_flow_basis * _at(self.carbon_dioxide, time)
+        if self.inert is not None:
+            return oxygen, carbon_dioxide, to_flow_basis * _at(self.inert, time)
+        flow_water = water if self.flow_basis is GasBasis.WET else 0.0
+        return oxygen, carbon_dioxide, 1 - oxygen - carbon_dioxide - flow_water
+
+
+def _at(value: Fraction, time: float) -> float:
+    return linear(value, time) if isinstance(value, Series) else value
+
+
+def _sign(sign: Sign) -> float:
+    return -1.0 if sign is Sign.REVERSED else 1.0
+
+
+def _checked(
+    series: Series, channel: Channel, species: str, start: float, end: float, gap: float
+) -> Refusal | None:
+    """Return the refusal the balance gives the series between two times, or None.
+
+    ``online_value`` refuses a repeated time anywhere in the series, and
+    ``cumulative_from_rate``, over the readings that bracket the times, a segment wider than
+    the cap. Neither value is used.
+    """
+    times = series.times_hours
+    used = slice(bisect_right(times, start) - 1, bisect_left(times, end) + 1)
+    window = Series(times[used], series.values[used])
+    for checked in (
+        online_value(series, start, max_bracket_gap_hours=gap, channel=channel, species=species),
+        cumulative_from_rate(window, max_bracket_gap_hours=gap, channel=channel, species=species),
+    ):
+        if isinstance(checked, Refusal):
+            return checked
+    return None
+
+
+def _knots(reads: Sequence[_Read], gap: float) -> list[float] | Refusal:
+    """Return the merged knots from the latest first reading to the earliest last reading."""
+    read = [
+        (series, channel, species)
+        for series, channel, species in reads
+        if isinstance(series, Series)
+    ]
+    if any(not series.times_hours for series, _, _ in read):
+        return Refusal(RefusalReason.NO_SHARED_INTERVAL)
+    start = max(series.times_hours[0] for series, _, _ in read)
+    end = min(series.times_hours[-1] for series, _, _ in read)
+    if start >= end:
+        return Refusal(RefusalReason.NO_SHARED_INTERVAL)
+    for series, channel, species in read:
+        refusal = _checked(series, channel, species, start, end, gap)
+        if refusal is not None:
+            return refusal
+    return knots(start, end, *(series.times_hours for series, _, _ in read))
+
+
+def _falls(total: Series) -> tuple[NegativeSpan, ...]:
+    spans = []
+    steps = pairwise(zip(total.times_hours, total.values, strict=True))
+    for falling, run in groupby(steps, key=lambda step: step[1][1] < step[0][1]):
+        if falling:
+            steps_down = list(run)
+            (start, before), (end, after) = steps_down[0][0], steps_down[-1][1]
+            spans.append(NegativeSpan(start, end, before - after))
+    return tuple(spans)
+
+
+def _totals(
+    form: GasForm,
+    uptake_g: Series,
+    release_g: Series,
+    outlet_flow_method: OutletFlowMethod | None = None,
+    inert_gas: InertGas | None = None,
+    setpoint_lines: tuple[str, ...] = (),
+) -> GasTotals:
+    return GasTotals(
+        form=form,
+        outlet_flow_method=outlet_flow_method,
+        inert_gas=inert_gas,
+        setpoint_lines=setpoint_lines,
+        net_oxygen_uptake_g=uptake_g,
+        net_carbon_dioxide_release_g=release_g,
+        oxygen_given_back=_falls(uptake_g),
+        carbon_dioxide_taken_up=_falls(release_g),
+    )
+
+
+def _summed(
+    times: list[float], uptake_mol_per_h: list[float], release_mol_per_h: list[float]
+) -> tuple[Series, Series]:
+    uptake, release = (
+        Series(
+            times, [mass_from_amount(formula, moles) for moles in trapezoid(Series(times, rate))]
+        )
+        for formula, rate in ((_OXYGEN, uptake_mol_per_h), (_CARBON_DIOXIDE, release_mol_per_h))
+    )
+    return uptake, release
+
+
+def _stream(source: InletLine | Outlet, flow_basis: GasBasis) -> _Stream:
+    return _Stream(
+        flow_basis,
+        source.fraction_basis,
+        source.oxygen,
+        source.carbon_dioxide,
+        source.inert,
+        source.water,
+    )
+
+
+def _method(lines: Sequence[_Stream], outlet: _Stream, measured: bool) -> OutletFlowMethod | None:
+    streams = (*lines, outlet)
+    if not all(stream.usable for stream in streams):
+        return None
+    if measured:
+        return OutletFlowMethod.MEASURED
+    if outlet.inert is not None and all(line.inert is not None for line in lines):
+        return OutletFlowMethod.INERT_RATIO
+    if all(stream.remainder_known for stream in streams):
+        return OutletFlowMethod.REMAINDER
+    return None
+
+
+def _used(stream: _Stream, method: OutletFlowMethod) -> _Stream:
+    wet_remainder = method is OutletFlowMethod.REMAINDER and stream.flow_basis is GasBasis.WET
+    converted = stream.flow_basis is not stream.fraction_basis
+    return replace(
+        stream,
+        inert=stream.inert if method is OutletFlowMethod.INERT_RATIO else None,
+        water=stream.water if converted or wet_remainder else None,
+    )
+
+
+def _exchange(
+    flows: Sequence[Series],
+    lines: Sequence[_Stream],
+    outflow: Series | None,
+    outlet: _Stream,
+    time: float,
+) -> tuple[float, float] | Refusal:
+    inlet = [
+        (linear(flow, time), *line.per_mole(time)) for flow, line in zip(flows, lines, strict=True)
+    ]
+    oxygen_out, carbon_dioxide_out, conserved_out = outlet.per_mole(time)
+    if outflow is not None:
+        flow_out = linear(outflow, time)
+    elif conserved_out <= 0:
+        return Refusal(RefusalReason.NON_POSITIVE_OUTLET_INERT, time_hours=time)
+    else:
+        flow_out = math.fsum(flow * conserved for flow, _, _, conserved in inlet) / conserved_out
+    oxygen_in = math.fsum(flow * oxygen for flow, oxygen, _, _ in inlet)
+    carbon_dioxide_in = math.fsum(flow * co2 for flow, _, co2, _ in inlet)
+    return oxygen_in - flow_out * oxygen_out, flow_out * carbon_dioxide_out - carbon_dioxide_in
+
+
+def gas_totals_from_composition(
+    inlets: Sequence[InletLine], outlet: Outlet, *, max_bracket_gap_hours: float
+) -> GasTotals | Refusal:
+    """Return the totals from inlet and outlet fractions, with the outlet flow's method.
+
+    The outlet flow is the measured one, else the inert gas ratio, else the remainder. Each
+    flow multiplies fractions on its own basis, converted by the stream's water fraction.
+
+    Raises:
+        ValueError: the gap is not a number or is negative, there is no inlet line, or two
+            lines share a name.
+    """
+    check_gap(max_bracket_gap_hours)
+    names = tuple(line.name for line in inlets)
+    if not names or len(set(names)) != len(names):
+        raise ValueError("a composition has one or more inlet lines, each with its own name")
+    lines = [_stream(line, line.flow_basis) for line in inlets]
+    out = _stream(outlet, outlet.fraction_basis if outlet.flow_basis is None else outlet.flow_basis)
+    method = _method(lines, out, outlet.flow_mol_per_h is not None)
+    if method is None:
+        return Refusal(RefusalReason.GAS_BASIS_UNRESOLVED)
+    lines, out = [_used(line, method) for line in lines], _used(out, method)
+    flows = [line.flow_mol_per_h for line in inlets]
+    reads = [
+        *((flow, *_UPTAKE) for flow in (*flows, outlet.flow_mol_per_h)),
+        *(read for stream in (*lines, out) for read in stream.reads()),
+    ]
+    times = _knots(reads, max_bracket_gap_hours)
+    if isinstance(times, Refusal):
+        return times
+    uptake, release = [], []
+    for time in times:
+        exchange = _exchange(flows, lines, outlet.flow_mol_per_h, out, time)
+        if isinstance(exchange, Refusal):
+            return exchange
+        uptake.append(exchange[0])
+        release.append(exchange[1])
+    setpoints = tuple(line.name for line in inlets if line.flow_source is FlowSource.SETPOINT)
+    inert_gas = outlet.inert_gas if method is OutletFlowMethod.INERT_RATIO else None
+    return _totals(
+        GasForm.COMPOSITION, *_summed(times, uptake, release), method, inert_gas, setpoints
+    )
+
+
+def gas_totals_from_rates(
+    oxygen_uptake: ControllerRate,
+    carbon_dioxide_release: ControllerRate,
+    *,
+    max_bracket_gap_hours: float,
+) -> GasTotals | Refusal:
+    """Return the totals from a controller's oxygen uptake and carbon dioxide evolution rates.
+
+    A rate per litre is multiplied back by the volume the controller divided it by.
+
+    Raises:
+        ValueError: the gap is not a number or is negative.
+    """
+    check_gap(max_bracket_gap_hours)
+    rates = ((oxygen_uptake, _UPTAKE), (carbon_dioxide_release, _RELEASE))
+    reads = [
+        read
+        for rate, (channel, species) in rates
+        for read in (
+            (rate.rate, channel, species),
+            (rate.divided_by_volume_l, Channel.VOLUME, species),
+        )
+    ]
+    times = _knots(reads, max_bracket_gap_hours)
+    if isinstance(times, Refusal):
+        return times
+    per_vessel = []
+    for rate, (_, species) in rates:
+        values = []
+        for time in times:
+            volume = (
+                1.0 if rate.divided_by_volume_l is None else _at(rate.divided_by_volume_l, time)
+            )
+            if volume <= 0:
+                return Refusal(RefusalReason.NON_POSITIVE_VOLUME, Channel.VOLUME, species, time)
+            values.append(_sign(rate.sign) * linear(rate.rate, time) * volume)
+        per_vessel.append(values)
+    return _totals(GasForm.RATES, *_summed(times, per_vessel[0], per_vessel[1]))
+
+
+def gas_totals_from_totals(
+    oxygen_uptake: ControllerTotal, carbon_dioxide_release: ControllerTotal
+) -> GasTotals | Refusal:
+    """Return the totals an instrument reports, each on its own readings, with its sign applied."""
+    signed = []
+    for total, (channel, species) in ((oxygen_uptake, _UPTAKE), (carbon_dioxide_release, _RELEASE)):
+        times = total.total_g.times_hours
+        if times:
+            refusal = _checked(total.total_g, channel, species, times[0], times[-1], math.inf)
+            if refusal is not None:
+                return refusal
+        signed.append(Series(times, [_sign(total.sign) * grams for grams in total.total_g.values]))
+    uptake_g, release_g = signed
+    return _totals(GasForm.TOTALS, uptake_g, release_g)
+
+
+def respiratory_quotient(
+    totals: GasTotals, start_hours: float, end_hours: float, *, max_bracket_gap_hours: float
+) -> float | Refusal:
+    """Return net carbon dioxide release over net oxygen uptake between two times, in moles.
+
+    Net oxygen uptake over the interval that is not positive is refused.
+
+    Raises:
+        ValueError: a bound or the gap is not a number, or the bounds are reversed.
+    """
+    check_call(start_hours, end_hours, max_bracket_gap_hours)
+    moles = []
+    for series, (channel, species), formula in (
+        (totals.net_oxygen_uptake_g, _UPTAKE, _OXYGEN),
+        (totals.net_carbon_dioxide_release_g, _RELEASE, _CARBON_DIOXIDE),
+    ):
+        start_g, end_g = (
+            online_value(
+                series,
+                time,
+                max_bracket_gap_hours=max_bracket_gap_hours,
+                channel=channel,
+                species=species,
+            )
+            for time in (start_hours, end_hours)
+        )
+        if isinstance(start_g, Refusal):
+            return start_g
+        if isinstance(end_g, Refusal):
+            return end_g
+        moles.append((end_g - start_g) / molar_mass(formula))
+    uptake, release = moles
+    if uptake <= 0:
+        return Refusal(RefusalReason.NON_POSITIVE_CONSUMPTION, species="oxygen")
+    return release / uptake
