@@ -52,7 +52,7 @@ from app.services.command_receipts import (
     CommandResult,
     replay_command,
 )
-from app.services.platform_commands import execute_platform_command
+from app.services.platform_commands import execute_platform_command, lock_catalog
 
 RouteHandler = Callable[[Request], Awaitable[Response]]
 
@@ -323,6 +323,15 @@ def run_platform_command[ResultT](
     """
     with errors:
         return execute_platform_command(db, actor=actor, handler=handler, serializer=serializer)
+
+
+def run_catalog_command[ResultT](
+    db: Session, actor: Principal, lock_key: int, stage: Callable[[], ResultT]
+) -> ResultT:
+    """Run a platform command on one global catalogue under that catalogue's lock."""
+    return run_platform_command(
+        db, actor, handler=lambda _deadline: stage(), serializer=lambda: lock_catalog(db, lock_key)
+    )
 
 
 def command_receipt[ReceiptT: CommandReceiptRead](

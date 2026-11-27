@@ -150,6 +150,7 @@ from app.models.organisms import Organism as Organism
 from app.models.species import (
     Species as Species,
     SpeciesPart as SpeciesPart,
+    SpeciesRevision as SpeciesRevision,
 )
 from app.models.runs import (
     RunOriginKind as RunOriginKind,

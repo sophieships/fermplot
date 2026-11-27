@@ -1,13 +1,12 @@
 """Endpoints that list, read, create and edit the organism catalogue."""
 
-from collections.abc import Callable
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from app.api.command_routes import run_platform_command
+from app.api.command_routes import run_catalog_command
 from app.api.refusals import INTEGER, TEXT, coded_refusal, refusal_responses
 from app.core.auth import require_auth
 from app.core.authorization import require_platform_admin
@@ -26,7 +25,6 @@ from app.schemas.organisms import (
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 from app.services.command_receipts import advisory_lock_key
-from app.services.platform_commands import lock_catalog
 
 router = APIRouter()
 
@@ -71,15 +69,6 @@ def _refuse_clashes(
         raise Refusal(
             RefusalKind.CONFLICT, "organism_taxonomy_id_taken", ncbi_taxonomy_id=ncbi_taxonomy_id
         )
-
-
-def _run_catalog_command(
-    db: Session, actor: Principal, stage: Callable[[], OrganismRead]
-) -> OrganismRead:
-    return run_platform_command(
-        db, actor, handler=lambda _deadline: stage(),
-        serializer=lambda: lock_catalog(db, _CATALOG_LOCK),
-    )
 
 
 @router.get(
@@ -180,7 +169,7 @@ def create_organism(
         db.refresh(row)
         return OrganismRead.model_validate(row)
 
-    return _run_catalog_command(db, actor, stage)
+    return run_catalog_command(db, actor, _CATALOG_LOCK, stage)
 
 
 @router.patch(
@@ -233,4 +222,4 @@ def update_organism(
             db.refresh(row)
         return OrganismRead.model_validate(row)
 
-    return _run_catalog_command(db, actor, stage)
+    return run_catalog_command(db, actor, _CATALOG_LOCK, stage)

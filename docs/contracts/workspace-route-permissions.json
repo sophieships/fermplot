@@ -45,6 +45,8 @@
   "POST /api/organisms": "platform_admin",
   "PATCH /api/organisms/{organism_code}": "platform_admin",
   "GET /api/species": "authenticated",
+  "POST /api/species": "platform_admin",
+  "PATCH /api/species/{species_code}": "platform_admin",
   "GET /api/metric-types/{metric_id}/quality-rules": "authenticated",
   "PUT /api/metric-types/{metric_id}/quality-rules": "platform_admin",
   "GET /api/units": "authenticated",

@@ -1,9 +1,9 @@
 """The seeded species catalogue: ``species.csv``, inserted where a code is missing.
 
-A row is staged through the catalogue's own checks, under the catalogue's lock.
-A row the checks refuse, such as one whose name another row already holds, fails the
-command after every refusal is printed; every existing row is left unchanged.
-A seeded row writes no audit row, as a seeded metric does not.
+A row is staged through the catalogue's own checks, under the lock the API's writes take.
+A row the checks refuse, such as one whose name an admin has already given another row,
+fails the command after every refusal is printed; every existing row is left unchanged.
+A seeded row writes no audit row or revision, as a seeded metric does not.
 """
 
 import csv
@@ -111,7 +111,7 @@ def seed_species(db: Session, dry_run: bool = False) -> None:
                 created += 1
                 continue
             try:
-                stage_species(db, Species(**row.fields, current_version=1), row.parts)
+                stage_species(db, Species(**row.fields, current_version=1), row.parts, new=True)
             except Refusal as refusal:
                 click.echo(f"  [REFUSED] species {code}: {refusal.detail}", err=True)
                 refused += 1

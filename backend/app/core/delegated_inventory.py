@@ -256,6 +256,8 @@ DENIED_OPERATIONS: frozenset[str] = frozenset(
         "POST /api/source-profiles/{profile_id}/revisions/{revision_id}/approve",
         "POST /api/source-profiles/{profile_id}/revisions/{revision_id}/reject",
         "POST /api/source-profiles/{profile_id}/retire",
+        "POST /api/species",
+        "PATCH /api/species/{species_code}",
         "GET /api/units",
         "GET /api/units/{unit_id}",
         "PUT /api/units/{unit_id}",
