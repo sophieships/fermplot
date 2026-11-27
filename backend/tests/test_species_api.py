@@ -81,6 +81,32 @@ def test_a_code_or_any_name_finds_the_one_row(client, name):
     assert [row["code"] for row in found.json()["species"]] == ["glucose"]
 
 
+@pytest.mark.parametrize("name", ["Hygromycin B", "Nystatin"])
+def test_a_reagent_with_two_structure_records_is_one_row(client, name):
+    found = client.get("/api/species", params={"name": name})
+
+    assert found.status_code == 200, found.text
+    assert found.json()["total"] == 1
+
+
+def test_a_reagent_that_is_a_mix_of_related_compounds_has_no_formula(client):
+    found = client.get("/api/species", params={"name": "Nourseothricin sulfate"}).json()
+
+    assert [
+        (row["formula"], row["molar_mass"], row["inchikey"], row["pubchem_cid"], row["gives"])
+        for row in found["species"]
+    ] == [(None, None, None, None, [])]
+
+
+@pytest.mark.parametrize("name", ["Bacitracin", "Neomycin sulfate"])
+def test_an_antibiotic_sold_as_a_mix_of_related_compounds_has_no_formula(client, name):
+    found = client.get("/api/species", params={"name": name}).json()
+
+    assert [(row["formula"], row["inchikey"], row["gives"]) for row in found["species"]] == [
+        (None, None, [])
+    ]
+
+
 def test_a_row_reads_its_numbers_from_its_formula_and_its_parts(client):
     [glucose] = _named(client, "glucose")
     [biomass] = _named(client, "biomass")
@@ -208,10 +234,10 @@ def test_a_body_outside_the_schema_is_refused_before_any_rule(client, body):
          {"code": "species_name_taken", "name": "Glc"}),
         ("patch", "/api/species/water", {"formula": None, "formula_kind": None},
          {"code": "species_formula_in_use", "species": "water",
-          "dependent": "calcium_chloride_dihydrate"}),
+          "dependent": "aluminum_potassium_sulfate_dodecahydrate"}),
         ("patch", "/api/species/sulfate", {"formula": "O4S2", "formula_kind": "molecular"},
          {"code": "species_formula_in_use", "species": "sulfate",
-          "dependent": "ammonium_sulfate"}),
+          "dependent": "aluminum_potassium_sulfate_dodecahydrate"}),
     ],
     ids=["code", "name", "alternative_name", "inchikey", "pubchem_cid", "rename",
          "formula_removed", "formula_too_big"],
@@ -223,15 +249,30 @@ def test_a_clash_is_a_409_with_the_clashing_value(client, method, path, body, de
     assert _audit() == []
 
 
+def test_a_clash_on_one_name_holds_beside_a_second_name_that_differs_only_in_the_database(client):
+    held = client.post(
+        "/api/species",
+        json={"code": "probe_first", "name": "Probe first", "alternative_names": ["ασ"]},
+    )
+    assert held.status_code == 201, held.text
+
+    response = client.post(
+        "/api/species",
+        json={"code": "probe_second", "name": "ΑΣ", "alternative_names": ["ας"]},
+    )
+
+    assert _refused(response, 409) == {"code": "species_name_taken", "name": "ΑΣ"}
+
+
 @pytest.mark.parametrize(
     ("code", "body", "detail"),
     [
         ("water", {"formula": "H4O2", "formula_kind": "molecular"},
-         {"species": "calcium_chloride_dihydrate", "element": "H"}),
+         {"species": "aluminum_potassium_sulfate_dodecahydrate", "element": "H"}),
         ("glucose", {"formula": "C6H10O5", "formula_kind": "molecular"},
          {"species": "d_glucose_monohydrate", "element": "H"}),
         ("ammonium", {"charge": 0},
-         {"species": "ammonium_chloride", "element": "charge"}),
+         {"species": "ammonium_acetate", "element": "charge"}),
     ],
     ids=["water_doubled", "glucose_anhydro", "ammonium_neutral"],
 )

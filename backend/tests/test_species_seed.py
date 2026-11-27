@@ -1,17 +1,23 @@
 """The seeded species rows agree with their structure records and add up to their parts."""
 
+import csv
 from collections import Counter
 
 import pytest
 
 from app.core.composition import Formula, element_mass_fraction, molar_mass, species_fraction
-from app.db.seeds.species import SeedRow, seed_rows
+from app.db.seeds.species import SEED, SeedRow, seed_rows
 from app.models.domain import Species
-from app.services.species import composition
+from app.services.species_rules import composition
 
 ROWS = seed_rows()
 BY_CODE = {str(row.fields["code"]): row for row in ROWS}
-RECORDED = [row for row in ROWS if row.record_molar_mass is not None]
+with SEED.open(newline="", encoding="utf-8") as _handle:
+    PRINTED = {
+        row["code"]: row["record_molar_mass"]
+        for row in csv.DictReader(_handle)
+        if row["record_molar_mass"]
+    }
 WITH_PARTS = [row for row in ROWS if row.parts]
 
 
@@ -25,12 +31,11 @@ def _formula(code: str) -> Formula:
     return formula
 
 
-@pytest.mark.parametrize("row", RECORDED, ids=_code)
-def test_a_compound_weighs_what_its_structure_record_prints(row):
-    printed = str(row.record_molar_mass)
+@pytest.mark.parametrize(("code", "printed"), sorted(PRINTED.items()), ids=sorted(PRINTED))
+def test_a_compound_weighs_what_its_structure_record_prints(code, printed):
     printed_unit = 10 ** -len(printed.partition(".")[2])
 
-    assert molar_mass(_formula(_code(row))) == pytest.approx(
+    assert molar_mass(_formula(code)) == pytest.approx(
         float(printed), abs=0.05 + printed_unit / 2
     )
 
