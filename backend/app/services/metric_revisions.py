@@ -29,6 +29,7 @@ SNAPSHOT_FIELDS = (
     "analysis_role",
     "quantity_kind",
     "species",
+    "reported_as",
 )
 
 

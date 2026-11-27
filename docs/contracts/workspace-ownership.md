@@ -8,7 +8,7 @@
 
 Workspaces, not users or organizations, own private product data. Users and
 service principals receive access through active workspace memberships. Metric
-definitions, metric revisions, units, organisms, platform roles, and system settings
+definitions, metric revisions, units, organisms, species, platform roles, and system settings
 remain global reference records.
 
 Organization ownership, PostgreSQL row-level security, production login, and
@@ -32,7 +32,7 @@ custom role administration are outside this series.
 | `AuditLog` | Nullable direct owner |
 | `CorpusLoad`, `CorpusLoadItem` | Direct owner |
 | Run metrics, analysis results, events, phases, ingestion jobs, mappings, raw/normalized measurements, samples, assays | Inherit through their direct-owner parent |
-| Metrics, metric revisions, units, organisms, roles, system settings, identity principals | Global |
+| Metrics, metric revisions, units, organisms, species, roles, system settings, identity principals | Global |
 
 Direct owners are NON-NULL. A writer that cannot supply a workspace fails at
 insert.

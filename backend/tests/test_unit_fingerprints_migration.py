@@ -81,7 +81,11 @@ def test_current_evidence_and_reviews_migrate_and_downgrade(guarded_database):
                 default_unit_id=unit.id))
             metric = db.scalars(
                 select(MeasurementType).where(MeasurementType.id == metric_id)
-                .options(defer(MeasurementType.quantity_kind), defer(MeasurementType.species))
+                .options(
+                    defer(MeasurementType.quantity_kind),
+                    defer(MeasurementType.species),
+                    defer(MeasurementType.reported_as),
+                )
             ).one()
             for ordinal in range(4):
                 db.execute(insert(Measurement).values(

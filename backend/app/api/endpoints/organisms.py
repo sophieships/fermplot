@@ -4,7 +4,7 @@ from collections.abc import Callable
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Query, Request, status
-from sqlalchemy import func, or_, select, text
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.command_routes import run_platform_command
@@ -26,6 +26,7 @@ from app.schemas.organisms import (
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 from app.services.command_receipts import advisory_lock_key
+from app.services.platform_commands import lock_catalog
 
 router = APIRouter()
 
@@ -72,15 +73,12 @@ def _refuse_clashes(
         )
 
 
-def _lock_catalog(db: Session) -> None:
-    db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": _CATALOG_LOCK})
-
-
 def _run_catalog_command(
     db: Session, actor: Principal, stage: Callable[[], OrganismRead]
 ) -> OrganismRead:
     return run_platform_command(
-        db, actor, handler=lambda _deadline: stage(), serializer=lambda: _lock_catalog(db)
+        db, actor, handler=lambda _deadline: stage(),
+        serializer=lambda: lock_catalog(db, _CATALOG_LOCK),
     )
 
 

@@ -51,7 +51,8 @@ class MeasurementType(Base):
         is_reviewed: Whether metric has been reviewed/validated (default True).
         analysis_role: Role in analysis calculations ('biomass', 'product', 'substrate', 'peak').
         quantity_kind: Kind of quantity the metric reports; NULL when unclassified.
-        species: Lower-case code of the species an amount kind is a quantity of.
+        species: Code of the species an amount kind is a quantity of.
+        reported_as: Code of the species the value is stated as, such as ammonia as nitrogen.
         current_version: Mutable definition version counter for revision history.
     """
 
@@ -73,6 +74,10 @@ class MeasurementType(Base):
             "(species IS NOT NULL) = (quantity_kind IS NOT NULL AND quantity_kind IN "
             "('concentration','amount_in_vessel','cumulative_amount_delivered'))",
             name="chk_measurement_types_species_pairing",
+        ),
+        CheckConstraint(
+            "reported_as IS NULL OR (species IS NOT NULL AND reported_as <> species)",
+            name="chk_measurement_types_reported_as",
         ),
         Index("idx_measurement_types_code", "code"),
         Index(
@@ -114,7 +119,12 @@ class MeasurementType(Base):
         String(20), nullable=True
     )
     quantity_kind: Mapped[str | None] = mapped_column(String(40), nullable=True)
-    species: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    species: Mapped[str | None] = mapped_column(
+        String(50), ForeignKey("species.code", ondelete="RESTRICT"), nullable=True
+    )
+    reported_as: Mapped[str | None] = mapped_column(
+        String(50), ForeignKey("species.code", ondelete="RESTRICT"), nullable=True
+    )
     current_version: Mapped[int] = mapped_column(
         Integer, nullable=False, default=1, server_default="1"
     )

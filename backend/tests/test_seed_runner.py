@@ -1,13 +1,16 @@
-"""The metric seed inserts the missing seeded metrics and never changes an existing one."""
+"""The seed inserts the missing seeded species and metrics and never changes an existing one."""
 
 import pytest
 from click.testing import CliRunner
 from sqlalchemy import select, text
 
 from app.db.database import SessionLocal
+from app.db.seeds import species as species_seed
 from app.db.seeds.metrics import get_metrics
 from app.db.seeds.runner import cli, seed_metrics
-from app.models.domain import MeasurementType
+from app.db.seeds.species import SEED, seed_rows
+from app.models.domain import MeasurementType, Species, SpeciesPart
+from app.services.species import FIELDS
 from tests.factories.catalogue_metrics import catalog_state
 from tests.factories.platform_admins import commit_platform_admin
 
@@ -89,3 +92,62 @@ def test_the_metrics_command_seeds_an_empty_catalog(requires_postgres):
 
     assert result.exit_code == 0, result.output
     assert set(catalog_state().metrics) == {metric["code"] for metric in get_metrics()}
+
+
+def _empty_the_species_catalog() -> None:
+    _empty_the_metric_catalog()
+    with SessionLocal() as db:
+        db.execute(text("DELETE FROM species_parts"))
+        db.execute(text("DELETE FROM species"))
+        db.commit()
+
+
+def test_the_metrics_command_seeds_every_species_row_and_part_into_an_empty_catalog(
+    requires_postgres,
+):
+    _empty_the_species_catalog()
+
+    result = CliRunner().invoke(cli, ["metrics"])
+
+    assert result.exit_code == 0, result.output
+    assert "0 refused" in result.output
+    rows = seed_rows()
+    with SessionLocal() as db:
+        stored = {
+            row.code: {field: getattr(row, field) for field in FIELDS}
+            for row in db.scalars(select(Species))
+        }
+        parts = set(db.execute(select(
+            SpeciesPart.species_code, SpeciesPart.gives_species, SpeciesPart.gives_moles
+        )).tuples())
+    assert stored == {row.fields["code"]: row.fields for row in rows}
+    assert parts == {
+        (row.fields["code"], species, moles) for row in rows for species, moles in row.parts
+    }
+
+
+def test_a_seed_row_the_checks_refuse_fails_the_command_and_names_the_row(
+    requires_postgres, monkeypatch, tmp_path
+):
+    seed = tmp_path / "species.csv"
+    seed.write_text(
+        SEED.read_text(encoding="utf-8")
+        + "probe_sugar,Dextrose,,,0,,,,,,,,,,yes,\n"
+        + "probe_salt,Probe salt,ClNa,molecular,0,,sodium,1,,,,,,,yes,\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(species_seed, "SEED", seed)
+    _empty_the_metric_catalog()
+
+    result = CliRunner().invoke(cli, ["metrics"])
+
+    assert result.exit_code == 1
+    assert "species probe_sugar: {'code': 'species_name_taken', 'name': 'Dextrose'}" in (
+        result.output
+    )
+    assert "species probe_salt: {'code': 'species_parts_unbalanced'" in result.output
+    with SessionLocal() as db:
+        assert db.scalars(
+            select(Species.code).where(Species.code.in_(["probe_sugar", "probe_salt"]))
+        ).all() == []
+    assert catalog_state().metrics == {}

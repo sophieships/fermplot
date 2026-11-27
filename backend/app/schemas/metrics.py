@@ -73,6 +73,7 @@ class MetricBase(BaseModel):
     assay_type: Optional[str] = Field(None, max_length=50)
     quantity_kind: Optional[QuantityKind] = None
     species: Species = None
+    reported_as: Species = None
     is_timeseries: bool = True
     alternative_names: list[str] = Field(default_factory=list)
     validation_min: RangeBound = None
@@ -117,6 +118,7 @@ class MetricUpdate(BaseModel):
     assay_type: Optional[str] = Field(None, max_length=50)
     quantity_kind: Optional[QuantityKind] = None
     species: Species = None
+    reported_as: Species = None
     is_timeseries: bool | MISSING = MISSING
     alternative_names: list[str] | MISSING = MISSING
     sub_metrics: Optional[list[SubMetricInput]] = None
@@ -213,6 +215,7 @@ class MetricListItem(BaseModel):
     assay_type: Optional[str] = Field(None, max_length=50)
     quantity_kind: Optional[QuantityKind] = None
     species: Species = None
+    reported_as: Species = None
     is_timeseries: bool = True
     is_active: bool = True
     is_reviewed: bool = True

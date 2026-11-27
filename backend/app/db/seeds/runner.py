@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db.seeds.metrics import get_metrics
+from app.db.seeds.species import seed_species
 from app.db.seeds.workspaces import PERSONAS, WORKSPACES, membership_id
 from app.models.domain import (
     MeasurementType,
@@ -28,7 +29,7 @@ def cli() -> None:
 @cli.command()
 @click.option("--dry-run", is_flag=True, help="Show what would be created without making changes")
 def metrics(dry_run: bool) -> None:
-    """Seed common bioprocess metrics."""
+    """Seed the species catalogue and the common bioprocess metrics."""
     from app.db.database import SessionLocal
 
     db = SessionLocal()
@@ -255,7 +256,11 @@ def seed_development(db: Session, dry_run: bool = False) -> None:
 
 
 def seed_metrics(db: Session, dry_run: bool = False) -> None:
-    """Insert the seeded metrics that are missing; leave every existing metric unchanged."""
+    """Insert the seeded species, then the seeded metrics, that are missing.
+
+    Every existing species and metric is left unchanged.
+    """
+    seed_species(db, dry_run)
     existing = set(db.scalars(select(MeasurementType.code)))
     created = kept = 0
 

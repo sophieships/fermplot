@@ -167,6 +167,7 @@ class TestMetricsEndpointsWithMocks:
         metric.measurement_category = kwargs.get("measurement_category")
         metric.default_unit_id = kwargs.get("default_unit_id")
         metric.data_type = kwargs.get("data_type", "numeric")
+        metric.reported_as = kwargs.get("reported_as")
         metric.method = kwargs.get("method")
         metric.basis = kwargs.get("basis")
         metric.wavelength = kwargs.get("wavelength")

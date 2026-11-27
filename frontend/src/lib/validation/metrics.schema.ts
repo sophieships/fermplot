@@ -32,6 +32,7 @@ export const MetricSchema = z.object({
   default_unit_id: UuidSchema.nullable().optional(),
   quantity_kind: QuantityKindSchema.nullable().optional(),
   species: z.string().nullable().optional(),
+  reported_as: z.string().nullable().optional(),
   is_timeseries: z.boolean(),
   alternative_names: z.array(z.string()),
   sub_metrics: z.array(SubMetricSchema),
