@@ -4,6 +4,7 @@ Expected values are hand-derived from the fixtures below, never read back from t
 evaluator.
 """
 
+import csv
 import json
 import math
 from dataclasses import asdict
@@ -859,3 +860,26 @@ def test_rate_basis_is_distinct_and_legacy_serialization_stays_absent():
     payload = legacy.model_dump_json()
     assert '"fit"' not in payload and '"nonpositive"' not in payload
     assert RetainedScalarResult.model_validate_json(payload).model_dump_json() == payload
+
+
+def _published_od600(series):
+    path = Path(__file__).parent / "fixtures" / "published_growth_rates" / "lambauer_kratzer_2022_od600.csv"
+    with path.open(newline="", encoding="utf-8") as stream:
+        return [(float(row["time_h"]), float(row["od600"]))
+                for row in csv.DictReader(stream) if row["series"] == series]
+
+
+@pytest.mark.parametrize("series,start_hours,end_hours,printed_slope", [
+    ("gas_1", 47.58333333337214, 71.98333333345363, 0.0705),
+    ("gas_2", 52.41666666674428, 75.99999999994179, 0.0903),
+    ("gas_3", 53.58333333337214, 70.00000000011642, 0.0849),
+    ("gas_4", 42.75, 55.41666666674428, 0.1048),
+    ("biomass_guided", 66.83333333325572, 102.16666666668607, 0.0551),
+    ("constant_low", 86.29999999998836, 137.66666666680248, 0.0075),
+])
+def test_rate_log_linear_reproduces_published_growth_rates(series, start_hours, end_hours, printed_slope):
+    """Lambauer and Kratzer, Bioengineering 2022, 9(5), 204: Figure S6 rates on the workbook's OD600."""
+    window = {"kind": "interval", "start_hours": start_hours, "end_hours": end_hours}
+    result = evaluate(_rate_spec("log_linear", window), _input(_timed(_published_od600(series))))
+    assert result.outcome == Outcome.VALUE
+    assert result.value == pytest.approx(printed_slope, abs=0.00005)
