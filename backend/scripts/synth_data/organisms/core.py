@@ -19,7 +19,12 @@ from typing import Any, Protocol
 import numpy as np
 
 from scripts.synth_data.models import RunRecipe
-from scripts.synth_data.organisms.balance import pools, reactor_balance, species_ledger
+from scripts.synth_data.organisms.balance import (
+    element_closure,
+    pools,
+    reactor_balance,
+    species_ledger,
+)
 from scripts.synth_data.organisms.chemistry import (
     AIR_CO2_FRACTION,
     AIR_O2_FRACTION,
@@ -86,8 +91,9 @@ class ReactorConfig:
 class State:
     """Mutable reactor state; concentrations in g/L, volume in L.
 
-    ``formed``, ``consumed`` and ``withdrawn`` are run totals per pool (``biomass``,
-    ``product`` and each species) in grams, biomass in the family's amount unit.
+    ``initial`` is each pool's inventory at the start and ``formed``, ``consumed`` and
+    ``withdrawn`` are run totals per pool (``biomass``, ``product``, each species and each
+    pool a family keeps outside ``species``) in grams, biomass in the family's amount unit.
     """
 
     time_h: float
@@ -114,9 +120,11 @@ class State:
     sampled_l: float = 0.0
     sampled_carbon_mol: float = 0.0
     co2_mol: float = 0.0
+    o2_mol: float = 0.0
     evaporated_l: float = 0.0
     maximum_volume_l: float = 0.0
     sample_count: int = 0
+    initial: dict[str, float] = field(default_factory=dict)
     formed: dict[str, float] = field(default_factory=dict)
     consumed: dict[str, float] = field(default_factory=dict)
     withdrawn: dict[str, float] = field(default_factory=dict)
@@ -317,7 +325,7 @@ def run_reactor(
     for name in feeds:
         state.feed_kg[name] = 0.0
         state.feed_l[name] = 0.0
-    initial_amounts = {name: conc * state.v for name, conc in pools(state).items()}
+    state.initial = {name: conc * state.v for name, conc in pools(state, family).items()}
     compound_x = COMPOUNDS["biomass"]
     compound_p = COMPOUNDS[family.product_compound]
     # Carbon input ledger (mol): initial pools plus every feed addition.
@@ -365,7 +373,7 @@ def run_reactor(
                 for name, conc in state.species.items():
                     carbon_conc += conc * compound_of(family, name).carbon_mol_per_g
                 state.sampled_carbon_mol += removed * carbon_conc
-                for name, conc in pools(state).items():
+                for name, conc in pools(state, family).items():
                     _add(state.withdrawn, name, conc * removed)
                 state.sampled_l += removed
                 state.v -= removed
@@ -547,6 +555,7 @@ def run_reactor(
         state.p = max(p_mass, 0.0) / v_new
         state.v = v_new
         state.co2_mol += cer * v_old * dt / 1000.0
+        state.o2_mol += our * v_old * dt / 1000.0
         # --- dissolved oxygen: exact solution for constant OUR over the step ---
         steady = cstar - our / max(kla, 1e-9)
         do_mmol = steady + (do_mmol - steady) * math.exp(-kla * dt)
@@ -574,7 +583,8 @@ def run_reactor(
     balance = reactor_balance(
         rows, state, family, input_carbon=input_carbon + fed_carbon, config=config
     )
-    balance["species_ledger"] = species_ledger(state, family, initial_amounts)
+    balance["species_ledger"] = species_ledger(state, family)
+    balance["element_closure"] = element_closure(state, family)
     recorded = _recorded_core(rows, temp_trace, config, planned, recipe)
     return CoreResult(
         rows=rows,
