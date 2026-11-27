@@ -1,9 +1,10 @@
 """The seeded species catalogue: ``species.csv``, inserted where a code is missing.
 
-A row is staged through the catalogue's own checks, under the lock the API's writes take.
-A row the checks refuse, such as one whose name an admin has already given another row,
-fails the command after every refusal is printed; every existing row is left unchanged.
-A seeded row writes no audit row or revision, as a seeded metric does not.
+Each missing row is checked by the catalogue's own rules against the catalogue and the seed
+rows accepted before it, under the lock the API's writes take. A row the checks refuse, such
+as one whose name an admin has already given another row, fails the command after every
+refusal is printed, and nothing is inserted; every existing row is left unchanged. A seeded
+row writes no audit row or revision, as a seeded metric does not.
 """
 
 import csv
@@ -11,24 +12,24 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import click
-from sqlalchemy import select
+from sqlalchemy import insert, select
 from sqlalchemy.orm import Session
 
 from app.kernel.refusals import Refusal
-from app.models.domain import Species
+from app.models.domain import Species, SpeciesPart
 from app.services.platform_commands import lock_catalog
-from app.services.species import CATALOG_LOCK, Parts, stage_species
+from app.services.species import CATALOG_LOCK, load_catalog
+from app.services.species_rules import Parts, accept, check_species
 
 SEED = Path(__file__).with_name("species.csv")
 
 
 @dataclass(frozen=True)
 class SeedRow:
-    """One row of the seed file: the row's fields, its parts and the record's molar mass."""
+    """One row of the seed file: the row's fields and its parts."""
 
     fields: dict[str, object]
     parts: Parts
-    record_molar_mass: str | None
 
 
 def _number(text: str) -> float | None:
@@ -73,7 +74,6 @@ def seed_rows(path: Path = SEED) -> list[SeedRow]:
                 "used_by_cells": row["used_by_cells"],
             },
             parts=_parts(row),
-            record_molar_mass=row["record_molar_mass"] or None,
         )
         for row in rows
     ]
@@ -97,7 +97,12 @@ def seed_species(db: Session, dry_run: bool = False) -> None:
     present = set(db.scalars(select(Species.code)))
     kept = len(present)
     pending = [row for row in seed_rows(SEED) if row.fields["code"] not in present]
-    created = refused = 0
+    if not pending:
+        click.echo(f"Species: 0 created, 0 refused, {kept} already present")
+        return
+    view = load_catalog(db)
+    accepted: list[SeedRow] = []
+    refused = 0
     while pending:
         ready = [row for row in pending if all(part in present for part, _ in row.parts)]
         if not ready:
@@ -106,19 +111,30 @@ def seed_species(db: Session, dry_run: bool = False) -> None:
         for row in ready:
             code = str(row.fields["code"])
             present.add(code)
-            if dry_run:
-                click.echo(f"  [CREATE] species {code}")
-                created += 1
-                continue
+            species = Species(**row.fields, current_version=1)
             try:
-                stage_species(db, Species(**row.fields, current_version=1), row.parts, new=True)
+                check_species(view, species, row.parts, new=True)
             except Refusal as refusal:
                 click.echo(f"  [REFUSED] species {code}: {refusal.detail}", err=True)
                 refused += 1
                 continue
+            accept(view, species, row.parts)
             click.echo(f"  [CREATE] species {code}")
-            created += 1
-        pending = [row for row in pending if row not in ready]
-    click.echo(f"Species: {created} created, {refused} refused, {kept} already present")
+            accepted.append(row)
+        pending = [row for row in pending if row.fields["code"] not in present]
+    click.echo(f"Species: {len(accepted)} created, {refused} refused, {kept} already present")
     if refused:
         raise SeedRefused(f"{refused} seeded species refused")
+    if accepted and not dry_run:
+        _insert(db, accepted)
+
+
+def _insert(db: Session, rows: list[SeedRow]) -> None:
+    db.execute(insert(Species.__table__), [{**row.fields, "current_version": 1} for row in rows])
+    parts = [
+        {"species_code": row.fields["code"], "gives_species": species, "gives_moles": moles}
+        for row in rows
+        for species, moles in row.parts
+    ]
+    if parts:
+        db.execute(insert(SpeciesPart.__table__), parts)

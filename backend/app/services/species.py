@@ -1,30 +1,29 @@
-"""Species catalogue rules: what a row may hold, its parts, its revisions and its numbers.
+"""Species catalogue writes and reads: the lock, the views the rules read, revisions and numbers.
 
-The API and the seed both stage rows through ``stage_species``, so a seeded row passes
-the same checks as one a platform admin writes.
+The API and the seed check rows with ``species_rules.check_species``: the API against the
+rows one write can meet, the seed against the whole catalogue, loaded once.
 """
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from math import isclose
 
 from fastapi.encoders import jsonable_encoder
 from sqlalchemy import delete, exists, func, or_, select
 from sqlalchemy.orm import Session
 
-from app.core.composition import (
-    Formula,
-    FormulaError,
-    FormulaKind,
-    degree_of_reduction,
-    molar_mass,
-    read_formula,
-    species_fraction,
-)
-from app.kernel.refusals import Refusal, RefusalKind
+from app.core.composition import Formula, degree_of_reduction, molar_mass, species_fraction
 from app.models.domain import Species, SpeciesPart, SpeciesRevision
 from app.services.audit_context import resolve_audit_actor_name
 from app.services.command_receipts import advisory_lock_key
+from app.services.species_rules import (
+    CatalogView,
+    Parts,
+    accept,
+    check_species,
+    composition,
+    fold,
+    row_names,
+)
 
 SPECIES_NOT_FOUND = "species_not_found"
 FIELDS = (
@@ -32,10 +31,7 @@ FIELDS = (
     "nitrogen_fraction", "fraction_source", "alternative_names", "inchikey", "pubchem_cid",
     "used_by_cells",
 )
-_BALANCE = 1e-9
 CATALOG_LOCK = advisory_lock_key("species_catalog")
-
-type Parts = tuple[tuple[str, float], ...]
 
 
 @dataclass(frozen=True)
@@ -54,33 +50,6 @@ class SpeciesNumbers:
     molar_mass: float | None
     degree_of_reduction: float | None
     gives: tuple[PartNumbers, ...]
-
-
-def composition(row: Species) -> Formula | None:
-    """Read a row's formula with its stored kind, charge and ash fraction.
-
-    Raises:
-        Refusal: ``422 species_formula_invalid`` with the module's formula, token,
-            position and reason.
-    """
-    if row.formula is None or row.formula_kind is None:
-        return None
-    try:
-        return read_formula(
-            row.formula,
-            FormulaKind(row.formula_kind),
-            charge=row.charge,
-            ash_fraction=row.ash_fraction or 0.0,
-        )
-    except FormulaError as error:
-        raise Refusal(
-            RefusalKind.INVALID,
-            "species_formula_invalid",
-            formula=row.formula,
-            token=error.context["token"],
-            position=error.context["position"],
-            reason=error.context["reason"],
-        ) from error
 
 
 def parts_of(db: Session, code: str) -> Parts:
@@ -116,141 +85,67 @@ def name_matches(name: str):
     )
 
 
-def _refuse_rules(row: Species) -> None:
-    if row.ash_fraction is not None and row.formula_kind != FormulaKind.EMPIRICAL:
-        raise Refusal(RefusalKind.INVALID, "species_ash_fraction_not_allowed")
-    fractions = row.carbon_fraction is not None or row.nitrogen_fraction is not None
-    if row.formula is not None and fractions:
-        raise Refusal(RefusalKind.INVALID, "species_formula_with_fractions")
-    if fractions != (row.fraction_source is not None):
-        raise Refusal(RefusalKind.INVALID, "species_fraction_source_mismatch")
-    if (row.carbon_fraction or 0) + (row.nitrogen_fraction or 0) > 1:
-        raise Refusal(RefusalKind.INVALID, "species_fractions_above_one")
-    if row.formula is None and row.charge != 0:
-        raise Refusal(RefusalKind.INVALID, "species_charge_without_formula")
-
-
-def _refuse_names(db: Session, row: Species) -> None:
-    others = select(Species.code).where(Species.code != row.code)
-    for name in (row.code, row.name, *row.alternative_names):
-        if db.scalar(others.where(name_matches(name)).limit(1)) is not None:
-            raise Refusal(RefusalKind.CONFLICT, "species_name_taken", name=name)
-
-
-def _refuse_identifiers(db: Session, row: Species) -> None:
-    others = select(Species.code).where(Species.code != row.code)
-    if row.inchikey is not None and db.scalar(others.where(Species.inchikey == row.inchikey)):
-        raise Refusal(RefusalKind.CONFLICT, "species_inchikey_taken", inchikey=row.inchikey)
-    if row.pubchem_cid is not None and db.scalar(
-        others.where(Species.pubchem_cid == row.pubchem_cid)
+def load_catalog(db: Session) -> CatalogView:
+    """Read the whole catalogue, with every row's parts, into one view."""
+    parts: dict[str, list[tuple[str, float]]] = {}
+    for code, species, moles in db.execute(
+        select(SpeciesPart.species_code, SpeciesPart.gives_species, SpeciesPart.gives_moles)
+        .order_by(SpeciesPart.species_code, SpeciesPart.gives_species)
     ):
-        raise Refusal(
-            RefusalKind.CONFLICT, "species_pubchem_cid_taken", pubchem_cid=row.pubchem_cid
+        parts.setdefault(code, []).append((species, moles))
+    view = CatalogView()
+    for row in db.scalars(select(Species)):
+        accept(view, row, tuple(parts.get(row.code, ())))
+    return view
+
+
+def _write_view(db: Session, row: Species, parts: Parts, *, new: bool) -> CatalogView:
+    view = CatalogView()
+    others = select(Species.code).where(Species.code != row.code)
+    for name in row_names(row):
+        view.names.setdefault(fold(name), set()).update(
+            db.scalars(others.where(name_matches(name)))
         )
-
-
-def _part_formula(ingredient: Formula, part: Species, moles: float) -> Formula:
-    given = composition(part)
-    if given is None:
-        raise Refusal(RefusalKind.INVALID, "species_part_without_formula", part=part.code)
-    try:
-        species_fraction(ingredient, given, moles)
-    except ValueError as error:
-        raise Refusal(
-            RefusalKind.INVALID, "species_part_exceeds_ingredient", part=part.code,
-            message=str(error),
-        ) from error
-    return given
-
-
-def _refuse_unbalanced(code: str, whole: Formula, parts: Sequence[tuple[Formula, float]]) -> None:
-    elements = set(whole.elements).union(*(part.elements for part, _ in parts))
-    for element in sorted(elements):
-        given = sum(moles * part.elements.get(element, 0) for part, moles in parts)
-        if not isclose(whole.elements.get(element, 0), given, rel_tol=_BALANCE, abs_tol=_BALANCE):
-            raise Refusal(
-                RefusalKind.INVALID, "species_parts_unbalanced", species=code, element=element
-            )
-    charge = sum(moles * part.charge for part, moles in parts)
-    if not isclose(whole.charge, charge, rel_tol=_BALANCE, abs_tol=_BALANCE):
-        raise Refusal(
-            RefusalKind.INVALID, "species_parts_unbalanced", species=code, element="charge"
+    if row.inchikey is not None:
+        view.inchikeys[row.inchikey] = set(
+            db.scalars(others.where(Species.inchikey == row.inchikey))
         )
-
-
-def _refuse_parts(db: Session, row: Species, formula: Formula | None, parts: Parts) -> None:
-    if not parts:
-        return
-    codes = [species for species, _ in parts]
-    if row.code in codes:
-        raise Refusal(RefusalKind.INVALID, "species_part_is_itself", part=row.code)
-    if formula is None:
-        raise Refusal(RefusalKind.INVALID, "species_parts_without_formula")
-    found = {part.code: part for part in db.scalars(select(Species).where(Species.code.in_(codes)))}
-    given = []
-    for species, moles in parts:
-        part = found.get(species)
-        if part is None:
-            raise Refusal(RefusalKind.INVALID, "species_part_unknown", part=species)
-        given.append((_part_formula(formula, part, moles), moles))
-    _refuse_unbalanced(row.code, formula, given)
-
-
-def _refuse_dependents(db: Session, row: Species, formula: Formula | None) -> None:
-    dependents = db.scalars(
-        select(Species)
-        .join(SpeciesPart, SpeciesPart.species_code == Species.code)
-        .where(SpeciesPart.gives_species == row.code)
-        .order_by(Species.code)
-    ).all()
-    for dependent in dependents:
-        ingredient = composition(dependent)
-        if ingredient is None or formula is None:
-            raise Refusal(
-                RefusalKind.CONFLICT, "species_formula_in_use",
-                species=row.code, dependent=dependent.code,
-            )
-        parts = parts_of(db, dependent.code)
-        others = _formulas(
-            db.scalars(select(Species).where(Species.code.in_([code for code, _ in parts])))
+    if row.pubchem_cid is not None:
+        view.pubchem_cids[row.pubchem_cid] = set(
+            db.scalars(others.where(Species.pubchem_cid == row.pubchem_cid))
         )
-        given = []
-        for code, moles in parts:
-            part = formula if code == row.code else others[code]
-            if part is None or (code == row.code and not _fits(ingredient, part, moles)):
-                raise Refusal(
-                    RefusalKind.CONFLICT, "species_formula_in_use",
-                    species=row.code, dependent=dependent.code,
-                )
-            given.append((part, moles))
-        _refuse_unbalanced(dependent.code, ingredient, given)
-
-
-def _fits(ingredient: Formula, part: Formula, moles: float) -> bool:
-    try:
-        species_fraction(ingredient, part, moles)
-    except ValueError:
-        return False
-    return True
+    if new and (existing := db.get(Species, row.code)) is not None:
+        view.rows[row.code] = existing
+    needed = {species for species, _ in parts}
+    if not new:
+        for dependent in db.scalars(
+            select(Species)
+            .join(SpeciesPart, SpeciesPart.species_code == Species.code)
+            .where(SpeciesPart.gives_species == row.code)
+        ):
+            view.rows[dependent.code] = dependent
+            view.dependents.setdefault(row.code, set()).add(dependent.code)
+            view.parts[dependent.code] = parts_of(db, dependent.code)
+            needed.update(species for species, _ in view.parts[dependent.code])
+    needed.discard(row.code)
+    view.rows |= {
+        part.code: part for part in db.scalars(select(Species).where(Species.code.in_(needed)))
+    }
+    return view
 
 
 def stage_species(db: Session, row: Species, parts: Parts, *, new: bool) -> None:
-    """Check the row a write would leave, then stage it and replace its parts.
+    """Check the row a write would leave against the rows it can meet, then stage it.
+
+    The row's parts are replaced by ``parts``.
 
     Raises:
         Refusal: ``422`` for a row the catalogue's rules refuse, ``409`` for a code, name,
             identifier or formula another row holds or needs.
     """
-    _refuse_rules(row)
-    formula = composition(row)
     with db.no_autoflush:
-        if new and db.get(Species, row.code) is not None:
-            raise Refusal(RefusalKind.CONFLICT, "species_code_taken", species=row.code)
-        _refuse_names(db, row)
-        _refuse_identifiers(db, row)
-        _refuse_parts(db, row, formula, parts)
-        if not new:
-            _refuse_dependents(db, row, formula)
+        view = _write_view(db, row, parts, new=new)
+    check_species(view, row, parts, new=new)
     if new:
         db.add(row)
     db.flush()
@@ -292,14 +187,13 @@ def numbers(db: Session, rows: Sequence[Species]) -> dict[str, SpeciesNumbers]:
     formulas: dict[str, Formula | None] = {row.code: composition(row) for row in rows}
     missing = given - formulas.keys()
     if missing:
-        formulas |= _formulas(db.scalars(select(Species).where(Species.code.in_(missing))))
+        formulas |= {
+            part.code: composition(part)
+            for part in db.scalars(select(Species).where(Species.code.in_(missing)))
+        }
     return {
         row.code: _numbers(formulas[row.code], parts[row.code], formulas) for row in rows
     }
-
-
-def _formulas(rows: Iterable[Species]) -> dict[str, Formula | None]:
-    return {row.code: composition(row) for row in rows}
 
 
 def _numbers(
