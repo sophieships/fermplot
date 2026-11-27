@@ -1,0 +1,27 @@
+fixtures.toml holds cell values of the data deposit of
+
+  Kerkhof, I., Puiman, L., & Straathof, A. J. J. (2024). Understanding microbial
+  syngas fermentation rates. Applied Microbiology and Biotechnology, 108(1), 540.
+  https://doi.org/10.1007/s00253-024-13364-3
+
+  Deposit: Data file underlying research on Understanding microbial syngas
+  fermentation rates. 4TU.ResearchData.
+  https://doi.org/10.4121/d80f844e-6e19-4eb4-ba15-eed901c4054e
+  File ESM_1 Syngas Fermentation Dataset.xlsx, MD5 f64bbaf6c82f5060e1a12088ee7ebc1b
+
+Taken: the cached values, as the workbook stores them, of these cells of sheet
+"Reconciled rates (mmol)": B10 and B30 (C-rec [%]), C30 (e-rec [%]), and D, H,
+L, P, T, X and AB of rows 10 and 30 (the measured q_CO, q_H2, q_CO2, q_EtOH,
+q_AcT, q_BDO and mu of steady states SST 9 and SST 29). These columns precede
+reconciliation; the sheet holds the reconciled rates and recoveries in other
+columns, which are not taken. The carbon and electron coefficients are the cells
+of sheet "Emat" that each term cites. The source and condition labels of the two
+steady states are from rows 1 to 3 of sheet "Data".
+
+Column B nets the carbon dioxide produced against the carbon taken up for SST 9,
+and counts it on the output side for SST 29. The 118.6904 % of SST 9 with carbon
+dioxide on the output side is not a cell of the workbook: it is the same cells
+under the SST 29 convention, as #2522 decision 8a records it.
+
+Only these numbers are in the repository, used as facts with this citation. No
+sheet, text or file of the source is copied.

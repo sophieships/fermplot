@@ -1,0 +1,368 @@
+publication = "Stone, K. M. (1994). The use of off-line measurement information in on-line estimation of fed-batch penicillin fermentations. PhD thesis, University College London."
+link = "https://discovery.ucl.ac.uk/id/eprint/10098705/"
+
+[[fixture]]
+id = "stone_1994_ferm08"
+use = "arithmetic"
+organism = "Penicillium chrysogenum"
+condition = "FERM08, fed-batch"
+locator = "Table 3.12, p. 53, row FERM08"
+sign = "amounts"
+
+[[fixture.recovery]]
+element = "carbon"
+printed = "106.1"
+unit = "%"
+stage = "before_reconciliation"
+locator = "Table 3.12, p. 53, row FERM08, column Carbon recovery (%)"
+going_in = "the carbon at the start (glucose, corn steep liquor, inoculum) and the carbon delivered (glucose feed, phenylacetic acid fed)"
+carbon_dioxide = "output"
+oxygen = "absent"
+
+[[fixture.total]]
+group = "going_in"
+printed = "290.6"
+unit = "g C"
+stage = "before_reconciliation"
+locator = "Table 3.12, p. 53, row FERM08, column C_in"
+
+[[fixture.total]]
+group = "stayed_and_left"
+printed = "308.4"
+unit = "g C"
+stage = "before_reconciliation"
+locator = "Table 3.12, p. 53, row FERM08, column C_out"
+
+[[fixture.term]]
+name = "glucose at the start"
+printed = "8.7"
+unit = "g C"
+role = "start"
+stage = "before_reconciliation"
+locator = "column C_S"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in grams of carbon; the author converted with the carbon contents of Table 3.11, p. 51" }
+
+[[fixture.term]]
+name = "glucose fed"
+printed = "219.7"
+unit = "g C"
+role = "delivered"
+stage = "before_reconciliation"
+locator = "column C_glc,fed"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in grams of carbon; the author converted with the carbon contents of Table 3.11, p. 51" }
+
+[[fixture.term]]
+name = "corn steep liquor"
+printed = "4.6"
+unit = "g C"
+role = "start"
+stage = "before_reconciliation"
+locator = "column C_CSL"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in grams of carbon; the author converted with the carbon contents of Table 3.11, p. 51" }
+
+[[fixture.term]]
+name = "inoculum"
+printed = "4.6"
+unit = "g C"
+role = "start"
+stage = "before_reconciliation"
+locator = "column C_inoc"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in grams of carbon; the author converted with the carbon contents of Table 3.11, p. 51" }
+
+[[fixture.term]]
+name = "phenylacetic acid fed"
+printed = "53.0"
+unit = "g C"
+role = "delivered"
+stage = "before_reconciliation"
+locator = "column C_PAA,fed"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in grams of carbon; the author converted with the carbon contents of Table 3.11, p. 51" }
+
+[[fixture.term]]
+name = "carbon dioxide evolved"
+printed = "216.7"
+unit = "g C"
+role = "carbon_dioxide"
+stage = "before_reconciliation"
+locator = "column C_CO2"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in grams of carbon; the author converted with the carbon contents of Table 3.11, p. 51" }
+
+[[fixture.term]]
+name = "samples"
+printed = "19.1"
+unit = "g C"
+role = "withdrawn"
+stage = "before_reconciliation"
+locator = "column C_samp"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in grams of carbon; the author converted with the carbon contents of Table 3.11, p. 51" }
+
+[[fixture.term]]
+name = "penicillin G at the end"
+printed = "8.1"
+unit = "g C"
+role = "accumulated"
+stage = "before_reconciliation"
+locator = "column C_pen"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in grams of carbon; the author converted with the carbon contents of Table 3.11, p. 51" }
+
+[[fixture.term]]
+name = "phenylacetic acid at the end"
+printed = "5.1"
+unit = "g C"
+role = "accumulated"
+stage = "before_reconciliation"
+locator = "column C_PAA"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in grams of carbon; the author converted with the carbon contents of Table 3.11, p. 51" }
+
+[[fixture.term]]
+name = "biomass at the end"
+printed = "59.4"
+unit = "g C"
+role = "accumulated"
+stage = "before_reconciliation"
+locator = "column C_bio"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in grams of carbon; the author converted with the carbon contents of Table 3.11, p. 51" }
+
+[[fixture]]
+id = "stone_1994_ferm09"
+use = "arithmetic"
+organism = "Penicillium chrysogenum"
+condition = "FERM09, fed-batch"
+locator = "Table 3.12, p. 53, row FERM09"
+sign = "amounts"
+
+[[fixture.recovery]]
+element = "carbon"
+printed = "100.0"
+unit = "%"
+stage = "before_reconciliation"
+locator = "Table 3.12, p. 53, row FERM09, column Carbon recovery (%)"
+going_in = "the carbon at the start (glucose, corn steep liquor, inoculum) and the carbon delivered (glucose feed, phenylacetic acid fed)"
+carbon_dioxide = "output"
+oxygen = "absent"
+
+[[fixture.total]]
+group = "going_in"
+printed = "295.6"
+unit = "g C"
+stage = "before_reconciliation"
+locator = "Table 3.12, p. 53, row FERM09, column C_in"
+
+[[fixture.total]]
+group = "stayed_and_left"
+printed = "295.6"
+unit = "g C"
+stage = "before_reconciliation"
+locator = "Table 3.12, p. 53, row FERM09, column C_out"
+
+[[fixture.term]]
+name = "glucose at the start"
+printed = "7.8"
+unit = "g C"
+role = "start"
+stage = "before_reconciliation"
+locator = "column C_S"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in grams of carbon; the author converted with the carbon contents of Table 3.11, p. 51" }
+
+[[fixture.term]]
+name = "glucose fed"
+printed = "241.3"
+unit = "g C"
+role = "delivered"
+stage = "before_reconciliation"
+locator = "column C_glc,fed"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in grams of carbon; the author converted with the carbon contents of Table 3.11, p. 51" }
+
+[[fixture.term]]
+name = "corn steep liquor"
+printed = "4.6"
+unit = "g C"
+role = "start"
+stage = "before_reconciliation"
+locator = "column C_CSL"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in grams of carbon; the author converted with the carbon contents of Table 3.11, p. 51" }
+
+[[fixture.term]]
+name = "inoculum"
+printed = "4.6"
+unit = "g C"
+role = "start"
+stage = "before_reconciliation"
+locator = "column C_inoc"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in grams of carbon; the author converted with the carbon contents of Table 3.11, p. 51" }
+
+[[fixture.term]]
+name = "phenylacetic acid fed"
+printed = "37.3"
+unit = "g C"
+role = "delivered"
+stage = "before_reconciliation"
+locator = "column C_PAA,fed"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in grams of carbon; the author converted with the carbon contents of Table 3.11, p. 51" }
+
+[[fixture.term]]
+name = "carbon dioxide evolved"
+printed = "202.6"
+unit = "g C"
+role = "carbon_dioxide"
+stage = "before_reconciliation"
+locator = "column C_CO2"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in grams of carbon; the author converted with the carbon contents of Table 3.11, p. 51" }
+
+[[fixture.term]]
+name = "samples"
+printed = "13.0"
+unit = "g C"
+role = "withdrawn"
+stage = "before_reconciliation"
+locator = "column C_samp"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in grams of carbon; the author converted with the carbon contents of Table 3.11, p. 51" }
+
+[[fixture.term]]
+name = "penicillin G at the end"
+printed = "5.1"
+unit = "g C"
+role = "accumulated"
+stage = "before_reconciliation"
+locator = "column C_pen"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in grams of carbon; the author converted with the carbon contents of Table 3.11, p. 51" }
+
+[[fixture.term]]
+name = "phenylacetic acid at the end"
+printed = "7.9"
+unit = "g C"
+role = "accumulated"
+stage = "before_reconciliation"
+locator = "column C_PAA"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in grams of carbon; the author converted with the carbon contents of Table 3.11, p. 51" }
+
+[[fixture.term]]
+name = "biomass at the end"
+printed = "67.0"
+unit = "g C"
+role = "accumulated"
+stage = "before_reconciliation"
+locator = "column C_bio"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in grams of carbon; the author converted with the carbon contents of Table 3.11, p. 51" }
+
+[[fixture]]
+id = "stone_1994_ferm13"
+use = "arithmetic"
+organism = "Penicillium chrysogenum"
+condition = "FERM13, fed-batch"
+locator = "Table 3.12, p. 53, row FERM13"
+sign = "amounts"
+
+[[fixture.recovery]]
+element = "carbon"
+printed = "90.8"
+unit = "%"
+stage = "before_reconciliation"
+locator = "Table 3.12, p. 53, row FERM13, column Carbon recovery (%)"
+going_in = "the carbon at the start (glucose, corn steep liquor, inoculum) and the carbon delivered (glucose feed, phenylacetic acid fed)"
+carbon_dioxide = "output"
+oxygen = "absent"
+
+[[fixture.total]]
+group = "going_in"
+printed = "344.4"
+unit = "g C"
+stage = "before_reconciliation"
+locator = "Table 3.12, p. 53, row FERM13, column C_in"
+
+[[fixture.total]]
+group = "stayed_and_left"
+printed = "312.6"
+unit = "g C"
+stage = "before_reconciliation"
+locator = "Table 3.12, p. 53, row FERM13, column C_out"
+
+[[fixture.term]]
+name = "glucose at the start"
+printed = "6.6"
+unit = "g C"
+role = "start"
+stage = "before_reconciliation"
+locator = "column C_S"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in grams of carbon; the author converted with the carbon contents of Table 3.11, p. 51" }
+
+[[fixture.term]]
+name = "glucose fed"
+printed = "287.4"
+unit = "g C"
+role = "delivered"
+stage = "before_reconciliation"
+locator = "column C_glc,fed"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in grams of carbon; the author converted with the carbon contents of Table 3.11, p. 51" }
+
+[[fixture.term]]
+name = "corn steep liquor"
+printed = "4.6"
+unit = "g C"
+role = "start"
+stage = "before_reconciliation"
+locator = "column C_CSL"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in grams of carbon; the author converted with the carbon contents of Table 3.11, p. 51" }
+
+[[fixture.term]]
+name = "inoculum"
+printed = "4.6"
+unit = "g C"
+role = "start"
+stage = "before_reconciliation"
+locator = "column C_inoc"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in grams of carbon; the author converted with the carbon contents of Table 3.11, p. 51" }
+
+[[fixture.term]]
+name = "phenylacetic acid fed"
+printed = "41.2"
+unit = "g C"
+role = "delivered"
+stage = "before_reconciliation"
+locator = "column C_PAA,fed"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in grams of carbon; the author converted with the carbon contents of Table 3.11, p. 51" }
+
+[[fixture.term]]
+name = "carbon dioxide evolved"
+printed = "212.0"
+unit = "g C"
+role = "carbon_dioxide"
+stage = "before_reconciliation"
+locator = "column C_CO2"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in grams of carbon; the author converted with the carbon contents of Table 3.11, p. 51" }
+
+[[fixture.term]]
+name = "samples"
+printed = "21.0"
+unit = "g C"
+role = "withdrawn"
+stage = "before_reconciliation"
+locator = "column C_samp"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in grams of carbon; the author converted with the carbon contents of Table 3.11, p. 51" }
+
+[[fixture.term]]
+name = "penicillin G at the end"
+printed = "6.3"
+unit = "g C"
+role = "accumulated"
+stage = "before_reconciliation"
+locator = "column C_pen"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in grams of carbon; the author converted with the carbon contents of Table 3.11, p. 51" }
+
+[[fixture.term]]
+name = "phenylacetic acid at the end"
+printed = "1.3"
+unit = "g C"
+role = "accumulated"
+stage = "before_reconciliation"
+locator = "column C_PAA"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in grams of carbon; the author converted with the carbon contents of Table 3.11, p. 51" }
+
+[[fixture.term]]
+name = "biomass at the end"
+printed = "72.0"
+unit = "g C"
+role = "accumulated"
+stage = "before_reconciliation"
+locator = "column C_bio"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in grams of carbon; the author converted with the carbon contents of Table 3.11, p. 51" }
