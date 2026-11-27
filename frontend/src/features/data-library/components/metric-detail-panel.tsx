@@ -150,6 +150,12 @@ export function MetricDetailPanel({
               <dd className="font-mono font-medium">{metric.species}</dd>
             </div>
           )}
+          {metric.reported_as && (
+            <div>
+              <dt className="text-muted-foreground">Reported as</dt>
+              <dd className="font-mono font-medium">{metric.reported_as}</dd>
+            </div>
+          )}
           {(metric.validation_min != null || metric.validation_max != null) && (
             <div>
               <dt className="text-muted-foreground">Valid range</dt>
