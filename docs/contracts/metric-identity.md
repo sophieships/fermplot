@@ -611,12 +611,13 @@ names, so a header carrying it resolves to `product`.
 
 A **species** is one row of the `species` table (revision `species_20261127_01`): a
 compound, an ion, an element, or a material with no single formula. It is platform data.
+Any signed-in principal reads it through `GET /api/species`.
 
 - `code` is the key: the lower-case code a metric's `species` names. It never changes.
 - `name` and `alternative_names` are matched trimmed and case-folded, with the code, as
-  metric names are. No name belongs to two rows (`species_name_taken`, with the `name`). A
-  code or any of a row's names finds that row, so `Dextrose` and `Glucose, anhydrous` find
-  `glucose`.
+  metric names are. No name belongs to two rows (`species_name_taken`, with the `name`).
+  `GET /api/species?name=` returns the row a code or any of its names names, so `Dextrose`
+  and `Glucose, anhydrous` find `glucose`.
 - `formula` may be null: a row can exist before anyone knows its formula. A row with a
   formula states its `formula_kind`, and `core/composition.py` always reads the formula with
   it, its `charge` and its `ash_fraction`. A **molecular** formula counts the atoms of one
@@ -654,6 +655,11 @@ compound, an ion, an element, or a material with no single formula. It is platfo
   each part's charge, both within 1e-9. A row that breaks this is
   `422 species_parts_unbalanced`, naming the row in `species` and the first element that
   differs, or `charge`, in `element`.
+
+Derived numbers are never stored. A read computes `molar_mass` (grams per mole, per carbon
+mole for an empirical formula, over the share of dry mass the formula describes),
+`degree_of_reduction` (per mole, null for a formula with an element outside the
+composition module's valences) and each part's `grams_per_gram` from the formulas.
 
 Every write to `species` or `species_parts`, from the seed or SQL, moves the catalogue
 epoch, as a metric or unit write does.
