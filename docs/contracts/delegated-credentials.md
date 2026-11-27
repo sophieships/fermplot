@@ -160,6 +160,8 @@ These are the only operations open to a delegated credential:
 | `GET /api/experiments/{experiment_id}/summary` | `experiments:read` | workspace |
 | `GET /api/metrics` | `data:read` | workspace, runs |
 | `GET /api/metrics/{code}` | `data:read` | workspace, runs |
+| `GET /api/organisms` | `data:read` | workspace, runs |
+| `GET /api/organisms/{organism_code}` | `data:read` | workspace, runs |
 | `GET /api/runs` | `data:read` | workspace, runs |
 | `GET /api/runs/{run_id}` | `data:read` | workspace, runs |
 | `POST /api/scientific-queries` | `data:read` | workspace, runs |

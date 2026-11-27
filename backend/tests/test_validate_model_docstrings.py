@@ -54,6 +54,7 @@ def test_domain_aggregate_exposes_every_partition_model():
         "boards", "delegation", "reports", "channels", "metrics", "clock_alignment",
         "staged_sources", "corpus", "source_profiles", "source_file_splits",
         "source_file_batches", "command_receipts", "jobs", "preparation", "curation_replay",
+        "organisms",
     ):
         module = import_module(f"app.models.{name}")
         for model_name, model in inspect.getmembers(module, inspect.isclass):

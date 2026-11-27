@@ -36,6 +36,7 @@ from app.models.domain import (
 from app.db.corpus.assays import assay_metrics
 from app.db.corpus.loader import load_corpus
 from app.db.corpus.loader import read_manifest as _read_corpus_manifest
+from app.db.corpus.organisms import CORPUS_ORGANISMS
 from app.services.metric_resolver import MetricResolver
 from app.services.upload_storage import resolve_upload_path
 from scripts.synth_data.campaign_factory import (
@@ -641,7 +642,6 @@ def test_load_corpus_round_trips_preview_run_into_db(requires_postgres):
             "program",
             "site",
             "scale_l",
-            "organism",
             "product",
             "model_key",
             "operation_mode",
@@ -650,6 +650,8 @@ def test_load_corpus_round_trips_preview_run_into_db(requires_postgres):
             "tags",
         ):
             assert run.run_metadata[field] == entry[field]
+        assert (run.organism_code, run.strain) == CORPUS_ORGANISMS[entry["organism"]]
+        assert "organism" not in run.run_metadata
 
         source = (
             db.query(DataSource)

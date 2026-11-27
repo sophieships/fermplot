@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime
 from enum import StrEnum
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import (
     BigInteger,
@@ -17,13 +17,16 @@ from sqlalchemy import (
     UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP, UUID
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import text
 
 from app.core.run_status import RUN_STATUS, RunStatus
 from app.core.state_machine import guard_state_column
 from app.models.base import Base
 from app.models.core import vocabulary_check
+
+if TYPE_CHECKING:
+    from app.models.organisms import Organism
 
 
 class RunOriginKind(StrEnum):
@@ -49,6 +52,8 @@ class Run(Base):
         run_start_ts_utc: Run start timestamp in UTC.
         run_end_ts_utc: Run end timestamp in UTC.
         run_metadata: JSONB for flexible metadata.
+        organism_code: Optional code of the catalogue organism the run grew.
+        strain: Optional free-text strain or cell line inside the organism.
         data_revision: Monotonic freshness identity for persisted scientific plot inputs.
         created_at: Timestamp of creation.
         updated_at: Timestamp of last modification.
@@ -66,6 +71,14 @@ class Run(Base):
             "(origin_ts_utc IS NULL AND origin_kind IS NULL) OR "
             "(origin_ts_utc IS NOT NULL AND origin_kind IN ('declared', 'derived'))",
             name="chk_runs_origin_coherent",
+        ),
+        CheckConstraint(
+            "strain IS NULL OR (strain = btrim(strain) AND length(strain) > 0)",
+            name="chk_runs_strain_trimmed",
+        ),
+        CheckConstraint(
+            "strain IS NULL OR organism_code IS NOT NULL",
+            name="chk_runs_strain_needs_organism",
         ),
         Index(
             "idx_runs_workspace_created_id",
@@ -140,6 +153,12 @@ class Run(Base):
     run_end_ts_utc: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
     duration_hours: Mapped[float | None] = mapped_column(Float, nullable=True)
     run_metadata: Mapped[Any | None] = mapped_column("metadata", JSONB, nullable=True)
+    organism_code: Mapped[str | None] = mapped_column(
+        String(50),
+        ForeignKey("organisms.code", ondelete="RESTRICT", name="runs_organism_code_fkey"),
+        nullable=True,
+    )
+    strain: Mapped[str | None] = mapped_column(String(200), nullable=True)
     data_revision: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default=text("0"))
     created_at: Mapped[datetime] = mapped_column(
         "created_at",
@@ -154,6 +173,8 @@ class Run(Base):
         server_default=text("CURRENT_TIMESTAMP"),
         onupdate=text("CURRENT_TIMESTAMP"),
     )
+
+    organism: Mapped["Organism | None"] = relationship()
 
 
 guard_state_column(Run.status, RUN_STATUS)

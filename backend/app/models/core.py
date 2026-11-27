@@ -97,6 +97,7 @@ class TargetType(StrEnum):
     METRIC = "metric"
     METRIC_QUALITY_RULES = "metric_quality_rules"
     METRIC_MAPPING = "metric_mapping"
+    ORGANISM = "organism"
     PILOT_CATALOGUE_PLAN = "pilot_catalogue_plan"
     PROCESS_PHASE = "process_phase"
     REPORT_PUBLICATION = "report_publication"

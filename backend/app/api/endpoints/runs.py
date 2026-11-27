@@ -59,6 +59,7 @@ from app.db.database import (
     ScientificReadUnavailable,
 )
 from app.models.domain import (
+    Organism,
     ProcessPhase,
     Run,
     RunEvent,
@@ -227,6 +228,7 @@ def _run_summary_from_model(run: Run) -> RunSummary:
             else None
             for field in DISCOVERY_STRING_FIELDS
         },
+        organism=None if run.organism is None else run.organism.scientific_name,
         scale_l=(
             value
             if isinstance((value := metadata.get("scale_l")), int | float)
@@ -347,7 +349,8 @@ def list_run_facets(
             db.query(
                 Run.id.label("id"),
                 Run.run_metadata.label("metadata"),
-            ),
+                Organism.scientific_name.label("organism"),
+            ).outerjoin(Organism, Organism.code == Run.organism_code),
             Run.workspace_id,
             actor,
         ),
@@ -616,9 +619,11 @@ def get_run(
     run = _get_scoped_run_or_404(db, run_id, actor)
 
     catalog_fingerprint = scientific_catalog_fingerprint(db)
+    organism_stamp = "" if run.organism is None else run.organism.updated_at.isoformat()
     identity = (
         f"{RUN_DETAIL_REPRESENTATION}:{run.id}:{run.data_revision}:"
-        f"{run.updated_at.isoformat()}:{catalog_fingerprint}:{running_release()}"
+        f"{run.updated_at.isoformat()}:{catalog_fingerprint}:{running_release()}:"
+        f"{organism_stamp}"
     ).encode()
     etag = f'"{sha256_hex(identity)}"'
     cache_headers = {

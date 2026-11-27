@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.core.release import running_release
 from app.models.domain import Run
-from app.schemas.runs import RunDetail
+from app.schemas.runs import OrganismRef, RunDetail
 from app.services.run_status_moves import has_curated_generation
 from app.services.scientific_catalog import scientific_catalog_fingerprint
 
@@ -26,6 +26,8 @@ def run_detail_read(db: Session, run: Run) -> RunDetail:
         run_start_ts_utc=run.run_start_ts_utc,
         run_end_ts_utc=run.run_end_ts_utc,
         duration_hours=run.duration_hours,
+        organism=None if run.organism is None else OrganismRef.model_validate(run.organism),
+        strain=run.strain,
         metadata=run.run_metadata,
         experiment_id=str(run.experiment_id) if run.experiment_id else None,
         created_at=run.created_at,

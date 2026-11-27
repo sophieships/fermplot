@@ -55,7 +55,11 @@ def test_current_evidence_and_reviews_migrate_and_downgrade(guarded_database):
                      "VALUES (:workspace_id, 'Fingerprint migration') RETURNING id"),
                 {"workspace_id": workspace_id},
             ).scalar_one()
-            run = db.get(Run, run_id, options=[defer(Run.duration_hours)])
+            run = db.get(
+                Run,
+                run_id,
+                options=[defer(Run.duration_hours), defer(Run.organism_code), defer(Run.strain)],
+            )
             metric_id = uuid4()
             db.execute(insert(MeasurementType).values(
                 id=metric_id, code="migration_metric", name="Migration metric",

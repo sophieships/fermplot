@@ -13330,6 +13330,158 @@
         "title": "OptionRead",
         "type": "object"
       },
+      "OrganismCreate": {
+        "additionalProperties": false,
+        "description": "A new species for the catalogue; its code never changes afterwards.",
+        "properties": {
+          "code": {
+            "maxLength": 50,
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "title": "Code",
+            "type": "string"
+          },
+          "ncbi_taxonomy_id": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Ncbi Taxonomy Id",
+            "type": "integer"
+          },
+          "scientific_name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Scientific Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "scientific_name",
+          "ncbi_taxonomy_id"
+        ],
+        "title": "OrganismCreate",
+        "type": "object"
+      },
+      "OrganismListResponse": {
+        "description": "One offset page of the catalogue, ordered by scientific name.",
+        "properties": {
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "organisms": {
+            "items": {
+              "$ref": "#/components/schemas/OrganismRead"
+            },
+            "title": "Organisms",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "organisms",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "OrganismListResponse",
+        "type": "object"
+      },
+      "OrganismRead": {
+        "description": "One catalogue organism, active or not.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "ncbi_taxonomy_id": {
+            "title": "Ncbi Taxonomy Id",
+            "type": "integer"
+          },
+          "scientific_name": {
+            "title": "Scientific Name",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "scientific_name",
+          "ncbi_taxonomy_id",
+          "is_active",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "OrganismRead",
+        "type": "object"
+      },
+      "OrganismRef": {
+        "description": "The catalogue organism a run names, as the catalogue names it now.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "ncbi_taxonomy_id": {
+            "title": "Ncbi Taxonomy Id",
+            "type": "integer"
+          },
+          "scientific_name": {
+            "title": "Scientific Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "scientific_name",
+          "ncbi_taxonomy_id"
+        ],
+        "title": "OrganismRef",
+        "type": "object"
+      },
+      "OrganismUpdate": {
+        "additionalProperties": false,
+        "description": "A rename, re-identification, deactivation or reactivation of one organism.",
+        "properties": {
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "ncbi_taxonomy_id": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Ncbi Taxonomy Id",
+            "type": "integer"
+          },
+          "scientific_name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Scientific Name",
+            "type": "string"
+          }
+        },
+        "title": "OrganismUpdate",
+        "type": "object"
+      },
       "OrphanReason": {
         "description": "Why a reprocess could not replay a curation action on its data source.",
         "enum": [
@@ -22143,6 +22295,16 @@
             "title": "Name",
             "type": "string"
           },
+          "organism": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OrganismRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "origin_kind": {
             "anyOf": [
               {
@@ -22214,6 +22376,17 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "strain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Strain"
           },
           "timezone": {
             "anyOf": [
@@ -29168,6 +29341,7 @@
           "metric",
           "metric_quality_rules",
           "metric_mapping",
+          "organism",
           "pilot_catalogue_plan",
           "process_phase",
           "report_publication",
@@ -48631,6 +48805,599 @@
         "summary": "Review Metric",
         "tags": [
           "metrics"
+        ]
+      }
+    },
+    "/api/organisms": {
+      "get": {
+        "description": "List catalogue organisms by scientific name, active ones unless asked otherwise.",
+        "operationId": "list_organisms_api_organisms_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 2147483647,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_inactive",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Inactive",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Search"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganismListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnprocessableContent"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Organisms",
+        "tags": [
+          "organisms"
+        ]
+      },
+      "post": {
+        "description": "Add a species to the catalogue.",
+        "operationId": "create_organism_api_organisms_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrganismCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganismRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller is not a platform administrator"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "organism_code_taken",
+                              "type": "string"
+                            },
+                            "organism_code": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "organism_code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "organism_name_taken",
+                              "type": "string"
+                            },
+                            "scientific_name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "scientific_name"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "organism_taxonomy_id_taken",
+                              "type": "string"
+                            },
+                            "ncbi_taxonomy_id": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "ncbi_taxonomy_id"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The code, scientific name or taxonomy identifier is already in the catalogue"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnprocessableContent"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Organism",
+        "tags": [
+          "organisms"
+        ]
+      }
+    },
+    "/api/organisms/{organism_code}": {
+      "get": {
+        "description": "Read one organism by its code, also when it is inactive.",
+        "operationId": "get_organism_api_organisms__organism_code__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organism_code",
+            "required": true,
+            "schema": {
+              "title": "Organism Code",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganismRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "organism_not_found",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "No organism has this code"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnprocessableContent"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Organism",
+        "tags": [
+          "organisms"
+        ]
+      },
+      "patch": {
+        "description": "Rename, re-identify, deactivate or reactivate one organism.",
+        "operationId": "update_organism_api_organisms__organism_code__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organism_code",
+            "required": true,
+            "schema": {
+              "title": "Organism Code",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrganismUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganismRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller is not a platform administrator"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "organism_not_found",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "No organism has this code"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "organism_name_taken",
+                              "type": "string"
+                            },
+                            "scientific_name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "scientific_name"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "organism_taxonomy_id_taken",
+                              "type": "string"
+                            },
+                            "ncbi_taxonomy_id": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "ncbi_taxonomy_id"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The scientific name or taxonomy identifier belongs to another organism"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnprocessableContent"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Organism",
+        "tags": [
+          "organisms"
         ]
       }
     },

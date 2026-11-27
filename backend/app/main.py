@@ -54,6 +54,7 @@ from app.api.endpoints import (
     metric_mappings,
     metric_reads,
     metrics,
+    organisms,
     profile_library,
     runs,
     scientific_queries,
@@ -348,6 +349,7 @@ app.include_router(growth_suggestion.router, prefix="/api", tags=["runs"])
 app.include_router(metrics.router, prefix="/api", tags=["metrics"])
 app.include_router(metric_reads.router, prefix="/api", tags=["metrics"])
 app.include_router(units.router, prefix="/api", tags=["units"])
+app.include_router(organisms.router, prefix="/api", tags=["organisms"])
 app.include_router(settings.router, prefix="/api", tags=["settings"])
 app.include_router(ingestion.router, prefix="/api", tags=["ingestion"])
 app.include_router(users.router, prefix="/api", tags=["users"])

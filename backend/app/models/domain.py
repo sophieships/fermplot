@@ -146,6 +146,7 @@ from app.models.experiments import (
     FactorDefinitionVersion as FactorDefinitionVersion,
     ConditionAssignment as ConditionAssignment,
 )
+from app.models.organisms import Organism as Organism
 from app.models.runs import (
     RunOriginKind as RunOriginKind,
     Run as Run,
