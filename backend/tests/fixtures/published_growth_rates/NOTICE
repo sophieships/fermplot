@@ -1,0 +1,31 @@
+lambauer_kratzer_2022_od600.csv is derived from the supplementary material of
+
+  Lambauer, V.; Kratzer, R. Lab-Scale Cultivation of Cupriavidus necator on
+  Explosive Gas Mixtures: Carbon Dioxide Fixation into Polyhydroxybutyrate.
+  Bioengineering 2022, 9(5), 204. https://doi.org/10.3390/bioengineering9050204
+  (PMC9138072)
+
+  Supplementary Data.xlsx, from
+    https://mdpi-res.com/d_attachment/bioengineering/bioengineering-09-00204/article_deploy/bioengineering-09-00204-s001.zip
+    sha256 a383f30f0cf674b73718a866a70cb1e2e67e42d6eada3af3cf76574f2553920b
+
+The table holds the cached values of the "Ferm. Samples" block, columns A
+(Time [h]) and B (OD600) from row 3 down to the block's last row, of six sheets,
+written unchanged as decimal floats:
+
+  series          sheet
+  gas_1           Gas cultivation 1
+  gas_2           Gas cultivation 2
+  gas_3           Gas cultivation 3
+  gas_4           Gas cultivation 4
+  biomass_guided  O2 supply guided by biomass
+  constant_low    const. low O2
+
+The growth rates the tests compare against are printed in Figure S6 (p. 6) of
+the paper's Supplementary Information.
+
+The article and its supplementary material are distributed under the Creative
+Commons Attribution 4.0 International licence
+(https://creativecommons.org/licenses/by/4.0/). Copyright (c) 2022 by the
+authors. The table was changed from the original by keeping only the two
+columns above and writing them as CSV.
