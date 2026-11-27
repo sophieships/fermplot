@@ -25,14 +25,13 @@ from app.schemas.scientific_specs import (
 )
 from app.services.reactor_balance import (
     Channel,
-    ReactorRecord,
     Refusal,
     RefusalReason,
-    Series,
     corrected_log_amounts,
     species_balance,
     species_yield,
 )
+from app.services.reactor_record import ReactorRecord, Series
 from app.services.scientific_methods import (
     EVALUATOR_VERSION,
     IMPLEMENTATION_DIGEST,
