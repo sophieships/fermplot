@@ -118,7 +118,8 @@ declared.
 Every refusal of `species_balances` for the element's species, and `non_positive_input`:
 an `in` that is not positive, with or without the left-out ingredients.
 
-A species both listed and declared absent, an unassayed species that does not say whether
+A species both listed and declared absent, a delivered series for carbon dioxide (its
+removed term is already net of the inlet), an unassayed species that does not say whether
 the cells use it, oxygen in an electron closure with no formula, and a term in moles that
 is not a finite number are the caller's defect.
 

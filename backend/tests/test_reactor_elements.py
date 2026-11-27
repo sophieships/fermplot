@@ -329,5 +329,8 @@ def test_contradictory_closure_requests_are_the_callers_defect():
     ):
         with pytest.raises(ValueError):
             _close(record, species, element, absent=absent, gap=4)
+    inlet = replace(record, delivered_g={**record.delivered_g, "carbon_dioxide": [(0, 1.0)]})
+    with pytest.raises(ValueError, match="net of the inlet"):
+        _close(inlet, entries, Element.CARBON, absent=(), gap=4)
     with pytest.raises(ValueError):
         ClosureEntry(FORMULAS["mops"], "sometimes")

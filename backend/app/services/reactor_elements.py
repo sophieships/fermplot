@@ -315,8 +315,9 @@ def element_closure(
 
     Raises:
         ValueError: a bound or the gap is not a number or the bounds are reversed; a
-            species is listed and declared absent; an unassayed species does not say
-            whether the cells use it; or oxygen in an electron closure has no formula.
+            species is listed and declared absent; carbon dioxide has a delivered series;
+            an unassayed species does not say whether the cells use it; or oxygen in an
+            electron closure has no formula.
     """
     element = Element(element)
     _check(record, species, absent)
@@ -362,6 +363,8 @@ def _check(
 ) -> None:
     if both := sorted(species.keys() & set(absent)):
         raise ValueError(f"listed and declared absent: {', '.join(both)}")
+    if CARBON_DIOXIDE in record.delivered_g:
+        raise ValueError("carbon dioxide's removed term is net of the inlet: none is delivered")
     for name, entry in species.items():
         if record.sorts.get(name) is SpeciesSort.UNASSAYED and entry.used_by_cells is None:
             raise ValueError(f"unassayed species {name!r} does not say whether the cells use it")
