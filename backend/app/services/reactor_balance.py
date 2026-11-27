@@ -317,7 +317,7 @@ class _Species:
 
     def balance(self, start: float, end: float) -> SpeciesBalance:
         assayed = self.sort is None
-        start_amount, end_amount = (self.amount(start), self.amount(end)) if assayed else (0, 0)
+        start_amount, end_amount = (self.amount(start), self.amount(end)) if assayed else (0.0, 0.0)
         before, delivered = self.delivered(start, end)
         withdrawn = self.withdrawn(start, end) if assayed else 0.0
         removed = self.removed_between(start, end)

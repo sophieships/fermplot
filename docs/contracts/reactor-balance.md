@@ -40,7 +40,8 @@ species belong to the caller.
 | `ReconstructedVolume` | `reconstructed` | litres calculated from the additions and withdrawals |
 
 Every source gives the same arithmetic, and every result names it (`volume_source`).
-fermPlot does not reconstruct a volume: a lab uploads the series and declares its source.
+The module does not reconstruct a volume: its caller supplies the series in the form
+that names its source.
 A gassed level is refused, because bubbles raise the level above the broth volume. A
 record with no volume is `no_volume_channel`; the module never assumes a constant volume.
 
@@ -96,9 +97,8 @@ that overlaps that interval, is `decreasing_counter` with the channel and the ti
 reading it falls from; a listed sample or addition below 0 falls at its own time. An
 unassayed species' delivered amount is checked from its first reading, because its start
 amount reads all of it. The rule is strict: any decrease refuses, however small. A bottle
-weight is not a delivered amount: #2515 turns it into a delivered series before the
-balance reads it, flattening a reversal smaller than a stated scale resolution. The
-balance never smooths or flattens a series itself.
+weight is not a delivered amount, and the balance never smooths or flattens a series
+itself.
 
 A removed series, and the delivered amount of a flow-only species, are net exchange across
 the vessel: out minus in, or in minus out. Either may fall, for example where more oxygen
