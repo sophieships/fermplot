@@ -10,6 +10,7 @@ from app.db.seeds.metrics import get_metrics
 from app.db.seeds.runner import cli, seed_metrics
 from app.db.seeds.species import SEED, seed_rows
 from app.models.domain import AuditLog, MeasurementType, Species, SpeciesPart, SpeciesRevision
+from app.services.scientific_catalog import read_catalog_epoch
 from app.services.species import FIELDS
 from tests.factories.catalogue_metrics import catalog_state
 from tests.factories.platform_admins import commit_platform_admin
@@ -132,6 +133,21 @@ def test_the_metrics_command_seeds_every_species_row_and_part_into_an_empty_cata
     assert (audited, revised) == (0, 0)
 
 
+def test_a_seed_with_nothing_missing_writes_nothing_and_keeps_the_catalogue_epoch(
+    requires_postgres,
+):
+    _seed()
+    with SessionLocal() as db:
+        before = read_catalog_epoch(db)
+    state = catalog_state()
+
+    _seed()
+
+    with SessionLocal() as db:
+        assert read_catalog_epoch(db) == before
+    assert catalog_state() == state
+
+
 def test_a_seed_row_the_checks_refuse_fails_the_command_and_names_the_row(
     requires_postgres, monkeypatch, tmp_path
 ):
@@ -157,3 +173,36 @@ def test_a_seed_row_the_checks_refuse_fails_the_command_and_names_the_row(
             select(Species.code).where(Species.code.in_(["probe_sugar", "probe_salt"]))
         ).all() == []
     assert catalog_state().metrics == {}
+
+
+def test_a_seed_row_meets_the_seed_rows_accepted_before_it(
+    requires_postgres, monkeypatch, tmp_path
+):
+    seed = tmp_path / "species.csv"
+    seed.write_text(
+        SEED.read_text(encoding="utf-8")
+        + "probe_ion,Probe ion,Cl,molecular,-1,,,,,,,,,,no,\n"
+        + "probe_twin,PROBE ION,Cl,molecular,-1,,,,,,,,,,no,\n"
+        + "probe_salt,Probe salt,ClNa,molecular,0,,probe_ion|sodium,1|1,,,,,,,no,\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(species_seed, "SEED", seed)
+
+    refused = CliRunner().invoke(cli, ["metrics"])
+    seed.write_text(
+        "".join(line for line in seed.read_text(encoding="utf-8").splitlines(keepends=True)
+                if not line.startswith("probe_twin,")),
+        encoding="utf-8",
+    )
+    created = CliRunner().invoke(cli, ["metrics"])
+
+    assert refused.exit_code == 1
+    assert "species probe_twin: {'code': 'species_name_taken', 'name': 'PROBE ION'}" in (
+        refused.output
+    )
+    assert "[CREATE] species probe_salt" in refused.output
+    assert created.exit_code == 0, created.output
+    with SessionLocal() as db:
+        assert set(db.execute(select(SpeciesPart.gives_species, SpeciesPart.gives_moles).where(
+            SpeciesPart.species_code == "probe_salt"
+        )).tuples()) == {("probe_ion", 1.0), ("sodium", 1.0)}

@@ -30,7 +30,6 @@ from app.services.species import (
     CATALOG_LOCK,
     FIELDS,
     SPECIES_NOT_FOUND,
-    Parts,
     name_matches,
     numbers,
     parts_of,
@@ -38,6 +37,7 @@ from app.services.species import (
     stage_species,
     stage_species_revision,
 )
+from app.services.species_rules import Parts
 
 router = APIRouter()
 
