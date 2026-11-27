@@ -908,14 +908,18 @@ stored: no analysis run, no result, no job, no receipt, and the run's `data_revi
 does not move. It needs no capability and no pilot-catalogue plan. Nobody declared the
 window; the run Analysis tab shows it as a suggestion.
 
-**The search.** The search reads the finite, positive observations in time order. For
-each start observation the candidate is the shortest run of at least `min(5, n)`
-consecutive observations whose fitted log-linear change spans a doubling:
-`slope * (t_end - t_start) >= ln 2`. A candidate qualifies with R² of at least 0.95. The
-chosen window is the qualifying candidate with the largest slope and, among slopes
-within a relative 1e-9 of it, the earliest. There is no minimum rate and no fallback:
-with no qualifying candidate, or fewer than three positive observations, there is no
-window and no number.
+**The search.** The search reads the finite, positive observations in time order.
+Observations at the same time enter or leave a window together: a window runs from one
+observation time to another and holds every observation at those times and between
+them, which are the observations the evaluator includes over that interval. Two readings
+at one time (`source-interpretation.md`, "Duplicate timestamp amendment") are therefore
+both in a window or both out, and their row order changes nothing. For each start time
+the candidate is the shortest such window holding at least `min(5, n)` observations
+whose fitted log-linear change spans a doubling: `slope * (t_end - t_start) >= ln 2`. A
+candidate qualifies with R² of at least 0.95. The chosen window is the qualifying
+candidate with the largest slope and, among slopes within a relative 1e-9 of it, the
+earliest. There is no minimum rate and no fallback: with no qualifying candidate, or
+fewer than three positive observations, there is no window and no number.
 
 **The number.** The rate is `rate:v1` with `fit=log_linear`
 (`scientific-specifications.md`) over the chosen window as one inclusive interval,
