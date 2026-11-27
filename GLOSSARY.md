@@ -151,9 +151,10 @@ carbon dioxide in the off-gas.
 **Closure** is the check that a run's observations agree. For carbon, nitrogen, electrons
 or total mass, it is what stayed in the vessel and what left it (the end, withdrawn and
 removed terms) divided by what went in (the start and delivered terms), each species
-weighted by how much of the element a gram of it holds. Near 1, nothing is missing and no
-measurement is far wrong; away from 1, a measurement is wrong or a by-product was not
-measured.
+weighted by how much of the element a gram of it holds. For electrons, the oxygen taken up
+counts with what left, 4 mol of electrons per mole, and not with what went in. Near 1,
+nothing is missing and no measurement is far wrong; away from 1, a measurement is wrong or
+a by-product was not measured.
 
 ## Broth, liquid and liquid fraction
 
