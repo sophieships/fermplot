@@ -2,7 +2,6 @@ export const CORPUS_DETAILS = [
   ['program', 'Program'],
   ['site', 'Site'],
   ['scale_l', 'Scale (L)'],
-  ['organism', 'Organism'],
   ['product', 'Product'],
   ['campaign', 'Campaign'],
 ] as const;

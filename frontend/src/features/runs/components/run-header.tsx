@@ -49,7 +49,17 @@ function runFacts(run: RunDetail): RunFact[] {
     { key: 'program', node: corpusValue(metadata, 'program'), mono: true },
     { key: 'site', node: corpusValue(metadata, 'site') },
     scale ? { key: 'scale', node: `${scale} L`, mono: true } : null,
-    { key: 'organism', node: corpusValue(metadata, 'organism'), mono: true },
+    run.organism
+      ? {
+          key: 'organism',
+          node: (
+            <>
+              <i>{run.organism.scientific_name}</i>
+              {run.strain ? ` ${run.strain}` : null}
+            </>
+          ),
+        }
+      : null,
   ];
   return candidates.filter((fact): fact is RunFact => fact !== null && fact.node !== null);
 }

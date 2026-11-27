@@ -343,11 +343,39 @@ describe('run detail overview corpus details', () => {
         'Program: Upstream',
         'Site: Basel',
         'Scale (L): 250',
-        'Organism: E. coli',
         'Product: mAb-1',
         'Campaign: C-7',
       ])
     );
+  });
+
+  it('shows the organism and strain from the run fields, not from metadata', async () => {
+    state.get.mockResolvedValue({
+      ...run(),
+      organism: {
+        code: 'escherichia_coli',
+        scientific_name: 'Escherichia coli',
+        ncbi_taxonomy_id: 562,
+      },
+      strain: 'K-12',
+      metadata: CORPUS_METADATA,
+    });
+    renderPage();
+    await screen.findByTestId('run-detail-title');
+
+    const entries = detailEntries();
+    expect(entries).toEqual(expect.arrayContaining(['Organism: Escherichia coli', 'Strain: K-12']));
+    expect(entries).not.toContain('Organism: E. coli');
+    expect(screen.getByTestId('run-detail-facts')).toHaveTextContent('Escherichia coli K-12');
+    expect(screen.queryByText('E. coli')).toBeNull();
+  });
+
+  it('dashes the organism and strain of a run that names none', async () => {
+    state.get.mockResolvedValue({ ...run(), metadata: CORPUS_METADATA });
+    renderPage();
+    await screen.findByTestId('run-detail-title');
+
+    expect(detailEntries()).toEqual(expect.arrayContaining(['Organism: --', 'Strain: --']));
   });
 
   it('names the source file in the Details panel, and repeats nothing', async () => {

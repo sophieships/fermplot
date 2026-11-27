@@ -117,6 +117,16 @@ export function OverviewTab({ run }: { run: RunDetail }) {
               <dd className={detailValueClassName}>{run.timezone ?? '--'}</dd>
             </div>
             <div className={detailItemClassName}>
+              <dt className={detailLabelClassName}>Organism</dt>
+              <dd className={detailValueClassName}>
+                {run.organism ? <i>{run.organism.scientific_name}</i> : '--'}
+              </dd>
+            </div>
+            <div className={detailItemClassName}>
+              <dt className={detailLabelClassName}>Strain</dt>
+              <dd className={detailValueClassName}>{run.strain ?? '--'}</dd>
+            </div>
+            <div className={detailItemClassName}>
               <dt className={detailLabelClassName}>Start time</dt>
               <dd className={detailValueClassName} title={timestampTitle(run.run_start_ts_utc)}>
                 {formatTimestamp(run.run_start_ts_utc)}
