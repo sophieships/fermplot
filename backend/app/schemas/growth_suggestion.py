@@ -75,6 +75,7 @@ class GrowthSuggestionRead(Closed):
         "no_biomass_metric",
         "metric_choice_required",
         "series_choice_required",
+        "log_unit_incompatible",
     ]
     metric: SuggestionMetric | None = None
     acquisition: AcquisitionRead | None = None

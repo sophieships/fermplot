@@ -9712,7 +9712,8 @@
               "no_window",
               "no_biomass_metric",
               "metric_choice_required",
-              "series_choice_required"
+              "series_choice_required",
+              "log_unit_incompatible"
             ],
             "title": "Outcome",
             "type": "string"
