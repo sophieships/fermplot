@@ -27,8 +27,8 @@ This list adds the words the architecture itself needs and the ADRs use.
   key. The local MCP adapter acts as the user who issued its delegated credential. A
   principal becomes a member of a workspace with one **role**: viewer, technician,
   scientist or admin.
-- **Platform.** The part of the system no workspace owns: metrics, units, roles, settings
-  and user accounts. Platform data is global to the deployment.
+- **Platform.** The part of the system no workspace owns: metrics, units, organisms,
+  roles, settings and user accounts. Platform data is global to the deployment.
 - **Deployment.** One running copy of fermPlot with its own database. A deployment serves
   one organisation, and its workspaces are that organisation's teams.
 - **Layers.** An observation is stored three times: a **raw** row (what the file said), a
@@ -212,9 +212,9 @@ Decision: ADR-0002.
 
 ## Platform writes have their own runner
 
-Metrics, units, roles, settings and user accounts belong to no workspace, so the
-workspace runner cannot serve them: it has no workspace to lock or to own the receipt. A
-second, smaller runner does the same work without a receipt. It checks live platform admin
+Platform data belongs to no workspace, so the workspace runner cannot serve its writes: it
+has no workspace to lock or to own the receipt. A second, smaller runner does the same work
+without a receipt. It checks live platform admin
 authority, runs the handler, which stages the change and one audit row, and commits.
 
 Credential writes, such as sign-in and password reset, run on a third runner with the

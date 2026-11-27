@@ -125,8 +125,8 @@ a reprocess through `run_queue_command`.
 
 ## Platform commands
 
-Global writes (settings, units, metrics, user administration and access-request
-decisions) have no workspace owner, and `command_receipts.workspace_id` is non-null, so
+Global writes (settings, units, metrics, organisms, user administration and
+access-request decisions) have no workspace owner, and `command_receipts.workspace_id` is non-null, so
 they run outside the workspace runner (ADR-0003). A route calls `run_platform_command`
 (`app/api/command_routes.py`), which applies the route's error translation after the
 rollback around `execute_platform_command` (`app/services/platform_commands.py`). In one
@@ -143,13 +143,15 @@ transaction under the same command budget it:
 It writes no receipt, so its audit row carries the caller's `principal_id` and a null
 `receipt_id`. A delegated, revoked, expired or deactivated credential answers
 `401 credential_revoked`, a missing grant `403 platform_admin_required`, and contention
-`409 command_busy` with `Retry-After: 1`. A platform refusal is never a `404`.
+`409 command_busy` with `Retry-After: 1`. The runner's own refusals are never a `404`; a
+handler answers `404` for a catalogue code that does not exist.
 
 Serializers in use:
 
 | Writers | Serializer |
 | --- | --- |
 | The five metric catalogue writes in `app/api/endpoints/metrics.py` | `pg_advisory_xact_lock(advisory_lock_key("metric_catalog"))` |
+| The two organism catalogue writes in `app/api/endpoints/organisms.py` | `pg_advisory_xact_lock(advisory_lock_key("organism_catalog"))` |
 | The six user administration writes in `app/api/endpoints/users.py`, and access-request approval | `lock_identity_writes` (`app/services/users.py`) |
 | `PUT /api/settings/{key}`, `PUT /api/units/{unit_id}`, access-request decline | None; the setting update locks its `system_settings` row and the unit edit takes `lock_rate_catalogue_write` inside the handler |
 

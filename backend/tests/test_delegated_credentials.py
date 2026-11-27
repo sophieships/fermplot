@@ -214,6 +214,8 @@ def test_granted_operations_intersect_scopes_and_resource_mode():
         "GET /api/capabilities",
         "GET /api/metrics",
         "GET /api/metrics/{code}",
+        "GET /api/organisms",
+        "GET /api/organisms/{organism_code}",
         "GET /api/runs",
         "GET /api/runs/{run_id}",
         "POST /api/scientific-queries",
