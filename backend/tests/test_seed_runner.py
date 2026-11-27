@@ -2,14 +2,14 @@
 
 import pytest
 from click.testing import CliRunner
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 
 from app.db.database import SessionLocal
 from app.db.seeds import species as species_seed
 from app.db.seeds.metrics import get_metrics
 from app.db.seeds.runner import cli, seed_metrics
 from app.db.seeds.species import SEED, seed_rows
-from app.models.domain import MeasurementType, Species, SpeciesPart
+from app.models.domain import AuditLog, MeasurementType, Species, SpeciesPart, SpeciesRevision
 from app.services.species import FIELDS
 from tests.factories.catalogue_metrics import catalog_state
 from tests.factories.platform_admins import commit_platform_admin
@@ -98,6 +98,7 @@ def _empty_the_species_catalog() -> None:
     _empty_the_metric_catalog()
     with SessionLocal() as db:
         db.execute(text("DELETE FROM species_parts"))
+        db.execute(text("DELETE FROM species_revisions"))
         db.execute(text("DELETE FROM species"))
         db.commit()
 
@@ -120,10 +121,15 @@ def test_the_metrics_command_seeds_every_species_row_and_part_into_an_empty_cata
         parts = set(db.execute(select(
             SpeciesPart.species_code, SpeciesPart.gives_species, SpeciesPart.gives_moles
         )).tuples())
+        audited = db.scalar(
+            select(func.count()).select_from(AuditLog).where(AuditLog.target_type == "species")
+        )
+        revised = db.scalar(select(func.count()).select_from(SpeciesRevision))
     assert stored == {row.fields["code"]: row.fields for row in rows}
     assert parts == {
         (row.fields["code"], species, moles) for row in rows for species, moles in row.parts
     }
+    assert (audited, revised) == (0, 0)
 
 
 def test_a_seed_row_the_checks_refuse_fails_the_command_and_names_the_row(

@@ -1,10 +1,15 @@
-"""Species catalogue rules: what a row may hold, the parts it gives and its numbers."""
+"""Species catalogue rules: what a row may hold, its parts, its revisions and its numbers.
+
+The API and the seed both stage rows through ``stage_species``, so a seeded row passes
+the same checks as one a platform admin writes.
+"""
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from math import isclose
 
-from sqlalchemy import exists, func, or_, select
+from fastapi.encoders import jsonable_encoder
+from sqlalchemy import delete, exists, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.composition import (
@@ -17,9 +22,11 @@ from app.core.composition import (
     species_fraction,
 )
 from app.kernel.refusals import Refusal, RefusalKind
-from app.models.domain import Species, SpeciesPart
+from app.models.domain import Species, SpeciesPart, SpeciesRevision
+from app.services.audit_context import resolve_audit_actor_name
 from app.services.command_receipts import advisory_lock_key
 
+SPECIES_NOT_FOUND = "species_not_found"
 FIELDS = (
     "code", "name", "formula", "formula_kind", "charge", "ash_fraction", "carbon_fraction",
     "nitrogen_fraction", "fraction_source", "alternative_names", "inchikey", "pubchem_cid",
@@ -74,6 +81,23 @@ def composition(row: Species) -> Formula | None:
             position=error.context["position"],
             reason=error.context["reason"],
         ) from error
+
+
+def parts_of(db: Session, code: str) -> Parts:
+    """Return the parts a row gives, by part code."""
+    rows = db.execute(
+        select(SpeciesPart.gives_species, SpeciesPart.gives_moles)
+        .where(SpeciesPart.species_code == code)
+        .order_by(SpeciesPart.gives_species)
+    ).all()
+    return tuple((species, moles) for species, moles in rows)
+
+
+def snapshot(row: Species, parts: Parts) -> dict[str, object]:
+    """Serialize the row and its parts as a revision and the audit log record them."""
+    state = {field: getattr(row, field) for field in FIELDS}
+    state["gives"] = [{"species": species, "moles": moles} for species, moles in parts]
+    return jsonable_encoder(state)
 
 
 def name_matches(name: str):
@@ -172,27 +196,85 @@ def _refuse_parts(db: Session, row: Species, formula: Formula | None, parts: Par
     _refuse_unbalanced(row.code, formula, given)
 
 
-def stage_species(db: Session, row: Species, parts: Parts) -> None:
-    """Check a new row against the catalogue's rules, then stage it with its parts.
+def _refuse_dependents(db: Session, row: Species, formula: Formula | None) -> None:
+    dependents = db.scalars(
+        select(Species)
+        .join(SpeciesPart, SpeciesPart.species_code == Species.code)
+        .where(SpeciesPart.gives_species == row.code)
+        .order_by(Species.code)
+    ).all()
+    for dependent in dependents:
+        ingredient = composition(dependent)
+        if ingredient is None or formula is None:
+            raise Refusal(
+                RefusalKind.CONFLICT, "species_formula_in_use",
+                species=row.code, dependent=dependent.code,
+            )
+        parts = parts_of(db, dependent.code)
+        others = _formulas(
+            db.scalars(select(Species).where(Species.code.in_([code for code, _ in parts])))
+        )
+        given = []
+        for code, moles in parts:
+            part = formula if code == row.code else others[code]
+            if part is None or (code == row.code and not _fits(ingredient, part, moles)):
+                raise Refusal(
+                    RefusalKind.CONFLICT, "species_formula_in_use",
+                    species=row.code, dependent=dependent.code,
+                )
+            given.append((part, moles))
+        _refuse_unbalanced(dependent.code, ingredient, given)
+
+
+def _fits(ingredient: Formula, part: Formula, moles: float) -> bool:
+    try:
+        species_fraction(ingredient, part, moles)
+    except ValueError:
+        return False
+    return True
+
+
+def stage_species(db: Session, row: Species, parts: Parts, *, new: bool) -> None:
+    """Check the row a write would leave, then stage it and replace its parts.
 
     Raises:
-        Refusal: ``422`` for a row the catalogue's rules refuse, ``409`` for a code, name
-            or identifier another row holds.
+        Refusal: ``422`` for a row the catalogue's rules refuse, ``409`` for a code, name,
+            identifier or formula another row holds or needs.
     """
     _refuse_rules(row)
     formula = composition(row)
     with db.no_autoflush:
-        if db.get(Species, row.code) is not None:
+        if new and db.get(Species, row.code) is not None:
             raise Refusal(RefusalKind.CONFLICT, "species_code_taken", species=row.code)
         _refuse_names(db, row)
         _refuse_identifiers(db, row)
         _refuse_parts(db, row, formula, parts)
-    db.add(row)
+        if not new:
+            _refuse_dependents(db, row, formula)
+    if new:
+        db.add(row)
     db.flush()
+    db.execute(delete(SpeciesPart).where(SpeciesPart.species_code == row.code))
     db.add_all(
         SpeciesPart(species_code=row.code, gives_species=species, gives_moles=moles)
         for species, moles in parts
     )
+    db.flush()
+
+
+def stage_species_revision(
+    db: Session, row: Species, actor: object, before: dict[str, object]
+) -> None:
+    """Record the state before an edit at its version, and advance the row's version."""
+    db.add(
+        SpeciesRevision(
+            species_code=row.code,
+            version=row.current_version,
+            changed_by=resolve_audit_actor_name(actor, context="species revision", strict=True),
+            snapshot=before,
+        )
+    )
+    row.current_version += 1
     db.flush()
 
 

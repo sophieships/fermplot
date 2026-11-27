@@ -27981,6 +27981,170 @@
         "title": "SpecVersionRead",
         "type": "object"
       },
+      "SpeciesCreate": {
+        "additionalProperties": false,
+        "description": "A new catalogue row; its code never changes afterwards.",
+        "properties": {
+          "alternative_names": {
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Alternative Names",
+            "type": "array"
+          },
+          "ash_fraction": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ash Fraction"
+          },
+          "carbon_fraction": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carbon Fraction"
+          },
+          "charge": {
+            "default": 0,
+            "maximum": 2147483647.0,
+            "minimum": -2147483648.0,
+            "title": "Charge",
+            "type": "integer"
+          },
+          "code": {
+            "maxLength": 50,
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "title": "Code",
+            "type": "string"
+          },
+          "formula": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Formula"
+          },
+          "formula_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "molecular",
+                  "empirical"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Formula Kind"
+          },
+          "fraction_source": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fraction Source"
+          },
+          "gives": {
+            "items": {
+              "$ref": "#/components/schemas/SpeciesPartInput"
+            },
+            "maxItems": 20,
+            "title": "Gives",
+            "type": "array"
+          },
+          "inchikey": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z]{14}-[A-Z]{10}-[A-Z]$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inchikey"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "nitrogen_fraction": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nitrogen Fraction"
+          },
+          "pubchem_cid": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pubchem Cid"
+          },
+          "used_by_cells": {
+            "default": "not_known",
+            "enum": [
+              "yes",
+              "no",
+              "not_known"
+            ],
+            "title": "Used By Cells",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name"
+        ],
+        "title": "SpeciesCreate",
+        "type": "object"
+      },
       "SpeciesListResponse": {
         "description": "One offset page of the catalogue, ordered by name.",
         "properties": {
@@ -28011,6 +28175,29 @@
           "offset"
         ],
         "title": "SpeciesListResponse",
+        "type": "object"
+      },
+      "SpeciesPartInput": {
+        "additionalProperties": false,
+        "description": "One species a row gives, and the moles of it in one mole of the row.",
+        "properties": {
+          "moles": {
+            "exclusiveMinimum": 0.0,
+            "title": "Moles",
+            "type": "number"
+          },
+          "species": {
+            "maxLength": 50,
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "title": "Species",
+            "type": "string"
+          }
+        },
+        "required": [
+          "species",
+          "moles"
+        ],
+        "title": "SpeciesPartInput",
         "type": "object"
       },
       "SpeciesPartRead": {
@@ -28227,6 +28414,158 @@
           "updated_at"
         ],
         "title": "SpeciesRead",
+        "type": "object"
+      },
+      "SpeciesUpdate": {
+        "additionalProperties": false,
+        "description": "A change to one catalogue row; ``gives`` replaces every part it gives.",
+        "properties": {
+          "alternative_names": {
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Alternative Names",
+            "type": "array"
+          },
+          "ash_fraction": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ash Fraction"
+          },
+          "carbon_fraction": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carbon Fraction"
+          },
+          "charge": {
+            "maximum": 2147483647.0,
+            "minimum": -2147483648.0,
+            "title": "Charge",
+            "type": "integer"
+          },
+          "formula": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Formula"
+          },
+          "formula_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "molecular",
+                  "empirical"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Formula Kind"
+          },
+          "fraction_source": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fraction Source"
+          },
+          "gives": {
+            "items": {
+              "$ref": "#/components/schemas/SpeciesPartInput"
+            },
+            "maxItems": 20,
+            "title": "Gives",
+            "type": "array"
+          },
+          "inchikey": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z]{14}-[A-Z]{10}-[A-Z]$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inchikey"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "nitrogen_fraction": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nitrogen Fraction"
+          },
+          "pubchem_cid": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pubchem Cid"
+          },
+          "used_by_cells": {
+            "enum": [
+              "yes",
+              "no",
+              "not_known"
+            ],
+            "title": "Used By Cells",
+            "type": "string"
+          }
+        },
+        "title": "SpeciesUpdate",
         "type": "object"
       },
       "SplitFailureGroupRead": {
@@ -29644,6 +29983,7 @@
           "sample",
           "scientific_rate_unit",
           "source_profile",
+          "species",
           "system_setting",
           "unit",
           "upload",
@@ -64653,6 +64993,1090 @@
           }
         },
         "summary": "List Species",
+        "tags": [
+          "species"
+        ]
+      },
+      "post": {
+        "description": "Add a species, an ingredient or a material to the catalogue.",
+        "operationId": "create_species_api_species_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpeciesCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpeciesRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller is not a platform administrator"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "species_code_taken",
+                              "type": "string"
+                            },
+                            "species": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "species"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "species_name_taken",
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "name"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "species_inchikey_taken",
+                              "type": "string"
+                            },
+                            "inchikey": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "inchikey"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "species_pubchem_cid_taken",
+                              "type": "string"
+                            },
+                            "pubchem_cid": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "pubchem_cid"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The code, a name or an identifier is already in the catalogue"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "species_ash_fraction_not_allowed",
+                                      "species_charge_without_formula",
+                                      "species_formula_invalid",
+                                      "species_formula_with_fractions",
+                                      "species_fraction_source_mismatch",
+                                      "species_fractions_above_one",
+                                      "species_part_exceeds_ingredient",
+                                      "species_part_is_itself",
+                                      "species_part_unknown",
+                                      "species_part_without_formula",
+                                      "species_parts_unbalanced",
+                                      "species_parts_without_formula"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "species_formula_invalid",
+                              "type": "string"
+                            },
+                            "formula": {
+                              "type": "string"
+                            },
+                            "position": {
+                              "type": "integer"
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "token": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "formula",
+                            "token",
+                            "position",
+                            "reason"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "species_ash_fraction_not_allowed",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "species_formula_with_fractions",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "species_fraction_source_mismatch",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "species_fractions_above_one",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "species_charge_without_formula",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "species_parts_without_formula",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "species_part_is_itself",
+                              "type": "string"
+                            },
+                            "part": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "part"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "species_part_unknown",
+                              "type": "string"
+                            },
+                            "part": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "part"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "species_part_without_formula",
+                              "type": "string"
+                            },
+                            "part": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "part"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "species_part_exceeds_ingredient",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "part": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "part",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "species_parts_unbalanced",
+                              "type": "string"
+                            },
+                            "element": {
+                              "type": "string"
+                            },
+                            "species": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "species",
+                            "element"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Species",
+        "tags": [
+          "species"
+        ]
+      }
+    },
+    "/api/species/{species_code}": {
+      "patch": {
+        "description": "Edit one row; a ``gives`` list replaces every part the row gives.",
+        "operationId": "update_species_api_species__species_code__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "species_code",
+            "required": true,
+            "schema": {
+              "title": "Species Code",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpeciesUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpeciesRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller is not a platform administrator"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "species_not_found",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "No species has this code"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "species_name_taken",
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "name"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "species_inchikey_taken",
+                              "type": "string"
+                            },
+                            "inchikey": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "inchikey"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "species_pubchem_cid_taken",
+                              "type": "string"
+                            },
+                            "pubchem_cid": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "pubchem_cid"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "species_formula_in_use",
+                              "type": "string"
+                            },
+                            "dependent": {
+                              "type": "string"
+                            },
+                            "species": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "species",
+                            "dependent"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A name or an identifier belongs to another row, or another row needs the formula"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "species_ash_fraction_not_allowed",
+                                      "species_charge_without_formula",
+                                      "species_formula_invalid",
+                                      "species_formula_with_fractions",
+                                      "species_fraction_source_mismatch",
+                                      "species_fractions_above_one",
+                                      "species_part_exceeds_ingredient",
+                                      "species_part_is_itself",
+                                      "species_part_unknown",
+                                      "species_part_without_formula",
+                                      "species_parts_unbalanced",
+                                      "species_parts_without_formula"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "species_formula_invalid",
+                              "type": "string"
+                            },
+                            "formula": {
+                              "type": "string"
+                            },
+                            "position": {
+                              "type": "integer"
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "token": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "formula",
+                            "token",
+                            "position",
+                            "reason"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "species_ash_fraction_not_allowed",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "species_formula_with_fractions",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "species_fraction_source_mismatch",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "species_fractions_above_one",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "species_charge_without_formula",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "species_parts_without_formula",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "species_part_is_itself",
+                              "type": "string"
+                            },
+                            "part": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "part"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "species_part_unknown",
+                              "type": "string"
+                            },
+                            "part": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "part"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "species_part_without_formula",
+                              "type": "string"
+                            },
+                            "part": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "part"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "species_part_exceeds_ingredient",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "part": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "part",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "species_parts_unbalanced",
+                              "type": "string"
+                            },
+                            "element": {
+                              "type": "string"
+                            },
+                            "species": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "species",
+                            "element"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Species",
         "tags": [
           "species"
         ]
