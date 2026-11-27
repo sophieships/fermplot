@@ -755,7 +755,6 @@
           "Product Concentration",
           "Product Concentration (g/L)"
         ],
-        "molar_mass": null,
         "method": null,
         "basis": null,
         "wavelength": null,
@@ -932,7 +931,6 @@
           "Product Concentration",
           "Product Concentration (g/L)"
         ],
-        "molar_mass": null,
         "method": null,
         "basis": null,
         "wavelength": null,
@@ -1102,7 +1100,6 @@
           "Product Concentration",
           "Product Concentration (g/L)"
         ],
-        "molar_mass": null,
         "method": null,
         "basis": null,
         "wavelength": null,

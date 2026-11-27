@@ -574,8 +574,7 @@ a `metric_revisions` snapshot of the previous values and a version bump.
 - `cumulative_volume_withdrawn`: broth removed by sampling since the start of the record.
 
 `species` is a lower-case code matching `^[a-z][a-z0-9_]*$`, at most 50 characters, such
-as `glucose`, `ethanol` or `biomass`. There is no species table: a species is a code, and
-`molar_mass` stays on the metric.
+as `glucose`, `ethanol` or `biomass`. There is no species table: a species is a code.
 
 The database enforces the pairing with CHECK constraints: the three amount kinds require a
 species, the two volume kinds have none, and a metric with no kind has none. The metrics

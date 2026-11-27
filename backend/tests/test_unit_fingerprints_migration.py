@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session, defer
 from app.core.digests import ASCII_COMPACT_STR, canonical_digest
 from app.models.domain import AssayResult, Measurement, MeasurementNormalized, MeasurementType, MetricMapping, Run, Sample, Unit, Workspace
 from app.services.acquisitions import create_manual_acquisition
-from app.services.scientific_catalog import unit_evidence_fingerprints
+from app.services.scientific_catalog import _conversion_trees
 from app.services.scientific_eligibility import EVIDENCE_KEY, REVIEW_KEY, assay_ineligibility_reason, record_assay_unit_evidence, record_normalization_unit_evidence
 from tests.channel_eligibility_fixtures import measurement_ineligibility_reason
 from app.services.unit_resolution import UnitResolver
@@ -19,17 +19,32 @@ from tests.scientific_read_fixtures import establish_scientific_read_fixture
 pytestmark = pytest.mark.integration
 PREVIOUS = "set_based_inputs_20261014_01"
 REVISION = "unit_fingerprints_20261014_01"
+_REVISION_METRIC_FIELDS = (
+    "id", "code", "default_unit_id", "data_type", "molar_mass", "method", "basis", "wavelength",
+    "assay_type",
+)
 
 
 def _whole_catalogue_digest(db: Session) -> str:
-    stored = inspect(db.connection())
-    catalog = {}
-    for table in (MeasurementType.__table__, Unit.__table__):
-        names = {column["name"] for column in stored.get_columns(table.name)}
-        columns = [column for column in table.c if column.name in names]
-        rows = db.execute(select(*columns).order_by(table.c.id)).mappings()
-        catalog[table.name] = [dict(row) for row in rows]
+    catalog = {
+        table: [dict(row) for row in db.execute(text(f"SELECT * FROM {table} ORDER BY id")).mappings()]
+        for table in ("measurement_types", "units")
+    }
     return canonical_digest(catalog, ASCII_COMPACT_STR)
+
+
+def _fingerprints_at_revision(db: Session) -> dict[str, str]:
+    trees = _conversion_trees(db)
+    rows = db.execute(
+        text(f"SELECT {', '.join(_REVISION_METRIC_FIELDS)} FROM measurement_types")
+    ).mappings()
+    return {
+        str(row["id"]): canonical_digest({
+            "measurement_types": [dict(row)],
+            "units": trees[row["default_unit_id"]] if row["default_unit_id"] is not None else [],
+        }, ASCII_COMPACT_STR)
+        for row in rows
+    }
 
 
 def _insert_as_stored(db: Session, result: AssayResult) -> None:
@@ -119,7 +134,7 @@ def test_current_evidence_and_reviews_migrate_and_downgrade(guarded_database):
         upgraded = _alembic(target, "upgrade", REVISION)
         assert upgraded.returncode == 0, upgraded.stderr
         with Session(engine) as db:
-            fingerprints = unit_evidence_fingerprints(db)
+            fingerprints = _fingerprints_at_revision(db)
             reason = measurement_ineligibility_reason(Measurement, MeasurementNormalized,
                                                        unit_fingerprints=fingerprints)
             rows = db.execute(select(Measurement.value_numeric, reason, Measurement.measurement_metadata)

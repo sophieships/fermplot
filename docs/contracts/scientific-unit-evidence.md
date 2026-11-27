@@ -128,7 +128,7 @@ evidence. Stale previews must be reviewed again.
 
 Creation evidence and operator reviews store a per-metric `catalogue_fingerprint`.
 The digest hashes the metric fields `id`, `code`, `default_unit_id`, `data_type`,
-`molar_mass`, `method`, `basis`, `wavelength`, and `assay_type`. For every unit in the
+`method`, `basis`, `wavelength`, and `assay_type`. For every unit in the
 conversion tree rooted at its default unit's root, ordered by unit id, it hashes
 `id`, `symbol`, `unit_type`, `conversion_factor_numerator`,
 `conversion_factor_denominator`, `conversion_offset_numerator`,

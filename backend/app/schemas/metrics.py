@@ -25,13 +25,6 @@ SPECIES_KINDS: frozenset[str] = frozenset(
 Species = Annotated[Optional[str], Field(pattern=r"^[a-z][a-z0-9_]*$", max_length=50)]
 
 
-def _validate_molar_mass_positive(v: Optional[float]) -> Optional[float]:
-    """Validate molar_mass is positive if provided."""
-    if v is not None and v <= 0:
-        raise ValueError("molar_mass must be positive")
-    return v
-
-
 def _validate_sub_metric_codes_unique(
     v: Optional[list["SubMetricInput"]],
 ) -> Optional[list["SubMetricInput"]]:
@@ -74,7 +67,6 @@ class MetricBase(BaseModel):
     description: Optional[str] = None
     measurement_category: Optional[MeasurementCategoryType] = None
     default_unit_id: Optional[UUID] = None
-    molar_mass: Optional[StrictNumber] = None
     method: Optional[str] = Field(None, max_length=100)
     basis: Optional[str] = Field(None, max_length=100)
     wavelength: Optional[StrictNumber] = Field(None, gt=0)
@@ -85,12 +77,6 @@ class MetricBase(BaseModel):
     alternative_names: list[str] = Field(default_factory=list)
     validation_min: RangeBound = None
     validation_max: RangeBound = None
-
-    @field_validator("molar_mass")
-    @classmethod
-    def molar_mass_must_be_positive(cls, v: Optional[float]) -> Optional[float]:
-        """Validate molar_mass is positive if provided."""
-        return _validate_molar_mass_positive(v)
 
     @model_validator(mode="after")
     def check_validation_range(self) -> Self:
@@ -125,7 +111,6 @@ class MetricUpdate(BaseModel):
     description: Optional[str] = None
     measurement_category: Optional[MeasurementCategoryType] = None
     default_unit_id: Optional[UUID] = None
-    molar_mass: Optional[StrictNumber] = None
     method: Optional[str] = Field(None, max_length=100)
     basis: Optional[str] = Field(None, max_length=100)
     wavelength: Optional[StrictNumber] = Field(None, gt=0)
@@ -137,12 +122,6 @@ class MetricUpdate(BaseModel):
     sub_metrics: Optional[list[SubMetricInput]] = None
     validation_min: RangeBound = None
     validation_max: RangeBound = None
-
-    @field_validator("molar_mass")
-    @classmethod
-    def molar_mass_must_be_positive(cls, v: Optional[float]) -> Optional[float]:
-        """Validate molar_mass is positive if provided."""
-        return _validate_molar_mass_positive(v)
 
     @field_validator("sub_metrics")
     @classmethod

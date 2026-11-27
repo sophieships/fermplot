@@ -17,8 +17,7 @@ from app.services.scientific_eligibility import UnitFingerprints
 from app.services.unit_conversion import conversion_root
 
 _METRIC_FIELDS = (
-    "id", "code", "default_unit_id", "data_type", "molar_mass", "method", "basis",
-    "wavelength", "assay_type",
+    "id", "code", "default_unit_id", "data_type", "method", "basis", "wavelength", "assay_type",
 )
 _UNIT_FIELDS = (
     "id", "symbol", "unit_type", "conversion_factor_numerator", "conversion_factor_denominator",
