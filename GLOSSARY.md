@@ -155,6 +155,23 @@ weighted by how much of the element a gram of it holds. Near 1, nothing is missi
 measurement is far wrong; away from 1, a measurement is wrong or a by-product was not
 measured.
 
+## Broth, liquid and liquid fraction
+
+**Broth** is what a vessel holds except its gas: the liquid and the cells. **Liquid** is
+the cell-free part, what the supernatant of a centrifuged sample holds. A **liquid
+fraction** is the litres of liquid in one litre of broth, above 0 and at most 1; a
+concentration per litre of liquid times the liquid fraction is a concentration per litre
+of broth.
+
+## Working volume and gas hold-up
+
+The **working volume** is the volume of broth in a vessel. Its series declares where it
+comes from: a probe, a tared broth mass over a density, the controller's calculation, or a
+reconstruction from additions and withdrawals. The **gas hold-up** is the share of an
+aerated volume that is gas; it raises the level, so a gassed level is not a working
+volume.
+Not: level, fill volume.
+
 ## Study
 
 A planned set of runs compared under a design: factors, conditions, design units and the
