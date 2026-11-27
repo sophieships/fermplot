@@ -63,6 +63,7 @@ class RefusalReason(StrEnum):
     OUT_OF_RANGE = "out_of_range"
     GAS_BASIS_UNRESOLVED = "gas_basis_unresolved"
     NON_POSITIVE_OUTLET_INERT = "non_positive_outlet_inert"
+    NON_POSITIVE_INPUT = "non_positive_input"
 
 
 class Channel(StrEnum):
