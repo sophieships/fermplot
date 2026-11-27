@@ -45,6 +45,16 @@ ARITHMETIC = {
     ("stone_1994_ferm08", "carbon"): ("1.061253", "1.05948", "1.06303"),
     ("stone_1994_ferm09", "carbon"): ("1.000000", "0.99831", "1.00169"),
     ("stone_1994_ferm13", "carbon"): ("0.907666", "0.90628", "0.90905"),
+    ("hakkaart_2020_ph3_ammonium_chemostat", "nitrogen"): ("1.012658", "0.99371", "1.03185"),
+    ("hakkaart_2020_ph3_ammonium_retentostat", "nitrogen"): ("1.058824", "1.01449", "1.10448"),
+    ("taymaz_nikerel_2009_4l", "carbon"): ("0.961271", "0.95958", "0.96296"),
+    ("taymaz_nikerel_2009_4l", "electrons"): ("0.974282", "0.97257", "0.97600"),
+    ("taymaz_nikerel_2009_0_5l", "carbon"): ("0.954701", "0.95305", "0.95635"),
+    ("taymaz_nikerel_2009_0_5l", "electrons"): ("0.959808", "0.95814", "0.96148"),
+    ("quiros_2013_240_16", "carbon"): ("0.997", "0.9945", "0.9995"),
+    ("quiros_2013_240_28", "carbon"): ("0.994", "0.9915", "0.9965"),
+    ("quiros_2013_280_16", "carbon"): ("0.998", "0.9955", "1.0005"),
+    ("quiros_2013_280_28", "carbon"): ("0.996", "0.9935", "0.9985"),
 }
 
 
@@ -97,6 +107,33 @@ def test_stone_ferm08_inputs_and_terms_follow_its_printed_convention():
     assert grouped.oxygen == ()
     assert {term.stage for term in fixture.terms} == {"before_reconciliation"}
     assert fixture.recoveries[0].printed == "106.1"
+
+
+def test_kerkhof_sst9_gives_each_printed_number_under_its_own_carbon_dioxide_convention():
+    fixture = closure_fixture("kerkhof_2024_sst9")
+    netted = fixture.grouped(_recovery(fixture, "carbon", "netted"))
+    output = fixture.grouped(_recovery(fixture, "carbon", "output"))
+    assert _weighted(output.stayed_and_left) == Decimal("0.571462")
+    assert _weighted(output.going_in) == Decimal("0.481473")
+    assert _ratio(netted) == pytest.approx(Decimal("126.9317675085369") / 100, abs=Decimal("1e-9"))
+    assert _ratio(output) == pytest.approx(Decimal("1.186904"), abs=Decimal("5e-7"))
+
+
+def test_kerkhof_sst29_reproduces_its_carbon_and_electron_cells_and_names_what_is_not_covered():
+    fixture = closure_fixture("kerkhof_2024_sst29")
+    carbon = _ratio(fixture.grouped(_recovery(fixture, "carbon")))
+    electrons = _ratio(fixture.grouped(_recovery(fixture, "electrons")))
+    assert carbon == pytest.approx(Decimal("1.42958934151354"), abs=Decimal("1e-9"))
+    assert electrons == pytest.approx(Decimal("1.556866900098553"), abs=Decimal("1e-9"))
+    assert "carbon monoxide" in fixture.not_covered
+
+
+@pytest.mark.parametrize("fixture_id", ["kerkhof_2024_sst9", "kerkhof_2024_sst29"])
+def test_workbook_fixtures_match_every_recovery_to_its_printed_digits(fixture_id):
+    fixture = closure_fixture(fixture_id)
+    for recovery in fixture.recoveries:
+        tolerance = max(recovery.half_digit, Decimal("1e-9"))
+        assert abs(_ratio(fixture.grouped(recovery)) - recovery.ratio) <= tolerance
 
 
 def _stone_document():
