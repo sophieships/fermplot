@@ -28,7 +28,7 @@ from app.db.app_role import ensure_app_role
 from app.db.database import SessionLocal, get_db
 from app.middleware.audit_context import AuditContextMiddleware
 from app.models.domain import AuditAction, AuditLog, ServicePrincipal, TargetType
-from app.models.experiments import Run
+from app.models.runs import Run
 from app.schemas.audit import AuditLogEntry
 from app.schemas.auth import Principal
 from app.schemas.runs import RunEventCreate
