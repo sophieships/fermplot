@@ -610,14 +610,15 @@ names, so a header carrying it resolves to `product`.
 ## Species (2026-11-27)
 
 A **species** is one row of the `species` table (revision `species_20261127_01`): a
-compound, an ion, an element, or a material with no single formula. It is platform data.
-Any signed-in principal reads it through `GET /api/species`.
+compound, an ion, an element, or a material with no single formula. It is platform data. A
+platform admin writes it through `POST /api/species` and `PATCH /api/species/{species_code}`;
+any signed-in principal reads it through `GET /api/species`. There is no delete.
 
 - `code` is the key: the lower-case code a metric's `species` names. It never changes.
 - `name` and `alternative_names` are matched trimmed and case-folded, with the code, as
-  metric names are. No name belongs to two rows (`species_name_taken`, with the `name`).
-  `GET /api/species?name=` returns the row a code or any of its names names, so `Dextrose`
-  and `Glucose, anhydrous` find `glucose`.
+  metric names are. No name belongs to two rows: a write that would give one to a second
+  row is `409 species_name_taken` with the `name`. `GET /api/species?name=` returns the row
+  a code or any of its names names, so `Dextrose` and `Glucose, anhydrous` find `glucose`.
 - `formula` may be null: a row can exist before anyone knows its formula. A row with a
   formula states its `formula_kind`, and `core/composition.py` always reads the formula with
   it, its `charge` and its `ash_fraction`. A **molecular** formula counts the atoms of one
@@ -626,7 +627,7 @@ Any signed-in principal reads it through `GET /api/species`.
   and is refused at the token `0` as molecular; `C2H3.5O` is C2H3O5, 107.041 g/mol, as
   molecular and is refused as empirical. A formula the module cannot read is
   `422 species_formula_invalid` with its `formula`, `token`, `position` and `reason`. A
-  row without a formula has charge 0
+  formula and its kind change together. A row without a formula has charge 0
   (`422 species_charge_without_formula`).
 - `ash_fraction` is the grams of ash in one gram of dry mass, the share the formula does
   not describe: at least 0, below 1, and only on an empirical formula
@@ -639,13 +640,13 @@ Any signed-in principal reads it through `GET /api/species`.
   and `fraction_source` names where they came from, which a row without fractions does not
   have (`species_fraction_source_mismatch`).
 - `inchikey` is the standard InChIKey and `pubchem_cid` the PubChem compound identifier.
-  Each belongs to one row (`species_inchikey_taken`, `species_pubchem_cid_taken`).
+  Each belongs to one row (`409 species_inchikey_taken`, `409 species_pubchem_cid_taken`).
   A CAS number is not stored: one compound carries several.
 - `used_by_cells` is `yes`, `no` or `not_known` (the default): whether the cells use the
   ingredient up.
 - `gives` (table `species_parts`) lists each species the row gives and the moles of it in
   one mole of the row: glucose monohydrate gives 1 glucose and 1 water, magnesium sulfate
-  heptahydrate 1 magnesium, 1 sulfate and 7 water. Only a
+  heptahydrate 1 magnesium, 1 sulfate and 7 water. A list replaces the row's parts. Only a
   row with a formula gives parts (`422 species_parts_without_formula`); each part is
   another row with a formula, and no part carries more of an element other than H and O
   than the row holds (`422 species_part_is_itself`, `species_part_unknown`,
@@ -654,15 +655,24 @@ Any signed-in principal reads it through `GET /api/species`.
   parts of moles times the part's count, and the row's charge is the sum of moles times
   each part's charge, both within 1e-9. A row that breaks this is
   `422 species_parts_unbalanced`, naming the row in `species` and the first element that
-  differs, or `charge`, in `element`.
+  differs, or `charge`, in `element`. An edit of a part's formula or charge is checked
+  against every row that gives it, and refused the same way naming the first such row.
+  An edit that would leave a row that gives this one unreadable, by removing this
+  formula or by changing it to more than that row holds, is `409 species_formula_in_use`
+  naming the first such row.
 
 Derived numbers are never stored. A read computes `molar_mass` (grams per mole, per carbon
 mole for an empirical formula, over the share of dry mass the formula describes),
 `degree_of_reduction` (per mole, null for a formula with an element outside the
 composition module's valences) and each part's `grams_per_gram` from the formulas.
 
-Every write to `species` or `species_parts`, from the seed or SQL, moves the catalogue
-epoch, as a metric or unit write does.
+A write runs as a platform command under the `species_catalog` advisory lock. An edit
+records the previous state in `species_revisions` (revision
+`species_revisions_20261127_01`) and advances `version`; each create and
+edit through the API writes one audit row with target `species`, and a seeded row has
+none. An edit that changes nothing writes nothing. Every write to `species` or
+`species_parts`, from the API, the seed or SQL, moves the catalogue epoch, as a metric or
+unit write does.
 
 **A metric's species.** `measurement_types.species` is a foreign key to `species.code`
 (`ON DELETE RESTRICT`). The metrics API refuses a code with no row with
@@ -680,12 +690,14 @@ the seeded rows. Revision `species_20261127_01` inserted the 53 rows it held the
 row named by its code, with no formula, for any other species a metric named. After that,
 `python -m app.db.seeds.runner metrics`, which the backend runs at every start and every
 test template runs once, inserts each row of the file whose code the table lacks, before
-the metrics, parts after the rows they give, through the catalogue's checks and under the
-`species_catalog` advisory lock. It never changes a row that exists. A row the checks
-refuse, such as one whose name another row already holds, fails the command: it prints
-every refused row with its code and reason, inserts no species and no metric, and exits
-non-zero, and the backend does not start until the clash is resolved. A new seed row
-therefore reaches a deployed database at its next deploy with no migration. The file's
+the metrics, parts after the rows they give, through the same checks and under the same
+lock as an API write. It never changes a row that exists, so an admin's edit stays. A row
+the checks refuse, such as one whose name an admin has since given another row, fails the
+command: it prints every refused row with its code and reason, inserts no species and no
+metric, and exits non-zero, and the backend does not start until a platform admin resolves
+the clash. A new seed
+row therefore reaches a deployed database at its next deploy with no migration; a
+correction to a seeded row that exists is a platform-admin edit. The file's
 `record_molar_mass` is the mass the structure record prints; the seed test checks the
 formula against it, and it is not stored.
 

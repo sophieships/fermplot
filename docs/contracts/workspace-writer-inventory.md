@@ -125,7 +125,7 @@ a reprocess through `run_queue_command`.
 
 ## Platform commands
 
-Global writes (settings, units, metrics, organisms, user administration and
+Global writes (settings, units, metrics, organisms, species, user administration and
 access-request decisions) have no workspace owner, and `command_receipts.workspace_id` is non-null, so
 they run outside the workspace runner (ADR-0003). A route calls `run_platform_command`
 (`app/api/command_routes.py`), which applies the route's error translation after the
@@ -152,6 +152,7 @@ Serializers in use:
 | --- | --- |
 | The five metric catalogue writes in `app/api/endpoints/metrics.py` | `pg_advisory_xact_lock(advisory_lock_key("metric_catalog"))` |
 | The two organism catalogue writes in `app/api/endpoints/organisms.py` | `pg_advisory_xact_lock(advisory_lock_key("organism_catalog"))` |
+| The two species catalogue writes in `app/api/endpoints/species.py` | `pg_advisory_xact_lock(advisory_lock_key("species_catalog"))` |
 | The six user administration writes in `app/api/endpoints/users.py`, and access-request approval | `lock_identity_writes` (`app/services/users.py`) |
 | `PUT /api/settings/{key}`, `PUT /api/units/{unit_id}`, access-request decline | None; the setting update locks its `system_settings` row and the unit edit takes `lock_rate_catalogue_write` inside the handler |
 
