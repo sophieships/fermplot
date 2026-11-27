@@ -13,7 +13,7 @@ from app.schemas.rate_interval import rate_interval, slope_interval
 from app.schemas.retained_inputs import RetainedScalarResult
 from app.schemas.scientific_specs import ScientificSpecV1, ScientificSpecV2
 from app.services.reactor_balance import RefusalReason, corrected_log_amounts
-from app.services.reactor_record import ReactorRecord, Series
+from app.services.reactor_record import MeasuredVolume, ReactorRecord, Series, VolumeReading
 from app.services.scientific_balance import evaluate_balance
 from app.services.scientific_methods import (
     Observation,
@@ -119,7 +119,9 @@ def test_the_growth_fit_and_interval_are_rate_v1s_on_the_corrected_series():
     result = _evaluate(GROWTH, vessel | {"concentration": concentration})
 
     record = ReactorRecord(
-        volume_l=Series(*zip(*vessel["volume"], strict=True)),
+        volume=MeasuredVolume(
+            Series(*zip(*vessel["volume"], strict=True)), VolumeReading.UNGASSED_VOLUME
+        ),
         concentrations_g_per_l={"c": Series(*zip(*concentration, strict=True))},
         sampled_volume_l=Series(*zip(*vessel["sampled_volume"], strict=True)),
     )

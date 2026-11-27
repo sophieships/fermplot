@@ -18,7 +18,7 @@ from app.services.reactor_balance import (
     species_balance,
     species_yield,
 )
-from app.services.reactor_record import ReactorRecord, Series
+from app.services.reactor_record import MeasuredVolume, ReactorRecord, Series, VolumeReading
 
 GAP = 1.0
 HOURS = [float(t) for t in range(11)]
@@ -28,10 +28,14 @@ def _series(times, f):
     return Series(list(times), [f(t) for t in times])
 
 
+def _measured(series):
+    return MeasuredVolume(series, VolumeReading.UNGASSED_VOLUME)
+
+
 def _record(volume=lambda t: 2.0, concentrations=None, sampled=None, delivered=None,
             online=HOURS):
     return ReactorRecord(
-        volume_l=None if volume is None else _series(online, volume),
+        volume=None if volume is None else _measured(_series(online, volume)),
         concentrations_g_per_l=concentrations or {},
         sampled_volume_l=None if sampled is None else _series(online, sampled),
         delivered_g={k: _series(online, f) for k, f in (delivered or {}).items()},
@@ -80,7 +84,7 @@ def test_fed_batch_yield_counts_the_delivered_substrate():
 
 def test_pure_dilution_forms_nothing_and_leaves_the_corrected_amount_flat():
     record = ReactorRecord(
-        volume_l=Series([0, 5, 10], [1.0, 2.0, 4.0]),
+        volume=_measured(Series([0, 5, 10], [1.0, 2.0, 4.0])),
         concentrations_g_per_l={
             "x": Series([0, 5, 10], [8.0, 4.0, 2.0]),
             "s": Series([0, 10], [20.0, (20 + 300) / 4]),
@@ -149,7 +153,7 @@ def test_the_dilution_integral_bends_at_every_reading_of_either_online_clock():
     dilution[4] = dilution[2] + 1 / 2 + math.log(2)
     volume = {0: 1.0, 1: 1.0, 2: 0.5, 3: 0.5, 4: 0.25}
     record = ReactorRecord(
-        volume_l=Series(list(volume), list(volume.values())),
+        volume=_measured(Series(list(volume), list(volume.values()))),
         concentrations_g_per_l={"x": Series(
             [0, 2, 4], [math.exp(0.1 * t - dilution[t]) / volume[t] for t in (0, 2, 4)]
         )},
@@ -174,7 +178,7 @@ def test_bounds_are_the_observations_inside_the_request():
 
 def test_an_offline_sample_takes_volume_and_delivered_mass_between_its_bracket():
     record = ReactorRecord(
-        volume_l=Series([0, 2, 3, 10], [1.0, 1.0, 2.0, 2.0]),
+        volume=_measured(Series([0, 2, 3, 10], [1.0, 1.0, 2.0, 2.0])),
         concentrations_g_per_l={"s": Series([2.5, 10], [4.0, 4.0])},
         delivered_g={"s": Series([0, 2, 3, 10], [0.0, 0.0, 6.0, 6.0])},
     )
@@ -207,7 +211,7 @@ def test_no_volume_channel_is_refused_and_constant_volume_is_never_assumed():
     concentrations = {"x": _series(HOURS, lambda t: 1 + t)}
     for record in (
         _record(volume=None, concentrations=concentrations),
-        ReactorRecord(volume_l=Series([], []), concentrations_g_per_l=concentrations),
+        ReactorRecord(volume=_measured(Series([], [])), concentrations_g_per_l=concentrations),
     ):
         assert species_balance(record, "x", 0, 10, max_bracket_gap_hours=GAP) == Refusal(
             RefusalReason.NO_VOLUME_CHANNEL
@@ -220,7 +224,7 @@ def test_an_observation_outside_the_online_record_has_no_bracket():
         RefusalReason.NO_ONLINE_BRACKET, Channel.VOLUME, None, 10.5
     )
     fed = ReactorRecord(
-        volume_l=_series(HOURS, lambda t: 2.0),
+        volume=_measured(_series(HOURS, lambda t: 2.0)),
         concentrations_g_per_l={"s": _series([0, 10], lambda t: 1.0)},
         delivered_g={"s": _series(HOURS[1:], lambda t: t)},
     )
@@ -243,7 +247,7 @@ QUARTERS = [2 + t / 4 for t in range(17)]
 
 def _tracer(sampled_times):
     return ReactorRecord(
-        volume_l=_series(QUARTERS, lambda t: 1 + 0.125 * (t - 2 if t < 4 else t - 4 if t < 6 else 0)),
+        volume=_measured(_series(QUARTERS, lambda t: 1 + 0.125 * (t - 2 if t < 4 else t - 4 if t < 6 else 0))),
         concentrations_g_per_l={"tracer": Series([2, 4, 6], [10.0, 8.0, 6.4])},
         sampled_volume_l=_series(sampled_times, lambda t: 0.25 * ((t >= 4) + (t >= 6))),
     )
@@ -265,14 +269,14 @@ def test_a_counter_logged_only_at_sample_times_is_a_gap_the_withdrawn_integral_s
 
 def test_the_growth_correction_caps_every_volume_segment_it_integrates_across():
     record = ReactorRecord(
-        volume_l=Series([0, 1, 2, 4], [1.0, 1.0, 1.0, 1.0]),
+        volume=_measured(Series([0, 1, 2, 4], [1.0, 1.0, 1.0, 1.0])),
         concentrations_g_per_l={"x": Series([0, 1, 2, 4], [1.0, 2.0, 4.0, 8.0])},
         sampled_volume_l=Series([0, 1, 2, 3, 4], [0.0] * 5),
     )
     assert corrected_log_amounts(record, "x", 0, 4, max_bracket_gap_hours=1) == Refusal(
         RefusalReason.BRACKET_TOO_WIDE, Channel.VOLUME, segment_start_hours=2, segment_end_hours=4
     )
-    unsampled = ReactorRecord(volume_l=record.volume_l,
+    unsampled = ReactorRecord(volume=record.volume,
                               concentrations_g_per_l=record.concentrations_g_per_l)
     fitted = _value(corrected_log_amounts(unsampled, "x", 0, 4, max_bracket_gap_hours=1), Series)
     assert fitted.values == pytest.approx([math.log(c) for c in (1, 2, 4, 8)], rel=1e-12)
@@ -346,18 +350,19 @@ def test_non_positive_observations_are_left_out_of_the_log():
 
 REPEATED = [0.0, 1.0, 1.0, 2.0]
 UNIQUE = [0.0, 1.0, 2.0]
+LITRE = _measured(Series(UNIQUE, [1.0] * 3))
 
 
 @pytest.mark.parametrize(("record", "channel", "species"), [
-    (ReactorRecord(volume_l=Series(REPEATED, [1.0] * 4),
+    (ReactorRecord(volume=_measured(Series(REPEATED, [1.0] * 4)),
                    concentrations_g_per_l={"x": Series(UNIQUE, [1.0] * 3)}), Channel.VOLUME, None),
-    (ReactorRecord(volume_l=Series(UNIQUE, [1.0] * 3),
+    (ReactorRecord(volume=LITRE,
                    concentrations_g_per_l={"x": Series(REPEATED, [1.0] * 4)}),
      Channel.CONCENTRATION, "x"),
-    (ReactorRecord(volume_l=Series(UNIQUE, [1.0] * 3), sampled_volume_l=Series(REPEATED, [0.0] * 4),
+    (ReactorRecord(volume=LITRE, sampled_volume_l=Series(REPEATED, [0.0] * 4),
                    concentrations_g_per_l={"x": Series(UNIQUE, [1.0] * 3)}),
      Channel.SAMPLED_VOLUME, None),
-    (ReactorRecord(volume_l=Series(UNIQUE, [1.0] * 3), delivered_g={"x": Series(REPEATED, [0.0] * 4)},
+    (ReactorRecord(volume=LITRE, delivered_g={"x": Series(REPEATED, [0.0] * 4)},
                    concentrations_g_per_l={"x": Series(UNIQUE, [1.0] * 3)}),
      Channel.DELIVERED, "x"),
 ])

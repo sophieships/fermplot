@@ -31,7 +31,7 @@ from app.services.reactor_balance import (
     species_balance,
     species_yield,
 )
-from app.services.reactor_record import ReactorRecord, Series
+from app.services.reactor_record import MeasuredVolume, ReactorRecord, Series, VolumeReading
 from app.services.scientific_methods import (
     EVALUATOR_VERSION,
     IMPLEMENTATION_DIGEST,
@@ -264,7 +264,7 @@ def _series(points: _Points) -> Series:
 def _record(points: Mapping[BalanceRole, _Points]) -> ReactorRecord:
     sampled = points.get("sampled_volume")
     return ReactorRecord(
-        volume_l=_series(points["volume"]),
+        volume=MeasuredVolume(_series(points["volume"]), VolumeReading.UNGASSED_VOLUME),
         concentrations_g_per_l={
             role: _series(points[role]) for role in SPECIES_ROLES if role in points
         },
