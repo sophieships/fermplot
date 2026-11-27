@@ -55,7 +55,7 @@ def test_the_list_pages_active_rows_by_name_and_adds_inactive_ones_on_request(cl
     assert everything.json()["total"] == SEEDED
     assert _names(everything) == sorted(_names(everything))
     assert "Escherichia coli" in _names(everything)
-    assert list(page.json()) == ["organisms", "total", "limit", "offset"]
+    assert (page.json()["total"], page.json()["limit"], page.json()["offset"]) == (SEEDED, 5, 5)
     assert _names(page) == _names(everything)[5:10]
     assert client.patch("/api/organisms/homo_sapiens", json={"is_active": False}).status_code == 200
     active = client.get("/api/organisms", params={"limit": 200})
