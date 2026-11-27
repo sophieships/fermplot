@@ -1,5 +1,6 @@
 """The species catalogue: what a metric counts and what a lab weighs out, with its formula."""
 
+import uuid
 from datetime import datetime
 from typing import Any
 
@@ -13,7 +14,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP
+from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import text
 
@@ -159,3 +160,35 @@ class SpeciesPart(Base):
     )
     gives_moles: Mapped[float] = mapped_column(Float, nullable=False)
 
+
+class SpeciesRevision(Base):
+    """Snapshot of a species row, with its parts, before an edit.
+
+    Attributes:
+        id: Primary key UUID, auto-generated.
+        species_code: The revised species.
+        version: Version the snapshot holds.
+        changed_by: Audit actor name of the editor.
+        changed_at: When the snapshot was recorded.
+        snapshot: JSONB copy of the row and its parts at that version.
+    """
+
+    __tablename__ = "species_revisions"
+    __table_args__ = (
+        UniqueConstraint("species_code", "version", name="uq_species_revisions_version"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    species_code: Mapped[str] = mapped_column(
+        String(50), ForeignKey("species.code", ondelete="CASCADE"), nullable=False
+    )
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    changed_by: Mapped[str] = mapped_column(String(255), nullable=False)
+    changed_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=text("CURRENT_TIMESTAMP"),
+    )
+    snapshot: Mapped[Any] = mapped_column(JSONB, nullable=False)

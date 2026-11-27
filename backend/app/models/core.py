@@ -108,6 +108,7 @@ class TargetType(StrEnum):
     SAMPLE = "sample"
     SCIENTIFIC_RATE_UNIT = "scientific_rate_unit"
     SOURCE_PROFILE = "source_profile"
+    SPECIES = "species"
     SYSTEM_SETTING = "system_setting"
     UNIT = "unit"
     UPLOAD = "upload"
