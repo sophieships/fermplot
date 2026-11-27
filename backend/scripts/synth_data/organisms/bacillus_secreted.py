@@ -269,6 +269,27 @@ class BacillusFamily:
         """
         return self._free_nitrogen_g(state, state.v) / max(state.v, 1e-9)
 
+    def ledger_pools(self, state: State) -> dict[str, float]:
+        """Return the free-nitrogen pool in g N/L."""
+        return {"nitrogen": self.free_nitrogen_g_per_l(state)}
+
+    def ledger_flows(self, state: State) -> dict[str, dict[str, float]]:
+        """Return the free nitrogen fed, locked up in growth and protein, and released, in grams.
+
+        Lysis and proteolysis release what live biomass and intact protein held, as the
+        algebraic pool counts it.
+        """
+        protein = ("product", "protease")
+        return {
+            "nitrogen": {
+                "delivered": state.feed_l.get("glucose_feed", 0.0) * NITROGEN_FEED_G_PER_L,
+                "consumed": N_PER_G_BIOMASS * state.formed.get("biomass", 0.0)
+                + N_PER_G_PROTEIN * sum(state.formed.get(name, 0.0) for name in protein),
+                "formed": N_PER_G_BIOMASS * state.consumed.get("biomass", 0.0)
+                + N_PER_G_PROTEIN * sum(state.consumed.get(name, 0.0) for name in protein),
+            }
+        }
+
     def _free_nitrogen_g(self, state: State, volume_l: float) -> float:
         held = self.assimilated_nitrogen_g_per_l(state) * volume_l
         fed = state.feed_l.get("glucose_feed", 0.0) * NITROGEN_FEED_G_PER_L

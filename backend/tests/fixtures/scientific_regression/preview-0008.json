@@ -8,11 +8,11 @@
     },
     {
       "path": "sample-data/v3/company_history_preview/run_300008_fp_yea_620_redwood_0008.truth.json",
-      "sha256": "1d9732ad035640c72519e53be0704b8191b4c67a4e9446a749d4e61fcb04cac0"
+      "sha256": "e7c49c02036fe4acc1bf6fe83bbb2606fbe3a7926276907771fb17ea45fdce93"
     },
     {
       "path": "sample-data/v3/company_history_preview/manifest.jsonl",
-      "sha256": "5c375887a3f755887b66a45578b21efe55cbfa94292a3651e3e11d300f42a401"
+      "sha256": "dd11275570f68e2352aadaffe3931691cbf9dad18ad5e3365bf998bc1d524923"
     }
   ],
   "ingestion": {
@@ -793,8 +793,8 @@
         },
         {
           "role": "synthetic_truth",
-          "sha256": "1d9732ad035640c72519e53be0704b8191b4c67a4e9446a749d4e61fcb04cac0",
-          "byte_length": 7705,
+          "sha256": "e7c49c02036fe4acc1bf6fe83bbb2606fbe3a7926276907771fb17ea45fdce93",
+          "byte_length": 12696,
           "data_source_id": "source:preview-0008:0f60f54ef416f6913c0ac094ca8e80a85baaadd52fe40c2296db3f63e97fd257",
           "uploaded_file_id": "upload:preview-0008:0f60f54ef416f6913c0ac094ca8e80a85baaadd52fe40c2296db3f63e97fd257"
         }
@@ -963,8 +963,8 @@
         },
         {
           "role": "synthetic_truth",
-          "sha256": "1d9732ad035640c72519e53be0704b8191b4c67a4e9446a749d4e61fcb04cac0",
-          "byte_length": 7705,
+          "sha256": "e7c49c02036fe4acc1bf6fe83bbb2606fbe3a7926276907771fb17ea45fdce93",
+          "byte_length": 12696,
           "data_source_id": "source:preview-0008:0f60f54ef416f6913c0ac094ca8e80a85baaadd52fe40c2296db3f63e97fd257",
           "uploaded_file_id": "upload:preview-0008:0f60f54ef416f6913c0ac094ca8e80a85baaadd52fe40c2296db3f63e97fd257"
         }
@@ -1143,8 +1143,8 @@
         },
         {
           "role": "synthetic_truth",
-          "sha256": "1d9732ad035640c72519e53be0704b8191b4c67a4e9446a749d4e61fcb04cac0",
-          "byte_length": 7705,
+          "sha256": "e7c49c02036fe4acc1bf6fe83bbb2606fbe3a7926276907771fb17ea45fdce93",
+          "byte_length": 12696,
           "data_source_id": "source:preview-0008:0f60f54ef416f6913c0ac094ca8e80a85baaadd52fe40c2296db3f63e97fd257",
           "uploaded_file_id": "upload:preview-0008:0f60f54ef416f6913c0ac094ca8e80a85baaadd52fe40c2296db3f63e97fd257"
         }

@@ -24,6 +24,7 @@ from scripts.synth_data.models import (
     SeriesGroup,
     SyntheticRunManifest,
 )
+from scripts.synth_data.organisms.balance import expected_closure
 from scripts.synth_data.organisms.parametric import CleanSimulation
 from scripts.synth_data.organisms.registry import get_simulator
 from scripts.synth_data.pathologies import apply_pathologies
@@ -53,6 +54,9 @@ def simulate_recipe(
     truth_path = out_dir / f"{stem}.truth.json"
     phases = clean.phases
     events = clean.events
+    closure = expected_closure(
+        clean.balance["element_closure"], (metric for group in groups for metric in group.metrics)
+    )
     truth: dict[str, object] = {
         "recipe": recipe.name,
         "seed": recipe.seed,
@@ -67,7 +71,7 @@ def simulate_recipe(
         "tags": recipe.tags,
         "parameters": clean.parameters,
         "truth_metrics": clean.truth_metrics,
-        "balance": clean.balance,
+        "balance": {**clean.balance, "element_closure": closure},
         "planned_conditions": clean.planned_conditions,
         "recorded_conditions": clean.recorded_conditions,
         "signatures": clean.signatures,
