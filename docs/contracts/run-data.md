@@ -258,8 +258,9 @@ The counter covers persisted inputs that can change a run plot or a comparison:
 
 - curated measurement values, quality, and metric identity;
 - samples and assay results used as plot overlays;
-- plotted run events and process phases; and
-- persisted temporal boundaries used for plot or comparison alignment.
+- plotted run events and process phases;
+- persisted temporal boundaries used for plot or comparison alignment; and
+- the run's declared organism and strain.
 
 One successfully committed logical mutation increments once per distinct
 affected run, regardless of its measurement, sample, assay-result, event,

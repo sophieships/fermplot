@@ -58,6 +58,36 @@ revision (`run-data.md`). The run detail's entity tag includes the named organis
   organism's `scientific_name` in their `organism` field and facet. The `organism` filter
   is an exact match on it. No code reads or writes `metadata.organism`.
 
+## Setting them on a run
+
+`PATCH /api/runs/{run_id}` (operation `run.update`, workspace scientist or above) sets
+`organism_code` and `strain`. It is the only route that changes them on an existing run.
+
+- A field left out of the body leaves its column alone. `null` clears it. A strain is
+  trimmed, and `""` or a strain of only spaces clears it too. `organism_code` and `strain`
+  are JSON strings or `null`; any other value is a `422`.
+- A new `organism_code` that has no row is `422 {"code": "organism_unknown",
+  "organism_code": <value>}`; one whose row is inactive is `422 organism_inactive` with
+  the same field. The run's current code is accepted even when its row is inactive, so
+  the strain of such a run stays editable. The command does not lock the organism row.
+- A run left with a strain and no organism is `422 run_strain_without_organism`. The
+  database check `chk_runs_strain_needs_organism` is the enforcement; the refusal names
+  the cause.
+- A refused command changes nothing, including the other fields it carried.
+- When the pair `(organism_code, strain)` changes, the run's data revision moves once,
+  also when the same command renames the run or moves its origin (`run-data.md`,
+  "Scientific identity and invalidation scope"). The computed responses and saved tables
+  of a study that reads the run become stale. A command that sends the current values
+  moves nothing and writes no audit row.
+- The audit row's `before` and `after` carry both fields.
+- An archived run takes the command, as it takes a rename.
+- A run the caller cannot see is the generic `404 not_found`; a viewer or technician on a
+  visible run is `403 workspace_permission_denied`.
+
+The run page sets them from "Set organism" in the run's actions menu. Its list is
+`GET /api/organisms` (active rows), plus the run's current organism when that row is
+inactive.
+
 ## Seed
 
 The migration seeds these rows. Each identifier, name and rank `species` was read from

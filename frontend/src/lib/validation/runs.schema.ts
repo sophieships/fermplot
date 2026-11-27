@@ -2,6 +2,7 @@ import { SeriesRepresentationSchema } from './series.schema';
 import { z } from 'zod';
 import { RunStatus } from '@/lib/run-status';
 import { DatetimeSchema, DataRevisionSchema, QualitySchema, UuidSchema } from './common.schema';
+import { OrganismCodeSchema } from './organisms.schema';
 
 export const MAX_COMPARISON_RUNS = 12;
 export const RunStatusSchema = z.nativeEnum(RunStatus);
@@ -35,6 +36,8 @@ export const RunUpdateSchema = z
     description: z.string().min(1).nullable().optional(),
     status: RunPatchStatusSchema.optional(),
     origin_ts_utc: DatetimeSchema.optional(),
+    organism_code: OrganismCodeSchema.nullable().optional(),
+    strain: z.string().trim().min(1).max(200).nullable().optional(),
   })
   .strict()
   // `Object.values`, not `Object.keys`: zod keeps an explicitly-undefined key and
