@@ -140,7 +140,8 @@ def test_the_withdrawn_integral_bends_at_every_observation_between_online_readin
                      SpeciesBalance)
     assert balance.withdrawn_g == pytest.approx(0.1 * (4 * 1**2 / 2 + 4 * 1), rel=1e-12)
     assert species_balance(record, "p", 0, 2, max_bracket_gap_hours=1) == Refusal(
-        RefusalReason.BRACKET_TOO_WIDE, Channel.SAMPLED_VOLUME, None, 1
+        RefusalReason.BRACKET_TOO_WIDE, Channel.SAMPLED_VOLUME,
+        segment_start_hours=0, segment_end_hours=2,
     )
 
 
@@ -159,7 +160,8 @@ def test_the_dilution_integral_bends_at_every_reading_of_either_online_clock():
     assert corrected.times_hours == (0, 2, 4)
     assert corrected.values == pytest.approx([0, 0.2, 0.4], abs=1e-12)
     assert corrected_log_amounts(record, "x", 0, 4, max_bracket_gap_hours=1) == Refusal(
-        RefusalReason.BRACKET_TOO_WIDE, Channel.SAMPLED_VOLUME, None, 1
+        RefusalReason.BRACKET_TOO_WIDE, Channel.SAMPLED_VOLUME,
+        segment_start_hours=0, segment_end_hours=2,
     )
 
 
@@ -231,10 +233,85 @@ def test_an_observation_outside_the_online_record_has_no_bracket():
 def test_a_bracket_wider_than_the_declared_gap_is_refused():
     record = _record(online=[0, 10], concentrations={"x": _series([0, 5, 10], lambda t: 1.0)})
     assert corrected_log_amounts(record, "x", 0, 10, max_bracket_gap_hours=GAP) == Refusal(
-        RefusalReason.BRACKET_TOO_WIDE, Channel.VOLUME, None, 5
+        RefusalReason.BRACKET_TOO_WIDE, Channel.VOLUME, segment_start_hours=0, segment_end_hours=10
     )
     wide = corrected_log_amounts(record, "x", 0, 10, max_bracket_gap_hours=10)
     assert _value(wide, Series).values == (math.log(2),) * 3
+
+
+QUARTERS = [2 + t / 4 for t in range(17)]
+
+
+def _tracer(sampled_times):
+    return ReactorRecord(
+        volume_l=_series(QUARTERS, lambda t: 1 + 0.125 * (t - 2 if t < 4 else t - 4 if t < 6 else 0)),
+        concentrations_g_per_l={"tracer": Series([2, 4, 6], [10.0, 8.0, 6.4])},
+        sampled_volume_l=_series(sampled_times, lambda t: 0.25 * ((t >= 4) + (t >= 6))),
+    )
+
+
+def test_a_counter_logged_only_at_sample_times_is_a_gap_the_withdrawn_integral_spans():
+    sparse = species_balance(_tracer([2, 4, 6]), "tracer", 2, 6, max_bracket_gap_hours=0.5)
+    assert sparse == Refusal(
+        RefusalReason.BRACKET_TOO_WIDE, Channel.SAMPLED_VOLUME,
+        segment_start_hours=2, segment_end_hours=4,
+    )
+    dense = _value(species_balance(_tracer(QUARTERS), "tracer", 2, 6, max_bracket_gap_hours=0.5),
+                   SpeciesBalance)
+    withdrawn = 0.25 * (8.25 + 8) / 2 + 0.25 * (6.6 + 6.4) / 2
+    assert (dense.start_amount_g, dense.end_amount_g) == (10, 6.4)
+    assert dense.withdrawn_g == pytest.approx(withdrawn, rel=1e-12)
+    assert dense.net_formation_g == pytest.approx(6.4 - 10 + withdrawn, rel=1e-12)
+
+
+def test_the_growth_correction_caps_every_volume_segment_it_integrates_across():
+    record = ReactorRecord(
+        volume_l=Series([0, 1, 2, 4], [1.0, 1.0, 1.0, 1.0]),
+        concentrations_g_per_l={"x": Series([0, 1, 2, 4], [1.0, 2.0, 4.0, 8.0])},
+        sampled_volume_l=Series([0, 1, 2, 3, 4], [0.0] * 5),
+    )
+    assert corrected_log_amounts(record, "x", 0, 4, max_bracket_gap_hours=1) == Refusal(
+        RefusalReason.BRACKET_TOO_WIDE, Channel.VOLUME, segment_start_hours=2, segment_end_hours=4
+    )
+    unsampled = ReactorRecord(volume_l=record.volume_l,
+                              concentrations_g_per_l=record.concentrations_g_per_l)
+    fitted = _value(corrected_log_amounts(unsampled, "x", 0, 4, max_bracket_gap_hours=1), Series)
+    assert fitted.values == pytest.approx([math.log(c) for c in (1, 2, 4, 8)], rel=1e-12)
+
+
+def test_a_delivered_counter_reset_inside_the_interval_is_refused():
+    record = _record(
+        online=HOURS[:7],
+        volume=lambda t: 1.0,
+        delivered={"s": lambda t: 2.5 * t if t <= 2 else t - 2},
+        concentrations={"s": Series([0, 3, 6], [1.0, 7.0, 10.0])},
+    )
+    assert species_balance(record, "s", 0, 6, max_bracket_gap_hours=GAP) == Refusal(
+        RefusalReason.DECREASING_COUNTER, Channel.DELIVERED, "s", 2
+    )
+    after = _value(species_balance(record, "s", 3, 6, max_bracket_gap_hours=GAP), SpeciesBalance)
+    assert (after.delivered_g, after.net_formation_g) == (4 - 1, 10 - 7 - 3)
+
+
+def test_a_sampled_volume_that_falls_is_refused_by_every_quantity_that_reads_it():
+    record = _record(
+        sampled=lambda t: 0.1 * t - (0.2 if t >= 5 else 0),
+        concentrations={"x": _series(HOURS, lambda t: 1.0)},
+    )
+    decreasing = Refusal(RefusalReason.DECREASING_COUNTER, Channel.SAMPLED_VOLUME, None, 4)
+    assert species_balance(record, "x", 0, 10, max_bracket_gap_hours=GAP) == decreasing
+    assert corrected_log_amounts(record, "x", 0, 10, max_bracket_gap_hours=GAP) == decreasing
+
+
+def test_a_counter_with_flat_stretches_still_balances():
+    record = _record(
+        online=HOURS[:7],
+        volume=lambda t: 1.0,
+        delivered={"s": lambda t: 3.0 * (t >= 2) + 3.0 * (t >= 5)},
+        concentrations={"s": Series([0, 6], [1.0, 7.0])},
+    )
+    balance = _value(species_balance(record, "s", 0, 6, max_bracket_gap_hours=GAP), SpeciesBalance)
+    assert (balance.delivered_g, balance.net_formation_g) == (6, 7 - 1 - 6)
 
 
 def test_too_few_observations_in_the_interval_are_refused():

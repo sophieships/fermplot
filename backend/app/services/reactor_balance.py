@@ -33,6 +33,7 @@ class RefusalReason(StrEnum):
     NON_POSITIVE_AMOUNT = "non_positive_amount"
     NON_POSITIVE_VOLUME = "non_positive_volume"
     REPEATED_TIME = "repeated_time"
+    DECREASING_COUNTER = "decreasing_counter"
 
 
 class Channel(StrEnum):
@@ -94,12 +95,18 @@ class ReactorRecord:
 
 @dataclass(frozen=True, slots=True)
 class Refusal:
-    """Why a quantity has no value, with the input and time that decided it when known."""
+    """Why a quantity has no value, with the input and time that decided it when known.
+
+    A segment wider than the cap is named by the two readings that bound it in place of a
+    time.
+    """
 
     reason: RefusalReason
     channel: Channel | None = None
     species: str | None = None
     time_hours: float | None = None
+    segment_start_hours: float | None = None
+    segment_end_hours: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -142,12 +149,23 @@ def _distinct(series: Series, channel: Channel, species: str | None) -> Series:
     return series
 
 
-def _linear(series: Series, time: float, right: int) -> float:
+def _linear(series: Series, time: float) -> float:
     times, values = series.times_hours, series.values
+    right = bisect_left(times, time)
     if times[right] == time:
         return values[right]
     t_a, t_b, v_a, v_b = times[right - 1], times[right], values[right - 1], values[right]
     return v_a + (v_b - v_a) * (time - t_a) / (t_b - t_a)
+
+
+def _segments(series: Series, start: float, end: float) -> range:
+    """Return the index of the later reading of each segment between two bracketed times.
+
+    A time on a reading opens no segment, so a single time uses the segment around it when
+    it falls between two readings and none when it falls on one.
+    """
+    times = series.times_hours
+    return range(bisect_right(times, start), bisect_left(times, end) + 1)
 
 
 def _knots(start: float, end: float, *clocks: Sequence[float]) -> list[float]:
@@ -187,21 +205,41 @@ class _Species:
             raise _Refused(Refusal(RefusalReason.INSUFFICIENT_OBSERVATIONS, species=self.species))
         return inside
 
+    def _species_of(self, channel: Channel) -> str | None:
+        return self.species if channel is Channel.DELIVERED else None
+
+    def spanned(self, series: Series, channel: Channel, start: float, end: float) -> None:
+        """Refuse a time no readings bracket, or a segment between the times wider than the cap."""
+        times, species = series.times_hours, self._species_of(channel)
+        for time in (start, end):
+            if not times or not times[0] <= time <= times[-1]:
+                raise _Refused(Refusal(RefusalReason.NO_ONLINE_BRACKET, channel, species, time))
+        for right in _segments(series, start, end):
+            if times[right] - times[right - 1] > self.max_gap:
+                raise _Refused(
+                    Refusal(
+                        RefusalReason.BRACKET_TOO_WIDE,
+                        channel,
+                        species,
+                        segment_start_hours=times[right - 1],
+                        segment_end_hours=times[right],
+                    )
+                )
+
+    def counted(self, series: Series, channel: Channel, start: float, end: float) -> None:
+        """Refuse a cumulative series that falls between two bracketed times, however little."""
+        times, values, species = series.times_hours, series.values, self._species_of(channel)
+        for right in _segments(series, start, end):
+            if values[right] < values[right - 1]:
+                time = times[right - 1]
+                raise _Refused(Refusal(RefusalReason.DECREASING_COUNTER, channel, species, time))
+
     def online(self, series: Series, channel: Channel, time: float) -> float:
-        times = series.times_hours
-        right = bisect_left(times, time)
-        reason = None
-        if right == len(times) or (right == 0 and times[0] != time):
-            reason = RefusalReason.NO_ONLINE_BRACKET
-        elif times[right] != time and times[right] - times[right - 1] > self.max_gap:
-            reason = RefusalReason.BRACKET_TOO_WIDE
-        if reason is not None:
-            species = self.species if channel is Channel.DELIVERED else None
-            raise _Refused(Refusal(reason, channel, species, time))
-        return _linear(series, time, right)
+        self.spanned(series, channel, time, time)
+        return _linear(series, time)
 
     def concentration_at(self, time: float) -> float:
-        return _linear(self.concentration, time, bisect_left(self.concentration.times_hours, time))
+        return _linear(self.concentration, time)
 
     def volume_at(self, time: float) -> float:
         volume = self.online(self.volume, Channel.VOLUME, time)
@@ -215,8 +253,10 @@ class _Species:
     def delivered_between(self, start: float, end: float) -> float:
         if self.delivered is None:
             return 0.0
+        start_mass = self.online(self.delivered, Channel.DELIVERED, start)
         end_mass = self.online(self.delivered, Channel.DELIVERED, end)
-        return end_mass - self.online(self.delivered, Channel.DELIVERED, start)
+        self.counted(self.delivered, Channel.DELIVERED, start, end)
+        return end_mass - start_mass
 
     def withdrawn(self, start: float, end: float) -> float:
         """Amount withdrawn in samples between two times.
@@ -226,8 +266,10 @@ class _Species:
         """
         if self.sampled is None:
             return 0.0
+        self.spanned(self.sampled, Channel.SAMPLED_VOLUME, start, end)
+        self.counted(self.sampled, Channel.SAMPLED_VOLUME, start, end)
         knots = _knots(start, end, self.sampled.times_hours, self.concentration.times_hours)
-        sampled = [self.online(self.sampled, Channel.SAMPLED_VOLUME, t) for t in knots]
+        sampled = [_linear(self.sampled, t) for t in knots]
         return math.fsum(
             (self.concentration_at(t_a) + self.concentration_at(t_b)) / 2 * (s_b - s_a)
             for (t_a, s_a), (t_b, s_b) in pairwise(zip(knots, sampled, strict=True))
@@ -241,11 +283,14 @@ class _Species:
         """
         if self.sampled is None:
             return [0.0] * len(times)
+        self.spanned(self.volume, Channel.VOLUME, times[0], times[-1])
+        self.spanned(self.sampled, Channel.SAMPLED_VOLUME, times[0], times[-1])
+        self.counted(self.sampled, Channel.SAMPLED_VOLUME, times[0], times[-1])
         total, cumulative = 0.0, [0.0]
         for start, end in pairwise(times):
             knots = _knots(start, end, self.sampled.times_hours, self.volume.times_hours)
             volumes = [self.volume_at(t) for t in knots]
-            sampled = [self.online(self.sampled, Channel.SAMPLED_VOLUME, t) for t in knots]
+            sampled = [_linear(self.sampled, t) for t in knots]
             for (v_a, s_a), (v_b, s_b) in pairwise(zip(volumes, sampled, strict=True)):
                 change = v_b - v_a
                 total += (s_b - s_a) * (math.log1p(change / v_a) / change if change else 1 / v_a)
@@ -293,9 +338,13 @@ def species_balance(
 ) -> SpeciesBalance | Refusal:
     """Return one species' amounts, delivered, withdrawn and net formation over an interval.
 
-    Each observation takes volume, sampled volume and delivered mass at its own time by
-    linear interpolation between the two online readings around it, and is refused when
-    there is no such pair or the pair is more than ``max_bracket_gap_hours`` apart.
+    Each observation takes volume and delivered mass at its own time by linear
+    interpolation between the two online readings around it, and the withdrawn amount
+    integrates over sampled volume linear between its readings. A time without readings
+    around it is refused, and so is any segment between two consecutive readings that a
+    value or the integral interpolates across and that is wider than
+    ``max_bracket_gap_hours``. Delivered mass or sampled volume that falls anywhere inside
+    the interval is refused.
 
     Raises:
         ValueError: a bound or the gap is not a number, or the bounds are reversed.
@@ -364,7 +413,8 @@ def corrected_log_amounts(
     growth and sampling does not look like death, and the slope on time is the specific
     growth rate. Observations inside the request that are not positive are left out, and
     fewer than three positive ones are refused. Delivered mass is not subtracted; a feed
-    that carries the species reads as growth. Clock alignment is as in ``species_balance``.
+    that carries the species reads as growth. Clock alignment and the sampled-volume counter
+    are as in ``species_balance``.
 
     Raises:
         ValueError: a bound or the gap is not a number, or the bounds are reversed.

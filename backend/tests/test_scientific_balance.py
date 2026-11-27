@@ -227,7 +227,7 @@ def test_an_online_reading_on_a_window_bound_is_its_own_bracket():
                  RefusalReason.NO_ONLINE_BRACKET, Outcome.MISSING, "delivered", 0,
                  id="no-delivered-bracket"),
     pytest.param(GROWTH, _vessel(online=[0, 10]) | {"concentration": _points([0, 5, 10], math.exp)},
-                 GAP, RefusalReason.BRACKET_TOO_WIDE, Outcome.MISSING, "volume", 5, id="too-wide"),
+                 GAP, RefusalReason.BRACKET_TOO_WIDE, Outcome.MISSING, "volume", None, id="too-wide"),
     pytest.param(GROWTH, _vessel() | {"concentration": _points([0, 4], math.exp)}, GAP,
                  RefusalReason.INSUFFICIENT_OBSERVATIONS, Outcome.MISSING, "concentration", None,
                  id="insufficient"),
@@ -256,6 +256,15 @@ def test_an_online_reading_on_a_window_bound_is_its_own_bracket():
         "consumed_delivered": [*_points(HOURS, lambda t: t), (3.0, 3.0)],
     }, GAP, RefusalReason.REPEATED_TIME, Outcome.AMBIGUOUS, "consumed_delivered", 3,
         id="repeated-delivered-time"),
+    pytest.param(NET, _vessel() | {
+        "concentration": _points([0, 6], lambda t: 1.0),
+        "delivered": _points(HOURS, lambda t: 2.5 * t if t <= 2 else t - 2),
+    }, GAP, RefusalReason.DECREASING_COUNTER, Outcome.INCOMPATIBLE, "delivered", 2,
+        id="decreasing-delivered"),
+    pytest.param(GROWTH, _vessel(sampled=lambda t: 0.1 * t - (0.2 if t >= 5 else 0))
+                 | {"concentration": _points(HOURS, math.exp)}, GAP,
+                 RefusalReason.DECREASING_COUNTER, Outcome.INCOMPATIBLE, "sampled_volume", 4,
+                 id="decreasing-sampled-volume"),
     pytest.param(NET, _vessel(sampled=lambda t: math.inf if t == 7 else 0.0)
                  | {"concentration": _points([0, 10], lambda t: 1.0)}, GAP,
                  ReasonCode.NON_FINITE_VALUE, Outcome.INCOMPATIBLE, "sampled_volume", None,
@@ -269,6 +278,22 @@ def test_each_refusal_is_a_no_result_reason_with_its_role_and_time(
         outcome, reason, role, time
     )
     assert result.value is None
+
+
+@pytest.mark.parametrize(("method", "inputs", "role", "segment"), [
+    pytest.param(GROWTH, _vessel(online=[0, 10]) | {"concentration": _points([0, 5, 10], math.exp)},
+                 "volume", (0, 10), id="value"),
+    pytest.param(NET, _vessel(online=[t / 4 for t in range(41)]) | {
+        "sampled_volume": _points([2, 4, 6], lambda t: 0.1 * t),
+        "concentration": _points([2, 4, 6], lambda t: 1.0),
+    }, "sampled_volume", (2, 4), id="integral"),
+])
+def test_a_gap_wider_than_the_cap_names_its_role_and_segment(method, inputs, role, segment):
+    result = _evaluate(method, inputs, gap=0.5)
+    assert (result.outcome, result.reason, result.role, result.time_hours) == (
+        Outcome.MISSING, RefusalReason.BRACKET_TOO_WIDE, role, None
+    )
+    assert (result.segment_start_hours, result.segment_end_hours) == segment
 
 
 @pytest.mark.parametrize(("field", "unresolved", "window"), [

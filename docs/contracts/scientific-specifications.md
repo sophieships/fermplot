@@ -295,8 +295,9 @@ cannot convert is `output_unit_incompatible`.
 The window is `all`, `interval` or `phase`, as for `rate:v1`; an event window fails
 validation. `selection.quality` applies to every input. The calculation is one of the
 three methods with the required parameter `max_bracket_gap_hours`, a finite non-negative
-number with no default: the widest gap allowed between the two online readings an
-observation takes its volume, sampled volume and delivered mass between.
+number with no default: the widest online segment, two consecutive readings of one
+input, that a value or an integral may interpolate across (`contracts/reactor-balance.md`,
+"Clocks").
 
 `evaluate_balance` (`services/scientific_balance.py`) evaluates one run from the spec and
 one `RunEvaluationInput` per role. Each method is the balance module's arithmetic under a
@@ -318,12 +319,13 @@ result with its reason and role, and no input's observations are read.
 
 A non-finite reading in any input is `non_finite_value` with its role. A balance refusal
 (`contracts/reactor-balance.md`) is a no-result reason of the same name, with the role and
-time that decided it:
+time that decided it; `bracket_too_wide` carries the segment's bounds
+(`segment_start_hours`, `segment_end_hours`) in place of a time:
 
 | Outcome | Reasons |
 | --- | --- |
 | `missing` | `no_volume_channel`, `no_online_bracket`, `bracket_too_wide`, `insufficient_observations`, `no_shared_interval`, `non_positive_amount` |
-| `incompatible` | `non_positive_consumption`, `non_positive_volume` |
+| `incompatible` | `non_positive_consumption`, `non_positive_volume`, `decreasing_counter` |
 | `ambiguous` | `repeated_time` |
 
 The evidence names a role, not a species code: the role's metric carries the species in
