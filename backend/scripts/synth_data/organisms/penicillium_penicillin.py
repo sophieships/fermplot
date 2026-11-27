@@ -22,8 +22,8 @@ from typing import Any
 import numpy as np
 
 from scripts.synth_data.models import RunRecipe
+from scripts.synth_data.organisms.chemistry import COMPOUNDS
 from scripts.synth_data.organisms.core import (
-    COMPOUNDS,
     Context,
     FeedSolution,
     Rates,

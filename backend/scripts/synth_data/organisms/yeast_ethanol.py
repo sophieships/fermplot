@@ -20,8 +20,8 @@ from typing import Any
 import numpy as np
 
 from scripts.synth_data.models import RunRecipe
+from scripts.synth_data.organisms.chemistry import AIR_O2_FRACTION
 from scripts.synth_data.organisms.core import (
-    AIR_O2_FRACTION,
     Context,
     FeedSolution,
     Rates,
