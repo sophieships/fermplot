@@ -279,6 +279,41 @@ def test_the_growth_correction_caps_every_volume_segment_it_integrates_across():
     assert fitted.values == pytest.approx([math.log(c) for c in (1, 2, 4, 8)], rel=1e-12)
 
 
+def test_a_delivered_counter_reset_inside_the_interval_is_refused():
+    record = _record(
+        online=HOURS[:7],
+        volume=lambda t: 1.0,
+        delivered={"s": lambda t: 2.5 * t if t <= 2 else t - 2},
+        concentrations={"s": Series([0, 3, 6], [1.0, 7.0, 10.0])},
+    )
+    assert species_balance(record, "s", 0, 6, max_bracket_gap_hours=GAP) == Refusal(
+        RefusalReason.DECREASING_COUNTER, Channel.DELIVERED, "s", 2
+    )
+    after = _value(species_balance(record, "s", 3, 6, max_bracket_gap_hours=GAP), SpeciesBalance)
+    assert (after.delivered_g, after.net_formation_g) == (4 - 1, 10 - 7 - 3)
+
+
+def test_a_sampled_volume_that_falls_is_refused_by_every_quantity_that_reads_it():
+    record = _record(
+        sampled=lambda t: 0.1 * t - (0.2 if t >= 5 else 0),
+        concentrations={"x": _series(HOURS, lambda t: 1.0)},
+    )
+    decreasing = Refusal(RefusalReason.DECREASING_COUNTER, Channel.SAMPLED_VOLUME, None, 4)
+    assert species_balance(record, "x", 0, 10, max_bracket_gap_hours=GAP) == decreasing
+    assert corrected_log_amounts(record, "x", 0, 10, max_bracket_gap_hours=GAP) == decreasing
+
+
+def test_a_counter_with_flat_stretches_still_balances():
+    record = _record(
+        online=HOURS[:7],
+        volume=lambda t: 1.0,
+        delivered={"s": lambda t: 3.0 * (t >= 2) + 3.0 * (t >= 5)},
+        concentrations={"s": Series([0, 6], [1.0, 7.0])},
+    )
+    balance = _value(species_balance(record, "s", 0, 6, max_bracket_gap_hours=GAP), SpeciesBalance)
+    assert (balance.delivered_g, balance.net_formation_g) == (6, 7 - 1 - 6)
+
+
 def test_too_few_observations_in_the_interval_are_refused():
     record = _record(concentrations={"x": _series([0, 4, 8], lambda t: 1 + t)})
     insufficient = Refusal(RefusalReason.INSUFFICIENT_OBSERVATIONS, species="x")

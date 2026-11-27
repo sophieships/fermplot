@@ -33,6 +33,7 @@ class RefusalReason(StrEnum):
     NON_POSITIVE_AMOUNT = "non_positive_amount"
     NON_POSITIVE_VOLUME = "non_positive_volume"
     REPEATED_TIME = "repeated_time"
+    DECREASING_COUNTER = "decreasing_counter"
 
 
 class Channel(StrEnum):
@@ -225,6 +226,14 @@ class _Species:
                     )
                 )
 
+    def counted(self, series: Series, channel: Channel, start: float, end: float) -> None:
+        """Refuse a cumulative series that falls between two bracketed times, however little."""
+        times, values, species = series.times_hours, series.values, self._species_of(channel)
+        for right in _segments(series, start, end):
+            if values[right] < values[right - 1]:
+                time = times[right - 1]
+                raise _Refused(Refusal(RefusalReason.DECREASING_COUNTER, channel, species, time))
+
     def online(self, series: Series, channel: Channel, time: float) -> float:
         self.spanned(series, channel, time, time)
         return _linear(series, time)
@@ -244,8 +253,10 @@ class _Species:
     def delivered_between(self, start: float, end: float) -> float:
         if self.delivered is None:
             return 0.0
+        start_mass = self.online(self.delivered, Channel.DELIVERED, start)
         end_mass = self.online(self.delivered, Channel.DELIVERED, end)
-        return end_mass - self.online(self.delivered, Channel.DELIVERED, start)
+        self.counted(self.delivered, Channel.DELIVERED, start, end)
+        return end_mass - start_mass
 
     def withdrawn(self, start: float, end: float) -> float:
         """Amount withdrawn in samples between two times.
@@ -256,6 +267,7 @@ class _Species:
         if self.sampled is None:
             return 0.0
         self.spanned(self.sampled, Channel.SAMPLED_VOLUME, start, end)
+        self.counted(self.sampled, Channel.SAMPLED_VOLUME, start, end)
         knots = _knots(start, end, self.sampled.times_hours, self.concentration.times_hours)
         sampled = [_linear(self.sampled, t) for t in knots]
         return math.fsum(
@@ -273,6 +285,7 @@ class _Species:
             return [0.0] * len(times)
         self.spanned(self.volume, Channel.VOLUME, times[0], times[-1])
         self.spanned(self.sampled, Channel.SAMPLED_VOLUME, times[0], times[-1])
+        self.counted(self.sampled, Channel.SAMPLED_VOLUME, times[0], times[-1])
         total, cumulative = 0.0, [0.0]
         for start, end in pairwise(times):
             knots = _knots(start, end, self.sampled.times_hours, self.volume.times_hours)
@@ -330,7 +343,8 @@ def species_balance(
     integrates over sampled volume linear between its readings. A time without readings
     around it is refused, and so is any segment between two consecutive readings that a
     value or the integral interpolates across and that is wider than
-    ``max_bracket_gap_hours``.
+    ``max_bracket_gap_hours``. Delivered mass or sampled volume that falls anywhere inside
+    the interval is refused.
 
     Raises:
         ValueError: a bound or the gap is not a number, or the bounds are reversed.
@@ -399,7 +413,8 @@ def corrected_log_amounts(
     growth and sampling does not look like death, and the slope on time is the specific
     growth rate. Observations inside the request that are not positive are left out, and
     fewer than three positive ones are refused. Delivered mass is not subtracted; a feed
-    that carries the species reads as growth. Clock alignment is as in ``species_balance``.
+    that carries the species reads as growth. Clock alignment and the sampled-volume counter
+    are as in ``species_balance``.
 
     Raises:
         ValueError: a bound or the gap is not a number, or the bounds are reversed.

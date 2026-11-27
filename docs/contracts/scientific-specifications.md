@@ -325,7 +325,7 @@ time that decided it; `bracket_too_wide` carries the segment's bounds
 | Outcome | Reasons |
 | --- | --- |
 | `missing` | `no_volume_channel`, `no_online_bracket`, `bracket_too_wide`, `insufficient_observations`, `no_shared_interval`, `non_positive_amount` |
-| `incompatible` | `non_positive_consumption`, `non_positive_volume` |
+| `incompatible` | `non_positive_consumption`, `non_positive_volume`, `decreasing_counter` |
 | `ambiguous` | `repeated_time` |
 
 The evidence names a role, not a species code: the role's metric carries the species in

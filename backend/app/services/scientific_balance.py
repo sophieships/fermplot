@@ -65,6 +65,7 @@ _REFUSAL_OUTCOME: Mapping[RefusalReason, Outcome] = {
     RefusalReason.NON_POSITIVE_AMOUNT: Outcome.MISSING,
     RefusalReason.NON_POSITIVE_CONSUMPTION: Outcome.INCOMPATIBLE,
     RefusalReason.NON_POSITIVE_VOLUME: Outcome.INCOMPATIBLE,
+    RefusalReason.DECREASING_COUNTER: Outcome.INCOMPATIBLE,
     RefusalReason.REPEATED_TIME: Outcome.AMBIGUOUS,
 }
 

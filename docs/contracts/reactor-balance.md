@@ -49,6 +49,12 @@ channel and the segment's bounds. The segments used are:
 `F(t1) − F(t0)` interpolates only at its two ends, so the segments of `F` between them are
 not capped.
 
+**Counters.** `F` and `Vs` are cumulative, so neither may fall inside the interval the
+balance reads it over. A reading below the one before it, on any segment that overlaps
+that interval, is `decreasing_counter` with the channel and the time of the reading it
+falls from. The rule is strict: any decrease refuses, however small. Noise in a
+totaliser or a bottle scale is smoothed before the balance, not inside it.
+
 ## Quantities
 
 **Amount in vessel.** `n(t) = c(t) · V(t)`.
@@ -87,10 +93,10 @@ transfer) reads as growth.
 Every way of not answering is a closed code with the channel, species and time that
 decided it where known: `no_volume_channel`, `no_online_bracket`, `bracket_too_wide`,
 `insufficient_observations`, `no_shared_interval`, `non_positive_consumption`,
-`non_positive_amount`, `non_positive_volume`, `repeated_time`. `bracket_too_wide` names
-the bounds of the segment in place of a time. A repeated time is two readings of one
-series at one time, which interpolation cannot choose between. A non-finite reading or a
-time out of order is the caller's defect.
+`non_positive_amount`, `non_positive_volume`, `repeated_time`, `decreasing_counter`.
+`bracket_too_wide` names the bounds of the segment in place of a time. A repeated time is
+two readings of one series at one time, which interpolation cannot choose between. A
+non-finite reading or a time out of order is the caller's defect.
 
 ## Scoring
 

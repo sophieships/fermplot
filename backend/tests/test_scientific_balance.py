@@ -256,6 +256,15 @@ def test_an_online_reading_on_a_window_bound_is_its_own_bracket():
         "consumed_delivered": [*_points(HOURS, lambda t: t), (3.0, 3.0)],
     }, GAP, RefusalReason.REPEATED_TIME, Outcome.AMBIGUOUS, "consumed_delivered", 3,
         id="repeated-delivered-time"),
+    pytest.param(NET, _vessel() | {
+        "concentration": _points([0, 6], lambda t: 1.0),
+        "delivered": _points(HOURS, lambda t: 2.5 * t if t <= 2 else t - 2),
+    }, GAP, RefusalReason.DECREASING_COUNTER, Outcome.INCOMPATIBLE, "delivered", 2,
+        id="decreasing-delivered"),
+    pytest.param(GROWTH, _vessel(sampled=lambda t: 0.1 * t - (0.2 if t >= 5 else 0))
+                 | {"concentration": _points(HOURS, math.exp)}, GAP,
+                 RefusalReason.DECREASING_COUNTER, Outcome.INCOMPATIBLE, "sampled_volume", 4,
+                 id="decreasing-sampled-volume"),
     pytest.param(NET, _vessel(sampled=lambda t: math.inf if t == 7 else 0.0)
                  | {"concentration": _points([0, 10], lambda t: 1.0)}, GAP,
                  ReasonCode.NON_FINITE_VALUE, Outcome.INCOMPATIBLE, "sampled_volume", None,
