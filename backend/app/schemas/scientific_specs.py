@@ -366,7 +366,7 @@ class BalanceSelection(SpecSelection):
 
 
 class BalanceParameters(Closed):
-    """The widest gap between the two online readings an observation is placed between."""
+    """The widest gap between consecutive online readings a value or an integral spans."""
 
     max_bracket_gap_hours: FiniteNumber
 

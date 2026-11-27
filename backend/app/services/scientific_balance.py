@@ -74,12 +74,13 @@ class BalanceResult:
     """The outcome of one balance method on one run.
 
     ``accounting`` holds every input's buckets, in role order. ``role`` and ``time_hours``
-    are the input and time that decided a non-value, when known. ``actual_start_hours``
-    and ``actual_end_hours`` are the first and last observation the value spans. A growth
-    rate's ``fit`` has the slope's standard error, whose interval covers only the scatter
-    of the corrected log amounts about the fit, not volume or assay error
-    (``interval_covers``); net formation and yield have no interval and say why in
-    ``interval_withheld``.
+    are the input and time that decided a non-value, when known; a segment wider than the
+    cap has the readings that bound it, ``segment_start_hours`` and ``segment_end_hours``,
+    in place of a time. ``actual_start_hours`` and ``actual_end_hours`` are the first and
+    last observation the value spans. A growth rate's ``fit`` has the slope's standard
+    error, whose interval covers only the scatter of the corrected log amounts about the
+    fit, not volume or assay error (``interval_covers``); net formation and yield have no
+    interval and say why in ``interval_withheld``.
     """
 
     run_id: UUID
@@ -90,6 +91,8 @@ class BalanceResult:
     reason: ReasonCode | RefusalReason | None = None
     role: BalanceRole | None = None
     time_hours: float | None = None
+    segment_start_hours: float | None = None
+    segment_end_hours: float | None = None
     actual_start_hours: float | None = None
     actual_end_hours: float | None = None
     fit: RateFitEvidence | None = None
@@ -295,7 +298,7 @@ def evaluate_balance(
     are in its role's basis (g/L, g or L), which the caller converted to. Every input's
     observations land in the evaluator's buckets in their order; an online reading outside
     the readings that bracket the window is ``outside_window``. A balance refusal is a
-    no-result reason of the same name, with the role and time that decided it.
+    no-result reason of the same name, with the role and the time or segment that decided it.
 
     Raises:
         ValueError: the inputs contradict the spec or each other: roles other than the
@@ -356,6 +359,8 @@ def evaluate_balance(
             reason=reduced.reason,
             role=_refusal_role(reduced),
             time_hours=reduced.time_hours,
+            segment_start_hours=reduced.segment_start_hours,
+            segment_end_hours=reduced.segment_end_hours,
         )
     return replace(
         result,
