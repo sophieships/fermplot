@@ -30,6 +30,16 @@ fermentation finished. **Archived** is a status, not a deletion: an archived run
 observations and its study home and accepts no new binding.
 Not: experiment, batch, trial.
 
+## Organism and strain
+
+An **organism** is what a run grew: one row of the global organism catalogue, platform
+data with a code, a scientific name and an identifier in the Taxonomy database of the
+National Center for Biotechnology Information (NCBI). Every row is a taxonomic species, and
+the identifier is what published data joins on. A **strain** is free text on a run that
+names the strain or cell line inside its organism, such as `K-12` or `CHO-K1`. A run has a
+strain only when it has an organism: CHO-K1 cells are the organism Cricetulus griseus with
+the strain `CHO-K1`.
+
 ## Observation
 
 One recorded value at one time on one run: a concentration, a temperature, a pH. An
