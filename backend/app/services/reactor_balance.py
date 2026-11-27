@@ -61,6 +61,8 @@ class RefusalReason(StrEnum):
     GASSED_LEVEL = "gassed_level"
     NO_OFFLINE_BRACKET = "no_offline_bracket"
     OUT_OF_RANGE = "out_of_range"
+    GAS_BASIS_UNRESOLVED = "gas_basis_unresolved"
+    NON_POSITIVE_OUTLET_INERT = "non_positive_outlet_inert"
 
 
 class Channel(StrEnum):

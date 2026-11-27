@@ -1,0 +1,173 @@
+# Reactor gas
+
+**Status:** Pure module, 2026-11-27. Nothing calls it yet. The closure evaluator (#2512)
+will build its arguments from a closure spec's gas form and the run's channels, and put
+the totals in the balance record.
+
+`backend/app/services/reactor_gas.py` computes the gas that a vessel exchanges, from one
+of three input forms (`services/reactor_gas_record.py`). No value is stored as a derived
+channel.
+
+## Net exchange
+
+The result, `GasTotals`, holds the **net exchange** across the vessel as two signed
+cumulative series in grams:
+
+- **net oxygen uptake**: oxygen in minus oxygen out;
+- **net carbon dioxide release**: carbon dioxide out minus carbon dioxide in.
+
+Net oxygen uptake is the delivered mass of the species `oxygen` in a balance, and net
+carbon dioxide release is the removed mass of the species `carbon_dioxide`
+(`reactor-balance.md`). Either can fall, for example where more oxygen leaves than
+enters. A fall is reported as it is and never clipped. A **step** is the change between
+two consecutive knots, and a **span** is a run of consecutive falling steps. The result
+lists each span of net oxygen uptake (`oxygen_given_back`) and of net carbon dioxide
+release (`carbon_dioxide_taken_up`) with its start, its end and the grams it falls.
+
+The **respiratory quotient** is net carbon dioxide release divided by net oxygen uptake,
+in moles, over an interval. `respiratory_quotient` reads both series at the two times
+under the gap cap. Net oxygen uptake over the interval at or below zero is
+`non_positive_consumption`.
+
+## Inputs
+
+Every field is required and has no default. A field that allows `None` takes it
+explicitly. A **fraction** is a mole fraction: a series, or a declared constant.
+
+| Form | Function | Inputs |
+| --- | --- | --- |
+| `composition` | `gas_totals_from_composition` | one or more inlet lines and the outlet |
+| `rates` | `gas_totals_from_rates` | an oxygen uptake rate (OUR) and a carbon dioxide evolution rate (CER) that a controller computed |
+| `totals` | `gas_totals_from_totals` | cumulative grams that an instrument reports |
+
+The result names its form. A composition result also names its outlet-flow method, the
+inert gas when the method used one, and every inlet line whose flow is a setpoint. A
+rates or totals result names none of these.
+
+**Composition.** An **inlet line** is one gas supply into the vessel: air, oxygen
+enrichment, carbon dioxide. Air is not assumed. Each line has a name, its molar flow,
+whether that flow is `measured` or a `setpoint` (the flow the controller was asked to
+deliver, not a meter reading), the basis of its flow and of its fractions, and its oxygen
+and carbon dioxide fractions. It can carry the fraction of the outlet's inert gas and a
+measured water fraction. The outlet has the basis of its fractions and its oxygen and
+carbon dioxide fractions. It can carry a measured outlet flow with its basis, an inert gas
+(`nitrogen` or `argon`) with its measured fraction, and a measured water fraction. A
+setpoint flow is used.
+
+**Rates.** Each rate comes with its sign and, for a rate per litre, the volume in litres
+the controller divided it by, as a series or a declared constant. A rate per litre is in
+mol/(L·h); a rate for the whole vessel is in mol/h and has no volume. The module
+multiplies a rate back by its volume and sums it. It never recomputes a rate from
+fractions, and it never reads the balance's working volume.
+
+**Totals.** Each total comes with its sign and is taken as it is, on its own readings.
+
+A **sign** is `as_named` when a positive value means oxygen taken up or carbon dioxide
+released, and `reversed` when it means the opposite.
+
+**Process flow only.** A **process flow** is gas that enters or leaves the vessel. An
+inlet line's flow is a process inlet flow, and a measured outlet flow is a process outlet
+flow. An **analyser sample flow**, the small stream a gas analyser draws for itself, is
+never one of them, and no argument takes one.
+
+**Units.** A flow is in mol/h, a controller total in grams. The module holds no molar
+volume and never sees a litre of gas: the reference temperature and absolute pressure of
+a gas flow are settled by its unit, before the flow arrives. Molar masses come from
+`core/composition.py`.
+
+## Basis
+
+A fraction on a **dry basis** leaves water out of the gas mixture; on a **wet basis** it
+counts the water in. Every flow, and every stream's fractions, declares its basis. There
+is no default. A **stream** is one inlet line or the outlet.
+
+A flow multiplies only fractions on its own basis. When a stream's flow and its fractions
+are on different bases, the stream's measured water fraction `w` converts the fractions
+to the flow's basis:
+
+    y_dry = y_wet / (1 − w)        y_wet = (1 − w) · y_dry
+
+Without a water fraction that stream cannot be used, and the run is `gas_basis_unresolved`.
+A water fraction is the measured mole fraction of water in the stream, on the wet basis.
+The module never computes one from a vapour pressure or a humidity.
+
+## Outlet flow
+
+The outlet flow `F_out` comes from the first of three methods that the inputs allow:
+
+1. **`measured`**: the measured outlet flow.
+2. **`inert_ratio`**: an inert gas, one the culture neither takes up nor gives off,
+   measured in the outlet, with its fraction `z` in every inlet line. It passes through
+   unchanged:
+
+       F_out = Σ F_j · z_j / z_out
+
+3. **`remainder`**: the gas that is neither oxygen, carbon dioxide nor water passes
+   through unchanged:
+
+       F_out = Σ F_j · (1 − yO2_j − yCO2_j − w_j) / (1 − yO2_out − yCO2_out − w_out)
+
+   It is allowed only when each stream's fractions and flow are dry (`w` is 0) or the
+   stream carries a measured water fraction.
+
+A derived outlet flow is on the basis of the outlet's fractions. Then, summed over the
+inlet lines `j`, with every fraction on its flow's basis:
+
+    net oxygen uptake per hour          = Σ F_j · yO2_j − F_out · yO2_out
+    net carbon dioxide release per hour = F_out · yCO2_out − Σ F_j · yCO2_j
+
+Inputs that allow none of the three methods are `gas_basis_unresolved`.
+
+## Clocks
+
+A composition or rates result runs from the latest first reading to the earliest last
+reading of the series its form reads, on their merged knots; fewer than two such times
+is `no_shared_interval`. A declared constant sets no bound, and an input that the method
+does not use (a water fraction on a stream that needs none, an inert fraction under
+another method) is not read. Each series is linear between its readings. The rate is
+evaluated at every knot and summed by the trapezoid rule on the knots. The totals form
+keeps each total on its own readings.
+
+The checks are the balance's (`reactor-balance.md`, "Clocks"): a repeated time anywhere
+in a series read is `repeated_time`, and a segment of it that the interval overlaps,
+wider than the caller's `max_bracket_gap_hours`, is `bracket_too_wide` with the
+segment's bounds. The totals form has no gap cap.
+
+## Refusals
+
+Every refusal is a closed code:
+
+- `gas_basis_unresolved`: a stream whose flow and fractions are on different bases has no
+  water fraction, or the inputs allow no outlet-flow method;
+- `non_positive_outlet_inert`: the outlet inert fraction, or the outlet remainder, at or
+  below zero at a knot, with that time;
+- `out_of_range`: a water fraction the method uses, below 0 or at or above 1 at a knot,
+  with that time;
+- `non_positive_volume`: the volume a rate was divided by, at or below zero at a knot,
+  with the channel `volume`, that rate's species and the time;
+- `no_shared_interval`, `repeated_time` and `bracket_too_wide`, as in Clocks;
+- for `respiratory_quotient`, `no_online_bracket` and `bracket_too_wide` for a time it
+  reads, and `non_positive_consumption` with the species `oxygen`.
+
+A refusal names the series as the balance will read the totals. An oxygen fraction,
+an oxygen rate or total, and every input both totals read (a flow, a water fraction, an
+inert fraction) name the channel `delivered` and the species `oxygen`. A carbon dioxide
+fraction, rate or total names `removed` and `carbon_dioxide`.
+
+An undeclared basis cannot reach the module: the argument has no default, and the role
+check of the closure spec refuses a gas form that leaves one undeclared. An oxygen or
+carbon dioxide fraction is read as it is, so an analyser reading a little below 0 is not
+clipped. A flow without its basis, an inert fraction without its gas, no inlet
+line, two inlet lines with one name and a constant that is not a finite number are the
+caller's defect.
+
+## Not counted
+
+The totals count only oxygen and carbon dioxide across the gas boundary. Each of these
+is not counted and waits in #2517:
+
+- water vapour leaving the vessel;
+- volatile products in the off-gas, such as ethanol;
+- ammonia stripped by the gas;
+- dissolved inorganic carbon and bicarbonate from the medium;
+- the delay of the gas line between the vessel and the analyser.
