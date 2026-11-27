@@ -142,8 +142,6 @@ def upgrade() -> None:
             for code, name, taxonomy_id in _SEED
         ],
     )
-    _audit_targets((*_TARGETS, "organism"))
-
     op.add_column("runs", sa.Column("organism_code", sa.String(50), nullable=True))
     op.add_column("runs", sa.Column("strain", sa.String(200), nullable=True))
     op.create_foreign_key(
@@ -162,7 +160,11 @@ def upgrade() -> None:
         ),
         parameters,
     )
-    op.execute("UPDATE runs SET metadata = metadata - 'organism' WHERE metadata ? 'organism'")
+    op.execute(
+        "UPDATE runs SET metadata = metadata - 'organism' "
+        "WHERE jsonb_typeof(metadata) = 'object' AND metadata ? 'organism'"
+    )
+    _audit_targets((*_TARGETS, "organism"))
 
 
 def downgrade() -> None:

@@ -22,7 +22,7 @@ def _revisions(target) -> tuple[str, str]:
     return script.revision, script.down_revision
 
 
-def _insert_run(connection, workspace_id, name: str, metadata: dict) -> str:
+def _insert_run(connection, workspace_id, name: str, metadata: dict | list | str) -> str:
     return str(
         connection.execute(
             text(
@@ -62,6 +62,10 @@ def test_upgrade_moves_each_corpus_string_and_downgrade_writes_it_back(guarded_d
                 connection, workspace_id, "Unknown", {**_OTHER_KEYS, "organism": "E. coli"}
             )
             keyless = _insert_run(connection, workspace_id, "Keyless", _OTHER_KEYS)
+            not_objects = [
+                _insert_run(connection, workspace_id, "Scalar", "organism"),
+                _insert_run(connection, workspace_id, "Array", ["organism", 1]),
+            ]
         before = _runs(engine)
 
         upgrade = _alembic(target, "upgrade", revision)
@@ -73,7 +77,8 @@ def test_upgrade_moves_each_corpus_string_and_downgrade_writes_it_back(guarded_d
                 _OTHER_KEYS, *before[run_id][1:], *CORPUS_ORGANISMS[organism]
             ), organism
         assert after[unknown] == (_OTHER_KEYS, *before[unknown][1:], None, None)
-        assert after[keyless] == (*before[keyless], None, None)
+        for run_id in (keyless, *not_objects):
+            assert after[run_id] == (*before[run_id], None, None)
         with engine.begin() as connection:
             assert connection.execute(text("SELECT count(*) FROM organisms")).scalar_one() == 21
             other_pairs = {
@@ -100,7 +105,7 @@ def test_upgrade_moves_each_corpus_string_and_downgrade_writes_it_back(guarded_d
         assert downgrade.returncode == 0, downgrade.stderr
 
         restored = _runs(engine)
-        for run_id in (*corpus, keyless):
+        for run_id in (*corpus, keyless, *not_objects):
             assert restored[run_id] == before[run_id]
         assert restored[unknown][0] == _OTHER_KEYS
         for run_id, (_code, _strain, string) in other_pairs.items():
