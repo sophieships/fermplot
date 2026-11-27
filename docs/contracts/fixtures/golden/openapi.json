@@ -11610,6 +11610,19 @@
             ],
             "title": "Quantity Kind"
           },
+          "reported_as": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "pattern": "^[a-z][a-z0-9_]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reported As"
+          },
           "species": {
             "anyOf": [
               {
@@ -11790,6 +11803,19 @@
               }
             ],
             "title": "Quantity Kind"
+          },
+          "reported_as": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "pattern": "^[a-z][a-z0-9_]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reported As"
           },
           "species": {
             "anyOf": [
@@ -12754,6 +12780,19 @@
             ],
             "title": "Quantity Kind"
           },
+          "reported_as": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "pattern": "^[a-z][a-z0-9_]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reported As"
+          },
           "species": {
             "anyOf": [
               {
@@ -13038,6 +13077,19 @@
               }
             ],
             "title": "Quantity Kind"
+          },
+          "reported_as": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "pattern": "^[a-z][a-z0-9_]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reported As"
           },
           "species": {
             "anyOf": [
@@ -48051,8 +48103,10 @@
                                     "enum": [
                                       "metric_code_empty",
                                       "metric_code_too_long",
+                                      "metric_reported_as_not_allowed",
                                       "metric_species_not_allowed",
-                                      "metric_species_required"
+                                      "metric_species_required",
+                                      "metric_species_unknown"
                                     ]
                                   }
                                 }
@@ -48162,6 +48216,63 @@
                             "code",
                             "field",
                             "quantity_kind"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "metric_species_unknown",
+                              "type": "string"
+                            },
+                            "field": {
+                              "enum": [
+                                "species",
+                                "reported_as"
+                              ],
+                              "type": "string"
+                            },
+                            "species": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "field",
+                            "species"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "metric_reported_as_not_allowed",
+                              "type": "string"
+                            },
+                            "field": {
+                              "const": "reported_as",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "field"
                           ],
                           "type": "object"
                         }
@@ -48524,8 +48635,10 @@
                                 "code": {
                                   "not": {
                                     "enum": [
+                                      "metric_reported_as_not_allowed",
                                       "metric_species_not_allowed",
-                                      "metric_species_required"
+                                      "metric_species_required",
+                                      "metric_species_unknown"
                                     ]
                                   }
                                 }
@@ -48590,6 +48703,63 @@
                             "code",
                             "field",
                             "quantity_kind"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "metric_species_unknown",
+                              "type": "string"
+                            },
+                            "field": {
+                              "enum": [
+                                "species",
+                                "reported_as"
+                              ],
+                              "type": "string"
+                            },
+                            "species": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "field",
+                            "species"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "metric_reported_as_not_allowed",
+                              "type": "string"
+                            },
+                            "field": {
+                              "const": "reported_as",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "field"
                           ],
                           "type": "object"
                         }

@@ -18,14 +18,20 @@ from app.api.endpoints.metric_reads import (
     get_metric_by_id_or_404,
     get_metric_or_404,
 )
-from app.api.refusals import coded_refusal, validation_responses
+from app.api.refusals import TEXT, coded_refusal, validation_responses
 from app.core.auth import require_auth
 from app.core.authorization import require_platform_admin
 from app.core.digests import UTF8_COMPACT, canonical_bytes
 from app.core.rate_limit import WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.kernel.refusals import Refusal, RefusalKind
-from app.models.domain import AuditAction, MeasurementType, MetricHierarchy, TargetType
+from app.models.domain import (
+    AuditAction,
+    MeasurementType,
+    MetricHierarchy,
+    Species,
+    TargetType,
+)
 from app.schemas.auth import Principal
 from app.schemas.metrics import (
     SPECIES_KINDS,
@@ -101,6 +107,15 @@ _SPECIES_REFUSALS = tuple(
         quantity_kind={"type": ["string", "null"]},
     )
     for code in ("metric_species_required", "metric_species_not_allowed")
+) + (
+    coded_refusal(
+        "metric_species_unknown",
+        field={"type": "string", "enum": ["species", "reported_as"]},
+        species=TEXT,
+    ),
+    coded_refusal(
+        "metric_reported_as_not_allowed", field={"type": "string", "const": "reported_as"}
+    ),
 )
 
 
@@ -115,6 +130,19 @@ def _require_species_pairing(quantity_kind: str | None, species: str | None) -> 
             RefusalKind.INVALID, "metric_species_not_allowed",
             field="species", quantity_kind=quantity_kind,
         )
+
+
+def _require_catalogue_species(
+    db: Session, species: str | None, reported_as: str | None
+) -> None:
+    if reported_as is not None and (species is None or reported_as == species):
+        raise Refusal(RefusalKind.INVALID, "metric_reported_as_not_allowed", field="reported_as")
+    with db.no_autoflush:
+        for field, code in (("species", species), ("reported_as", reported_as)):
+            if code is not None and db.get(Species, code) is None:
+                raise Refusal(
+                    RefusalKind.INVALID, "metric_species_unknown", field=field, species=code
+                )
 
 
 @contextmanager
@@ -312,6 +340,7 @@ def create_metric(
     def stage() -> MetricResponse:
         if db.query(MeasurementType).filter(MeasurementType.code == code).first():
             raise Refusal(RefusalKind.CONFLICT, _CODE_TAKEN, message=duplicate)
+        _require_catalogue_species(db, metric_data.species, metric_data.reported_as)
         metric = MeasurementType(
             code=code,
             name=metric_data.display_name,
@@ -324,6 +353,7 @@ def create_metric(
             assay_type=metric_data.assay_type,
             quantity_kind=metric_data.quantity_kind,
             species=metric_data.species,
+            reported_as=metric_data.reported_as,
             is_timeseries=metric_data.is_timeseries,
             alternative_names=metric_data.alternative_names,
             valid_range_min=metric_data.validation_min,
@@ -388,6 +418,7 @@ def _stage_metric_update(
         raise Refusal(RefusalKind.INVALID, "metric_field_unmapped", message=message)
 
     _require_species_pairing(metric.quantity_kind, metric.species)
+    _require_catalogue_species(db, metric.species, metric.reported_as)
     has_changes = db.is_modified(metric)
     if metric_data.sub_metrics is not None:
         has_changes = _apply_sub_metrics(db, metric, metric_data.sub_metrics) or has_changes

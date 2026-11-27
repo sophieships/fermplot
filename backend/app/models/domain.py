@@ -147,6 +147,10 @@ from app.models.experiments import (
     ConditionAssignment as ConditionAssignment,
 )
 from app.models.organisms import Organism as Organism
+from app.models.species import (
+    Species as Species,
+    SpeciesPart as SpeciesPart,
+)
 from app.models.runs import (
     RunOriginKind as RunOriginKind,
     Run as Run,

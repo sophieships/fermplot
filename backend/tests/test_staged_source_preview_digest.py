@@ -79,9 +79,9 @@ def test_the_preview_digest_follows_each_bound_metric_as_stored(previewing, clie
         return _previewed(client, previewing, staged_id, profile, "UTC")["preview_digest"]
 
     first = edited("glucose", quantity_kind="concentration", species="glucose")
-    species = edited("glucose", species="fructose")
+    species = edited("glucose", species="lactose")
     kind = edited("glucose", quantity_kind="amount_in_vessel")
-    name = edited("glucose", display_name="Fructose amount")
+    name = edited("glucose", display_name="Lactose amount")
     unbound = edited("od_600", description="Edited")
 
     metric = _previewed(client, previewing, staged_id, profile, "UTC")["series"][0]["binding"]
@@ -102,7 +102,7 @@ def test_a_preview_shows_and_digests_the_catalogue_of_one_snapshot(
             glucose = writer.scalars(
                 select(MeasurementType).where(MeasurementType.code == "glucose")
             ).one()
-            glucose.name, glucose.species = "Fructose concentration", "fructose"
+            glucose.name, glucose.species = "Lactose concentration", "lactose"
             writer.commit()
         return reading(db)
 
@@ -113,7 +113,7 @@ def test_a_preview_shows_and_digests_the_catalogue_of_one_snapshot(
     after = _previewed(client, previewing, staged_id, profile, "UTC")
 
     shown = [preview["series"][0]["binding"]["metric"]["name"] for preview in (before, raced, after)]
-    assert shown == ["Glucose concentration", "Glucose concentration", "Fructose concentration"]
+    assert shown == ["Glucose concentration", "Glucose concentration", "Lactose concentration"]
     assert raced["preview_digest"] == before["preview_digest"] != after["preview_digest"]
 
 
