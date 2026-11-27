@@ -163,6 +163,8 @@ def read_growth_suggestion(
     suggestion = suggest_growth(_series_points(series), qualities)
     window, rate = suggestion.window, suggestion.rate
     chosen = partial(of_series, search_nonpositive_excluded=suggestion.search_nonpositive_excluded)
+    if window.budget_exceeded:
+        return chosen(outcome="search_budget_exceeded")
     if rate is None or window.start_hours is None or window.end_hours is None:
         return chosen(outcome="no_window")
     return chosen(

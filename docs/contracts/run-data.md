@@ -908,14 +908,30 @@ stored: no analysis run, no result, no job, no receipt, and the run's `data_revi
 does not move. It needs no capability and no pilot-catalogue plan. Nobody declared the
 window; the run Analysis tab shows it as a suggestion.
 
-**The search.** The search reads the finite, positive observations in time order. For
-each start observation the candidate is the shortest run of at least `min(5, n)`
-consecutive observations whose fitted log-linear change spans a doubling:
-`slope * (t_end - t_start) >= ln 2`. A candidate qualifies with R² of at least 0.95. The
-chosen window is the qualifying candidate with the largest slope and, among slopes
-within a relative 1e-9 of it, the earliest. There is no minimum rate and no fallback:
-with no qualifying candidate, or fewer than three positive observations, there is no
-window and no number.
+**The search.** The search reads the finite, positive observations in time order.
+Observations at the same time enter or leave a window together: a window runs from one
+observation time to another and holds every observation at those times and between
+them, which are the observations the evaluator includes over that interval. Two readings
+at one time (`source-interpretation.md`, "Duplicate timestamp amendment") are therefore
+both in a window or both out, and their row order changes nothing. For each start time
+the candidate is the shortest such window holding at least `min(5, n)` observations
+whose fitted log-linear change spans a doubling: `slope * (t_end - t_start) >= ln 2`. A
+candidate qualifies with R² of at least 0.95. The chosen window is the qualifying
+candidate with the largest slope and, among slopes within a relative 1e-9 of it, the
+earliest. There is no minimum rate and no fallback: with no qualifying candidate, or
+fewer than three positive observations, there is no window and no number.
+
+**The search budget.** The search skips the ends of a start that a bound shows cannot
+double, but the bound only prunes when the scatter of the log values is small (a
+standard deviation below about 0.2). On a long noisy or oscillating series nearly every
+pair of start and end is checked. The search therefore counts its window checks: each
+window whose sums it reads is one check, so a bound, which reads two, is two. It stops
+before it would make more than 2^25 (33,554,432) checks and returns no window, with the
+outcome `search_budget_exceeded`, never `no_window`: a stopped search does not know
+whether a qualifying window exists. The count depends on the observations only, never on
+elapsed time. A clean exponential phase and plateau of 60,000 observations stays within
+it; independent log noise of standard deviation 0.5 exceeds it from about 10,000
+observations.
 
 **The number.** The rate is `rate:v1` with `fit=log_linear`
 (`scientific-specifications.md`) over the chosen window as one inclusive interval,
@@ -951,6 +967,7 @@ includes.
 | --- | --- | --- |
 | `suggested` | A window was found | `metric`, `acquisition`, `unit`, `window`, `rate`, `accounting` |
 | `no_window` | The series has no qualifying window | `metric` and, when one series holds a selected number, `acquisition` and `unit` |
+| `search_budget_exceeded` | The search stopped at its budget, so whether a window exists is unknown | `metric`, `acquisition` and `unit` |
 | `no_biomass_metric` | No candidate metric holds a number on the run | nothing |
 | `metric_choice_required` | Several candidate metrics hold a number | `candidates`, one per metric |
 | `series_choice_required` | Several series of the metric hold a selected number | `metric` and `candidates`, one per series with its `acquisition` and `unit` |

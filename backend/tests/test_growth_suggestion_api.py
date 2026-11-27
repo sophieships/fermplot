@@ -84,6 +84,17 @@ def test_flat_biomass_has_no_window_and_no_number(client, api_key):
     assert (body["window"], body["rate"], body["accounting"]) == (None, None, None)
 
 
+def test_a_search_over_its_budget_says_so_and_not_no_window(client, api_key, monkeypatch):
+    run_id = seed_run(client, api_key, csv(**{DCW: GROWING}))
+    monkeypatch.setattr("app.services.growth_window.WINDOW_CHECK_BUDGET", 0)
+
+    body = _suggested(client, api_key, run_id)
+
+    assert body["outcome"] == "search_budget_exceeded"
+    assert (body["metric"]["code"], body["unit"]) == ("dry_cell_weight", "g/L")
+    assert (body["window"], body["rate"], body["accounting"]) == (None, None, None)
+
+
 def test_a_run_without_a_biomass_metric_says_so(client, api_key):
     run_id = seed_run(client, api_key, csv(**{GLUCOSE: GROWING, OD: GROWING}))
 

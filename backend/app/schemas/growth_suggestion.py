@@ -72,6 +72,7 @@ class GrowthSuggestionRead(Closed):
     outcome: Literal[
         "suggested",
         "no_window",
+        "search_budget_exceeded",
         "no_biomass_metric",
         "metric_choice_required",
         "series_choice_required",

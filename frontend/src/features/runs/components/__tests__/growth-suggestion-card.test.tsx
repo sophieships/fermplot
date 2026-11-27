@@ -134,6 +134,18 @@ describe('GrowthSuggestionCard', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('shows no number when the search stops at its budget', async () => {
+    read.mockResolvedValue(
+      fixtureGrowthSuggestion({ outcome: 'search_budget_exceeded', metric: DCW_METRIC })
+    );
+    renderCard();
+
+    expect(
+      await screen.findByText('Series too long and noisy to search for a window')
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId('growth-suggestion-result')).not.toBeInTheDocument();
+  });
+
   it('offers the metrics with data when the run has no biomass metric', async () => {
     renderCardWith(fixtureGrowthSuggestion());
 
