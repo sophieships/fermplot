@@ -903,7 +903,7 @@ with every result it stored, whatever its method version or result types.
 ## Growth rate window (2026-11-16)
 
 `GET /api/runs/{run_id}/growth-suggestion` suggests one exponential growth window on a
-run and the growth rate over it. The suggestion is computed on each read and nothing is
+run and the log-linear rate of the chosen metric over it. The suggestion is computed on each read and nothing is
 stored: no analysis run, no result, no job, no receipt, and the run's `data_revision`
 does not move. It needs no capability and no pilot-catalogue plan. Nobody declared the
 window; the run Analysis tab shows it as a suggestion.
@@ -933,8 +933,11 @@ skipped because they are not positive. Values stay in the series' unit.
 are the active metrics with `quantity_kind = concentration` and `species` `biomass` or
 `viable_cells` that hold a number on the run. One candidate is used. `metric_id` names
 any other metric that holds a number on the run; it is the only way to an unclassified
-metric such as `od_600`. The points come from the channel reader ("Channel read
-boundary"), after point overrides, and only eligible points count. The reader gives one
+metric such as `od_600`. A series whose unit fails `log_chain_compatible`
+(`scientific_rate_units.py`), such as °C or °F defined with an offset from kelvin, has
+no log-linear rate: the read answers `log_unit_incompatible` before any search. The
+points come from the channel reader ("Channel read boundary"), after point overrides,
+and only eligible points count. The reader gives one
 series per acquisition, metric version and unit. The suggestion never joins two series
 and takes no acquisition parameter.
 
@@ -951,9 +954,16 @@ includes.
 | `no_biomass_metric` | No candidate metric holds a number on the run | nothing |
 | `metric_choice_required` | Several candidate metrics hold a number | `candidates`, one per metric |
 | `series_choice_required` | Several series of the metric hold a selected number | `metric` and `candidates`, one per series with its `acquisition` and `unit` |
+| `log_unit_incompatible` | The series' unit has an offset, so its logarithm has no meaning | `metric`, `acquisition` and `unit` |
 
 `rate.value` is null when the evaluator returns no value over the window; `rate.outcome`
 and `rate.reason` say why.
+
+**The label.** The number is the log-linear rate of the chosen metric, not the growth
+rate of the culture: in fed-batch a concentration's slope is the growth rate less
+dilution by feed (0.20 1/h on concentration against 0.45 1/h on amount in one worked
+case). The card labels it "Log-linear rate of <metric>" and the doubling time "Doubling
+time of <metric>", and states that a concentration rate excludes dilution by feed.
 
 **Refusals.** A run the caller cannot see is the generic `404 not_found`. A `metric_id`
 that names no metric, or a metric with no number on the run, is `404 metric_not_found`.

@@ -68,16 +68,18 @@ describe('GrowthSuggestionCard', () => {
     read.mockResolvedValue(fixtureSuggestedGrowth());
   });
 
-  it('shows the series, window, rate, doubling time, fit and count of a suggestion', async () => {
+  it('names the fitted metric on the rate and doubling time and notes feed dilution', async () => {
     renderCard();
 
     const result = await screen.findByTestId('growth-suggestion-result');
     expect(result).toHaveTextContent('SeriesDry Cell Weight (g/L)');
     expect(result).toHaveTextContent('Window2 to 6.5 h');
-    expect(result).toHaveTextContent('Growth rate0.4167 1/h');
-    expect(result).toHaveTextContent('Doubling time1.664 h');
+    expect(result).toHaveTextContent('Log-linear rate of Dry Cell Weight0.4167 1/h');
+    expect(result).toHaveTextContent('Doubling time of Dry Cell Weight1.664 h');
     expect(result).toHaveTextContent('R²0.9988');
     expect(result).toHaveTextContent('n6');
+    expect(screen.queryByText(/Growth rate/)).not.toBeInTheDocument();
+    expect(screen.getByText('A concentration rate excludes dilution by feed.')).toBeVisible();
     expect(screen.getByText('Suggested from the data. Not declared and not saved.')).toBeVisible();
     expect(screen.getByRole('combobox', { name: 'Metric' })).toHaveTextContent('Dry Cell Weight');
   });
@@ -98,8 +100,10 @@ describe('GrowthSuggestionCard', () => {
     renderCard();
 
     const result = await screen.findByTestId('growth-suggestion-result');
-    expect(result).toHaveTextContent('Growth rateNo rate: insufficient_points');
-    expect(result).toHaveTextContent('Doubling time--');
+    expect(result).toHaveTextContent(
+      'Log-linear rate of Dry Cell WeightNo rate: insufficient_points'
+    );
+    expect(result).toHaveTextContent('Doubling time of Dry Cell Weight--');
   });
 
   it('shows no number when the search finds no window', async () => {
@@ -108,6 +112,26 @@ describe('GrowthSuggestionCard', () => {
 
     expect(await screen.findByText('No exponential window found')).toBeInTheDocument();
     expect(screen.queryByTestId('growth-suggestion-result')).not.toBeInTheDocument();
+  });
+
+  it('refuses a log-linear rate on a unit with an offset', async () => {
+    read.mockResolvedValue(
+      fixtureGrowthSuggestion({
+        outcome: 'log_unit_incompatible',
+        metric: { id: OD_METRIC_ID, code: 'temperature', name: 'Temperature' },
+        acquisition: fixtureSuggestionAcquisition('123e4567-e89b-42d3-a456-426614174023'),
+        unit: 'C',
+      })
+    );
+    renderCard();
+
+    expect(
+      await screen.findByText('No log-linear rate of Temperature (°C): its unit has an offset')
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId('growth-suggestion-result')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('A concentration rate excludes dilution by feed.')
+    ).not.toBeInTheDocument();
   });
 
   it('offers the metrics with data when the run has no biomass metric', async () => {

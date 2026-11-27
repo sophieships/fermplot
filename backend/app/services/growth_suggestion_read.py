@@ -14,7 +14,7 @@ from app.core.authorization import active_workspace
 from app.core.quality import SelectableQuality
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.kernel.wire import NO_STORE
-from app.models.domain import CHANNEL_QUALITY_CODES, MeasurementType, Run
+from app.models.domain import CHANNEL_QUALITY_CODES, MeasurementType, Run, Unit
 from app.schemas.auth import Principal
 from app.schemas.growth_suggestion import (
     GrowthSuggestionRead,
@@ -27,6 +27,7 @@ from app.schemas.growth_suggestion import (
 from app.services.channel_series import ChannelSeries, read_channel_series
 from app.services.growth_suggestion import SuggestionPoint, suggest_growth
 from app.services.scientific_methods import EVALUATOR_VERSION, RateScalarResult
+from app.services.scientific_rate_units import log_chain_compatible
 
 BIOMASS_QUANTITY_KIND = "concentration"
 BIOMASS_SPECIES = ("biomass", "viable_cells")
@@ -69,7 +70,9 @@ def read_growth_suggestion(
     """Suggest a growth window and rate from the run's channel rows; nothing is stored.
 
     Without ``metric_id`` the series is the run's one biomass or viable-cell concentration
-    metric that holds a number. The suggestion never joins two series.
+    metric that holds a number. The suggestion never joins two series. A series whose
+    unit has an offset from its root unit, such as degrees Celsius against kelvin, has no
+    log-linear rate and answers ``log_unit_incompatible``.
 
     Raises:
         NotVisible: the actor's workspace holds no such run.
@@ -146,15 +149,20 @@ def read_growth_suggestion(
     if not holding:
         return result(outcome="no_window", metric=metric)
     (series,) = holding
-    suggestion = suggest_growth(_series_points(series), qualities)
-    window, rate = suggestion.window, suggestion.rate
-    chosen = partial(
+    of_series = partial(
         result,
         metric=metric,
         acquisition=series.identity.acquisition,
         unit=series.identity.unit,
-        search_nonpositive_excluded=suggestion.search_nonpositive_excluded,
     )
+    unit_id = series.identity.unit_id
+    if unit_id is not None and not log_chain_compatible(
+        unit_id, {unit.id: unit for unit in db.scalars(select(Unit))}
+    ):
+        return of_series(outcome="log_unit_incompatible")
+    suggestion = suggest_growth(_series_points(series), qualities)
+    window, rate = suggestion.window, suggestion.rate
+    chosen = partial(of_series, search_nonpositive_excluded=suggestion.search_nonpositive_excluded)
     if rate is None or window.start_hours is None or window.end_hours is None:
         return chosen(outcome="no_window")
     return chosen(
