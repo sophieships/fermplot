@@ -97,6 +97,34 @@ def test_the_search_agrees_with_the_contract_rule_on_dense_curves(seed, decimals
     assert (window.start_hours, window.end_hours) == _contract_window(time, biomass)
 
 
+def test_a_long_clean_series_gets_its_window_within_the_search_budget():
+    time = np.linspace(0.0, 48.0, 60_000)
+    biomass = 0.05 * np.exp(0.5 * np.minimum(time, 24.0))
+
+    window = growth_window(time.tolist(), biomass.tolist())
+
+    assert not window.budget_exceeded
+    assert window.start_hours == 0.0
+    assert window.end_hours == pytest.approx(math.log(2) / 0.5, abs=time[1])
+
+
+@pytest.mark.parametrize(
+    "log_biomass",
+    [
+        np.random.default_rng(2402).normal(0.0, 0.5, 20_000),
+        0.69 * (np.arange(20_000) % 20) / 19,
+    ],
+    ids=["noise", "sawtooth"],
+)
+def test_a_long_scattered_series_stops_at_the_search_budget(log_biomass):
+    time = np.linspace(0.0, 48.0, log_biomass.size)
+
+    window = growth_window(time.tolist(), np.exp(log_biomass).tolist())
+
+    assert window.budget_exceeded
+    assert (window.start_hours, window.end_hours) == (None, None)
+
+
 def test_growth_window_needs_three_positive_points():
     window = growth_window([0, 4, 8, 12], [0.1, None, 0.4, -1.6])
 

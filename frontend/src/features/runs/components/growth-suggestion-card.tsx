@@ -78,6 +78,9 @@ function Outcome({ suggestion }: { suggestion: GrowthSuggestion }): React.ReactE
       </p>
     );
   }
+  if (suggestion.outcome === 'search_budget_exceeded') {
+    return <p className="text-sm">Series too long and noisy to search for a window</p>;
+  }
   if (suggestion.outcome === 'no_window' || !suggestion.window || !suggestion.rate) {
     return <p className="text-sm">No exponential window found</p>;
   }

@@ -9,6 +9,7 @@ LN_2 = math.log(2)
 MIN_WINDOW_POINTS = 5
 MIN_WINDOW_R_SQUARED = 0.95
 SLOPE_TIE_TOLERANCE = 1e-9
+WINDOW_CHECK_BUDGET = 1 << 25
 _BLOCK_CELLS = 1 << 18
 _SUB_BLOCKS = 8
 _SUB_BLOCK_ENDS = 32
@@ -19,12 +20,14 @@ class GrowthWindow:
     """Closed native-hour bounds of the chosen exponential window, or none.
 
     ``nonpositive_excluded`` counts the finite observations the search skipped because
-    a logarithm needs a positive value.
+    a logarithm needs a positive value. ``budget_exceeded`` says the search stopped,
+    without bounds, because it needed more than ``WINDOW_CHECK_BUDGET`` window checks.
     """
 
     start_hours: float | None
     end_hours: float | None
     nonpositive_excluded: int
+    budget_exceeded: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,7 +114,10 @@ def growth_window(time: list[float], biomass: list[float]) -> GrowthWindow:
     )
     prefix = _Prefix(before, *sums, time=distinct - distinct[0])
 
-    starts, ends = _shortest_doubling_windows(prefix, min(MIN_WINDOW_POINTS, n))
+    candidates = _shortest_doubling_windows(prefix, min(MIN_WINDOW_POINTS, n))
+    if candidates is None:
+        return GrowthWindow(None, None, nonpositive, budget_exceeded=True)
+    starts, ends = candidates
     sxx, sxy, syy = prefix.moments(starts, ends)
     with np.errstate(divide="ignore", invalid="ignore"):
         qualifies = (sxx > 0) & (syy > 0) & (sxy * sxy / (sxx * syy) >= MIN_WINDOW_R_SQUARED)
@@ -125,23 +131,29 @@ def growth_window(time: list[float], biomass: list[float]) -> GrowthWindow:
     )
 
 
-def _shortest_doubling_windows(prefix: _Prefix, min_points: int) -> tuple[np.ndarray, np.ndarray]:
+def _shortest_doubling_windows(
+    prefix: _Prefix, min_points: int
+) -> tuple[np.ndarray, np.ndarray] | None:
     """Each start that has a doubling window, in order, and the end of its shortest one.
 
     Every start tries its ends afresh, outward from its shortest window of ``min_points``
     points, in blocks half as wide as their distance from it. ``may_double`` skips a block,
     then each sub-block, that cannot double; a start leaves once an end doubles or none is
-    left.
+    left. Each window whose sums are read is one check, so a bound is two; the search
+    returns None before it would make more than ``WINDOW_CHECK_BUDGET`` checks.
     """
     times = len(prefix.time)
     shortest = np.searchsorted(prefix.count, prefix.count[:-1] + min_points) - 1
     found = np.full(times, -1)
     active = np.flatnonzero(shortest < times)
     offset = 0
+    left = WINDOW_CHECK_BUDGET
     while active.size:
         width = max(1, offset // 2)
         first = shortest[active] + offset
         last = np.minimum(first + width - 1, times - 1)
+        if (left := left - 2 * active.size) < 0:
+            return None
         open_block = prefix.may_double(active, first, last)
         rows, row_first, row_last = active[open_block], first[open_block], last[open_block]
         step = min(width, max(_SUB_BLOCK_ENDS, -(-width // _SUB_BLOCKS)))
@@ -149,7 +161,11 @@ def _shortest_doubling_windows(prefix: _Prefix, min_points: int) -> tuple[np.nda
             sub_first = row_first + low
             sub_last = np.minimum(sub_first + step - 1, row_last)
             pick = np.flatnonzero((found[rows] < 0) & (sub_first <= sub_last))
+            if (left := left - 2 * pick.size) < 0:
+                return None
             pick = pick[prefix.may_double(rows[pick], sub_first[pick], sub_last[pick])]
+            if (left := left - step * pick.size) < 0:
+                return None
             found[rows[pick]] = _first_doubling_end(prefix, rows[pick], sub_first[pick], step)
         active = active[(found[active] < 0) & (last < times - 1)]
         offset += width
