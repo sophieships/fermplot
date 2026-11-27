@@ -1,12 +1,10 @@
-"""The species catalogue keys a metric's species and finds a row by any of its names."""
+"""The species catalogue keys a metric's species and answers reads through the API."""
 
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import text
 
 from app.db.database import SessionLocal
-from app.models.domain import Species
 from app.services.scientific_catalog import read_catalog_epoch
-from app.services.species import name_matches
 from tests.factories.catalogue_metrics import create_metric
 from tests.factories.platform_admins import commit_platform_admin
 
@@ -16,6 +14,12 @@ pytestmark = pytest.mark.integration
 @pytest.fixture
 def client(requires_postgres, api_client):
     return api_client(principal=commit_platform_admin("Species Admin"))
+
+
+def _named(client, name: str) -> list[dict]:
+    response = client.get("/api/species", params={"name": name})
+    assert response.status_code == 200, response.text
+    return response.json()["species"]
 
 
 def _refused(response, status: int) -> dict:
@@ -51,11 +55,28 @@ def test_a_metric_names_only_a_species_the_catalogue_holds(client):
 
 
 @pytest.mark.parametrize("name", ["Dextrose", "glucose, ANHYDROUS", "  D-(+)-Glucose ", "glucose"])
-def test_a_code_or_any_name_finds_the_one_row(requires_postgres, name):
-    with SessionLocal() as db:
-        found = db.scalars(select(Species.code).where(name_matches(name))).all()
+def test_a_code_or_any_name_finds_the_one_row(client, name):
+    found = client.get("/api/species", params={"name": name})
 
-    assert found == ["glucose"]
+    assert found.status_code == 200, found.text
+    assert [row["code"] for row in found.json()["species"]] == ["glucose"]
+
+
+def test_a_row_reads_its_numbers_from_its_formula_and_its_parts(client):
+    [glucose] = _named(client, "glucose")
+    [biomass] = _named(client, "biomass")
+    [salt] = _named(client, "magnesium_sulfate_heptahydrate")
+    [material] = _named(client, "amino_acids")
+
+    assert glucose["molar_mass"] == pytest.approx(180.156, abs=1e-3)
+    assert glucose["degree_of_reduction"] == pytest.approx(24)
+    assert biomass["formula_kind"] == "empirical"
+    assert biomass["molar_mass"] == pytest.approx(25.858, abs=5e-4)
+    assert {part["species"]: part["moles"] for part in salt["gives"]} == {
+        "magnesium": 1, "sulfate": 1, "water": 7
+    }
+    assert sum(part["grams_per_gram"] for part in salt["gives"]) == pytest.approx(1)
+    assert (material["formula"], material["molar_mass"], material["gives"]) == (None, None, [])
 
 
 @pytest.mark.parametrize("table", ["species", "species_parts"])
