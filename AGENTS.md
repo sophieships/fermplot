@@ -89,7 +89,7 @@ study and revision names, and timestamp column defaults.
 
 - A contract states the current rule. Change it in place, in the pull request that
   changes the behaviour; git is the history.
-- Workspaces own private product data; metrics, units, roles and settings are global.
+- Workspaces own private product data; metrics, units, organisms, roles and settings are global.
   `X-Workspace-ID` is the only workspace selector, and a request body never chooses an
   owner.
 - A workspace or object the caller cannot see is a generic `404`, so existence never
@@ -134,7 +134,7 @@ study and revision names, and timestamp column defaults.
   `docs/agents/write-path.md` names the chain from hook to receipt row.
   The older pattern of an admission-time `Depends(require_workspace_*)` plus a bare
   `db.commit()` (as in `api/endpoints/response_preview.py`) is not copied into new code.
-  Global writes (settings, units, metrics, users, access requests) go through
+  Global writes (settings, units, metrics, organisms, users, access requests) go through
   `run_platform_command` and `execute_platform_command` (`services/platform_commands.py`)
   instead (`docs/contracts/workspace-writer-inventory.md`, "Platform commands").
   `make lint-session-commits` fails any other commit in `backend/app` that

@@ -14,9 +14,6 @@ corpus table (``app/db/corpus/organisms.py``). The upgrade then removes the
 loses the string and names no organism; that string is the only thing lost. No data
 revision moves and ``updated_at`` is left alone, so alpha needs no corpus reload.
 
-Alpha runs per ``metadata.organism`` string, from a read-only query before the merge: not
-yet read.
-
 The downgrade writes ``metadata.organism`` back, the original string for the eleven
 pairs and otherwise the scientific name and the strain, deletes the ``organism`` audit
 rows, which the narrowed target check would refuse, and drops the run columns and the
