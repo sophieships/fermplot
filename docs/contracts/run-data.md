@@ -294,7 +294,7 @@ run name, description, status, and archive metadata; queue and job state;
 raw/normalized staging without a curated or overlay-visible change; mapping
 confirmation or edits without reprocessing; deviation notes and audit or
 curation ledger rows alone; analysis and derived output; global metric, unit,
-role, and settings catalogs; and deletion of a run. A deleted run has no
+organism, role, and settings catalogs; and deletion of a run. A deleted run has no
 surviving counter to increment or reset. Because global metric-catalog identity
 is outside this counter, any future cache that depends on catalog changes needs
 a separate freshness dependency.
@@ -835,8 +835,8 @@ content identity.
 ## Bundle run-origin amendment (2026-09-21)
 
 The bundle's `run.json` is the same `RunDetail` projection the run detail route
-serves, built by one function, so it carries `origin_ts_utc` and `origin_kind`
-with the values that route reports. The bundle's timeseries frame is
+serves, built by one function, so it carries `origin_ts_utc`, `origin_kind`,
+`organism` and `strain` with the values that route reports. The bundle's timeseries frame is
 run-relative against that origin, and a member that omitted it would describe a
 frame the same archive cannot reconstruct.
 

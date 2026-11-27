@@ -31,7 +31,7 @@ from app.core.duplicate_timestamps import DUPLICATE_TIME_DETAIL_LIMIT
 from app.core.elapsed import InvalidRunFilter, parse_day_bound
 from app.core.listing import escape_like
 from app.core.run_status import ARCHIVED_RUN_STATUS, RunStatus
-from app.models.domain import DataSource, Experiment, IngestionJob, Run
+from app.models.domain import DataSource, Experiment, IngestionJob, Organism, Run
 from app.schemas.auth import Principal
 from app.schemas.runs import (
     MAX_SEED,
@@ -47,7 +47,6 @@ from app.services.flagged_channel_points import holds_flagged_point
 DISCOVERY_STRING_FIELDS = (
     "program",
     "site",
-    "organism",
     "product",
     "model_key",
     "operation_mode",
@@ -57,6 +56,7 @@ DISCOVERY_STRING_FIELDS = (
 DISCOVERY_FACET_FIELDS = (
     *DISCOVERY_STRING_FIELDS[:2],
     "scale_l",
+    "organism",
     *DISCOVERY_STRING_FIELDS[2:],
     "seed",
     "tags",
@@ -271,6 +271,13 @@ def apply_run_discovery_filters(query, filters: RunDiscoveryFilters):
         value = getattr(filters, field)
         if value is not None:
             query = query.filter(_metadata_text(field) == value)
+    if filters.organism is not None:
+        query = query.filter(
+            Run.organism_code
+            == select(Organism.code)
+            .where(Organism.scientific_name == filters.organism)
+            .scalar_subquery()
+        )
     if filters.seed is not None:
         query = query.filter(_metadata_number("seed", BigInteger) == filters.seed)
     if filters.scale_l_min is not None:
@@ -334,22 +341,27 @@ def run_summary_query(db: Session):
         Run.created_at.label("created_at"),
         Run.experiment_id.label("experiment_id"),
         *(_metadata_text(field).label(field) for field in DISCOVERY_STRING_FIELDS),
+        Organism.scientific_name.label("organism"),
         _metadata_number("scale_l", Float).label("scale_l"),
         _metadata_number("seed", BigInteger).label("seed"),
         _metadata_tags().label("tags"),
         Experiment.name.label("experiment_name"),
-    ).outerjoin(Experiment, Experiment.id == Run.experiment_id)
+    ).outerjoin(Experiment, Experiment.id == Run.experiment_id).outerjoin(
+        Organism, Organism.code == Run.organism_code
+    )
 
 
 def facet_statements(filtered_runs):
     """One grouped count and one missing count per facet field over the filtered runs."""
     statements = []
     metadata = filtered_runs.c.metadata
-    for field in (*DISCOVERY_STRING_FIELDS[:2], "scale_l", *DISCOVERY_STRING_FIELDS[2:], "seed"):
+    for field in DISCOVERY_FACET_FIELDS[:-1]:
         if field == "scale_l":
             grouped_value = _metadata_number_expression(metadata, field, Numeric)
         elif field == "seed":
             grouped_value = _metadata_number_expression(metadata, field, BigInteger)
+        elif field == "organism":
+            grouped_value = filtered_runs.c.organism
         else:
             grouped_value = _metadata_text_expression(metadata, field)
         value = cast(grouped_value, String)

@@ -703,6 +703,7 @@ class TestRunEndpointsWithMocks:
             "tags",
         ):
             setattr(run, field, run.run_metadata.get(field))
+        run.strain = overrides.get("strain")
         run.experiment_id = overrides.get("experiment_id", uuid4())
         run.created_at = overrides.get("created_at", datetime.now(timezone.utc))
         run.updated_at = overrides.get("updated_at", datetime.now(timezone.utc))
@@ -2017,6 +2018,8 @@ def _stored_run(**overrides):
         "run_start_ts_utc": now,
         "run_end_ts_utc": None,
         "duration_hours": None,
+        "organism": None,
+        "strain": None,
         "run_metadata": {"program": "alpha"},
         "created_at": now,
         "updated_at": now,

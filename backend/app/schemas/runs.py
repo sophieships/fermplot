@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import (
     BaseModel,
+    ConfigDict,
     Field,
     ValidationInfo,
     computed_field,
@@ -116,7 +117,17 @@ class RunListItem(RunSummary):
 
 # Part of the run detail ETag: a body shape change with no run write behind it, such as a
 # backfilled column, must not revalidate a cached body that lacks the change.
-RUN_DETAIL_REPRESENTATION = "run-detail-v3"
+RUN_DETAIL_REPRESENTATION = "run-detail-v4"
+
+
+class OrganismRef(BaseModel):
+    """The catalogue organism a run names, as the catalogue names it now."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    code: str
+    scientific_name: str
+    ncbi_taxonomy_id: int
 
 
 class RunDetail(BaseModel):
@@ -136,6 +147,8 @@ class RunDetail(BaseModel):
     run_start_ts_utc: Optional[datetime] = None
     run_end_ts_utc: Optional[datetime] = None
     duration_hours: Optional[FiniteFloat] = Field(default=None, ge=0)
+    organism: Optional[OrganismRef] = None
+    strain: Optional[str] = None
     run_metadata: Optional[dict[str, Any]] = Field(default=None, alias="metadata")
     experiment_id: Optional[str] = None
     created_at: datetime
