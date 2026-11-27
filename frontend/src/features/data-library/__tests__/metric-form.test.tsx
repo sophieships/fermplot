@@ -17,7 +17,6 @@ const glucose: Metric = {
   description: null,
   measurement_category: 'offline_assay',
   default_unit_id: null,
-  molar_mass: null,
   quantity_kind: 'concentration',
   species: 'glucose',
   is_timeseries: true,
@@ -43,17 +42,6 @@ describe('MetricForm', () => {
   beforeEach(() => {
     mocks.create.mockReset();
     mocks.update.mockReset().mockResolvedValue(glucose);
-  });
-
-  it('rejects a molar mass of 0 without sending the metric', async () => {
-    renderForm();
-
-    await userEvent.type(screen.getByLabelText('Display name'), 'Titer');
-    await userEvent.type(screen.getByLabelText('Molar Mass (g/mol)'), '0');
-    await userEvent.click(screen.getByRole('button', { name: 'Create metric' }));
-
-    expect(screen.getByText('Molar mass must be greater than 0')).toBeInTheDocument();
-    expect(mocks.create).not.toHaveBeenCalled();
   });
 
   it.each([

@@ -41,16 +41,6 @@ def test_metric_column_overflow_returns_422(method, path, body, loc, api_client,
 class TestMetricSchemas:
     """Unit tests for Pydantic schema validators."""
 
-    @pytest.mark.parametrize("molar_mass", [-1.0, 0.0], ids=["negative", "zero"])
-    def test_molar_mass_must_be_positive(self, molar_mass):
-        with pytest.raises(ValueError, match="molar_mass must be positive"):
-            MetricCreate(display_name="Test Metric", molar_mass=molar_mass)
-
-    @pytest.mark.parametrize("molar_mass", [180.16, None], ids=["positive", "absent"])
-    def test_molar_mass_positive_or_absent_allowed(self, molar_mass):
-        metric = MetricCreate(display_name="Test Metric", molar_mass=molar_mass)
-        assert metric.molar_mass == molar_mass
-
     @pytest.mark.parametrize(
         ("validation_min", "validation_max"),
         [(0.0, 100.0), (50.0, 50.0), (0.0, None), (None, 100.0)],
@@ -88,10 +78,6 @@ class TestMetricSchemas:
 
 class TestMetricUpdateSchema:
     """Unit tests for MetricUpdate validators."""
-
-    def test_update_molar_mass_must_be_positive(self):
-        with pytest.raises(ValueError, match="molar_mass must be positive"):
-            MetricUpdate(molar_mass=-1.0)
 
     def test_update_validation_range_rejected(self):
         with pytest.raises(ValueError, match="validation_min must be <= validation_max"):
@@ -181,7 +167,6 @@ class TestMetricsEndpointsWithMocks:
         metric.measurement_category = kwargs.get("measurement_category")
         metric.default_unit_id = kwargs.get("default_unit_id")
         metric.data_type = kwargs.get("data_type", "numeric")
-        metric.molar_mass = kwargs.get("molar_mass")
         metric.method = kwargs.get("method")
         metric.basis = kwargs.get("basis")
         metric.wavelength = kwargs.get("wavelength")

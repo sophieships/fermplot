@@ -29,7 +29,6 @@ export interface MetricCreateDTO {
   description?: string | null;
   measurement_category?: MeasurementCategory | null;
   default_unit_id?: string | null;
-  molar_mass?: number | null;
   quantity_kind?: QuantityKind | null;
   species?: string | null;
   is_timeseries?: boolean;

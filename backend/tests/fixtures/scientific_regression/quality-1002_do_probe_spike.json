@@ -1193,7 +1193,6 @@
           "Product Concentration",
           "Product Concentration (g/L)"
         ],
-        "molar_mass": null,
         "method": null,
         "basis": null,
         "wavelength": null,
@@ -1378,7 +1377,6 @@
           "dO2",
           "DO%"
         ],
-        "molar_mass": null,
         "method": null,
         "basis": null,
         "wavelength": null,
@@ -1548,7 +1546,6 @@
           "dO2",
           "DO%"
         ],
-        "molar_mass": null,
         "method": null,
         "basis": null,
         "wavelength": null,
@@ -1717,7 +1714,6 @@
           "dO2",
           "DO%"
         ],
-        "molar_mass": null,
         "method": null,
         "basis": null,
         "wavelength": null,
@@ -1880,7 +1876,6 @@
           "dO2",
           "DO%"
         ],
-        "molar_mass": null,
         "method": null,
         "basis": null,
         "wavelength": null,

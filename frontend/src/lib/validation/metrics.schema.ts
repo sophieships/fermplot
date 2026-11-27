@@ -30,7 +30,6 @@ export const MetricSchema = z.object({
   description: z.string().nullable().optional(),
   measurement_category: MeasurementCategorySchema.nullable().optional(),
   default_unit_id: UuidSchema.nullable().optional(),
-  molar_mass: z.number().nullable().optional(),
   quantity_kind: QuantityKindSchema.nullable().optional(),
   species: z.string().nullable().optional(),
   is_timeseries: z.boolean(),

@@ -28,7 +28,6 @@ const metricListItem = {
 const metricDetail = {
   ...metricListItem,
   description: null,
-  molar_mass: null,
   alternative_names: [],
   sub_metrics: [],
   validation_min: 0,

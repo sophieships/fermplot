@@ -203,7 +203,6 @@ def test_every_approval_names_a_canonical_unit_and_its_absent_unit_rule():
 def test_incompatible_source_is_not_a_contextual_conversion():
     target, source = _unit("g/L"), _unit("mol/L")
     metric = _metric("product", target)
-    metric.molar_mass = 100
     plan = _plan(
         [metric],
         [target, source],

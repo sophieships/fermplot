@@ -275,7 +275,7 @@ def test_unit_evidence_fingerprints_are_unchanged():
     derived = UUID("00000000-0000-4000-8000-000000000002")
     snapshot = _Snapshot(
         [{"id": 7, "code": "glucose", "default_unit_id": derived, "data_type": "numeric",
-          "molar_mass": Decimal("180.16"), "method": None, "basis": "µ", "wavelength": None,
+          "method": None, "basis": "µ", "wavelength": None,
           "assay_type": None}],
         [{"id": root, "symbol": "g/L", "unit_type": "concentration",
           "conversion_factor_numerator": 1, "conversion_factor_denominator": 1,
@@ -285,7 +285,7 @@ def test_unit_evidence_fingerprints_are_unchanged():
           "conversion_offset_numerator": 0, "conversion_offset_denominator": 1, "base_unit_id": root}],
         [],
     )
-    assert unit_evidence_fingerprints(snapshot) == {"7": "5c0f5f21276908204d4140f20be49cf6233922c989f7f81f3518f000eb7894a0"}
+    assert unit_evidence_fingerprints(snapshot) == {"7": "3f95f0469148f79b9bc5a0fd9172a333ed12976123e4f5c0905d18bb826c77b2"}
 
 
 def test_a_series_id_is_unchanged():
@@ -369,12 +369,12 @@ def test_a_starter_template_hash_is_unchanged():
 
 
 def test_a_catalogue_snapshot_digest_is_unchanged():
-    metric = MeasurementType(id=IDENTITY, code="µ", name="Glucose", molar_mass=Decimal("180.16"),
+    metric = MeasurementType(id=IDENTITY, code="µ", name="Glucose", wavelength=Decimal("180.16"),
                              created_at=WHEN)
     unit = Unit(id=UUID("00000000-0000-4000-8000-000000000001"), symbol="°C", name="Celsius",
                 conversion_factor_numerator=1, conversion_factor_denominator=1)
     assert catalogue_snapshot([metric], [unit], [])["catalogue_digest"] == (
-        "0e91ee82c01cbf494933b931c234c5a6f112d85a28b996dac1c806cf1909433f"
+        "464d29052afc493a3266a7f152e1442b91294618357a91b1f1eff6a955098357"
     )
 
 

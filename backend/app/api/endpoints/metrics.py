@@ -318,7 +318,6 @@ def create_metric(
             description=metric_data.description,
             measurement_category=metric_data.measurement_category,
             default_unit_id=metric_data.default_unit_id,
-            molar_mass=metric_data.molar_mass,
             method=metric_data.method,
             basis=metric_data.basis,
             wavelength=metric_data.wavelength,

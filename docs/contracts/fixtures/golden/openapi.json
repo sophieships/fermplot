@@ -11592,17 +11592,6 @@
             ],
             "title": "Method"
           },
-          "molar_mass": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Molar Mass"
-          },
           "quantity_kind": {
             "anyOf": [
               {
@@ -12747,17 +12736,6 @@
             ],
             "title": "Method"
           },
-          "molar_mass": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Molar Mass"
-          },
           "quantity_kind": {
             "anyOf": [
               {
@@ -13042,17 +13020,6 @@
               }
             ],
             "title": "Method"
-          },
-          "molar_mass": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Molar Mass"
           },
           "quantity_kind": {
             "anyOf": [

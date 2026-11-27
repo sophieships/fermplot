@@ -150,12 +150,6 @@ export function MetricDetailPanel({
               <dd className="font-mono font-medium">{metric.species}</dd>
             </div>
           )}
-          {metric.molar_mass != null && (
-            <div>
-              <dt className="text-muted-foreground">Molar mass</dt>
-              <dd className="font-medium">{metric.molar_mass} g/mol</dd>
-            </div>
-          )}
           {(metric.validation_min != null || metric.validation_max != null) && (
             <div>
               <dt className="text-muted-foreground">Valid range</dt>

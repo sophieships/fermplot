@@ -41,7 +41,6 @@ class MeasurementType(Base):
         created_at: Timestamp of measurement type creation.
         updated_at: Timestamp of last modification.
         alternative_names: List of alternative names for fuzzy matching (optional).
-        molar_mass: Molar mass for concentration conversions (optional).
         method: Assay or analytical method qualifier (optional).
         basis: Reporting basis qualifier such as wet_weight or dry_weight (optional).
         wavelength: Wavelength qualifier for optics-based metrics (optional).
@@ -102,7 +101,6 @@ class MeasurementType(Base):
     )
     metadata_schema: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
     alternative_names: Mapped[Any | None] = mapped_column(JSONB, nullable=True, default=list)
-    molar_mass: Mapped[float | None] = mapped_column(Float, nullable=True)
     method: Mapped[str | None] = mapped_column(String(100), nullable=True)
     basis: Mapped[str | None] = mapped_column(String(100), nullable=True)
     wavelength: Mapped[float | None] = mapped_column(Float, nullable=True)
