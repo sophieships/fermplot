@@ -309,7 +309,6 @@ describe('run detail overview corpus details', () => {
     program: 'Upstream',
     site: 'Basel',
     scale_l: 250,
-    organism: 'E. coli',
     product: 'mAb-1',
     campaign: 'C-7',
     source_file: 'batch-17.csv',
@@ -358,7 +357,7 @@ describe('run detail overview corpus details', () => {
         ncbi_taxonomy_id: 562,
       },
       strain: 'K-12',
-      metadata: CORPUS_METADATA,
+      metadata: { ...CORPUS_METADATA, organism: 'E. coli' },
     });
     renderPage();
     await screen.findByTestId('run-detail-title');
