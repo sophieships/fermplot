@@ -113,6 +113,14 @@ def test_a_flow_and_fractions_on_different_bases_need_the_stream_water_fraction(
     assert per_hour(measured) == pytest.approx(dry_line, abs=1e-9)
 
 
+def test_a_water_fraction_that_leaves_no_dry_gas_is_refused_at_that_time():
+    water = Series((0, 5, 10), (0.03, 1.0, 0.03))
+    out = wet_outlet(flow=flat(1.0), flow_basis=DRY, water=water)
+    assert gas_totals_from_composition([line()], out, max_bracket_gap_hours=10) == Refusal(
+        RefusalReason.OUT_OF_RANGE, Channel.DELIVERED, "oxygen", 5
+    )
+
+
 def test_two_inlet_lines_are_summed_and_a_setpoint_line_is_named():
     out = outlet(DRY, flat(0.25), flat(0.02))
     enrichment = line(0.1, 1.0, 0.0, name="oxygen")

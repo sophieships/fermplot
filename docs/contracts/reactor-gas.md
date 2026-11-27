@@ -141,6 +141,8 @@ Every refusal is a closed code:
   water fraction, or the inputs allow no outlet-flow method;
 - `non_positive_outlet_inert`: the outlet inert fraction, or the outlet remainder, at or
   below zero at a knot, with that time;
+- `out_of_range`: a water fraction the method uses, below 0 or at or above 1 at a knot,
+  with that time;
 - `non_positive_volume`: the volume a rate was divided by, at or below zero at a knot,
   with the channel `volume`, that rate's species and the time;
 - `no_shared_interval`, `repeated_time` and `bracket_too_wide`, as in Clocks;
@@ -153,8 +155,9 @@ inert fraction) name the channel `delivered` and the species `oxygen`. A carbon 
 fraction, rate or total names `removed` and `carbon_dioxide`.
 
 An undeclared basis cannot reach the module: the argument has no default, and the role
-check of the closure spec refuses a gas form that leaves one undeclared. A fraction
-outside 0 to 1, a flow without its basis, an inert fraction without its gas, no inlet
+check of the closure spec refuses a gas form that leaves one undeclared. An oxygen or
+carbon dioxide fraction is read as it is, so an analyser reading a little below 0 is not
+clipped. A flow without its basis, an inert fraction without its gas, no inlet
 line, two inlet lines with one name and a constant that is not a finite number are the
 caller's defect.
 

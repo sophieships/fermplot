@@ -264,6 +264,9 @@ def _exchange(
     outlet: _Stream,
     time: float,
 ) -> tuple[float, float] | Refusal:
+    for stream in (*lines, outlet):
+        if stream.water is not None and not 0 <= linear(stream.water, time) < 1:
+            return Refusal(RefusalReason.OUT_OF_RANGE, *_UPTAKE, time)
     inlet = [
         (linear(flow, time), *line.per_mole(time)) for flow, line in zip(flows, lines, strict=True)
     ]
