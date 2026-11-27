@@ -1,6 +1,6 @@
 'use client';
 
-import { IconArchive, IconDots, IconPencil } from '@tabler/icons-react';
+import { IconArchive, IconDna, IconDots, IconPencil } from '@tabler/icons-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -23,8 +23,9 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import type { RunDetail } from '@/lib/api/endpoints/runs';
 import { useRunCommand } from '../hooks/use-run-command';
-import { ARCHIVE_DENIED, RENAME_DENIED } from '../lib/run-write';
+import { ARCHIVE_DENIED, ORGANISM_DENIED, RENAME_DENIED } from '../lib/run-write';
 import { permitsWorkspaceWrite } from '../lib/workspace-role';
+import { RunOrganismDialog } from './run-organism-dialog';
 import { RunStatus } from '@/lib/run-status';
 
 interface RunActionsMenuProps {
@@ -41,6 +42,7 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState<string | null>(null);
   const [renameOpen, setRenameOpen] = useState(false);
+  const [organismOpen, setOrganismOpen] = useState(false);
   const [name, setName] = useState(run.name);
   const [description, setDescription] = useState(run.description ?? '');
   const [nameError, setNameError] = useState<string | null>(null);
@@ -164,6 +166,10 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
               <IconPencil aria-hidden="true" />
               Rename run
             </DropdownMenuItem>
+            <DropdownMenuItem disabled={!canRename} onSelect={() => setOrganismOpen(true)}>
+              <IconDna aria-hidden="true" />
+              Set organism
+            </DropdownMenuItem>
             {canArchive && (
               <DropdownMenuItem
                 // The default select behaviour would close the menu.
@@ -179,9 +185,14 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
             {!canRename && (
               // Not hung off the disabled item: a disabled menu item takes no pointer events, so a
               // tooltip or `title` on it never appears.
-              <DropdownMenuLabel className="max-w-64 font-normal text-xs text-muted-foreground">
-                {RENAME_DENIED}
-              </DropdownMenuLabel>
+              <>
+                <DropdownMenuLabel className="max-w-64 font-normal text-xs text-muted-foreground">
+                  {RENAME_DENIED}
+                </DropdownMenuLabel>
+                <DropdownMenuLabel className="max-w-64 font-normal text-xs text-muted-foreground">
+                  {ORGANISM_DENIED}
+                </DropdownMenuLabel>
+              </>
             )}
           </DropdownMenuContent>
         )}
@@ -229,6 +240,8 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <RunOrganismDialog run={run} open={organismOpen} onOpenChange={setOrganismOpen} />
     </>
   );
 }

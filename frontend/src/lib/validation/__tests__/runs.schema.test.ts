@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RunComparisonRequestSchema } from '../runs.schema';
+import { RunComparisonRequestSchema, RunUpdateSchema } from '../runs.schema';
 
 const runAId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 
@@ -39,5 +39,27 @@ describe('RunComparisonRequestSchema', () => {
     expect(() =>
       RunComparisonRequestSchema.parse({ series_representation: 'acquisition-v1', run_ids: runIds })
     ).toThrow(/Too big: expected array to have <=12 items/);
+  });
+});
+
+describe('RunUpdateSchema organism fields', () => {
+  it('sends a trimmed strain and keeps null as a clear', () => {
+    expect(RunUpdateSchema.parse({ organism_code: 'escherichia_coli', strain: ' K-12 ' })).toEqual({
+      organism_code: 'escherichia_coli',
+      strain: 'K-12',
+    });
+    expect(RunUpdateSchema.parse({ organism_code: null, strain: null })).toEqual({
+      organism_code: null,
+      strain: null,
+    });
+  });
+
+  it.each([
+    { organism_code: 'Escherichia coli' },
+    { organism_code: 'x'.repeat(51) },
+    { strain: '   ' },
+    { strain: 'x'.repeat(201) },
+  ])('refuses %j', (body) => {
+    expect(RunUpdateSchema.safeParse(body).success).toBe(false);
   });
 });
