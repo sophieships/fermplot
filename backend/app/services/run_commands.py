@@ -9,7 +9,7 @@ from app.core.authorization import workspace_not_found
 from app.core.run_status import ARCHIVED_RUN_STATUS, RUN_ARCHIVED, RUN_STATUS, RunStatusActor
 from app.core.state_machine import MoveRefused
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
-from app.models.domain import AuditAction, ProcessPhase, Run, RunEvent, TargetType
+from app.models.domain import AuditAction, Organism, ProcessPhase, Run, RunEvent, TargetType
 from app.schemas.runs import ProcessPhaseCreate, ProcessPhaseUpdate, RunEventCreate, RunUpdate
 from app.services.audit import stage_required_audit
 from app.services.command_receipts import CommandContext, CommandResult
@@ -77,20 +77,53 @@ def _bump(db: Session, run: Run) -> int:
     return revision.data_revision
 
 
+def _refuse_organism(db: Session, run: Run, updates: dict) -> None:
+    code = updates.get("organism_code", run.organism_code)
+    if code is not None and code != run.organism_code:
+        organism = db.get(Organism, code)
+        if organism is None:
+            raise Refusal(
+                RefusalKind.INVALID,
+                "organism_unknown",
+                message=f"No organism has the code {code}.",
+                organism_code=code,
+            )
+        if not organism.is_active:
+            raise Refusal(
+                RefusalKind.INVALID,
+                "organism_inactive",
+                message=f"The organism {code} is inactive and cannot be newly chosen.",
+                organism_code=code,
+            )
+    if code is None and updates.get("strain", run.strain) is not None:
+        raise Refusal(
+            RefusalKind.INVALID,
+            "run_strain_without_organism",
+            message="A strain needs an organism.",
+        )
+
+
+def _declared_organism(run: Run) -> tuple[str | None, str | None]:
+    return run.organism_code, run.strain
+
+
 def update_run(
     db: Session, context: CommandContext, run_id: UUID, update: RunUpdate
 ) -> CommandResult:
-    """Edit run details, restore an archived run, or declare the origin of elapsed time.
+    """Edit run details, restore an archived run, or declare its time origin or organism.
 
     Archiving is its own command, so no status here can archive.
 
     Raises:
         MoveRefused: The status is a move ADR-0006 does not give a command, or a restore
             to ``completed`` of a run with no curated generation.
+        Refusal: The organism is unknown or inactive, or the strain has no organism.
     """
     run = locked_run(db, context, run_id)
     before = run_audit_payload(run)
+    organism_before = _declared_organism(run)
     updates = update.model_dump(exclude_unset=True)
+    _refuse_organism(db, run, updates)
     status = updates.pop("status", None)
     if status is not None:
         _move_status(db, run, status)
@@ -121,7 +154,7 @@ def update_run(
         after=after,
         workspace_id=run.workspace_id,
     )
-    if origin_published:
+    if origin_published or _declared_organism(run) != organism_before:
         _bump(db, run)
         db.refresh(run)
     return _run_result(run)

@@ -8,6 +8,8 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    Strict,
+    StringConstraints,
     ValidationInfo,
     computed_field,
     field_validator,
@@ -34,6 +36,7 @@ from app.schemas.common import (
     TimestampText,
 )
 from app.core.measurement_category import MeasurementCategoryType
+from app.schemas.organisms import OrganismCode
 from app.schemas.samples import AssayResultRead, SampleRead
 from app.schemas.data_revision import DataRevision, RunDataRevision, parse_data_revision_wire
 from app.schemas.series import ObservationOrigin, SeriesDescriptor, SeriesRepresentation
@@ -180,6 +183,8 @@ class RunUpdate(BaseModel):
     description: Optional[str] = None
     status: RunPatchStatus | MISSING = MISSING
     origin_ts_utc: Optional[TimestampText] = None
+    organism_code: Optional[Annotated[OrganismCode, Strict()]] = None
+    strain: Optional[Annotated[str, Strict(), StringConstraints(max_length=200)]] = None
 
     @field_validator("name")
     @classmethod
@@ -196,6 +201,13 @@ class RunUpdate(BaseModel):
         if value.tzinfo is None or value.utcoffset() is None:
             raise ValueError("origin_ts_utc must include a UTC offset")
         return value.astimezone(timezone.utc)
+
+    @field_validator("strain", mode="before")
+    @classmethod
+    def _blank_strain_is_none(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            return value.strip() or None
+        return value
 
     @model_validator(mode="after")
     def _require_one_field(self) -> "RunUpdate":

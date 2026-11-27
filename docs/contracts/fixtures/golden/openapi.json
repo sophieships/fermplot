@@ -23910,6 +23910,19 @@
             "title": "Name",
             "type": "string"
           },
+          "organism_code": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "pattern": "^[a-z][a-z0-9_]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organism Code"
+          },
           "origin_ts_utc": {
             "anyOf": [
               {
@@ -23929,6 +23942,18 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "strain": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Strain"
           }
         },
         "title": "RunUpdate",
@@ -51615,7 +51640,7 @@
         ]
       },
       "patch": {
-        "description": "Edit run details or declare the absolute origin used by elapsed time.\n\nArchiving stays on the admin-gated DELETE, so no status here can archive.",
+        "description": "Edit run details, declare the absolute origin of elapsed time, or set the organism.\n\nArchiving stays on the admin-gated DELETE, so no status here can archive.",
         "operationId": "update_run_api_runs__run_id__patch",
         "parameters": [
           {
@@ -51839,7 +51864,108 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/UnprocessableContent"
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "organism_inactive",
+                                      "organism_unknown",
+                                      "run_strain_without_organism"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "organism_unknown",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "organism_code": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "organism_code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "organism_inactive",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "organism_code": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "organism_code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "run_strain_without_organism",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
                     },
                     {
                       "$ref": "#/components/schemas/IdempotencyKeyInvalid"

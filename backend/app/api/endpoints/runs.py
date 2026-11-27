@@ -642,12 +642,19 @@ def get_run(
 @router.patch(
     "/runs/{run_id}",
     response_model=RunCommandReceiptRead,
-    responses=refusal_responses(
-        409,
-        "The status move is not one a command may make, or the key was reused",
-        coded_refusal("run_status_move_refused", **{"from": TEXT, "to": TEXT}),
-        coded_refusal("idempotency_key_mismatch"),
-    ),
+    responses={
+        **refusal_responses(
+            409,
+            "The status move is not one a command may make, or the key was reused",
+            coded_refusal("run_status_move_refused", **{"from": TEXT, "to": TEXT}),
+            coded_refusal("idempotency_key_mismatch"),
+        ),
+        **validation_responses(
+            coded_refusal("organism_unknown", message=TEXT, organism_code=TEXT),
+            coded_refusal("organism_inactive", message=TEXT, organism_code=TEXT),
+            coded_refusal("run_strain_without_organism", message=TEXT),
+        ),
+    },
     dependencies=[Depends(require_workspace_scientist)],
 )
 @limiter.limit(WRITE_LIMIT)
@@ -660,7 +667,7 @@ def update_run(
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
 ):
-    """Edit run details or declare the absolute origin used by elapsed time.
+    """Edit run details, declare the absolute origin of elapsed time, or set the organism.
 
     Archiving stays on the admin-gated DELETE, so no status here can archive.
     """
