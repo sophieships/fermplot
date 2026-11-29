@@ -5,11 +5,11 @@
   "backend.import_cycles": 4,
   "backend.modules_in_cycles": 12,
   "frontend.import_cycles": 3,
-  "backend.vulture_findings": 198,
+  "backend.vulture_findings": 188,
   "frontend.knip_findings": 139,
   "frontend.response_schema_suppressions": 135,
   "repo.over_cap_files": 124,
-  "backend.type_errors": 319.0
+  "backend.type_errors": 315.0
  },
  "detail": {},
  "split_groups": {},
@@ -20,6 +20,6 @@
   "importlinter_ignores": 35,
   "session_commit_allowlist": 43,
   "depcruise_ignores": 9,
-  "ruff_ann_ignores": 29
+  "ruff_ann_ignores": 0
  }
 }

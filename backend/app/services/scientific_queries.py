@@ -44,6 +44,8 @@ from app.schemas.scientific_queries import (
     ResponsesQuery,
     ResponsesQueryResult,
     ResponsesRow,
+    ScientificQuery,
+    ScientificQueryResult,
     SeriesEstimate,
     SeriesQuery,
     SeriesQueryResult,
@@ -115,7 +117,7 @@ def prepared_limits() -> QueryLimits:
     )
 
 
-def _shape_refusals(query) -> list[QueryRefusal]:
+def _shape_refusals(query: SeriesQuery | PreparedQuery) -> list[QueryRefusal]:
     """Refuse an oversized selection from the request alone, before any read."""
     if isinstance(query, SeriesQuery):
         refusals = []
@@ -412,14 +414,14 @@ def estimate_prepared(
     )
 
 
-def estimate_query(db: Session, actor: Principal, query) -> QueryEstimateResponse:
+def estimate_query(db: Session, actor: Principal, query: ScientificQuery) -> QueryEstimateResponse:
     """Estimate one typed query without extracting observations or projecting a page."""
     if isinstance(query, SeriesQuery):
         return estimate_series(db, actor, query)
     return estimate_prepared(db, actor, query)
 
 
-def _bounded_json_response(payload) -> Response:
+def _bounded_json_response(payload: ScientificQueryResult) -> Response:
     """Serialize the result once, refuse above the byte ceiling, and send those bytes."""
     body = payload.model_dump_json().encode()
     if len(body) > PAYLOAD_BYTES:
@@ -632,7 +634,7 @@ def run_table_query(db: Session, actor: Principal, query: TableQuery) -> Respons
     return _bounded_json_response(result)
 
 
-def run_query(db: Session, actor: Principal, query) -> Response:
+def run_query(db: Session, actor: Principal, query: ScientificQuery) -> Response:
     """Execute one typed query under the caller's bounded scientific snapshot.
 
     The result is serialized once, against its own byte ceiling, and those exact bytes

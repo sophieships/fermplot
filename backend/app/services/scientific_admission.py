@@ -12,7 +12,7 @@ route cannot multiply a principal's allowance.
 from datetime import timedelta
 from uuid import UUID, uuid4
 
-from sqlalchemy import and_, delete, func, or_, select, text, update
+from sqlalchemy import Exists, and_, delete, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -49,7 +49,7 @@ class AdmissionRefused(Exception):
         self.detail = {"code": code, **detail}
 
 
-def _held_job():
+def _held_job() -> Exists:
     """Match an admission whose job still has a backend registered, whatever its expiry."""
     return (
         select(Job.id)

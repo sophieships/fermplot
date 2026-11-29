@@ -2,14 +2,18 @@
 
 import logging
 import math
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from uuid import UUID
 
-from sqlalchemy import Text, and_, bindparam, case, func, or_, select, text, update
+from sqlalchemy import ColumnElement, Row, SQLColumnExpression, Text, Update
+from sqlalchemy import and_, bindparam, case, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import TIMESTAMP
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Session
+from sqlalchemy.sql.elements import Case
 
 from app.core.elapsed import elapsed_hours, elapsed_hours_sql, project_instant
 from app.core.quality import DEFAULT_QUALITY_FILTER
@@ -161,12 +165,12 @@ def _as_utc(value: datetime | None) -> datetime | None:
 
 
 def _phase_bound_hours(
-    own_ts_column,
-    own_hours_column,
-    other_ts_column,
-    other_hours_column,
+    own_ts_column: SQLColumnExpression[datetime | None],
+    own_hours_column: SQLColumnExpression[float | None],
+    other_ts_column: SQLColumnExpression[datetime | None],
+    other_hours_column: SQLColumnExpression[float | None],
     origin_ts_utc: datetime,
-):
+) -> Case[float | None]:
     """Restate one phase bound so both bounds of a phase stay in the same frame.
 
     ``chk_process_phases_time_order`` compares the two relative bounds, so a
@@ -188,7 +192,10 @@ def _phase_bound_hours(
     )
 
 
-def _out_of_frame(stored_column, computed_expression):
+def _out_of_frame(
+    stored_column: SQLColumnExpression[float | None],
+    computed_expression: SQLColumnExpression[float | None],
+) -> ColumnElement[bool]:
     """Select only rows whose stored hours differ from the frame's, so counts mean movement."""
     return or_(
         and_(stored_column.is_(None), computed_expression.is_not(None)),
@@ -210,7 +217,7 @@ class _RunSources:
     relative: list
 
 
-def _run_sources(session: Session, run_id) -> _RunSources:
+def _run_sources(session: Session, run_id: UUID) -> _RunSources:
     """Read one run's source identifiers, split by origin provenance."""
     rows = session.execute(
         select(DataSource.id, DataSource.origin_provenance).where(
@@ -230,7 +237,7 @@ def _run_sources(session: Session, run_id) -> _RunSources:
     return _RunSources(absolute=absolute, relative=relative)
 
 
-def _execute_all(session: Session, statements) -> int:
+def _execute_all(session: Session, statements: Iterable[Update]) -> int:
     """Run set-based statements in order and total the rows they touched."""
     return sum(
         affected_rows(session.execute(statement.execution_options(synchronize_session=False)))
@@ -339,7 +346,7 @@ def _latest_default_quality_hours(session: Session, run: Run) -> float | None:
     return best
 
 
-def _is_settled(end) -> bool:
+def _is_settled(end: Row[tuple[UUID, float, str, bool, bool]]) -> bool:
     return end.settled and not math.isnan(end.last_time_hours)
 
 

@@ -84,7 +84,9 @@ def rate_approval_error(rate: RateApproval, approval: PilotMetricApproval,
     return None
 
 
-def matching_rate_approval(spec: ScientificSpecV1, approval: PilotMetricApproval):
+def matching_rate_approval(
+    spec: ScientificSpecV1, approval: PilotMetricApproval,
+) -> RateApproval | None:
     """Find the exact reviewed fit, basis and result tuple without inherited authority."""
     if spec.calculation.method != "rate:v1":
         return None
