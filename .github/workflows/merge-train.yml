@@ -39,5 +39,7 @@ jobs:
       - uses: sophieships/repo-gates/train@5325d4d007eee89807e98d30e94e18eecf07a784
         with:
           workflow: ci.yml
+          hosted-authors: 'dependabot[bot]'
+          hosted-input: use_hosted
           # The run that dispatched this call completes seconds after its last job.
           wait: ${{ github.event_name == 'workflow_dispatch' && '120' || '0' }}

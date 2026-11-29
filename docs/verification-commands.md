@@ -154,9 +154,10 @@ jobs default to self-hosted runners on the runner host. Only Sophie sets or dele
 `CI_HOSTED`, which selects `ubuntu-latest` for all jobs when set to `true`.
 
 The merge train accepts only branches in this repository. Its `repo-gates` action
-dispatches CI using the train branch and sends no PR origin, so a batch containing a
-Dependabot PR still uses the self-hosted default. Routing that batch to GitHub-hosted
-runners requires the train action to pass the origin of its members to CI.
+sets CI's `use_hosted` input for batches that include a Dependabot PR, including
+redispatches of the same batch. If the train dispatches recovery CI on the default
+branch after a partial landing, it uses the authors of the members that landed.
+Every CI job uses `ubuntu-latest` when the input is true.
 
 On the self-hosted runners, the Backend lane uses `fermplot-full` and waits for one of
 the host's two heavy-command slots (`ci-slot`) before running integration tests. Jobs
