@@ -1,11 +1,13 @@
 """Browser reporting through the public application route."""
 
 import json
+from pathlib import Path
 
 import pytest
 
 from app.core.rate_limit import limiter
 from app.core.request_logging import RequestIdFilter
+from app.schemas.browser_errors import _PAGE_ROUTES
 
 REPORTS = "/api/browser-errors"
 
@@ -18,6 +20,27 @@ def report():
         "route": "/login",
         "browser_time": "2026-11-29T09:00:00Z",
     }
+
+
+@pytest.mark.core
+def test_logged_route_templates_cover_the_frontend_pages():
+    app_dir = Path(__file__).resolve().parents[2] / "frontend" / "src" / "app"
+    page_routes = set()
+    for page in app_dir.rglob("page.tsx"):
+        if not page.is_file():
+            continue
+        segments = [
+            f"{{{segment[1:-1]}}}" if segment.startswith("[") and segment.endswith("]") else segment
+            for segment in page.relative_to(app_dir).parent.parts
+            if not (segment.startswith("(") and segment.endswith(")"))
+        ]
+        page_routes.add("/" + "/".join(segments))
+
+    allowed_routes = set(_PAGE_ROUTES)
+    assert allowed_routes == page_routes, (
+        f"Missing from browser error route allowlist: {sorted(page_routes - allowed_routes)}\n"
+        f"Extra in browser error route allowlist: {sorted(allowed_routes - page_routes)}"
+    )
 
 
 @pytest.mark.parametrize(("page", "template"), [
