@@ -48,7 +48,7 @@ from app.core.rate_limit import AUTH_LIMIT, LOGIN_LIMIT, _get_client_ip, limiter
 from app.core.tokens import InvalidToken, TokenType, decode_token
 from app.db.database import get_db
 from app.models.domain import SessionRevocationReason, User
-from app.schemas.auth import DemoAvailability, Principal
+from app.schemas.auth import AuthModeResponse, DemoAvailability, Principal
 from app.schemas.auth_credentials import LoginRequest
 from app.services.sessions import (
     SessionError,
@@ -83,6 +83,13 @@ def _rehash_password_if_needed(user: User, raw_password: str) -> None:
             MIN_PASSWORD_LENGTH,
             user.id,
         )
+
+
+@router.get("/auth/mode", response_model=AuthModeResponse)
+@limiter.limit(AUTH_LIMIT)
+def read_auth_mode(request: Request) -> AuthModeResponse:
+    """Return the deployment's authentication mode for clients before sign-in."""
+    return AuthModeResponse(mode=get_auth_mode())
 
 
 @router.get("/auth/me", response_model=Principal)

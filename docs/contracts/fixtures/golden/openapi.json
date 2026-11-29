@@ -3271,6 +3271,29 @@
         "title": "AuditLogListResponse",
         "type": "object"
       },
+      "AuthMode": {
+        "description": "Supported authentication modes.",
+        "enum": [
+          "api_key",
+          "jwt",
+          "disabled"
+        ],
+        "title": "AuthMode",
+        "type": "string"
+      },
+      "AuthModeResponse": {
+        "description": "Authentication mode configured for this deployment.",
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/AuthMode"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "title": "AuthModeResponse",
+        "type": "object"
+      },
       "BatchFileRead": {
         "additionalProperties": false,
         "description": "One file of a batch: where it goes, its status, its run and job, and why it stopped.",
@@ -37119,6 +37142,38 @@
           }
         },
         "summary": "Get Current Principal",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/mode": {
+      "get": {
+        "description": "Return the deployment's authentication mode for clients before sign-in.",
+        "operationId": "read_auth_mode_api_auth_mode_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthModeResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnprocessableContent"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Auth Mode",
         "tags": [
           "auth"
         ]
