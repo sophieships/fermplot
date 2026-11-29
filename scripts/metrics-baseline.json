@@ -20,6 +20,6 @@
   "importlinter_ignores": 35,
   "session_commit_allowlist": 43,
   "depcruise_ignores": 9,
-  "ruff_ann_ignores": 29
+  "ruff_ann_ignores": 0
  }
 }

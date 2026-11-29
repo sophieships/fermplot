@@ -1,11 +1,12 @@
 """Bounded immutable response history with exact science and separate runtime changes."""
 
 import json
+from collections.abc import Sequence
 from uuid import UUID
 
 from fastapi import HTTPException
-from pydantic import ValidationError
-from sqlalchemy import Text, and_, cast, func, or_, select
+from pydantic import BaseModel, JsonValue, ValidationError
+from sqlalchemy import Row, Select, Text, and_, cast, func, or_, select
 from sqlalchemy.orm import Session
 from sqlalchemy.dialects.postgresql import aggregate_order_by
 
@@ -38,7 +39,7 @@ from app.schemas.response_history import (
     ResponsePublication,
 )
 from app.schemas.rate_interval import rate_interval
-from app.schemas.retained_inputs import RetainedManifestContext, RetainedScalarResult
+from app.schemas.retained_inputs import RetainedManifestContext, RetainedScalarResult, RetainedUnit
 from app.services.experiment_responses import latest_spec_versions
 from app.services.experiments import visible_experiment
 from app.services.pilot_catalogue_plans import active_plan
@@ -83,7 +84,9 @@ def check_history_visibility(
         raise workspace_not_found()
 
 
-def _query(workspace_id, experiment_id, response_id, run_id):
+def _query(
+    workspace_id: UUID, experiment_id: UUID, response_id: UUID, run_id: UUID,
+) -> Select[tuple[object, ...]]:
     job, execution, result = ResponseJob, AnalysisRun, AnalysisResult
     manifest, version = ScientificInputManifest, ExperimentResponseSpecVersion
     chunk, blob, source = ScientificManifestChunk, ScientificBlob, ScientificManifestSource
@@ -133,23 +136,25 @@ def _query(workspace_id, experiment_id, response_id, run_id):
     )
 
 
-def _bounded_rows(db, statement):
+def _bounded_rows[Columns: tuple[object, ...]](
+    db: Session, statement: Select[Columns],
+) -> Sequence[Row[Columns]]:
     selected = statement.subquery()
-    size = db.scalar(select(func.coalesce(
+    size = db.execute(select(func.coalesce(
         func.sum(func.octet_length(cast(func.to_jsonb(selected.table_valued()), Text))), 0,
-    )).select_from(selected))
+    )).select_from(selected)).scalar_one()
     if size > HISTORY_BYTES:
         raise HTTPException(413, detail={"code": "response_history_too_large"}, headers=NO_STORE)
     return db.execute(statement).all()
 
 
-def _bounded_response(value):
+def _bounded_response[Model: BaseModel](value: Model) -> Model:
     if len(value.model_dump_json().encode()) > HISTORY_BYTES:
         raise HTTPException(413, detail={"code": "response_history_too_large"}, headers=NO_STORE)
     return value
 
 
-def _consumed_units(context):
+def _consumed_units(context: RetainedManifestContext) -> list[RetainedUnit]:
     units = {unit.id: unit for unit in context.units}
     consumed = set()
     roots = [context.spec.output.unit_id, context.plan.consumed_approval.canonical_unit_id]
@@ -164,7 +169,10 @@ def _consumed_units(context):
     return [units[identity] for identity in sorted(consumed)]
 
 
-def _entry(row, *, workspace_id, run_id, published):
+def _entry(
+    row: Row[tuple[object, ...]], *, workspace_id: UUID, run_id: UUID,
+    published: dict[UUID, ResponsePublication],
+) -> ResponseHistoryEntry:
     try:
         context = RetainedManifestContext.model_validate_json(json.dumps(row.context))
         scalar = RetainedScalarResult.model_validate_json(json.dumps(row.scalar_outputs))
@@ -223,7 +231,9 @@ def _entry(row, *, workspace_id, run_id, published):
     )
 
 
-def _published(db, workspace_id, response_id, run_id) -> dict[UUID, ResponsePublication]:
+def _published(
+    db: Session, workspace_id: UUID, response_id: UUID, run_id: UUID,
+) -> dict[UUID, ResponsePublication]:
     """Judge the cell's published result exactly as the study matrix judges it."""
     published = published_results(db, workspace_id, [response_id], [run_id]).get(
         (response_id, run_id)
@@ -266,7 +276,7 @@ def read_response_history(
     ))
 
 
-def _changes(before, after, path):
+def _changes(before: JsonValue, after: JsonValue, path: str) -> list[ResponseFieldChange]:
     if isinstance(before, dict) and isinstance(after, dict):
         if before.keys() != after.keys():
             return [ResponseFieldChange(path=path, before=before, after=after)]

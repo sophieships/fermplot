@@ -1515,12 +1515,6 @@
     ],
     "app/services/prepared_study.py": [
       {
-        "rule": "unsupported-operator",
-        "startColumn": 29,
-        "endColumn": 56,
-        "lineCount": 1
-      },
-      {
         "rule": "invalid-argument-type",
         "startColumn": 55,
         "endColumn": 68,
@@ -1680,20 +1674,6 @@
         "rule": "invalid-argument-type",
         "startColumn": 8,
         "endColumn": 35,
-        "lineCount": 1
-      }
-    ],
-    "app/services/run_temporal_boundaries.py": [
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 37,
-        "endColumn": 57,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 56,
-        "endColumn": 76,
         "lineCount": 1
       }
     ],
@@ -2006,14 +1986,6 @@
         "rule": "invalid-argument-type",
         "startColumn": 20,
         "endColumn": 34,
-        "lineCount": 1
-      }
-    ],
-    "app/services/study_summary.py": [
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 28,
-        "endColumn": 45,
         "lineCount": 1
       }
     ],

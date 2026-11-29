@@ -100,7 +100,9 @@ def _visible_run(db: Session, workspace_id: UUID, experiment_id: UUID, run_id: U
         raise NotVisible()
 
 
-def _visible_instance(db: Session, model, identity: UUID, run_id: UUID) -> None:
+def _visible_instance(
+    db: Session, model: type[Acquisition | ProcessPhase | RunEvent], identity: UUID, run_id: UUID,
+) -> None:
     if db.scalar(select(model.id).where(model.id == identity, model.run_id == run_id)) is None:
         raise NotVisible()
 

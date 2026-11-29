@@ -8,15 +8,16 @@ import logging
 import re
 import tempfile
 import zipfile
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Buffer, Iterable, Iterator, Sequence, Sized
 from dataclasses import dataclass
 from pathlib import Path
 from time import monotonic
-from typing import Any
+from typing import IO, Any, Literal, cast as type_cast, overload
 
 import numpy as np
-from sqlalchemy import DateTime, String, and_, cast, false, func, or_, tuple_
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy import ColumnElement, DateTime, String, and_, cast, false, func, or_, tuple_
+from sqlalchemy.orm import InstrumentedAttribute, Query, Session, aliased
+from sqlalchemy.orm.query import RowReturningQuery
 
 from app.core.authorization import active_workspace
 from app.core.clock import utc_now
@@ -222,15 +223,15 @@ class SourceChecksumMismatch(Exception):
 
 
 class _BudgetedMember(io.RawIOBase):
-    def __init__(self, member, budget: _ChunkedBuffer) -> None:
+    def __init__(self, member: IO[bytes], budget: _ChunkedBuffer) -> None:
         self.member = member
         self.budget = budget
 
     def writable(self) -> bool:
         return True
 
-    def write(self, data) -> int:
-        self.budget.consume_member(len(data))
+    def write(self, data: Buffer) -> int:
+        self.budget.consume_member(len(type_cast(Sized, data)))
         return self.member.write(data)
 
     def close(self) -> None:
@@ -239,13 +240,29 @@ class _BudgetedMember(io.RawIOBase):
 
 
 class _BudgetedArchive(zipfile.ZipFile):
-    def __init__(self, budget, *args, **kwargs):
+    def __init__(
+        self,
+        budget: _ChunkedBuffer,
+        mode: Literal["r", "w", "x", "a"] = "r",
+        compression: int = zipfile.ZIP_STORED,
+        allowZip64: bool = True,
+        compresslevel: int | None = None,
+        *,
+        strict_timestamps: bool = True,
+        metadata_encoding: str | None = None,
+    ) -> None:
         self.budget = budget
-        super().__init__(budget, *args, **kwargs)
+        super().__init__(
+            type_cast(IO[bytes], budget), mode, compression, allowZip64, compresslevel,
+            strict_timestamps=strict_timestamps, metadata_encoding=metadata_encoding,
+        )
 
-    def open(self, name, mode="r", pwd=None, *, force_zip64=False):
+    def open(
+        self, name: str | zipfile.ZipInfo, mode: Literal["r", "w"] = "r",
+        pwd: bytes | None = None, *, force_zip64: bool = False,
+    ) -> IO[bytes]:
         member = super().open(name, mode, pwd, force_zip64=force_zip64)
-        return _BudgetedMember(member, self.budget) if mode == "w" else member
+        return type_cast(IO[bytes], _BudgetedMember(member, self.budget)) if mode == "w" else member
 
 
 def prepare_run_bundle(db: Session, actor: Principal, run: Run, include: frozenset[str]) -> Path:
@@ -686,7 +703,26 @@ def _channel_columns(stored: StoredChannel, catalog: str, view: SeriesView) -> t
     )
 
 
-def _keyset_rows(query, *keys):
+type _KeysetColumn = ColumnElement[object] | InstrumentedAttribute[object]
+
+
+@overload
+def _keyset_rows[Columns: tuple[object, ...]](
+    query: RowReturningQuery[Columns], *keys: _KeysetColumn,
+) -> Iterator[Columns]: ...
+
+
+@overload
+def _keyset_rows[Model: RunEvent | ProcessPhase | CurationAction | AuditLog](
+    query: Query[Model], *keys: _KeysetColumn,
+) -> Iterator[Model]: ...
+
+
+def _keyset_rows(
+    query: Query[RunEvent | ProcessPhase | CurationAction | AuditLog]
+    | RowReturningQuery[tuple[object, ...]],
+    *keys: _KeysetColumn,
+) -> Iterator[RunEvent | ProcessPhase | CurationAction | AuditLog | tuple[object, ...]]:
     single = query.is_single_entity
     # Text transport preserves PostgreSQL timestamp infinities outside Python's datetime range.
     columns = [cast(key, String) if isinstance(key.type, DateTime) else key for key in keys]
@@ -707,7 +743,7 @@ def _keyset_rows(query, *keys):
         ]
 
 
-def _assay_projection():
+def _assay_projection() -> ColumnElement[bool]:
     return or_(
         AssayResult.measurement_id.isnot(None),
         and_(

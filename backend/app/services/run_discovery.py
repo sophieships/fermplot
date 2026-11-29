@@ -4,12 +4,19 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal
 from uuid import UUID
 
+from pydantic import JsonValue
 from sqlalchemy import (
     BigInteger,
+    ColumnElement,
+    CTE,
     Float,
     Numeric,
+    Row,
+    SQLColumnExpression,
+    Select,
     String,
     and_,
     case,
@@ -24,7 +31,9 @@ from sqlalchemy import (
     type_coerce,
 )
 from sqlalchemy.dialects.postgresql import JSON, JSONB, JSONPATH
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Query, Session
+from sqlalchemy.types import TypeEngine
+from sqlalchemy.sql.elements import Case, TypeCoerce
 
 from app.core.authorization import scope_workspace_query
 from app.core.duplicate_timestamps import DUPLICATE_TIME_DETAIL_LIMIT
@@ -164,13 +173,17 @@ def validate_run_discovery_filters(
     )
 
 
-def _metadata_value(metadata, field: str):
+def _metadata_value(
+    metadata: SQLColumnExpression[JsonValue], field: str,
+) -> TypeCoerce[JsonValue]:
     # Read as JSON so the key renders as `->`: the runs metadata indexes are built on the
     # arrow form, and the planner does not match the JSONB subscript form to them.
     return type_coerce(type_coerce(metadata, JSON)[field], JSONB)
 
 
-def _metadata_text_expression(metadata, field: str):
+def _metadata_text_expression(
+    metadata: SQLColumnExpression[JsonValue], field: str,
+) -> Case[str | None]:
     text_value = metadata[field].astext
     return case(
         (
@@ -184,11 +197,13 @@ def _metadata_text_expression(metadata, field: str):
     )
 
 
-def _metadata_text(field: str):
+def _metadata_text(field: str) -> Case[str | None]:
     return _metadata_text_expression(Run.run_metadata, field)
 
 
-def _metadata_number_expression(metadata, field: str, numeric_type):
+def _metadata_number_expression[Number: int | float | Decimal](
+    metadata: SQLColumnExpression[JsonValue], field: str, numeric_type: type[TypeEngine[Number]],
+) -> Case[Number | None]:
     text_value = metadata[field].astext
     valid = func.jsonb_typeof(_metadata_value(metadata, field)) == "number"
     if field == "scale_l":
@@ -213,11 +228,13 @@ def _metadata_number_expression(metadata, field: str, numeric_type):
     )
 
 
-def _metadata_number(field: str, numeric_type):
+def _metadata_number[Number: int | float | Decimal](
+    field: str, numeric_type: type[TypeEngine[Number]],
+) -> Case[Number | None]:
     return _metadata_number_expression(Run.run_metadata, field, numeric_type)
 
 
-def _valid_string_array(value):
+def _valid_string_array(value: SQLColumnExpression[JsonValue]) -> ColumnElement[bool]:
     return and_(
         func.jsonb_typeof(value) == "array",
         not_(
@@ -232,7 +249,7 @@ def _valid_string_array(value):
     )
 
 
-def _metadata_tags_expression(metadata):
+def _metadata_tags_expression(metadata: SQLColumnExpression[JsonValue]) -> Case[list[str] | None]:
     tags = metadata["tags"]
     return case(
         (_valid_string_array(tags), tags),
@@ -240,11 +257,13 @@ def _metadata_tags_expression(metadata):
     )
 
 
-def _metadata_tags():
+def _metadata_tags() -> Case[list[str] | None]:
     return _metadata_tags_expression(Run.run_metadata)
 
 
-def apply_run_discovery_filters(query, filters: RunDiscoveryFilters):
+def apply_run_discovery_filters[Statement: Query[object] | Select[tuple[object, ...]]](
+    query: Statement, filters: RunDiscoveryFilters,
+) -> Statement:
     """Narrow a run query to the runs the filters select."""
     if filters.ids:
         query = query.filter(Run.id.in_(filters.ids))
@@ -325,7 +344,7 @@ def run_sort_criteria(sort: RunSortField, order: RunSortOrder) -> list:
     return [nullslast(directed), Run.id.desc()]
 
 
-def run_summary_query(db: Session):
+def run_summary_query(db: Session) -> Query[Row[tuple[object, ...]]]:
     """Run-list rows with validated JSONB metadata fields and the experiment's name."""
     return db.query(
         Run.id.label("id"),
@@ -351,7 +370,12 @@ def run_summary_query(db: Session):
     )
 
 
-def facet_statements(filtered_runs):
+type _FacetStatement = (
+    Select[tuple[str, str, int, bool]] | Select[tuple[str, str | None, int, bool]]
+)
+
+
+def facet_statements(filtered_runs: CTE) -> list[_FacetStatement]:
     """One grouped count and one missing count per facet field over the filtered runs."""
     statements = []
     metadata = filtered_runs.c.metadata

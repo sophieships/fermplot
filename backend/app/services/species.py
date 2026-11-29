@@ -8,7 +8,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from fastapi.encoders import jsonable_encoder
-from sqlalchemy import delete, exists, func, or_, select
+from sqlalchemy import ColumnElement, delete, exists, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.composition import Formula, degree_of_reduction, molar_mass, species_fraction
@@ -69,7 +69,7 @@ def snapshot(row: Species, parts: Parts) -> dict[str, object]:
     return jsonable_encoder(state)
 
 
-def name_matches(name: str):
+def name_matches(name: str) -> ColumnElement[bool]:
     """Return the condition that matches a row by its code, name or an alternative name.
 
     Both sides are case-folded in SQL, as the unique index on ``lower(name)`` is.

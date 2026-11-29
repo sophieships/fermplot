@@ -17,7 +17,8 @@ from time import monotonic
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import func, select, text
+from pydantic import BaseModel
+from sqlalchemy import SQLColumnExpression, func, select, text
 from sqlalchemy.orm import Session
 
 from app.core.clock import utc_now
@@ -60,7 +61,7 @@ MEMBERSHIP_BATCH = 500
 DEFAULT_ALLOWANCE_ENV = "RETAINED_DEFAULT_WORKSPACE_ALLOWANCE_BYTES"
 
 
-def document_digest(document) -> str:
+def document_digest(document: BaseModel) -> str:
     """Content identity of one measurement, plan or result document."""
     return readiness_digest(document.model_dump(mode="json"))
 
@@ -141,7 +142,10 @@ def _reservation_totals(db: Session, workspace_id: UUID | None) -> ReservationTo
     )
 
 
-def _count_and_sum(db: Session, model, column, workspace_id: UUID | None) -> tuple[int, int]:
+def _count_and_sum(
+    db: Session, model: type[ScientificBlob | UploadedFile | ArtifactMaterialization],
+    column: SQLColumnExpression[int | None], workspace_id: UUID | None,
+) -> tuple[int, int]:
     scope = [] if workspace_id is None else [model.workspace_id == workspace_id]
     row = db.execute(
         select(func.count(), func.coalesce(func.sum(column), 0)).where(*scope)
@@ -149,7 +153,12 @@ def _count_and_sum(db: Session, model, column, workspace_id: UUID | None) -> tup
     return row[0], int(row[1])
 
 
-def _count(db: Session, model, workspace_id: UUID | None = None) -> int:
+def _count(
+    db: Session,
+    model: type[ScientificInputManifest | ScientificManifestChunk | ScientificManifestSource
+                | ScientificStorageBudget],
+    workspace_id: UUID | None = None,
+) -> int:
     scope = [] if workspace_id is None else [model.workspace_id == workspace_id]
     return db.execute(select(func.count()).select_from(model).where(*scope)).scalar_one()
 

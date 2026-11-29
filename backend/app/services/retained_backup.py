@@ -23,7 +23,7 @@ from uuid import UUID
 
 from sqlalchemy import func, select, text
 from sqlalchemy.engine import URL
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import DeclarativeBase, Session
 
 from app.core.clock import utc_now
 from app.core.digests import ASCII_COMPACT, Sha256Stream, canonical_bytes
@@ -88,7 +88,7 @@ class CopiedFile:
     expected_sha256: str | None
 
 
-def _count(db: Session, model) -> int:
+def _count(db: Session, model: type[DeclarativeBase]) -> int:
     return db.execute(select(func.count()).select_from(model)).scalar_one()
 
 

@@ -1,24 +1,31 @@
 """Canonical numerical dependency identities for response admission and freshness."""
 
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy import and_, select
+from pydantic import JsonValue
+from sqlalchemy import Row, RowMapping, and_, select
 from sqlalchemy.orm import Session
 
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_digest
 from app.core.job_status import JOB_TERMINAL
 from app.models.domain import (
+    ActivePilotCataloguePlan,
+    Experiment,
+    ExperimentReferenceRun,
     ExperimentResponseResult,
     Job,
+    PilotCatalogueRegistration,
     ResponseJob,
     ScientificInputManifest,
+    experiment_editable,
 )
 from app.schemas.common import ClosedStrict, Digest, Revision
-from app.schemas.prepared_study import FreshnessReason
+from app.schemas.prepared_study import FreshnessReason, PreparedResponse, PreparedSpec
 from app.schemas.scientific_specs import MethodName
 from app.services import retained_execution, scientific_methods
+from app.services.pilot_catalogue_plans import current_schema, plan_admission_refusal
 
 
 @dataclass(frozen=True)
@@ -111,6 +118,56 @@ def current_response_dependencies(
         evaluator_implementation_digest=scientific_methods.IMPLEMENTATION_DIGEST,
         resolver_implementation_digest=retained_execution.RESOLVER_IMPLEMENTATION_DIGEST,
     )
+
+
+def prepared_refresh_plan(db: Session) -> Row[tuple[UUID, str, int, JsonValue]] | None:
+    """Load the active plan identity and the document needed for response admission."""
+    plan = db.execute(
+        select(PilotCatalogueRegistration.id, PilotCatalogueRegistration.plan_digest,
+               PilotCatalogueRegistration.catalogue_epoch, PilotCatalogueRegistration.plan)
+        .join(
+            ActivePilotCataloguePlan,
+            ActivePilotCataloguePlan.registration_id == PilotCatalogueRegistration.id,
+        )
+        .where(ActivePilotCataloguePlan.id == 1)
+    ).first()
+    if plan is not None and not current_schema(plan.plan):
+        plan = None
+    return plan
+
+
+def prepared_refresh_dependencies(
+    workspace_id: UUID,
+    experiment: Experiment,
+    runs: Sequence[RowMapping],
+    responses: Sequence[PreparedResponse],
+    specs: dict[UUID, PreparedSpec],
+    epoch: int,
+    plan: Row[tuple[UUID, str, int, JsonValue]] | None,
+    references: dict[UUID, ExperimentReferenceRun],
+) -> dict[tuple[UUID, UUID], ResponseDependencies]:
+    """Identify the refresh jobs a prepared cohort can admit for the active plan."""
+    if (not experiment_editable(experiment.status) or plan is None
+            or plan.catalogue_epoch != epoch):
+        return {}
+    result = {}
+    for response in responses:
+        spec = specs[response.id]
+        if plan_admission_refusal(
+            plan.plan, spec=spec.spec,
+        ) is not None:
+            continue
+        for run in runs:
+            reference = references.get(run["id"]) if run["membership"] == "reference" else None
+            if run["archived"] or (reference is not None and reference.removed_at is not None):
+                continue
+            result[run["id"], response.id] = current_response_dependencies(
+                workspace_id=workspace_id, experiment_id=experiment.id, run_id=run["id"],
+                response_id=response.id, spec_version_id=spec.id, spec_digest=spec.spec_digest,
+                method=spec.spec.calculation.method, run_data_revision=run["data_revision"],
+                catalogue_epoch=epoch, plan_registration_id=plan.id, plan_digest=plan.plan_digest,
+            )
+    return result
 
 
 @dataclass(frozen=True)

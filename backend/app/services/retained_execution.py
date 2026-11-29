@@ -6,15 +6,16 @@ import json
 import math
 import platform
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from time import monotonic
-from typing import Literal, Protocol
+from typing import Literal, Protocol, cast
 from uuid import UUID, uuid4
 
-from sqlalchemy import Connection, Engine, func, null, or_, select, text
+from pydantic import JsonValue
+from sqlalchemy import ColumnElement, Connection, Engine, func, null, or_, select, text
 from sqlalchemy.orm import Session, SessionTransaction
 
 from app.core.clock import clock_time
@@ -47,7 +48,7 @@ from app.models.domain import (
     UploadedFile,
 )
 from app.schemas.auth import Principal
-from app.schemas.catalogue_readiness import PilotCataloguePlan
+from app.schemas.catalogue_readiness import PilotCataloguePlan, RateApproval
 from app.schemas.retained_inputs import (
     ResolverReason,
     RetainedChunkReference,
@@ -214,7 +215,10 @@ class RetainedPublication:
 
 
 class _ChunkWriter:
-    def __init__(self, bind, actor, reservation, storage_root, checkpoint):
+    def __init__(
+        self, bind: Engine, actor: Principal, reservation: ScalarReservation,
+        storage_root: Path, checkpoint: Callable[[], None],
+    ) -> None:
         self.bind, self.actor, self.reservation = bind, actor, reservation
         self.storage_root, self.checkpoint = storage_root, checkpoint
         self.chunks: list[RetainedChunkReference] = []
@@ -237,12 +241,12 @@ class _ChunkWriter:
         self.count += 1
         return len(self.chunks)
 
-    def reserve(self, estimated_bytes):
+    def reserve(self, estimated_bytes: int) -> None:
         self.reservation.reserve(
             self.bind, self.actor, estimated_bytes, storage_root=self.storage_root
         )
 
-    def flush(self):
+    def flush(self) -> None:
         if self.kind is None or not self.buffer:
             return
         self.checkpoint()
@@ -274,7 +278,10 @@ RESOLVER_VERSION = 8
 RESOLVER_IMPLEMENTATION_DIGEST = version_digest("resolver", RESOLVER_VERSION)
 
 
-def _root_digest(context, chunks, sources) -> str:
+def _root_digest(
+    context: RetainedManifestContext, chunks: Sequence[RetainedChunkReference],
+    sources: Sequence[RetainedSourceReference],
+) -> str:
     return canonical_digest(
         {
             "schema_version": 1,
@@ -286,14 +293,20 @@ def _root_digest(context, chunks, sources) -> str:
     )
 
 
-def _bounded_facts(db, model, identity, *scope):
+def _bounded_facts(
+    db: Session, model: type[DataSource | UploadedFile], identity: UUID,
+    *scope: ColumnElement[bool],
+) -> dict[str, JsonValue] | None:
     value, size = bounded_json(func.to_jsonb(model.__table__.table_valued()))
     row = db.execute(select(value, size).where(model.id == identity, *scope)).first()
     if row is None:
         return None
     if row[1] > MAX_CHUNK_BYTES:
         raise RetainedStorageError("retained_record_limit")
-    return row[0]
+    return cast(dict[str, JsonValue], row[0])
+
+
+type _RetainedSourceRole = Literal["original_upload", "synthetic_truth"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -302,8 +315,8 @@ class _VerifiedSource:
 
     data_source_id: UUID
     uploaded_file_id: UUID | None
-    facts: dict
-    artifacts: tuple[tuple[str, str, RetainedFile], ...]
+    facts: dict[str, JsonValue]
+    artifacts: tuple[tuple[_RetainedSourceRole, str, RetainedFile], ...]
 
     @property
     def available(self) -> bool:
@@ -311,7 +324,10 @@ class _VerifiedSource:
         return self.facts["retained_state"] == "verified"
 
 
-def _verified_sources(db, identities, workspace_id, run_id, *, storage_root, checkpoint):
+def _verified_sources(
+    db: Session, identities: Sequence[UUID], workspace_id: UUID, run_id: UUID,
+    *, storage_root: Path, checkpoint: Callable[[], None],
+) -> Iterator[_VerifiedSource]:
     if len(identities) > 1024:
         raise RetainedStorageError("retained_source_limit")
     verified = 0
@@ -326,21 +342,27 @@ def _verified_sources(db, identities, workspace_id, run_id, *, storage_root, che
         )
         if source is None:
             raise workspace_not_found()
-        uploaded_id = UUID(source["uploaded_file_id"]) if source["uploaded_file_id"] else None
+        uploaded_file_id = cast(str | None, source["uploaded_file_id"])
+        uploaded_id = UUID(uploaded_file_id) if uploaded_file_id else None
         uploaded = (
             _bounded_facts(db, UploadedFile, uploaded_id, UploadedFile.workspace_id == workspace_id)
             if uploaded_id
             else None
         )
-        facts = {"source": source, "uploaded_file": uploaded, "retained_state": "verified"}
-        artifacts = []
+        facts: dict[str, JsonValue] = {
+            "source": source, "uploaded_file": uploaded, "retained_state": "verified",
+        }
+        artifacts: list[tuple[_RetainedSourceRole, str, str]] = []
         if not uploaded or not uploaded["file_path"] or not source["checksum"]:
             facts["retained_state"] = "retained_source_unavailable"
         else:
-            artifacts.append(("original_upload", uploaded["file_path"], source["checksum"]))
-            metadata = uploaded.get("upload_metadata") or {}
-            truth_path = metadata.get("synthetic_truth_path")
-            truth_digest = (metadata.get("manifest") or {}).get("truth_sha256")
+            artifacts.append((
+                "original_upload", cast(str, uploaded["file_path"]), cast(str, source["checksum"]),
+            ))
+            metadata = cast(dict[str, JsonValue], uploaded.get("upload_metadata") or {})
+            manifest = cast(dict[str, JsonValue], metadata.get("manifest") or {})
+            truth_path = cast(str | None, metadata.get("synthetic_truth_path"))
+            truth_digest = cast(str | None, manifest.get("truth_sha256"))
             if truth_path or truth_digest:
                 if not truth_path or not truth_digest:
                     facts["retained_state"] = "retained_source_unavailable"
@@ -371,8 +393,18 @@ def _verified_sources(db, identities, workspace_id, run_id, *, storage_root, che
         yield _VerifiedSource(identity, uploaded_id, facts, tuple(checked))
 
 
-def _provenance_scopes(inputs, workspace_id, run_id, source_ids):
-    scopes = [
+type _ProvenanceScope = tuple[
+    type[Acquisition | MetricMapping | CurationAction],
+    ColumnElement[bool],
+    Literal["acquisition", "normalization_mapping", "curation"],
+]
+
+
+def _provenance_scopes(
+    inputs: ChannelInputs | AssayInputs, workspace_id: UUID, run_id: UUID,
+    source_ids: Sequence[UUID],
+) -> list[_ProvenanceScope]:
+    scopes: list[_ProvenanceScope] = [
         (
             Acquisition,
             Acquisition.id.in_(inputs.acquisition_ids())
@@ -409,7 +441,10 @@ def _provenance_scopes(inputs, workspace_id, run_id, source_ids):
     return scopes
 
 
-def _provenance(db, scopes, writer, checkpoint):
+def _provenance(
+    db: Session, scopes: Sequence[_ProvenanceScope], writer: _ChunkWriter | None,
+    checkpoint: Callable[[], None],
+) -> None:
     for model, condition, category in scopes:
         value, size = bounded_json(func.to_jsonb(model.__table__.table_valued()))
         statement = (
@@ -504,7 +539,9 @@ class _StreamedSnapshot:
 
 
 @contextmanager
-def _scientific_snapshot(bind: Engine, guard: PreparationGuard, budget: SnapshotBudget):
+def _scientific_snapshot(
+    bind: Engine, guard: PreparationGuard, budget: SnapshotBudget,
+) -> Generator[Session]:
     """Open one read-only repeatable-read snapshot registered to ``guard`` under ``budget``."""
     try:
         with bind.connect().execution_options(isolation_level="REPEATABLE READ") as connection:
@@ -599,10 +636,11 @@ def _stream_scalar_snapshot(
             else None
         )
         for role, original, proof in source.artifacts:
+            uploaded_file_id = cast(UUID, source.uploaded_file_id)
             evidence.append(
                 ScalarSourceEvidence(
                     data_source_id=source.data_source_id,
-                    uploaded_file_id=source.uploaded_file_id,
+                    uploaded_file_id=uploaded_file_id,
                     role=role,
                     sha256=proof.sha256,
                     byte_length=proof.byte_length,
@@ -612,7 +650,7 @@ def _stream_scalar_snapshot(
                 references.append(
                     RetainedSourceReference(
                         data_source_id=source.data_source_id,
-                        uploaded_file_id=source.uploaded_file_id,
+                        uploaded_file_id=uploaded_file_id,
                         role=role,
                         original_storage_key=original,
                         storage_key=proof.storage_key,
@@ -643,7 +681,7 @@ def _stream_scalar_snapshot(
     counts = Counter()
     selected_count = 0
 
-    def observations():
+    def observations() -> Iterator[Observation]:
         nonlocal selected_count
         for record in inputs.records(
             RecordContext(acquisition, unresolved, spec, units, run, checkpoint)
@@ -697,8 +735,10 @@ def _stream_scalar_snapshot(
             )
         ),
         units=retained_units(units),
-        rate=RetainedRateContext(relation=rate_relation,
-                                 approval=matching_rate_approval(spec, approval))
+        rate=RetainedRateContext(
+            relation=rate_relation,
+            approval=cast(RateApproval, matching_rate_approval(spec, approval)),
+        )
         if spec.calculation.method == "rate:v1" and rate_relation is not None
         and matching_rate_approval(spec, approval) is not None else None,
         acquisition=acquisition,
@@ -738,7 +778,7 @@ def prepare_retained_scalar(
         assert_live_workspace_authority(authority_db, actor, "scientist")
     deadline = monotonic() + RETAINED_BUDGET.wall_seconds
 
-    def checkpoint():
+    def checkpoint() -> None:
         if monotonic() >= deadline:
             raise RetainedStorageError("retained_snapshot_timeout")
         attempt_guard.check_active()
@@ -795,7 +835,7 @@ def prepare_scalar_preview(
     with storage_transaction(bind) as authority_db:
         assert_live_workspace_authority(authority_db, actor, "scientist")
 
-    def checkpoint():
+    def checkpoint() -> None:
         if monotonic() >= deadline_monotonic:
             raise RetainedStorageError("retained_snapshot_timeout")
         preparation_guard.check_active()
