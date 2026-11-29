@@ -1,8 +1,10 @@
+import { runListItemFixture } from '@/__tests__/fixtures/run';
+import type { runsAPI } from '@/lib/api/endpoints/runs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { csvPlaces, fillRows, parseCsv } from '../batch-fill';
 
-const runs = vi.hoisted(() => ({ list: vi.fn() }));
+const runs = vi.hoisted(() => ({ list: vi.fn<typeof runsAPI.list>() }));
 const experiments = vi.hoisted(() => ({ list: vi.fn() }));
 const design = vi.hoisted(() => ({ units: vi.fn() }));
 vi.mock(
@@ -24,7 +26,7 @@ vi.mock(
     >
 );
 
-const RUN = { id: '44444444-4444-4444-8444-444444444444', name: 'F1' };
+const RUN = runListItemFixture({ id: '44444444-4444-4444-8444-444444444444', name: 'F1' });
 const STUDY = '55555555-5555-4555-8555-555555555555';
 const TAG = `"experiment:${STUDY}:3"`;
 const unit = (id: string, label: string) => ({ id, label, position: 1, retired_at: null });
@@ -35,7 +37,7 @@ beforeEach(() => {
     { ...RUN, id: STUDY, name: 'F2' },
     { ...RUN, name: 'F2' },
   ];
-  runs.list.mockResolvedValue({ runs: [RUN, ...twins], total: 3 });
+  runs.list.mockResolvedValue({ runs: [RUN, ...twins], total: 3, limit: 200, offset: 0 });
   experiments.list.mockResolvedValue({
     experiments: [
       { id: STUDY, name: 'Feed screen' },
@@ -95,7 +97,7 @@ describe('csvPlaces', () => {
     ]);
 
     expect(Object.fromEntries(places)).toEqual({
-      'a.csv': { kind: 'run', run: RUN },
+      'a.csv': { kind: 'run', run: { id: '44444444-4444-4444-8444-444444444444', name: 'F1' } },
       'b.csv': { kind: 'new', name: 'F9' },
       'c.csv': { kind: 'none' },
       'd.csv': {

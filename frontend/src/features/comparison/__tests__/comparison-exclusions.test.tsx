@@ -1,3 +1,4 @@
+import { comparisonResponseFixture } from '@/__tests__/fixtures/run';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
@@ -12,7 +13,7 @@ const RUN_NAMES = new Map([
 ]);
 
 function comparison(missingSeries: RunComparisonResponse['missing_series']): RunComparisonResponse {
-  return { missing_series: missingSeries } as unknown as RunComparisonResponse;
+  return comparisonResponseFixture({ missing_series: missingSeries });
 }
 
 describe('comparisonExclusions', () => {

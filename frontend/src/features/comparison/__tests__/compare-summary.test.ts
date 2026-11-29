@@ -507,9 +507,12 @@ it('records the displayed revision map and fingerprint in comparison exports and
     })
   );
   expect(new URL(url).searchParams.get('invalidated')).toBe('1');
-  expect(
-    parseComparisonSnapshot(new URL(url).searchParams.get('snapshot'))?.input_revisions
-  ).toEqual([
-    { run_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', data_revision: '9007199254740993' },
-  ]);
+  expect(parseComparisonSnapshot(new URL(url).searchParams.get('snapshot'))).toEqual({
+    series_representation: 'acquisition-v1',
+    catalog_fingerprint: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    fingerprint: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+    input_revisions: [
+      { run_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', data_revision: '9007199254740993' },
+    ],
+  });
 });

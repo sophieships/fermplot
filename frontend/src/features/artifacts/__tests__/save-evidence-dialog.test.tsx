@@ -2,7 +2,7 @@ import { runAcquisitionPageFixture } from '@/__tests__/fixtures/run';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { artifactFixture } from '@/__tests__/artifact-fixtures';
+import { artifactFixture, comparisonFromSeriesFixture } from '@/__tests__/artifact-fixtures';
 import {
   COMPARE_ALIGNMENTS,
   type CompareAlignment,
@@ -11,7 +11,7 @@ import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { APIError } from '@/lib/api/errors';
 import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
-import { runsAPI, type RunComparisonResponse } from '@/lib/api/endpoints/runs';
+import { runsAPI } from '@/lib/api/endpoints/runs';
 import { SeriesPayloadSchema } from '@/lib/validation/artifacts.schema';
 import { SaveEvidenceDialog } from '../components/save-evidence-dialog';
 import { compareEvidenceDraft } from '../lib/save-evidence';
@@ -70,11 +70,7 @@ const payload = SeriesPayloadSchema.parse(artifactFixture('timeseries-v1'));
 const runIds = payload.series.map((series) => series.run_id);
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
-const comparison = {
-  request: { run_ids: runIds, alignment: 'relative', max_points_per_series: 250 },
-  series: payload.series.map((series) => ({ descriptor: series.descriptor, downsampled: false })),
-  missing_series: [],
-} as unknown as RunComparisonResponse;
+const comparison = comparisonFromSeriesFixture(payload);
 
 function prepareInBackground(state: 'running' | 'succeeded') {
   api.create.mockResolvedValue(createReceipt('artifact_request'));

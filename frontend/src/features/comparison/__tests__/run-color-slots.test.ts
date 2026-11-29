@@ -1,4 +1,9 @@
 import {
+  comparisonRequestFixture,
+  comparisonResponseFixture,
+  runListItemFixture,
+} from '@/__tests__/fixtures/run';
+import {
   fixtureDescriptor,
   FIXTURE_ACQUISITION_ID,
   fixtureOrigin,
@@ -6,7 +11,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import { TEST_CHART_THEME } from '@/components/charts/__tests__/fixtures/chart-theme';
 import { buildMetricPanelOption, PANEL_WIDTH } from '@/components/charts/metric-panel-option';
-import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
+import type { RunComparisonSeries } from '@/lib/api/endpoints/runs';
 import { cohortPanels } from '../lib/compare-cohort';
 import {
   assignRunColorSlots,
@@ -62,7 +67,7 @@ describe('sameRunColorSlots', () => {
   });
 });
 
-function series(runId: string, variableName: string) {
+function series(runId: string, variableName: string): RunComparisonSeries {
   return {
     acquisition_id: FIXTURE_ACQUISITION_ID,
     descriptor: fixtureDescriptor(runId, { unit_symbol: 'AU' }),
@@ -72,6 +77,9 @@ function series(runId: string, variableName: string) {
     variable_display_name: variableName,
     unit: 'AU',
     downsampled: false,
+    original_point_count: 2,
+    frame: 'run_relative',
+    anchor_event_type: null,
     median_interval_hours: 1,
     gap_after: [false, false],
     observation_origins: [fixtureOrigin(), fixtureOrigin()],
@@ -82,19 +90,26 @@ function series(runId: string, variableName: string) {
   };
 }
 
-const COMPARISON = {
+const COMPARISON = comparisonResponseFixture({
   eligibility_exclusions: [],
-  request: { run_ids: [RUN_A, RUN_B], alignment: 'relative', max_points_per_series: 10 },
+  request: comparisonRequestFixture({ run_ids: [RUN_A, RUN_B], max_points_per_series: 10 }),
   runs: [
-    { id: RUN_A, name: 'Run A' },
-    { id: RUN_B, name: 'Run B' },
+    runListItemFixture({ id: RUN_A, name: 'Run A' }),
+    runListItemFixture({ id: RUN_B, name: 'Run B' }),
   ],
-  metrics: [{ variable_name: 'OD600', variable_display_name: 'OD600', units: ['AU'] }],
+  metrics: [
+    {
+      variable_name: 'OD600',
+      variable_display_name: 'OD600',
+      units: ['AU'],
+      run_ids: [RUN_A, RUN_B],
+      measurement_category: null,
+    },
+  ],
   series: [series(RUN_A, 'OD600'), series(RUN_B, 'OD600')],
-  alignment: { mode: 'relative', x_field: 'times', sparse: false, interpolation: 'none' },
   missing_series: [],
   warnings: [],
-} as unknown as RunComparisonResponse;
+});
 
 function panelsFor(runIds: string[], slots: ReadonlyMap<string, number>) {
   return cohortPanels({
@@ -240,7 +255,12 @@ describe('assignRunStyles', () => {
 
     expect(six.map((runId) => styles.get(runId)?.slot)).toEqual([0, 1, 2, 3, 4, 5]);
     expect(six.map((runId) => styles.get(runId)?.condition)).toEqual([
-      null, null, null, null, null, null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
     ]);
   });
 

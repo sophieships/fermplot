@@ -9,7 +9,6 @@ import type { ReactElement, ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import RunDetailPage from '@/app/(dashboard)/runs/[id]/page';
 import RunsView from '@/features/runs/runs-view';
-import type { RequestConfig } from '@/lib/api/types';
 import { preloadRunsTable } from '@/__tests__/runs-table-preload';
 
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
@@ -22,7 +21,7 @@ beforeEach(() => {
 });
 
 // Hoisted so the `vi.mock` factory below, which runs before this module's body, can see it.
-const mockRunsGet = vi.hoisted(() => vi.fn());
+const mockRunsGet = vi.hoisted(() => vi.fn<typeof runsAPI.get>());
 
 vi.mock(
   '@/lib/api/endpoints/runs',
@@ -31,15 +30,21 @@ vi.mock(
       runsAPI: {
         list: vi.fn(),
         facets: vi.fn(),
-        summary: vi.fn().mockResolvedValue({ sparkline_metric: null, columns: [], runs: [] }),
+        summary: vi
+          .fn<typeof runsAPI.summary>()
+          .mockResolvedValue({ sparkline_metric: null, columns: [], runs: [] }),
         get: mockRunsGet,
-        getConditional: vi.fn(async (id: string, _etag?: string, config?: RequestConfig) => ({
-          notModified: false as const,
+        getConditional: vi.fn<typeof runsAPI.getConditional>(async (id, _etag, config) => ({
+          notModified: false,
           data: await mockRunsGet(id, config),
           etag: null,
         })),
         getData: vi.fn(),
-        getEvents: vi.fn().mockResolvedValue({ events: [] }),
+        getEvents: vi.fn<typeof runsAPI.getEvents>(async (runId) => ({
+          run_id: runId,
+          events: [],
+          total: 0,
+        })),
       },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
 );

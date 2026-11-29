@@ -3,8 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { RunStatus } from '@/lib/run-status';
 import { APIError } from '@/lib/api/errors';
-import type { RequestConfig } from '@/lib/api/types';
-import type { RunDetail } from '@/lib/api/endpoints/runs';
+import type { runsAPI, RunDetail } from '@/lib/api/endpoints/runs';
 import RunDetailPage from '../page';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
@@ -13,10 +12,10 @@ import { openRun, renderPage } from '@/__tests__/run-detail-page';
 const runId = 'run-a';
 
 const state = vi.hoisted(() => ({
-  get: vi.fn(),
-  getEvents: vi.fn(),
+  get: vi.fn<typeof runsAPI.get>(),
+  getEvents: vi.fn<typeof runsAPI.getEvents>(),
   listAnalysisRuns: vi.fn(),
-  growthSuggestion: vi.fn(),
+  growthSuggestion: vi.fn<typeof runsAPI.growthSuggestion>(),
 }));
 
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
@@ -25,24 +24,32 @@ beforeEach(() => {
   openRun(runId);
 });
 
-vi.mock('@/lib/api/endpoints/runs', () => ({
-  runsAPI: {
-    get: state.get,
-    getConditional: vi.fn(async (id: string, _etag?: string, config?: RequestConfig) => ({
-      notModified: false as const,
-      data: await state.get(id, config),
-      etag: null,
-    })),
-    getEvents: state.getEvents,
-    growthSuggestion: state.growthSuggestion,
-    getData: vi.fn(() => new Promise<never>(() => {})),
-  },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
-vi.mock('@/lib/api/endpoints/analysis', () => ({
-  analysisAPI: {
-    list: state.listAnalysisRuns,
-  },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/analysis')>);
+vi.mock(
+  '@/lib/api/endpoints/runs',
+  () =>
+    ({
+      runsAPI: {
+        get: state.get,
+        getConditional: vi.fn<typeof runsAPI.getConditional>(async (id, _etag, config) => ({
+          notModified: false,
+          data: await state.get(id, config),
+          etag: null,
+        })),
+        getEvents: state.getEvents,
+        growthSuggestion: state.growthSuggestion,
+        getData: vi.fn<typeof runsAPI.getData>(() => new Promise(() => {})),
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
+);
+vi.mock(
+  '@/lib/api/endpoints/analysis',
+  () =>
+    ({
+      analysisAPI: {
+        list: state.listAnalysisRuns,
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/analysis')>
+);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
     scopeKey: 'principal:workspace',
@@ -223,6 +230,8 @@ describe('run detail tab addressing', () => {
         {
           id: 'event-1',
           event_type: 'Feed started',
+          description: null,
+          created_by: null,
           event_ts_utc: '2026-08-17T02:00:00Z',
           time_source: 'manual',
           created_at: '2026-08-17T02:00:00Z',
@@ -251,7 +260,12 @@ describe('run detail tab addressing', () => {
   it('names a study response calculation by its method on the overview line', async () => {
     state.listAnalysisRuns.mockResolvedValue({
       analysis_runs: [
-        { ...analysisRun(), analysis_type: 'scientific_scalar', method_version: 'min:v1', quality_filter: ['good'] },
+        {
+          ...analysisRun(),
+          analysis_type: 'scientific_scalar',
+          method_version: 'min:v1',
+          quality_filter: ['good'],
+        },
       ],
       total: 1,
       limit: 1,

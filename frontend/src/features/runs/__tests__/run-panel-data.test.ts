@@ -39,14 +39,25 @@ function variable(overrides: Partial<RunDataVariable> = {}): RunDataVariable {
     qualities: ['good', 'good', 'good'],
     median_interval_hours: 6,
     gap_after: [false, false, false],
+    gap_reasons: [null, null, null],
+    terminal_gap_reason: null,
+    original_point_count: 3,
+    downsampled: false,
     ...overrides,
-  } as RunDataVariable;
+  };
 }
 
 function response(overrides: Partial<RunDataResponse> = {}): RunDataResponse {
   return {
     ...fixtureRunReadFields,
     run_id: 'run-1',
+    catalog_fingerprint: 'a'.repeat(64),
+    data_revision: '0',
+    origin_ts_utc: null,
+    origin_kind: null,
+    quality_exclusions: [],
+    warnings: [],
+    downsampled: false,
     samples: [],
     assay_results: [],
     sample_total: 0,
@@ -60,7 +71,7 @@ function response(overrides: Partial<RunDataResponse> = {}): RunDataResponse {
     variables: [variable()],
     quality_filter: ['good', 'suspect'],
     ...overrides,
-  } as RunDataResponse;
+  };
 }
 
 describe('variableFlaggedPoints', () => {

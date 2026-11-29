@@ -1,3 +1,5 @@
+import { runListItemFixture } from '@/__tests__/fixtures/run';
+import type { runsAPI } from '@/lib/api/endpoints/runs';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
@@ -13,7 +15,7 @@ import type { LayoutFields } from '@/lib/validation/source-files.schema';
 import { LayoutReviewSplit } from '../layout-review-split';
 
 const api = vi.hoisted(() => ({ series: vi.fn(), split: vi.fn(), readSplit: vi.fn() }));
-const runs = vi.hoisted(() => ({ list: vi.fn() }));
+const runs = vi.hoisted(() => ({ list: vi.fn<typeof runsAPI.list>() }));
 const experiments = vi.hoisted(() => ({ list: vi.fn(), get: vi.fn() }));
 const design = vi.hoisted(() => ({ units: vi.fn() }));
 vi.mock(
@@ -145,7 +147,7 @@ it('shows the rows the server refuses on those rows until they change', async ()
 
 it('reads series into a run and a planned unit, and leaves the empty row out', async () => {
   runs.list.mockResolvedValue({
-    runs: [{ id: RUN, name: 'Batch 7', experiment_name: null }],
+    runs: [runListItemFixture({ id: RUN, name: 'Batch 7' })],
     total: 1,
     limit: 20,
     offset: 0,
