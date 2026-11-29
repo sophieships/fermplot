@@ -218,4 +218,4 @@ pattern = "pathNot"
 "Pull-request gate (static, selected tests, core set)" = 380
 
 [ci_budget.slot_wait_p95]
-"ci.yml" = 0
+"ci.yml" = 120
