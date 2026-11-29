@@ -64,9 +64,14 @@ needs fixing.
   Resolve overlapping edits against current main and rerun affected tests; keep
   independent work moving. When only CI or the train is running, end the turn; a
   comment from the train or a red `CI success` is yours to fix.
-- The self-hosted runners on the runner host are the only CI environment. Agents never
-  dispatch a workflow manually and never add a temporary workflow. The `CI_HOSTED`
+- The self-hosted runners on the runner host are the only CI environment. The `CI_HOSTED`
   repository variable moves CI to GitHub-hosted runners; only Sophie sets or deletes it.
+- To check a change to a workflow that PR CI does not run, an agent starts that workflow
+  by hand on its own PR branch, at most twice per change. Never on `main` or a `train/*`
+  branch, never a workflow that publishes, deploys or writes stored data, and never with
+  an input that selects GitHub-hosted runners. The merge check still comes from PR or
+  train CI. Every workflow file an agent adds is meant to merge; there are no temporary
+  workflows.
 - `scripts/metrics-baseline.json` only tightens (`make metrics-baseline`). CI refuses a
   pull request that loosens it unless it carries the `ratchet-loosen` label. The
   orchestrating session applies the label after reading the diff, never a sub-agent, and
