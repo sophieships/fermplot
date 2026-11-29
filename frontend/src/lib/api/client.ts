@@ -4,7 +4,7 @@ import { APIError, NetworkError, TimeoutError, ValidationError } from './errors'
 import { interceptors } from './interceptors';
 import type { RequestConfig } from './types';
 
-function combineSignals(
+export function combineSignals(
   ...signals: Array<AbortSignal | null | undefined>
 ): AbortSignal | undefined {
   const availableSignals = signals.filter(

@@ -138,7 +138,7 @@ export const runsAPI = {
         client.GET('/api/runs', {
           params: { query: params ? listQuery(params) : undefined },
         }),
-      config
+      { ...config, params: undefined }
     ),
 
   facets: (
@@ -150,7 +150,7 @@ export const runsAPI = {
         client.GET('/api/runs/facets', {
           params: { query: params ? listQuery(params) : undefined },
         }),
-      config
+      { ...config, params: undefined }
     ),
 
   summary: (params: RunsSummaryParams, config: RequestConfig = {}) =>
@@ -165,7 +165,7 @@ export const runsAPI = {
             },
           },
         }),
-      config
+      { ...config, params: undefined }
     ),
 
   compare: async (
@@ -217,7 +217,7 @@ export const runsAPI = {
             },
           },
         }),
-      config
+      { ...config, params: undefined }
     ),
 
   getEvents: (runId: string, config: RequestConfig = {}) =>
@@ -237,7 +237,7 @@ export const runsAPI = {
           cache: 'no-store',
           params: { path: { run_id: runId }, query: params },
         }),
-      config
+      { ...config, params: undefined }
     ),
 
   growthSuggestion: (
@@ -251,7 +251,7 @@ export const runsAPI = {
           cache: 'no-store',
           params: { path: { run_id: runId }, query: params },
         }),
-      config
+      { ...config, params: undefined }
     ),
 
   // `async`, like `compare`: a body `parseRequest` rejects must arrive as a rejection, not a
