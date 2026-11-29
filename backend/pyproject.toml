@@ -112,6 +112,7 @@ select = [
     "B", "PLE", "PLW", "ASYNC", "DTZ", "LOG", "ISC004", "RUF006", "RUF012",
     "S113", "S301", "S307", "S324", "S501", "S506", "S602", "S605", "S701",
     "PT011", "PT012", "PT017",
+    "ANN001", "ANN201", "ANN202", "ANN204", "ANN206",
 ]
 ignore = [
     "B008",  # FastAPI declares dependencies as call defaults
@@ -131,9 +132,10 @@ ignore = [
 convention = "google"
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["D", "E501", "TID251"]
+"tests/**" = ["D", "E501", "TID251", "ANN"]
 # Merged revisions are never edited, so their existing long lines cannot be wrapped.
-"alembic/**" = ["D", "E501", "TID251"]
+"alembic/**" = ["D", "E501", "TID251", "ANN"]
+"scripts/**" = ["ANN"]
 "app/api/endpoints/experiment_export.py" = ["TID251"]
 "app/api/endpoints/experiment_lifecycle.py" = ["TID251"]
 "app/api/endpoints/experiment_responses.py" = ["TID251"]

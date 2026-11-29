@@ -188,7 +188,7 @@ def classify_paths(paths: list[str]) -> tuple[LaneSelection, list[str]]:
             lanes.enable("backend", "docstyle", "docs_models")
         elif path.startswith((
             "backend/app/", "backend/alembic/versions/", "backend/tests/", "backend/scripts/"
-        )) or path in {"backend/pyproject.toml", "backend/ruff-clock.toml", "backend/ruff-ann.toml"}:
+        )) or path in {"backend/pyproject.toml", "backend/ruff-clock.toml"}:
             lanes.enable("backend", "docstyle")
         elif path.startswith(("backend/", "docker/backend/")):
             lanes.enable("backend")
