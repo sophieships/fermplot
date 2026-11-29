@@ -17,6 +17,7 @@ import {
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiClient } from '../../client';
 import { APIError, ValidationError } from '../../errors';
+import { interceptors } from '../../interceptors';
 import {
   runsAPI,
   type RunReceipt,
@@ -438,6 +439,60 @@ describe('runsAPI.get', () => {
 
   beforeEach(() => {
     mockFetch.mockReset();
+  });
+
+  it('propagates the same APIError that the interceptor annotated', async () => {
+    let mapped: Error | undefined;
+    const remove = interceptors.addErrorInterceptor((error) => {
+      mapped = error;
+      error.message = 'annotated by interceptor';
+      return error;
+    });
+    mockFetch.mockResolvedValueOnce(jsonResponse({ detail: 'Run not found' }, { status: 404 }));
+    try {
+      const result = runsAPI.get(runAId);
+      await expect(result).rejects.toThrow('annotated by interceptor');
+      await expect(result).rejects.toBe(mapped);
+      await expect(result).rejects.toMatchObject({
+        status: 404,
+        body: { detail: 'Run not found' },
+      });
+    } finally {
+      remove();
+    }
+  });
+
+  it('lets the retry policy recover from malformed JSON in a successful response', async () => {
+    mockFetch
+      .mockResolvedValueOnce(new Response('{', { headers: { 'Content-Type': 'application/json' } }))
+      .mockResolvedValueOnce(jsonResponse(runDetailResponse));
+    const shouldRetry = vi.fn(
+      (error: unknown, attempt: number) => error instanceof SyntaxError && attempt === 1
+    );
+
+    await expect(
+      runsAPI.get(runAId, { retry: { times: 2, delay: 0, shouldRetry } })
+    ).resolves.toMatchObject({ name: 'Run A', data_revision: '7' });
+    expect(shouldRetry).toHaveBeenCalledExactlyOnceWith(expect.any(SyntaxError), 1);
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('resolves to null for a 204', async () => {
+    mockFetch.mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+    await expect(runsAPI.get(runAId)).resolves.toBeNull();
+  });
+
+  it('returns text for a non-JSON 200', async () => {
+    mockFetch.mockResolvedValueOnce(new Response('run detail in plain text'));
+
+    await expect(runsAPI.get(runAId)).resolves.toBe('run detail in plain text');
+  });
+
+  it('returns empty text for a 304 from a plain GET', async () => {
+    mockFetch.mockResolvedValueOnce(new Response(null, { status: 304 }));
+
+    await expect(runsAPI.get(runAId)).resolves.toBe('');
   });
 
   it('throws APIError with the final problem after an eligible retry', async () => {
