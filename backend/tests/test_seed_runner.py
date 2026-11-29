@@ -9,11 +9,18 @@ from app.db.seeds import species as species_seed
 from app.db.seeds.metrics import get_metrics
 from app.db.seeds.runner import cli, seed_metrics
 from app.db.seeds.species import SEED, seed_rows
-from app.models.domain import AuditLog, MeasurementType, Species, SpeciesPart, SpeciesRevision
+from app.models.domain import AuditLog, MeasurementType, Species, SpeciesPart, SpeciesRevision, Unit
 from app.services.scientific_catalog import read_catalog_epoch
 from app.services.species import FIELDS
 from tests.factories.catalogue_metrics import catalog_state
 from tests.factories.platform_admins import commit_platform_admin
+from tests.unit_resolution_support import (
+    adopt_default_units,
+    create_run,
+    ingest,
+    normalized_rows,
+    prepare_ingest_env,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -76,6 +83,24 @@ def test_the_seed_inserts_every_seeded_metric_into_an_empty_catalog(requires_pos
         for metric in get_metrics()
     }
     assert catalog_state().revisions == ()
+
+
+def test_the_seeded_catalog_cannot_convert_dissolved_oxygen_from_mmhg_to_percent(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    api_key = prepare_ingest_env(monkeypatch, tmp_path)
+    adopt_default_units({"do": "%"})
+    run_id = create_run("Dissolved oxygen reported as pressure")
+    detail = ingest(
+        client, api_key, "oxygen-pressure.csv", "Time (h),DO (mmHg)\n0,40\n", run_id,
+    )
+    assert detail["status"] == "completed", detail
+
+    (row,) = normalized_rows(run_id, "DO (mmHg)")
+    with SessionLocal() as db:
+        percent_id = db.scalars(select(Unit.id).where(Unit.symbol == "%")).one()
+    percent_reading = row.value_numeric if row.unit_id == percent_id else None
+    assert percent_reading is None
 
 
 def test_a_dry_run_writes_nothing(requires_postgres):
