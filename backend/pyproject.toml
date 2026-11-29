@@ -61,6 +61,7 @@ mcp = [
 ]
 
 [tool.pytest.ini_options]
+strict = true
 markers = [
     "acceptance: curated local cross-feature acceptance profile",
     "core: invariants every pull-request gate runs (workspace visibility and ownership, same-workspace lineage); see scripts/test_changed.py",
@@ -74,6 +75,10 @@ markers = [
 testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
+
+[tool.coverage.run]
+branch = true
+source_pkgs = ["app"]
 
 [tool.ty.src]
 include = ["app"]

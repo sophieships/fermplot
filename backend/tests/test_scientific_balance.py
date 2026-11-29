@@ -107,7 +107,7 @@ def test_withdrawing_half_the_broth_inside_the_window_does_not_look_like_death()
     (lambda t: 2.0, lambda t: 0.2 * t, lambda t: math.exp((0.25 - 0.1) * t)),
     (lambda t: 1 + 0.2 * t, lambda t: 0.1 * t,
      lambda t: math.exp(0.25 * t) * (1 + 0.2 * t) ** -1.5),
-])
+], ids=["constant-volume", "increasing-volume"])
 def test_growth_on_amounts_is_exact_under_feed_and_continuous_sampling(volume, sampled, concentration):
     result = _evaluate(GROWTH, _vessel(volume, sampled) | {"concentration": _points(HOURS, concentration)})
     assert _value(result) == pytest.approx(0.25, rel=1e-12)
