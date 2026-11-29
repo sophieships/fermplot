@@ -293,7 +293,7 @@ jobs:
 
       - name: Plain-language documents
         working-directory: .
-        run: python3 scripts/check_doc_style.py
+        run: make ci-doc-style
 
       # --- Sphinx documentation (main only) -----------------------------------------
       - name: Install Graphviz (hosted runners only; preinstalled on self-hosted)

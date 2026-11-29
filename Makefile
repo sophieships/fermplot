@@ -29,6 +29,7 @@ help:
 	@echo "  make ci-frontend-test      Just Vitest (CI_VITEST_WORKERS=4)"
 	@echo "  make ci-frontend-build     Just the production build"
 	@echo "  make ci-conflict-markers   Refuse committed merge-conflict markers"
+	@echo "  make ci-doc-style          Check plain-language documentation"
 	@echo "  make ci-docs               Build Sphinx docs"
 	@echo "  make ci-integration        Run Postgres-backed backend checks (needs the compose db on 5532;"
 	@echo "                             TEST_DATABASE_URL / TEST_MIGRATION_DATABASE_URL default to a checkout-owned database)"

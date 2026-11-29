@@ -103,7 +103,24 @@ def test_a_dated_heading_fails(tmp_path: Path) -> None:
     assert "docs/adr/0042-one-vessel.md:3: heading holds a date or says amendment" in result.stdout
 
 
-def test_a_docs_only_pull_request_runs_the_check() -> None:
-    lanes, _, _, _ = test_changed.gate_plan(["docs/adr/0006-run-lifecycle.md"], {}, {})
+def test_a_docs_only_change_with_a_style_fault_fails_the_gate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    document = tmp_path / "docs/glossary/species-balances.md"
+    document.parent.mkdir(parents=True)
+    document.write_text("The sample is weighed at noon.\n")
 
-    assert "ci-doc-style" in lanes
+    def run_doc_lane(command, *, cwd, env):
+        if "ci-doc-style" not in command:
+            return 0
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT), "--root", str(tmp_path)],
+            cwd=cwd, env=env, capture_output=True, check=False, text=True,
+        )
+        print(result.stdout, end="")
+        return result.returncode
+
+    monkeypatch.setattr(test_changed, "run", run_doc_lane)
+
+    assert test_changed.gate([str(document.relative_to(tmp_path))], dry_run=False) == 1
+    assert 'docs/glossary/species-balances.md:1: passive, name the actor: "is weighed"' in capsys.readouterr().out
