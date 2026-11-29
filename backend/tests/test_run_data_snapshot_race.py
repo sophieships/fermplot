@@ -17,6 +17,7 @@ from app.api.endpoints import runs as runs_endpoint
 from app.services import series_queries
 from app.core.authorization import active_workspace
 from app.db import database as database_module
+from app.db import transaction_budget as budget_module
 from app.db.database import ScientificReadUnavailable, scientific_read_session
 from app.schemas.runs import RunComparisonRequest
 from app.models.domain import Sample, RunEvent, ProcessPhase, Measurement, MeasurementType, Run, Unit
@@ -46,10 +47,16 @@ def test_scientific_budget_settings_do_not_become_server_cursor_queries(guarded_
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("statement_ms,total_ms,delays", [(50, 500, [0.15]), (500, 250, [0.15, 0.15])])
+@pytest.mark.parametrize(
+    ("statement_ms", "total_ms", "elapsed"),
+    [(50, 500, None), (500, 250, 0.1875)],
+    ids=["statement-budget", "transaction-budget"],
+)
 def test_scientific_timeout_closes_snapshot_and_restores_reused_connection(
-    guarded_database, monkeypatch, statement_ms, total_ms, delays
+    guarded_database, monkeypatch, statement_ms, total_ms, elapsed
 ):
+    clock = [0.0]
+    monkeypatch.setattr(budget_module, "monotonic", lambda: clock[0])
     monkeypatch.setattr(database_module, "SCIENTIFIC_STATEMENT_TIMEOUT_MS", statement_ms)
     monkeypatch.setattr(database_module, "SCIENTIFIC_READ_TIMEOUT_MS", total_ms)
     engine = create_engine(guarded_database.database_url, pool_size=1, max_overflow=0)
@@ -58,14 +65,14 @@ def test_scientific_timeout_closes_snapshot_and_restores_reused_connection(
         with engine.connect() as connection:
             pid = connection.execute(text("SELECT pg_backend_pid()")).scalar_one()
             defaults = connection.execute(text("SELECT current_setting('statement_timeout'), current_setting('lock_timeout')")).one()
-        statement = text("SELECT pg_sleep(:delay)")
         with ExitStack() as snapshot:
             reader = snapshot.enter_context(scientific_read_session(engine))
-            for delay in delays[:-1]:
-                reader.execute(statement, {"delay": delay})
+            if elapsed is not None:
+                assert reader.scalar(text("SELECT 1")) == 1
+                clock[0] = elapsed
             with pytest.raises(ScientificReadUnavailable):
                 with snapshot.pop_all():
-                    reader.execute(statement, {"delay": delays[-1]})
+                    reader.execute(text("SELECT pg_sleep(0.15)"))
         with observer_engine.connect() as observer:
             assert observer.execute(text("SELECT xact_start IS NULL FROM pg_stat_activity WHERE pid = :pid"), {"pid": pid}).scalar_one()
         with engine.connect() as reused:
