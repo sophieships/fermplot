@@ -5,7 +5,7 @@ CSV exports, the backend ingests them into runs, and the frontend shows run list
 detail with time-series charts, run comparison, a metric library, curation, and offline
 sample/assay data.
 
-- Frontend: Next.js 15 (App Router), TypeScript strict, Tailwind CSS v4, shadcn/ui,
+- Frontend: Next.js 16 (App Router), TypeScript strict, Tailwind CSS v4, shadcn/ui,
   Apache ECharts, TanStack Table, Zod, Vitest.
 - Backend: FastAPI (Python 3.13), SQLAlchemy 2, Alembic, PostgreSQL 16, pandas/numpy/scipy.
 - Deployment: Docker Compose with nginx in front; `alpha.fermplot.com` runs the same images.

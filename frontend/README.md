@@ -1,6 +1,6 @@
 # Frontend
 
-Next.js 15 (App Router) in TypeScript strict mode. Tailwind CSS v4 with next-themes,
+Next.js 16 (App Router) in TypeScript strict mode. Tailwind CSS v4 with next-themes,
 shadcn/ui on Radix primitives, Apache ECharts (echarts-for-react), TanStack Table and
 Query, Zod for input validation and selected API responses, Vitest with happy-dom,
 Tabler and Lucide icons.

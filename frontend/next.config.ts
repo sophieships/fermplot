@@ -1,16 +1,12 @@
 import type { NextConfig } from 'next';
 
 const isDev = process.env.NODE_ENV === 'development';
-// scripts/ci_gate.py runs lint and typecheck as their own lane and sets CI_STATIC_CHECKED=1
-// so the build skips Next's repeat of them; nothing else sets it.
+// scripts/ci_gate.py sets CI_STATIC_CHECKED=1 when typechecking runs in its own lane.
 const staticChecked = process.env.CI_STATIC_CHECKED === '1';
 
 const nextConfig: NextConfig = {
   output: 'standalone',
   images: isDev ? { unoptimized: true } : undefined,
-  eslint: {
-    ignoreDuringBuilds: isDev || staticChecked,
-  },
   typescript: {
     ignoreBuildErrors: staticChecked,
   },
@@ -57,21 +53,6 @@ const nextConfig: NextConfig = {
         destination: `${target}/api/:path*`,
       },
     ];
-  },
-  // Next's default `ignored` is a RegExp that Webpack's array form cannot include, so
-  // replacing it drops the defaults; the first three globs restore them. Performance
-  // results excluded per #272.
-  webpack: (config) => {
-    config.watchOptions = {
-      ...config.watchOptions,
-      ignored: [
-        '**/node_modules/**',
-        '**/.git/**',
-        '**/.next/**',
-        '**/scripts/performance/results/**',
-      ],
-    };
-    return config;
   },
 };
 

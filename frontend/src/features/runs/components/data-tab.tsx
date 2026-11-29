@@ -191,11 +191,12 @@ export function DataTab({
     [selectedCodes, metrics]
   );
 
+  const origin = data?.origin_ts_utc;
   const originMs = useMemo(() => {
-    if (!data?.origin_ts_utc) return null;
-    const parsed = Date.parse(data.origin_ts_utc);
+    if (!origin) return null;
+    const parsed = Date.parse(origin);
     return Number.isFinite(parsed) ? parsed : null;
-  }, [data?.origin_ts_utc]);
+  }, [origin]);
 
   const assayOverlay = useMemo(
     () => assaySeriesForSnapshot(overlay.results, overlay.samples),
