@@ -23,7 +23,11 @@ from app.core.authorization import (
     require_workspace_scientist,
     require_workspace_viewer,
 )
-from app.core.commands import apply_receipt_headers, require_idempotency_key
+from app.core.commands import (
+    apply_receipt_headers,
+    optional_idempotency_key,
+    require_idempotency_key,
+)
 from app.kernel.wire import NO_STORE
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, limiter
@@ -51,10 +55,6 @@ from app.schemas.experiment_responses import (
 )
 from app.schemas.experiments import CommandReceiptRead
 from app.schemas.prepared_study import matrix_query_controls, PreparedSelection, PreparedStudy
-from app.schemas.response_history import ResponseHistoryPage, ResponseHistoryDiff
-from app.services.response_history import (
-    check_history_visibility, read_response_history, read_response_diff,
-)
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.command_receipts import CommandOutcome, CommandRequest
 
@@ -175,7 +175,7 @@ def get_responses(
     offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db),
-):
+) -> ResponseListResponse:
     """Read a bounded snapshot of responses with their active immutable spec versions."""
     workspace_id = experiment_read_headers(db, actor, experiment_id, response)
     query = db.query(ExperimentResponseDefinition).filter(
@@ -219,7 +219,7 @@ def put_responses(
     if_match: str | None = Header(None, alias="If-Match"),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
-):
+) -> CommandReceiptRead:
     """Upsert or retire responses atomically; a changed spec creates an immutable version."""
     values = body.model_dump(mode="json", exclude_unset=True)
     return experiment_command_response(
@@ -279,7 +279,7 @@ def post_recompute(
     if_match: str | None = Header(None, alias="If-Match"),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
-):
+) -> JobCommandReceiptRead:
     """Queue one job per selected pair without a live matching job, or refuse the whole request."""
     values = body.model_dump(mode="json")
     outcome = run_scoped_command(
@@ -321,7 +321,7 @@ def post_refresh(
     if_match: str | None = Header(None, alias="If-Match"),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
-):
+) -> JobCommandReceiptRead:
     """Queue only needed selected dependencies, without replacing authority or failed evidence."""
     values = body.model_dump(mode="json")
     outcome = run_scoped_command(
@@ -383,7 +383,7 @@ def get_response_jobs(
     offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db),
-):
+) -> ResponseJobListResponse:
     """Rediscover durable job state for a study, newest first, with a complete total."""
     workspace_id = active_workspace(actor).id
     visible_experiment(db, workspace_id, experiment_id)
@@ -422,7 +422,7 @@ def get_response_job(
     job_id: UUID,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db),
-):
+) -> ResponseJobRead:
     """Read one job's safe durable state and its control ETag."""
     subject, job = visible_job(db, active_workspace(actor).id, job_id)
     response.headers.update(NO_STORE)
@@ -441,11 +441,11 @@ def post_cancel(
     request: Request,
     response: Response,
     job_id: UUID,
-    key: str = Depends(require_idempotency_key),
+    key: str | None = Depends(optional_idempotency_key),
     if_match: str | None = Header(None, alias="If-Match"),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
-):
+) -> JobCommandReceiptRead:
     """Cancel a job at its expected control revision; a terminal job is a successful no-op."""
     outcome = run_scoped_command(
         request,
@@ -491,7 +491,7 @@ def get_experiment_matrix(
     value_filter: str | None = Query(None, max_length=512),
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db),
-):
+) -> PreparedStudy:
     """Read current study context and retained scalars without implicit computation."""
     response.headers.update(NO_STORE)
     try:
@@ -538,7 +538,7 @@ def get_experiment_summary(
     condition_kind: ConditionKindInput | None = None,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db),
-):
+) -> PreparedSummary:
     """Describe complete retained cohorts by block, with explicit objective and factor semantics."""
     response.headers.update(NO_STORE)
     try:
@@ -588,7 +588,7 @@ def get_experiment_effects(
     response_ids: list[UUID] | None = Query(None, min_length=1, max_length=12),
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db),
-):
+) -> StudyEffectsRead:
     """Fit the study effects model to each selected response, every active one by default."""
     response.headers.update(NO_STORE)
     try:
@@ -600,72 +600,3 @@ def get_experiment_effects(
     with private_refusals():
         return read_study_effects(db, active_workspace(actor).id, experiment_id, selection)
 
-
-def _history_visibility(
-    experiment_id: UUID,
-    response_id: UUID,
-    run_id: UUID,
-    actor: Principal = Depends(get_authorization_context),
-    db: Session = Depends(get_scientific_db),
-) -> None:
-    try:
-        check_history_visibility(db, active_workspace(actor).id, experiment_id, response_id, run_id)
-    except HTTPException as exc:
-        exc.headers = {**(exc.headers or {}), **NO_STORE}
-        raise
-
-
-@router.get(
-    "/experiments/{experiment_id}/responses/{response_id}/history",
-    response_model=ResponseHistoryPage,
-    operation_id="get_experiment_response_history",
-    dependencies=[Depends(_history_visibility), Depends(require_workspace_viewer)],
-)
-@limiter.limit(DATA_LIMIT)
-def get_response_history(
-    request: Request,
-    response: Response,
-    experiment_id: UUID,
-    response_id: UUID,
-    run_id: UUID,
-    limit: int = Query(20, ge=1, le=100),
-    offset: Offset = 0,
-    actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_scientific_db),
-):
-    """Read exact retained outcomes without touching input files or current scientific data."""
-    response.headers.update(NO_STORE)
-    return read_response_history(
-        db, active_workspace(actor).id, experiment_id, response_id, run_id,
-        limit=limit, offset=offset,
-    )
-
-
-@router.get(
-    "/experiments/{experiment_id}/responses/{response_id}/diff",
-    response_model=ResponseHistoryDiff,
-    operation_id="get_experiment_response_diff",
-    dependencies=[Depends(_history_visibility), Depends(require_workspace_viewer)],
-)
-@limiter.limit(DATA_LIMIT)
-def get_response_diff(
-    request: Request,
-    response: Response,
-    experiment_id: UUID,
-    response_id: UUID,
-    run_id: UUID,
-    from_execution_id: UUID,
-    to_execution_id: UUID,
-    actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_scientific_db),
-):
-    """Compare two exact scoped executions with scientific fields and runtime metadata separate."""
-    response.headers.update(NO_STORE)
-    try:
-        return read_response_diff(
-            db, active_workspace(actor).id, experiment_id, response_id, run_id,
-            from_execution_id=from_execution_id, to_execution_id=to_execution_id,
-        )
-    except HTTPException as exc:
-        exc.headers = {**(exc.headers or {}), **NO_STORE}
-        raise

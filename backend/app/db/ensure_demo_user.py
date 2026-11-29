@@ -161,16 +161,13 @@ def main() -> int:
     try:
         if args.deactivate:
             revoked = deactivate_demo_user(db, email=email)
-        else:
-            result = ensure_demo_user(db, email=email, workspace_slug=args.workspace_slug)
+            print(f"Deactivated {email}; revoked {revoked} live session(s).")
+            return 0
+        result = ensure_demo_user(db, email=email, workspace_slug=args.workspace_slug)
     except DemoUserError as exc:
         parser.error(str(exc))
     finally:
         db.close()
-
-    if args.deactivate:
-        print(f"Deactivated {email}; revoked {revoked} live session(s).")
-        return 0
 
     wrote = f"Wrote: {', '.join(result.changes)}. " if result.changes else "Nothing to do. "
     print(

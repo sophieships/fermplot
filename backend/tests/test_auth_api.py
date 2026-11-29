@@ -241,6 +241,25 @@ def test_require_auth_rejects_inactive_service_principal(
     assert exc_info.value.detail == "Principal deactivated"
 
 
+@pytest.mark.core
+@pytest.mark.parametrize(
+    ("mode", "env", "expected"),
+    [
+        ("api_key", "production", {"mode": "api_key"}),
+        ("jwt", "production", {"mode": "jwt"}),
+        ("disabled", "development", {"mode": "disabled"}),
+    ],
+)
+def test_get_auth_mode_works_before_sign_in(monkeypatch, api_client, mode, env, expected):
+    monkeypatch.setenv("AUTH_MODE", mode)
+    monkeypatch.setenv("ENV", env)
+
+    response = api_client().get("/api/auth/mode")
+
+    assert response.status_code == 200
+    assert response.json() == expected
+
+
 def test_get_auth_me_returns_resolved_principal(
     auth_client: TestClient,
     monkeypatch: pytest.MonkeyPatch,

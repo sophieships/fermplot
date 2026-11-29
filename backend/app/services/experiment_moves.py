@@ -1,5 +1,6 @@
 """Atomic reasoned moves retaining every source plan and binding interval."""
 
+from typing import cast
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
@@ -8,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.core.clock import database_now
 from app.core.authorization import workspace_not_found
-from app.core.commands import versioned_etag
+from app.kernel.wire import versioned_etag
 from app.core.run_status import ARCHIVED_RUN_STATUS, RunStatus
 from app.core.study_limits import PLANNING_LIMITS
 from app.models.domain import (
@@ -183,19 +184,20 @@ def move_executions(db: Session, context: CommandContext) -> CommandResult:
     change_ids = {key: uuid4() for key in parents}
     now = database_now(db)
     for run, previous, destination, reference in changes:
-        source_id = _json_value(run.experiment_id)
+        source_id = cast(str | None, _json_value(run.experiment_id))
         destination_id = str(destination.experiment_id)
         old = open_bindings.get(str(run.id))
         old_value = {
             "experiment_id": source_id, "unit_id": str(previous.id) if previous else None,
             "binding_id": str(old.id) if old else None,
         }
-        for parent_id in {source_id, destination_id} - {None}:
+        for parent_id in cast(set[str], {source_id, destination_id} - {None}):
             before[parent_id]["bindings"][str(run.id)] = old_value
         if previous is not None:
             previous.current_run_id = None
+            old = cast(ExperimentUnitBinding, old)
             old.unbound_at = now
-            old.unbound_change_id = change_ids[source_id]
+            old.unbound_change_id = change_ids[cast(str, source_id)]
         if reference is not None:
             reference.removed_at = now
             reference.removed_change_id = change_ids[destination_id]
@@ -257,17 +259,25 @@ def move_executions(db: Session, context: CommandContext) -> CommandResult:
     )
 
 
-def _check_capacity(db, workspace_id, parents, changes, new_units):
+def _check_capacity(
+    db: Session,
+    workspace_id: UUID,
+    parents: dict[str, Experiment],
+    changes: list[
+        tuple[Run, ExperimentDesignUnit | None, ExperimentDesignUnit, ExperimentReferenceRun | None]
+    ],
+    new_units: list[ExperimentDesignUnit],
+) -> None:
     unit_counts = dict(db.query(
         ExperimentDesignUnit.experiment_id, func.count(ExperimentDesignUnit.id)
     ).filter(
         ExperimentDesignUnit.workspace_id == workspace_id,
         ExperimentDesignUnit.experiment_id.in_(parents), ExperimentDesignUnit.retired_at.is_(None),
-    ).group_by(ExperimentDesignUnit.experiment_id).all())
+    ).group_by(ExperimentDesignUnit.experiment_id).tuples().all())
     home_counts = dict(db.query(Run.experiment_id, func.count(Run.id)).filter(
         Run.workspace_id == workspace_id, Run.experiment_id.in_(parents),
         Run.status != ARCHIVED_RUN_STATUS,
-    ).group_by(Run.experiment_id).all())
+    ).group_by(Run.experiment_id).tuples().all())
     for parent in parents.values():
         added = sum(unit.experiment_id == parent.id for unit in new_units)
         net = sum(

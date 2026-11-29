@@ -4,7 +4,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import type { AssayExclusionReason, AssayOverlayExclusion } from '@/lib/assay-overlay';
 import { formatCount } from '@/lib/format-number';
 import { formatUnitSymbol } from '@/lib/units';
-import type { RunDataUnresolvedUnit, RunDataWarning } from '@/lib/validation/runs.schema';
+import type { RunDataUnresolvedUnit, RunDataWarning } from '@/lib/api/endpoints/runs';
 
 interface UnitResolutionNoticeProps {
   warnings: readonly RunDataWarning[];

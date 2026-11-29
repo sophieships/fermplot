@@ -135,7 +135,7 @@ def list_units(
     request: Request,
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
-):
+) -> list[UnitResponse]:
     """List all units and their conversion metadata."""
     del actor
     units = db.query(Unit).order_by(Unit.unit_type, Unit.symbol).all()
@@ -149,7 +149,7 @@ def get_unit(
     unit_id: UUID,
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
-):
+) -> UnitDetailResponse:
     """Return a unit plus its base-unit chain."""
     del actor
     return _serialize_unit_detail(_get_unit_or_404(unit_id, db))

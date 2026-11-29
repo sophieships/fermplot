@@ -1,6 +1,6 @@
 import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
 import { humanizeCode } from '@/lib/status';
-import type { RunEventSummary } from '@/lib/validation/runs.schema';
+import type { RunEventSummary } from '@/lib/api/endpoints/runs';
 import type { CohortAxisMode } from './compare-cohort';
 
 const MS_PER_HOUR = 3_600_000;

@@ -21,7 +21,7 @@ import {
   type ReferenceRunAdd,
 } from '@/lib/validation/experiment-actions.schema';
 import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
-import type { RunSummary } from '@/lib/validation/runs.schema';
+import type { RunSummary } from '@/lib/api/endpoints/runs';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useExperimentAction } from '../hooks/use-experiment-action';

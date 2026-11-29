@@ -375,7 +375,6 @@ def test_the_database_never_moves_a_rules_pin_to_a_retired_profiles_revision(pro
             .where(DataSource.id == source_id)
             .values(channel_rules_revision_id=UUID(second))
         )
-        db.flush()
 
     assert refused.value.orig.diag.constraint_name == "data_source_channel_rules_revision"
     assert pins(source_id) == (first, first, 1)

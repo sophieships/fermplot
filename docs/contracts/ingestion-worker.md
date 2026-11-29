@@ -513,6 +513,7 @@ five-attempt ceiling.
 | `unknown_unit` | no | yes | Adding the unit or an alias makes the same bytes ingest. |
 | `source_interpretation_unsupported` | no | yes | A deployment carrying the stored parser profile makes the same job succeed. |
 | `assay_csv_invalid`, `assay_csv_encoding_invalid`, `assay_header_empty`, `assay_header_duplicate` | no | no | The assay file is wrong; only a new upload changes it. |
+| `time_inconsistent` | no | yes | An assay sample's hours and timestamp disagree on the run's declared origin; declaring the right origin makes the same bytes ingest. |
 | `csv_parse_invalid`, `no_rows_parsed`, `duplicate_timestamp` | no | no | The time-series file is wrong; only a new upload changes it. |
 | `non_finite_value` | no | no | A value cell is not finite, or is too large for a float in its canonical unit; the same bytes fail on every attempt. |
 | `assay_unit_incompatible` | no | no | A row reports a unit outside its analyte's dimension. |
@@ -762,11 +763,13 @@ message names the row, column and value, with the value cut at sixty characters.
 
 `POST /ingestions/{job_id}/retry` and `POST /ingestions/{data_source_id}/reprocess` run on
 `run_scoped_command` as `ingestion.retry` and `ingestion.reprocess`, with technician as
-the minimum role and no capability gate (`UNGATED_OPERATIONS`). Each requires
-`Idempotency-Key`; a request without one is `422 idempotency_key_required` and one
-outside the accepted pattern is `422 idempotency_key_invalid`, before anything is
-written. Membership revoked during the request answers `404 {"code": "not_found"}` and
-commits nothing.
+the minimum role and no capability gate (`UNGATED_OPERATIONS`). Reprocess queues a new
+job and requires `Idempotency-Key`; a request without one is
+`422 idempotency_key_required`. Retry resets the job it names and creates nothing, so the
+runner mints the key of a retry sent without one. A key outside the accepted pattern is
+`422 idempotency_key_invalid` on both. Each refusal comes before anything is written.
+Membership revoked during the request answers `404 {"code": "not_found"}` and commits
+nothing.
 
 Each command commits the job write, one `command_receipts` row (`status_code` 202,
 `result_kind` `ingestion_job`, `result_id` the job) and one strict audit row on the job in

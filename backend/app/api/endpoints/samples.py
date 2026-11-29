@@ -3,7 +3,9 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from sqlalchemy.engine import Row
 from sqlalchemy.orm import Session
+from sqlalchemy.orm import Query as OrmQuery
 
 from app.api.command_routes import run_command
 from app.api.refusals import TEXT, coded_refusal, validation_responses
@@ -20,7 +22,7 @@ from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.kernel.refusals import Refusal, RefusalKind
-from app.models.domain import AssayResult, MeasurementType, Run, Sample
+from app.models.domain import AssayResult, MeasurementType, Run, Sample, Unit
 from app.schemas.auth import Principal
 from app.schemas.runs import RunCommandReceiptRead
 from app.schemas.samples import (
@@ -94,7 +96,7 @@ def _get_scoped_sample_or_404(
 
 
 def _assay_results_response(
-    query,
+    query: OrmQuery[Row[tuple[AssayResult, MeasurementType, Unit | None, Unit | None]]],
     *,
     limit: int,
     offset: int,
@@ -125,7 +127,7 @@ def list_run_samples(
     after_id: UUID | None = Query(None),
     principal: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> SampleListResponse:
     """List samples collected for a run."""
     _get_scoped_run_or_404(db, run_id, principal)
     query = db.query(Sample).filter(Sample.run_id == run_id)
@@ -183,7 +185,7 @@ def create_run_sample(
     key: str = Depends(require_idempotency_key),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-):
+) -> RunCommandReceiptRead:
     """Create one sample for a run and answer the command's receipt."""
     return run_command(
         request,
@@ -211,7 +213,7 @@ def get_sample(
     sample_id: UUID,
     principal: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> SampleRead:
     """Return one sample by id."""
     return sample_read(_get_scoped_sample_or_404(db, sample_id, principal))
 
@@ -234,7 +236,7 @@ def list_run_assay_results(
     after_id: UUID | None = Query(None),
     principal: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> AssayResultListResponse:
     """List assay results for a run, optionally filtered by sample, metric, or quality."""
     _get_scoped_run_or_404(db, run_id, principal)
     allowed_qualities = requested_quality_filter(quality)
@@ -285,7 +287,7 @@ def list_sample_assay_results(
     offset: Offset = 0,
     principal: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> AssayResultListResponse:
     """List assay results for a single sample."""
     _get_scoped_sample_or_404(db, sample_id, principal)
     query = (
@@ -311,7 +313,7 @@ def create_assay_result(
     key: str = Depends(require_idempotency_key),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-):
+) -> RunCommandReceiptRead:
     """Create one offline assay result for a sample and answer the command's receipt."""
     try:
         return run_command(

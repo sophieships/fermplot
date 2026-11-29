@@ -2,15 +2,31 @@
 
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import model_serializer, Field, TypeAdapter, field_validator, model_validator
+from pydantic import (
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    TypeAdapter,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 from app.core.response_job_status import ResponseFailureCode
 from app.core.study_limits import PLANNING_LIMITS, RESPONSE_DEFINITIONS
 from app.core.response_objective import ResponseObjective
-from app.schemas.common import Closed, ClosedStrict, Digest, Revision
+from app.schemas.common import (
+    Closed,
+    ClosedStrict,
+    Digest,
+    ResponseModel,
+    Revision,
+    SerializedFields,
+    allow_omitted_response_fields,
+)
 from app.schemas.experiment_design import ConditionKindInput, DesignRoleInput, ReplicateKindInput
 from app.schemas.rate_interval import RateInterval
 from app.schemas.retained_inputs import (
@@ -104,6 +120,10 @@ MATRIX_CONTROL_FIELDS = (
 class MatrixControls(Closed):
     """Typed table controls whose absence stays absent in immutable older payloads."""
 
+    model_config = ConfigDict(
+        json_schema_extra=allow_omitted_response_fields(*MATRIX_CONTROL_FIELDS)
+    )
+
     factor_version_ids: list[UUID] | None = None
     condition_kind: ConditionKindInput | None = None
     sort: MatrixSort | None = None
@@ -111,7 +131,7 @@ class MatrixControls(Closed):
     value_filter: MatrixValueFilter | None = None
 
     @model_validator(mode="after")
-    def valid_matrix_controls(self):
+    def valid_matrix_controls(self) -> Self:
         """Require a factor source and reject competing or duplicate selectors."""
         if self.factor_version_ids is not None:
             if len(self.factor_version_ids) != len(set(self.factor_version_ids)):
@@ -131,7 +151,9 @@ class MatrixControls(Closed):
         return self
 
     @model_serializer(mode="wrap")
-    def preserve_matrix_control_presence(self, handler):
+    def preserve_matrix_control_presence(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> SerializedFields:
         """Preserve historical selection and artifact query serialization."""
         value = handler(self)
         for field in MATRIX_CONTROL_FIELDS:
@@ -156,7 +178,7 @@ def matrix_query_controls(
     }
 
 
-class PreparedSelection(MatrixControls, ClosedStrict):
+class PreparedSelection(MatrixControls, ClosedStrict, ResponseModel):
     """Resolve a complete cohort before paging, with explicit reference opt-in."""
 
     run_ids: list[UUID] | None = Field(
@@ -176,7 +198,7 @@ class PreparedSelection(MatrixControls, ClosedStrict):
     direction: Literal["asc", "desc"] = "asc"
 
     @model_validator(mode="after")
-    def unique_selections(self):
+    def unique_selections(self) -> Self:
         """Reject duplicate selection identities before resolving visibility."""
         for values in (self.run_ids, self.reference_run_ids, self.response_ids):
             if values is not None and len(values) != len(set(values)):
@@ -224,7 +246,7 @@ class PreparedCondition(ClosedStrict):
     reason: str | None
 
 
-class PreparedUnit(ClosedStrict):
+class PreparedUnit(ClosedStrict, ResponseModel):
     """Current planned-unit declarations; absent units remain unplanned runs."""
 
     id: UUID
@@ -282,8 +304,15 @@ class PreparedRefresh(ClosedStrict):
     job_id: UUID | None
 
 
-class PreparedCell(ClosedStrict):
+_OPTIONAL_CELL_FIELDS = ("resolver_implementation_digest", "refresh")
+
+
+class PreparedCell(ClosedStrict, ResponseModel):
     """Retained outcome and independent numerical freshness and job state."""
+
+    model_config = ConfigDict(
+        json_schema_extra=allow_omitted_response_fields(*_OPTIONAL_CELL_FIELDS)
+    )
 
     response_id: UUID
     spec_version_id: UUID | None = None
@@ -308,10 +337,12 @@ class PreparedCell(ClosedStrict):
 
 
     @model_serializer(mode="wrap")
-    def preserve_retained_field_presence(self, handler):
+    def preserve_retained_field_presence(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> SerializedFields:
         """Keep pre-refresh frozen payload bytes stable while live cells supply both fields."""
         value = handler(self)
-        for field in ("resolver_implementation_digest", "refresh"):
+        for field in _OPTIONAL_CELL_FIELDS:
             if field not in self.model_fields_set:
                 value.pop(field, None)
         return value
@@ -375,8 +406,15 @@ class PreparedTreatmentGroup(ClosedStrict):
     continued_after: bool
 
 
-class PreparedStudy(ClosedStrict):
+_OPTIONAL_PROJECTION_FIELDS = ("factor_columns", "filtered_runs", "treatment_groups")
+
+
+class PreparedStudy(ClosedStrict, ResponseModel):
     """Detached coherent response cohort reusable by summary, completion and exports."""
+
+    model_config = ConfigDict(
+        json_schema_extra=allow_omitted_response_fields(*_OPTIONAL_PROJECTION_FIELDS)
+    )
 
     schema_version: Literal[1] = 1
     experiment_id: UUID
@@ -400,10 +438,12 @@ class PreparedStudy(ClosedStrict):
     treatment_groups: list[PreparedTreatmentGroup] = Field(default_factory=list)
 
     @model_serializer(mode="wrap")
-    def preserve_matrix_projection_presence(self, handler):
+    def preserve_matrix_projection_presence(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> SerializedFields:
         """Keep immutable prepared payloads unchanged when new fields were absent."""
         value = handler(self)
-        for field in ("factor_columns", "filtered_runs", "treatment_groups"):
+        for field in _OPTIONAL_PROJECTION_FIELDS:
             if field not in self.model_fields_set:
                 value.pop(field, None)
         return value

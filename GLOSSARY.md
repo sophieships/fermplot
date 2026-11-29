@@ -29,6 +29,14 @@ One fermentation in one vessel. A run belongs to one workspace. It belongs to on
 or to no study.
 _Avoid_: experiment, batch, trial
 
+**Organism**:
+The taxonomic species that a run grew. The shared organism catalog gives its code,
+scientific name and identifier in the NCBI Taxonomy database.
+
+**Strain**:
+Free text for a strain or cell line within a run's organism. A run needs an organism
+before it can name a strain. Example: Cricetulus griseus with the strain `CHO-K1`.
+
 **Time origin**:
 The moment that is 0 h for a run. fermPlot counts the elapsed time of all the data of the
 run from it. Example: inoculation at 09:40 is 0 h, so a reading at 21:40 is at 12 h. A
@@ -245,6 +253,8 @@ whether an admin archived the run. It does not describe the fermentation.
   person cannot add it to the design of a study. A scientist can restore it.
 - `running`: no run has this status. fermPlot reserves it for data that arrives during
   the fermentation.
+
+See the [species balance glossary](docs/glossary/species-balances.md) for chemistry and vessel terms.
 
 ## Studies
 

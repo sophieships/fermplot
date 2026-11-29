@@ -1,0 +1,92 @@
+publication = "Hakkaart, X., Liu, Y., Hulst, M., el Masoudi, A., Peuscher, E., Pronk, J., van Gulik, W., & Daran-Lapujade, P. (2020). Physiological responses of Saccharomyces cerevisiae to industrially relevant conditions: Slow growth, low pH, and high CO2 levels. Biotechnology and Bioengineering, 117(3), 721."
+link = "https://doi.org/10.1002/bit.27210"
+
+[[fixture]]
+id = "hakkaart_2020_ph3_ammonium_chemostat"
+use = "arithmetic"
+organism = "Saccharomyces cerevisiae CEN.PK113-7D"
+condition = "ammonium-limited chemostat at pH 3, steady state"
+locator = "Table 2, column Chemostat"
+sign = "amounts"
+
+[[fixture.recovery]]
+element = "nitrogen"
+printed = "101.0"
+unit = "%"
+stage = "not_stated"
+locator = "Table 2, column Chemostat, row Nitrogen-recovery (%)"
+going_in = "the nitrogen consumed (q N,in); residual ammonium was below the detection limit (Table 2, row C N: BDL)"
+carbon_dioxide = "absent"
+oxygen = "absent"
+
+[[fixture.term]]
+name = "nitrogen consumed"
+printed = "0.079"
+unit = "mmol N per g viable biomass per h"
+role = "delivered"
+stage = "not_stated"
+locator = "row q N,in"
+nitrogen = { coefficient = "1", kind = "element_unit", source = "printed in mmol of nitrogen" }
+
+[[fixture.term]]
+name = "nitrogen excreted as protein and free amino acids"
+printed = "0.007"
+unit = "mmol N per g viable biomass per h"
+role = "removed"
+stage = "not_stated"
+locator = "row q N,out"
+nitrogen = { coefficient = "1", kind = "element_unit", source = "printed in mmol of nitrogen" }
+
+[[fixture.term]]
+name = "nitrogen in biomass, washed out"
+printed = "0.073"
+unit = "mmol N per g viable biomass per h"
+role = "removed"
+stage = "not_stated"
+locator = "row q N,X"
+nitrogen = { coefficient = "1", kind = "element_unit", source = "printed in mmol of nitrogen" }
+
+[[fixture]]
+id = "hakkaart_2020_ph3_ammonium_retentostat"
+use = "arithmetic"
+organism = "Saccharomyces cerevisiae CEN.PK113-7D"
+condition = "ammonium-limited retentostat at pH 3, end of the retentostat; a small positive denominator"
+locator = "Table 2, column End retentostat"
+sign = "amounts"
+
+[[fixture.recovery]]
+element = "nitrogen"
+printed = "106"
+unit = "%"
+stage = "not_stated"
+locator = "Table 2, column End retentostat, row Nitrogen-recovery (%)"
+going_in = "the nitrogen consumed (q N,in); residual ammonium was below the detection limit (Table 2, row C N: BDL)"
+carbon_dioxide = "absent"
+oxygen = "absent"
+
+[[fixture.term]]
+name = "nitrogen consumed"
+printed = "0.0034"
+unit = "mmol N per g viable biomass per h"
+role = "delivered"
+stage = "not_stated"
+locator = "row q N,in"
+nitrogen = { coefficient = "1", kind = "element_unit", source = "printed in mmol of nitrogen" }
+
+[[fixture.term]]
+name = "nitrogen excreted as protein and free amino acids"
+printed = "0.0022"
+unit = "mmol N per g viable biomass per h"
+role = "removed"
+stage = "not_stated"
+locator = "row q N,out"
+nitrogen = { coefficient = "1", kind = "element_unit", source = "printed in mmol of nitrogen" }
+
+[[fixture.term]]
+name = "nitrogen in biomass, retained"
+printed = "0.0014"
+unit = "mmol N per g viable biomass per h"
+role = "accumulated"
+stage = "not_stated"
+locator = "row q N,X"
+nitrogen = { coefficient = "1", kind = "element_unit", source = "printed in mmol of nitrogen" }

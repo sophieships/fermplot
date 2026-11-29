@@ -294,8 +294,20 @@ REFUSALS = [
     ("data", "code", "context", "message"),
     REFUSALS,
     ids=[
-        f"{code}:{context.get('row', context.get('key', context.get('failure')))}"
-        for _, code, context, _ in REFUSALS
+        "value_not_numeric:5",
+        "report_line_invalid:5",
+        "report_format_unknown:45",
+        "report_format_unknown:csv file version",
+        "report_format_unknown:36",
+        "report_key_missing:Image",
+        "report_key_missing:Time zone offset",
+        "report_value_unexpected:39:fractional",
+        "report_value_unexpected:39:out-of-range",
+        "report_value_unexpected:14",
+        "value_not_numeric:12",
+        "report_line_invalid:47",
+        "report_line_invalid:20",
+        "csv_parse_invalid:decode",
     ],
 )
 def test_a_report_that_breaks_a_rule_is_refused_naming_the_line(data, code, context, message):

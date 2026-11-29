@@ -36,7 +36,7 @@ import { formatDuration } from '@/features/runs/lib/run-utils';
 import { formatColumnValue } from '@/lib/format-measurement';
 import { formatCount } from '@/lib/format-number';
 import { formatUnitSymbol } from '@/lib/units';
-import type { RunSummary } from '@/lib/validation/runs.schema';
+import type { RunSummary } from '@/lib/api/endpoints/runs';
 import { AddColumnPopover } from './add-column-popover';
 import type { CohortRun } from './cohort-strip';
 

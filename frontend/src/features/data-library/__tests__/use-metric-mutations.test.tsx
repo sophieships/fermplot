@@ -38,18 +38,20 @@ describe('useMetricMutations', () => {
         detail: [
           {
             type: 'value_error',
-            loc: ['body', 'molar_mass'],
-            msg: 'Value error, molar_mass must be positive',
+            loc: ['body', 'validation_max'],
+            msg: 'Value error, validation_max must be greater than validation_min',
           },
         ],
       })
     );
     const { result } = renderHook(() => useMetricMutations(), { wrapper: setup() });
 
-    act(() => result.current.create.mutate({ display_name: 'Titer', molar_mass: 0 }));
+    act(() => result.current.create.mutate({ display_name: 'Titer' }));
 
     await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
-    expect(toast.error).toHaveBeenCalledWith('Value error, molar_mass must be positive');
+    expect(toast.error).toHaveBeenCalledWith(
+      'Value error, validation_max must be greater than validation_min'
+    );
   });
 
   it('tells a non-admin that only a platform administrator can change metrics', async () => {

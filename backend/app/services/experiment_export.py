@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.core.authorization import workspace_not_found
 from app.core.study_limits import MANIFEST_BYTES
 from app.models.domain import (
+    Experiment,
     ExperimentCompletionSnapshot,
     ExperimentDesignUnit,
     Run,
@@ -31,6 +32,7 @@ from app.schemas.experiment_lifecycle import (
 from app.schemas.prepared_study import PreparedGroupCount, PreparedSelection, PreparedStudy
 from app.services.csv_safety import SafeCsvWriter
 from app.services.experiment_context import (
+    ContextRow,
     _field_value,
     context_reader,
     encoded_context,
@@ -40,7 +42,14 @@ from app.services.experiments import visible_experiment
 from app.services.prepared_study import page_matrix, project_matrix, read_study_matrix
 
 
-def _selection(units, total, requested, limit, offset, include_retired):
+def _selection(
+    units: list[ContextRow],
+    total: int,
+    requested: list[str] | None,
+    limit: int,
+    offset: int,
+    include_retired: bool,
+) -> ExperimentExportSelection:
     return ExperimentExportSelection(
         mode="explicit" if requested is not None else "page",
         unit_ids=[row["id"] for row in units],
@@ -53,7 +62,9 @@ def _selection(units, total, requested, limit, offset, include_retired):
     )
 
 
-def _current_context(db, experiment, units):
+def _current_context(
+    db: Session, experiment: Experiment, units: list[ContextRow]
+) -> dict[str, object]:
     read = context_reader(db)
     run_ids = [row["current_run_id"] for row in units if row["current_run_id"] is not None]
     runs = read(
@@ -72,7 +83,13 @@ def _current_context(db, experiment, units):
     return context
 
 
-def _historical_context(snapshot, requested, limit, offset, include_retired):
+def _historical_context(
+    snapshot: ExperimentCompletionSnapshot,
+    requested: list[str] | None,
+    limit: int,
+    offset: int,
+    include_retired: bool,
+) -> tuple[dict[str, object], ExperimentExportSelection]:
     frozen = snapshot.context_snapshot
     all_units = sorted(frozen["design_units"], key=lambda row: (row["position"], row["id"]))
     if requested is not None and not set(requested) <= {row["id"] for row in all_units}:

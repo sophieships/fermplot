@@ -117,7 +117,10 @@ def test_users_access(operation, access_world):
         with Session(series_study_engine) as db:
             return db.query(User.id).filter(User.email == normalize_email(case.body["email"])).first() is not None
 
-    known = (*KNOWN, ("undeclared-status", token_missing), ("undeclared-status", duplicate_email))
+    known = (*KNOWN, ("undeclared-status", duplicate_email))
+
+    def not_found(case, response):
+        return token_missing(case, response) or _known_missing(case, response, identifiers)
 
     def prepare(case, client):
         missing_run_ids.clear()
@@ -141,19 +144,17 @@ def test_users_access(operation, access_world):
     @settings
     @given(case=cases(operation, identifiers, headers=headers))
     def valid(case):
-        check_case(case, client, prepare=prepare, known=known)
+        check_case(case, client, prepare=prepare, known=known, not_found=not_found)
 
     @settings
     @given(case=cases(operation, identifiers, missing=True, headers=headers))
     def missing(case):
-        check_case(case, client, known=(*KNOWN, (
-            "undeclared-status", lambda candidate, response: _known_missing(candidate, response, identifiers)
-        )))
+        check_case(case, client, known=KNOWN, not_found=not_found)
 
     @settings
     @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
     def invalid(case):
-        check_case(case, client, invalid_body=True, prepare=prepare, known=known)
+        check_case(case, client, invalid_body=True, prepare=prepare, known=known, not_found=not_found)
 
     valid()
     if operation.path_parameters:
@@ -175,12 +176,12 @@ MISSING_KEYS = (
 
 @pytest.mark.parametrize("key", [
     pytest.param(key, marks=pytest.mark.xfail(
-        strict=True, reason=f"#{1662 if index < 4 else 1663 if index < 6 else 1664} "
+        strict=True, reason=f"#{1662 if index < 4 else 1663} "
         "contract-conformance undeclared-status: missing resource"))
-    for index, key in enumerate(MISSING_KEYS)
-])
+    for index, key in enumerate(MISSING_KEYS[:-1])
+] + [MISSING_KEYS[-1]])
 def test_pin_missing_resource(key, access_world):
-    """Pin the undocumented missing-resource response for each handler."""
+    """A missing user, access request or credential answers 404."""
     operation = next(op for op in OPERATIONS if f"{op.method.upper()} {op.path}" == key)
     paths = {p.name: str(uuid4()) for p in operation.path_parameters}
     body = {"display_name": "Changed"} if operation.method.upper() == "PATCH" else None
@@ -189,7 +190,8 @@ def test_pin_missing_resource(key, access_world):
     kwargs = {"path_parameters": paths, "headers": access_world.headers}
     if body is not None:
         kwargs.update(body=body, media_type="application/json")
-    check_case(operation.Case(**kwargs), access_world.client)
+    response = check_case(operation.Case(**kwargs), access_world.client)
+    assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
 
 
 def test_pin_token_validation(access_world):
@@ -200,14 +202,14 @@ def test_pin_token_validation(access_world):
                invalid_body=True)
 
 
-@pytest.mark.xfail(strict=True, reason="#1665 contract-conformance undeclared-status: absent fixed run")
 def test_pin_token_missing_run(access_world):
-    """Pin the undocumented response for a requested run absent from the database."""
+    """A token that names a run absent from the database is refused as a declared 404."""
     operation = next(op for op in OPERATIONS if op.path == "/api/api-tokens" and op.method.upper() == "POST")
-    check_case(operation.Case(headers={**access_world.headers, "Idempotency-Key": str(uuid4())},
+    response = check_case(operation.Case(headers={**access_world.headers, "Idempotency-Key": str(uuid4())},
                               body={"name": "0", "resource_mode": "runs", "role_ceiling": "viewer",
                                     "scopes": ["data:read"], "run_ids": [str(uuid4())]},
                               media_type="application/json"), access_world.client)
+    assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
 
 
 def test_pin_create_user_nul_email(access_world):

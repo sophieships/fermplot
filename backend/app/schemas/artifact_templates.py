@@ -8,7 +8,7 @@ from pydantic import Field
 
 from app.schemas.artifacts import ArtifactKindName, TITLE_MAX
 from app.schemas.boards import BoardMode
-from app.schemas.common import Closed, Digest
+from app.schemas.common import Closed, Digest, ResponseModel
 from app.schemas.scientific_queries import SELECTION_MAX_RUNS, SERIES_RUN_LIMIT
 
 TemplateSlotType = Literal[
@@ -50,7 +50,7 @@ class TemplateRead(Closed):
     items: list[TemplateItemRead]
 
 
-class TemplatesRead(Closed):
+class TemplatesRead(Closed, ResponseModel):
     """Every starter template this build ships."""
 
     schema_version: Literal[1] = 1
@@ -81,7 +81,7 @@ class TemplateRequest(Closed):
     bindings: TemplateBindings
 
 
-class TemplatePreviewItem(Closed):
+class TemplatePreviewItem(Closed, ResponseModel):
     """One prepared template item; a narrative reports the keys it will cite instead."""
 
     item_key: str
@@ -95,7 +95,7 @@ class TemplatePreviewItem(Closed):
     cites: list[str]
 
 
-class TemplatePreviewRead(Closed):
+class TemplatePreviewRead(Closed, ResponseModel):
     """Ephemeral evidence for a complete binding; no artifact, board or domain row exists.
 
     A narrative item carries no payload or definition hash because its citations resolve

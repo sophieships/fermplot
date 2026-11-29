@@ -34,7 +34,7 @@ cite").
 - Each accepted workspace command leaves exactly one receipt. The receipt names the
   operation, the idempotency key and the result. For a change to a run, it also holds
   the data revision that the change left. For a change to a study, it holds the counter
-  of the study.
+  of the study. The runner supplies a key if the route allows the client to omit it.
 - A client that cannot confirm an outcome sends the command again with the same
   idempotency key. The server checks the access of the principal again, then returns
   the stored receipt. The data does not change a second time.
@@ -42,6 +42,7 @@ cite").
 
 Rule: `docs/contracts/run-data.md`, "Revision-addressed cache", and
 `docs/agents/write-path.md`, "What each layer guarantees".
+The key requirements are in `docs/contracts/conventions.md`.
 
 ## Rejected options
 

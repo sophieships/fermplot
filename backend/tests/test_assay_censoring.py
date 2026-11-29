@@ -229,6 +229,7 @@ def _analyser_results(fixture, values, *, source=True) -> list:
             sample = create_sample(
                 db,
                 run_id=run.id,
+                run_origin=run.origin_ts_utc,
                 sample_code=f"analyser-{uuid4()}",
                 sample_time_hours=hours,
             )

@@ -22,8 +22,8 @@ from typing import Any
 import numpy as np
 
 from scripts.synth_data.models import RunRecipe
+from scripts.synth_data.organisms.chemistry import COMPOUNDS
 from scripts.synth_data.organisms.core import (
-    COMPOUNDS,
     Context,
     FeedSolution,
     Rates,
@@ -133,6 +133,7 @@ PENICILLIN_N_MMOL_PER_G = 2.0 / COMPOUNDS["penicillin"].molar_mass_g_per_mol * 1
 # mineralised from the complex medium's organic nitrogen, which this model does not track.
 # engineering judgement (the Ammonia column is a diagnostic pool, not a closed N balance)
 AMMONIUM_SHARE_OF_N_DEMAND = 0.085
+AMMONIA_G_PER_MMOL = COMPOUNDS["ammonia"].molar_mass_g_per_mol / 1000.0
 # Penicilloic acid is penicillin plus one water.
 PENICILLOIC_G_PER_PENICILLIN_G = (
     COMPOUNDS["penicilloic_acid"].molar_mass_g_per_mol
@@ -335,9 +336,11 @@ class PenicilliumFamily:
         if state.time_h >= self.feed_start_h:
             nitrogen_feed = AMMONIA_FEED_GAIN_PER_H * max(0.0, AMMONIA_SETPOINT_MM - ammonia)
             nitrogen_feed = min(nitrogen_feed, AMMONIA_FEED_MAX_MMOL_PER_G_SUGAR * feed_g_l_h)
+        biomass_n = AMMONIUM_SHARE_OF_N_DEMAND * BIOMASS_N_MMOL_PER_G * mu * state.x
+        penicillin_n = AMMONIUM_SHARE_OF_N_DEMAND * PENICILLIN_N_MMOL_PER_G * qp * state.x
         ammonia_rate = nitrogen_feed
-        ammonia_rate -= AMMONIUM_SHARE_OF_N_DEMAND * BIOMASS_N_MMOL_PER_G * mu * state.x
-        ammonia_rate -= AMMONIUM_SHARE_OF_N_DEMAND * PENICILLIN_N_MMOL_PER_G * qp * state.x
+        ammonia_rate -= biomass_n
+        ammonia_rate -= penicillin_n
         ammonia_rate -= ammonia * dilution_1_per_h
         # Hyphal elongation index: builds while the culture grows, fragments under shear.
         hyphal_rate = 0.9 * mu * (1.0 - hyphal) - 0.0035 * hyphal
@@ -356,9 +359,24 @@ class PenicilliumFamily:
                 "ammonia_mm": ammonia_rate,
                 "hyphal_index": hyphal_rate,
                 "hydrolysed_g_per_l": hydrolysed,
+                "ammonia_delivered_g": nitrogen_feed * state.v * AMMONIA_G_PER_MMOL,
+                "ammonia_consumed_g": (biomass_n + penicillin_n) * state.v * AMMONIA_G_PER_MMOL,
             },
             kla_factor=kla_factor,
         )
+
+    def ledger_pools(self, state: State) -> dict[str, float]:
+        """Return the free-ammonium pool in g/L, integrated as a concentration."""
+        return {"ammonia": max(state.custom.get("ammonia_mm", 0.0), 0.0) * AMMONIA_G_PER_MMOL}
+
+    def ledger_flows(self, state: State) -> dict[str, dict[str, float]]:
+        """Return the ammonia the nitrogen feed delivered and growth assimilated, in grams."""
+        return {
+            "ammonia": {
+                "delivered": state.custom.get("ammonia_delivered_g", 0.0),
+                "consumed": state.custom.get("ammonia_consumed_g", 0.0),
+            }
+        }
 
     def feeds(self, state: State, ctx: Context) -> dict[str, float]:
         """Return the sugar feed rate (L/h) from the staged schedule."""

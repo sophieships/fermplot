@@ -1,0 +1,26 @@
+fixtures.toml holds numbers printed in
+
+  Taymaz-Nikerel, H., De Mey, M., Ras, C., ten Pierick, A., Seifar, R. M.,
+  van Dam, J. C., Heijnen, J. J., & van Gulik, W. M. (2009). Development and
+  application of a differential method for reliable metabolome analysis in
+  Escherichia coli. Analytical Biochemistry, 386(1), 9-19.
+  https://doi.org/10.1016/j.ab.2008.11.018
+
+read from its reprint in
+
+  Taymaz-Nikerel, H. (2010). Quantitative analysis of relationships between
+  fluxome and metabolome in Escherichia coli. PhD thesis, Delft University of
+  Technology.
+
+Taken: journal Table 2 as thesis Table 4.2 (p. 82), rows 4 l and 0.5 l, columns
+qX', -qS, -qO2, qCO2, Carbon recovery and Redox recovery, as printed, without
+their standard deviations. The table's footnote defines qX' as qX + qbp, so the
+carbon released by lysed cells is inside the biomass term once. The rates are
+averages of measured rates, and the text (p. 82) reads the recoveries as an
+indication of measurement error, so they precede any reconciliation. The
+biomass degree of reduction of 4.2 is not printed beside the table; it is the
+value of thesis section 2.5.2 (p. 48) and reproduces the printed redox
+recoveries with oxygen on the output side.
+
+Only these printed numbers are in the repository, used as facts with this
+citation. No text, table image or file of the source is copied.

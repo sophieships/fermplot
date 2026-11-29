@@ -32,6 +32,7 @@ from tests.delegated_fixtures import (
     FIRST_RUN,
     HUMAN,
     METRIC,
+    METRIC_UNIT,
     TECHNICIAN_USER_ID,
     _bearer,
     _mint,
@@ -72,7 +73,7 @@ def _responses() -> dict:
                 "spec": {
                     "input": {"metric_id": str(METRIC), "source_kind": "measurements"},
                     "calculation": {"method": "max:v1"},
-                    "output": {"unit_id": None, "dimensionless": True},
+                    "output": {"unit_id": str(METRIC_UNIT), "dimensionless": False},
                 },
             }
         ]

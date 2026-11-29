@@ -118,7 +118,7 @@ def test_update_unit_refuses_a_factor_that_is_not_positive(admin, factor, existi
 def test_database_refuses_a_unit_whose_factor_is_not_positive(requires_postgres, numerator):
     root = create_unit("e-db-root")
 
-    with pytest.raises(IntegrityError) as refused, SessionLocal() as db:
+    with SessionLocal() as db, pytest.raises(IntegrityError) as refused:
         db.execute(
             text(
                 "INSERT INTO units (symbol, name, unit_type, base_unit_id, "
@@ -127,7 +127,6 @@ def test_database_refuses_a_unit_whose_factor_is_not_positive(requires_postgres,
             ),
             {"root": root, "numerator": numerator},
         )
-        db.commit()
 
     assert refused.value.orig.diag.constraint_name == "chk_units_factor_ratio"
     with SessionLocal() as db:

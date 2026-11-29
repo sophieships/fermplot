@@ -199,6 +199,7 @@ def gate_plan(
         "ci-conflict-markers",
         "ci-doc-style",
         "lint-session-commits",
+        "lint-string-refusals",
         "ci-scientific-versions",
         "ci-backend-docstyle",
         "ci-backend-docs-validate",

@@ -40,6 +40,8 @@ cite").
 Rule: `docs/contracts/workspace-writer-inventory.md`, "Workspace commands" and "Commits
 outside the runners".
 
+See also the idempotency key rule in `docs/contracts/conventions.md`.
+
 ## Rejected options
 
 - **Two ways to change data, by type of data.** Operational changes, such as an upload
@@ -68,4 +70,4 @@ outside the runners".
 ## Cost to reverse
 
 High. A handler can move back into a route easily. But clients depend on the receipt
-and the idempotency key.
+and on sending the same key when they retry.

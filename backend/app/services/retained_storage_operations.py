@@ -17,7 +17,8 @@ from time import monotonic
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import func, select, text
+from pydantic import BaseModel
+from sqlalchemy import SQLColumnExpression, func, select, text
 from sqlalchemy.orm import Session
 
 from app.core.clock import utc_now
@@ -60,7 +61,7 @@ MEMBERSHIP_BATCH = 500
 DEFAULT_ALLOWANCE_ENV = "RETAINED_DEFAULT_WORKSPACE_ALLOWANCE_BYTES"
 
 
-def document_digest(document) -> str:
+def document_digest(document: BaseModel) -> str:
     """Content identity of one measurement, plan or result document."""
     return readiness_digest(document.model_dump(mode="json"))
 
@@ -91,9 +92,7 @@ def measure_volume(storage_root: Path) -> VolumeMeasurement:
     )
 
 
-def _capacity_record(row: RetainedStorageCapacity | None) -> CapacityRecord | None:
-    if row is None:
-        return None
+def _capacity_record(row: RetainedStorageCapacity) -> CapacityRecord:
     return CapacityRecord(
         volume_device=row.volume_device,
         minimum_free_bytes=row.minimum_free_bytes,
@@ -102,9 +101,7 @@ def _capacity_record(row: RetainedStorageCapacity | None) -> CapacityRecord | No
     )
 
 
-def _budget_record(row: ScientificStorageBudget | None) -> BudgetRecord | None:
-    if row is None:
-        return None
+def _budget_record(row: ScientificStorageBudget) -> BudgetRecord:
     return BudgetRecord(
         retained_limit_bytes=row.retained_limit_bytes,
         accounted_bytes=row.accounted_bytes,
@@ -145,7 +142,10 @@ def _reservation_totals(db: Session, workspace_id: UUID | None) -> ReservationTo
     )
 
 
-def _count_and_sum(db: Session, model, column, workspace_id: UUID | None) -> tuple[int, int]:
+def _count_and_sum(
+    db: Session, model: type[ScientificBlob | UploadedFile | ArtifactMaterialization],
+    column: SQLColumnExpression[int | None], workspace_id: UUID | None,
+) -> tuple[int, int]:
     scope = [] if workspace_id is None else [model.workspace_id == workspace_id]
     row = db.execute(
         select(func.count(), func.coalesce(func.sum(column), 0)).where(*scope)
@@ -153,7 +153,12 @@ def _count_and_sum(db: Session, model, column, workspace_id: UUID | None) -> tup
     return row[0], int(row[1])
 
 
-def _count(db: Session, model, workspace_id: UUID | None = None) -> int:
+def _count(
+    db: Session,
+    model: type[ScientificInputManifest | ScientificManifestChunk | ScientificManifestSource
+                | ScientificStorageBudget],
+    workspace_id: UUID | None = None,
+) -> int:
     scope = [] if workspace_id is None else [model.workspace_id == workspace_id]
     return db.execute(select(func.count()).select_from(model).where(*scope)).scalar_one()
 
@@ -272,13 +277,15 @@ def measure(
             .order_by(ScientificStorageBudget.workspace_id)
         ).scalars()
     )
+    capacity = db.get(RetainedStorageCapacity, 1)
+    budget = db.get(ScientificStorageBudget, workspace_id)
     measurement = RetainedStorageMeasurement(
         schema_version=1,
         workspace_id=workspace_id,
         volume=volume,
         database=_database_identity(db),
-        capacity=_capacity_record(db.get(RetainedStorageCapacity, 1)),
-        budget=_budget_record(db.get(ScientificStorageBudget, workspace_id)),
+        capacity=None if capacity is None else _capacity_record(capacity),
+        budget=None if budget is None else _budget_record(budget),
         budget_count=budget_count,
         volume_reservations=_reservation_totals(db, None),
         workspace_reservations=_reservation_totals(db, workspace_id),
@@ -461,8 +468,8 @@ def _locked_state(db: Session, workspace_id: UUID) -> AccountingState:
     volume_ledger = _ledger_totals(db, None)
     workspace_ledger = _ledger_totals(db, workspace_id)
     return AccountingState(
-        capacity=_capacity_record(capacity),
-        budget=_budget_record(budget),
+        capacity=None if capacity is None else _capacity_record(capacity),
+        budget=None if budget is None else _budget_record(budget),
         volume_remaining_bytes=volume.remaining_bytes,
         workspace_blob_bytes=workspace_ledger.blob_bytes,
         workspace_scalar_remaining_bytes=workspace.scalar_remaining_bytes,
@@ -519,6 +526,7 @@ def apply_plan(
     )
     plan_digest = document_digest(plan)
     if decision == "already_applied":
+        assert state.capacity is not None and state.budget is not None, "matched applied rows"
         return RetainedStorageApplyResult(
             schema_version=1,
             applied=False,

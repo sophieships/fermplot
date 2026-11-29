@@ -66,7 +66,9 @@ class FakePhaseDB:
 
 
 def _run():
-    return SimpleNamespace(id=uuid4(), workspace_id=uuid4(), name="Run A", data_revision=0)
+    return SimpleNamespace(
+        id=uuid4(), workspace_id=uuid4(), name="Run A", data_revision=0, origin_ts_utc=None
+    )
 
 
 def _fake_bump(run):

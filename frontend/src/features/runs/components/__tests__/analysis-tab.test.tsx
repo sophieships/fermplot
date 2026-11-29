@@ -8,7 +8,7 @@ import { APIError } from '@/lib/api/errors';
 import {
   fixtureSuggestedGrowth,
   SUGGESTION_RUN_ID as runId,
-} from '@/lib/validation/__tests__/growth-suggestion-fixtures';
+} from './growth-suggestion-fixtures';
 import type { AnalysisRunListItem } from '@/lib/validation/analysis.schema';
 import { AnalysisTab } from '../analysis-tab';
 
@@ -65,15 +65,15 @@ describe('AnalysisTab', () => {
     listRuns.mockResolvedValue(runsResponse([]));
   });
 
-  it('shows the suggested growth rate above the analysis runs', async () => {
+  it('shows the suggested growth window above the analysis runs', async () => {
     renderTab();
 
     expect(await screen.findByTestId('growth-suggestion-result')).toHaveTextContent(
-      'Growth rate0.4167 1/h'
+      'Log-linear rate of Dry Cell Weight0.4167 1/h'
     );
-    const headings = screen.getAllByText(/^(Suggested growth rate|Analysis runs)$/);
+    const headings = screen.getAllByText(/^(Suggested growth window|Analysis runs)$/);
     expect(headings.map((heading) => heading.textContent)).toEqual([
-      'Suggested growth rate',
+      'Suggested growth window',
       'Analysis runs',
     ]);
   });

@@ -7,12 +7,15 @@ import json
 import math
 import os
 import subprocess
+from datetime import datetime
 from pathlib import Path
+from typing import cast
 from urllib.parse import unquote
 
 import psycopg
 from psycopg import sql
-from sqlalchemy.engine import make_url
+from psycopg.rows import TupleRow
+from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import ArgumentError
 
 from app.core.clock import utc_now
@@ -149,7 +152,7 @@ def performance_baseline(
     }
 
 
-def _database_performance_metadata(cursor) -> dict[str, object]:
+def _database_performance_metadata(cursor: psycopg.Cursor[TupleRow]) -> dict[str, object]:
     cursor.execute(
         """
         SELECT current_database(), current_user,
@@ -166,7 +169,10 @@ def _database_performance_metadata(cursor) -> dict[str, object]:
         WHERE datname = current_database()
         """
     )
-    row = cursor.fetchone()
+    row = cast(
+        tuple[str, str, int, str, int, int, str, str, str, bool, datetime | None],
+        cursor.fetchone(),
+    )
     return {
         "database_identity_included": False,
         "role_identity_included": False,
@@ -188,7 +194,7 @@ WORKER_LISTENER_CONNECTIONS = 1
 
 
 def _connection_inventory(
-    cursor,
+    cursor: psycopg.Cursor[TupleRow],
     *,
     server_max_connections: int,
     api_processes: int,
@@ -206,7 +212,7 @@ def _connection_inventory(
         WHERE datname = current_database()
         """
     )
-    total, active, idle, idle_in_transaction = cursor.fetchone()
+    total, active, idle, idle_in_transaction = cast(tuple[int, int, int, int], cursor.fetchone())
     per_process_ceiling = pool_size + pool_max_overflow
     projected_app_ceiling = (
         api_processes * per_process_ceiling
@@ -235,7 +241,7 @@ def _connection_inventory(
     }
 
 
-def _relation_inventory(cursor) -> list[dict[str, object]]:
+def _relation_inventory(cursor: psycopg.Cursor[TupleRow]) -> list[dict[str, object]]:
     cursor.execute(
         """
         SELECT stats.schemaname,
@@ -290,7 +296,9 @@ def _relation_inventory(cursor) -> list[dict[str, object]]:
     return relations
 
 
-def _add_exact_measurement_counts(cursor, relations: list[dict[str, object]]) -> None:
+def _add_exact_measurement_counts(
+    cursor: psycopg.Cursor[TupleRow], relations: list[dict[str, object]]
+) -> None:
     by_name = {
         (relation["schema"], relation["table"]): relation
         for relation in relations
@@ -305,11 +313,11 @@ def _add_exact_measurement_counts(cursor, relations: list[dict[str, object]]) ->
                 sql.Identifier(table_name),
             )
         )
-        relation["row_count"] = cursor.fetchone()[0]
+        relation["row_count"] = cast(tuple[int], cursor.fetchone())[0]
         relation["row_count_kind"] = "exact"
 
 
-def _index_inventory(cursor) -> list[dict[str, object]]:
+def _index_inventory(cursor: psycopg.Cursor[TupleRow]) -> list[dict[str, object]]:
     cursor.execute(
         """
         SELECT schemaname, relname, indexrelname,
@@ -335,7 +343,7 @@ def _index_inventory(cursor) -> list[dict[str, object]]:
 
 
 def _dataset_inventory(
-    cursor,
+    cursor: psycopg.Cursor[TupleRow],
     relations: list[dict[str, object]],
 ) -> dict[str, object]:
     cursor.execute(
@@ -347,8 +355,8 @@ def _dataset_inventory(
                (SELECT coalesce(sum(file_size), 0)::bigint FROM uploaded_files)
         """
     )
-    workspace_count, run_count, source_count, upload_count, retained_source_bytes = (
-        cursor.fetchone()
+    workspace_count, run_count, source_count, upload_count, retained_source_bytes = cast(
+        tuple[int, int, int, int, int], cursor.fetchone()
     )
     layers = {}
     measurement_total_bytes = 0
@@ -386,11 +394,11 @@ def _dataset_inventory(
     }
 
 
-def _statement_inventory(cursor, limit: int) -> dict[str, object]:
+def _statement_inventory(cursor: psycopg.Cursor[TupleRow], limit: int) -> dict[str, object]:
     cursor.execute(
         "SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_stat_statements')"
     )
-    available = bool(cursor.fetchone()[0])
+    available = bool(cast(tuple[bool], cursor.fetchone())[0])
     if not available or limit == 0:
         return {
             "available": available,
@@ -437,7 +445,7 @@ def _require_nonnegative(name: str, value: int) -> None:
         raise OperatorDatabaseError(f"{name} must be zero or greater")
 
 
-def _isoformat(value) -> str | None:
+def _isoformat(value: datetime | None) -> str | None:
     return value.isoformat() if value is not None else None
 
 
@@ -490,7 +498,7 @@ def _database_url() -> str:
     return value
 
 
-def _parse_url(value: str):
+def _parse_url(value: str) -> URL:
     try:
         parsed = make_url(value)
     except ArgumentError as exc:
@@ -512,7 +520,7 @@ def _psycopg_dsn(value: str) -> str:
     return parsed.set(drivername=driver).render_as_string(hide_password=False)
 
 
-def _backup_command(parsed) -> list[str]:
+def _backup_command(parsed: URL) -> list[str]:
     return [
         "pg_dump",
         "--format=custom",
@@ -523,7 +531,7 @@ def _backup_command(parsed) -> list[str]:
 
 
 def _default_backup_path(database_url: str) -> Path:
-    database = unquote(_parse_url(database_url).database)
+    database = unquote(cast(str, _parse_url(database_url).database))
     timestamp = utc_now().strftime("%Y%m%dT%H%M%SZ")
     return DEFAULT_BACKUP_DIR / f"{database}-{timestamp}.dump"
 

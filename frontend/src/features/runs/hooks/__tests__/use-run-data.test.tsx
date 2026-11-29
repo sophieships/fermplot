@@ -4,8 +4,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fourUnitRun } from '@/components/charts/__tests__/fixtures/synthetic-runs';
-import { runsAPI } from '@/lib/api/endpoints/runs';
-import type { RunDataResponse } from '@/lib/validation/runs.schema';
+import { runsAPI, type RunDataResponse } from '@/lib/api/endpoints/runs';
 import { useRunData } from '../use-run-data';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 

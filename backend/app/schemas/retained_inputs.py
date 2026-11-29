@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from dataclasses import asdict
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
 from pydantic import Field, JsonValue, field_validator, model_validator
@@ -14,7 +14,7 @@ from app.core.quality import MeasurementQuality
 from app.schemas.catalogue_readiness import (
     ConversionExpectation, PilotMetricApproval, RateApproval, RateUnitPin,
 )
-from app.schemas.common import ClosedStrict, Digest, FiniteFloat, Revision
+from app.schemas.common import ClosedStrict, Digest, FiniteFloat, ResponseModel, Revision
 from app.schemas.scientific_specs import MethodName, ScientificSpecV1, evaluator_input_basis
 from app.schemas.series import AcquisitionRead, ObservationOrigin
 from app.services.scientific_methods import Outcome, ReasonCode, ScalarResult
@@ -51,7 +51,7 @@ class _RetainedModel(ClosedStrict):
 
     @field_validator("schema_version", mode="before", check_fields=False)
     @classmethod
-    def _integer_version(cls, value):
+    def _integer_version(cls, value: object) -> int:
         if type(value) is not int:
             raise ValueError("schema_version must be an integer")
         return value
@@ -64,7 +64,7 @@ class RetainedNumber(_RetainedModel):
     hexadecimal: str | None = None
 
     @model_validator(mode="after")
-    def _exact_number(self):
+    def _exact_number(self) -> Self:
         if self.kind == "finite":
             if self.hexadecimal is None or len(self.hexadecimal) > 32:
                 raise ValueError("finite retained numbers require bounded hexadecimal values")
@@ -139,7 +139,7 @@ class RetainedObservation(_RetainedModel):
     unit_review: dict[str, JsonValue] | None
 
     @model_validator(mode="after")
-    def _output_requires_resolution(self):
+    def _output_requires_resolution(self) -> Self:
         if (self.exclusion is None) != (self.output_value is not None):
             raise ValueError("only resolver-admitted observations carry an evaluated output value")
         return self
@@ -180,7 +180,7 @@ class RetainedSourceReference(_RetainedModel):
     provenance_chunk_ordinal: int = Field(ge=0, lt=512)
 
 
-class RetainedWindow(_RetainedModel):
+class RetainedWindow(_RetainedModel, ResponseModel):
     """The window actually applied: its kind, its coordinates or its unresolved reason."""
 
     kind: Literal["all", "interval", "phase", "event", "unresolved"]
@@ -192,7 +192,7 @@ class RetainedWindow(_RetainedModel):
     evidence: dict[str, JsonValue] = Field(default_factory=dict)
 
     @model_validator(mode="after")
-    def _closed_resolution(self):
+    def _closed_resolution(self) -> Self:
         values = (self.instance_id, self.start_hours, self.end_hours, self.event_hours, self.reason)
         if self.kind == "all" and any(value is not None for value in values):
             raise ValueError("an unbounded window has no coordinates and no resolved instance")
@@ -289,7 +289,7 @@ class RetainedRateFitV1(_RetainedModel):
     actual_end_hours: FiniteFloat | None
 
     @model_validator(mode="after")
-    def _consistent_fit(self):
+    def _consistent_fit(self) -> Self:
         if (self.r_squared is None) != (self.r_squared_reason is not None):
             raise ValueError("R squared requires a value or its explicit undefined reason")
         if self.n == 0:
@@ -313,7 +313,7 @@ class RetainedRateFit(RetainedRateFitV1):
     standard_error_reason: Literal["autocorrelated_residuals", "fit_unavailable"] | None
 
     @model_validator(mode="after")
-    def _consistent_uncertainty(self):
+    def _consistent_uncertainty(self) -> Self:
         if (self.standard_error is None) != (self.standard_error_reason is not None):
             raise ValueError("A standard error requires a value or its withheld reason")
         unavailable = self.standard_error_reason == "fit_unavailable"
@@ -336,7 +336,7 @@ class RetainedRateContext(_RetainedModel):
     approval: RateApproval
 
 
-class RetainedScalarResult(_RetainedModel):
+class RetainedScalarResult(_RetainedModel, ResponseModel):
     """The scalar evaluator outcome stored in existing AnalysisResult history."""
 
     run_id: UUID
@@ -357,7 +357,7 @@ class RetainedScalarResult(_RetainedModel):
     )
 
     @model_validator(mode="after")
-    def _rate_evidence(self):
+    def _rate_evidence(self) -> Self:
         if self.fit is not None and (
             self.method != "rate:v1" or self.fit.n != self.accounting.included
         ):
@@ -378,7 +378,7 @@ class RetainedScalarResult(_RetainedModel):
         return cls.model_validate(asdict(result))
 
 
-class ScalarSnapshotContext(_RetainedModel):
+class ScalarSnapshotContext(_RetainedModel, ResponseModel):
     """Detached scientific identities, interpretation and result from one input snapshot."""
 
     schema_version: Literal[1] = 1
@@ -407,7 +407,7 @@ class ScalarSnapshotContext(_RetainedModel):
     resolver_implementation_digest: Digest
 
     @model_validator(mode="after")
-    def _correspondence(self):
+    def _correspondence(self) -> Self:
         current = isinstance(self.plan.consumed_approval, PilotMetricApproval)
         if current != (self.plan.schema_version == 2):
             raise ValueError("The consumed approval must match the plan identity version")

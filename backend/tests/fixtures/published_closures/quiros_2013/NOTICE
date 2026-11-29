@@ -1,0 +1,17 @@
+fixtures.toml holds numbers printed in
+
+  Quirós, M., Martínez-Moreno, R., Albiol, J., Morales, P., Vázquez-Lima, F.,
+  Barreiro-Vázquez, A., Ferrer, P., & Gonzalez, R. (2013). Metabolic flux
+  analysis during the exponential growth phase of Saccharomyces cerevisiae in
+  wine fermentations. PLoS ONE, 8(8), e71909.
+  https://doi.org/10.1371/journal.pone.0071909
+
+Taken: Table 1 (p. 7 of the article PDF), the yields on glucose in C-mol per
+C-mol of glucose of the anaerobic continuous cultures, all four columns, rows Ethanol, CO2, Glycerol, Acetic acid, Biomass and Carbon
+recovery, as printed, without their standard deviations or significance
+letters. Each yield is per C-mol of glucose, so the glucose term is the exact
+basis 1, not a printed value. The paper does not state whether the yields in
+Table 1 precede a reconciliation.
+
+Only these printed numbers are in the repository, used as facts with this
+citation. No text, table image or file of the source is copied.

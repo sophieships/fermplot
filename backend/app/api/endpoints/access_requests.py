@@ -151,7 +151,6 @@ def list_requests(
     "/access-requests/{request_id}/approve",
     response_model=AccessRequestApproved,
     responses=validation_responses(
-        coded_refusal("idempotency_key_invalid"),
         coded_refusal("unknown_role", message=TEXT),
     ),
 )

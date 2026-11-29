@@ -22,11 +22,12 @@ import {
 import { formatUnitSymbol, metricNameWithoutUnit } from '@/lib/units';
 import type { AxisId, PlotLayout } from '@/lib/validation/plot-layout.schema';
 import type {
+  RunAssayResult,
   RunDataResponse,
   RunDataVariable,
   RunEventSummary,
-} from '@/lib/validation/runs.schema';
-import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
+} from '@/lib/api/endpoints/runs';
+import type { SampleRead } from '@/lib/validation/samples.schema';
 import { countLabel } from '@/lib/count-label';
 
 const RunTimeSeriesChart = dynamic(
@@ -38,7 +39,7 @@ const RunTimeSeriesChart = dynamic(
 interface RunOverlayChartProps {
   data: RunDataResponse;
   variables: readonly RunDataVariable[];
-  assayResults: AssayResultRead[];
+  assayResults: RunAssayResult[];
   samples: SampleRead[];
   events?: readonly RunEventSummary[];
   slotColor: (slot: number) => string;

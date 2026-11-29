@@ -69,6 +69,7 @@ interface DataTabProps {
   dataRevision: DataRevision;
   runName: string;
   catalogFingerprint: string;
+  serverRelease?: string | null;
   onDataRevisionObserved?: (dataRevision?: DataRevision, catalogFingerprint?: string) => void;
 }
 
@@ -77,6 +78,7 @@ export function DataTab({
   dataRevision,
   runName,
   catalogFingerprint,
+  serverRelease,
   onDataRevisionObserved,
 }: DataTabProps) {
   const [selection, setSelection] = useState<Omit<RunDataSelection, 'rev'>>({});
@@ -88,9 +90,10 @@ export function DataTab({
     () => ({
       ...selection,
       catalog: catalogFingerprint,
+      release: serverRelease ?? undefined,
       quality: showInvalidated ? DIAGNOSTIC_QUALITY_PARAM : undefined,
     }),
-    [selection, showInvalidated, catalogFingerprint]
+    [selection, showInvalidated, catalogFingerprint, serverRelease]
   );
   const {
     data, availableVariables, availableExclusions, availableAssayExclusions, availableAssays,
@@ -188,11 +191,12 @@ export function DataTab({
     [selectedCodes, metrics]
   );
 
+  const origin = data?.origin_ts_utc;
   const originMs = useMemo(() => {
-    if (!data?.origin_ts_utc) return null;
-    const parsed = Date.parse(data.origin_ts_utc);
+    if (!origin) return null;
+    const parsed = Date.parse(origin);
     return Number.isFinite(parsed) ? parsed : null;
-  }, [data?.origin_ts_utc]);
+  }, [origin]);
 
   const assayOverlay = useMemo(
     () => assaySeriesForSnapshot(overlay.results, overlay.samples),
@@ -387,7 +391,10 @@ export function DataTab({
           </Alert>
         )}
 
-        <UnitResolutionNotice warnings={data.warnings} excludedAssays={assayOverlay.excluded} />
+        <UnitResolutionNotice
+          warnings={data.warnings}
+          excludedAssays={assayOverlay.excluded}
+        />
 
         <MetricChipBar
           metrics={metrics}
@@ -450,7 +457,10 @@ export function DataTab({
           noun="assay observations"
         />
         <QualityExclusionNotice
-          exclusions={[...data.quality_exclusions, ...data.assay_quality_exclusions]}
+          exclusions={[
+            ...data.quality_exclusions,
+            ...data.assay_quality_exclusions,
+          ]}
         />
         {data.assay_projection_count > 0 && (
           <p className="text-xs text-muted-foreground">

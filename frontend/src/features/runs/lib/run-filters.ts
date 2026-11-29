@@ -7,7 +7,7 @@ import {
   IconTags,
 } from '@tabler/icons-react';
 import { runStatusMeta } from '@/lib/status';
-import type { RunFacets } from '@/lib/validation/runs.schema';
+import type { RunFacets } from '@/lib/api/endpoints/runs';
 import { RunStatus } from '@/lib/run-status';
 import { EMPTY_RUN_FILTERS, type RunsFilterState } from '../types';
 import { experimentIdLabel } from './run-utils';

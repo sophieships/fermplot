@@ -10,7 +10,7 @@ import {
 } from '@/features/runs/lib/metric-presets';
 import type { PlottableMetric } from '@/features/runs/lib/plottable-metrics';
 import { seriesClockOriginMs } from '@/lib/series-identity';
-import type { RunComparisonResponse, RunSummary } from '@/lib/validation/runs.schema';
+import type { RunComparisonResponse, RunSummary } from '@/lib/api/endpoints/runs';
 import {
   alignmentAxisMode,
   type CompareAlignment,

@@ -21,7 +21,8 @@ browser find the copy again, and discard it after a change. The names were not u
 
 - The browser fetches all data. The frontend server sends only the page layout. It
   fetches no data, and it does not know which workspace the person selected.
-- Each new read uses the cache library, and a schema checks its response.
+- Each new read uses the cache library. Endpoints use generated OpenAPI response types
+  or check the response with a runtime schema.
 - One function for each type of data, such as runs or reports, names each copy. The
   function adds the data revision to the name (ADR-0001). Thus the browser does not show
   run data that is older than the newest data revision it received.

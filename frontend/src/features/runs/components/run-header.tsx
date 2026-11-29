@@ -13,7 +13,7 @@ import { corpusValue } from '@/features/runs/lib/run-corpus';
 import { DAYS_FROM_HOURS, formatDuration } from '@/features/runs/lib/run-utils';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
 import { cn } from '@/lib/utils';
-import type { RunDetail } from '@/lib/validation/runs.schema';
+import type { RunDetail } from '@/lib/api/endpoints/runs';
 
 interface RunHeaderProps {
   run: RunDetail;
@@ -34,7 +34,7 @@ interface RunFact {
 }
 
 function runFacts(run: RunDetail): RunFact[] {
-  const metadata = run.run_metadata;
+  const metadata = run.metadata;
   const scale = corpusValue(metadata, 'scale_l');
   const candidates: (RunFact | null)[] = [
     run.experiment_id
@@ -49,7 +49,17 @@ function runFacts(run: RunDetail): RunFact[] {
     { key: 'program', node: corpusValue(metadata, 'program'), mono: true },
     { key: 'site', node: corpusValue(metadata, 'site') },
     scale ? { key: 'scale', node: `${scale} L`, mono: true } : null,
-    { key: 'organism', node: corpusValue(metadata, 'organism'), mono: true },
+    run.organism
+      ? {
+          key: 'organism',
+          node: (
+            <>
+              <i>{run.organism.scientific_name}</i>
+              {run.strain ? ` ${run.strain}` : null}
+            </>
+          ),
+        }
+      : null,
   ];
   return candidates.filter((fact): fact is RunFact => fact !== null && fact.node !== null);
 }

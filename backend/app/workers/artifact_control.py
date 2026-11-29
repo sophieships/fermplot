@@ -86,7 +86,7 @@ def reauthorize(db: Session, job: Job) -> Principal:
         assert_live_workspace_authority(db, actor, "technician")
         assert_deferred_credential_current(db, actor)
     except HTTPException as exc:
-        raise JobRefused("authorization_revoked") from exc
+        raise JobRefused("authority_revoked") from exc
     return actor
 
 
@@ -219,7 +219,7 @@ def publish_materialization(db: Session, claim: JobClaim, prepared: PreparedArti
         try:
             assert_deferred_credential_current(db, actor)
         except HTTPException as exc:
-            raise JobRefused("authorization_revoked") from exc
+            raise JobRefused("authority_revoked") from exc
         published = materialization.id
         db.commit()
     return published

@@ -11,9 +11,8 @@ from sqlalchemy.orm import Session
 from app.core.authorization import workspace_not_found
 from app.core.digests import ASCII_COMPACT_STR, canonical_digest
 from app.core.experiment_status import ExperimentStatus
-from app.core.commands import versioned_etag
 from app.kernel.refusals import Refusal, RefusalKind
-from app.kernel.wire import NO_STORE
+from app.kernel.wire import NO_STORE, versioned_etag
 from app.models.domain import (
     AuditAction,
     Experiment,

@@ -74,11 +74,14 @@ The budget is `COMMAND_STATEMENT_TIMEOUT_MS` (default 15 s) and `COMMAND_LOCK_TI
 (default 5 s). A lock or statement timeout, a deadlock or an exhausted budget rolls back
 and answers `409 command_busy` with `Retry-After: 1`.
 
-Every workspace write requires `Idempotency-Key` (`require_idempotency_key`,
-`app/core/commands.py`): absent is `422 idempotency_key_required`, malformed is
-`422 idempotency_key_invalid`, both before anything is written. Delegated-credential
-revocation is the exception; its key is the credential id, so a repeat replays the first
-revocation.
+A workspace write that creates an object, or whose repeat could store what the first
+request did not, requires `Idempotency-Key` (`require_idempotency_key`,
+`app/core/commands.py`): absent is `422 idempotency_key_required`. Any other write takes
+`optional_idempotency_key`, and the runner mints the key of a request sent without one
+(`docs/contracts/conventions.md`, "Idempotency keys"). Malformed is
+`422 idempotency_key_invalid` on both. Each refusal comes before anything is written.
+Delegated-credential revocation takes no header; its key is the credential id, so a
+repeat replays the first revocation.
 
 `run_queue_command` turns a violation of `uq_ingestion_jobs_active_source` into
 `409 ingestion_already_active` after the rollback. Ingestion retry and reprocess, remap
@@ -122,8 +125,8 @@ a reprocess through `run_queue_command`.
 
 ## Platform commands
 
-Global writes (settings, units, metrics, user administration and access-request
-decisions) have no workspace owner, and `command_receipts.workspace_id` is non-null, so
+Global writes (settings, units, metrics, organisms, species, user administration and
+access-request decisions) have no workspace owner, and `command_receipts.workspace_id` is non-null, so
 they run outside the workspace runner (ADR-0003). A route calls `run_platform_command`
 (`app/api/command_routes.py`), which applies the route's error translation after the
 rollback around `execute_platform_command` (`app/services/platform_commands.py`). In one
@@ -140,13 +143,16 @@ transaction under the same command budget it:
 It writes no receipt, so its audit row carries the caller's `principal_id` and a null
 `receipt_id`. A delegated, revoked, expired or deactivated credential answers
 `401 credential_revoked`, a missing grant `403 platform_admin_required`, and contention
-`409 command_busy` with `Retry-After: 1`. A platform refusal is never a `404`.
+`409 command_busy` with `Retry-After: 1`. The runner's own refusals are never a `404`; a
+handler answers `404` for a catalogue code that does not exist.
 
 Serializers in use:
 
 | Writers | Serializer |
 | --- | --- |
 | The five metric catalogue writes in `app/api/endpoints/metrics.py` | `pg_advisory_xact_lock(advisory_lock_key("metric_catalog"))` |
+| The two organism catalogue writes in `app/api/endpoints/organisms.py` | `pg_advisory_xact_lock(advisory_lock_key("organism_catalog"))` |
+| The two species catalogue writes in `app/api/endpoints/species.py` | `pg_advisory_xact_lock(advisory_lock_key("species_catalog"))` |
 | The six user administration writes in `app/api/endpoints/users.py`, and access-request approval | `lock_identity_writes` (`app/services/users.py`) |
 | `PUT /api/settings/{key}`, `PUT /api/units/{unit_id}`, access-request decline | None; the setting update locks its `system_settings` row and the unit edit takes `lock_rate_catalogue_write` inside the handler |
 
@@ -229,7 +235,7 @@ primitives never increment on their own; they return the affected run IDs to the
 | --- | --- |
 | Ingestion worker, `_publish_terminal_result` (`app/workers/ingestion.py`) | It publishes completed ingestion, assay, reprocess, remap or remap-reversal work: once for the source's run, with the job's terminal result. Claim, lease, retry, reap and failure transactions do not increment. |
 | Curation commands (`app/api/curation_responses.py`, `mutation_response`) | A quality mark, restore, value edit or reversal changes persisted state: once per run in the action's `changed_run_ids`. An identical value or a ledger-only change does not. |
-| Run commands (`app/services/run_commands.py`) | An event is created, a phase is created, a phase update changes it, or a declared origin moves the run's time columns. Rename, description, status, restore and archive do not. |
+| Run commands (`app/services/run_commands.py`) | An event is created, a phase is created, a phase update changes it, a declared origin moves the run's time columns, or the organism or strain changes. One command that changes several of these increments once. Rename, description, status, restore and archive do not. |
 | Sample commands (`app/services/sample_commands.py`) | A sample or assay result is created. |
 | Clock alignment commands (`app/services/clock_alignment.py`) | A data source's clock alignment is declared or withdrawn. Declaring an aligned source and withdrawing from an unaligned one do not. |
 | Operator commands (`db/corpus/loader.py`, `db/reprocess_uploads.py`, `db/adopt_canonical_units.py`, `services/scientific_readiness.py`, `services/unit_evidence_restamp.py`) | Once per changed run, in the transaction that commits that run's change. A dry run, an unchanged run and an already completed corpus entry do not increment. |

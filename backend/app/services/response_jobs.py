@@ -1,5 +1,6 @@
 """All-or-nothing recompute admission and explicit cancellation of response jobs."""
 
+from collections.abc import Sequence
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
@@ -9,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.core.authorization import workspace_not_found
 from app.core.digests import ASCII_COMPACT, canonical_digest
 from app.core.attempt_policies import FAMILY_POLICIES
-from app.core.commands import versioned_etag
+from app.kernel.wire import versioned_etag
 from app.core.job_status import JOB_TERMINAL
 from app.core.response_job_status import RESPONSE_JOB_KIND
 from app.core.run_status import ARCHIVED_RUN_STATUS
@@ -37,7 +38,7 @@ from app.services.experiment_responses import latest_spec_version
 from app.services.experiments import assert_experiment_revision, visible_experiment
 from app.services.jobs import NewJob, enqueue_many, request_cancel
 from app.schemas.scientific_specs import ScientificSpecV1
-from app.services.pilot_catalogue_plans import active_plan, plan_admission_refusal
+from app.services.pilot_catalogue_plans import ActivePlan, active_plan, plan_admission_refusal
 from app.services.scientific_admission import (
     AdmissionRefused,
     assert_queue_capacity,
@@ -65,7 +66,9 @@ def _selection_conflict(pointer: str, code: str) -> None:
     )
 
 
-def _spec_versions(db: Session, workspace_id: UUID, experiment_id: UUID, ids: list[str]):
+def _spec_versions(
+    db: Session, workspace_id: UUID, experiment_id: UUID, ids: list[str],
+) -> dict[str, ExperimentResponseSpecVersion]:
     rows = db.execute(
         select(ExperimentResponseSpecVersion)
         .where(
@@ -127,7 +130,9 @@ def admit_refresh(db: Session, context: CommandContext, experiment_id: UUID) -> 
     return _admit_jobs(db, context, experiment_id, refresh=True)
 
 
-def _admit_jobs(db, context, experiment_id, *, refresh):
+def _admit_jobs(
+    db: Session, context: CommandContext, experiment_id: UUID, *, refresh: bool,
+) -> CommandResult:
     body = context.request.body
     plan = active_plan(db)
     if plan is None:
@@ -320,7 +325,10 @@ def _admit_jobs(db, context, experiment_id, *, refresh):
 
 
 
-def _current_pairs(db, workspace_id, experiment_id, runs, versions, epoch, plan):
+def _current_pairs(
+    db: Session, workspace_id: UUID, experiment_id: UUID, runs: dict[UUID, Run],
+    versions: Sequence[ExperimentResponseSpecVersion], epoch: int, plan: ActivePlan,
+) -> set[tuple[UUID, UUID]]:
     response_ids = [version.response_id for version in versions]
     _, responses, specs = _responses(db, workspace_id, experiment_id, response_ids)
     retained = _retained(db, workspace_id, experiment_id, list(runs), response_ids)

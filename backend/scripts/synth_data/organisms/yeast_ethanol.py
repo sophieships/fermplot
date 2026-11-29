@@ -20,8 +20,8 @@ from typing import Any
 import numpy as np
 
 from scripts.synth_data.models import RunRecipe
+from scripts.synth_data.organisms.chemistry import AIR_O2_FRACTION
 from scripts.synth_data.organisms.core import (
-    AIR_O2_FRACTION,
     Context,
     FeedSolution,
     Rates,
@@ -285,6 +285,14 @@ class YeastFamily:
         """Return residual assimilable nitrogen from the integrated consumption."""
         remaining = self.nitrogen_initial_g - state.custom.get("nitrogen_consumed_g", 0.0)
         return max(remaining, 0.0) / max(state.v, 1e-9)
+
+    def ledger_pools(self, state: State) -> dict[str, float]:
+        """Return the assimilable-nitrogen pool in g N/L."""
+        return {"nitrogen": self.nitrogen_g_per_l(state)}
+
+    def ledger_flows(self, state: State) -> dict[str, dict[str, float]]:
+        """Return the nitrogen growth assimilated, in grams."""
+        return {"nitrogen": {"consumed": state.custom.get("nitrogen_consumed_g", 0.0)}}
 
     def rates(self, state: State, ctx: Context) -> Rates:
         """Return specific rates for the current state."""

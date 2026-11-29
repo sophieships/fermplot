@@ -1,6 +1,6 @@
 import { act, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { RunDataResponse } from '@/lib/validation/runs.schema';
+import type { RunDataResponse } from '@/lib/api/endpoints/runs';
 
 const mocks = vi.hoisted(() => ({
   options: [] as Array<{ grid: { right: number | string } }>,

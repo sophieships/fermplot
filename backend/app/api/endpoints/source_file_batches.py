@@ -82,7 +82,7 @@ def plan_source_file_batch(
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
     idempotency_key: str = Depends(require_idempotency_key),
-):
+) -> SourceFileBatchReceiptRead:
     """Record where each staged file of a batch goes, under one approved revision.
 
     Each row sends one staged file the revision matches exactly to an existing run, a
@@ -121,7 +121,7 @@ def ingest_source_file_batch(
     batch_id: UUID,
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-):
+) -> SourceFileBatchRead:
     """Run the upload command of each of the batch's next pending files, then read it.
 
     Each file is its own upload command, receipt and ingestion job, so one refused file
@@ -144,6 +144,6 @@ def get_source_file_batch(
     batch_id: UUID,
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-):
+) -> SourceFileBatchRead:
     """Read each file of a batch: its status, run, latest job, and reasons grouped by code."""
     return batch_outcome(db, active_workspace(actor).id, batch_id)

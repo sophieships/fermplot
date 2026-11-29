@@ -11,11 +11,14 @@ from tests.growth_suggestion_support import (
     FLAT,
     GLUCOSE,
     GROWING,
+    HOURS,
     OD,
+    TEMPERATURE,
     VCD,
     csv,
     metric_id,
     prepare,
+    relate_celsius_to_kelvin,
     seed_run,
     source_id,
     suggestion,
@@ -81,6 +84,17 @@ def test_flat_biomass_has_no_window_and_no_number(client, api_key):
     assert (body["window"], body["rate"], body["accounting"]) == (None, None, None)
 
 
+def test_a_search_over_its_budget_says_so_and_not_no_window(client, api_key, monkeypatch):
+    run_id = seed_run(client, api_key, csv(**{DCW: GROWING}))
+    monkeypatch.setattr("app.services.growth_window.WINDOW_CHECK_BUDGET", 0)
+
+    body = _suggested(client, api_key, run_id)
+
+    assert body["outcome"] == "search_budget_exceeded"
+    assert (body["metric"]["code"], body["unit"]) == ("dry_cell_weight", "g/L")
+    assert (body["window"], body["rate"], body["accounting"]) == (None, None, None)
+
+
 def test_a_run_without_a_biomass_metric_says_so(client, api_key):
     run_id = seed_run(client, api_key, csv(**{GLUCOSE: GROWING, OD: GROWING}))
 
@@ -98,6 +112,20 @@ def test_an_unclassified_metric_is_suggested_only_when_it_is_named(client, api_k
     assert body["outcome"] == "suggested"
     assert body["metric"]["code"] == "od_600"
     assert body["rate"]["value"] == pytest.approx(0.4, rel=1e-9)
+
+
+def test_a_named_metric_whose_unit_has_an_offset_gets_no_log_linear_rate(client, api_key):
+    relate_celsius_to_kelvin()
+    run_id = seed_run(client, api_key, csv(**{TEMPERATURE: [20.0 + hour for hour in HOURS]}))
+
+    body = _suggested(client, api_key, run_id, metric_id=metric_id("temperature"))
+
+    assert body["outcome"] == "log_unit_incompatible"
+    assert body["metric"]["code"] == "temperature"
+    assert body["unit"] == "C"
+    assert body["acquisition"] is not None
+    assert body["window"] is None
+    assert body["rate"] is None
 
 
 def test_two_biomass_metrics_ask_for_a_choice_and_the_choice_is_honoured(client, api_key):

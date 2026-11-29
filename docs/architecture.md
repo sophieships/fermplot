@@ -25,8 +25,8 @@ defines the words that only the architecture uses.
 - **Principal.** The person or program that acts. A person signs in. A program holds an
   API key, or it acts as the user who gave it a delegated credential.
 - **Membership.** The record that gives one principal one role in one workspace.
-- **Platform.** The part of the system that no workspace owns: metrics, units, roles,
-  settings and user accounts. All workspaces of a deployment use the same platform data.
+- **Platform.** The part of the system that no workspace owns: metrics, units, organisms,
+  species, roles, settings and user accounts. All workspaces of a deployment use the same platform data.
 - **Platform admin.** The role that permits changes to platform data. It is separate
   from the workspace roles.
 - **Deployment.** One running copy of fermPlot with its own database. A deployment
@@ -62,7 +62,7 @@ row in one workspace refers to a row in a different workspace.
 ```mermaid
 flowchart LR
   subgraph platform [Platform, global]
-    metrics[metrics and units]
+    metrics[metrics, units, organisms, species]
     roles[roles]
     settings[settings]
     users[user accounts]
@@ -118,7 +118,7 @@ Rule: `docs/contracts/run-data.md`, "Revision-addressed cache". Reason: ADR-0001
 
 ## Writes: the receipt
 
-Each workspace command has an idempotency key. The server keeps one receipt for each
+Each workspace receipt has an idempotency key. The server keeps one receipt for each
 combination of workspace, principal, operation and key.
 
 ```mermaid
@@ -139,7 +139,8 @@ sequenceDiagram
   no work. Before it returns the receipt, the server makes sure that the principal still
   has access.
 - The server refuses the same key with a different body.
-- The server refuses a command that has no key (`422 idempotency_key_required`).
+- The server requires a client key when a retry could apply a change twice.
+  For routes with an optional key, the runner supplies one if the client sends none.
 - A refused command changes nothing and leaves no receipt.
 
 Rule: `docs/agents/write-path.md`. Reason: ADR-0001 and ADR-0002.
@@ -202,7 +203,7 @@ Reason: ADR-0002.
 
 ## Platform commands and credential commands have their own runners
 
-Metrics, units, roles, settings and user accounts belong to no workspace. The workspace
+Platform data belongs to no workspace. The workspace
 runner cannot change them, because it has no workspace to lock and no workspace to own
 the receipt. The platform runner does the same work without a receipt. It makes sure that
 the principal is a platform admin now, runs the handler and commits. The handler prepares
@@ -340,7 +341,8 @@ Rule: `docs/contracts/ingestion-worker.md`. Reason: ADR-0007.
 ## The frontend reads on the client with one key factory
 
 The browser fetches through one HTTP client that adds the workspace header and the
-session. A new read is a TanStack Query, and a schema validates the response. One factory
+session. A new read is a TanStack Query. Endpoints use generated OpenAPI response types
+or validate the response with a runtime schema. One factory
 function for each resource makes each cache key that holds a data revision. Thus only
 one function puts the data revision into a key.
 

@@ -4,6 +4,7 @@ Expected values are hand-derived from the fixtures below, never read back from t
 evaluator.
 """
 
+import csv
 import json
 import math
 from dataclasses import asdict
@@ -13,6 +14,7 @@ from typing import get_args
 from uuid import UUID
 
 import pytest
+from pydantic import ValidationError
 
 from app.schemas.scientific_specs import MethodName, ScientificSpecV1
 from app.services.scientific_methods import (
@@ -710,24 +712,24 @@ def test_an_explicit_selector_accepts_its_resolved_identity(kind):
 
 
 @pytest.mark.parametrize(
-    "build",
+    ("build", "reason"),
     [
-        pytest.param(lambda: _obs("", 1.0), id="empty-origin"),
-        pytest.param(lambda: _obs("a", 1.0, quality="questionable"), id="unknown-quality"),
-        pytest.param(lambda: _obs("a", 1.0, math.nan), id="nan-time"),
-        pytest.param(lambda: _obs("a", 1.0, math.inf), id="infinite-time"),
-        pytest.param(lambda: _obs("a", True), id="bool-value"),
-        pytest.param(lambda: _obs("a", 1.0, True), id="bool-time"),
-        pytest.param(lambda: ResolvedInterval(PHASE, False, 1.0), id="bool-interval-start"),
-        pytest.param(lambda: ResolvedInterval(PHASE, 0.0, True), id="bool-interval-end"),
-        pytest.param(lambda: ResolvedEventInstant(EVENT, True), id="bool-event-time"),
-        pytest.param(lambda: ResolvedInterval(PHASE, 3.0, 1.0), id="reversed-interval"),
-        pytest.param(lambda: ResolvedInterval(PHASE, 0.0, math.inf), id="open-interval"),
-        pytest.param(lambda: ResolvedEventInstant(EVENT, math.nan), id="nan-event"),
+        pytest.param(lambda: _obs("", 1.0), "origin_id", id="empty-origin"),
+        pytest.param(lambda: _obs("a", 1.0, quality="questionable"), "unknown.*quality", id="unknown-quality"),
+        pytest.param(lambda: _obs("a", 1.0, math.nan), "time_hours.*finite", id="nan-time"),
+        pytest.param(lambda: _obs("a", 1.0, math.inf), "time_hours.*finite", id="infinite-time"),
+        pytest.param(lambda: _obs("a", True), "value.*bool", id="bool-value"),
+        pytest.param(lambda: _obs("a", 1.0, True), "time_hours.*bool", id="bool-time"),
+        pytest.param(lambda: ResolvedInterval(PHASE, False, 1.0), "start_hours.*bool", id="bool-interval-start"),
+        pytest.param(lambda: ResolvedInterval(PHASE, 0.0, True), "end_hours.*bool", id="bool-interval-end"),
+        pytest.param(lambda: ResolvedEventInstant(EVENT, True), "time_hours.*bool", id="bool-event-time"),
+        pytest.param(lambda: ResolvedInterval(PHASE, 3.0, 1.0), "start_hours <= end_hours", id="reversed-interval"),
+        pytest.param(lambda: ResolvedInterval(PHASE, 0.0, math.inf), "finite bounds", id="open-interval"),
+        pytest.param(lambda: ResolvedEventInstant(EVENT, math.nan), "finite time_hours", id="nan-event"),
     ],
 )
-def test_typed_inputs_reject_what_they_cannot_mean(build):
-    with pytest.raises(ValueError):
+def test_typed_inputs_reject_what_they_cannot_mean(build, reason):
+    with pytest.raises(ValueError, match=reason):
         build()
 
 
@@ -748,8 +750,11 @@ def test_registry_parameters_fixtures_and_identity_are_usable(method):
     if method == "rate:v1":
         expected = {"fit": "linear", **parameters}
     assert effective == expected
-    with pytest.raises(ValueError):
+    with pytest.raises(ValidationError) as error:
         definition.parameter_schema.model_validate(parameters | {"unsupported": 1})
+    assert [(item["loc"], item["type"]) for item in error.value.errors()] == [
+        (("unsupported",), "extra_forbidden"),
+    ]
 
     for node in definition.fixture_nodes:
         path, function = node.split("::")
@@ -859,3 +864,26 @@ def test_rate_basis_is_distinct_and_legacy_serialization_stays_absent():
     payload = legacy.model_dump_json()
     assert '"fit"' not in payload and '"nonpositive"' not in payload
     assert RetainedScalarResult.model_validate_json(payload).model_dump_json() == payload
+
+
+def _published_od600(series):
+    path = Path(__file__).parent / "fixtures" / "published_growth_rates" / "lambauer_kratzer_2022_od600.csv"
+    with path.open(newline="", encoding="utf-8") as stream:
+        return [(float(row["time_h"]), float(row["od600"]))
+                for row in csv.DictReader(stream) if row["series"] == series]
+
+
+@pytest.mark.parametrize("series,start_hours,end_hours,printed_slope", [
+    ("gas_1", 47.58333333337214, 71.98333333345363, 0.0705),
+    ("gas_2", 52.41666666674428, 75.99999999994179, 0.0903),
+    ("gas_3", 53.58333333337214, 70.00000000011642, 0.0849),
+    ("gas_4", 42.75, 55.41666666674428, 0.1048),
+    ("biomass_guided", 66.83333333325572, 102.16666666668607, 0.0551),
+    ("constant_low", 86.29999999998836, 137.66666666680248, 0.0075),
+])
+def test_rate_log_linear_reproduces_published_growth_rates(series, start_hours, end_hours, printed_slope):
+    """Lambauer and Kratzer, Bioengineering 2022, 9(5), 204: Figure S6 rates on the workbook's OD600."""
+    window = {"kind": "interval", "start_hours": start_hours, "end_hours": end_hours}
+    result = evaluate(_rate_spec("log_linear", window), _input(_timed(_published_od600(series))))
+    assert result.outcome == Outcome.VALUE
+    assert result.value == pytest.approx(printed_slope, abs=0.00005)

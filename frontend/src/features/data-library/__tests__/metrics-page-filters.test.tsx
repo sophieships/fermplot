@@ -34,7 +34,6 @@ function metric(code: string, displayName: string, isReviewed = true): Metric {
     measurement_category: 'process_variable',
     description: null,
     is_timeseries: true,
-    molar_mass: null,
     alternative_names: [],
     sub_metrics: [],
     created_at: '2026-10-01T00:00:00Z',

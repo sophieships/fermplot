@@ -307,16 +307,17 @@ def test_direct_sql_refuses_an_item_placed_behind_the_count_a_board_declares(pop
     }
     assert _refused(engine, str(_INSERT_ITEM), late) == ("23514", None)
 
-    with pytest.raises(IntegrityError) as removal:
-        with engine.begin() as connection:
-            connection.execute(
-                text("DELETE FROM board_citations WHERE board_id = :id"),
-                {"id": placement.board_id},
-            )
-            connection.execute(
-                text("DELETE FROM board_items WHERE id = :id"),
-                {"id": placement.chart_item_id},
-            )
+    with engine.connect() as connection:
+        connection.execute(
+            text("DELETE FROM board_citations WHERE board_id = :id"),
+            {"id": placement.board_id},
+        )
+        connection.execute(
+            text("DELETE FROM board_items WHERE id = :id"),
+            {"id": placement.chart_item_id},
+        )
+        with pytest.raises(IntegrityError) as removal:
+            connection.commit()
     assert removal.value.orig.sqlstate == "23514"
 
     with engine.begin() as connection:

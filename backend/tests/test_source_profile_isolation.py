@@ -94,7 +94,6 @@ def test_another_workspaces_profile_is_not_found_on_every_route(
 def _refused(statement: str, constraint: str, **parameters) -> None:
     with Session(engine) as db, pytest.raises(DBAPIError) as raised:
         db.execute(text(statement), parameters)
-        db.flush()
     assert raised.value.orig.diag.constraint_name == constraint
 
 
@@ -265,7 +264,7 @@ def test_the_database_refuses_a_change_to_a_decided_revision_and_any_foreign_lin
         " now(), :sha)",
         frozen, workspace=INGEST_WORKSPACE_ID, profile=profile_id, sha="a" * 64,
     )
-    with Session(engine) as db, pytest.raises(DBAPIError) as raised:
+    with Session(engine) as db:
         db.add(
             DataSource(
                 id=uuid4(), workspace_id=other, run_id=other_run, source_kind="timeseries",
@@ -273,7 +272,8 @@ def test_the_database_refuses_a_change_to_a_decided_revision_and_any_foreign_lin
                 channel_rules_revision_id=revision_id,
             )
         )
-        db.flush()
+        with pytest.raises(DBAPIError) as raised:
+            db.flush()
     assert raised.value.orig.diag.constraint_name == "fk_data_sources_source_profile_revision"
     with Session(engine) as db:
         db.execute(

@@ -4,7 +4,7 @@ import { RunStatus } from '@/lib/run-status';
 import { APIError } from '@/lib/api/errors';
 import type { RequestConfig } from '@/lib/api/types';
 import type { Experiment } from '@/lib/validation/experiments.schema';
-import type { RunDetail } from '@/lib/validation/runs.schema';
+import type { RunDetail } from '@/lib/api/endpoints/runs';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
 import { openRun, renderPage } from '@/__tests__/run-detail-page';
@@ -44,6 +44,14 @@ vi.mock('@/providers/auth-provider', () => ({
 
 function run(overrides: Partial<RunDetail> = {}): RunDetail {
   return {
+    description: null,
+    server_release: null,
+    timezone: null,
+    run_start_ts_utc: null,
+    run_end_ts_utc: null,
+    duration_hours: null,
+    organism: null,
+    strain: null,
     id: runId,
     name: 'Run A',
     status: RunStatus.COMPLETED,
@@ -54,7 +62,7 @@ function run(overrides: Partial<RunDetail> = {}): RunDetail {
     origin_kind: null,
     created_at: '2026-08-17T00:00:00Z',
     updated_at: '2026-08-17T00:00:00Z',
-    run_metadata: {},
+    metadata: {},
     experiment_id: experimentId,
     ...overrides,
   };

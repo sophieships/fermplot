@@ -11,28 +11,34 @@ from tests.contract_conformance._harness import authorized_headers, check_case, 
 pytestmark = pytest.mark.integration
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: markdown async refresh returns 409; #1599")
 def test_pin_async_markdown_refresh(artifact_study, authed_client):
     """A markdown artifact cannot use the schema-admitted async refresh mode."""
     case = validation_case(artifact_study, "refresh-async-markdown")
-    check_case(case, authed_client(artifact_study))
+    response = check_case(case, authed_client(artifact_study))
+    assert (response.status_code, response.json()) == (
+        409, {"detail": {"code": "artifact_async_preparation_unsupported"}},
+    )
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: async create returns 202; #1685")
 def test_pin_async_create(artifact_study, authed_client):
-    """Async series creation returns an accepted receipt outside its declared statuses."""
+    """Async series creation answers its declared 202 receipt."""
     case = schema["/api/artifacts"]["post"].Case(body={"spec": _timeseries_spec(artifact_study), "preparation": "async"}, media_type="application/json", headers={**authorized_headers(artifact_study.actor), "Idempotency-Key": str(uuid4())})
-    check_case(case, authed_client(artifact_study))
+    response = check_case(case, authed_client(artifact_study))
+    assert (response.status_code, response.json()["operation"]) == (202, "artifacts.create")
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: async Markdown version409; #1599")
 def test_pin_async_markdown_version(artifact_study, authed_client):
-    """Async Markdown versions return a refusal outside the declared statuses."""
+    """Async Markdown versions are refused as a coded 409."""
     case = validation_case(artifact_study, "version-async-markdown")
-    check_case(case, authed_client(artifact_study))
+    response = check_case(case, authed_client(artifact_study))
+    assert (response.status_code, response.json()) == (
+        409, {"detail": {"code": "artifact_async_preparation_unsupported"}},
+    )
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: async Markdown creation409; #1599")
 def test_pin_async_markdown_create(artifact_study, authed_client):
-    """Async Markdown creation returns a refusal outside the declared statuses."""
-    check_case(validation_case(artifact_study, "create-async-markdown"), authed_client(artifact_study))
+    """Async Markdown creation is refused as a coded 409."""
+    response = check_case(validation_case(artifact_study, "create-async-markdown"), authed_client(artifact_study))
+    assert (response.status_code, response.json()) == (
+        409, {"detail": {"code": "artifact_async_preparation_unsupported"}},
+    )

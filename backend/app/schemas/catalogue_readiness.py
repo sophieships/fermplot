@@ -3,7 +3,7 @@
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from math import isfinite
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
 from pydantic import (
@@ -17,7 +17,7 @@ from pydantic import (
 )
 from pydantic_core import PydanticCustomError
 
-from app.schemas.common import ClosedStrict, Digest
+from app.schemas.common import ClosedStrict, Digest, ResponseModel
 from app.schemas.scientific_specs import SpecOutput
 
 NonBlank = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
@@ -66,7 +66,7 @@ class RateApproval(ClosedStrict):
     rationale: NonBlank
 
 
-class PilotMetricApproval(BaseModel):
+class PilotMetricApproval(ResponseModel):
     """The approved target and source units for one pinned catalogue metric.
 
     ``absent_unit`` says whether an observation whose source gave no unit, and which
@@ -84,7 +84,7 @@ class PilotMetricApproval(BaseModel):
     rate_approvals: list[RateApproval] | None = Field(default=None, exclude_if=lambda v: v is None)
 
     @model_validator(mode="after")
-    def consistent_sources(self):
+    def consistent_sources(self) -> Self:
         """Require unique sources and conversion checks that name an approved source."""
         if len(self.source_unit_ids) != len(set(self.source_unit_ids)):
             raise ValueError("Source unit identities must be unique")
@@ -93,7 +93,7 @@ class PilotMetricApproval(BaseModel):
         return self
 
 
-def _refuse_dimensionless(data):
+def _refuse_dimensionless[Input](data: Input) -> Input:
     if isinstance(data, dict) and "dimensionless" in data:
         raise PydanticCustomError(
             "dimensionless_approval_removed",
@@ -119,14 +119,14 @@ class PilotCataloguePlan(BaseModel):
 
     @field_validator("schema_version", mode="before")
     @classmethod
-    def integer_version(cls, value):
+    def integer_version(cls, value: object) -> int:
         """Reject booleans and coercible strings as schema versions."""
         if type(value) is not int:
             raise ValueError("schema_version must be an integer")
         return value
 
     @model_validator(mode="after")
-    def unique_metrics_and_zoned_review(self):
+    def unique_metrics_and_zoned_review(self) -> Self:
         """Require one approval per metric and an unambiguous review instant."""
         if len({metric.metric_id for metric in self.metrics}) != len(self.metrics):
             raise ValueError("Metric identities must be unique")

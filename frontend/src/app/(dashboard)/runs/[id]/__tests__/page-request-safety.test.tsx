@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { RunStatus } from '@/lib/run-status';
 import { APIError } from '@/lib/api/errors';
 import type { RequestConfig } from '@/lib/api/types';
-import type { RunDetail, RunEventsResponse } from '@/lib/validation/runs.schema';
+import type { RunDetail, RunEventsResponse } from '@/lib/api/endpoints/runs';
 import RunDetailPage from '../page';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
@@ -49,6 +49,15 @@ function deferred<T>() {
 
 function run(id: string, name: string): RunDetail {
   return {
+    description: null,
+    server_release: null,
+    timezone: null,
+    run_start_ts_utc: null,
+    run_end_ts_utc: null,
+    duration_hours: null,
+    organism: null,
+    strain: null,
+    experiment_id: null,
     id,
     name,
     status: RunStatus.COMPLETED,
@@ -59,7 +68,7 @@ function run(id: string, name: string): RunDetail {
     origin_kind: null,
     created_at: '2026-07-17T00:00:00Z',
     updated_at: '2026-07-17T00:00:00Z',
-    run_metadata: {},
+    metadata: {},
   };
 }
 

@@ -3,6 +3,8 @@
 from sqlalchemy import SmallInteger, and_, cast, exists, func, literal, or_, select, tuple_
 from sqlalchemy.dialects.postgresql import ARRAY, array
 from sqlalchemy.orm import aliased
+from sqlalchemy.sql.elements import ColumnElement
+from sqlalchemy.sql.selectable import Exists
 
 from app.core.quality import FLAGGED_QUALITIES
 from app.models.domain import (
@@ -16,7 +18,11 @@ from app.models.domain import (
 _FLAGGED_CODES = [CHANNEL_QUALITY_CODES.index(quality) for quality in FLAGGED_QUALITIES]
 
 
-def _quality_overrides(channel, override, action):
+def _quality_overrides(
+    channel: type[MeasurementChannel],
+    override: type[MeasurementPointOverride],
+    action: type[CurationAction],
+) -> ColumnElement[bool]:
     """Applied overrides that set the quality of a point the channel holds."""
     return and_(
         override.workspace_id == channel.workspace_id,
@@ -29,7 +35,7 @@ def _quality_overrides(channel, override, action):
     )
 
 
-def holds_flagged_point():
+def holds_flagged_point() -> Exists:
     """Whether a channel point of the run is suspect or bad once overrides apply.
 
     A point's quality is the one the latest applied override that set it left, else the

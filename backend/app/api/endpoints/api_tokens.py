@@ -137,7 +137,7 @@ def post_api_token(
     """Mint one credential and return its secret once; a replay returns metadata only."""
     minted: dict[str, str] = {}
 
-    def handler(context) -> CommandResult:
+    def handler(context: CommandContext) -> CommandResult:
         credential, secret = create_credential(
             db,
             actor=actor,

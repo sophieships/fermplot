@@ -7,9 +7,9 @@ from datetime import timedelta
 from uuid import UUID
 
 from fastapi import HTTPException, status
-from sqlalchemy import ColumnElement, and_, text
+from sqlalchemy import ColumnElement, Engine, and_, text
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.orm import Query, Session
+from sqlalchemy.orm import InstrumentedAttribute, Query, Session
 
 from app.core.clock import statement_time
 from app.core.digests import sha256_hex
@@ -222,7 +222,7 @@ def last_use_due(db: Session, credential_id: UUID) -> bool:
     return fresh is None
 
 
-def record_last_use(engine, credential_id: UUID) -> None:
+def record_last_use(engine: Engine, credential_id: UUID) -> None:
     """Write the bounded last-use mark on its own connection, outside the request's lock."""
     with engine.begin() as connection:
         connection.execute(
@@ -257,7 +257,7 @@ def resource_denied_error() -> HTTPException:
 
 def restrict_delegated_resources(
     query: Query,
-    workspace_column,
+    workspace_column: InstrumentedAttribute[UUID],
     principal: Principal,
 ) -> Query:
     """Narrow an already workspace-scoped query to a fixed-run credential's allow-list.
@@ -283,7 +283,7 @@ def assert_inline_preparation(principal: Principal, preparation: str) -> None:
     ``initiating_authority_fields`` stores the credential kind and its expiry but no
     credential identity, so ``restore_initiating_authority`` cannot hand the worker back
     the grant that publication must still hold, and every deferred publication under a
-    delegation would report ``authorization_revoked`` however live the credential is.
+    delegation would report ``authority_revoked`` however live the credential is.
     Inline preparation authorizes, prepares and commits inside the request that presented
     the secret.
 

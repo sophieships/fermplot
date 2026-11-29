@@ -10,8 +10,8 @@ from uuid import UUID
 from sqlalchemy import String, cast, func, select
 from sqlalchemy.orm import Session
 
-from app.models.domain import MeasurementType, Unit, UnitAlias
-from app.schemas.catalogue_readiness import PilotCataloguePlan
+from app.models.domain import MeasurementType, ScientificRateUnit, Unit, UnitAlias
+from app.schemas.catalogue_readiness import PilotCataloguePlan, RateUnitPin
 from app.core.digests import ASCII_COMPACT_FINITE_STR, canonical_digest
 from app.services.unit_conversion import normalize_value
 from app.services.unit_resolution import symbol_lookup_key
@@ -84,7 +84,7 @@ class CatalogueIssue:
 class _InvalidChain(ValueError):
     """A malformed unit chain with a stable readiness diagnostic."""
 
-    def __init__(self, code: str, unit_id: UUID, detail: str):
+    def __init__(self, code: str, unit_id: UUID, detail: str) -> None:
         self.issue = CatalogueIssue(code, str(unit_id), detail)
 
 
@@ -135,7 +135,8 @@ def validate_pilot_catalogue(
     metrics: Sequence[MeasurementType],
     units: Sequence[Unit],
     aliases: Sequence[UnitAlias],
-    *, rate_units=(),
+    *,
+    rate_units: Sequence[ScientificRateUnit | RateUnitPin] = (),
 ) -> dict:
     """Check an explicit approval against its exact catalogue and conversion fixtures.
 
@@ -162,7 +163,7 @@ def validate_pilot_catalogue(
 
     identities: dict[UUID, tuple[UUID, Fraction, Fraction]] = {}
 
-    def identity(unit_id: UUID):
+    def identity(unit_id: UUID) -> tuple[UUID, Fraction, Fraction]:
         if unit_id not in identities:
             identities[unit_id] = _chain_identity(unit_id, by_unit)
         return identities[unit_id]

@@ -3,7 +3,11 @@
 import json
 import os
 import time
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
+
+from pydantic import JsonValue
 
 from app.core.digests import ASCII_COMPACT, canonical_digest
 from app.db.operator_session import operator_session
@@ -13,7 +17,7 @@ from app.db.seed_demo_corpus import select_workspace
 class StudyApi:
     """Use one signed-in operator session and the server's workspace authorization boundary."""
 
-    def __init__(self, base_url: str, credentials: dict, workspace_slug: str):
+    def __init__(self, base_url: str, credentials: dict, workspace_slug: str) -> None:
         self.base_url = base_url.rstrip("/")
         self.pending_jobs = False
         self.session = operator_session(self.base_url, "fermplot-alpha-study-adapter/1")
@@ -22,7 +26,10 @@ class StudyApi:
         self.workspace_id = select_workspace(principal["workspaces"], workspace_slug)
         self.session.headers["X-Workspace-ID"] = self.workspace_id
 
-    def request(self, method: str, path: str, *, body=None, headers=None):
+    def request(
+        self, method: str, path: str, *, body: JsonValue = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> Any:
         """Return a successful JSON response or refuse with the server's bounded diagnostic."""
         response = self.session.request(
             method,
@@ -81,7 +88,7 @@ class StudyApi:
 class Journal:
     """Retain exact command bodies and preconditions so an interrupted invocation can replay."""
 
-    def __init__(self, path: Path, identity: dict):
+    def __init__(self, path: Path, identity: dict) -> None:
         self.path = path
         self.data = (
             json.loads(path.read_text()) if path.exists() else {"identity": identity, "steps": {}}

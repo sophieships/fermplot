@@ -282,7 +282,7 @@ class ExistingRun:
 class DemoSeedApi:
     """The API calls the seeder makes, against one deployment."""
 
-    def __init__(self, base_url: str, transport: Transport):
+    def __init__(self, base_url: str, transport: Transport) -> None:
         self._base_url = base_url.rstrip("/")
         self._transport = transport
 

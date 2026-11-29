@@ -224,7 +224,7 @@ class CSVProcessor:
         interpretation: SourceInterpretation | None = None,
         origin_ts_utc: datetime | None = None,
         origin_kind: OriginKind | None = None,
-    ):
+    ) -> None:
         self.db = db
         self.require_db = require_db
         self.allow_metric_creation = allow_metric_creation

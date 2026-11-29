@@ -55,7 +55,7 @@ def get_export(
     value_filter: str | None = Query(None, max_length=512),
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db),
-):
+) -> Response:
     """Download an explicitly described selection without implying a full-cohort export."""
     with private_refusals():
         if representation == "matrix":

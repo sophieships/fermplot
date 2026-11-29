@@ -44,10 +44,10 @@ CLASSIFICATION = {
 
 # No retained result is computed from the classification, so it is not science here.
 METRIC_METADATA_FIELDS = {
-    "created_at", "updated_at", "name", "description", "quantity_kind", "species",
+    "created_at", "updated_at", "name", "description", "quantity_kind", "species", "reported_as",
 }
 METRIC_SCIENCE_FIELDS = set(
-    "id code default_unit_id data_type valid_range_min valid_range_max quality_rules metadata_schema alternative_names molar_mass method basis wavelength assay_type is_timeseries measurement_category is_active is_reviewed analysis_role current_version".split()
+    "id code default_unit_id data_type valid_range_min valid_range_max quality_rules metadata_schema alternative_names method basis wavelength assay_type is_timeseries measurement_category is_active is_reviewed analysis_role current_version".split()
 )
 
 

@@ -1,0 +1,183 @@
+publication = "Kerkhof, I., Puiman, L., & Straathof, A. J. J. (2024). Understanding microbial syngas fermentation rates. Applied Microbiology and Biotechnology, 108(1), 540. Deposit: Data file underlying research on Understanding microbial syngas fermentation rates, 4TU.ResearchData, doi 10.4121/d80f844e-6e19-4eb4-ba15-eed901c4054e, file ESM_1 Syngas Fermentation Dataset.xlsx."
+link = "https://doi.org/10.4121/d80f844e-6e19-4eb4-ba15-eed901c4054e"
+
+[[fixture]]
+id = "kerkhof_2024_sst9"
+use = "convention"
+organism = "Clostridium autoethanogenum"
+condition = "gas-fed chemostat, steady state SST 9 of the deposit (sheet Data, source Valgepea 2017, condition Low BC2)"
+locator = "sheet Reconciled rates (mmol), row 10 (SST 9)"
+sign = "net_signed"
+
+[[fixture.recovery]]
+element = "carbon"
+printed = "126.9317675085369"
+unit = "%"
+stage = "before_reconciliation"
+locator = "Reconciled rates (mmol)!B10 (C-rec [%], before reconciliation)"
+going_in = "the carbon of the carbon monoxide taken up, less the carbon of the carbon dioxide produced"
+carbon_dioxide = "netted"
+oxygen = "absent"
+
+[[fixture.recovery]]
+element = "carbon"
+printed = "118.6904"
+unit = "%"
+stage = "before_reconciliation"
+locator = "not printed for SST 9: the same cells with carbon dioxide on the output side, the convention column B holds for SST 29 (#2522 decision 8a)"
+going_in = "the carbon of the carbon monoxide taken up"
+carbon_dioxide = "output"
+oxygen = "absent"
+
+[[fixture.term]]
+name = "carbon monoxide taken up"
+printed = "-0.481473"
+unit = "mmol/mmolx/h"
+role = "delivered"
+stage = "before_reconciliation"
+locator = "Reconciled rates (mmol)!D10 (q_CO, before reconciliation)"
+carbon = { coefficient = "1", kind = "formula", source = "CO; deposit sheet Emat, cell B2" }
+
+[[fixture.term]]
+name = "carbon dioxide produced"
+printed = "0.147336"
+unit = "mmol/mmolx/h"
+role = "carbon_dioxide"
+stage = "before_reconciliation"
+locator = "Reconciled rates (mmol)!L10 (q_CO2, before reconciliation)"
+carbon = { coefficient = "1", kind = "formula", source = "CO2; deposit sheet Emat, cell D2" }
+
+[[fixture.term]]
+name = "ethanol produced"
+printed = "0.031572"
+unit = "mmol/mmolx/h"
+role = "removed"
+stage = "before_reconciliation"
+locator = "Reconciled rates (mmol)!P10 (q_EtOH, before reconciliation)"
+carbon = { coefficient = "2", kind = "formula", source = "C2H6O; deposit sheet Emat, cell F2" }
+
+[[fixture.term]]
+name = "acetate produced"
+printed = "0.160491"
+unit = "mmol/mmolx/h"
+role = "removed"
+stage = "before_reconciliation"
+locator = "Reconciled rates (mmol)!T10 (q_AcT, before reconciliation)"
+carbon = { coefficient = "2", kind = "formula", source = "C2H4O2; deposit sheet Emat, cell G2" }
+
+[[fixture.term]]
+name = "2,3-butanediol produced"
+printed = "0"
+unit = "mmol/mmolx/h"
+role = "removed"
+stage = "before_reconciliation"
+locator = "Reconciled rates (mmol)!X10 (q_BDO, before reconciliation)"
+carbon = { coefficient = "4", kind = "formula", source = "C4H10O2; deposit sheet Emat, cell H2" }
+
+[[fixture.term]]
+name = "biomass formed"
+printed = "0.04"
+unit = "1/h"
+role = "removed"
+stage = "before_reconciliation"
+locator = "Reconciled rates (mmol)!AB10 (mu, before reconciliation)"
+carbon = { coefficient = "1", kind = "composition", source = "deposit sheet Emat, cell E2" }
+
+[[fixture]]
+id = "kerkhof_2024_sst29"
+use = "coverage"
+organism = "Clostridium autoethanogenum"
+condition = "gas-fed chemostat on carbon monoxide, steady state SST 29 of the deposit (sheet Data, source Diender2019, condition R2)"
+locator = "sheet Reconciled rates (mmol), row 30 (SST 29)"
+sign = "net_signed"
+not_covered = "carbon monoxide taken up as the substrate: #2507 totals no carbon monoxide, so no gas the product reads goes in"
+
+[[fixture.recovery]]
+element = "carbon"
+printed = "142.958934151354"
+unit = "%"
+stage = "before_reconciliation"
+locator = "Reconciled rates (mmol)!B30 (C-rec [%], before reconciliation)"
+going_in = "the carbon of the carbon monoxide taken up"
+carbon_dioxide = "output"
+oxygen = "absent"
+
+[[fixture.recovery]]
+element = "electrons"
+printed = "155.6866900098553"
+unit = "%"
+stage = "before_reconciliation"
+locator = "Reconciled rates (mmol)!C30 (e-rec [%], before reconciliation)"
+going_in = "the electrons of the carbon monoxide and hydrogen taken up"
+carbon_dioxide = "output"
+oxygen = "absent"
+
+[[fixture.term]]
+name = "carbon monoxide taken up"
+printed = "-0.1920562015503876"
+unit = "mmol/mmolx/h"
+role = "delivered"
+stage = "before_reconciliation"
+locator = "Reconciled rates (mmol)!D30 (q_CO, before reconciliation)"
+carbon = { coefficient = "1", kind = "formula", source = "CO; deposit sheet Emat, cell B2" }
+electrons = { coefficient = "2", kind = "formula", source = "CO; deposit sheet Emat, cell B3" }
+
+[[fixture.term]]
+name = "hydrogen taken up"
+printed = "0"
+unit = "mmol/mmolx/h"
+role = "delivered"
+stage = "before_reconciliation"
+locator = "Reconciled rates (mmol)!H30 (q_H2, before reconciliation)"
+carbon = { coefficient = "0", kind = "formula", source = "H2; deposit sheet Emat, cell C2" }
+electrons = { coefficient = "2", kind = "formula", source = "H2; deposit sheet Emat, cell C3" }
+
+[[fixture.term]]
+name = "carbon dioxide produced"
+printed = "0.1233918604651163"
+unit = "mmol/mmolx/h"
+role = "carbon_dioxide"
+stage = "before_reconciliation"
+locator = "Reconciled rates (mmol)!L30 (q_CO2, before reconciliation)"
+carbon = { coefficient = "1", kind = "formula", source = "CO2; deposit sheet Emat, cell D2" }
+electrons = { coefficient = "0", kind = "formula", source = "CO2; deposit sheet Emat, cell D3" }
+
+[[fixture.term]]
+name = "ethanol produced"
+printed = "0"
+unit = "mmol/mmolx/h"
+role = "removed"
+stage = "before_reconciliation"
+locator = "Reconciled rates (mmol)!P30 (q_EtOH, before reconciliation)"
+carbon = { coefficient = "2", kind = "formula", source = "C2H6O; deposit sheet Emat, cell F2" }
+electrons = { coefficient = "12", kind = "formula", source = "C2H6O; deposit sheet Emat, cell F3" }
+
+[[fixture.term]]
+name = "acetate produced"
+printed = "0.06169593023255814"
+unit = "mmol/mmolx/h"
+role = "removed"
+stage = "before_reconciliation"
+locator = "Reconciled rates (mmol)!T30 (q_AcT, before reconciliation)"
+carbon = { coefficient = "2", kind = "formula", source = "C2H4O2; deposit sheet Emat, cell G2" }
+electrons = { coefficient = "8", kind = "formula", source = "C2H4O2; deposit sheet Emat, cell G3" }
+
+[[fixture.term]]
+name = "2,3-butanediol produced"
+printed = "0"
+unit = "mmol/mmolx/h"
+role = "removed"
+stage = "before_reconciliation"
+locator = "Reconciled rates (mmol)!X30 (q_BDO, before reconciliation)"
+carbon = { coefficient = "4", kind = "formula", source = "C4H10O2; deposit sheet Emat, cell H2" }
+electrons = { coefficient = "22", kind = "formula", source = "C4H10O2; deposit sheet Emat, cell H3" }
+
+[[fixture.term]]
+name = "biomass formed"
+printed = "0.02777777777777778"
+unit = "1/h"
+role = "removed"
+stage = "before_reconciliation"
+locator = "Reconciled rates (mmol)!AB30 (mu, before reconciliation)"
+carbon = { coefficient = "1", kind = "composition", source = "deposit sheet Emat, cell E2" }
+electrons = { coefficient = "3.76", kind = "composition", source = "deposit sheet Emat, cell E3" }

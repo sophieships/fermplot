@@ -652,8 +652,8 @@ def test_database_rejects_workspace_snapshot_drift_before_worker_retry(
                     }
                 },
             )
+            db.add(job)
             with pytest.raises(DBAPIError) as exc_info:
-                db.add(job)
                 db.flush()
             assert exc_info.value.orig.sqlstate == "P0001"
     finally:
@@ -734,11 +734,8 @@ def test_claim_and_retry_reuse_the_queued_workspace_snapshot(
             changed_worker = dict(changed_details["worker"])
             changed_worker["workspace_id"] = str(COMPANY_HISTORY_ID)
             changed_details["worker"] = changed_worker
-            with pytest.raises(
-                ProgrammingError,
-                match="workspace snapshot is immutable",
-            ), db.begin_nested():
-                requeued.step_details = changed_details
+            requeued.step_details = changed_details
+            with pytest.raises(ProgrammingError, match="workspace snapshot is immutable"):
                 db.flush()
     finally:
         engine.dispose()

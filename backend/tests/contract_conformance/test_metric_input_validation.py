@@ -92,7 +92,7 @@ def test_pin_update_nul_submetric(series_study, catalogue_admin, authed_client):
     assert_nul_refused(response, "body", "sub_metrics", 0, "code")
 
 
-@pytest.mark.parametrize("field", ["molar_mass", "wavelength"])
+@pytest.mark.parametrize("field", ["wavelength", "validation_min"])
 def test_pin_boolean_numeric_update(field, series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/metrics/{code}")
     name, value = _disposable_target(series_study, operation)

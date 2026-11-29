@@ -67,6 +67,20 @@ def _artifact_value(value: Any) -> Any:
     raise CanonicalizationError(f"Unsupported canonical artifact value: {type(value).__name__}")
 
 
+def _readiness_evidence_value(value: object) -> object:
+    if isinstance(value, float) and not math.isfinite(value):
+        return {"float": str(value)}
+    if isinstance(value, bytes):
+        return {"bytes_sha256": sha256_hex(value), "length": len(value)}
+    if isinstance(value, (UUID, datetime)):
+        return str(value)
+    if isinstance(value, dict):
+        return {str(key): _readiness_evidence_value(item) for key, item in value.items()}
+    if isinstance(value, (tuple, list)):
+        return [_readiness_evidence_value(item) for item in value]
+    return value
+
+
 @dataclass(frozen=True)
 class Profile:
     """One frozen JSON spelling: changing any field changes every digest stored under it.
@@ -101,6 +115,12 @@ ASCII_COMPACT_FINITE_STR = Profile(
 )
 ASCII_SPACED = Profile("ascii-spaced", ensure_ascii=True, separators=_SPACED, allow_nan=True)
 UTF8_COMPACT = Profile("utf8-compact", ensure_ascii=False, separators=_COMPACT, allow_nan=True)
+
+
+READINESS_EVIDENCE = Profile(
+    "readiness-evidence", ensure_ascii=True, separators=_COMPACT, allow_nan=False,
+    normalize=_readiness_evidence_value,
+)
 
 
 def canonical_bytes(value: Any, profile: Profile) -> bytes:

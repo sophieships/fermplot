@@ -6,7 +6,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import { TEST_CHART_THEME } from '@/components/charts/__tests__/fixtures/chart-theme';
 import { buildMetricPanelOption, PANEL_WIDTH } from '@/components/charts/metric-panel-option';
-import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
+import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import { cohortPanels } from '../lib/compare-cohort';
 import {
   assignRunColorSlots,

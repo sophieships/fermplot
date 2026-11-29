@@ -230,7 +230,19 @@ concrete persistence and transition rules.
   "derived_hours", "message"}`, writing nothing. A phase whose derived and
   supplied relative bounds run backwards is `422 invalid_process_phase`. On a
   run without an origin both values are stored as supplied. Assay ingestion
-  derives only absent sample hours and keeps hours its file supplied.
+  follows the same rule for a new sample, whose rows may give the hours and the
+  `sample_timestamp` together or on different rows, and for an existing sample
+  whose hours or timestamp the file fills: the sample stores the hours of its
+  timestamp. On a declared origin, hours more than 1e-3 h from them refuse the
+  file with `time_inconsistent`, storing no sample or result. On a derived
+  origin the file's hours are not compared, so the outcome does not depend on
+  whether a time-series file arrived first. A file that gives an existing sample
+  its stored timestamp keeps the stored hours without comparing them, so a
+  source still reprocesses after a rebase restated them. A file that gives an
+  existing sample a different timestamp is `assay_sample_metadata_conflict`.
+  The refusal's context names the sample's first `row`, the `sample_code`, the
+  hours (`column` `sample_time_hours`, `value`), the `sample_timestamp` and the
+  `timestamp_hours` of that timestamp after the origin.
   A rebase restates the hours of every phase and sample that has an absolute
   instant. A phase or sample with only relative hours is already in the run's
   frame and is left alone.
@@ -274,9 +286,11 @@ source's elapsed time is the run's zero. Its only kind is `run_zero`; it carries
 offset. It is declared with `PUT /api/data-sources/{data_source_id}/clock-alignment`
 and body `{"kind": "run_zero"}` and withdrawn with `DELETE` on the same path. Both
 take a technician and an `Idempotency-Key`, return the run command receipt, audit the
-data source and increment the run's `data_revision` once. Declaring an aligned source
-or withdrawing from an unaligned one changes nothing, writes no audit row and leaves
-the first declaration's person and time in place.
+data source and increment the run's `data_revision` once. The request names the source
+and not the alignment, so a late retry without the key could undo a later withdrawal or
+declaration (`conventions.md`, "Idempotency keys"). Declaring an aligned source or
+withdrawing from an unaligned one changes nothing, writes no audit row and leaves the
+first declaration's person and time in place.
 
 - Only a source with `origin_provenance = relative_frame` can be aligned. A
   declaration on any other source is `422 clock_alignment_requires_relative_frame`,

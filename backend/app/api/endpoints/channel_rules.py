@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.api.channel_rules_commands import APPLY_OPERATION, apply_channel_rules
 from app.api.ingestion_queue import ingestion_command
-from app.api.refusals import coded_refusal, refusal_responses, validation_responses
+from app.api.refusals import coded_refusal, refusal_responses
 from app.core.auth import require_auth
 from app.core.authorization import active_workspace, require_workspace_technician
 from app.core.commands import require_idempotency_key
@@ -36,9 +36,6 @@ _RESPONSES = {
         "or the key was reused",
         _CODED,
     ),
-    **validation_responses(
-        coded_refusal("idempotency_key_required"), coded_refusal("idempotency_key_invalid")
-    ),
 }
 
 
@@ -62,7 +59,7 @@ def apply_data_source_channel_rules(
     key: str = Depends(require_idempotency_key),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-):
+) -> IngestionAcceptedResponse:
     """Pin the source to a newer approved revision of its profile and reprocess it."""
     workspace_id = active_workspace(actor).id
     return ingestion_command(

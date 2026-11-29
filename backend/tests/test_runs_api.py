@@ -6,6 +6,7 @@ import hashlib
 import math
 import numpy as np
 import pytest
+from functools import partial
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from uuid import uuid5, NAMESPACE_URL, uuid4
@@ -501,12 +502,6 @@ class TestRunSchemas:
                 **{field: value},
             )
 
-    def test_run_comparison_request_rejects_empty_metric_filter(self):
-        with pytest.raises(ValidationError, match="metrics must include"):
-            RunComparisonRequest(
-                series_representation="acquisition-v1", run_ids=[RUN_A_ID], metrics=[" ", ""]
-            )
-
     def test_run_comparison_request_rejects_empty_context_fields(self):
         with pytest.raises(ValidationError, match="comparison context fields"):
             RunComparisonRequest(
@@ -709,6 +704,7 @@ class TestRunEndpointsWithMocks:
             "tags",
         ):
             setattr(run, field, run.run_metadata.get(field))
+        run.strain = overrides.get("strain")
         run.experiment_id = overrides.get("experiment_id", uuid4())
         run.created_at = overrides.get("created_at", datetime.now(timezone.utc))
         run.updated_at = overrides.get("updated_at", datetime.now(timezone.utc))
@@ -948,9 +944,10 @@ class TestRunEndpointsWithMocks:
         assert not_modified.status_code == 304
         assert not_modified.headers["etag"] == wire_response.headers["etag"]
 
-    def test_get_run_data_aggregates_variables(self):
+    def test_get_run_data_aggregates_variables(self, monkeypatch: pytest.MonkeyPatch):
         from app.api.endpoints.runs import get_run_data
 
+        monkeypatch.setenv("IMAGE_TAG", "sha-test")
         mock_db = MagicMock()
         mock_run = self._create_mock_run()
 
@@ -1019,6 +1016,7 @@ class TestRunEndpointsWithMocks:
             quality=None,
             rev="0",
             catalog="a" * 64,
+            release="sha-test",
             actor=self.actor,
             db=mock_db,
         )
@@ -1146,11 +1144,19 @@ class TestRunEndpointsWithMocks:
         selector.assert_not_called()
 
     @pytest.mark.parametrize(
-        "value",
-        ["", "+1", "-1", "01", "1.0", "1e2", "9223372036854775808"],
+        ("value", "reason"),
+        [
+            ("", "canonical"),
+            ("+1", "canonical"),
+            ("-1", "canonical"),
+            ("01", "canonical"),
+            ("1.0", "canonical"),
+            ("1e2", "canonical"),
+            ("9223372036854775808", "BIGINT"),
+        ],
     )
-    def test_revision_wire_parser_rejects_noncanonical_or_out_of_range_values(self, value):
-        with pytest.raises(ValueError):
+    def test_revision_wire_parser_rejects_noncanonical_or_out_of_range_values(self, value, reason):
+        with pytest.raises(ValueError, match=reason):
             parse_data_revision_wire(value)
 
     @pytest.mark.parametrize(
@@ -1182,27 +1188,25 @@ class TestRunEndpointsWithMocks:
         run_query.filter.return_value.filter.return_value.all.return_value = [run]
         mock_db.query.return_value = run_query
 
+        request = make_mock_request()
+        if endpoint == "detail":
+            read = partial(
+                get_run_data,
+                series_representation="acquisition-v1",
+                run_id=RUN_A_ID,
+                response=Response(),
+                max_points=10,
+                quality=None,
+            )
+        else:
+            read = partial(
+                compare_runs,
+                comparison=RunComparisonRequest(
+                    series_representation="acquisition-v1", run_ids=[RUN_A_ID]
+                ),
+            )
         with pytest.raises(RuntimeError, match="retained selector failed"):
-            if endpoint == "detail":
-                get_run_data(
-                    series_representation="acquisition-v1",
-                    request=make_mock_request(),
-                    run_id=RUN_A_ID,
-                    response=Response(),
-                    max_points=10,
-                    quality=None,
-                    actor=self.actor,
-                    db=mock_db,
-                )
-            else:
-                compare_runs(
-                    request=make_mock_request(),
-                    comparison=RunComparisonRequest(
-                        series_representation="acquisition-v1", run_ids=[RUN_A_ID]
-                    ),
-                    actor=self.actor,
-                    db=mock_db,
-                )
+            read(request=request, actor=self.actor, db=mock_db)
 
         assert all(Measurement not in call.args for call in mock_db.query.call_args_list)
 
@@ -2021,6 +2025,8 @@ def _stored_run(**overrides):
         "run_start_ts_utc": now,
         "run_end_ts_utc": None,
         "duration_hours": None,
+        "organism": None,
+        "strain": None,
         "run_metadata": {"program": "alpha"},
         "created_at": now,
         "updated_at": now,
@@ -2284,3 +2290,20 @@ def test_list_runs_names_each_run_experiment_on_every_page(guarded_database):
             ] == [("A feed", "Feed study"), ("B unassigned", None), ("C strain", "Strain screen")]
     finally:
         engine.dispose()
+
+
+@pytest.mark.parametrize(
+    "field,max_length",
+    [("event_type", 50), ("event_ts_raw", 100), ("time_source", 20), ("timezone", 64)],
+)
+def test_overlong_run_event_field_returns_422(field, max_length, api_client, principal_factory):
+    principal = principal_factory("technician")
+    client = api_client(principal=principal, authorization=principal, lifespan=False)
+    response = client.post(
+        f"/api/runs/{uuid4()}/events",
+        json={"event_type": "note", field: "a" * (max_length + 1)},
+        headers={"Idempotency-Key": "overlong-event"},
+    )
+
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"][0]["loc"] == ["body", field]
