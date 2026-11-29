@@ -1,29 +1,34 @@
 """Configure the backend log formats and attach the current HTTP request ID."""
 
+import json
 import logging
 from contextvars import ContextVar
-
-from uvicorn.config import LOGGING_CONFIG
-from uvicorn.logging import AccessFormatter, DefaultFormatter
-
-request_id_context = ContextVar("request_id", default="")
-_REQUEST_FIELD = " request_id=%(request_id)s"
+from dataclasses import dataclass
+from logging.config import dictConfig
+from pathlib import Path
 
 
-def _add_request_id(record: logging.LogRecord) -> bool:
-    record.request_id = request_id_context.get()
-    return True
+@dataclass(slots=True)
+class RequestLogContext:
+    """Hold a request ID shared by copies of the current context."""
+
+    request_id: str
 
 
-def configure_logging(level: int | str = logging.INFO) -> None:
-    """Format backend logs, including Uvicorn's non-propagating loggers."""
-    logging.basicConfig(level=level)
-    uvicorn_formats = LOGGING_CONFIG["formatters"]
-    for name, formatter in {
-        "": logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s" + _REQUEST_FIELD),
-        "uvicorn": DefaultFormatter(uvicorn_formats["default"]["fmt"] + _REQUEST_FIELD),
-        "uvicorn.access": AccessFormatter(uvicorn_formats["access"]["fmt"] + _REQUEST_FIELD),
-    }.items():
-        for handler in logging.getLogger(name).handlers:
-            handler.addFilter(_add_request_id)
-            handler.setFormatter(formatter)
+request_id_context = ContextVar[RequestLogContext | None]("request_id", default=None)
+
+
+class RequestIdFilter(logging.Filter):
+    """Attach the active request ID before a handler formats a record."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        """Set the request ID or an empty value and keep the record."""
+        context = request_id_context.get()
+        record.request_id = context.request_id if context is not None else ""
+        return True
+
+
+def configure_logging(level: str) -> None:
+    """Use the server's log format in the worker with its configured level."""
+    dictConfig(json.loads(Path(__file__).with_name("logging.json").read_text(encoding="utf-8")))
+    logging.getLogger().setLevel(level)

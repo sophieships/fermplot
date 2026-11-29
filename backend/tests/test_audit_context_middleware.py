@@ -2,14 +2,25 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import os
+import select
+import shlex
+import signal
+import subprocess
+import sys
 from logging.handlers import BufferingHandler
+from pathlib import Path
 
 import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
+from httpx2 import ASGITransport, AsyncClient
+from starlette.responses import PlainTextResponse
+from starlette.types import Message, Receive, Scope, Send
 
-from app.core.request_logging import configure_logging
+from app.core.request_logging import RequestIdFilter
 from app.middleware import AuditContextMiddleware
 
 logger = logging.getLogger(__name__)
@@ -60,8 +71,8 @@ def test_client_ip_is_the_socket_peer_without_proxy_headers():
 @pytest.fixture
 def request_logs(monkeypatch) -> BufferingHandler:
     handler = BufferingHandler(10)
+    handler.addFilter(RequestIdFilter())
     monkeypatch.setattr(logging.getLogger(), "handlers", [handler])
-    configure_logging()
     return handler
 
 
@@ -74,7 +85,6 @@ def test_handler_log_uses_the_response_request_id(request_logs: BufferingHandler
     assert request_id
     record = next(record for record in request_logs.buffer if record.getMessage() == "Handling whoami")
     assert record.request_id == request_id
-    assert request_logs.format(record).endswith(f" Handling whoami request_id={request_id}")
 
 
 def test_log_outside_request_has_an_empty_request_id(request_logs: BufferingHandler):
@@ -82,4 +92,117 @@ def test_log_outside_request_has_an_empty_request_id(request_logs: BufferingHand
 
     (record,) = request_logs.buffer
     assert record.request_id == ""
-    assert request_logs.format(record).endswith(" Outside request request_id=")
+
+
+def test_task_scheduled_by_the_final_send_has_no_request_id(request_logs: BufferingHandler):
+    async def next_request_task():
+        logger.warning("Next request task")
+
+    async def transport(scope: Scope, receive: Receive, send: Send):
+        async def send_and_schedule_next_request(message: Message):
+            if message["type"] == "http.response.start":
+                logger.warning("Starting first response")
+            elif message["type"] == "http.response.body":
+                await asyncio.create_task(next_request_task())
+            await send(message)
+
+        middleware = AuditContextMiddleware(PlainTextResponse("OK"))
+        await middleware(scope, receive, send_and_schedule_next_request)
+
+    response = TestClient(transport).get("/")
+
+    assert response.text == "OK"
+    assert [(record.getMessage(), record.request_id) for record in request_logs.buffer] == [
+        ("Starting first response", response.headers["X-Request-ID"]),
+        ("Next request task", ""),
+    ]
+
+
+async def test_detached_task_and_thread_lose_the_request_id(request_logs: BufferingHandler):
+    app = FastAPI()
+    app.add_middleware(AuditContextMiddleware)
+    response_finished = asyncio.Event()
+    task: asyncio.Task[None] | None = None
+
+    async def detached_work():
+        await response_finished.wait()
+        logger.warning("Detached task")
+        await asyncio.to_thread(logger.warning, "Detached thread")
+
+    @app.get("/")
+    async def respond():
+        nonlocal task
+        task = asyncio.create_task(detached_work())
+        return {"status": "ok"}
+
+    async with AsyncClient(transport=ASGITransport(app), base_url="http://testserver") as client:
+        assert (await client.get("/")).status_code == 200
+        assert task is not None
+        response_finished.set()
+        await asyncio.wait_for(task, timeout=5)
+
+    assert [(record.getMessage(), record.request_id) for record in request_logs.buffer] == [
+        ("Detached task", ""), ("Detached thread", ""),
+    ]
+
+
+def test_unhandled_error_response_uses_the_handler_request_id(
+    monkeypatch, request_logs: BufferingHandler,
+):
+    from app.main import app
+
+    monkeypatch.setattr(app.router, "routes", list(app.router.routes))
+
+    @app.get("/test-unhandled-error")
+    async def fail():
+        logger.warning("Before unhandled error")
+        raise RuntimeError("Unhandled test error")
+
+    async def transport(scope: Scope, receive: Receive, send: Send):
+        async def log_response_status(message: Message):
+            if message["type"] == "http.response.start":
+                logger.warning("Sending response %d", message["status"])
+            await send(message)
+
+        await app(scope, receive, log_response_status)
+
+    response = TestClient(transport, raise_server_exceptions=False).get("/test-unhandled-error")
+
+    assert response.status_code == 500
+    assert response.text == "Internal Server Error"
+    request_id = response.headers["X-Request-ID"]
+    assert [(record.getMessage(), record.request_id) for record in request_logs.buffer] == [
+        ("Before unhandled error", request_id),
+        ("Sending response 500", request_id),
+    ]
+
+
+def test_documented_reload_command_logs_an_empty_request_id(tmp_path: Path):
+    backend = Path(__file__).resolve().parents[1]
+    launch = next(
+        line for line in (backend / "README.md").read_text(encoding="utf-8").splitlines()
+        if line.startswith("uv run uvicorn ")
+    )
+    args = shlex.split(launch)[2:]
+    args[args.index("--port") + 1] = "0"
+    with subprocess.Popen(
+        [sys.executable, "-m", *args, "--reload-dir", str(tmp_path), "--lifespan", "off"],
+        cwd=backend,
+        stderr=subprocess.PIPE,
+        start_new_session=True,
+        bufsize=0,
+    ) as reloader:
+        try:
+            assert reloader.stderr is not None
+            for _ in range(10):
+                assert select.select([reloader.stderr], [], [], 10)[0], "No Uvicorn log output"
+                line = reloader.stderr.readline().decode().rstrip()
+                assert line, f"Reloader exited with code {reloader.poll()}"
+                if "Started reloader process" in line:
+                    assert line.endswith(" request_id="), line
+                    break
+            else:
+                pytest.fail("Uvicorn omitted the reloader startup log")
+        finally:
+            if reloader.poll() is None:
+                os.killpg(reloader.pid, signal.SIGKILL)

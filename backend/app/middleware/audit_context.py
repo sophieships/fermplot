@@ -9,7 +9,7 @@ from starlette.requests import Request
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.core.rate_limit import _get_client_ip
-from app.core.request_logging import request_id_context
+from app.core.request_logging import RequestLogContext, request_id_context
 
 
 class AuditContextMiddleware:
@@ -38,10 +38,21 @@ class AuditContextMiddleware:
         async def send_with_request_id(message: Message) -> None:
             if message["type"] == "http.response.start":
                 MutableHeaders(scope=message)["X-Request-ID"] = request_id
-            await send(message)
+            if message["type"] != "http.response.body" or message.get("more_body", False):
+                await send(message)
+                return
 
-        token = request_id_context.set(request_id)
+            # Uvicorn can schedule the next pipelined request inside this send.
+            send_token = request_id_context.set(None)
+            try:
+                await send(message)
+            finally:
+                request_id_context.reset(send_token)
+
+        context = RequestLogContext(request_id)
+        token = request_id_context.set(context)
         try:
             await self.app(scope, receive, send_with_request_id)
         finally:
+            context.request_id = ""
             request_id_context.reset(token)

@@ -16,6 +16,7 @@ from slowapi.errors import RateLimitExceeded
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
+from starlette.types import ASGIApp
 
 from app.api.endpoints import (
     access_requests,
@@ -82,7 +83,6 @@ from app.core.origins import allowed_origins
 from app.core.mail import email_backend
 from app.core.passwords import warm_password_hasher
 from app.core.rate_limit import limiter
-from app.core.request_logging import configure_logging
 from app.db.database import get_db
 from app.kernel.refusals import Refusal, RefusalKind
 from app.kernel.wire import (
@@ -98,7 +98,6 @@ from app.middleware import (
 )
 
 logger = logging.getLogger(__name__)
-configure_logging()
 install_access_log_redaction()
 
 @asynccontextmanager
@@ -120,7 +119,13 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     yield
 
 
-app = FastAPI(
+class _AuditedAPI(FastAPI):
+    def build_middleware_stack(self) -> ASGIApp:
+        """Keep the audit context active for Starlette's unhandled error response."""
+        return AuditContextMiddleware(super().build_middleware_stack())
+
+
+app = _AuditedAPI(
     title="FermPlot API",
     version="0.1.0",
     lifespan=lifespan,
@@ -304,7 +309,6 @@ cors_config["expose_headers"] = [
     "ETag", RECEIPT_ID_HEADER, REPLAYED_HEADER, "Location", "Retry-After"
 ]
 app.add_middleware(CORSMiddleware, **cors_config)
-app.add_middleware(AuditContextMiddleware)
 
 app.include_router(upload.router, prefix="/api", tags=["upload"])
 app.include_router(source_files.router, prefix="/api", tags=["upload"])
