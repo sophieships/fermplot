@@ -1,3 +1,4 @@
+import { emptyRunFacets, runListItemFixture } from '@/__tests__/fixtures/run';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,24 +11,40 @@ import { renderWithProviders } from './test-utils';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
 
-vi.mock('@/lib/api/endpoints/runs', () => ({
-  runsAPI: { list: vi.fn(), facets: vi.fn(), summary: vi.fn() },
-  metricColumnParam: (code: string, aggregation: string) => `metric:${code}:${aggregation}`,
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
+vi.mock(
+  '@/lib/api/endpoints/runs',
+  () =>
+    ({
+      runsAPI: { list: vi.fn(), facets: vi.fn(), summary: vi.fn() },
+      metricColumnParam: (code: string, aggregation: string) => `metric:${code}:${aggregation}`,
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
+);
 
-vi.mock('@/lib/api/endpoints/experiments', () => ({
-  experimentsAPI: { list: vi.fn(), get: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>);
+vi.mock(
+  '@/lib/api/endpoints/experiments',
+  () =>
+    ({
+      experimentsAPI: { list: vi.fn(), get: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>
+);
 
-vi.mock('@/lib/api/endpoints/metrics', () => ({
-  metricsAPI: {
-    list: vi.fn(async () => ({ metrics: [], total: 0, limit: 200, offset: 0 })),
-  },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
+vi.mock(
+  '@/lib/api/endpoints/metrics',
+  () =>
+    ({
+      metricsAPI: {
+        list: vi.fn(async () => ({ metrics: [], total: 0, limit: 200, offset: 0 })),
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>
+);
 
-vi.mock('@/lib/api/endpoints/units', () => ({
-  unitsAPI: { list: vi.fn(async () => []) },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/units')>);
+vi.mock(
+  '@/lib/api/endpoints/units',
+  () =>
+    ({
+      unitsAPI: { list: vi.fn(async () => []) },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/units')>
+);
 
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
@@ -49,7 +66,6 @@ const EMPTY_SUMMARY_RESPONSE = {
   columns: [],
   runs: [],
 };
-const EMPTY_FACET_FIELD = { buckets: [], missing_count: 0 };
 const EXPERIMENT_ID = 'ffffffff-1111-4222-8333-444444444444';
 const EXPERIMENT = {
   objective: null,
@@ -76,22 +92,7 @@ const EXPERIMENT = {
   updated_at: '2026-08-02T00:00:00Z',
 };
 
-const EMPTY_FACETS_RESPONSE = {
-  facets: {
-    program: EMPTY_FACET_FIELD,
-    site: EMPTY_FACET_FIELD,
-    scale_l: EMPTY_FACET_FIELD,
-    organism: EMPTY_FACET_FIELD,
-    product: EMPTY_FACET_FIELD,
-    model_key: EMPTY_FACET_FIELD,
-    operation_mode: EMPTY_FACET_FIELD,
-    anomaly_profile: EMPTY_FACET_FIELD,
-    campaign: EMPTY_FACET_FIELD,
-    seed: EMPTY_FACET_FIELD,
-    tags: EMPTY_FACET_FIELD,
-  },
-  total: 0,
-};
+const EMPTY_FACETS_RESPONSE = { facets: emptyRunFacets, total: 0 };
 
 preloadRunsTable();
 
@@ -112,13 +113,13 @@ beforeEach(() => {
   // One run, not none: an empty workspace is the onboarding state, which has no filter bar.
   vi.mocked(runsAPI.list).mockResolvedValue({
     runs: [
-      {
+      runListItemFixture({
         id: 'run-1',
         name: 'Filterable Run',
         status: 'completed',
         created_at: '2026-01-01T00:00:00Z',
-      },
-    ] as never,
+      }),
+    ],
     total: 1,
     limit: 50,
     offset: 0,
@@ -178,46 +179,53 @@ describe('RunsView with a sort in the URL', () => {
     ['Duration', 'sort=duration_hours&order=desc', 'duration_hours', 'asc', ''],
     ['Started', 'sort=duration_hours&order=asc', 'start_time', 'asc', 'Duration'],
     ['Started', 'sort=start_time&order=asc', 'start_time', 'desc', ''],
-  ] as const)(
-    'clicking %s from "%s" sorts the server by %s %s alone and keeps the returned row order',
-    async (label, query, field, order, previous) => {
-      navigation.search = query;
-      const user = userEvent.setup();
-      vi.mocked(runsAPI.list).mockResolvedValue({
-        runs: [
-          { id: 'first', name: 'Server Z', status: 'completed', created_at: '2026-01-01T00:00:00Z' },
-          { id: 'second', name: 'Server A', status: 'completed', created_at: '2026-01-02T00:00:00Z' },
-        ] as never,
-        total: 2,
-        limit: 50,
-        offset: 0,
-      });
-      renderWithProviders(<RunsView />);
-      await screen.findByRole('link', { name: 'Server Z' });
+  ] as const)('clicking %s from "%s" sorts the server by %s %s alone and keeps the returned row order', async (label, query, field, order, previous) => {
+    navigation.search = query;
+    const user = userEvent.setup();
+    vi.mocked(runsAPI.list).mockResolvedValue({
+      runs: [
+        runListItemFixture({
+          id: 'first',
+          name: 'Server Z',
+          status: 'completed',
+          created_at: '2026-01-01T00:00:00Z',
+        }),
+        runListItemFixture({
+          id: 'second',
+          name: 'Server A',
+          status: 'completed',
+          created_at: '2026-01-02T00:00:00Z',
+        }),
+      ],
+      total: 2,
+      limit: 50,
+      offset: 0,
+    });
+    renderWithProviders(<RunsView />);
+    await screen.findByRole('link', { name: 'Server Z' });
 
-      await user.click(screen.getByRole('button', { name: label }));
+    await user.click(screen.getByRole('button', { name: label }));
 
-      await waitFor(() =>
-        expect(runsAPI.list).toHaveBeenLastCalledWith(
-          expect.objectContaining({ sort: field, order }),
-          expect.anything()
-        )
-      );
-      expect(screen.getByRole('columnheader', { name: new RegExp(label) })).toHaveAttribute(
+    await waitFor(() =>
+      expect(runsAPI.list).toHaveBeenLastCalledWith(
+        expect.objectContaining({ sort: field, order }),
+        expect.anything()
+      )
+    );
+    expect(screen.getByRole('columnheader', { name: new RegExp(label) })).toHaveAttribute(
+      'aria-sort',
+      order === 'asc' ? 'ascending' : 'descending'
+    );
+    if (previous) {
+      expect(screen.getByRole('columnheader', { name: new RegExp(previous) })).toHaveAttribute(
         'aria-sort',
-        order === 'asc' ? 'ascending' : 'descending'
+        'none'
       );
-      if (previous) {
-        expect(screen.getByRole('columnheader', { name: new RegExp(previous) })).toHaveAttribute(
-          'aria-sort',
-          'none'
-        );
-      }
-      expect(
-        screen.getAllByRole('link', { name: /^Server/ }).map((link) => link.textContent)
-      ).toEqual(['Server Z', 'Server A']);
     }
-  );
+    expect(
+      screen.getAllByRole('link', { name: /^Server/ }).map((link) => link.textContent)
+    ).toEqual(['Server Z', 'Server A']);
+  });
 
   it('clears the URL when a click returns to the default sort', async () => {
     navigation.search = 'sort=start_time&order=asc';
@@ -262,12 +270,12 @@ describe('RunsView with palette filter params in the URL', () => {
 });
 
 describe('RunsView with a page in the URL', () => {
-  const PAGE_RUN = {
+  const PAGE_RUN = runListItemFixture({
     id: 'page-run',
     name: 'Page Run',
     status: 'completed',
     created_at: '2026-01-01T00:00:00Z',
-  };
+  });
 
   it('opens on the page the URL names', async () => {
     navigation.search = 'page=3';
@@ -284,7 +292,7 @@ describe('RunsView with a page in the URL', () => {
 
   function listOnePageOf(total: number) {
     vi.mocked(runsAPI.list).mockImplementation(async (params) => ({
-      runs: [PAGE_RUN] as never,
+      runs: [PAGE_RUN],
       total,
       limit: 50,
       offset: params?.offset ?? 0,
@@ -499,7 +507,8 @@ describe('RunsView with an experiment_id in the URL', () => {
 
 describe('RunsView filter chips and the URL', () => {
   it('turns three URL filters into three chips', async () => {
-    navigation.search = 'status=completed&status=archived&site=Basel+pilot&started_after=2024-07-01';
+    navigation.search =
+      'status=completed&status=archived&site=Basel+pilot&started_after=2024-07-01';
 
     renderWithProviders(<RunsView />);
 
@@ -511,7 +520,8 @@ describe('RunsView filter chips and the URL', () => {
   });
 
   it('forwards repeated statuses and the started window to the request', async () => {
-    navigation.search = 'status=completed&status=archived&started_after=2024-07-01&started_before=2025-07-01';
+    navigation.search =
+      'status=completed&status=archived&started_after=2024-07-01&started_before=2025-07-01';
 
     renderWithProviders(<RunsView />);
 
@@ -669,14 +679,14 @@ describe('RunsView in a workspace with more experiments than one names page', ()
     } as never);
     vi.mocked(runsAPI.list).mockResolvedValue({
       runs: [
-        {
+        runListItemFixture({
           id: 'run-1',
           name: 'Filterable Run',
           status: 'completed',
           created_at: '2026-01-01T00:00:00Z',
           experiment_id: OLDER_ID,
-        },
-      ] as never,
+        }),
+      ],
       total: 1,
       limit: 50,
       offset: 0,
@@ -760,12 +770,14 @@ describe('RunsView metric columns and the URL', () => {
   it('asks for every run on the page in a single call', async () => {
     navigation.search = '';
     vi.mocked(runsAPI.list).mockResolvedValue({
-      runs: Array.from({ length: 12 }, (_, index) => ({
-        id: `run-${index}`,
-        name: `Run ${index}`,
-        status: 'completed',
-        created_at: '2026-01-01T00:00:00Z',
-      })) as never,
+      runs: Array.from({ length: 12 }, (_, index) =>
+        runListItemFixture({
+          id: `run-${index}`,
+          name: `Run ${index}`,
+          status: 'completed',
+          created_at: '2026-01-01T00:00:00Z',
+        })
+      ),
       total: 12,
       limit: 50,
       offset: 0,
@@ -870,10 +882,11 @@ describe('RunsView taking a metric column away', () => {
   });
 
   it('searches the server for a column metric that is on no first page', async () => {
-    vi.mocked(metricsAPI.list).mockImplementation(async (params) =>
-      (params?.search === 'tit'
-        ? { metrics: [TITER], total: 1 }
-        : { metrics: [], total: 201 }) as never
+    vi.mocked(metricsAPI.list).mockImplementation(
+      async (params) =>
+        (params?.search === 'tit'
+          ? { metrics: [TITER], total: 1 }
+          : { metrics: [], total: 201 }) as never
     );
 
     renderWithProviders(<RunsView />);

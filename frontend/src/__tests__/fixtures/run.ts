@@ -1,0 +1,199 @@
+import type {
+  ProcessPhase,
+  RunAcquisitionPage,
+  RunAssayResult,
+  RunDataResponse,
+  RunDetail,
+  RunFacets,
+  RunListItem,
+  RunComparisonResponse,
+} from '@/lib/api/endpoints/runs';
+import { RunStatus } from '@/lib/run-status';
+import {
+  fixtureAssayReadFields,
+  fixtureDescriptor,
+  FIXTURE_ACQUISITION_ID,
+  fixtureOrigin,
+  fixtureRunSummaryFields,
+} from '@/lib/validation/__tests__/series-fixtures';
+
+const SAMPLE_ID = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+
+export function runListItemFixture(overrides: Partial<RunListItem> = {}): RunListItem {
+  return {
+    ...fixtureRunSummaryFields,
+    id: 'run-1',
+    experiment_name: null,
+    name: 'Run A',
+    status: RunStatus.COMPLETED,
+    data_revision: '0',
+    created_at: '2026-01-01T00:00:00Z',
+    ...overrides,
+  };
+}
+
+export function runDetailFixture(overrides: Partial<RunDetail> = {}): RunDetail {
+  return {
+    server_release: null,
+    timezone: null,
+    run_start_ts_utc: null,
+    run_end_ts_utc: null,
+    duration_hours: null,
+    organism: null,
+    strain: null,
+    experiment_id: null,
+    id: 'run-1',
+    name: 'Run A',
+    description: 'The first run',
+    status: RunStatus.COMPLETED,
+    has_curated_generation: true,
+    catalog_fingerprint: 'a'.repeat(64),
+    data_revision: '0',
+    origin_ts_utc: null,
+    origin_kind: null,
+    created_at: '2026-08-17T00:00:00Z',
+    updated_at: '2026-08-17T00:00:00Z',
+    metadata: {},
+    ...overrides,
+  };
+}
+
+export function makeSample(
+  overrides: Partial<RunDataResponse['samples'][number]> = {}
+): RunDataResponse['samples'][number] {
+  return {
+    id: SAMPLE_ID,
+    run_id: 'run-1',
+    data_source_id: null,
+    sample_name: null,
+    sample_ts_utc: null,
+    sample_ts_raw: null,
+    timezone: null,
+    source_type: null,
+    run_event_id: null,
+    phase_label: null,
+    metadata: null,
+    sample_code: 'S-001',
+    sample_time_hours: 1,
+    time_source: 'manual',
+    created_at: '2026-06-01T00:00:00Z',
+    updated_at: '2026-06-01T00:00:00Z',
+    ...overrides,
+  };
+}
+
+export function makeAssay(overrides: Partial<RunAssayResult> = {}): RunAssayResult {
+  return {
+    ...fixtureAssayReadFields,
+    acquisition_id: FIXTURE_ACQUISITION_ID,
+    acquisition_source_segment_id: null,
+    observation_origin: fixtureOrigin(),
+    descriptor: fixtureDescriptor('run-1', { unit_symbol: 'AU' }),
+    id: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
+    sample_id: SAMPLE_ID,
+    run_id: 'run-1',
+    measurement_type_id: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
+    metric_code: 'OD600',
+    metric_display_name: 'OD600',
+    canonical_status: 'converted',
+    value_numeric: 0.5,
+    canonical_value_numeric: 0.5,
+    unit_symbol: 'AU',
+    quality: 'good',
+    created_at: '2026-06-01T00:00:00Z',
+    updated_at: '2026-06-01T00:00:00Z',
+    ...overrides,
+  };
+}
+
+export function runPhaseFixture(overrides: Partial<ProcessPhase> = {}): ProcessPhase {
+  return {
+    id: 'phase-1',
+    run_id: 'run-1',
+    start_event_id: null,
+    end_event_id: null,
+    start_ts_utc: null,
+    end_ts_utc: null,
+    description: null,
+    metadata: null,
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+    phase_type: 'production',
+    start_time_hours: 12,
+    end_time_hours: 48,
+    ...overrides,
+  };
+}
+
+const emptyFacet = { buckets: [], missing_count: 0 };
+
+export const emptyRunFacets: RunFacets = {
+  program: emptyFacet,
+  site: emptyFacet,
+  scale_l: emptyFacet,
+  organism: emptyFacet,
+  product: emptyFacet,
+  model_key: emptyFacet,
+  operation_mode: emptyFacet,
+  anomaly_profile: emptyFacet,
+  campaign: emptyFacet,
+  seed: emptyFacet,
+  tags: emptyFacet,
+};
+
+export function runAcquisitionPageFixture(
+  overrides: Partial<RunAcquisitionPage> = {}
+): RunAcquisitionPage {
+  return {
+    run_id: 'run-1',
+    acquisitions: [],
+    total: 0,
+    limit: 50,
+    offset: 0,
+    selection_mode: 'page',
+    ...overrides,
+  };
+}
+
+export function comparisonRequestFixture(
+  overrides: Partial<RunComparisonResponse['request']> = {}
+): RunComparisonResponse['request'] {
+  return {
+    series_representation: 'acquisition-v1',
+    alignment: 'relative',
+    compatibility_mode: 'warn',
+    event_anchor: null,
+    expected_catalog_fingerprint: null,
+    expected_revisions: null,
+    max_points_per_series: 1000,
+    metrics: null,
+    phase_filter: null,
+    quality: null,
+    requested_unit: null,
+    run_ids: [],
+    ...overrides,
+  };
+}
+
+export function comparisonResponseFixture(
+  overrides: Partial<RunComparisonResponse> = {}
+): RunComparisonResponse {
+  return {
+    eligibility_exclusions: [],
+    series_representation: 'acquisition-v1' as const,
+    fingerprint: 'b'.repeat(64),
+    catalog_fingerprint: 'a'.repeat(64),
+    input_revisions: [],
+    request: comparisonRequestFixture(),
+    events: {},
+    quality_filter: ['good', 'suspect'],
+    quality_exclusions: [],
+    alignment: { mode: 'relative', x_field: 'times', sparse: true, interpolation: 'none' },
+    runs: [],
+    metrics: [],
+    series: [],
+    missing_series: [],
+    warnings: [],
+    ...overrides,
+  };
+}

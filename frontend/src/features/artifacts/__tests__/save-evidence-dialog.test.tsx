@@ -1,3 +1,4 @@
+import { runAcquisitionPageFixture } from '@/__tests__/fixtures/run';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -23,21 +24,33 @@ import {
 } from './artifact-test-fixtures';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
-vi.mock('@/lib/api/endpoints/artifacts', () => ({
-  artifactsAPI: {
-    preview: vi.fn(),
-    create: vi.fn(),
-    kinds: vi.fn(),
-    request: vi.fn(),
-    requests: vi.fn(),
-  },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>);
-vi.mock('@/lib/api/endpoints/runs', () => ({
-  runsAPI: { list: vi.fn(), acquisitions: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
-vi.mock('@/lib/api/endpoints/response-input-discovery', () => ({
-  responseInputAPI: { metrics: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/response-input-discovery')>);
+vi.mock(
+  '@/lib/api/endpoints/artifacts',
+  () =>
+    ({
+      artifactsAPI: {
+        preview: vi.fn(),
+        create: vi.fn(),
+        kinds: vi.fn(),
+        request: vi.fn(),
+        requests: vi.fn(),
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>
+);
+vi.mock(
+  '@/lib/api/endpoints/runs',
+  () =>
+    ({
+      runsAPI: { list: vi.fn(), acquisitions: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
+);
+vi.mock(
+  '@/lib/api/endpoints/response-input-discovery',
+  () =>
+    ({
+      responseInputAPI: { metrics: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/response-input-discovery')>
+);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
     scopeKey: 'person:workspace',
@@ -111,8 +124,10 @@ async function openDialog(alignment: CompareAlignment = 'inoculation', edited = 
 beforeEach(() => {
   vi.clearAllMocks();
   api.kinds.mockResolvedValue(kindsRead());
-  vi.mocked(runsAPI.list).mockResolvedValue({ runs: [], total: 0 } as never);
-  vi.mocked(runsAPI.acquisitions).mockResolvedValue({ run_id: runIds[0], acquisitions: [] } as never);
+  vi.mocked(runsAPI.list).mockResolvedValue({ limit: 50, offset: 0, runs: [], total: 0 });
+  vi.mocked(runsAPI.acquisitions).mockResolvedValue(
+    runAcquisitionPageFixture({ run_id: runIds[0], acquisitions: [] })
+  );
   vi.mocked(responseInputAPI.metrics).mockResolvedValue({ metrics: [] } as never);
 });
 

@@ -1,3 +1,8 @@
+import {
+  comparisonRequestFixture,
+  emptyRunFacets,
+  runDetailFixture,
+} from '@/__tests__/fixtures/run';
 import { jsonResponse } from '@/__tests__/json-response';
 import { requestUrl } from '@/__tests__/request-url';
 import {
@@ -6,25 +11,37 @@ import {
   FIXTURE_SERIES_ID,
   fixtureOrigin,
   fixtureRunReadFields,
+  fixtureRunSummaryFields,
 } from '@/lib/validation/__tests__/series-fixtures';
 // @vitest-environment happy-dom
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ValidationError } from '../../errors';
-import { runsAPI } from '../runs';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { apiClient } from '../../client';
+import { APIError, ValidationError } from '../../errors';
+import {
+  runsAPI,
+  type RunReceipt,
+  type RunDataResponse,
+  type RunComparisonResponse,
+  type RunDetail,
+  type RunFacetsResponse,
+  type RunListResponse,
+} from '../runs';
 
 global.fetch = vi.fn();
 
 Object.defineProperty(window, 'location', {
   value: {
     origin: 'http://localhost:3100',
+    pathname: '/runs',
   },
   writable: true,
 });
 
 const runAId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const runBId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+const emptyRunList: RunListResponse = { runs: [], total: 0, limit: 25, offset: 0 };
 
-function runReceipt(operation: 'run.update' | 'run.archive') {
+function runReceipt(operation: 'run.update' | 'run.archive'): RunReceipt {
   return {
     receipt_id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
     operation,
@@ -35,18 +52,17 @@ function runReceipt(operation: 'run.update' | 'run.archive') {
   };
 }
 
-const comparisonResponse = {
+const comparisonResponse: RunComparisonResponse = {
   quality_exclusions: [],
   eligibility_exclusions: [],
   series_representation: 'acquisition-v1' as const,
-  request: {
-    series_representation: 'acquisition-v1' as const,
+  request: comparisonRequestFixture({
     run_ids: [runAId, runBId],
     metrics: ['OD600'],
     alignment: 'relative',
     max_points_per_series: 1000,
     compatibility_mode: 'warn',
-  },
+  }),
   alignment: {
     mode: 'relative',
     x_field: 'times',
@@ -63,18 +79,18 @@ const comparisonResponse = {
   ],
   runs: [
     {
+      ...fixtureRunSummaryFields,
       id: runAId,
       name: 'Run A',
       status: 'completed',
-      catalog_fingerprint: 'a'.repeat(64),
       data_revision: '7',
       created_at: '2026-05-01T00:00:00Z',
     },
     {
+      ...fixtureRunSummaryFields,
       id: runBId,
       name: 'Run B',
       status: 'completed',
-      catalog_fingerprint: 'a'.repeat(64),
       data_revision: '11',
       created_at: '2026-05-02T00:00:00Z',
     },
@@ -84,6 +100,7 @@ const comparisonResponse = {
       variable_name: 'OD600',
       variable_display_name: 'OD600',
       units: ['AU'],
+      measurement_category: 'process_variable',
       run_ids: [runAId, runBId],
     },
   ],
@@ -106,13 +123,14 @@ const comparisonResponse = {
       median_interval_hours: null,
       gap_after: [false],
       frame: 'run_relative',
+      anchor_event_type: null,
     },
   ],
   missing_series: [],
   warnings: [],
 };
 
-const runDataResponse = {
+const runDataResponse: RunDataResponse = {
   ...fixtureRunReadFields,
   quality_exclusions: [],
   run_id: runAId,
@@ -137,7 +155,7 @@ const runDataResponse = {
   warnings: [],
 };
 
-const runDetailResponse = {
+const runDetailResponse = runDetailFixture({
   id: runAId,
   name: 'Run A',
   status: 'completed',
@@ -148,7 +166,7 @@ const runDetailResponse = {
   origin_kind: null,
   created_at: '2026-08-01T00:00:00Z',
   updated_at: '2026-08-02T00:00:00Z',
-};
+});
 
 describe('runsAPI.getConditional', () => {
   const mockFetch = global.fetch as ReturnType<typeof vi.fn>;
@@ -183,7 +201,6 @@ describe('runsAPI.getConditional', () => {
 describe('runsAPI started bounds', () => {
   const mockFetch = global.fetch as ReturnType<typeof vi.fn>;
   const hostZone = process.env.TZ;
-  const emptyFacet = { buckets: [], missing_count: 0 };
 
   beforeAll(() => {
     process.env.TZ = 'America/Los_Angeles';
@@ -194,8 +211,8 @@ describe('runsAPI started bounds', () => {
   });
   beforeEach(() => mockFetch.mockReset());
 
-  it('sends a picked day as the reader\'s local midnights', async () => {
-    mockFetch.mockResolvedValueOnce(jsonResponse({ runs: [], total: 0, limit: 25, offset: 0 }));
+  it("sends a picked day as the reader's local midnights", async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse(emptyRunList));
 
     await runsAPI.list({ started_after: '2026-10-10', started_before: '2026-10-10', limit: 25 });
 
@@ -206,7 +223,7 @@ describe('runsAPI started bounds', () => {
   });
 
   it('ends a day that leaves daylight time at the next local midnight', async () => {
-    mockFetch.mockResolvedValueOnce(jsonResponse({ runs: [], total: 0, limit: 25, offset: 0 }));
+    mockFetch.mockResolvedValueOnce(jsonResponse(emptyRunList));
 
     await runsAPI.list({ started_after: '2026-11-01', started_before: '2026-11-01' });
 
@@ -218,24 +235,7 @@ describe('runsAPI started bounds', () => {
 
   it('applies the same day to the facet counts', async () => {
     mockFetch.mockResolvedValueOnce(
-      jsonResponse({
-        facets: Object.fromEntries(
-          [
-            'program',
-            'site',
-            'scale_l',
-            'organism',
-            'product',
-            'model_key',
-            'operation_mode',
-            'anomaly_profile',
-            'campaign',
-            'seed',
-            'tags',
-          ].map((field) => [field, emptyFacet])
-        ),
-        total: 0,
-      })
+      jsonResponse({ facets: emptyRunFacets, total: 0 } satisfies RunFacetsResponse)
     );
 
     await runsAPI.facets({ started_after: '2026-10-10', started_before: '2026-10-10' });
@@ -250,7 +250,7 @@ describe('runsAPI started bounds', () => {
   });
 
   it('sends a bound that carries a time as given', async () => {
-    mockFetch.mockResolvedValueOnce(jsonResponse({ runs: [], total: 0, limit: 25, offset: 0 }));
+    mockFetch.mockResolvedValueOnce(jsonResponse(emptyRunList));
 
     await runsAPI.list({ started_after: '2026-10-10T03:00:00Z' });
 
@@ -320,7 +320,10 @@ describe('runsAPI.compare', () => {
     expect(requestUrl(mockFetch.mock.lastCall![0]).path).toBe('/api/runs/compare');
     expect(JSON.parse(mockFetch.mock.lastCall![1].body)).toEqual({
       series_representation: 'acquisition-v1',
-      ...request,
+      run_ids: ['aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'],
+      metrics: ['OD600'],
+      alignment: 'relative',
+      max_points_per_series: 1000,
       compatibility_mode: 'warn',
     });
     expect(result.series[0].values[0]).toBe(0.5);
@@ -337,6 +340,11 @@ describe('runsAPI.update', () => {
 
   beforeEach(() => {
     mockFetch.mockReset();
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    apiClient.setActiveWorkspace(null);
   });
 
   it('patches the run route with the parsed body and the idempotency key', async () => {
@@ -357,6 +365,35 @@ describe('runsAPI.update', () => {
       'ui-rename'
     );
     expect(result.result).toEqual({ kind: 'run', id: runAId, data_revision: '3' });
+  });
+
+  it('replays a PATCH with the same body, workspace, and receipt key after refresh', async () => {
+    vi.stubEnv('NEXT_PUBLIC_AUTH_MODE', 'jwt');
+    apiClient.setActiveWorkspace('workspace-a');
+    mockFetch
+      .mockResolvedValueOnce(jsonResponse({ detail: 'Session expired' }, { status: 401 }))
+      .mockImplementationOnce(async () => {
+        apiClient.setActiveWorkspace('workspace-b');
+        return new Response(null, { status: 204 });
+      })
+      .mockResolvedValueOnce(jsonResponse(runReceipt('run.update')));
+
+    await runsAPI.update(runAId, { name: 'Renamed after refresh' }, 'ui-rename');
+
+    expect(mockFetch).toHaveBeenCalledTimes(3);
+    expect(mockFetch).toHaveBeenNthCalledWith(
+      2,
+      '/api/auth/refresh',
+      expect.objectContaining({ method: 'POST' })
+    );
+    for (const index of [0, 2]) {
+      const [url, request] = mockFetch.mock.calls[index];
+      expect(url).toBe('http://localhost:3100/api/runs/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa');
+      expect(request.method).toBe('PATCH');
+      expect(new Headers(request.headers).get('X-Workspace-ID')).toBe('workspace-a');
+      expect(new Headers(request.headers).get('Idempotency-Key')).toBe('ui-rename');
+      expect(JSON.parse(request.body)).toEqual({ name: 'Renamed after refresh' });
+    }
   });
 
   it('encodes the run id into the path', async () => {
@@ -403,12 +440,32 @@ describe('runsAPI.get', () => {
     mockFetch.mockReset();
   });
 
-  it.each(['archived', 'draft'])('returns a run whose status is %s', async (status) => {
+  it('throws APIError with the final problem after an eligible retry', async () => {
+    mockFetch
+      .mockResolvedValueOnce(new Response('Unavailable', { status: 503 }))
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { detail: { code: 'run_not_found' } },
+          { status: 404, statusText: 'Not Found' }
+        )
+      );
+
+    const result = runsAPI.get(runAId, { retry: { times: 2, delay: 0 } });
+    await expect(result).rejects.toBeInstanceOf(APIError);
+    await expect(result).rejects.toMatchObject({
+      status: 404,
+      statusText: 'Not Found',
+      body: { detail: { code: 'run_not_found' } },
+    });
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['archived', 'draft'] as const)('returns a run whose status is %s', async (status) => {
     mockFetch.mockResolvedValueOnce(
       jsonResponse({
         ...runDetailResponse,
         status,
-      })
+      } satisfies RunDetail)
     );
 
     await expect(runsAPI.get(runAId)).resolves.toMatchObject({ status });

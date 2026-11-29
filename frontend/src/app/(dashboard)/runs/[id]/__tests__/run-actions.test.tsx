@@ -1,3 +1,4 @@
+import { runDetailFixture } from '@/__tests__/fixtures/run';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import type { QueryClient } from '@tanstack/react-query';
 import { screen, waitFor } from '@testing-library/react';
@@ -25,24 +26,32 @@ const state = vi.hoisted(() => ({
 
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
-vi.mock('@/lib/api/endpoints/runs', () => ({
-  runsAPI: {
-    get: state.get,
-    getConditional: vi.fn(async (id: string, _etag?: string, config?: RequestConfig) => ({
-      notModified: false as const,
-      data: await state.get(id, config),
-      etag: null,
-    })),
-    getEvents: state.getEvents,
-    update: state.update,
-    archive: state.archive,
-  },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
-vi.mock('@/lib/api/endpoints/analysis', () => ({
-  analysisAPI: {
-    list: state.listAnalysisRuns,
-  },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/analysis')>);
+vi.mock(
+  '@/lib/api/endpoints/runs',
+  () =>
+    ({
+      runsAPI: {
+        get: state.get,
+        getConditional: vi.fn(async (id: string, _etag?: string, config?: RequestConfig) => ({
+          notModified: false as const,
+          data: await state.get(id, config),
+          etag: null,
+        })),
+        getEvents: state.getEvents,
+        update: state.update,
+        archive: state.archive,
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
+);
+vi.mock(
+  '@/lib/api/endpoints/analysis',
+  () =>
+    ({
+      analysisAPI: {
+        list: state.listAnalysisRuns,
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/analysis')>
+);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
     scopeKey: 'principal:workspace',
@@ -52,29 +61,7 @@ vi.mock('@/providers/auth-provider', () => ({
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
 function run(overrides: Partial<RunDetail> = {}): RunDetail {
-  return {
-    server_release: null,
-    timezone: null,
-    run_start_ts_utc: null,
-    run_end_ts_utc: null,
-    duration_hours: null,
-    organism: null,
-    strain: null,
-    experiment_id: null,
-    id: runId,
-    name: 'Run A',
-    description: 'The first run',
-    status: RunStatus.COMPLETED,
-    has_curated_generation: true,
-    catalog_fingerprint: 'a'.repeat(64),
-    data_revision: '0',
-    origin_ts_utc: null,
-    origin_kind: null,
-    created_at: '2026-08-17T00:00:00Z',
-    updated_at: '2026-08-17T00:00:00Z',
-    metadata: {},
-    ...overrides,
-  };
+  return runDetailFixture({ id: runId, ...overrides });
 }
 
 function receipt(operation: RunReceipt['operation']): RunReceipt {
@@ -129,7 +116,6 @@ beforeEach(() => {
   state.listAnalysisRuns.mockResolvedValue({ analysis_runs: [], total: 0, has_more: false });
 });
 
-
 describe('rename from run detail', () => {
   it('submits the trimmed body and shows the new title', async () => {
     state.update.mockImplementation(applyUpdate);
@@ -161,9 +147,7 @@ describe('rename from run detail', () => {
     await user.click(await screen.findByRole('menuitem', { name: 'Rename run' }));
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    await waitFor(() =>
-      expect(client.getQueryState(experimentRunsKey)?.isInvalidated).toBe(true)
-    );
+    await waitFor(() => expect(client.getQueryState(experimentRunsKey)?.isInvalidated).toBe(true));
     expect(client.getQueryState(otherWorkspaceRunsKey)?.isInvalidated).toBe(false);
   });
 
@@ -239,7 +223,11 @@ describe('archive from run detail', () => {
     await user.click(screen.getByRole('button', { name: 'Archive run' }));
 
     await waitFor(() =>
-      expect(state.archive).toHaveBeenCalledWith(runId, expect.stringMatching(/^ui-/), 'Superseded by the _1004 re-run')
+      expect(state.archive).toHaveBeenCalledWith(
+        runId,
+        expect.stringMatching(/^ui-/),
+        'Superseded by the _1004 re-run'
+      )
     );
     expect(navigation.push).toHaveBeenCalledWith('/runs');
   });
@@ -388,9 +376,7 @@ describe('restore banner', () => {
     await screen.findByTestId('run-archived-banner');
     await user.click(screen.getByRole('button', { name: 'Restore' }));
 
-    await waitFor(() =>
-      expect(client.getQueryState(experimentRunsKey)?.isInvalidated).toBe(true)
-    );
+    await waitFor(() => expect(client.getQueryState(experimentRunsKey)?.isInvalidated).toBe(true));
   });
 });
 

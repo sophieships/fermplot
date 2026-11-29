@@ -20,9 +20,20 @@ export interface BlobDownload {
   filename: string | null;
 }
 
-type ConditionalGetResult<T> =
+export type ConditionalGetResult<T> =
   | { notModified: true; etag: string | null }
   | { notModified: false; data: T; etag: string | null };
+
+type TransportConfig = Omit<RequestConfig, 'params' | 'schema'>;
+type ReadHttpError = (response: Response) => Promise<APIError>;
+
+async function readHttpError(response: Response): Promise<APIError> {
+  const contentType = response.headers.get('content-type');
+  const body: unknown = contentType?.includes('application/json')
+    ? await response.json()
+    : await response.text();
+  return new APIError(response.status, response.statusText, body);
+}
 
 /**
  * `filename*` (RFC 5987) takes precedence over `filename` when both are present. Path
@@ -113,13 +124,7 @@ class APIClient {
     };
   }
 
-  private buildURL(
-    endpoint: string,
-    params?: Record<
-      string,
-      string | number | boolean | readonly (string | number | boolean)[] | undefined
-    >
-  ): string {
+  url(endpoint: string, params?: RequestConfig['params']): string {
     let baseUrl: string;
     if (this.baseURL.startsWith('http')) {
       baseUrl = this.baseURL;
@@ -171,7 +176,8 @@ class APIClient {
   private async attemptRequest(
     url: string,
     config: RequestInit,
-    timeout: number
+    timeout: number,
+    responseError: ReadHttpError
   ): Promise<Response> {
     const {
       promise: timeoutPromise,
@@ -205,12 +211,7 @@ class APIClient {
       );
 
       if (!interceptedResponse.ok && interceptedResponse.status !== 304) {
-        const contentType = interceptedResponse.headers.get('content-type');
-        const body = contentType?.includes('application/json')
-          ? await interceptedResponse.json()
-          : await interceptedResponse.text();
-
-        throw new APIError(interceptedResponse.status, interceptedResponse.statusText, body);
+        throw await responseError(interceptedResponse);
       }
 
       return interceptedResponse;
@@ -228,10 +229,11 @@ class APIClient {
   private async attemptWithSessionRefresh(
     url: string,
     config: RequestInit,
-    timeout: number
+    timeout: number,
+    responseError: ReadHttpError
   ): Promise<Response> {
     try {
-      return await this.attemptRequest(url, config, timeout);
+      return await this.attemptRequest(url, config, timeout, responseError);
     } catch (error) {
       if (!(error instanceof APIError) || error.status !== 401 || !shouldAttemptRefresh(url)) {
         throw error;
@@ -241,7 +243,7 @@ class APIClient {
         throw error;
       }
       try {
-        return await this.attemptRequest(url, config, timeout);
+        return await this.attemptRequest(url, config, timeout, responseError);
       } catch (retryError) {
         if (retryError instanceof APIError && retryError.status === 401) {
           redirectToLogin();
@@ -251,27 +253,28 @@ class APIClient {
     }
   }
 
-  /**
-   * Run one request through the retry loop and hand the response to `readBody`, inside the
-   * loop so the workspace-request tracking covers the read.
-   */
-  private async send<T>(
-    endpoint: string,
-    config: Omit<RequestConfig, 'schema'>,
-    readBody: (response: Response) => Promise<T>
+  private async withWorkspaceRequest<T>(
+    { workspaceId = this.activeWorkspaceId, signal }: TransportConfig,
+    run: (workspaceId: string | null, signal: AbortSignal | undefined) => Promise<T>
   ): Promise<T> {
-    const {
-      params,
-      timeout = this.defaultTimeout,
-      retry = {},
-      workspaceId,
-      ...fetchConfig
-    } = config;
-    const url = this.buildURL(endpoint, params);
-    const capturedWorkspaceId = workspaceId === undefined ? this.activeWorkspaceId : workspaceId;
+    const controller = new AbortController();
+    const stopTracking = this.trackWorkspaceRequest(workspaceId, controller);
+    try {
+      return await run(workspaceId, combineSignals(signal, controller.signal));
+    } finally {
+      stopTracking();
+    }
+  }
+
+  private async send<T>(
+    url: string,
+    { timeout = this.defaultTimeout, retry = {}, workspaceId, ...fetchConfig }: TransportConfig,
+    readBody: (response: Response) => T | Promise<T>,
+    responseError = readHttpError
+  ): Promise<T> {
     const requestHeaders = new Headers(fetchConfig.headers);
-    if (capturedWorkspaceId) {
-      requestHeaders.set('X-Workspace-ID', capturedWorkspaceId);
+    if (workspaceId) {
+      requestHeaders.set('X-Workspace-ID', workspaceId);
     } else {
       requestHeaders.delete('X-Workspace-ID');
     }
@@ -279,10 +282,6 @@ class APIClient {
       ...fetchConfig,
       headers: requestHeaders,
     };
-    const workspaceController = new AbortController();
-    const requestSignal = combineSignals(fetchConfig.signal, workspaceController.signal);
-    capturedConfig.signal = requestSignal;
-    const stopTracking = this.trackWorkspaceRequest(capturedWorkspaceId, workspaceController);
 
     // Resending a write the server may already have applied duplicates it. Only reads and
     // writes the server deduplicates by `Idempotency-Key` can be sent again safely.
@@ -309,35 +308,72 @@ class APIClient {
 
     let lastError: unknown;
 
-    try {
-      for (let attempt = 0; attempt < times; attempt++) {
-        try {
-          if (attempt > 0) {
-            const backoffDelay = delay * 2 ** (attempt - 1);
-            const jitter = Math.random() * 0.3 * backoffDelay;
-            await waitForRetry(backoffDelay + jitter, requestSignal);
-          }
-
-          const response = await this.attemptWithSessionRefresh(url, capturedConfig, timeout);
-
-          return await readBody(response);
-        } catch (error) {
-          lastError = error;
-          if (!shouldRetry(error, attempt + 1)) {
-            throw error;
-          }
+    for (let attempt = 0; attempt < times; attempt++) {
+      try {
+        if (attempt > 0) {
+          const backoffDelay = delay * 2 ** (attempt - 1);
+          const jitter = Math.random() * 0.3 * backoffDelay;
+          await waitForRetry(backoffDelay + jitter, capturedConfig.signal ?? undefined);
+        }
+        const response = await this.attemptWithSessionRefresh(
+          url,
+          capturedConfig,
+          timeout,
+          responseError
+        );
+        return await readBody(response);
+      } catch (error) {
+        lastError = error;
+        if (!shouldRetry(error, attempt + 1)) {
+          throw error;
         }
       }
-
-      throw lastError;
-    } finally {
-      stopTracking();
     }
+    throw lastError;
+  }
+
+  private sendEndpoint<T>(
+    endpoint: string,
+    { params, ...config }: Omit<RequestConfig, 'schema'>,
+    readBody: (response: Response) => Promise<T>
+  ): Promise<T> {
+    return this.withWorkspaceRequest(config, (workspaceId, signal) =>
+      this.send(this.url(endpoint, params), { ...config, workspaceId, signal }, readBody)
+    );
+  }
+
+  withFetch<T>(
+    config: TransportConfig,
+    run: (fetch: (url: string, init: RequestInit) => Promise<Response>) => Promise<T>
+  ): Promise<T> {
+    return this.withWorkspaceRequest(config, (workspaceId, signal) =>
+      run(async (url, init) => {
+        let httpError: APIError | undefined;
+        try {
+          return await this.send(
+            url,
+            { ...init, timeout: config.timeout, retry: config.retry, workspaceId, signal },
+            (response) => response,
+            async (response) => {
+              httpError = await readHttpError(response);
+              return httpError;
+            }
+          );
+        } catch (error) {
+          if (!httpError || error !== httpError) throw error;
+          // The typed client parses error bodies as JSON. Keep text errors as strings.
+          return new Response(JSON.stringify(httpError.body), {
+            status: httpError.status,
+            statusText: httpError.statusText,
+          });
+        }
+      })
+    );
   }
 
   async request<T = unknown>(endpoint: string, config: RequestConfig = {}): Promise<T> {
     const { schema, ...rest } = config;
-    return this.send<T>(endpoint, rest, async (response) => {
+    return this.sendEndpoint<T>(endpoint, rest, async (response) => {
       const contentLength = response.headers.get('content-length');
       if (contentLength === '0' || response.status === 204) {
         return null as T;
@@ -368,10 +404,14 @@ class APIClient {
     endpoint: string,
     config: Omit<RequestConfig, 'schema'> = {}
   ): Promise<BlobDownload> {
-    return this.send<BlobDownload>(endpoint, { ...config, method: 'GET' }, async (response) => ({
-      blob: await response.blob(),
-      filename: filenameFromContentDisposition(response.headers.get('content-disposition')),
-    }));
+    return this.sendEndpoint<BlobDownload>(
+      endpoint,
+      { ...config, method: 'GET' },
+      async (response) => ({
+        blob: await response.blob(),
+        filename: filenameFromContentDisposition(response.headers.get('content-disposition')),
+      })
+    );
   }
 
   get<T = unknown>(endpoint: string, config?: RequestConfig): Promise<T> {
@@ -384,7 +424,7 @@ class APIClient {
     config: RequestConfig = {}
   ): Promise<ConditionalGetResult<T>> {
     const { schema, ...rest } = config;
-    return this.send<ConditionalGetResult<T>>(
+    return this.sendEndpoint<ConditionalGetResult<T>>(
       endpoint,
       { ...rest, method: 'GET' },
       async (response) => {

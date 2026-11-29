@@ -1,16 +1,25 @@
+import { emptyRunFacets, runListItemFixture } from '@/__tests__/fixtures/run';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('@/lib/api/endpoints/runs', () => ({
-  runsAPI: { list: vi.fn(), facets: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
+vi.mock(
+  '@/lib/api/endpoints/runs',
+  () =>
+    ({
+      runsAPI: { list: vi.fn(), facets: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
+);
 
-vi.mock('@/lib/api/endpoints/experiments', () => ({
-  experimentsAPI: { list: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>);
+vi.mock(
+  '@/lib/api/endpoints/experiments',
+  () =>
+    ({
+      experimentsAPI: { list: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>
+);
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'principal:workspace' }),
@@ -32,7 +41,7 @@ const EXPERIMENT_NAMES: Record<string, string> = {
 };
 
 function run(index: number, experimentId: string | null = SCALE_UP): RunListItem {
-  return {
+  return runListItemFixture({
     id: `run-${index}`,
     name: `run_100${index}`,
     status: 'completed',
@@ -43,7 +52,7 @@ function run(index: number, experimentId: string | null = SCALE_UP): RunListItem
     site: 'Singapore MSAT',
     experiment_id: experimentId,
     experiment_name: experimentId ? EXPERIMENT_NAMES[experimentId] : null,
-  } as RunListItem;
+  });
 }
 
 const LIBRARY = [run(1), run(2), run(3, DOE), run(4, DOE)];
@@ -87,14 +96,15 @@ beforeEach(() => {
     total: LIBRARY.length,
     limit: 50,
     offset: 0,
-  } as never);
+  });
   vi.mocked(runsAPI.facets).mockResolvedValue({
     total: LIBRARY.length,
     facets: {
+      ...emptyRunFacets,
       program: { buckets: [{ value: 'FP-MAB-411', count: 4 }], missing_count: 0 },
       site: { buckets: [{ value: 'Singapore MSAT', count: 4 }], missing_count: 0 },
     },
-  } as never);
+  });
   vi.mocked(experimentsAPI.list).mockResolvedValue({
     experiments: [
       { id: SCALE_UP, name: 'Scale-up SCL01', run_count: 2 },
@@ -193,7 +203,7 @@ describe('selecting a whole set of results', () => {
       total: 2,
       limit: 50,
       offset: 0,
-    } as never);
+    });
     renderSheet(cohortOf(0));
     await rows();
 
@@ -283,7 +293,7 @@ describe('the experiment filter', () => {
       total: 2,
       limit: 50,
       offset: 0,
-    } as never);
+    });
     renderSheet(cohortOf(0));
     await rows();
 
@@ -301,7 +311,7 @@ describe('the experiment filter', () => {
       total: 3,
       limit: 50,
       offset: 0,
-    } as never);
+    });
     renderSheet(cohortOf(0));
     await rows();
 
@@ -321,8 +331,8 @@ describe('paging through the results', () => {
   beforeEach(() => {
     vi.mocked(runsAPI.list).mockImplementation(async (params) =>
       (params?.offset ?? 0) === 50
-        ? ({ runs: [RUN_51], total: 51, limit: 50, offset: 50 } as never)
-        : ({ runs: PAGE_ONE, total: 51, limit: 50, offset: 0 } as never)
+        ? { runs: [RUN_51], total: 51, limit: 50, offset: 50 }
+        : { runs: PAGE_ONE, total: 51, limit: 50, offset: 0 }
     );
   });
 
@@ -333,7 +343,9 @@ describe('paging through the results', () => {
 
     await user.click(screen.getByRole('button', { name: /Next/ }));
 
-    await waitFor(() => expect(screen.getByRole('checkbox', { name: 'run_51' })).toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.getByRole('checkbox', { name: 'run_51' })).toBeInTheDocument()
+    );
     expect(vi.mocked(runsAPI.list).mock.calls.at(-1)?.[0]).toMatchObject({ limit: 50, offset: 50 });
     expect(await rows()).toHaveLength(1);
     expect(screen.getByText('Page 2 of 2')).toBeInTheDocument();
@@ -439,7 +451,7 @@ describe('the run library behind the sheet', () => {
       total: 0,
       limit: 50,
       offset: 0,
-    } as never);
+    });
     renderSheet(cohortOf(1));
 
     expect(await screen.findByText('No run matches these filters.')).toBeInTheDocument();

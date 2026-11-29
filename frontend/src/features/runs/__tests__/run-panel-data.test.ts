@@ -1,3 +1,4 @@
+import { runPhaseFixture as phase } from '@/__tests__/fixtures/run';
 import {
   fixtureDescriptor,
   fixtureAssayReadFields,
@@ -7,7 +8,7 @@ import {
 } from '@/lib/validation/__tests__/series-fixtures';
 import { describe, expect, it } from 'vitest';
 import { metricPanelLogOmissions } from '@/components/charts/metric-panel-option';
-import type { ProcessPhase, RunAssayResult, RunDataResponse, RunDataVariable } from '@/lib/api/endpoints/runs';
+import type { RunAssayResult, RunDataResponse, RunDataVariable } from '@/lib/api/endpoints/runs';
 import type { SampleRead } from '@/lib/validation/samples.schema';
 import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
 import { acquisitionTitleSuffixes, seriesColorSlots } from '@/lib/series-identity';
@@ -78,17 +79,6 @@ describe('variableFlaggedPoints', () => {
     ).toEqual([]);
   });
 });
-
-function phase(overrides: Partial<ProcessPhase> = {}): ProcessPhase {
-  return {
-    id: 'phase-1',
-    run_id: 'run-1',
-    phase_type: 'production',
-    start_time_hours: 12,
-    end_time_hours: 48,
-    ...overrides,
-  } as ProcessPhase;
-}
 
 describe('panelFootnote', () => {
   it('says what was decimated, and that the extrema survived', () => {

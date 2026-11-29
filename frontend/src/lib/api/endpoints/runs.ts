@@ -10,9 +10,9 @@ import {
   RunUpdateSchema,
 } from '@/lib/validation/runs.schema';
 import type { RunSummaryAggregation } from '@/lib/validation/run-summaries.schema';
-import { apiClient } from '../client';
 import { ValidationError } from '../errors';
 import type { components } from '../generated/openapi';
+import { openapiConditional, openapiRequest } from '../openapi-client';
 import type { RequestConfig } from '../types';
 
 type Schemas = components['schemas'];
@@ -97,9 +97,13 @@ function localMidnight(value: string | undefined, dayOffset: number): string | u
 
 // The backend reads a date-only bound as a UTC day, but the runs table shows start dates in
 // the reader's zone, so the day is sent as the reader's local midnights.
-function localDayBounds(params: RunsListParams) {
+function listQuery(params: RunsListParams) {
   return {
     ...params,
+    ids: params.ids?.slice(),
+    // The filter callers pass strings. Keep backend validation of those values.
+    status: params.status?.slice() as Schemas['RunStatus'][] | undefined,
+    tag: params.tag?.slice(),
     started_after: localMidnight(params.started_after, 0),
     started_before: localMidnight(params.started_before, 1),
   };
@@ -127,35 +131,42 @@ export interface RunDataParams {
   end_hours?: number;
 }
 
-function command(key: string): RequestConfig {
-  return { headers: { 'Idempotency-Key': key } };
-}
-
 export const runsAPI = {
   list: (params?: RunsListParams, config: RequestConfig = {}) =>
-    apiClient.get<RunListResponse>('/runs', {
-      ...config,
-      params: params ? localDayBounds(params) : undefined,
-    }),
+    openapiRequest(
+      (client) =>
+        client.GET('/api/runs', {
+          params: { query: params ? listQuery(params) : undefined },
+        }),
+      config
+    ),
 
   facets: (
     params?: Omit<RunsListParams, 'limit' | 'offset' | 'sort' | 'order'>,
     config: RequestConfig = {}
   ) =>
-    apiClient.get<RunFacetsResponse>('/runs/facets', {
-      ...config,
-      params: params ? localDayBounds(params) : undefined,
-    }),
+    openapiRequest(
+      (client) =>
+        client.GET('/api/runs/facets', {
+          params: { query: params ? listQuery(params) : undefined },
+        }),
+      config
+    ),
 
   summary: (params: RunsSummaryParams, config: RequestConfig = {}) =>
-    apiClient.get<RunSummaryResponse>('/runs/summary', {
-      ...config,
-      params: {
-        ids: params.ids,
-        ...(params.columns?.length ? { columns: params.columns } : {}),
-        ...(params.sparkline ? { sparkline: params.sparkline } : {}),
-      },
-    }),
+    openapiRequest(
+      (client) =>
+        client.GET('/api/runs/summary', {
+          params: {
+            query: {
+              ids: [...params.ids],
+              columns: params.columns?.slice(),
+              sparkline: params.sparkline || undefined,
+            },
+          },
+        }),
+      config
+    ),
 
   compare: async (
     request: Omit<RunComparisonRequest, 'series_representation'>,
@@ -165,66 +176,104 @@ export const runsAPI = {
       ...request,
       series_representation: SERIES_REPRESENTATION,
     });
-    return apiClient.post<RunComparisonResponse>('/runs/compare', body, config);
+    return openapiRequest(
+      (client) =>
+        client.POST('/api/runs/compare', {
+          body: {
+            ...body,
+            alignment: body.alignment ?? 'relative',
+            max_points_per_series: body.max_points_per_series ?? 1000,
+          },
+        }),
+      config
+    );
   },
 
   get: (runId: string, config: RequestConfig = {}) =>
-    apiClient.get<RunDetail>(`/runs/${encodeURIComponent(runId)}`, config),
+    openapiRequest(
+      (client) => client.GET('/api/runs/{run_id}', { params: { path: { run_id: runId } } }),
+      config
+    ),
 
-  getConditional: (runId: string, etag?: string, config: RequestConfig = {}) => {
-    const headers = new Headers(config.headers);
-    if (etag) headers.set('If-None-Match', etag);
-    return apiClient.getConditional<RunDetail>(`/runs/${encodeURIComponent(runId)}`, {
-      ...config,
-      headers,
-    });
-  },
+  getConditional: (runId: string, etag?: string, config: RequestConfig = {}) =>
+    openapiConditional(
+      (client) =>
+        client.GET('/api/runs/{run_id}', {
+          params: { path: { run_id: runId }, header: etag ? { 'if-none-match': etag } : undefined },
+        }),
+      config
+    ),
 
   getData: (runId: string, params?: RunDataParams, config: RequestConfig = {}) =>
-    apiClient.get<RunDataResponse>(`/runs/${encodeURIComponent(runId)}/data`, {
-      ...config,
-      params: { ...params, series_representation: SERIES_REPRESENTATION },
-    }),
+    openapiRequest(
+      (client) =>
+        client.GET('/api/runs/{run_id}/data', {
+          params: {
+            path: { run_id: runId },
+            query: {
+              ...params,
+              metrics: params?.metrics?.slice(),
+              series_representation: SERIES_REPRESENTATION,
+            },
+          },
+        }),
+      config
+    ),
 
   getEvents: (runId: string, config: RequestConfig = {}) =>
-    apiClient.get<RunEventsResponse>(`/runs/${encodeURIComponent(runId)}/events`, config),
+    openapiRequest(
+      (client) => client.GET('/api/runs/{run_id}/events', { params: { path: { run_id: runId } } }),
+      config
+    ),
 
   acquisitions: (
     runId: string,
     params: { source_kind?: 'timeseries' | 'assay'; limit?: number } = {},
     config: RequestConfig = {}
   ) =>
-    apiClient.get<RunAcquisitionPage>(`/runs/${encodeURIComponent(runId)}/acquisitions`, {
-      ...config,
-      cache: 'no-store',
-      params,
-    }),
+    openapiRequest(
+      (client) =>
+        client.GET('/api/runs/{run_id}/acquisitions', {
+          cache: 'no-store',
+          params: { path: { run_id: runId }, query: params },
+        }),
+      config
+    ),
 
   growthSuggestion: (
     runId: string,
     params: { metric_id?: string; quality?: 'good' | 'good,suspect' } = {},
     config: RequestConfig = {}
   ) =>
-    apiClient.get<GrowthSuggestion>(`/runs/${encodeURIComponent(runId)}/growth-suggestion`, {
-      ...config,
-      cache: 'no-store',
-      params,
-    }),
+    openapiRequest(
+      (client) =>
+        client.GET('/api/runs/{run_id}/growth-suggestion', {
+          cache: 'no-store',
+          params: { path: { run_id: runId }, query: params },
+        }),
+      config
+    ),
 
   // `async`, like `compare`: a body `parseRequest` rejects must arrive as a rejection, not a
   // synchronous throw past the caller's `catch`.
   update: async (runId: string, body: RunUpdate, key: string) =>
-    apiClient.patch<RunReceipt>(
-      `/runs/${encodeURIComponent(runId)}`,
-      parseRequest(RunUpdateSchema, body),
-      command(key)
+    openapiRequest((client) =>
+      client.PATCH('/api/runs/{run_id}', {
+        body: parseRequest(RunUpdateSchema, body),
+        params: { path: { run_id: runId }, header: { 'Idempotency-Key': key } },
+      })
     ),
 
   // `reason` stays optional here because the route accepts calls without one; requiring it
   // is the form's job.
   archive: (runId: string, key: string, reason?: string) =>
-    apiClient.delete<RunReceipt>(`/runs/${encodeURIComponent(runId)}`, {
-      ...command(key),
-      params: reason ? { reason } : undefined,
-    }),
+    openapiRequest((client) =>
+      client.DELETE('/api/runs/{run_id}', {
+        params: {
+          path: { run_id: runId },
+          header: { 'Idempotency-Key': key },
+          query: reason ? { reason } : undefined,
+        },
+      })
+    ),
 };
