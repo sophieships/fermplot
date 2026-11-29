@@ -11,6 +11,7 @@ from fastapi.dependencies.models import Dependant
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from pydantic import BaseModel
+from starlette.requests import ClientDisconnect
 from starlette.routing import BaseRoute
 from sqlalchemy.orm import Session
 
@@ -23,6 +24,7 @@ from app.core.authorization import (
 )
 from app.core.capabilities import PLANNING_LIMITS
 from app.api.refusals import (
+    BODY_PARSE_ERROR,
     REFUSED,
     RETRY_AFTER,
     coded_refusal,
@@ -69,11 +71,14 @@ async def _read_bounded_body(
     request: Request, limit: BodyLimit, *, headers: dict[str, str] | None = None
 ) -> None:
     chunks, size = [], 0
-    async for chunk in request.stream():
-        size += len(chunk)
-        if size > limit.maximum:
-            raise HTTPException(413, detail={"code": limit.error_code}, headers=headers)
-        chunks.append(chunk)
+    try:
+        async for chunk in request.stream():
+            size += len(chunk)
+            if size > limit.maximum:
+                raise HTTPException(413, detail={"code": limit.error_code}, headers=headers)
+            chunks.append(chunk)
+    except ClientDisconnect:
+        raise HTTPException(400, detail=BODY_PARSE_ERROR, headers=headers) from None
     request._body = b"".join(chunks)
 
 
