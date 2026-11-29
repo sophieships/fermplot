@@ -16,26 +16,27 @@ cite").
 
 ## Decision
 
-- Each change to workspace data that a request makes is a command. One piece of code,
-  the workspace runner, runs every command.
-- The runner does all its steps in one transaction, so a failure at any step changes
-  nothing. Its checks give these results:
+- Workspace commands share one runner. The writer inventory lists the request paths
+  with separate transactions.
+- The runner commits the handler's work and its receipt in one transaction. Some
+  commands check for replay and prepare their inputs first. The runner's checks
+  give these results:
   - Two copies of one request wait for each other, and only one of them changes data.
   - A person who lost access during the request cannot complete the change.
-  - An object that the person cannot see answers "not found".
+  - A scoped lookup for an object that the person cannot see answers "not found".
   - A person whose role does not allow the change gets a refusal.
-  - A retry gets the stored receipt, and the data does not change again.
+  - A matching retry can recover a committed receipt without applying the change again.
 - After the checks, the runner calls the handler, stores the receipt and commits.
 - The handler is the code for one type of change. It prepares its rows and its audit
   entries, and it never commits.
-- Each command needs an idempotency key. A command that changes a run returns its
+- Each receipt has an idempotency key. A command that changes a run returns its
   receipt with the data revision of the run (ADR-0001).
 - Each command has a time limit, 15 seconds by default. When a command passes the
   limit, fermPlot changes nothing and tells the client to try again. Longer work, such
   as a response calculation, runs in the background as a job.
-- Only the runners commit. An automatic check of each code change fails any other
-  commit, unless a list names it. The list only gets shorter. It names the few changes
-  from a request that cannot use the runner, such as the response preview.
+- A command's runner owns its commit. An automatic check counts commits in backend
+  application code outside the runners. An allowlist records exceptions such as
+  response preview admission.
 
 Rule: `docs/contracts/workspace-writer-inventory.md`, "Workspace commands" and "Commits
 outside the runners".

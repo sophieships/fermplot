@@ -5,14 +5,15 @@ concept has one term. The words after _Avoid_ are other names for that concept: 
 use them for it in code, UI text or documentation.
 
 The entries are in the sequence in which a scientist meets them.
+The [species balance glossary](docs/glossary/species-balances.md) covers chemistry and
+vessel terms.
 
 ## Workspaces and runs
 
 **Workspace**:
 The shared area of one team in fermPlot. It holds the runs, the studies, the charts and
-the boards of the team. Only the members of the workspace can see them. A person works in
-one workspace at a time. Example: the "Upstream" workspace of a process development
-group.
+the boards of the team. A person signs in as a member to use that data. Example:
+the "Upstream" workspace of a process development group.
 _Avoid_: tenant, project
 
 **Role**:
@@ -205,11 +206,10 @@ A recorded action of a scientist on the readings of a run. The actions are:
 - add a deviation note;
 - reverse an earlier curation.
 
-fermPlot stores each curation apart from the reading, and the reading from the file stays
-unchanged. Each plot and each calculation uses the reading with its curations. A
-reprocess applies each curation again to the new generation. If fermPlot cannot apply a
-curation again, it records the reason. A scientist cannot reverse a reversal. No curation
-changes an assay result.
+fermPlot keeps the reading from the file and stores corrections separately. Plots and
+calculations use the corrected reading. A reprocess checks eligible applied corrections
+against the new generation and records outcomes. A scientist cannot reverse a reversal.
+No curation changes an assay result.
 
 **Deviation note**:
 A note that a scientist adds to readings to record something unusual. It changes no
@@ -224,6 +224,7 @@ the change alters many observations. These changes increase it:
 - a curation that changes a number, a quality or a metric;
 - a change to an event, a phase, a sample or an assay result;
 - a change to the time origin;
+- a change to the organism or strain;
 - a person declares that the 0 h of a source is the 0 h of the run, or withdraws that
   declaration.
 
@@ -233,10 +234,9 @@ show the data of an earlier data revision.
 _Avoid_: version, updated-at, ETag
 
 **Audit trail**:
-The permanent list of changes to data. Each change adds one entry with the values before
-and after the change. fermPlot does not change or delete an entry. Only an admin can open
-the audit trail of a workspace. fermPlot never uses the audit trail to draw plots or to
-calculate results.
+The record of changes to data. A change can add several entries. An entry can describe
+what changed, who did it and when. Workspace admins can read their workspace's entries.
+Platform admins can read the global list.
 _Avoid_: audit ledger, audit log
 
 **Run status**:
@@ -253,8 +253,6 @@ whether an admin archived the run. It does not describe the fermentation.
   person cannot add it to the design of a study. A scientist can restore it.
 - `running`: no run has this status. fermPlot reserves it for data that arrives during
   the fermentation.
-
-See the [species balance glossary](docs/glossary/species-balances.md) for chemistry and vessel terms.
 
 ## Studies
 

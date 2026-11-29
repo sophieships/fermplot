@@ -115,8 +115,9 @@ study and revision names, and timestamp column defaults.
 - Workspaces own private product data; metrics, units, organisms, roles and settings are global.
   `X-Workspace-ID` is the only workspace selector, and a request body never chooses an
   owner.
-- A workspace or object the caller cannot see is a generic `404`, so existence never
-  leaks. `403 workspace_permission_denied` is only for an object the caller can see.
+- A scoped lookup returns a generic `404` for a workspace or object the caller cannot
+  see. A route can return `403 workspace_permission_denied` for an insufficient role
+  before it looks up the object.
 - Same-workspace lineage is enforced in the database. App-level checks improve
   messages and are never the only enforcement.
 - Alpha's database is rebuildable until a first real user. A schema change is a new

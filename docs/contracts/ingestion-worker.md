@@ -556,7 +556,7 @@ Whenever the worker records a failure against an attempt — transient, permanen
 exhausted — an upload still in `processing` carries the failure code and the sentence
 that code maps to on its `upload_metadata`, written in the same transaction.
 
-Its status follows the job. While the job returns to `pending` for an automatic
+While the job returns to `pending` for an automatic
 retry the upload stays `processing`, because the queue still holds work for it and
 `failed` there tells the uploader an ingestion is over that is not. `failed` is
 written only when the job dead-letters: a permanent code, a needs-operator code, an
@@ -854,7 +854,7 @@ source already has a `completed` job applies only to automatic jobs. When an ope
 retries an ingest or assay job whose source has a `completed` job, the attempt runs as a
 reprocess: it replaces that canonical generation instead of publishing a second one
 beside it. The retry also returns a `failed` upload to `processing` and drops its
-recorded cause in the same transaction, because the upload's status follows the job. An
+recorded cause in the same transaction. An
 upload in `completed` stays there.
 
 This amends "The upload status rule": the empty-ingestion demotion writes `failed` only

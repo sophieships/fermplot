@@ -65,8 +65,8 @@ shell around the client view. See `../AGENTS.md` for code rules.
 
 ## Reads and writes
 
-- Every request goes through `src/lib/api`. `client.ts` sends it and sets
-  `X-Workspace-ID` from the active workspace.
+- Workspace requests use `src/lib/api/client.ts`, which sets `X-Workspace-ID` from
+  the active workspace. Session refresh uses `fetch` in `src/lib/api/auth-session.ts`.
 - A page's Server Component renders only the frame around its client view. The server
   holds no workspace identity and fetches no data for the browser.
 - A new read is a TanStack Query whose `queryFn` calls an endpoint module.
@@ -75,10 +75,12 @@ shell around the client view. See `../AGENTS.md` for code rules.
   `src/features/runs/lib/query-keys.ts`). ESLint refuses a literal `queryKey` array in
   `src/features/runs` and `src/features/reports`; elsewhere a key without a revision may
   be a literal array.
-- A new write uses `useReceiptCommand` (`src/hooks/use-receipt-command.ts`), directly or
-  through a feature hook such as `useRunCommand`. It runs one command at a time, keeps
-  the idempotency key while the outcome is unknown, and after each answer invalidates
-  the keys that the caller names. `../docs/agents/write-path.md` names the rest of the chain.
+- Receipt-returning writes can use `useReceiptCommand` (`src/hooks/use-receipt-command.ts`),
+  directly or through a feature hook such as `useRunCommand`. It runs one command at a
+  time, keeps its key while the outcome is unknown, and invalidates the keys the caller
+  names after success or a server refusal. Study authoring manages its own retry. Batch
+  ingestion has no batch-level key and writes its result to the cache.
+  `../docs/agents/write-path.md` names the rest of the chain.
 
 ## Troubleshooting
 

@@ -338,7 +338,8 @@ run id, `data_revision`, `updated_at` and the scientific catalog fingerprint. A 
 whose `If-None-Match` equals that ETag answers `304` with no body. The frontend keys
 the run record by principal, workspace and run id only, and sends the cached ETag on
 each read. A record read that returns an older `data_revision` than the cached one does
-not replace it.
+not replace it. A detail read can advance the current revision while reading entries remain
+under their own keys. Explicit revision installation removes older reading entries.
 
 ## Quality display defaults amendment (2026-08-30)
 

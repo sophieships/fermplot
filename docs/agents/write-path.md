@@ -1,6 +1,6 @@
 # The write path
 
-Every workspace write is one chain from the browser to a receipt row. Read this before
+This guide follows a workspace command from the browser to its receipt row. Read it before
 answering "which function performs this write" or "what stops a retry from applying
 twice"; the answer is spread over the files below and no single one of them states it.
 
@@ -29,14 +29,14 @@ A route reaches the runner through `run_command` in `api/command_routes.py`, whi
 parses the path id, names the visibility check and shapes the receipt; the sample and
 assay-result writers (`services/sample_commands.py`) take the same wrapper.
 
-Platform writes (metrics, units, roles, settings) take `run_platform_command` in
+Platform writes (catalogs, users and settings) take `run_platform_command` in
 `api/command_routes.py` instead; the rest of the chain is the same shape without a
 workspace.
 
-The runners are the only committers. `make lint-session-commits`
-(`scripts/check_session_commits.py`) fails a commit anywhere else in `backend/app`
-unless `backend/session-commit-allowlist.txt` lists it, once per call; the list only
-shrinks.
+`make lint-session-commits` checks commits in `backend/app` that
+`scripts/check_session_commits.py` detects. Outside the runners, those commits must
+match the per-function counts in `backend/session-commit-allowlist.txt`. The list
+only shrinks.
 
 ## What each layer guarantees
 
@@ -48,11 +48,11 @@ shrinks.
   creates an object, or whose repeat could store what the first attempt did not, takes
   `require_idempotency_key`; any other takes `optional_idempotency_key`, and the runner
   mints the key the request lacks (`docs/contracts/conventions.md`, "Idempotency keys").
-- **Lock.** The advisory lock serialises attempts with the same key, so two in-flight
-  retries cannot both run the handler.
+- **Lock.** The advisory lock serializes attempts with the same scoped key. After a
+  committed attempt, the next matching attempt replays. After rollback it can run the handler.
 - **Replay.** A committed receipt for the key answers the stored result with
-  `Command-Replayed: true`, after the authority and visibility checks pass again. The
-  same key with a different body is `409 idempotency_key_mismatch`.
+  `Command-Replayed: true`, after the live checks pass again. The same key with a
+  different canonical path, precondition or validated body is `409 idempotency_key_mismatch`.
 - **Authority.** Membership and role are re-read inside the lock; a revocation during
   the request refuses it. A capability gate applies unless the operation is in
   `UNGATED_OPERATIONS`.

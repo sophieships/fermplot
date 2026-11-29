@@ -451,7 +451,8 @@ The retained file is the raw form of each point.
 - `ts_utc` is NULL when time is projected from the run origin, and the reader derives each
   instant (`run-data.md`, "Channel read boundary").
 - `quality` and `value_condition` hold codes that index `CHANNEL_QUALITY_CODES` and
-  `CHANNEL_VALUE_CONDITION_CODES`. Each is NULL when every point is `good` or `finite`.
+  `CHANNEL_VALUE_CONDITION_CODES`. NULL quality means every point is `good`.
+  NULL value condition means every point is `finite`.
   Where `value_condition` is NULL, every `value` is a finite number.
 - `flag_detail` holds the validation flags, keyed by row index.
 - The metric, the units, `unit_evidence` and `unit_review` are stored once for the row.

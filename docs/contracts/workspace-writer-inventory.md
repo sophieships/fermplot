@@ -322,17 +322,19 @@ does:
 
 ## Audit trail
 
-- A command stages its audit rows in the transaction that commits its change, with
-  `before` and `after` for the fields it changed. A command that changes nothing stages no
-  audit row.
+- A command stages its audit rows in the transaction that commits its change. The
+  operation determines the `before` and `after` snapshots. A snapshot over the size
+  limit holds a preview and its original length. A settings or run edit that leaves its
+  target unchanged stages no audit row.
 - The application role holds `SELECT` and `INSERT` on `audit_logs`, its partitions and
   `audit_idempotency_keys`, and no `UPDATE` or `DELETE`
   (`_revoke_audit_mutation_privileges`, `app/db/app_role.py`, applied at each role repair).
-- An audit insert waits only for an insert with the same audit key.
-- The audit lists (`app/api/endpoints/audit.py`) and the run export
-  (`app/services/run_export.py`) read audit rows to show them. The audit writer reads the
-  row that already holds an audit key (`app/services/audit.py`). No other code reads audit
-  rows: no product read and no receipt replay.
+- Audit inserts use no chain-wide lock. A duplicate audit key can wait for the original
+  insert.
+- The global audit list allows platform admins to read entries across workspaces. A
+  workspace admin can read their workspace's entries in its audit list and run export.
+  The audit writer reads the existing entry for a duplicate key. Receipt replay reads
+  the receipt.
 
 ## Enforced elsewhere
 

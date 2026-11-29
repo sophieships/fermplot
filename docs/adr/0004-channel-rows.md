@@ -1,4 +1,4 @@
-# ADR-0004: fermPlot stores the readings of each channel together in one row, and applies curations when it reads them
+# ADR-0004: fermPlot stores readings in channel rows and applies point overrides at read time
 
 ## Problem
 
@@ -22,17 +22,15 @@ channels. No plot, export or calculation selects readings by their value.
   The lists hold numbers only.
 - The channel row also holds the quality and the value condition of each reading. It
   leaves each of the two empty when every reading is `good` or `finite`.
-- The channel row holds the metric, the unit and the unit evidence of the channel one
-  time. Thus a reader needs no other row to understand a value.
+- Each chunk stores the channel's metric and unit references and its unit evidence.
+  Readers resolve those references against the catalog.
 - fermPlot stores a quality mark or a changed number as an override for one reading. It
   applies the overrides each time it reads the channel. A deviation note and a metric
   change make no override.
-- Plots, exports and response jobs read only the channel rows. The fermPlot server
-  removes the readings that a plot must not show. It also thins a long series to the
-  number of points that a chart needs.
-- Ingestion also still writes one row for each reading in each layer. No plot, export or
-  response job reads those rows. Issue #1990 removes them.
-- Assay results stay one row each.
+- Plots, exports and response jobs take time-series values from channel rows and point
+  overrides. The server filters readings for plots and thins long series on request.
+- Ingestion also writes one row for each reading in each layer.
+- Assay results stay one row each. A run export can read them with their samples.
 
 Rule: `docs/contracts/measurement-rw.md`, "Channel rows".
 

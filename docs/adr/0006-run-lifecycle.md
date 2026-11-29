@@ -22,8 +22,8 @@ command runner. The corpus loader, the script that loads synthetic runs, wrote
   an observation. Only ingestion moves a run between `draft` and `completed`.
 - fermPlot keeps `running` for data that arrives during the fermentation. No part of
   fermPlot sets it.
-- Each change to a run is a command on the workspace runner (ADR-0002). Each change of
-  status adds an entry to the audit trail.
+- The archive and restore requests use the workspace runner (ADR-0002). Status moves
+  from a request or ingestion add an entry to the audit trail.
 - The corpus loader changes the status in the same way as an upload (ADR-0007).
 
 Rule: `docs/contracts/state-machine-inventory.md`, "Run status".

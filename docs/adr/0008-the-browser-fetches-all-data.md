@@ -1,4 +1,4 @@
-# ADR-0008: The browser fetches all data, and one function for each type of data names the copies that the browser keeps
+# ADR-0008: The browser fetches workspace data, and one function for each resource names its revisioned copies
 
 ## Problem
 
@@ -19,19 +19,17 @@ browser find the copy again, and discard it after a change. The names were not u
 
 ## Decision
 
-- The browser fetches all data. The frontend server sends only the page layout. It
-  fetches no data, and it does not know which workspace the person selected.
+- The browser fetches workspace data. The frontend server renders the page frame
+  without the selected workspace.
 - Each new read uses the cache library. Endpoints use generated OpenAPI response types
   or check the response with a runtime schema.
-- One function for each type of data, such as runs or reports, names each copy. The
-  function adds the data revision to the name (ADR-0001). Thus the browser does not show
-  run data that is older than the newest data revision it received.
+- One function for each resource makes its revisioned keys (ADR-0001). A request for
+  a new revision uses a new key.
 - A lint rule is an automatic check of the code. One lint rule refuses a name that a
   developer writes by hand in the run and report features.
-- Each new change goes through one shared function, the write hook. The write hook
-  makes the idempotency key and keeps it while the outcome is unknown, so a retry sends
-  the same key. After the change, it discards the copies that its caller names. Each
-  feature adds its own message for a refused change.
+- The shared receipt hook keeps the key while the outcome is unknown, so a retry
+  sends the same key. It invalidates the cache entries the caller names. Some flows
+  own their command state, such as study authoring.
 
 Rule: `frontend/README.md`, "Reads and writes".
 

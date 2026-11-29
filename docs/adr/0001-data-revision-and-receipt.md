@@ -26,8 +26,9 @@ cite").
 ## Decision
 
 - The browser stores each copy of run data with the data revision that it came from.
-- When the browser receives a newer data revision, it removes the copies of run data
-  from older revisions.
+- When a write or a cross-tab message advances the revision, the browser discards
+  older readings. A detail refetch can select a new revision while older copies stay
+  under their own keys.
 - The browser stores one copy of the run record for each run. When it reads the record
   again, it sends the `ETag` of its copy. The server answers "not modified" when
   nothing changed.
@@ -35,9 +36,9 @@ cite").
   operation, the idempotency key and the result. For a change to a run, it also holds
   the data revision that the change left. For a change to a study, it holds the counter
   of the study. The runner supplies a key if the route allows the client to omit it.
-- A client that cannot confirm an outcome sends the command again with the same
-  idempotency key. The server checks the access of the principal again, then returns
-  the stored receipt. The data does not change a second time.
+- A client that cannot confirm an outcome sends the same command with the same
+  idempotency key. If the first attempt committed and the checks still pass, the server
+  returns its receipt without applying the change again.
 - A refused command changes nothing and leaves no receipt.
 
 Rule: `docs/contracts/run-data.md`, "Revision-addressed cache", and

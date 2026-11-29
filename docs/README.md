@@ -13,7 +13,7 @@ that it makes wrong.
 
 | Fact | Home | It holds | It does not hold |
 | --- | --- | --- | --- |
-| The meaning of a word | `../GLOSSARY.md` | What the thing is, with an example, and the words to avoid | The details of a rule, and the names of tables or functions |
+| The meaning of a word | `../GLOSSARY.md` and `glossary/` | What the thing is, with an example, and the words to avoid | The details of a rule, and the names of tables or functions |
 | A rule that the code keeps | `contracts/` | The rule as it is now: a result that a scientist, an API caller or an operator can observe | The reason for the rule, earlier forms of the rule, and how the code reaches the result (a lock mode, a clock function, the name of a test) |
 | The reason for a decision | `adr/` | The problem, the decision, the rejected options and the test that shows the decision wrong | The details of the rule, and what was delivered |
 | How the parts connect | `architecture.md` | A description of each part, with a link to its contract and its ADR | Definitions of glossary terms, and the details of a rule |
