@@ -201,12 +201,14 @@ test-unit:
 	$(BACKEND_SYNC)
 	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 RATE_LIMIT_DATA=2/minute uv run pytest $(UNIT_PYTEST_ARGS) $(TEST_PATHS) -m "not integration and not performance" || [ $$? -eq 5 ]
 
-# ruff from the locked `lint` group, not `uvx`, so the enforced version cannot drift from uv.lock.
+# Use the locked Ruff to prevent version drift.
+RUFF_CHECK := cd backend && UV_NO_SYNC=1 uv run ruff check
 TY_CHECK := cd backend && UV_NO_SYNC=1 uv run ty check --baseline ty-baseline.json
 ci-backend-docstyle:
 	$(BACKEND_SYNC)
-	cd backend && UV_NO_SYNC=1 uv run ruff check app/ tests/ scripts/ alembic/
-	cd backend && UV_NO_SYNC=1 uv run ruff check --config ruff-clock.toml app/
+	$(RUFF_CHECK) app/ tests/ scripts/ alembic/
+	$(RUFF_CHECK) --config ruff-clock.toml app/
+	$(RUFF_CHECK) --config ruff-ann.toml app/
 	$(TY_CHECK)
 	python3 scripts/check_type_baseline.py
 
