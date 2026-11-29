@@ -65,10 +65,9 @@ def test_login_password_replacement_fence(auth_engine, monkeypatch, replacement_
         with Session(auth_engine) as db:
             try:
                 inspect.unwrap(auth.login)(request=http_request(path="/api/auth/me"), response=Response(), credentials=LoginRequest(email=email, password=OLD_PASSWORD), db=db)
-            except HTTPException as exc:
-                assert exc.status_code == 401
-                return False
-            return True
+            except HTTPException as refusal:
+                return refusal
+            return None
 
     def replace():
         with Session(auth_engine) as db:
@@ -88,8 +87,12 @@ def test_login_password_replacement_fence(auth_engine, monkeypatch, replacement_
                 _wait_for_database_lock(auth_engine, replacement_pid.get(timeout=10))
         finally:
             proceed.set()
-        assert signing_in.result(timeout=15) is not replacement_first
-        if not replacement_first:
+        outcome = signing_in.result(timeout=15)
+        if replacement_first:
+            assert isinstance(outcome, HTTPException)
+            assert outcome.status_code == 401
+        else:
+            assert outcome is None
             replacement.result(timeout=15)
     with Session(auth_engine) as db:
         assert verify_password(NEW_PASSWORD, db.get(User, user_id).password_hash)
@@ -108,8 +111,11 @@ def _wait_for_database_lock(engine, pid):
     pytest.fail(f"PostgreSQL session {pid} did not wait for the transaction fence")
 
 
-@pytest.mark.parametrize("kind", ["invite", "password_reset"])
-def test_recovery_link_has_one_winner(auth_engine, kind, http_request):
+@pytest.mark.parametrize(
+    ("kind", "refusal_code"),
+    [("invite", "invalid_invite"), ("password_reset", "invalid_password_reset")],
+)
+def test_recovery_link_has_one_winner(auth_engine, kind, refusal_code, http_request):
     user_id, _ = _account(auth_engine)
     endpoint = inspect.unwrap(auth_recovery.accept_invite if kind == "invite" else auth_recovery.reset_password)
     payload_type = AcceptInviteRequest if kind == "invite" else PasswordResetRequest
@@ -129,10 +135,8 @@ def test_recovery_link_has_one_winner(auth_engine, kind, http_request):
                 pids.put(contender.connection().connection.driver_connection.info.backend_pid)
                 try:
                     endpoint(request=http_request(path="/api/auth/me"), response=Response(), payload=payload_type(token=token, password=f"{NEW_PASSWORD}-{index}"), db=contender)
-                except HTTPException as exc:
-                    assert exc.status_code == 400
-                    assert exc.detail == {"code": f"invalid_{kind}"}
-                    return None
+                except HTTPException as refusal:
+                    return refusal
                 assert cached_user.id == user_id
                 return index
 
@@ -143,10 +147,13 @@ def test_recovery_link_has_one_winner(auth_engine, kind, http_request):
                     _wait_for_database_lock(auth_engine, pids.get(timeout=10))
             finally:
                 db.commit()
-            winners = [result for attempt in attempts if (result := attempt.result(timeout=15)) is not None]
-    assert len(winners) == 1
+            outcomes = [attempt.result(timeout=15) for attempt in attempts]
+    (winner,) = [outcome for outcome in outcomes if isinstance(outcome, int)]
+    (refusal,) = [outcome for outcome in outcomes if isinstance(outcome, HTTPException)]
+    assert refusal.status_code == 400
+    assert refusal.detail == {"code": refusal_code}
     with Session(auth_engine) as db:
-        assert verify_password(f"{NEW_PASSWORD}-{winners[0]}", db.get(User, user_id).password_hash)
+        assert verify_password(f"{NEW_PASSWORD}-{winner}", db.get(User, user_id).password_hash)
         families = db.query(UserSession).filter(UserSession.user_id == user_id).all()
         assert len(families) == 2
         assert db.get(UserSession, old_family_id).revoked_reason == SessionRevocationReason.PASSWORD_CHANGED

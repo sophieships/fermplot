@@ -317,7 +317,6 @@ def test_destination_upload_intent_and_lineage_are_immutable(planning, monkeypat
         with engine.connect() as connection:
             with pytest.raises(DBAPIError) as failure:
                 connection.execute(text(statement), params)
-                connection.commit()
             assert failure.value.orig.sqlstate == state
             connection.rollback()
 

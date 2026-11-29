@@ -290,19 +290,12 @@ def test_a_revoked_credential_takes_no_further_write(minted):
 
 
 def test_a_no_op_update_cannot_reopen_a_sealed_grant(minted):
-    """A tuple rewritten to its own values still carries this transaction's xmin."""
+    """A rewrite would give the credential the current transaction's issuing identity."""
     engine, _, _, credential_id = minted
 
-    with pytest.raises(DBAPIError) as widened, engine.begin() as connection:
+    with engine.connect() as connection, pytest.raises(DBAPIError, match="revocation") as refused:
         connection.execute(
             text("UPDATE delegated_credentials SET name = name WHERE id = :id"),
-            {"id": credential_id},
-        )
-        connection.execute(
-            text(
-                "INSERT INTO delegated_credential_scopes (credential_id, scope)"
-                " VALUES (:id, 'artifacts:draft')"
-            ),
             {"id": credential_id},
         )
     with engine.begin() as connection:
@@ -313,14 +306,14 @@ def test_a_no_op_update_cannot_reopen_a_sealed_grant(minted):
             {"id": credential_id},
         ).scalars().all()
 
-    assert widened.value.orig.sqlstate == "23514"
+    assert refused.value.orig.sqlstate == "23514"
     assert scopes == ["data:read"]
 
 
 def test_a_revoking_transaction_cannot_widen_the_grant_it_closes(minted):
     engine, _, _, credential_id = minted
 
-    with pytest.raises(DBAPIError) as widened, engine.begin() as connection:
+    with engine.connect() as connection:
         connection.execute(
             text(
                 "UPDATE delegated_credentials"
@@ -329,13 +322,14 @@ def test_a_revoking_transaction_cannot_widen_the_grant_it_closes(minted):
             ),
             {"id": credential_id},
         )
-        connection.execute(
-            text(
-                "INSERT INTO delegated_credential_scopes (credential_id, scope)"
-                " VALUES (:id, 'artifacts:draft')"
-            ),
-            {"id": credential_id},
-        )
+        with pytest.raises(DBAPIError) as widened:
+            connection.execute(
+                text(
+                    "INSERT INTO delegated_credential_scopes (credential_id, scope)"
+                    " VALUES (:id, 'artifacts:draft')"
+                ),
+                {"id": credential_id},
+            )
     with engine.begin() as connection:
         state = connection.execute(
             text("SELECT revoked_at FROM delegated_credentials WHERE id = :id"),
@@ -490,10 +484,11 @@ def test_the_study_draft_downgrade_removes_the_grant_and_the_receipt_reference(g
                 {"id": receipt["id"]},
             ).scalar_one()
         assert "delegated_credential_id" not in kept
-        with pytest.raises(DBAPIError):
-            with engine.begin() as connection:
-                _, _, later = _seed_credential(connection)
+        with engine.connect() as connection:
+            _, _, later = _seed_credential(connection)
+            with pytest.raises(DBAPIError) as refused:
                 connection.execute(text(_GRANT_DRAFT), {"credential_id": later})
+        assert refused.value.orig.sqlstate == "23514"
 
         up = _alembic(target, "upgrade", "head")
         assert up.returncode == 0, up.stderr

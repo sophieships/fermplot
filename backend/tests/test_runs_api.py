@@ -6,6 +6,7 @@ import hashlib
 import math
 import numpy as np
 import pytest
+from functools import partial
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from uuid import uuid5, NAMESPACE_URL, uuid4
@@ -1187,27 +1188,25 @@ class TestRunEndpointsWithMocks:
         run_query.filter.return_value.filter.return_value.all.return_value = [run]
         mock_db.query.return_value = run_query
 
+        request = make_mock_request()
+        if endpoint == "detail":
+            read = partial(
+                get_run_data,
+                series_representation="acquisition-v1",
+                run_id=RUN_A_ID,
+                response=Response(),
+                max_points=10,
+                quality=None,
+            )
+        else:
+            read = partial(
+                compare_runs,
+                comparison=RunComparisonRequest(
+                    series_representation="acquisition-v1", run_ids=[RUN_A_ID]
+                ),
+            )
         with pytest.raises(RuntimeError, match="retained selector failed"):
-            if endpoint == "detail":
-                get_run_data(
-                    series_representation="acquisition-v1",
-                    request=make_mock_request(),
-                    run_id=RUN_A_ID,
-                    response=Response(),
-                    max_points=10,
-                    quality=None,
-                    actor=self.actor,
-                    db=mock_db,
-                )
-            else:
-                compare_runs(
-                    request=make_mock_request(),
-                    comparison=RunComparisonRequest(
-                        series_representation="acquisition-v1", run_ids=[RUN_A_ID]
-                    ),
-                    actor=self.actor,
-                    db=mock_db,
-                )
+            read(request=request, actor=self.actor, db=mock_db)
 
         assert all(Measurement not in call.args for call in mock_db.query.call_args_list)
 

@@ -60,9 +60,9 @@ def test_version_1_chunks_survive_the_upgrade_and_version_2_chunks_block_the_dow
         uncompressed = publish(fixture, before, before_guard)
     _migrate(guarded_database, "downgrade", PREVIOUS_REVISION)
     assert _formats(migrated_engine, uncompressed) == {1}
-    with pytest.raises(IntegrityError, match="chk_scientific_blob_size"):
-        with migrated_engine.connect() as connection:
-            connection.execute(text("ALTER TABLE scientific_blobs DISABLE TRIGGER USER"))
+    with migrated_engine.connect() as connection:
+        connection.execute(text("ALTER TABLE scientific_blobs DISABLE TRIGGER USER"))
+        with pytest.raises(IntegrityError, match="chk_scientific_blob_size"):
             connection.execute(_AS_VERSION_2, {"manifest": uncompressed.manifest_id})
 
     _migrate(guarded_database, "upgrade", "head")

@@ -521,12 +521,10 @@ def test_the_database_keeps_an_aligned_source_in_its_relative_frame(headers):
     source_id = _source()
     _insert_alignment(source_id)
 
-    with pytest.raises(IntegrityError) as refused:
-        with SessionLocal() as db:
-            db.execute(
-                text("UPDATE data_sources SET origin_provenance = NULL WHERE id = :id"),
-                {"id": source_id},
-            )
-            db.commit()
+    with SessionLocal() as db, pytest.raises(IntegrityError) as refused:
+        db.execute(
+            text("UPDATE data_sources SET origin_provenance = NULL WHERE id = :id"),
+            {"id": source_id},
+        )
 
     assert refused.value.orig.sqlstate == "23514"

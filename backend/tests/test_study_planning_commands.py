@@ -657,8 +657,8 @@ def test_guarded_workspace_reset_removes_planning_children_and_keeps_audit(plann
         retained = db.get(CommandReceipt, group_id)
         assert len(retained.result_experiment_ids) == 2
         assert db.query(CommandReceiptExperiment).filter(CommandReceiptExperiment.receipt_id == group_id).count() == 1
+        db.execute(text("DELETE FROM experiments WHERE id=:id"), {"id": other_id})
         with pytest.raises(IntegrityError):
-            db.execute(text("DELETE FROM experiments WHERE id=:id"), {"id": other_id})
             db.commit()
         db.rollback()
         workspace = db.get(Workspace, DEVELOPMENT_SANDBOX_ID)

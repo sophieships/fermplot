@@ -23,12 +23,8 @@ class TestAssayResultModel:
     def test_assay_result_validates_quality(self):
         result = _assay_result()
 
-        try:
+        with pytest.raises(ValueError, match="quality.*questionable"):
             result.quality = "questionable"
-        except ValueError as exc:
-            assert "quality must be one of" in str(exc)
-        else:
-            raise AssertionError("Expected invalid assay quality to raise")
 
     def test_assay_result_keeps_a_contract_shaped_validation_flag(self):
         flag = {

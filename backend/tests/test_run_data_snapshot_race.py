@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from time import sleep
 from unittest.mock import MagicMock
 from uuid import uuid4
@@ -58,10 +58,14 @@ def test_scientific_timeout_closes_snapshot_and_restores_reused_connection(
         with engine.connect() as connection:
             pid = connection.execute(text("SELECT pg_backend_pid()")).scalar_one()
             defaults = connection.execute(text("SELECT current_setting('statement_timeout'), current_setting('lock_timeout')")).one()
-        with pytest.raises(ScientificReadUnavailable):
-            with scientific_read_session(engine) as reader:
-                for delay in delays:
-                    reader.execute(text("SELECT pg_sleep(:delay)"), {"delay": delay})
+        statement = text("SELECT pg_sleep(:delay)")
+        with ExitStack() as snapshot:
+            reader = snapshot.enter_context(scientific_read_session(engine))
+            for delay in delays[:-1]:
+                reader.execute(statement, {"delay": delay})
+            with pytest.raises(ScientificReadUnavailable):
+                with snapshot.pop_all():
+                    reader.execute(statement, {"delay": delays[-1]})
         with observer_engine.connect() as observer:
             assert observer.execute(text("SELECT xact_start IS NULL FROM pg_stat_activity WHERE pid = :pid"), {"pid": pid}).scalar_one()
         with engine.connect() as reused:
