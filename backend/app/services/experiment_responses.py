@@ -2,6 +2,7 @@
 
 from collections.abc import Collection
 from decimal import Decimal
+from typing import cast
 from uuid import UUID, uuid4
 
 from sqlalchemy import Select, select
@@ -140,6 +141,7 @@ def edit_responses(db: Session, context: CommandContext, experiment_id: UUID) ->
     for index, item in enumerate(items):
         row = rows.get(item.get("id"))
         if item.get("retire"):
+            row = cast(ExperimentResponseDefinition, row)
             if row.retired_at is None:
                 before[str(row.id)] = {"retired_at": None, "is_primary": row.is_primary}
                 changes.append((row, None, None, None))

@@ -30,7 +30,7 @@ class CurationNotFoundError(CurationError):
 
     refusal_kind = RefusalKind.NOT_FOUND
 
-    def __init__(self, kind: str, identifier: str):
+    def __init__(self, kind: str, identifier: str) -> None:
         super().__init__(f"{kind} {identifier} not found", "not_found")
 
 
@@ -62,7 +62,7 @@ class RemapMetricError(CurationError):
 
     refusal_kind = RefusalKind.FAILED
 
-    def __init__(self, message: str, action: CurationAction):
+    def __init__(self, message: str, action: CurationAction) -> None:
         super().__init__(
             message,
             f"{action.action_type}_reprocess_failed",

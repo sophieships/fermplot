@@ -1,20 +1,26 @@
 """Shared projections of stored samples and assay results into their read schemas."""
 
-from sqlalchemy.orm import Session, aliased
+from typing import cast
+
+from sqlalchemy.engine import Row
+from sqlalchemy.orm import Query, Session, aliased
 
 from app.models.domain import AssayResult, MeasurementType, Sample, Unit
 from app.schemas.samples import AssayResultRead, CanonicalStatus, SampleRead
 
 
-def assay_result_query(db: Session):
+def assay_result_query(
+    db: Session,
+) -> Query[Row[tuple[AssayResult, MeasurementType, Unit | None, Unit | None]]]:
     """Read assay results with their metric, reported unit, and canonical unit."""
     CanonicalUnit = aliased(Unit)
-    return (
+    query = (
         db.query(AssayResult, MeasurementType, Unit, CanonicalUnit)
         .join(MeasurementType, AssayResult.measurement_type_id == MeasurementType.id)
         .outerjoin(Unit, AssayResult.unit_id == Unit.id)
         .outerjoin(CanonicalUnit, AssayResult.canonical_unit_id == CanonicalUnit.id)
     )
+    return cast(Query[Row[tuple[AssayResult, MeasurementType, Unit | None, Unit | None]]], query)
 
 
 def sample_read(sample: Sample) -> SampleRead:

@@ -6,6 +6,7 @@ from collections.abc import Iterable, Mapping
 from uuid import UUID
 
 from sqlalchemy.orm import Session
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.quality import validate_quality_value
 from app.models.domain import CurationAction, DataSource, IngestionJob, MetricMapping
@@ -43,7 +44,7 @@ class CorrectionService:
         db: Session,
         *,
         workspace_id: UUID | None = None,
-    ):
+    ) -> None:
         self._db = db
         if workspace_id is None:
             raise CurationValidationError("Workspace context is required for curation")
@@ -366,7 +367,7 @@ class CorrectionService:
             raise CurationNotFoundError("Measurement", "selection")
         return [points[cell] for cell in targets]
 
-    def _load_scoped_mapping(self, *filters) -> MetricMapping | None:
+    def _load_scoped_mapping(self, *filters: ColumnElement[bool]) -> MetricMapping | None:
         return (
             self._db.query(MetricMapping)
             .join(DataSource, MetricMapping.data_source_id == DataSource.id)
