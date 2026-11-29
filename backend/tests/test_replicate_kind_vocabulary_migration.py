@@ -9,8 +9,7 @@ from tests.migration_fixtures import _alembic, _refused, prepared_target
 
 pytestmark = pytest.mark.integration
 
-PREVIOUS_REVISION = "source_profile_idx_20261122_01"
-VOCABULARY_REVISION = "replicate_vocab_20261123_01"
+PREVIOUS_REVISION = "species_revisions_20261127_01"
 
 _EXPERIMENT = (
     "INSERT INTO experiments (id, workspace_id, name) "
@@ -50,7 +49,7 @@ def test_stored_replicate_kinds_are_renamed_in_place_and_back(guarded_database):
                     "experiment": experiment,
                 })
 
-        upgrade = _alembic(target, "upgrade", VOCABULARY_REVISION)
+        upgrade = _alembic(target, "upgrade", "head")
         assert upgrade.returncode == 0, upgrade.stderr
         assert _kinds(engine) == {
             independent: "independent", grouped: "grouped", unspecified: "unspecified"
@@ -64,7 +63,7 @@ def test_stored_replicate_kinds_are_renamed_in_place_and_back(guarded_database):
         assert _kinds(engine) == {
             independent: "biological", grouped: "technical", unspecified: "unspecified"
         }
-        again = _alembic(target, "upgrade", VOCABULARY_REVISION)
+        again = _alembic(target, "upgrade", "head")
         assert again.returncode == 0, again.stderr
         assert _kinds(engine) == {
             independent: "independent", grouped: "grouped", unspecified: "unspecified"

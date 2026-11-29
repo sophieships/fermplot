@@ -13,14 +13,14 @@ reads as unsupported until it is refreshed (docs/contracts/artifacts.md).
 The downgrade rewrites the rows back and restores the previous check.
 
 Revision ID: replicate_vocab_20261123_01
-Revises: source_profile_idx_20261122_01
+Revises: species_revisions_20261127_01
 Create Date: 2026-11-23
 """
 
 from alembic import op
 
 revision = "replicate_vocab_20261123_01"
-down_revision = "source_profile_idx_20261122_01"
+down_revision = "species_revisions_20261127_01"
 branch_labels = None
 depends_on = None
 
