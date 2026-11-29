@@ -285,6 +285,7 @@ def test_read_manifest_accepts_production_transition_types(tmp_path, event_type)
         lambda entry: entry["phases"][0].__setitem__("unexpected_key", 1),
         lambda entry: entry["events"][0].__setitem__("time_hours", -1.0),
     ],
+    ids=["unknown-phase-type", "unknown-event-type", "unexpected-phase-key", "negative-event-time"],
 )
 def test_read_manifest_rejects_invalid_phase_or_event(tmp_path, mutate):
     base = _read_corpus_manifest(PREVIEW_DIR / "manifest.jsonl")
