@@ -11,6 +11,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.core.attempt_policies import FAMILY_POLICIES
 from app.core.env import env_float, env_int
+from app.core.request_logging import configure_logging
 from app.services import reservation_sweep
 from app.services.upload_storage import resolve_upload_storage_dir
 from app.workers.engine import create_worker_engine
@@ -26,10 +27,7 @@ logger = logging.getLogger(__name__)
 
 def main() -> int:
     """Process durable imports and scientific jobs until SIGTERM or SIGINT requests shutdown."""
-    logging.basicConfig(
-        level=os.getenv("LOG_LEVEL", "INFO").upper(),
-        format="%(asctime)s %(levelname)s %(name)s %(message)s",
-    )
+    configure_logging(os.getenv("LOG_LEVEL", "INFO").upper())
     exit_on_thread_death()
     require_lease_outlasts_publication()
     stopping = threading.Event()

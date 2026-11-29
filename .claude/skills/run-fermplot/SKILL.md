@@ -34,7 +34,7 @@ cold frontend, then fast. `down` stops it and keeps the data; `down -v` drops th
 the next `up` reseeds.
 
 One host runs one stack on these ports. A second checkout runs natively instead:
-backend `UV_NO_SYNC=1 uv run python -m uvicorn app.main:app --port 8100` with
+backend `UV_NO_SYNC=1 uv run python -m uvicorn app.main:app --log-config app/core/logging.json --port 8100` with
 `AUTH_MODE=disabled` and the database URLs from `docker-compose.dev.yml` rewritten to
 `localhost:5532`; frontend `node node_modules/next/dist/bin/next dev --turbopack -p 3100`,
 with `BACKEND_URL` pointing the `/api` rewrite at a different backend port if needed.

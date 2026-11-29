@@ -16,6 +16,7 @@ from slowapi.errors import RateLimitExceeded
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
+from starlette.types import ASGIApp
 
 from app.api.endpoints import (
     access_requests,
@@ -118,7 +119,13 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     yield
 
 
-app = FastAPI(
+class _AuditedAPI(FastAPI):
+    def build_middleware_stack(self) -> ASGIApp:
+        """Keep the audit context active for Starlette's unhandled error response."""
+        return AuditContextMiddleware(super().build_middleware_stack())
+
+
+app = _AuditedAPI(
     title="FermPlot API",
     version="0.1.0",
     lifespan=lifespan,
@@ -268,8 +275,7 @@ app.add_exception_handler(Refusal, refusal_handler)
 app.add_middleware(DelegatedPolicyMiddleware)
 if performance_timing_enabled():
     app.add_middleware(PerformanceTimingMiddleware)
-app.add_middleware(AuditContextMiddleware)
-# Added before CORS so CORS stays outermost: the preflight OPTIONS is answered by
+# Added before CORS so the preflight OPTIONS is answered by
 # CORSMiddleware, and a refused POST still carries CORS headers on its 403.
 app.add_middleware(TrustedOriginMiddleware)
 

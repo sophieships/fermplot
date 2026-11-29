@@ -12,7 +12,7 @@ curl -LsSf https://astral.sh/uv/install.sh | sh    # or: brew install uv
 cd backend
 uv sync                                             # creates .venv and installs everything
 uv run alembic upgrade head                         # needs DATABASE_URL, see ../.env.example
-uv run uvicorn app.main:app --reload --port 8000
+uv run uvicorn app.main:app --log-config app/core/logging.json --reload --port 8000
 curl http://localhost:8000/health
 ```
 
