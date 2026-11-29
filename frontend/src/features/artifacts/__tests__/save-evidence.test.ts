@@ -38,32 +38,43 @@ describe('save evidence from the study results matrix', () => {
       matrix: selected,
       title: 'Filtered table',
     });
-    const built = buildArtifactSpec(draft);
-    if (!built.valid || built.spec.kind !== 'response_table:v1') throw new Error('Expected table');
-    const reopened = buildArtifactSpec(specToDraft(built.spec));
-    for (const result of [built, reopened]) {
-      expect(result).toMatchObject({
-        valid: true,
-        spec: {
-          query: {
-            condition_kind: 'planned',
-            factor_version_ids: [],
-            sort: {
-              kind: 'response',
-              response_id: '0e7c0c0b-d266-4b06-829d-9607ec6c5481',
-              direction: 'desc',
-            },
-            value_filter: {
-              kind: 'response',
-              response_id: '0e7c0c0b-d266-4b06-829d-9607ec6c5481',
-              operator: 'gte',
-              value: '2.5',
-            },
-            group_by: 'treatment',
+    const expected = {
+      valid: true,
+      spec: {
+        kind: 'response_table:v1',
+        schema_version: 1,
+        title: 'Filtered table',
+        query: {
+          kind: 'table',
+          experiment_id: '7f2bcdaa-787f-49f6-8a05-9d44dd3f7699',
+          response_ids: ['0e7c0c0b-d266-4b06-829d-9607ec6c5481'],
+          run_ids: ['64810e7e-e135-4bac-88bb-76d9e68a1663', '3f54e5fe-b557-4c42-8ee3-fd0e52d5ba77'],
+          reference_run_ids: [],
+          limit: 50,
+          offset: 0,
+          sort_response_id: null,
+          direction: 'asc',
+          condition_kind: 'planned',
+          factor_version_ids: [],
+          sort: {
+            kind: 'response',
+            response_id: '0e7c0c0b-d266-4b06-829d-9607ec6c5481',
+            direction: 'desc',
           },
+          value_filter: {
+            kind: 'response',
+            response_id: '0e7c0c0b-d266-4b06-829d-9607ec6c5481',
+            operator: 'gte',
+            value: '2.5',
+          },
+          group_by: 'treatment',
         },
-      });
-    }
+      },
+    };
+    const built = buildArtifactSpec(draft);
+    expect(built).toEqual(expected);
+    if (!built.valid) throw new Error('Expected a valid definition');
+    expect(buildArtifactSpec(specToDraft(built.spec))).toEqual(expected);
   });
 
   it('carries the page the reader is looking at', () => {
