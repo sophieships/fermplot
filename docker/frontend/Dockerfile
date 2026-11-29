@@ -16,7 +16,7 @@ RUN bun --version
 
 FROM base AS deps
 COPY package.json bun.lock* ./
-# devDependencies are needed: next build runs ESLint, TypeScript and Tailwind.
+# devDependencies are needed for TypeScript and Tailwind during the build.
 # PUPPETEER_SKIP_DOWNLOAD: the postinstall pulls ~630 MB of Chromium that every later stage inherits.
 RUN PUPPETEER_SKIP_DOWNLOAD=1 bun install --frozen-lockfile
 
@@ -25,7 +25,7 @@ ENV NODE_ENV=development
 COPY . .
 
 EXPOSE 3000
-CMD ["node", "node_modules/next/dist/bin/next", "dev", "--turbopack"]
+CMD ["node", "node_modules/next/dist/bin/next", "dev"]
 
 FROM deps AS builder
 ENV NODE_ENV=production

@@ -3,7 +3,7 @@
 // "with cookie" case below look cookieless.
 import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ACCESS_COOKIE, middleware } from '../middleware';
+import { ACCESS_COOKIE, proxy } from '../proxy';
 
 function request(path: string, { cookie = false }: { cookie?: boolean } = {}): NextRequest {
   const headers = new Headers();
@@ -12,14 +12,14 @@ function request(path: string, { cookie = false }: { cookie?: boolean } = {}): N
 }
 
 function redirectTarget(path: string, options?: { cookie?: boolean }): string | null {
-  const response = middleware(request(path, options));
+  const response = proxy(request(path, options));
   const location = response.headers.get('location');
   if (!location) return null;
   const url = new URL(location);
   return `${url.pathname}${url.search}`;
 }
 
-describe('middleware', () => {
+describe('proxy', () => {
   beforeEach(() => {
     vi.stubEnv('NEXT_PUBLIC_AUTH_MODE', 'jwt');
   });

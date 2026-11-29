@@ -42,7 +42,7 @@ function isPublicPath(pathname: string): boolean {
  * frontend image. An expired-but-present cookie reaches the app, where the API client refreshes
  * once; that holds only because the backend sets this cookie's Max-Age from the refresh lifetime.
  */
-export function middleware(request: NextRequest): NextResponse {
+export function proxy(request: NextRequest): NextResponse {
   if (!sessionAuthEnabled()) return NextResponse.next();
 
   const { pathname } = request.nextUrl;

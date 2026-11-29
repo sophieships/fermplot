@@ -1,14 +1,6 @@
-import { dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { FlatCompat } from '@eslint/eslintrc';
+import nextVitals from 'eslint-config-next/core-web-vitals';
+import nextTypescript from 'eslint-config-next/typescript';
 import noSwallowedErrors from './eslint-rules/no-swallowed-errors.mjs';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
-
-const compat = new FlatCompat({
-  baseDirectory: __dirname,
-});
 
 const restrictedSyntax = [
   {
@@ -62,7 +54,15 @@ function keyFactoryRule(feature, factory) {
 
 const eslintConfig = [
   { ignores: ['src/lib/api/generated/'] },
-  ...compat.extends('next/core-web-vitals', 'next/typescript'),
+  ...nextVitals,
+  ...nextTypescript,
+  {
+    rules: {
+      'react-hooks/refs': 'off', // Chart callbacks and workspace recovery need separate lifecycle changes.
+      'react-hooks/set-state-in-effect': 'off', // Form resets and hydration need separate render and interaction checks.
+      'react-hooks/immutability': 'off', // Polling cadence and request refs need separate cancellation checks.
+    },
+  },
   {
     files: ['src/**/*.ts', 'src/**/*.tsx'],
     ignores: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'src/**/__tests__/**'],
