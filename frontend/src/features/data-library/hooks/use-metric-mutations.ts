@@ -38,8 +38,10 @@ export function useMetricMutations() {
   const queryClient = useQueryClient();
 
   const invalidateMetrics = () => {
-    queryClient.invalidateQueries({ queryKey: ['metrics'] });
-    queryClient.invalidateQueries({ queryKey: ['metric'] });
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['metrics'] }),
+      queryClient.invalidateQueries({ queryKey: ['metric'] }),
+    ]).catch((failure: unknown) => toast.error(getApiErrorMessage(failure)));
   };
 
   const createMutation = useMutation({

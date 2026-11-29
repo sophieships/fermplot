@@ -142,7 +142,7 @@ export function MetricForm({ open, onOpenChange, editingMetric, onSuccess }: Met
     return Object.keys(newErrors).length === 0;
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!validate()) return;
 
@@ -159,13 +159,15 @@ export function MetricForm({ open, onOpenChange, editingMetric, onSuccess }: Met
       validation_max: parseFiniteNumber(validationMax),
     };
 
+    const onSaved = () => {
+      onOpenChange(false);
+      onSuccess?.();
+    };
     if (isEditing) {
-      await update.mutateAsync({ code: editingMetric.code, data });
+      update.mutate({ code: editingMetric.code, data }, { onSuccess: onSaved });
     } else {
-      await create.mutateAsync(data);
+      create.mutate(data, { onSuccess: onSaved });
     }
-    onOpenChange(false);
-    onSuccess?.();
   };
 
   return (
