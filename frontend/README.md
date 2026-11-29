@@ -2,7 +2,8 @@
 
 Next.js 15 (App Router) in TypeScript strict mode. Tailwind CSS v4 with next-themes,
 shadcn/ui on Radix primitives, Apache ECharts (echarts-for-react), TanStack Table and
-Query, Zod for every external payload, Vitest with happy-dom, Tabler and Lucide icons.
+Query, Zod for input validation and selected API responses, Vitest with happy-dom,
+Tabler and Lucide icons.
 
 ## Setup
 
@@ -30,9 +31,8 @@ listed in `../.env.example`.
 | `bun run generate:api-types` | Write `src/lib/api/generated/openapi.d.ts` (not checked in) from `../docs/contracts/fixtures/golden/openapi.json`; `dev`, `build`, `typecheck` and the `test` scripts run it first |
 | `bun run dev` | Dev server with Turbopack |
 | `node node_modules/next/dist/bin/next build` | Production build; it typechecks, so generate the API types first. CI and `docker/frontend/Dockerfile` use this form; `bun run build` compiles under Bun and does not match them (#440, #450) |
-| `bun run build:analyze` | Build with the bundle analyser |
 | `bun run start` | Serve the production build |
-| `bun run lint`, `bun run typecheck` | ESLint; `tsc --noEmit` |
+| `bun run lint`, `bun run typecheck` | ESLint (zero warnings allowed), `tsc --noEmit` |
 | `bun run check`, `bun run format` | Biome check; Biome format (write) |
 | `bun run test`, `bun run test:run`, `bun run test:ui` | Vitest watch; once; with UI |
 | `bun run perf`, `perf:dev`, `perf:compare`, `perf:verify` | Performance scripts, see `scripts/performance/README.md` |
@@ -51,16 +51,17 @@ src/
 └── providers/
 ```
 
-Endpoint clients live in `src/lib/api/endpoints/` and are re-exported from
-`src/lib/api/index.ts`; every response is Zod-validated there. Reports lists and renders
-immutable publication editions; its routes and navigation require the default-off
-`reports` capability.
+Endpoint clients live in `src/lib/api/endpoints/`. `runs` and `catalogue-status` use
+generated OpenAPI response types without runtime validation. The other endpoint modules
+validate JSON responses with Zod. Reports lists and renders immutable publication
+editions. Its routes and navigation require the default-off `reports` capability.
 
 Configuration files: `next.config.ts`, `tsconfig.json`, `vitest.config.ts`,
 `eslint.config.mjs`, `biome.json`, `components.json` (shadcn), `postcss.config.mjs`.
 
-Code rules (no `any`, Zod-validated external data, Server Components by default) are in
-`../AGENTS.md`.
+Under [ADR-0008](../docs/adr/0008-frontend-reads-are-client-first-with-key-factories.md),
+TanStack Query loads data in the browser. The page's Server Component renders only the
+shell around the client view. See `../AGENTS.md` for code rules.
 
 ## Troubleshooting
 
