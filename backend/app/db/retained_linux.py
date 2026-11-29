@@ -1,5 +1,7 @@
 """Launch retained operators in Linux while the host owns fixed PostgreSQL 16 clients."""
 
+from __future__ import annotations
+
 import argparse
 import json
 import os
@@ -10,6 +12,8 @@ import sys
 import subprocess
 from pathlib import Path
 from time import monotonic
+from types import FrameType
+from typing import NoReturn, cast
 from uuid import uuid4
 
 from sqlalchemy.engine import make_url
@@ -86,7 +90,10 @@ def client_command(request: dict, *, evidence: Path, url: str) -> list[str]:
     raise ValueError("unsupported retained client action")
 
 
-def _wait(process, *, deadline: float, coordinator=None):
+def _wait(
+    process: subprocess.Popen[bytes], *, deadline: float,
+    coordinator: subprocess.Popen[bytes] | None = None,
+) -> None:
     if monotonic() >= deadline:
         raise TimeoutError("Linux retained operator deadline expired")
     while process.poll() is None:
@@ -102,7 +109,7 @@ def _wait(process, *, deadline: float, coordinator=None):
         raise RuntimeError(f"owned retained process exited with code {process.returncode}")
 
 
-def _reap(process):
+def _reap(process: subprocess.Popen[bytes] | None) -> None:
     if process is not None and process.poll() is None:
         process.terminate()
         try:
@@ -268,7 +275,7 @@ def run_linux(
     owned_processes = {}
     old_handler = signal.getsignal(signal.SIGTERM)
 
-    def terminate(_signum, _frame):
+    def terminate(_signum: int, _frame: FrameType | None) -> NoReturn:
         raise InterruptedError("retained launcher interrupted")
 
     signal.signal(signal.SIGTERM, terminate)
@@ -349,7 +356,11 @@ def run_linux(
                                 stderr=stderr,
                             )
                             owned_processes[client_name] = client
-                            _wait(client, deadline=deadline, coordinator=process)
+                            _wait(
+                                cast("subprocess.Popen[bytes]", client),
+                                deadline=deadline,
+                                coordinator=process,
+                            )
                         remove_owned_container(client_name, run_id)
                         client_records.append({"action": request["action"], "exit_code": 0})
                         client = None

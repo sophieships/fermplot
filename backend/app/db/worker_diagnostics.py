@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
+from typing import cast
+
+from psycopg import Cursor
+from psycopg.rows import TupleRow
 
 from app.core.clock import utc_now
 
 WORKER_APPLICATION_NAME = "fermplot-ingestion-worker"
 
 
-def collect_worker_diagnostics(cursor, *, warning_seconds: float) -> dict[str, object]:
+def collect_worker_diagnostics(
+    cursor: Cursor[TupleRow], *, warning_seconds: float
+) -> dict[str, object]:
     """Collect lease, transaction and audit-wait signals without claiming jobs."""
     cursor.execute(
         """
@@ -16,7 +22,7 @@ def collect_worker_diagnostics(cursor, *, warning_seconds: float) -> dict[str, o
         FROM pg_roles WHERE rolname = current_user
         """
     )
-    full_activity_visibility = cursor.fetchone()[0]
+    full_activity_visibility = cast(tuple[bool], cursor.fetchone())[0]
     cursor.execute(
         """
         SELECT id::text, current_step, job_attempt, lease_owner,

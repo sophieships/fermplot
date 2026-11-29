@@ -34,7 +34,7 @@ class CorpusEntryChangedError(CodedError, RuntimeError):
 
     code = "corpus_entry_changed"
 
-    def __init__(self, corpus_run_key: str, fields: list[str]):
+    def __init__(self, corpus_run_key: str, fields: list[str]) -> None:
         super().__init__(
             f"changed {', '.join(fields)} under corpus key {corpus_run_key}",
             context={"corpus_run_key": corpus_run_key, "fields": fields},

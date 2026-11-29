@@ -1,6 +1,6 @@
 """The study effects read: the effects model of each response, fitted on read and never stored."""
 
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
 from pydantic import Field, model_validator
@@ -118,7 +118,7 @@ class EffectsRefusal(ClosedStrict, ResponseModel):
     levels: list[str | None] = Field(default_factory=list)
 
     @model_validator(mode="after")
-    def named_unit(self):
+    def named_unit(self) -> Self:
         """Name the unit whenever one decided the refusal."""
         if (self.unit_id is None) != (self.unit_name is None):
             raise ValueError("a refusal names the unit it identifies")
@@ -144,7 +144,7 @@ class ResponseEffects(ClosedStrict, ResponseModel):
     withheld: WithheldReason | None = None
 
     @model_validator(mode="after")
-    def one_outcome(self):
+    def one_outcome(self) -> Self:
         """Carry exactly the detail the outcome names."""
         details = {"fitted": self.fit, "refused": self.refusal, "withheld": self.withheld}
         if [name for name, detail in details.items() if detail is not None] != [self.outcome]:

@@ -79,7 +79,7 @@ class RetireDesignItem(BaseModel):
 
     @field_validator("retire", mode="before")
     @classmethod
-    def validate_explicit_retirement(cls, value):
+    def validate_explicit_retirement(cls, value: object) -> Literal[True]:
         """Require a JSON true boolean for an explicit retirement."""
         if value is not True:
             raise ValueError("Retirement requires true")
@@ -169,7 +169,7 @@ class ConditionClear(BaseModel):
 
     @field_validator("clear", mode="before")
     @classmethod
-    def validate_explicit_clear(cls, value):
+    def validate_explicit_clear(cls, value: object) -> Literal[True]:
         """Require a JSON true boolean for an explicit clear."""
         if value is not True:
             raise ValueError("Clearing requires true")

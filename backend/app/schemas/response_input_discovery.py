@@ -1,7 +1,7 @@
 """Closed metadata-only choices for explicit response input bindings."""
 
 from datetime import datetime
-from typing import Literal
+from typing import Literal, Self
 from uuid import UUID
 
 from pydantic import Field, model_validator
@@ -23,7 +23,7 @@ class DiscoverySelection(ClosedStrict):
     offset: int = Field(0, ge=0)
 
     @model_validator(mode="after")
-    def validate_selected_ids(self):
+    def validate_selected_ids(self) -> Self:
         """Reject duplicate identities and paging an explicit selection."""
         if self.ids is not None:
             if len(self.ids) != len(set(self.ids)):

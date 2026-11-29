@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Literal
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping, Sequence
 from enum import StrEnum
 from fractions import Fraction
 
@@ -12,6 +12,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    ColumnElement,
     Computed,
     Float,
     ForeignKey,
@@ -40,7 +41,7 @@ from app.core.exact_ratio import ratio_from_columns, ratio_to_columns
 from app.core.attempt_policies import ingestion_attempt_ceiling
 from app.core.ingestion_status import INGESTION_JOB, UPLOADED_FILE
 from app.core.state_machine import guard_state_column
-from app.core.quality import validate_quality_value, validate_validation_flags
+from app.core.quality import ValidationFlag, validate_quality_value, validate_validation_flags
 from app.core.run_event_limits import (
     EVENT_TS_RAW_MAX,
     EVENT_TYPE_MAX,
@@ -1056,7 +1057,7 @@ class Measurement(Base):
     )
 
     @validates("quality")
-    def _validate_quality(self, key, value):
+    def _validate_quality(self, key: str, value: str | None) -> str:
         return validate_quality_value(value)
 
 
@@ -1853,7 +1854,7 @@ class IngestionJob(Base):
         return (self.job_attempt or 0) >= min(ceiling, self.max_attempts or ceiling)
 
     @attempts_exhausted.expression
-    def attempts_exhausted(cls, code: str | None = None):
+    def attempts_exhausted(cls, code: str | None = None) -> ColumnElement[bool]:
         """Return the SQL form of the attempt ceiling check."""
         return cls.job_attempt >= func.least(cls.max_attempts, ingestion_attempt_ceiling(code))
 
@@ -2219,11 +2220,13 @@ class MeasurementNormalized(Base):
     )
 
     @validates("quality")
-    def _validate_quality(self, key, value):
+    def _validate_quality(self, key: str, value: str | None) -> str:
         return validate_quality_value(value)
 
     @validates("validation_flags")
-    def _validate_validation_flags(self, key, value):
+    def _validate_validation_flags(
+        self, key: str, value: Sequence[Mapping[str, object]] | None
+    ) -> list[ValidationFlag] | None:
         return validate_validation_flags(value)
 
 
@@ -2478,9 +2481,11 @@ class AssayResult(Base):
     )
 
     @validates("quality")
-    def _validate_quality(self, key, value):
+    def _validate_quality(self, key: str, value: str | None) -> str:
         return validate_quality_value(value)
 
     @validates("validation_flags")
-    def _validate_validation_flags(self, key, value):
+    def _validate_validation_flags(
+        self, key: str, value: Sequence[Mapping[str, object]] | None
+    ) -> list[ValidationFlag] | None:
         return validate_validation_flags(value)

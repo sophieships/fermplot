@@ -5,11 +5,11 @@ from uuid import UUID
 
 import click
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import InstrumentedAttribute, Session
 
 from app.db.seeds.metrics import get_metrics
 from app.db.seeds.species import seed_species
-from app.db.seeds.workspaces import PERSONAS, WORKSPACES, membership_id
+from app.db.seeds.workspaces import PERSONAS, WORKSPACES, PersonaSeed, membership_id
 from app.models.domain import (
     MeasurementType,
     Role,
@@ -73,13 +73,13 @@ def development(dry_run: bool) -> None:
         db.close()
 
 
-def _require_seed_identity(
+def _require_seed_identity[Model: (Workspace, User)](
     db: Session,
-    model: type[Workspace] | type[User],
+    model: type[Model],
     stable_id: UUID,
-    natural_field,
+    natural_field: InstrumentedAttribute[str],
     natural_value: str,
-):
+) -> Model | None:
     """Reject natural-key collisions instead of taking over unrelated records."""
     by_id = db.query(model).filter(model.id == stable_id).first()
     by_natural_key = db.query(model).filter(natural_field == natural_value).first()
@@ -94,7 +94,7 @@ def _require_seed_identity(
 
 def _reconcile_persona_memberships(
     db: Session,
-    persona,
+    persona: PersonaSeed,
     roles: dict[str, Role],
     *,
     dry_run: bool,
@@ -168,7 +168,7 @@ def _preflight_membership_identities(db: Session) -> None:
 
 def _reconcile_persona_platform_roles(
     db: Session,
-    persona,
+    persona: PersonaSeed,
     roles: dict[str, Role],
     *,
     dry_run: bool,
