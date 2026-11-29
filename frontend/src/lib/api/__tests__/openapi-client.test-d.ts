@@ -16,3 +16,10 @@ openapiRequest('get', '/api/runs/compare', {});
 
 // @ts-expect-error The detail route needs a run_id.
 openapiRequest('get', '/api/runs/{run_id}', { params: { path: {} } });
+
+const fetchOverride = {
+  params: { query: { limit: 5 } },
+  fetch: async () => new Response(),
+};
+// @ts-expect-error An operation must use the shared transport.
+openapiRequest('get', '/api/runs', fetchOverride);

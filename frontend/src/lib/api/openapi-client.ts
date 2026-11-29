@@ -23,10 +23,13 @@ class ReplayableRequest extends Request {
 type Api = Client<paths>;
 type Method = Parameters<Api['request']>[0];
 type Route<M extends Method> = ClientPathsWithMethod<Api, M>;
-type Init<M extends Method, P extends Route<M>> = Omit<FetchOptions<paths[P][M]>, 'parseAs'> & {
-  parseAs?: never;
-};
 type Data<M extends Method, P extends Route<M>> = MethodResponse<Api, M, P>;
+const controls = ['Request', 'baseUrl', 'fetch', 'middleware', 'requestInitExt'] as const;
+const codecs = ['bodySerializer', 'pathSerializer', 'querySerializer', 'parseAs'] as const;
+const ownedOptions = [...controls, ...codecs] as const;
+type OwnedOption = (typeof ownedOptions)[number] | 'method';
+type Init<M extends Method, P extends Route<M>> = Omit<FetchOptions<paths[P][M]>, OwnedOption> &
+  Partial<Record<OwnedOption, never>>;
 
 async function withClient<M extends Method, P extends Route<M>, T>(
   method: M,
@@ -35,7 +38,10 @@ async function withClient<M extends Method, P extends Route<M>, T>(
   config: RequestConfig,
   send: (endpoint: string, config: RequestConfig) => Promise<T>
 ): Promise<T> {
+  const override = ownedOptions.find((key) => key in options || key in config);
+  if (override) throw new TypeError(`OpenAPI transport owns ${override}`);
   const { retry, timeout, workspaceId, params, schema, signal, headers, body, ...init } = config;
+  const transport = { retry, timeout, workspaceId, params, schema };
   let result: Promise<T> | undefined;
   const client = createClient<paths>({
     ...init,
@@ -49,20 +55,15 @@ async function withClient<M extends Method, P extends Route<M>, T>(
         throw new TypeError('Expected a replayable request');
       const { pathname, search } = new URL(request.url);
       const requestHeaders = new Headers(request.init.headers);
-      if (typeof request.init.body === 'string') {
+      if (typeof request.init.body === 'string')
         requestHeaders.set('Content-Type', 'application/json');
-      }
       // The deployment base replaces the /api prefix in the snapshot.
       result = send(pathname.slice('/api'.length) + search, {
         ...request.init,
+        ...transport,
         headers: requestHeaders,
         body: request.init.body ?? body,
         signal: combineSignals(signal, request.init.signal),
-        retry,
-        timeout,
-        workspaceId,
-        params,
-        schema,
       });
       await result;
       // The transport reads the body inside its retry loop. A 204 keeps the library from reading it again.

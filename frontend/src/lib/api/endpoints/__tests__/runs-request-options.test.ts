@@ -140,4 +140,23 @@ describe('runsAPI request options', () => {
     expect(mockFetch.mock.lastCall?.[1]?.method).toBe('PATCH');
     expect(new Headers(mockFetch.mock.lastCall?.[1]?.headers).has('Idempotency-Key')).toBe(false);
   });
+
+  it('rejects a hidden fetch override before dispatching a keyed PATCH', async () => {
+    const override = vi.fn(async () => new Response());
+    const options = {
+      body: { name: 'New name' },
+      params: {
+        path: { run_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' },
+        header: { 'Idempotency-Key': 'rename' },
+      },
+      fetch: override,
+    };
+    const init: Pick<typeof options, 'body' | 'params'> = options;
+
+    await expect(
+      openapiRequest('patch', '/api/runs/{run_id}', init, { workspaceId: 'workspace-a' })
+    ).rejects.toThrow('OpenAPI transport owns fetch');
+    expect(override).not.toHaveBeenCalled();
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
 });
