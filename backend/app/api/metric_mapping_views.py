@@ -1,11 +1,14 @@
 """Read models for metric mapping review responses."""
 
 import math
+from collections.abc import Callable, Sequence
 from uuid import UUID
 
 from fastapi import HTTPException, status
-from sqlalchemy import and_, case, func, null, select
+from sqlalchemy import SQLColumnExpression, and_, case, func, null, select
 from sqlalchemy.orm import Session
+from sqlalchemy.sql.elements import Case, TableValuedColumn
+from sqlalchemy.sql.functions import Function
 
 from app.models.domain import (
     CHANNEL_VALUE_CONDITION_CODES,
@@ -100,7 +103,10 @@ _UNITS_DIFFER = and_(
 )
 
 
-def _reported_bound(aggregate, summary):
+def _reported_bound(
+    aggregate: Callable[[TableValuedColumn[float | None]], Function[float | None]],
+    summary: SQLColumnExpression[float | None],
+) -> Case[float | None]:
     reported = func.unnest(MeasurementChannel.source_value).column_valued("reported")
     return case(
         (
@@ -112,26 +118,40 @@ def _reported_bound(aggregate, summary):
     )
 
 
-def _sample_values(row) -> list[MetricMappingSampleValue]:
-    if row.source_value is not None:
-        reported = row.source_value
-    elif row.units_differ:
-        reported = [None] * len(row.row_index)
+def _sample_values(
+    row: tuple[
+        UUID,
+        str,
+        list[int],
+        list[float],
+        list[float | None],
+        list[float | None] | None,
+        list[int] | None,
+        bool,
+        str | None,
+    ],
+) -> list[MetricMappingSampleValue]:
+    _, _, row_indices, times, values, source_values, value_conditions, units_differ, unit = row
+    reported: Sequence[float | None]
+    if source_values is not None:
+        reported = source_values
+    elif units_differ:
+        reported = [None] * len(row_indices)
     else:
-        conditions = row.value_condition or [_FINITE] * len(row.row_index)
+        conditions = value_conditions or [_FINITE] * len(row_indices)
         reported = [
             value if condition == _FINITE and value is not None and not math.isnan(value) else None
-            for value, condition in zip(row.value, conditions, strict=True)
+            for value, condition in zip(values, conditions, strict=True)
         ]
     return [
         MetricMappingSampleValue(
             row_index=row_index,
             time_hours=time_hours,
             value_numeric=value,
-            unit_raw=row.unit_symbol,
+            unit_raw=unit,
         )
         for row_index, time_hours, value in zip(
-            row.row_index, row.time_hours, reported, strict=True
+            row_indices, times, reported, strict=True
         )
     ]
 
@@ -178,7 +198,7 @@ def _load_raw_source_contexts(
 
     window = slice(1, _SAMPLE_POINTS)
     samples = {
-        (row.data_source_id, row.column_name): _sample_values(row)
+        (row.data_source_id, row.column_name): _sample_values(row._t)
         for row in db.execute(
             select(
                 MeasurementChannel.data_source_id,

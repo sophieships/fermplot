@@ -59,7 +59,7 @@ def apply_data_source_channel_rules(
     key: str = Depends(require_idempotency_key),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-):
+) -> IngestionAcceptedResponse:
     """Pin the source to a newer approved revision of its profile and reprocess it."""
     workspace_id = active_workspace(actor).id
     return ingestion_command(

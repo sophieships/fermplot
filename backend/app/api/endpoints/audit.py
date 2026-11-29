@@ -82,7 +82,7 @@ def get_audit_logs(
     offset: Offset = 0,
     response_format: str | None = Query(None, alias="format"),
     db: Session = Depends(get_db),
-):
+) -> AuditLogListResponse | StreamingResponse:
     """List audit logs for administrators with filtering and export support."""
     base_query = _apply_filters(
         db.query(AuditLog),
@@ -136,7 +136,7 @@ def get_workspace_audit_logs(
     response_format: str | None = Query(None, alias="format"),
     actor: Principal = Depends(require_workspace_admin),
     db: Session = Depends(get_db),
-):
+) -> AuditLogListResponse | StreamingResponse:
     """List the active workspace's audit rows."""
     workspace = active_workspace(actor)
     base_query = _apply_filters(

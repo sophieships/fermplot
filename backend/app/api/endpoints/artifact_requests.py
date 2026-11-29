@@ -39,7 +39,7 @@ def get_artifact_requests(
     cursor: str | None = Query(None, max_length=512),
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> ArtifactRequestPage:
     """Rediscover this workspace's durable materialization requests newest first."""
     return read_requests(
         db, actor, artifact_id=artifact_id, state=state, limit=limit, cursor=cursor
@@ -58,7 +58,7 @@ def get_artifact_request(
     request_id: UUID,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> ArtifactRequestRead:
     """Read one durable materialization request and its terminal outcome."""
     return read_request(db, actor, request_id)
 
@@ -77,7 +77,7 @@ def post_artifact_request_cancel(
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
     idempotency_key: str | None = Depends(optional_idempotency_key),
-):
+) -> ArtifactReceiptRead:
     """Request cancellation; a running attempt publishes nothing once it is cancelled."""
     command = CommandRequest(
         operation="artifacts.cancel_materialization",

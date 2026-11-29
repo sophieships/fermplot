@@ -49,7 +49,7 @@ def get_run_data_sources(
     offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> RunDataSourceListResponse:
     """List the run's data sources, oldest first, each with its clock alignment."""
     return list_run_data_sources(
         db, active_workspace(actor).id, run_id, limit=limit, offset=offset
@@ -74,7 +74,7 @@ def declare_data_source_clock_alignment(
     key: str = Depends(require_idempotency_key),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-):
+) -> RunCommandReceiptRead:
     """Declare that the zero of the source's elapsed time is the run's zero."""
     return run_command(
         request, response, db, actor, key,
@@ -103,7 +103,7 @@ def withdraw_data_source_clock_alignment(
     key: str = Depends(require_idempotency_key),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-):
+) -> RunCommandReceiptRead:
     """Withdraw the source's declared clock alignment."""
     return run_command(
         request, response, db, actor, key,
