@@ -110,4 +110,28 @@ describe('runsAPI request options', () => {
     ).rejects.toMatchObject({ name: 'AbortError' });
     expect(mockFetch.mock.lastCall?.[1]?.signal?.aborted).toBe(true);
   });
+
+  it('does not replay an unkeyed typed PATCH under the default policy', async () => {
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse({ detail: 'Write outcome is unknown' }, { status: 500 })
+    );
+
+    const result = openapiRequest(
+      (client) =>
+        client.PATCH('/api/runs/{run_id}', {
+          params: { path: { run_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' } },
+          body: { name: 'New name' },
+        }),
+      { retry: { times: 2, delay: 0 } }
+    );
+
+    await expect(result).rejects.toMatchObject({
+      name: 'APIError',
+      status: 500,
+      body: { detail: 'Write outcome is unknown' },
+    });
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(mockFetch.mock.lastCall?.[1]?.method).toBe('PATCH');
+    expect(new Headers(mockFetch.mock.lastCall?.[1]?.headers).has('Idempotency-Key')).toBe(false);
+  });
 });
