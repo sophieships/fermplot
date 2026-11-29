@@ -1,4 +1,4 @@
-# FermPlot
+# fermPlot
 
 A web application for analysing bioprocess data from fermentation runs. Scientists upload
 CSV exports, the backend ingests them into runs, and the frontend shows run lists, run
