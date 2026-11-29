@@ -4,14 +4,15 @@ from __future__ import annotations
 
 from uuid import uuid4
 
-from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.datastructures import MutableHeaders
 from starlette.requests import Request
-from starlette.responses import Response
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.core.rate_limit import _get_client_ip
+from app.core.request_logging import request_id_context
 
 
-class AuditContextMiddleware(BaseHTTPMiddleware):
+class AuditContextMiddleware:
     """Attach request metadata used by audit logging.
 
     ``client_ip`` is resolved the way the rate limiter keys (``X-Real-IP``, then the
@@ -19,13 +20,28 @@ class AuditContextMiddleware(BaseHTTPMiddleware):
     always the docker gateway.
     """
 
-    async def dispatch(self, request: Request, call_next) -> Response:
-        """Populate request.state and expose the request ID in the response."""
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Populate audit metadata and share the request ID with the response and logs."""
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
         request_id = str(uuid4())
+        request = Request(scope)
         request.state.request_id = request_id
         request.state.client_ip = _get_client_ip(request) or ""
         request.state.user_agent = request.headers.get("user-agent", "")
 
-        response = await call_next(request)
-        response.headers["X-Request-ID"] = request_id
-        return response
+        async def send_with_request_id(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                MutableHeaders(scope=message)["X-Request-ID"] = request_id
+            await send(message)
+
+        token = request_id_context.set(request_id)
+        try:
+            await self.app(scope, receive, send_with_request_id)
+        finally:
+            request_id_context.reset(token)

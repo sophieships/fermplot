@@ -82,6 +82,7 @@ from app.core.origins import allowed_origins
 from app.core.mail import email_backend
 from app.core.passwords import warm_password_hasher
 from app.core.rate_limit import limiter
+from app.core.request_logging import configure_logging
 from app.db.database import get_db
 from app.kernel.refusals import Refusal, RefusalKind
 from app.kernel.wire import (
@@ -97,6 +98,7 @@ from app.middleware import (
 )
 
 logger = logging.getLogger(__name__)
+configure_logging()
 install_access_log_redaction()
 
 @asynccontextmanager
@@ -268,8 +270,7 @@ app.add_exception_handler(Refusal, refusal_handler)
 app.add_middleware(DelegatedPolicyMiddleware)
 if performance_timing_enabled():
     app.add_middleware(PerformanceTimingMiddleware)
-app.add_middleware(AuditContextMiddleware)
-# Added before CORS so CORS stays outermost: the preflight OPTIONS is answered by
+# Added before CORS so the preflight OPTIONS is answered by
 # CORSMiddleware, and a refused POST still carries CORS headers on its 403.
 app.add_middleware(TrustedOriginMiddleware)
 
@@ -303,6 +304,7 @@ cors_config["expose_headers"] = [
     "ETag", RECEIPT_ID_HEADER, REPLAYED_HEADER, "Location", "Retry-After"
 ]
 app.add_middleware(CORSMiddleware, **cors_config)
+app.add_middleware(AuditContextMiddleware)
 
 app.include_router(upload.router, prefix="/api", tags=["upload"])
 app.include_router(source_files.router, prefix="/api", tags=["upload"])
