@@ -2,7 +2,8 @@ import { execFile } from 'node:child_process';
 import { resolve } from 'node:path';
 import { promisify } from 'node:util';
 import AxeBuilder from '@axe-core/playwright';
-import { expect, type Page, type Response, test } from '@playwright/test';
+import { expect, type Page, type Response } from '@playwright/test';
+import { test } from './browser-errors';
 
 const runFixture = promisify(execFile);
 
@@ -25,6 +26,12 @@ async function signIn(page: Page) {
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page).toHaveURL(/\/runs$/);
+}
+
+async function openSignIn(page: Page) {
+  const response = await page.goto('/login');
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+  return response;
 }
 
 function expectSecurityHeaders(response: Response | null) {
@@ -52,13 +59,16 @@ async function scan(page: Page, screen: string, scope?: string) {
   });
 }
 
-test.afterEach(async ({ page }) => {
-  expect(await page.pageErrors({ filter: 'all' }), 'uncaught browser errors').toEqual([]);
-});
-
-test('signs in, opens a run, and keeps the new name after reload', async ({ page }) => {
+test('signs in, opens a run, and keeps the new name after reload', async ({
+  page,
+  expectResponseDuring,
+}) => {
   const run = await uploadRun();
-  expectSecurityHeaders(await page.goto('/login'));
+  expectSecurityHeaders(
+    await expectResponseDuring('Open sign-in while signed out', '/api/auth/me', 401, () =>
+      openSignIn(page)
+    )
+  );
   await signIn(page);
   expectSecurityHeaders(await page.reload());
   await expect(page.getByRole('heading', { name: 'Runs', exact: true })).toBeVisible();
@@ -84,39 +94,44 @@ test('signs in, opens a run, and keeps the new name after reload', async ({ page
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(dialog).toBeHidden();
   await page.reload();
-  await expect
-    .soft(
-      page.getByRole('heading', { level: 1, name: 'Renamed by the browser journey', exact: true })
-    )
-    .toBeVisible();
-
-  // The initial session probe answers 401 before the signed-out user submits the form.
-  const sessionProbe = new URL('/api/auth/me', page.url()).href;
-  const errors = (await page.consoleMessages({ filter: 'all' }))
-    .filter((message) => message.type() === 'error')
-    .map((message) => `${message.location().url} ${message.text()}`)
-    .filter(
-      (message) =>
-        message !==
-        `${sessionProbe} Failed to load resource: the server responded with a status of 401 (Unauthorized)`
-    );
-  expect(errors, 'browser console errors').toEqual([]);
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Renamed by the browser journey', exact: true })
+  ).toBeVisible();
 });
 
-test('redirects a signed-out run visit to sign-in', async ({ page }) => {
+test('redirects a signed-out run visit to sign-in', async ({ page, expectResponseDuring }) => {
   const run = await uploadRun();
-  await page.goto(`/runs/${run.id}`);
-  await expect(page).toHaveURL(
-    (url) => url.pathname === '/login' && url.searchParams.get('next') === `/runs/${run.id}`
+  await expectResponseDuring(
+    'Follow the signed-out run redirect',
+    '/api/auth/me',
+    401,
+    async () => {
+      await page.goto(`/runs/${run.id}`);
+      await expect(page).toHaveURL(
+        (url) => url.pathname === '/login' && url.searchParams.get('next') === `/runs/${run.id}`
+      );
+      await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+    }
   );
-  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
 });
 
-test('shows not-found for a run in another workspace', async ({ page }) => {
+test('shows not-found for a run in another workspace', async ({ page, expectResponseDuring }) => {
   const run = await uploadRun('browser-journey-other');
-  await page.goto('/login');
+  await expectResponseDuring('Open sign-in while signed out', '/api/auth/me', 401, () =>
+    openSignIn(page)
+  );
   await signIn(page);
-  await page.goto(`/runs/${run.id}`);
-  await expect(page.getByRole('heading', { name: 'Run not found', exact: true })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Back to runs' })).toHaveAttribute('href', '/runs');
+  await expectResponseDuring(
+    'Open the other workspace run',
+    `/api/runs/${run.id}`,
+    404,
+    async () => {
+      await page.goto(`/runs/${run.id}`);
+      await expect(page.getByRole('heading', { name: 'Run not found', exact: true })).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Back to runs' })).toHaveAttribute(
+        'href',
+        '/runs'
+      );
+    }
+  );
 });
