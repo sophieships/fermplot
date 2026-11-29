@@ -8,7 +8,7 @@
     "build": "node scripts/generate-api-types.mjs && next build",
     "build:analyze": "node scripts/generate-api-types.mjs && ANALYZE=true next build",
     "start": "next start",
-    "lint": "eslint src",
+    "lint": "eslint src --max-warnings=0",
     "typecheck": "node scripts/generate-api-types.mjs && tsc --noEmit",
     "check": "biome check .",
     "format": "biome format . --write",
