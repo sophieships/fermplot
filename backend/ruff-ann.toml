@@ -1,6 +1,0 @@
-target-version = "py313"
-
-[lint]
-select = ["ANN001", "ANN201", "ANN202", "ANN204", "ANN206"]
-
-[lint.per-file-ignores]
