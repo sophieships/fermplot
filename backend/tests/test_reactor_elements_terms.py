@@ -49,7 +49,7 @@ def test_terms_that_bring_nothing_in_are_refused_and_non_numbers_are_the_callers
     assert element_closure_from_terms({"p": _terms(end=1.0)}) == refused
     assert element_closure_from_terms({}) == refused
     assert element_closure_from_terms({"s": _terms(start=1.0)}, left_out_mol=-1.0) == refused
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="start_mol.*finite"):
         _terms(start=math.nan)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="net_oxygen_uptake_mol.*finite"):
         element_closure_from_terms({"s": _terms(start=1.0)}, net_oxygen_uptake_mol=math.inf)

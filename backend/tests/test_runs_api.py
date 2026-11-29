@@ -1143,11 +1143,19 @@ class TestRunEndpointsWithMocks:
         selector.assert_not_called()
 
     @pytest.mark.parametrize(
-        "value",
-        ["", "+1", "-1", "01", "1.0", "1e2", "9223372036854775808"],
+        ("value", "reason"),
+        [
+            ("", "canonical"),
+            ("+1", "canonical"),
+            ("-1", "canonical"),
+            ("01", "canonical"),
+            ("1.0", "canonical"),
+            ("1e2", "canonical"),
+            ("9223372036854775808", "BIGINT"),
+        ],
     )
-    def test_revision_wire_parser_rejects_noncanonical_or_out_of_range_values(self, value):
-        with pytest.raises(ValueError):
+    def test_revision_wire_parser_rejects_noncanonical_or_out_of_range_values(self, value, reason):
+        with pytest.raises(ValueError, match=reason):
             parse_data_revision_wire(value)
 
     @pytest.mark.parametrize(

@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pytest
+from pydantic import ValidationError
 
 from app.kernel.refusals import Refusal
 from app.models.domain import MeasurementType
@@ -341,14 +342,20 @@ class TestSubMetricSchemas:
     def test_sub_metric_input_rejects_empty_code(self):
         from app.schemas.metrics import SubMetricInput
 
-        with pytest.raises(ValueError):
+        with pytest.raises(ValidationError) as error:
             SubMetricInput(code="", priority=1)
+        assert [(item["loc"], item["type"]) for item in error.value.errors()] == [
+            (("code",), "string_too_short"),
+        ]
 
     def test_sub_metric_input_rejects_negative_priority(self):
         from app.schemas.metrics import SubMetricInput
 
-        with pytest.raises(ValueError):
+        with pytest.raises(ValidationError) as error:
             SubMetricInput(code="valid_code", priority=-1)
+        assert [(item["loc"], item["type"]) for item in error.value.errors()] == [
+            (("priority",), "greater_than_equal"),
+        ]
 
     def test_metric_create_rejects_duplicate_sub_metric_codes(self):
         from app.schemas.metrics import SubMetricInput

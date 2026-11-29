@@ -94,6 +94,7 @@ select = [
     "D", "E", "W", "F", "BLE", "S110", "S112", "TRY203", "TID251",
     "B", "PLE", "PLW", "ASYNC", "DTZ", "LOG", "ISC004", "RUF006", "RUF012",
     "S113", "S301", "S307", "S324", "S501", "S506", "S602", "S605", "S701",
+    "PT011",
 ]
 ignore = [
     "B008",  # FastAPI declares dependencies as call defaults

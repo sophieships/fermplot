@@ -44,9 +44,9 @@ class TestAssayResultModel:
         assert result.validation_flags == [flag]
 
     @pytest.mark.parametrize(
-        "flag",
+        ("flag", "reason"),
         [
-            pytest.param({"rule": "below_loq", "severity": "info"}, id="missing-keys"),
+            pytest.param({"rule": "below_loq", "severity": "info"}, "missing keys", id="missing-keys"),
             pytest.param(
                 {
                     "rule": "below_loq",
@@ -55,28 +55,33 @@ class TestAssayResultModel:
                     "params": {},
                     "source": "hplc",
                 },
+                "unexpected keys: source",
                 id="unexpected-key",
             ),
             pytest.param(
                 {"rule": " ", "severity": "info", "message": "m", "params": {}},
+                r"validation_flags\[\]\.rule",
                 id="blank-rule",
             ),
             pytest.param(
                 {"rule": "below_loq", "severity": "fatal", "message": "m", "params": {}},
+                r"validation_flags\[\]\.severity",
                 id="unknown-severity",
             ),
             pytest.param(
                 {"rule": "below_loq", "severity": "info", "message": "", "params": {}},
+                r"validation_flags\[\]\.message",
                 id="blank-message",
             ),
             pytest.param(
                 {"rule": "below_loq", "severity": "info", "message": "m", "params": []},
+                r"validation_flags\[\]\.params",
                 id="non-object-params",
             ),
         ],
     )
-    def test_assay_result_rejects_a_malformed_validation_flag(self, flag):
-        with pytest.raises(ValueError):
+    def test_assay_result_rejects_a_malformed_validation_flag(self, flag, reason):
+        with pytest.raises(ValueError, match=reason):
             _assay_result(validation_flags=[flag])
 
     def test_assay_result_rejects_validation_flags_that_are_not_a_list(self):

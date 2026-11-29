@@ -745,7 +745,7 @@ def test_bundle_filename_slugs_the_run_name():
 
 @pytest.mark.parametrize("include", ["timeseries,nope", "", "TIMESERIES", "timeseries,,assays"])
 def test_parse_bundle_components_rejects_unknown_components(include):
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="unknown export components"):
         parse_bundle_components(include)
 
 

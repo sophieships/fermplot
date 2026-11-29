@@ -124,16 +124,16 @@ def test_unavailable_points_break_the_series_without_being_retained(values, max_
 
 
 @pytest.mark.parametrize(
-    ("times", "max_points"),
+    ("times", "max_points", "reason"),
     [
-        pytest.param([0.0, 1.0], 1, id="budget-below-two"),
-        pytest.param([1.0, 0.0], 10, id="times-out-of-order"),
-        pytest.param([0.0, math.inf], 10, id="infinite-time"),
-        pytest.param([0.0, math.nan], 10, id="nan-time"),
+        pytest.param([0.0, 1.0], 1, "max_points", id="budget-below-two"),
+        pytest.param([1.0, 0.0], 10, "stored order", id="times-out-of-order"),
+        pytest.param([0.0, math.inf], 10, "times.*finite", id="infinite-time"),
+        pytest.param([0.0, math.nan], 10, "times.*finite", id="nan-time"),
     ],
 )
-def test_decimation_refuses_input_the_selector_cannot_hold(times, max_points):
-    with pytest.raises(ValueError):
+def test_decimation_refuses_input_the_selector_cannot_hold(times, max_points, reason):
+    with pytest.raises(ValueError, match=reason):
         decimate_series(times, [1.0, 2.0], max_points)
 
 

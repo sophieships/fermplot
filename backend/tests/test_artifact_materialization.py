@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import func, select, text
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from app.core.authorization import workspace_not_found
@@ -560,13 +560,12 @@ def test_the_version_a_request_names_is_the_only_one_it_can_publish_to(series_st
         )
         db.add(other)
         db.commit()
-        with pytest.raises(Exception) as error:
+        with pytest.raises(IntegrityError, match="request identity is immutable"):
             db.execute(
                 ArtifactMaterializationRequest.__table__.update()
                 .where(ArtifactMaterializationRequest.id == request_id)
                 .values(target_version_id=other.id)
             )
-        assert "immutable" in str(error.value)
         db.rollback()
 
 
