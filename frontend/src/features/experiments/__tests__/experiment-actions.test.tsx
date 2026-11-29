@@ -94,6 +94,10 @@ const unit: PlannedUnit = {
   retired_at: null,
 };
 const run: RunListItem = {
+  timezone: null,
+  origin_ts_utc: null,
+  origin_kind: null,
+  run_end_ts_utc: null,
   id: runId,
   name: 'Reference run',
   tags: [],

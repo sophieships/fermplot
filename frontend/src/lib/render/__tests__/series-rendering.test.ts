@@ -41,6 +41,8 @@ function validated(payload: SeriesPayload): SeriesPayload {
 
 function event(eventType: string, at: string | null): RunEventSummary {
   return {
+    description: null,
+    created_by: null,
     id: `${eventType}-${at}`,
     event_type: eventType,
     event_ts_utc: at,
@@ -51,6 +53,14 @@ function event(eventType: string, at: string | null): RunEventSummary {
 
 function phase(runId: string, phaseType: string, fields: Partial<ProcessPhase>): ProcessPhase {
   return {
+    start_event_id: null,
+    end_event_id: null,
+    start_ts_utc: null,
+    end_ts_utc: null,
+    start_time_hours: null,
+    end_time_hours: null,
+    description: null,
+    metadata: null,
     id: `${runId}-${phaseType}`,
     run_id: runId,
     phase_type: phaseType,

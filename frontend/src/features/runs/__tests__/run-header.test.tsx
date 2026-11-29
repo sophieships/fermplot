@@ -10,6 +10,12 @@ vi.mock('@/providers/auth-provider', () => ({
 }));
 
 const relativeRun: RunDetail = {
+  description: null,
+  server_release: null,
+  timezone: null,
+  organism: null,
+  strain: null,
+  experiment_id: null,
   id: 'run-relative',
   name: 'Relative hours only',
   status: 'completed',

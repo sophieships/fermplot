@@ -4,13 +4,14 @@ from datetime import datetime
 from typing import Any, Optional
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
+from app.schemas.common import ResponseModel
 from app.core.listing import OffsetPage
 from app.models.domain import AnalysisRunStatus
 
 
-class AnalysisResultRead(BaseModel):
+class AnalysisResultRead(ResponseModel):
     """Persisted output from one analysis calculation."""
 
     id: UUID
@@ -26,7 +27,7 @@ class AnalysisResultRead(BaseModel):
     created_at: datetime
 
 
-class AnalysisRunRead(BaseModel):
+class AnalysisRunRead(ResponseModel):
     """Persisted analysis execution with nested results."""
 
     id: UUID

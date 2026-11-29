@@ -59,7 +59,7 @@ const NO_OVERLAY: RunOverlayState = {
 };
 
 function plottedAssays(dataset: RunDataResponse): RunAssayResult[] {
-  return [...dataset.assay_results, ...(dataset.assay_censored_results ?? [])];
+  return [...dataset.assay_results, ...dataset.assay_censored_results];
 }
 
 export function overlayIsIncomplete(overlay: RunOverlayState): boolean {
@@ -146,7 +146,7 @@ export function useRunData(
         sampleTotal: dataset.sample_total,
         resultsTruncated:
           dataset.assay_results.length < dataset.assay_result_total ||
-          (dataset.assay_censored_results?.length ?? 0) < dataset.assay_censored_total,
+          dataset.assay_censored_results.length < dataset.assay_censored_total,
         samplesTruncated: dataset.samples.length < dataset.sample_total,
       }
     : NO_OVERLAY;

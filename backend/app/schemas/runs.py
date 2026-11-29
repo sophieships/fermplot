@@ -32,6 +32,7 @@ from app.schemas.common import (
     CommandReceiptRead,
     Digest,
     FiniteFloat,
+    ResponseModel,
     StrictNumber,
     TimestampText,
 )
@@ -84,7 +85,7 @@ RunSortField = Literal[
 RunSortOrder = Literal["asc", "desc"]
 
 
-class RunSummary(BaseModel):
+class RunSummary(ResponseModel):
     """Summary information for a run in list views."""
 
     id: str
@@ -133,7 +134,7 @@ class OrganismRef(BaseModel):
     ncbi_taxonomy_id: int
 
 
-class RunDetail(BaseModel):
+class RunDetail(ResponseModel):
     """Detailed run information including metadata."""
 
     id: str
@@ -157,7 +158,7 @@ class RunDetail(BaseModel):
     created_at: datetime
     updated_at: datetime
 
-    model_config = {"populate_by_name": True}
+    model_config = ConfigDict(populate_by_name=True)
 
 
 class RunCommandResultRead(BaseModel):
@@ -253,7 +254,7 @@ class RunFacets(BaseModel):
     tags: RunFacetField
 
 
-class RunFacetsResponse(BaseModel):
+class RunFacetsResponse(ResponseModel):
     """Workspace-local facets for the current run filters."""
 
     total: int = Field(ge=0)
@@ -274,7 +275,7 @@ class ExpectedRunRevision(BaseModel):
         return parse_data_revision_wire(value)
 
 
-class RunComparisonRequest(BaseModel):
+class RunComparisonRequest(ResponseModel):
     """Request body for comparing persisted run time series."""
 
     series_representation: SeriesRepresentation
@@ -353,7 +354,7 @@ class RunComparisonRequest(BaseModel):
         return normalized
 
 
-class DescribedSeries(BaseModel):
+class DescribedSeries(ResponseModel):
     """A series whose identifiers come from its descriptor."""
 
     descriptor: SeriesDescriptor
@@ -410,7 +411,7 @@ class RunDataVariable(DescribedSeries):
         return self
 
 
-class RunDataDuplicateTime(BaseModel):
+class RunDataDuplicateTime(ResponseModel):
     """One metric's repeated relative time and the source rows that reported it."""
 
     metric: str
@@ -420,7 +421,7 @@ class RunDataDuplicateTime(BaseModel):
     columns: list[str] = Field(default_factory=list)
 
 
-class RunDataUnresolvedUnit(BaseModel):
+class RunDataUnresolvedUnit(ResponseModel):
     """One column whose unit the pipeline could not use, why, and its row count.
 
     ``reason`` defaults to ``unresolved`` for job summaries recorded before the
@@ -440,7 +441,7 @@ class RunDataMixedUnits(BaseModel):
     units: list[str | None]
 
 
-class RunDataWarning(BaseModel):
+class RunDataWarning(ResponseModel):
     """Run-level quality warning about the curated rows behind the response."""
 
     code: Literal["duplicate_timestamp", "unit_unresolved", "unit_mismatch"]
@@ -498,7 +499,7 @@ class ScientificMetricDefinition(BaseModel):
     measurement_category: Optional[MeasurementCategoryType]
 
 
-class RunDataResponse(BaseModel):
+class RunDataResponse(ResponseModel):
     """Run time-series response with global and per-variable time grids."""
 
     series_representation: SeriesRepresentation
@@ -559,7 +560,7 @@ class RunDataResponse(BaseModel):
         return self
 
 
-class RunComparisonAlignment(BaseModel):
+class RunComparisonAlignment(ResponseModel):
     """Describes how comparison series should be positioned on the x-axis."""
 
     mode: RunComparisonAlignmentMode
@@ -613,7 +614,7 @@ class RunComparisonSeries(DescribedSeries):
         return self
 
 
-class RunComparisonMetric(BaseModel):
+class RunComparisonMetric(ResponseModel):
     """Metric available across at least one compared run."""
 
     measurement_category: Optional[MeasurementCategoryType] = None
@@ -623,7 +624,7 @@ class RunComparisonMetric(BaseModel):
     run_ids: list[str]
 
 
-class RunComparisonMissingSeries(BaseModel):
+class RunComparisonMissingSeries(ResponseModel):
     """Requested or discovered run/metric pair the response does not plot, and why."""
 
     run_id: str
@@ -632,7 +633,7 @@ class RunComparisonMissingSeries(BaseModel):
     reason: RunComparisonMissingReason
 
 
-class RunComparisonWarning(BaseModel):
+class RunComparisonWarning(ResponseModel):
     """Structured comparison compatibility warning."""
 
     code: RunComparisonWarningCode
@@ -640,7 +641,7 @@ class RunComparisonWarning(BaseModel):
     detail: dict[str, Any] = Field(default_factory=dict)
 
 
-class RunComparisonResponse(BaseModel):
+class RunComparisonResponse(ResponseModel):
     """Backend-backed comparison payload using persisted sparse measurements."""
 
     series_representation: SeriesRepresentation
@@ -674,7 +675,7 @@ class RunComparisonResponse(BaseModel):
         return self
 
 
-class RunEventSummary(BaseModel):
+class RunEventSummary(ResponseModel):
     """Summary of a run event."""
 
     id: str
@@ -714,7 +715,7 @@ class RunEventsResponse(BaseModel):
     total: int
 
 
-class ProcessPhaseRead(BaseModel):
+class ProcessPhaseRead(ResponseModel):
     """Run process phase interval."""
 
     id: UUID
@@ -731,7 +732,7 @@ class ProcessPhaseRead(BaseModel):
     created_at: datetime
     updated_at: datetime
 
-    model_config = {"populate_by_name": True}
+    model_config = ConfigDict(populate_by_name=True)
 
 
 class ProcessPhaseCreate(BaseModel):

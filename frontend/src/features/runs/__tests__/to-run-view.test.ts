@@ -1,9 +1,11 @@
+import { fixtureRunSummaryFields } from '@/lib/validation/__tests__/series-fixtures';
 import { describe, expect, it } from 'vitest';
 import type { RunSummary } from '@/lib/api/endpoints/runs';
 import { toRunView } from '../runs-view';
 import { RunStatus } from '@/lib/run-status';
 
 const BASE_SUMMARY: RunSummary = {
+  ...fixtureRunSummaryFields,
   id: 'run-1',
   name: 'BPR-2024-001',
   status: 'completed',

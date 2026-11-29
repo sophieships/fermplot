@@ -24,6 +24,8 @@ type SummaryMetric = NonNullable<RunSummaryEntry['metrics']>[number];
 
 function summaryMetric(overrides: Partial<SummaryMetric> = {}): SummaryMetric {
   return {
+    unit: null,
+    tie_count: null,
     series_count: 1,
     unavailable_reason: null,
     excluded_observation_count: 0,

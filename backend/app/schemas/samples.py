@@ -7,12 +7,12 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.core.quality import MeasurementQuality
-from app.schemas.common import FiniteNumber, TimestampText
+from app.schemas.common import FiniteNumber, ResponseModel, TimestampText
 from app.schemas.series import ObservationOrigin, SeriesDescriptor
 
 
 
-class SampleRead(BaseModel):
+class SampleRead(ResponseModel):
     """Run-scoped sample record with time and source provenance."""
 
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
@@ -56,7 +56,7 @@ class SampleCreateRequest(BaseModel):
         return self
 
 
-class SampleListResponse(BaseModel):
+class SampleListResponse(ResponseModel):
     """Paginated sample list for a run."""
 
     samples: list[SampleRead]
@@ -79,7 +79,7 @@ only rows written before revision ``unit_resolution_20260904_01``.
 """
 
 
-class AssayResultRead(BaseModel):
+class AssayResultRead(ResponseModel):
     """Offline assay result linked to sample and metric identity."""
 
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
@@ -158,7 +158,7 @@ class AssayResultCreateRequest(BaseModel):
         return self
 
 
-class AssayResultListResponse(BaseModel):
+class AssayResultListResponse(ResponseModel):
     """Paginated assay result list."""
 
     assay_results: list[AssayResultRead]

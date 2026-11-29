@@ -180,9 +180,11 @@ describe('useNeedsAttention', () => {
       offset: 0,
     } as Awaited<ReturnType<typeof runsAPI.list>>);
     vi.mocked(runsAPI.summary).mockResolvedValue({
+      sparkline_metric: null,
       columns: [],
       runs: [
         {
+          sparkline: null,
           run_id: 'r1',
           quality: { good: 40, suspect: 2, bad: 0 },
           mappings_to_review: 0,

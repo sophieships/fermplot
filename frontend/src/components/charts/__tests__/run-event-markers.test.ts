@@ -9,6 +9,9 @@ import { seriesOf } from '@/__tests__/chart-series';
 
 function event(overrides: Partial<RunEventSummary> & { id: string }): RunEventSummary {
   return {
+    event_ts_utc: null,
+    description: null,
+    created_by: null,
     event_type: 'inoculation',
     time_source: 'synthetic',
     created_at: '2026-01-01T00:00:00Z',

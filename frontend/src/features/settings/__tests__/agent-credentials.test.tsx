@@ -1,3 +1,4 @@
+import { fixtureRunSummaryFields } from '@/lib/validation/__tests__/series-fixtures';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor } from '@testing-library/react';
@@ -266,7 +267,19 @@ it('reports clipboard refusal while keeping the secret selectable', async () => 
 
 it('pages fixed runs, names checkboxes, and never reuses another workspace page', async () => {
   const user = userEvent.setup();
-  const run: RunListItem = { id: dead.run_ids[0], name: 'Run 51', status: 'completed', data_revision: '0', timezone: 'UTC', run_start_ts_utc: null, run_end_ts_utc: null, created_at: '2026-09-01T00:00:00Z', experiment_id: null, experiment_name: null };
+  const run: RunListItem = {
+    ...fixtureRunSummaryFields,
+    id: dead.run_ids[0],
+    name: 'Run 51',
+    status: 'completed',
+    data_revision: '0',
+    timezone: 'UTC',
+    run_start_ts_utc: null,
+    run_end_ts_utc: null,
+    created_at: '2026-09-01T00:00:00Z',
+    experiment_id: null,
+    experiment_name: null,
+  };
   const firstPage = Array.from({ length: 50 }, (_, index) => ({
     ...run, id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`, name: `Run ${index + 1}`,
   }));

@@ -5,12 +5,26 @@ from decimal import Decimal, InvalidOperation
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import model_serializer, Field, TypeAdapter, field_validator, model_validator
+from pydantic import (
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 from app.core.response_job_status import ResponseFailureCode
 from app.core.study_limits import PLANNING_LIMITS, RESPONSE_DEFINITIONS
 from app.core.response_objective import ResponseObjective
-from app.schemas.common import Closed, ClosedStrict, Digest, Revision
+from app.schemas.common import (
+    Closed,
+    ClosedStrict,
+    Digest,
+    ResponseModel,
+    Revision,
+    allow_omitted_response_fields,
+)
 from app.schemas.experiment_design import ConditionKindInput, DesignRoleInput, ReplicateKindInput
 from app.schemas.rate_interval import RateInterval
 from app.schemas.retained_inputs import (
@@ -104,6 +118,10 @@ MATRIX_CONTROL_FIELDS = (
 class MatrixControls(Closed):
     """Typed table controls whose absence stays absent in immutable older payloads."""
 
+    model_config = ConfigDict(
+        json_schema_extra=allow_omitted_response_fields(*MATRIX_CONTROL_FIELDS)
+    )
+
     factor_version_ids: list[UUID] | None = None
     condition_kind: ConditionKindInput | None = None
     sort: MatrixSort | None = None
@@ -156,7 +174,7 @@ def matrix_query_controls(
     }
 
 
-class PreparedSelection(MatrixControls, ClosedStrict):
+class PreparedSelection(MatrixControls, ClosedStrict, ResponseModel):
     """Resolve a complete cohort before paging, with explicit reference opt-in."""
 
     run_ids: list[UUID] | None = Field(
@@ -224,7 +242,7 @@ class PreparedCondition(ClosedStrict):
     reason: str | None
 
 
-class PreparedUnit(ClosedStrict):
+class PreparedUnit(ClosedStrict, ResponseModel):
     """Current planned-unit declarations; absent units remain unplanned runs."""
 
     id: UUID
@@ -282,8 +300,15 @@ class PreparedRefresh(ClosedStrict):
     job_id: UUID | None
 
 
-class PreparedCell(ClosedStrict):
+_OPTIONAL_CELL_FIELDS = ("resolver_implementation_digest", "refresh")
+
+
+class PreparedCell(ClosedStrict, ResponseModel):
     """Retained outcome and independent numerical freshness and job state."""
+
+    model_config = ConfigDict(
+        json_schema_extra=allow_omitted_response_fields(*_OPTIONAL_CELL_FIELDS)
+    )
 
     response_id: UUID
     spec_version_id: UUID | None = None
@@ -311,7 +336,7 @@ class PreparedCell(ClosedStrict):
     def preserve_retained_field_presence(self, handler):
         """Keep pre-refresh frozen payload bytes stable while live cells supply both fields."""
         value = handler(self)
-        for field in ("resolver_implementation_digest", "refresh"):
+        for field in _OPTIONAL_CELL_FIELDS:
             if field not in self.model_fields_set:
                 value.pop(field, None)
         return value
@@ -375,8 +400,15 @@ class PreparedTreatmentGroup(ClosedStrict):
     continued_after: bool
 
 
-class PreparedStudy(ClosedStrict):
+_OPTIONAL_PROJECTION_FIELDS = ("factor_columns", "filtered_runs", "treatment_groups")
+
+
+class PreparedStudy(ClosedStrict, ResponseModel):
     """Detached coherent response cohort reusable by summary, completion and exports."""
+
+    model_config = ConfigDict(
+        json_schema_extra=allow_omitted_response_fields(*_OPTIONAL_PROJECTION_FIELDS)
+    )
 
     schema_version: Literal[1] = 1
     experiment_id: UUID
@@ -403,7 +435,7 @@ class PreparedStudy(ClosedStrict):
     def preserve_matrix_projection_presence(self, handler):
         """Keep immutable prepared payloads unchanged when new fields were absent."""
         value = handler(self)
-        for field in ("factor_columns", "filtered_runs", "treatment_groups"):
+        for field in _OPTIONAL_PROJECTION_FIELDS:
             if field not in self.model_fields_set:
                 value.pop(field, None)
         return value

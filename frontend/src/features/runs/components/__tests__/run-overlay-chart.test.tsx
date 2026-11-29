@@ -28,6 +28,7 @@ import { RunOverlayChart } from '../run-overlay-chart';
 
 function variable(name: string, unit: string | null): RunDataVariable {
   return {
+    terminal_gap_reason: null,
     acquisition_id: FIXTURE_ACQUISITION_ID,
     descriptor: fixtureDescriptor(undefined, { unit_symbol: unit }),
     observation_origins: [0, 6].map((_, index) => fixtureOrigin(index)),

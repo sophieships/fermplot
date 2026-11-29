@@ -3,9 +3,16 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import Field, model_serializer, model_validator
+from pydantic import ConfigDict, Field, model_serializer, model_validator
 
-from app.schemas.common import ClosedStrict, Digest, FiniteFloat, Revision
+from app.schemas.common import (
+    ClosedStrict,
+    Digest,
+    FiniteFloat,
+    ResponseModel,
+    Revision,
+    allow_omitted_response_fields,
+)
 from app.schemas.experiment_design import ConditionKindInput, ReplicateKindInput
 from app.schemas.prepared_study import (
     PreparedResponse,
@@ -28,8 +35,10 @@ ExclusionReason = Literal[
 ]
 
 
-class SummaryOptions(ClosedStrict):
+class SummaryOptions(ClosedStrict, ResponseModel):
     """Select an exact factor and its authored condition source together."""
+
+    model_config = ConfigDict(json_schema_extra=allow_omitted_response_fields("second_factor_id"))
 
     factor_id: UUID | None = None
     condition_kind: ConditionKindInput | None = None
@@ -194,7 +203,7 @@ class SummaryRunContext(ClosedStrict):
     replicate_kind: ReplicateKindInput | None
 
 
-class PreparedSummary(ClosedStrict):
+class PreparedSummary(ClosedStrict, ResponseModel):
     """Descriptive response summaries from one complete coherent prepared study."""
 
     schema_version: Literal[1] = 1

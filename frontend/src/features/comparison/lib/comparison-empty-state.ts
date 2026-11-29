@@ -74,7 +74,7 @@ function toCause(
   runNames: Map<string, string> | undefined,
   alignment: RunComparisonAlignmentMode
 ): ComparisonEmptyCause {
-  const runId = typeof warning.detail?.run_id === 'string' ? warning.detail.run_id : null;
+  const runId = typeof warning.detail.run_id === 'string' ? warning.detail.run_id : null;
   return {
     code: warning.code,
     label: comparisonWarningLabel(warning.code),

@@ -14,7 +14,7 @@ from app.core.quality import MeasurementQuality
 from app.schemas.catalogue_readiness import (
     ConversionExpectation, PilotMetricApproval, RateApproval, RateUnitPin,
 )
-from app.schemas.common import ClosedStrict, Digest, FiniteFloat, Revision
+from app.schemas.common import ClosedStrict, Digest, FiniteFloat, ResponseModel, Revision
 from app.schemas.scientific_specs import MethodName, ScientificSpecV1, evaluator_input_basis
 from app.schemas.series import AcquisitionRead, ObservationOrigin
 from app.services.scientific_methods import Outcome, ReasonCode, ScalarResult
@@ -180,7 +180,7 @@ class RetainedSourceReference(_RetainedModel):
     provenance_chunk_ordinal: int = Field(ge=0, lt=512)
 
 
-class RetainedWindow(_RetainedModel):
+class RetainedWindow(_RetainedModel, ResponseModel):
     """The window actually applied: its kind, its coordinates or its unresolved reason."""
 
     kind: Literal["all", "interval", "phase", "event", "unresolved"]
@@ -336,7 +336,7 @@ class RetainedRateContext(_RetainedModel):
     approval: RateApproval
 
 
-class RetainedScalarResult(_RetainedModel):
+class RetainedScalarResult(_RetainedModel, ResponseModel):
     """The scalar evaluator outcome stored in existing AnalysisResult history."""
 
     run_id: UUID
@@ -378,7 +378,7 @@ class RetainedScalarResult(_RetainedModel):
         return cls.model_validate(asdict(result))
 
 
-class ScalarSnapshotContext(_RetainedModel):
+class ScalarSnapshotContext(_RetainedModel, ResponseModel):
     """Detached scientific identities, interpretation and result from one input snapshot."""
 
     schema_version: Literal[1] = 1

@@ -31,12 +31,12 @@ export type ComparisonWarningGroup = {
 };
 
 function detailString(warning: RunComparisonWarning, key: string): string | null {
-  const value = warning.detail?.[key];
+  const value = warning.detail[key];
   return typeof value === 'string' && value ? value : null;
 }
 
 function detailNumber(warning: RunComparisonWarning, key: string): number | null {
-  const value = warning.detail?.[key];
+  const value = warning.detail[key];
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 

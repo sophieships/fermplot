@@ -1,7 +1,8 @@
 """Shared validation policies and reference-only command receipt fields."""
 
+from collections.abc import Callable
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, Strict
@@ -35,6 +36,21 @@ def _require_timestamp_text(value: object) -> object:
 
 
 TimestampText = Annotated[datetime, BeforeValidator(_require_timestamp_text)]
+
+
+class ResponseModel(BaseModel):
+    """Require serialized fields even when their values come from defaults."""
+
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
+
+def allow_omitted_response_fields(*fields: str) -> Callable[[dict[str, Any]], None]:
+    """Keep fields omitted by a wrap serializer optional in the schema."""
+    def update_schema(schema: dict[str, Any]) -> None:
+        if "required" in schema:
+            schema["required"] = [name for name in schema["required"] if name not in fields]
+
+    return update_schema
 
 
 class Closed(BaseModel):

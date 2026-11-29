@@ -9,7 +9,7 @@ from pydantic.experimental.missing_sentinel import MISSING
 
 from app.core.listing import OffsetPage
 from app.core.measurement_category import MeasurementCategoryType
-from app.schemas.common import StrictNumber
+from app.schemas.common import ResponseModel, StrictNumber
 from app.services.quality_rules import validate_rule_configs
 
 QuantityKind = Literal[
@@ -145,7 +145,7 @@ class MetricUpdate(BaseModel):
         return self
 
 
-class MetricResponse(MetricBase):
+class MetricResponse(MetricBase, ResponseModel):
     """Full metric response with all fields."""
 
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
@@ -163,7 +163,7 @@ class MetricResponse(MetricBase):
     updated_at: datetime
 
 
-class MetricRevisionRead(BaseModel):
+class MetricRevisionRead(ResponseModel):
     """Historical metric revision snapshot."""
 
     model_config = ConfigDict(from_attributes=True)
@@ -175,7 +175,7 @@ class MetricRevisionRead(BaseModel):
     change_note: Optional[str] = None
 
 
-class QualityRuleConfig(BaseModel):
+class QualityRuleConfig(ResponseModel):
     """Quality-rule configuration for a measurement type."""
 
     rule: str = Field(..., min_length=1)
@@ -199,7 +199,7 @@ class QualityRuleConfigList(BaseModel):
         return value
 
 
-class MetricListItem(BaseModel):
+class MetricListItem(ResponseModel):
     """Summary metric fields for list views."""
 
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
@@ -236,7 +236,7 @@ class MetricResolveRequest(BaseModel):
     column_names: list[str]
 
 
-class AmbiguousMetricResolution(BaseModel):
+class AmbiguousMetricResolution(ResponseModel):
     """Ambiguous resolution with full metric objects (for metrics API)."""
 
     selected: Optional[MetricResponse] = None

@@ -49,6 +49,15 @@ function deferred<T>() {
 
 function run(id: string, name: string): RunDetail {
   return {
+    description: null,
+    server_release: null,
+    timezone: null,
+    run_start_ts_utc: null,
+    run_end_ts_utc: null,
+    duration_hours: null,
+    organism: null,
+    strain: null,
+    experiment_id: null,
     id,
     name,
     status: RunStatus.COMPLETED,

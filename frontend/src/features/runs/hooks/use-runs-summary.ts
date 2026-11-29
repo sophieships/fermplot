@@ -45,7 +45,7 @@ export function useRunsSummary(
   useEffect(() => {
     controllerRef.current?.abort();
     if (!idKey) {
-      setState({ key: requestKey, response: { columns: [], runs: [] } });
+      setState({ key: requestKey, response: { sparkline_metric: null, columns: [], runs: [] } });
       return;
     }
     const controller = new AbortController();
@@ -76,7 +76,7 @@ export function useRunsSummary(
 
   const byRun = useMemo(() => {
     if (!response) return NO_ENTRIES;
-    return new Map((response.runs ?? []).map((entry) => [entry.run_id, entry]));
+    return new Map(response.runs.map((entry) => [entry.run_id, entry]));
   }, [response]);
 
   return { response, byRun, loading: current === undefined, error: current?.error };

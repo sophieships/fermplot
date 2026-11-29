@@ -50,6 +50,9 @@ def test_rename_answers_a_receipt_that_replays_and_refuses_a_reused_key(
 ):
     authorize_ingest_api_key(monkeypatch, API_KEY)
     run_id = _run("rename me")
+    with SessionLocal() as db:
+        db.get_one(Run, run_id).description = "Keep this description"
+        db.commit()
     key = f"rename-{uuid4()}"
     before = _receipts("run.update")
 
@@ -70,9 +73,25 @@ def test_rename_answers_a_receipt_that_replays_and_refuses_a_reused_key(
     assert reused.status_code == 409, reused.text
     assert reused.json()["detail"]["code"] == "idempotency_key_mismatch"
 
-    assert client.get(f"/api/runs/{run_id}", headers=_headers()).json()["name"] == "renamed"
+    detail = client.get(f"/api/runs/{run_id}", headers=_headers()).json()
+    assert detail["name"] == "renamed"
+    assert detail["description"] == "Keep this description"
     assert _receipts("run.update") == before + 1
     assert _audit_rows(run_id, "update") == 1
+
+
+def test_run_data_sends_an_empty_censored_assay_list(requires_postgres, client, monkeypatch):
+    authorize_ingest_api_key(monkeypatch, API_KEY)
+    run_id = _run("no assays")
+
+    response = client.get(
+        f"/api/runs/{run_id}/data",
+        params={"series_representation": "acquisition-v1"},
+        headers=_headers(),
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["assay_censored_results"] == []
 
 
 def test_an_edit_and_an_archive_without_a_key_commit_each_with_its_own_receipt(

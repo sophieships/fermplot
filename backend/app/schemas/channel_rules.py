@@ -6,13 +6,13 @@ from uuid import UUID
 from pydantic import Field, StringConstraints
 
 from app.models.domain import ChannelIgnoreReason
-from app.schemas.common import Closed, Digest
+from app.schemas.common import Closed, Digest, ResponseModel
 
 CHANNEL_RULES_MAX = 1024
 CHANNEL_NAME_CHARS = 255
 
 
-class MetricRule(Closed):
+class MetricRule(Closed, ResponseModel):
     """The channel is this metric in this unit, pinned to the catalogue entries reviewed.
 
     ``metric_fingerprint`` is the metric's row as stored and ``unit_fingerprint`` the

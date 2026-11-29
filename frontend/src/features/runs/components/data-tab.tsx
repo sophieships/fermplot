@@ -391,7 +391,7 @@ export function DataTab({
         )}
 
         <UnitResolutionNotice
-          warnings={data.warnings ?? []}
+          warnings={data.warnings}
           excludedAssays={assayOverlay.excluded}
         />
 
@@ -452,13 +452,13 @@ export function DataTab({
 
         <EligibilityExclusionNotice exclusions={availableExclusions} />
         <EligibilityExclusionNotice
-          exclusions={data.assay_eligibility_exclusions ?? []}
+          exclusions={data.assay_eligibility_exclusions}
           noun="assay observations"
         />
         <QualityExclusionNotice
           exclusions={[
-            ...(data.quality_exclusions ?? []),
-            ...(data.assay_quality_exclusions ?? []),
+            ...data.quality_exclusions,
+            ...data.assay_quality_exclusions,
           ]}
         />
         {data.assay_projection_count > 0 && (

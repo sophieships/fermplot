@@ -4,10 +4,10 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import ConfigDict, Field, model_validator
 
 from app.core.digests import ASCII_COMPACT, canonical_digest
-from app.schemas.common import Closed, Digest
+from app.schemas.common import Closed, Digest, ResponseModel
 
 SERIES_REPRESENTATION = "acquisition-v1"
 SeriesRepresentation = Literal["acquisition-v1"]
@@ -81,7 +81,7 @@ ObservationOrigin = Annotated[
 ]
 
 
-class AcquisitionRead(BaseModel):
+class AcquisitionRead(ResponseModel):
     """Recorded acquisition evidence; identity does not assert unit eligibility."""
 
     model_config = ConfigDict(extra="forbid", frozen=True, from_attributes=True)
@@ -95,7 +95,7 @@ class AcquisitionRead(BaseModel):
     technical_replicate_label: str | None = None
 
 
-class SeriesView(Closed):
+class SeriesView(Closed, ResponseModel):
     """The exact coordinate transform consumed by a returned series."""
 
     frame: SeriesFrame
