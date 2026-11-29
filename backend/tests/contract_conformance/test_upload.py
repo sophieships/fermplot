@@ -142,15 +142,11 @@ def test_upload(operation, series_study, upload_environment, ids, request):
 @pytest.mark.parametrize("body", [
     pytest.param({"file": b""}, id="extension", marks=pytest.mark.xfail(
         strict=True, reason="contract-conformance body-schema: upload extension; #1680")),
-    pytest.param({"file": b"", "destination": "0"}, id="destination", marks=pytest.mark.xfail(
-        strict=True, reason="contract-conformance body-schema: upload destination; #1681")),
-    pytest.param({"file": b"", "ambr_options": "0"}, id="ambr-options-timeseries", marks=pytest.mark.xfail(
-        strict=True, reason="contract-conformance body-schema: AMBR options on timeseries; #1681")),
-    pytest.param({"file": b"", "file_kind": "ambr250_station"}, id="ambr-timezone", marks=pytest.mark.xfail(
-        strict=True, reason="contract-conformance body-schema: AMBR timezone; #1681")),
+    pytest.param({"file": b"", "destination": "0"}, id="destination"),
+    pytest.param({"file": b"", "ambr_options": "0"}, id="ambr-options-timeseries"),
+    pytest.param({"file": b"", "file_kind": "ambr250_station"}, id="ambr-timezone"),
     pytest.param({"file": b"", "file_kind": "ambr250_station", "ambr_options": "0"},
-                 id="ambr-options-station", marks=pytest.mark.xfail(
-                     strict=True, reason="contract-conformance body-schema: AMBR station options; #1681")),
+                 id="ambr-options-station"),
 ])
 def test_pin_upload_refusals(upload_environment, body):
     operation = next(op for op in OPERATIONS if op.path == "/api/upload")

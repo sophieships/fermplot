@@ -1,6 +1,9 @@
 name: Synthetic-data generator tests
 
 on:
+  pull_request:
+    paths:
+      - .github/workflows/synth-tests.yml
   schedule:
     - cron: '41 9 * * *'
 
@@ -10,18 +13,19 @@ permissions:
 jobs:
   synth:
     name: Synthetic-data generator tests
-    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-full"]') }}
+    runs-on: >-
+      ${{ (vars.CI_HOSTED == 'true' ||
+           (github.event_name == 'pull_request' &&
+            (github.event.pull_request.user.login == 'dependabot[bot]' ||
+             github.event.pull_request.head.repo.full_name != github.repository)))
+          && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-full"]') }}
     timeout-minutes: 20
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
-      - name: Install UV
-        uses: astral-sh/setup-uv@v7
-        with:
-          version: "latest"
-          enable-cache: ${{ runner.environment == 'github-hosted' }}
-          cache-dependency-glob: "backend/uv.lock"
+      - name: Toolchain
+        uses: ./.github/actions/toolchain
 
       - name: Run the synthetic-data generator tests
-        run: make test-synth
+        run: make test-synth BACKEND_GROUPS="--group test"

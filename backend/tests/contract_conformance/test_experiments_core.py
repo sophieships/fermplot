@@ -78,9 +78,7 @@ def test_experiments_core(operation, series_study, authed_client, ids, principal
                 f"/api/experiments/{target}", headers=headers,
             ).headers["ETag"]
 
-    known = (*KNOWN, ("undeclared-status", partial(
-        _not_found, identifiers=identifiers, engine=series_study.engine,
-    )))
+    not_found = partial(_not_found, identifiers=identifiers, engine=series_study.engine)
 
     @settings
     @given(case=cases(operation, identifiers, headers=headers), real_references=st.booleans())
@@ -92,18 +90,18 @@ def test_experiments_core(operation, series_study, authed_client, ids, principal
                 case.body["predecessor_id"] = str(series_study.experiment_id)
         if real_references and isinstance((case.query or {}).get("run_ids"), list):
             case.query["run_ids"] = [str(series_study.run_ids[0])]
-        check_case(case, client, prepare=prepare, known=known)
+        check_case(case, client, prepare=prepare, known=KNOWN, not_found=not_found)
 
     @settings
     @given(case=cases(operation, identifiers, missing=True, headers=headers))
     def missing(case):
         case.headers = {**(case.headers or {}), "Idempotency-Key": str(uuid4())}
-        check_case(case, client, known=known)
+        check_case(case, client, known=KNOWN, not_found=not_found)
 
     @settings
     @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
     def invalid(case):
-        check_case(case, client, invalid_body=True, prepare=prepare, known=known)
+        check_case(case, client, invalid_body=True, prepare=prepare, known=KNOWN, not_found=not_found)
 
     valid()
     if operation.path_parameters:
@@ -126,7 +124,7 @@ def test_pin_experiments_core_offset(path, series_study, authed_client):
 
 @pytest.mark.parametrize('key', NOT_FOUND_PINS)
 def test_pin_experiments_core_not_found(key, series_study, authed_client):
-    """Pin absent resources and invisible authored references."""
+    """An absent resource or an invisible authored reference answers 404."""
     operation = next(op for op in OPERATIONS if operation_key(op) == key)
     path = {"experiment_id": str(series_study.experiment_id)}
     body = None
@@ -167,7 +165,8 @@ def test_pin_experiments_core_not_found(key, series_study, authed_client):
         path_parameters=path, query=query,
         headers=headers, **kwargs,
     )
-    check_case(case, authed_client(series_study))
+    response = check_case(case, authed_client(series_study))
+    assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
 
 
 @pytest.mark.parametrize('suffix', BATCH_VALIDATION_PINS)
@@ -195,7 +194,6 @@ def test_pin_experiments_core_batch_validation(suffix, series_study, authed_clie
     check_case(case, authed_client(series_study))
 
 
-@pytest.mark.xfail(strict=True, reason='#1590')
 def test_pin_experiments_core_summary_selection(series_study, authed_client):
     """Pin a summary condition kind supplied without its factor."""
     operation = next(op for op in OPERATIONS if op.path.endswith("/summary"))
@@ -206,9 +204,9 @@ def test_pin_experiments_core_summary_selection(series_study, authed_client):
     check_case(case, authed_client(series_study))
 
 
-@pytest.mark.parametrize('suffix,body', COMMAND_STATUS_PINS)
-def test_pin_experiments_core_command_status(suffix, body, series_study, authed_client):
-    """Pin successful duplication and lifecycle conflict statuses."""
+@pytest.mark.parametrize('suffix,body,status,detail', COMMAND_STATUS_PINS)
+def test_pin_experiments_core_command_status(suffix, body, status, detail, series_study, authed_client):
+    """Duplication answers 201 and completing a planned study a coded 409."""
     client = authed_client(series_study)
     client.headers.update(authorized_headers(series_study.actor))
     operation = next(op for op in OPERATIONS if op.path.endswith(f"/{suffix}"))
@@ -227,7 +225,10 @@ def test_pin_experiments_core_command_status(suffix, body, series_study, authed_
                 f"/api/experiments/{target}",
             ).headers["ETag"]},
     )
-    check_case(case, client)
+    response = check_case(case, client)
+    assert response.status_code == status
+    if detail is not None:
+        assert response.json() == detail
 
 
 def test_pin_experiments_core_duplicate_nul(series_study, authed_client):
@@ -272,7 +273,6 @@ def test_pin_experiments_core_storage_nul(target, series_study, authed_client, t
     assert_nul_refused(check_case(case, client), *location)
 
 
-@pytest.mark.xfail(strict=True, reason='#1584')
 def test_pin_experiments_core_export_selection(series_study, authed_client):
     """Pin the export query's invalid selection response."""
     operation = next(op for op in OPERATIONS if op.path.endswith("/export"))
@@ -283,9 +283,8 @@ def test_pin_experiments_core_export_selection(series_study, authed_client):
     check_case(case, authed_client(series_study))
 
 
-@pytest.mark.xfail(strict=True, reason='#1591')
 def test_pin_experiments_core_completion_acknowledgment(series_study, authed_client):
-    """Pin completion without acknowledgment when the active study has no responses."""
+    """Completing a study with no responses and no acknowledgment is a coded 409."""
     client = authed_client(series_study)
     client.headers.update(authorized_headers(series_study.actor))
     operation = next(op for op in OPERATIONS if op.path.endswith("/transitions"))
@@ -295,34 +294,44 @@ def test_pin_experiments_core_completion_acknowledgment(series_study, authed_cli
         headers={**authorized_headers(series_study.actor), "Idempotency-Key": str(uuid4()),
                  "If-Match": client.get(f"/api/experiments/{series_study.experiment_id}").headers["ETag"]},
     )
-    check_case(case, client)
+    response = check_case(case, client)
+    assert (response.status_code, response.json()) == (409, {"detail": {
+        "code": "completion_acknowledgment_required", "reasons": ["no_response_definitions"],
+    }})
+
+
+MISSING_BRANCHES = {
+    "summary-recorded-factor-missing", "predecessor-missing", "duplicate-unit-missing",
+    "export-unit-missing", "summary-response-missing", "duplicate-override-missing",
+    "patch-predecessor-missing", "summary-run-missing", "summary-factor-missing",
+}
 
 
 @pytest.mark.parametrize("candidate", [
-    pytest.param("unassign-list-body", marks=pytest.mark.xfail(strict=True, reason="body-schema; #1571")),
-    pytest.param("unassign-missing-reason-extra-key", marks=pytest.mark.xfail(strict=True, reason="body-schema; #1571")),
+    "unassign-list-body",
+    "unassign-missing-reason-extra-key",
     "patch-program-nul",
-    pytest.param("unassign-null-body", marks=pytest.mark.xfail(strict=True, reason="body-schema; #1571")),
+    "unassign-null-body",
     "create-program-nul",
     "patch-objective-nul",
-    pytest.param("unassign-reason-missing", marks=pytest.mark.xfail(strict=True, reason="body-schema; #1571")),
-    pytest.param("summary-recorded-factor-missing", marks=pytest.mark.xfail(strict=True, reason="undeclared-status; #1573")),
+    "unassign-reason-missing",
+    "summary-recorded-factor-missing",
     "search-nul",
-    pytest.param("predecessor-missing", marks=pytest.mark.xfail(strict=True, reason="#1573")),
+    "predecessor-missing",
     "description-nul",
-    pytest.param("duplicate-unit-missing", marks=pytest.mark.xfail(strict=True, reason="#1573")),
-    pytest.param("export-unit-missing", marks=pytest.mark.xfail(strict=True, reason="#1592")),
-    pytest.param("unassign-whitespace", marks=pytest.mark.xfail(strict=True, reason="#1571")),
-    pytest.param("summary-response-missing", marks=pytest.mark.xfail(strict=True, reason="#1573")),
+    "duplicate-unit-missing",
+    "export-unit-missing",
+    "unassign-whitespace",
+    "summary-response-missing",
     "create-description-nul",
     "patch-name-nul",
-    pytest.param("duplicate-override-missing", marks=pytest.mark.xfail(strict=True, reason="undeclared-status: missing override unit; #1573")),
-    pytest.param("unassign-invalid-json", marks=pytest.mark.xfail(strict=True, reason="body-schema: malformed unassign JSON; #1571")),
+    "duplicate-override-missing",
+    "unassign-invalid-json",
     "create-objective-nul",
-    pytest.param("patch-predecessor-missing", marks=pytest.mark.xfail(strict=True, reason="undeclared-status: missing predecessor; #1573")),
-    pytest.param("unassign-reason-long", marks=pytest.mark.xfail(strict=True, reason="body-schema: overlong unassignment reason; #1571")),
-    pytest.param("summary-run-missing", marks=pytest.mark.xfail(strict=True, reason="undeclared-status: missing summary run; #1573")),
-    pytest.param("summary-factor-missing", marks=pytest.mark.xfail(strict=True, reason="undeclared-status: missing summary factor; #1573")),
+    "patch-predecessor-missing",
+    "unassign-reason-long",
+    "summary-run-missing",
+    "summary-factor-missing",
     "effects-response-missing",
     "effects-response-repeated",
 ])
@@ -343,3 +352,5 @@ def test_pin_experiments_core_final_branches(candidate, series_study, authed_cli
     response = check_case(case, client)
     if nul_location:
         assert_nul_refused(response, *nul_location)
+    if candidate in MISSING_BRANCHES:
+        assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})

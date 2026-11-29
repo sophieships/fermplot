@@ -13,12 +13,13 @@ from app.core.authorization import (
     workspace_not_found,
 )
 from app.core.capabilities import require_capability_enabled
-from app.core.commands import versioned_etag
+from app.kernel.wire import versioned_etag
 from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.core.study_limits import PLANNING_LIMITS
 from app.models.domain import (
     DataSource,
     UploadedFile,
+    Experiment,
     ExperimentDesignUnit,
     ExperimentUnitBinding,
     IngestionJob,
@@ -82,7 +83,7 @@ def lock_destination(
     precondition: str | None,
     run_id: UUID | None = None,
     data_source_id: UUID | None = None,
-):
+) -> Experiment:
     """Lock parent, queued source/file/run, and unit before worker science or audit."""
     experiment = visible_experiment(db, workspace_id, destination.experiment_id, lock=True)
     assert_experiment_editable(experiment, precondition)

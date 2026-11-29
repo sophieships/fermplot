@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.api import upload_options
 from app.api.command_routes import BodyLimit, no_store_route
 from app.api.endpoints import upload as upload_endpoint
-from app.api.refusals import coded_refusal, refusal_responses, validation_responses
+from app.api.refusals import INTEGER, TEXT, coded_refusal, refusal_responses, validation_responses
 from app.api.source_file_split_commands import SPLIT_INVALID, SplitPlan, queue_split
 from app.api.upload_files import (
     StagedUpload,
@@ -60,14 +60,12 @@ router = APIRouter(
     )
 )
 
-_TEXT: dict[str, object] = {"type": "string"}
-_INTEGER: dict[str, object] = {"type": "integer"}
-_CODED: dict[str, object] = {"type": "object", "required": ["code"], "properties": {"code": _TEXT}}
+_CODED: dict[str, object] = {"type": "object", "required": ["code"], "properties": {"code": TEXT}}
 _NOT_FOUND = refusal_responses(404, "Not in the active workspace", coded_refusal("not_found"))
 _ROW_ERROR: dict[str, object] = {
     "type": "object",
     "required": ["pointer", "code", "series"],
-    "properties": {"pointer": _TEXT, "code": _TEXT, "series": _TEXT},
+    "properties": {"pointer": TEXT, "code": TEXT, "series": TEXT},
 }
 
 
@@ -143,13 +141,13 @@ def _interpretations(
             _CODED,
         ),
         **refusal_responses(
-            412, "A study's ETag is stale", coded_refusal("precondition_failed", etag=_TEXT)
+            412, "A study's ETag is stale", coded_refusal("precondition_failed", etag=TEXT)
         ),
         **refusal_responses(
             413,
             "The request body, or the file, is over a bound",
             coded_refusal(TOO_LARGE_CODE),
-            coded_refusal(PREVIEW_BOUND_EXCEEDED, limit=_INTEGER, found=_INTEGER),
+            coded_refusal(PREVIEW_BOUND_EXCEEDED, limit=INTEGER, found=INTEGER),
         ),
         **refusal_responses(
             428, "A row's study has no ETag", coded_refusal("precondition_required")
@@ -158,12 +156,14 @@ def _interpretations(
             coded_refusal(INVALID_REQUEST),
             coded_refusal(upload_options.LAYOUT_CONFLICT),
             coded_refusal(LAYOUT_NOT_MATCHED),
-            coded_refusal(LAYOUT_PROFILE_INVALID, message=_TEXT),
-            coded_refusal(ROWS_EXCEEDED, limit=_INTEGER, found=_INTEGER),
+            *upload_options.LAYOUT_DOCUMENT_REFUSALS,
+            coded_refusal(LAYOUT_PROFILE_INVALID, message=TEXT, series=TEXT),
+            upload_options.CONTAINER_MISMATCH,
+            coded_refusal(ROWS_EXCEEDED, limit=INTEGER, found=INTEGER),
             coded_refusal(
                 SPLIT_INVALID,
                 errors={"type": "array", "items": _ROW_ERROR},
-                error_total=_INTEGER,
+                error_total=INTEGER,
             ),
         ),
     },
@@ -178,7 +178,7 @@ def split_source_file(
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
     idempotency_key: str = Depends(require_idempotency_key),
-):
+) -> SourceFileSplitReceiptRead:
     """Promote a staged file into one source and ingestion job per row, in one command.
 
     The file is read under an inline profile or an approved revision the file matches
@@ -214,7 +214,7 @@ def split_source_file(
         )
         file_id = str(staged_source.id)
 
-        def queue(streamed: StreamedUpload):
+        def queue(streamed: StreamedUpload) -> tuple[SourceFileSplitReceiptRead, Path | None]:
             staged = StagedUpload(
                 file_id=file_id,
                 safe_name=Path(staged_source.name).name,
@@ -267,6 +267,6 @@ def get_source_file_split(
     split_id: UUID,
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-):
+) -> SourceFileSplitRead:
     """Read each series of a split: its run, its latest job, and failures grouped by code."""
     return split_outcome(db, active_workspace(actor).id, split_id)

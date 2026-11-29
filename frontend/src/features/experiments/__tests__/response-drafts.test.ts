@@ -221,6 +221,29 @@ describe('response drafts', () => {
     ).toEqual(new Set(['id', 'spec']));
   });
 
+  it('refuses a new dimensionless output but keeps a saved one editable', () => {
+    const row = responseDraft();
+    row.label = 'Ratio';
+    row.isPrimary = true;
+    row.spec = { ...specDraft(spec()), outputChoice: 'dimensionless' };
+    expect(prepareResponses([row], [])).toEqual({
+      ok: false,
+      errors: ['Ratio: No approved plan covers a dimensionless value. Choose a unit.'],
+    });
+    const saved = definition();
+    saved.active_spec = {
+      ...saved.active_spec,
+      spec: spec({ output: { unit_id: null, dimensionless: true } }),
+      output_unit_id: null,
+      output_dimensionless: true,
+    };
+    const edit = responseDraft(saved);
+    edit.label = 'Renamed ratio';
+    const prepared = prepareResponses([edit], []);
+    expect(prepared.ok).toBe(true);
+    if (prepared.ok) expect(prepared.body?.responses[0]).not.toHaveProperty('spec');
+  });
+
   it('keeps exactly one primary and renumbers a reorder as one batch', () => {
     const first = definition();
     const second = definition({

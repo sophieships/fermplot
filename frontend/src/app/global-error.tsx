@@ -22,6 +22,7 @@ export default function GlobalError({
           reset={reset}
           featureName="Application"
           minHeightClassName="min-h-screen"
+          // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- The global fallback renders outside the app router.
           onLeave={() => window.location.assign('/')}
         />
       </body>

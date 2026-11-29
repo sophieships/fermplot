@@ -4,7 +4,7 @@ import math
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import ColumnElement, func
+from sqlalchemy import ColumnElement, SQLColumnExpression, func
 
 from app.kernel.refusals import Refusal, RefusalKind
 
@@ -14,7 +14,9 @@ def elapsed_hours(instant: datetime, origin: datetime) -> float:
     return (instant - origin).total_seconds() / 3600.0
 
 
-def elapsed_hours_sql(instant: ColumnElement[datetime], origin: datetime) -> ColumnElement[float]:
+def elapsed_hours_sql(
+    instant: SQLColumnExpression[datetime | None], origin: datetime,
+) -> ColumnElement[float | None]:
     """Build the PostgreSQL expression for the hours from ``origin`` to ``instant``."""
     return func.extract("epoch", instant - origin) / 3600.0
 
@@ -49,7 +51,7 @@ class InvalidRunFilter(Refusal):
     """A run discovery filter value was refused; the message says which and why."""
 
     def __init__(self, message: str) -> None:
-        super().__init__(RefusalKind.INVALID, INVALID_RUN_FILTER, text=message, message=message)
+        super().__init__(RefusalKind.INVALID, INVALID_RUN_FILTER, message=message)
 
 
 def parse_day_bound(value: str | None, field: str, *, end_of_day: bool = False) -> datetime | None:
@@ -70,12 +72,18 @@ def parse_day_bound(value: str | None, field: str, *, end_of_day: bool = False) 
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
+def _hour_window_refusal(message: str) -> Refusal:
+    return Refusal(RefusalKind.INVALID, "invalid_hour_window", message=message)
+
+
 def validate_hour_window(start_hours: float | None, end_hours: float | None) -> None:
-    """Refuse an hour window with a non-finite bound or a start after its end."""
+    """Refuse an hour window with a non-finite bound or a start after its end.
+
+    Raises:
+        Refusal: ``422 invalid_hour_window`` whose message names the refused bound.
+    """
     for name, bound in (("start_hours", start_hours), ("end_hours", end_hours)):
         if bound is not None and not math.isfinite(bound):
-            raise Refusal(RefusalKind.INVALID, text=f"{name} must be finite")
+            raise _hour_window_refusal(f"{name} must be finite")
     if start_hours is not None and end_hours is not None and start_hours > end_hours:
-        raise Refusal(
-            RefusalKind.INVALID, text="start_hours must be less than or equal to end_hours"
-        )
+        raise _hour_window_refusal("start_hours must be less than or equal to end_hours")

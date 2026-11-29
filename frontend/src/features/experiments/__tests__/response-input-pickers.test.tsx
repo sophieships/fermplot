@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ResponseSpecFields } from '../components/response-spec-fields';
 import { specDraft, type SpecDraft } from '../lib/response-drafts';
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { RunStatus } from '@/lib/run-status';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -426,6 +426,14 @@ describe('Reviewed rate authoring', () => {
     await user.selectOptions(screen.getByLabelText('Calculation'), 'rate:v1');
     expect(screen.getByLabelText('Window')).toHaveValue('all');
     expect(screen.getByLabelText('Input basis')).toHaveValue('');
+  });
+
+  it('offers only catalog units as the output of a non-rate method', async () => {
+    renderWithProviders(<RateFields />);
+    await waitFor(() => expect(screen.getByLabelText('Metric')).toHaveTextContent(/Titer/));
+    const output = screen.getByLabelText('Output unit');
+    expect(within(output).queryByRole('option', { name: 'Dimensionless' })).toBeNull();
+    expect(within(output).getByRole('option', { name: 'g/L — grams per litre' })).toBeVisible();
   });
 
   it('does not authorize rate from fallback metadata and preserves unavailable saved choices', async () => {

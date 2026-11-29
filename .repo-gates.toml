@@ -1,4 +1,4 @@
-version = "bee7450cb3b4d90c48cf9cc9ead3d51a40227abe"
+version = "4abf20cf0eae7af2b6e9f179f91ea929fe2601ea"
 
 [file_size.allowances]
 ".github/workflows/ci.yml" = 37000
@@ -15,7 +15,7 @@ version = "bee7450cb3b4d90c48cf9cc9ead3d51a40227abe"
 "backend/app/db/test_database.py" = 28032
 "backend/app/models/artifacts.py" = 39913
 "backend/app/models/core.py" = 108787
-"backend/app/models/experiments.py" = 53405
+"backend/app/models/experiments.py" = 48035
 "backend/app/models/reports.py" = 20369
 "backend/app/models/responses.py" = 43489
 "backend/app/models/retained.py" = 25563
@@ -43,7 +43,7 @@ version = "bee7450cb3b4d90c48cf9cc9ead3d51a40227abe"
 "backend/scripts/retained_restore_rehearsal.py" = 39663
 "backend/scripts/synth_data/organisms/bacillus_secreted.py" = 36433
 "backend/scripts/synth_data/organisms/cho_fed_batch.py" = 34431
-"backend/scripts/synth_data/organisms/core.py" = 44749
+"backend/scripts/synth_data/organisms/core.py" = 42086
 "backend/scripts/synth_data/organisms/ecoli_glucose.py" = 40273
 "backend/scripts/synth_data/organisms/penicillium_penicillin.py" = 35761
 "backend/scripts/synth_data/organisms/pichia_methanol.py" = 36507
@@ -127,9 +127,7 @@ version = "bee7450cb3b4d90c48cf9cc9ead3d51a40227abe"
 "frontend/src/features/upload/components/file-upload.tsx" = 20724
 "frontend/src/lib/api/__tests__/client.test.ts" = 25443
 "frontend/src/lib/render/__tests__/render-artifact.test.ts" = 26158
-"frontend/src/lib/validation/__tests__/runs.schema.test.ts" = 29257
 "frontend/src/lib/validation/artifacts.schema.ts" = 25504
-"frontend/src/lib/validation/runs.schema.ts" = 33316
 "frontend/src/providers/__tests__/auth-provider.test.tsx" = 26659
 
 [metrics]
@@ -162,13 +160,17 @@ tool = "vulture"
 paths = ["app"]
 whitelist = "vulture_whitelist.py"
 ignore_decorators = ["@cli.command", "@*router.*", "@field_validator", "@model_validator", "@validates"]
-ignore_field_bases = ["BaseModel"]
+ignore_field_bases = ["BaseModel", "TypedDict"]
 cwd = "backend"
 target = 0
 
 [metrics.metric."frontend.knip_findings"]
 tool = "knip"
 cwd = "frontend"
+target = 0
+
+[metrics.metric."frontend.response_schema_suppressions"]
+tool = "recorded"
 target = 0
 
 [metrics.metric."repo.over_cap_files"]

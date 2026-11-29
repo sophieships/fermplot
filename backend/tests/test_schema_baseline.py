@@ -577,9 +577,9 @@ def test_source_interpretation_backfill_identity_and_immutability(guarded_databa
                 assert fingerprint == profile.fingerprint
                 inserted.append((source_id, profile))
 
-        with pytest.raises(IntegrityError) as duplicate:
-            with engine.begin() as connection:
-                profile = variants[0]
+        with engine.connect() as connection:
+            profile = variants[0]
+            with pytest.raises(IntegrityError) as duplicate:
                 connection.execute(
                     text(
                         """

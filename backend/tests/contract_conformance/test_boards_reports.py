@@ -72,7 +72,6 @@ def test_boards_reports(operation, report_world, ids):
                 and response.status_code == 422 and response.json() == {"detail": {"code": code}})
 
     known = (
-        ("undeclared-status", known_missing),
         ("body-schema", known_validation),
         ("body-schema", lambda case, response:
             operation.definition.raw["operationId"] in {
@@ -102,17 +101,17 @@ def test_boards_reports(operation, report_world, ids):
     @settings
     @given(case=cases(operation, identifiers, headers=headers))
     def valid(case):
-        check_case(case, client, prepare=prepare, known=known)
+        check_case(case, client, prepare=prepare, known=known, not_found=known_missing)
 
     @settings
     @given(case=cases(operation, identifiers, missing=True, headers=headers))
     def missing(case):
-        check_case(case, client, prepare=prepare, known=known)
+        check_case(case, client, prepare=prepare, known=known, not_found=known_missing)
 
     @settings
     @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
     def invalid(case):
-        check_case(case, client, invalid_body=True, prepare=prepare, known=known)
+        check_case(case, client, invalid_body=True, prepare=prepare, known=known, not_found=known_missing)
 
     valid()
     if operation.path_parameters:
@@ -140,13 +139,7 @@ PIN_CASES = [
 
 
 @pytest.mark.parametrize("operation,kind", [
-    pytest.param(op, kind, id=f"{op.definition.raw['operationId']}-{kind}",
-                 marks=pytest.mark.xfail(strict=True, reason=f"#{issue}: contract-conformance "
-                 f"{'body-schema' if kind in {'invalid-body', 'cursor'} else 'undeclared-status'}") if issue else ())
-    for (op, kind), issue in zip(PIN_CASES, (
-        1602, 1602, 1602, 1602, 1604,
-        1602, 1602, 1602, 1606, 1606, 1606, 1598, 1598, None, None,
-    ), strict=True)
+    pytest.param(op, kind, id=f"{op.definition.raw['operationId']}-{kind}") for op, kind in PIN_CASES
 ])
 def test_pin_boards_reports(operation, kind, report_world):
     study, client, publication_id = report_world
@@ -179,3 +172,5 @@ def test_pin_boards_reports(operation, kind, report_world):
     response = check_case(operation.Case(**kwargs), client, invalid_body=kind == "invalid-body")
     if kind == "nul-title":
         assert_nul_refused(response, "body", "title")
+    if kind.startswith("missing-"):
+        assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})

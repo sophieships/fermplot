@@ -1,7 +1,9 @@
 # ADR-0008: Frontend reads are client-first TanStack Query with key factories
 
-Date: 2026-10-24, revised 2026-11-09 (#1981). Status: decided; the runs feature was
-converted in PR #1485. The lint rule covers `src/features/runs` and `src/features/reports`.
+Date: 2026-10-24, revised 2026-11-09 (#1981) and 2026-11-22 (#1996). Status: decided; the
+runs feature was converted in PR #1485. The lint rule covers `src/features/runs` and
+`src/features/reports`. Runs take their response types from the generated API types;
+the other features move one at a time under #1996.
 
 ## Context
 
@@ -21,8 +23,10 @@ revision. Writes minted and kept idempotency keys in five different ways across 
 
 ## Decision
 
-- Every read is a TanStack Query whose response is validated by a schema in
-  `lib/validation`. A key that carries `data_revision` comes from its resource's factory
+- Every read is a TanStack Query. Its response type comes from the types generated from
+  the backend's OpenAPI snapshot (`src/lib/api/generated/openapi.d.ts`, not checked in);
+  a feature not yet moved still validates its response with a schema in `lib/validation`.
+  A key that carries `data_revision` comes from its resource's factory
   (`runKeys` in `src/features/runs/lib/query-keys.ts` is the shape), so the revision is a
   key segment in one place (ADR-0001). Other keys may be literal arrays.
 - The run record is a query keyed by run id, fetched by conditional GET on the cached ETag

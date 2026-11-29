@@ -58,7 +58,11 @@ from tests.unit_resolution_support import keyed, seen_channel
 @pytest.fixture(autouse=True)
 def _catalog_fingerprint(monkeypatch, request):
     """Keep bundle tests focused on exported component contents."""
-    for module in ("app.services.run_export", "app.services.series_queries"):
+    for module in (
+        "app.services.run_export",
+        "app.services.run_detail",
+        "app.services.series_queries",
+    ):
         monkeypatch.setattr(f"{module}.scientific_catalog_fingerprint", lambda db: "a" * 64)
     if request.node.get_closest_marker("integration") is None:
         monkeypatch.setattr(
@@ -85,6 +89,8 @@ def _run(**overrides):
         "run_start_ts_utc": NOW,
         "run_end_ts_utc": NOW + timedelta(hours=48),
         "duration_hours": 48.0,
+        "organism": None,
+        "strain": None,
         "run_metadata": {"program": "alpha"},
         "experiment_id": uuid4(),
         "created_at": NOW,
@@ -105,6 +111,7 @@ def _manifest(archive):
     return json.loads(archive.read("manifest.json"))
 
 
+@pytest.mark.core
 def test_default_bundle_carries_every_component(principal_factory):
     run = _run()
     db = FakeExportDB(
@@ -738,7 +745,7 @@ def test_bundle_filename_slugs_the_run_name():
 
 @pytest.mark.parametrize("include", ["timeseries,nope", "", "TIMESERIES", "timeseries,,assays"])
 def test_parse_bundle_components_rejects_unknown_components(include):
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="unknown export components"):
         parse_bundle_components(include)
 
 

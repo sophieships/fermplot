@@ -269,7 +269,6 @@
           "Product Concentration",
           "Product Concentration (g/L)"
         ],
-        "molar_mass": null,
         "method": null,
         "basis": null,
         "wavelength": null,
@@ -511,7 +510,6 @@
           "Glucose (g/L)",
           "Glc"
         ],
-        "molar_mass": null,
         "method": null,
         "basis": null,
         "wavelength": null,

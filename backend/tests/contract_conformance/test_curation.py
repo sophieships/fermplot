@@ -84,9 +84,9 @@ def test_curation(operation, curation_world, ids):
     headers = authorized_headers(study.actor)
     with Session(study.engine) as db:
         metric_codes = set(db.scalars(select(MeasurementType.code).where(MeasurementType.is_active)))
-    known = (("undeclared-status", lambda case, response: _not_found(
-        case, response, identifiers, resources["point"], metric_codes
-    )), *KNOWN)
+
+    def not_found(case, response):
+        return _not_found(case, response, identifiers, resources["point"], metric_codes)
 
     def prepare(case, _client):
         case.headers = keyed(case.headers or {})
@@ -99,17 +99,17 @@ def test_curation(operation, curation_world, ids):
         if isinstance(case.body, dict) and "point" in case.body:
             case.body["point"] = resources["point"]
             case.body.update(resources["seen"])
-        check_case(case, client, prepare=prepare, known=known)
+        check_case(case, client, prepare=prepare, not_found=not_found)
 
     @settings
     @given(case=cases(operation, identifiers, missing=True, headers=headers))
     def missing(case):
-        check_case(case, client, prepare=prepare, known=known)
+        check_case(case, client, prepare=prepare, not_found=not_found)
 
     @settings
     @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
     def invalid(case):
-        check_case(case, client, invalid_body=True, prepare=prepare, known=known)
+        check_case(case, client, invalid_body=True, prepare=prepare, not_found=not_found)
 
     valid()
     if operation.path_parameters:
@@ -142,14 +142,6 @@ def _not_found(case, response, identifiers, point, metric_codes):
     return isinstance(selected, list) and any(value != point for value in selected)
 
 
-def _reversed_conflict(case, response):
-    return (case.operation.path == "/api/curation/actions/{action_id}/reverse"
-            and response.status_code == 409
-            and response.json() == {
-                "detail": f"CurationAction {case.path_parameters['action_id']} is not applied"
-            })
-
-
 NUL_PATHS = {
     "/api/curation/measurements/mark-invalid": "reason",
     "/api/curation/measurements/mark-suspect": "reason",
@@ -162,26 +154,9 @@ NUL_PATHS = {
 SELECTION_PATHS = [
     path for path, field in NUL_PATHS.items() if field == "reason" and path != "/api/curation/measurements/edit-value"
 ]
-KNOWN = (("undeclared-status", _reversed_conflict),)
 
 
-MISSING_ISSUES = {
-    "/api/curation/actions/{action_id}/reverse": 1652,
-    "/api/curation/data-sources/{data_source_id}/columns/remap-metric": 1653,
-    "/api/curation/measurements/deviation-note": 1654,
-    "/api/curation/measurements/mark-invalid": 1654,
-    "/api/curation/measurements/mark-suspect": 1654,
-    "/api/curation/measurements/restore-quality": 1654,
-    "/api/curation/measurements/edit-value": 1654,
-    "/api/curation/metric-mappings/{mapping_id}/remap": 1655,
-    "/api/runs/{run_id}/curation-actions": 1656,
-    "/api/runs/{run_id}/curation-metrics": 1638,
-}
-
-
-@pytest.mark.parametrize("operation", [registered(op, marks=pytest.mark.xfail(
-    strict=True, reason=f"#{MISSING_ISSUES[op.path]}: undeclared curation resource 404"
-)) for op in OPERATIONS])
+@pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
 def test_pin_missing_resource(operation, curation_world):
     study, client, resources = curation_world
     path = {parameter.name: str(uuid4()) for parameter in operation.path_parameters}
@@ -201,7 +176,8 @@ def test_pin_missing_resource(operation, curation_world):
     arguments = dict(path_parameters=path, headers=keyed(authorized_headers(study.actor)))
     if body is not None:
         arguments.update(body=body, media_type="application/json")
-    check_case(operation.Case(**arguments), client)
+    response = check_case(operation.Case(**arguments), client)
+    assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
 
 
 def _missing_point() -> dict:
@@ -223,10 +199,15 @@ def reversed_action(curation_world):
     return study, client, operation, arguments
 
 
-@pytest.mark.xfail(strict=True, reason="#1657: repeated reversal returns undeclared 409")
 def test_pin_reversed_action(reversed_action):
     study, client, operation, arguments = reversed_action
-    check_case(operation.Case(**arguments, headers=keyed(authorized_headers(study.actor))), client)
+    response = check_case(
+        operation.Case(**arguments, headers=keyed(authorized_headers(study.actor))), client
+    )
+    action_id = arguments["path_parameters"]["action_id"]
+    assert (response.status_code, response.json()) == (409, {"detail": {
+        "code": "curation_action_not_applied", "message": f"CurationAction {action_id} is not applied",
+    }})
 
 
 @pytest.mark.parametrize("path", NUL_PATHS)
@@ -314,12 +295,10 @@ def test_pin_selection_nul(path, curation_world):
     assert_nul_refused(response, "body", "selection_query", "\0")
 
 
-@pytest.mark.parametrize("path", [pytest.param(path, marks=pytest.mark.xfail(
-    strict=True, reason=f"#{MISSING_ISSUES[path]}: missing remap target returns undeclared 404"
-)) for path in (
+@pytest.mark.parametrize("path", [
     "/api/curation/metric-mappings/{mapping_id}/remap",
     "/api/curation/data-sources/{data_source_id}/columns/remap-metric",
-)])
+])
 def test_pin_missing_remap_target(path, curation_world):
     study, client, resources = curation_world
     operation = _operation(path)
@@ -327,8 +306,9 @@ def test_pin_missing_remap_target(path, curation_world):
     body = {"measurement_type_code": "0", "reason": "0"}
     if "columns" in path:
         body["column_name"] = "0"
-    check_case(operation.Case(path_parameters=parameters, body=body, media_type="application/json",
-                              headers=keyed(authorized_headers(study.actor))), client)
+    response = check_case(operation.Case(path_parameters=parameters, body=body, media_type="application/json",
+                                         headers=keyed(authorized_headers(study.actor))), client)
+    assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
 
 
 def test_pin_deviation_reason_nul(curation_world):

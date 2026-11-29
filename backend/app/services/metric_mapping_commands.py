@@ -25,10 +25,6 @@ from app.services.unit_resolution import load_unit_resolver
 UNRESOLVED_CONFIRMATION = "Unresolved mappings must be assigned a metric before confirmation"
 
 
-def _invalid(code: str, message: str) -> Refusal:
-    return Refusal(RefusalKind.INVALID, code, text=message, message=message)
-
-
 def candidate_codes(mapping: MetricMapping) -> list[str]:
     """Return the candidate metric codes a mapping recorded, in order."""
     codes: list[str] = []
@@ -117,7 +113,9 @@ def _active_metric(db: Session, code: str) -> MeasurementType:
         .first()
     )
     if metric is None:
-        raise _invalid("metric_not_found", f"Active metric '{code}' not found")
+        raise Refusal(
+            RefusalKind.INVALID, "metric_not_found", message=f"Active metric '{code}' not found"
+        )
     return metric
 
 
@@ -125,12 +123,17 @@ def _payload_unit(db: Session, payload: MetricMappingUpdate) -> Unit | None:
     if payload.unit_id is not None:
         unit = db.get(Unit, payload.unit_id)
         if unit is None:
-            raise _invalid("unit_not_found", f"Unit {payload.unit_id} not found")
+            raise Refusal(
+                RefusalKind.INVALID, "unit_not_found", message=f"Unit {payload.unit_id} not found"
+            )
         return unit
     if payload.unit_symbol is not None:
         unit = load_unit_resolver(db).resolve(payload.unit_symbol).unit
         if unit is None:
-            raise _invalid("unit_not_found", f"Unit '{payload.unit_symbol}' not found")
+            raise Refusal(
+                RefusalKind.INVALID, "unit_not_found",
+                message=f"Unit '{payload.unit_symbol}' not found",
+            )
         return unit
     return None
 
@@ -188,7 +191,7 @@ def update_mapping(
     identity_changed = _apply_identity(db, mapping, payload)
     changed = _apply_review_fields(mapping, payload, identity_changed) or identity_changed
     if payload.confirm and mapping.measurement_type_id is None:
-        raise _invalid("mapping_unresolved", UNRESOLVED_CONFIRMATION)
+        raise Refusal(RefusalKind.INVALID, "mapping_unresolved", message=UNRESOLVED_CONFIRMATION)
     if payload.confirm and not mapping.is_confirmed:
         mapping.is_confirmed = True
         changed = True
@@ -209,7 +212,7 @@ def confirm_mapping(
     """
     mapping = _locked_mapping(db, context, mapping_id)
     if mapping.measurement_type_id is None:
-        raise _invalid("mapping_unresolved", UNRESOLVED_CONFIRMATION)
+        raise Refusal(RefusalKind.INVALID, "mapping_unresolved", message=UNRESOLVED_CONFIRMATION)
     if not mapping.is_confirmed:
         before = _snapshot(db, mapping)
         mapping.is_confirmed = True

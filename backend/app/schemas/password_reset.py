@@ -6,6 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.schemas.common import ResponseModel
 from app.core.emails import normalize_email
 from app.core.passwords import MAX_PASSWORD_LENGTH
 
@@ -24,7 +25,7 @@ class ForgotPasswordRequest(BaseModel):
         return normalize_email(value)
 
 
-class ForgotPasswordReceived(BaseModel):
+class ForgotPasswordReceived(ResponseModel):
     """The one answer the forgot-password form gives, whatever the address was."""
 
     status: Literal["received"] = "received"

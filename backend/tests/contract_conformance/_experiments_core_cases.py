@@ -116,24 +116,6 @@ def _summary_validation(case, response):
     )
 
 
-def _duplicate_created(case, response):
-    return (
-        case.operation.path == "/api/experiments/{experiment_id}/duplicate"
-        and response.status_code == 201
-        and response.json().get("operation") == "experiment.duplicate"
-        and response.json().get("status_code") == 201
-    )
-
-
-def _transition_conflict(case, response):
-    return (
-        case.operation.path == "/api/experiments/{experiment_id}/transitions"
-        and response.status_code == 409
-        and response.json() == {"detail": {"code": "experiment_transition_conflict"}}
-    )
-
-
-
 def _export_validation(case, response):
     return (
         case.operation.path == "/api/experiments/{experiment_id}/export"
@@ -145,8 +127,7 @@ def _export_validation(case, response):
 
 KNOWN = (
     ("body-schema", _batch_validation),
-    ("body-schema", _summary_validation), ("body-schema", _export_validation), ("undeclared-status", _duplicate_created),
-    ("undeclared-status", _transition_conflict),
+    ("body-schema", _summary_validation), ("body-schema", _export_validation),
 )
 
 
@@ -160,49 +141,37 @@ OFFSET_PINS = [
 
 
 NOT_FOUND_PINS = [
-    pytest.param('GET /api/experiments/{experiment_id}',
-                 id='GET /api/experiments/{experiment_id}', marks=pytest.mark.xfail(strict=True, reason='#1589')),
-    pytest.param('GET /api/experiments/{experiment_id}/activity',
-                 id='GET /api/experiments/{experiment_id}/activity', marks=pytest.mark.xfail(strict=True, reason='#1573')),
+    'GET /api/experiments/{experiment_id}',
+    'GET /api/experiments/{experiment_id}/activity',
     'GET /api/experiments/{experiment_id}/effects',
-    pytest.param('GET /api/experiments/{experiment_id}/export',
-                 id='GET /api/experiments/{experiment_id}/export', marks=pytest.mark.xfail(strict=True, reason='#1592')),
-    pytest.param('GET /api/experiments/{experiment_id}/summary',
-                 id='GET /api/experiments/{experiment_id}/summary', marks=pytest.mark.xfail(strict=True, reason='#1573')),
-    pytest.param('PATCH /api/experiments/{experiment_id}',
-                 id='PATCH /api/experiments/{experiment_id}', marks=pytest.mark.xfail(strict=True, reason='#1573')),
-    pytest.param('POST /api/experiments',
-                 id='POST /api/experiments', marks=pytest.mark.xfail(strict=True, reason='#1573')),
-    pytest.param('POST /api/experiments/move-runs',
-                 id='POST /api/experiments/move-runs', marks=pytest.mark.xfail(strict=True, reason='#1586')),
-    pytest.param('POST /api/experiments/{experiment_id}/duplicate',
-                 id='POST /api/experiments/{experiment_id}/duplicate', marks=pytest.mark.xfail(strict=True, reason='#1573')),
-    pytest.param('POST /api/experiments/{experiment_id}/runs',
-                 id='POST /api/experiments/{experiment_id}/runs', marks=pytest.mark.xfail(strict=True, reason='#1581')),
-    pytest.param('POST /api/experiments/{experiment_id}/runs/{run_id}/unassign',
-                 id='POST /api/experiments/{experiment_id}/runs/{run_id}/unassign', marks=pytest.mark.xfail(strict=True, reason='#1573')),
-    pytest.param('POST /api/experiments/{experiment_id}/transitions',
-                 id='POST /api/experiments/{experiment_id}/transitions', marks=pytest.mark.xfail(strict=True, reason='#1573')),
+    'GET /api/experiments/{experiment_id}/export',
+    'GET /api/experiments/{experiment_id}/summary',
+    'PATCH /api/experiments/{experiment_id}',
+    'POST /api/experiments',
+    'POST /api/experiments/move-runs',
+    'POST /api/experiments/{experiment_id}/duplicate',
+    'POST /api/experiments/{experiment_id}/runs',
+    'POST /api/experiments/{experiment_id}/runs/{run_id}/unassign',
+    'POST /api/experiments/{experiment_id}/transitions',
 ]
 
 
 BATCH_VALIDATION_PINS = [
     pytest.param('move-runs',
-                 id='move-runs', marks=pytest.mark.xfail(strict=True, reason='#1571')),
+                 id='move-runs'),
     pytest.param('{experiment_id}/runs',
-                 id='{experiment_id}/runs', marks=pytest.mark.xfail(strict=True, reason='#1571')),
+                 id='{experiment_id}/runs'),
     pytest.param('{experiment_id}/duplicate',
-                 id='{experiment_id}/duplicate', marks=pytest.mark.xfail(strict=True, reason='#1571')),
+                 id='{experiment_id}/duplicate'),
     pytest.param('{experiment_id}/transitions',
-                 id='{experiment_id}/transitions', marks=pytest.mark.xfail(strict=True, reason='#1571')),
+                 id='{experiment_id}/transitions'),
 ]
 
 
 COMMAND_STATUS_PINS = [
-    pytest.param('duplicate', {'name': 'Conformance follow-up'},
-                 id='duplicate-body0', marks=pytest.mark.xfail(strict=True, reason='#1583')),
-    pytest.param('transitions', {'action': 'complete', 'conclusion': 'Conformance'},
-                 id='transitions-body1', marks=pytest.mark.xfail(strict=True, reason='#1591')),
+    pytest.param('duplicate', {'name': 'Conformance follow-up'}, 201, None, id='duplicate-body0'),
+    pytest.param('transitions', {'action': 'complete', 'conclusion': 'Conformance'}, 409,
+                 {'detail': {'code': 'experiment_transition_conflict'}}, id='transitions-body1'),
 ]
 
 

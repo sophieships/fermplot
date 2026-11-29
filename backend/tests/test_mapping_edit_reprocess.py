@@ -1,4 +1,4 @@
-"""An operator's unconfirmed mapping edit survives a reprocess of its data source (#1790)."""
+"""How operator mapping edits affect stored readings and later reprocessing."""
 
 from uuid import UUID
 
@@ -64,6 +64,25 @@ def _assert_unit_edit_kept(client, headers, body: dict) -> None:
     assert {(row.metric_mapping_id, row.original_unit_id) for row in rows} == {
         (edited.id, grams_per_liter)
     }
+
+
+def test_a_mapping_unit_edit_keeps_the_stored_quality_readings(client, headers):
+    run_id, _ = _ingest(client, headers, "Quality review after a mapping edit")
+    mapping = support.mapping_for(run_id, "Glucose (g/L)")
+
+    edited = _edit(client, headers, mapping.id, {"unit_symbol": "μg/L"})
+    assert edited["unit"]["symbol"] == "μg/L"
+
+    listing = client.get(
+        "/api/data/normalized",
+        params={"run_id": run_id, "measurement_type_id": str(mapping.measurement_type_id)},
+        headers=headers,
+    )
+    assert listing.status_code == 200, listing.text
+    assert [(row["value_numeric"], row["unit"]) for row in listing.json()["measurements"]] == [
+        (13.0, "g/L"),
+        (15.0, "g/L"),
+    ]
 
 
 def test_an_unconfirmed_operator_edit_survives_reprocess(client, headers):

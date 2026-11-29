@@ -12,7 +12,6 @@ const validationOutsideImports = [
   { pathNot: "^src/lib/validation/runs\\.schema\\.ts$" },
   { pathNot: "^src/lib/validation/__tests__/artifacts\\.schema\\.test\\.ts$" },
   { pathNot: "^src/lib/validation/__tests__/completion-manifest\\.schema\\.test\\.ts$" },
-  { pathNot: "^src/lib/validation/__tests__/runs\\.schema\\.test\\.ts$" },
 ];
 
 /** @type {import('dependency-cruiser').IConfiguration} */

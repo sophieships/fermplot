@@ -9,7 +9,7 @@ from pydantic.experimental.missing_sentinel import MISSING
 
 from app.core.listing import OffsetPage
 from app.core.measurement_category import MeasurementCategoryType
-from app.schemas.common import StrictNumber
+from app.schemas.common import ResponseModel, StrictNumber
 from app.services.quality_rules import validate_rule_configs
 
 QuantityKind = Literal[
@@ -23,13 +23,6 @@ SPECIES_KINDS: frozenset[str] = frozenset(
     {"concentration", "amount_in_vessel", "cumulative_amount_delivered"}
 )
 Species = Annotated[Optional[str], Field(pattern=r"^[a-z][a-z0-9_]*$", max_length=50)]
-
-
-def _validate_molar_mass_positive(v: Optional[float]) -> Optional[float]:
-    """Validate molar_mass is positive if provided."""
-    if v is not None and v <= 0:
-        raise ValueError("molar_mass must be positive")
-    return v
 
 
 def _validate_sub_metric_codes_unique(
@@ -74,23 +67,17 @@ class MetricBase(BaseModel):
     description: Optional[str] = None
     measurement_category: Optional[MeasurementCategoryType] = None
     default_unit_id: Optional[UUID] = None
-    molar_mass: Optional[StrictNumber] = None
     method: Optional[str] = Field(None, max_length=100)
     basis: Optional[str] = Field(None, max_length=100)
     wavelength: Optional[StrictNumber] = Field(None, gt=0)
     assay_type: Optional[str] = Field(None, max_length=50)
     quantity_kind: Optional[QuantityKind] = None
     species: Species = None
+    reported_as: Species = None
     is_timeseries: bool = True
     alternative_names: list[str] = Field(default_factory=list)
     validation_min: RangeBound = None
     validation_max: RangeBound = None
-
-    @field_validator("molar_mass")
-    @classmethod
-    def molar_mass_must_be_positive(cls, v: Optional[float]) -> Optional[float]:
-        """Validate molar_mass is positive if provided."""
-        return _validate_molar_mass_positive(v)
 
     @model_validator(mode="after")
     def check_validation_range(self) -> Self:
@@ -125,24 +112,18 @@ class MetricUpdate(BaseModel):
     description: Optional[str] = None
     measurement_category: Optional[MeasurementCategoryType] = None
     default_unit_id: Optional[UUID] = None
-    molar_mass: Optional[StrictNumber] = None
     method: Optional[str] = Field(None, max_length=100)
     basis: Optional[str] = Field(None, max_length=100)
     wavelength: Optional[StrictNumber] = Field(None, gt=0)
     assay_type: Optional[str] = Field(None, max_length=50)
     quantity_kind: Optional[QuantityKind] = None
     species: Species = None
+    reported_as: Species = None
     is_timeseries: bool | MISSING = MISSING
     alternative_names: list[str] | MISSING = MISSING
     sub_metrics: Optional[list[SubMetricInput]] = None
     validation_min: RangeBound = None
     validation_max: RangeBound = None
-
-    @field_validator("molar_mass")
-    @classmethod
-    def molar_mass_must_be_positive(cls, v: Optional[float]) -> Optional[float]:
-        """Validate molar_mass is positive if provided."""
-        return _validate_molar_mass_positive(v)
 
     @field_validator("sub_metrics")
     @classmethod
@@ -164,7 +145,7 @@ class MetricUpdate(BaseModel):
         return self
 
 
-class MetricResponse(MetricBase):
+class MetricResponse(MetricBase, ResponseModel):
     """Full metric response with all fields."""
 
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
@@ -182,7 +163,7 @@ class MetricResponse(MetricBase):
     updated_at: datetime
 
 
-class MetricRevisionRead(BaseModel):
+class MetricRevisionRead(ResponseModel):
     """Historical metric revision snapshot."""
 
     model_config = ConfigDict(from_attributes=True)
@@ -194,7 +175,7 @@ class MetricRevisionRead(BaseModel):
     change_note: Optional[str] = None
 
 
-class QualityRuleConfig(BaseModel):
+class QualityRuleConfig(ResponseModel):
     """Quality-rule configuration for a measurement type."""
 
     rule: str = Field(..., min_length=1)
@@ -218,7 +199,7 @@ class QualityRuleConfigList(BaseModel):
         return value
 
 
-class MetricListItem(BaseModel):
+class MetricListItem(ResponseModel):
     """Summary metric fields for list views."""
 
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
@@ -234,6 +215,7 @@ class MetricListItem(BaseModel):
     assay_type: Optional[str] = Field(None, max_length=50)
     quantity_kind: Optional[QuantityKind] = None
     species: Species = None
+    reported_as: Species = None
     is_timeseries: bool = True
     is_active: bool = True
     is_reviewed: bool = True
@@ -254,7 +236,7 @@ class MetricResolveRequest(BaseModel):
     column_names: list[str]
 
 
-class AmbiguousMetricResolution(BaseModel):
+class AmbiguousMetricResolution(ResponseModel):
     """Ambiguous resolution with full metric objects (for metrics API)."""
 
     selected: Optional[MetricResponse] = None

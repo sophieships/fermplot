@@ -54,7 +54,13 @@ def _imported_assay(db, fixture):
     create_assay_result(
         db,
         workspace_id=run.workspace_id,
-        sample=create_sample(db, run_id=run.id, sample_code="imported", sample_time_hours=1),
+        sample=create_sample(
+            db,
+            run_id=run.id,
+            run_origin=run.origin_ts_utc,
+            sample_code="imported",
+            sample_time_hours=1,
+        ),
         metric=metric,
         unit=db.get(Unit, metric.default_unit_id),
         resolver=load_unit_resolver(db),

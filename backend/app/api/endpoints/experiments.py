@@ -5,6 +5,8 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
+from sqlalchemy.sql.elements import Label
+from sqlalchemy.sql.selectable import ScalarSelect
 
 from app.api.experiment_commands import experiment_command_response
 from app.core.authorization import (
@@ -16,7 +18,7 @@ from app.core.authorization import (
     workspace_not_found,
 )
 from app.kernel.roles import WORKSPACE_ROLES, role_at_least
-from app.kernel.wire import NO_STORE
+from app.kernel.wire import NO_STORE, versioned_etag
 from app.core.experiment_status import ExperimentStatus
 from app.core.listing import Offset, escape_like
 from app.core.rate_limit import DATA_LIMIT, limiter
@@ -51,7 +53,7 @@ from app.schemas.experiments import (
     CommandReceiptRead,
 )
 
-from app.core.commands import require_idempotency_key, versioned_etag
+from app.core.commands import optional_idempotency_key, require_idempotency_key
 from app.services.command_receipts import (
     CommandRequest,
 )
@@ -63,7 +65,7 @@ from app.services.experiments import (
 router = APIRouter()
 
 
-def _run_count_column():
+def _run_count_column() -> Label[int]:
     """Count each experiment's non-archived runs as one correlated subquery.
 
     Matched on both halves of the composite FK so the count stays workspace-local if the
@@ -83,7 +85,7 @@ def _run_count_column():
     )
 
 
-def _unit_count_column(*, bound: bool):
+def _unit_count_column(*, bound: bool) -> ScalarSelect[int]:
     query = select(func.count(ExperimentDesignUnit.id)).where(
         ExperimentDesignUnit.experiment_id == Experiment.id,
         ExperimentDesignUnit.workspace_id == Experiment.workspace_id,
@@ -138,7 +140,7 @@ def list_experiments(
     offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> ExperimentListResponse:
     """List workspace experiments, newest first, with their run counts."""
     response.headers.update(NO_STORE)
     query = scope_workspace_query(db.query(Experiment), Experiment.workspace_id, actor)
@@ -202,7 +204,7 @@ def list_experiment_owners(
     offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> ExperimentOwnersResponse:
     """List active human scientists and admins of the selected workspace as owner candidates."""
     search = _trimmed_discovery_search(search)
     owner_roles = [role for role in WORKSPACE_ROLES if role_at_least(role, "scientist")]
@@ -250,7 +252,7 @@ def list_experiment_facets(
     offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> ExperimentFacetsResponse:
     """List existing workspace programs without requiring a catalog entry."""
     search = _trimmed_discovery_search(search)
     query = (
@@ -285,7 +287,7 @@ def get_experiment(
     response: Response,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> ExperimentDetail:
     """Get one workspace experiment and its run count."""
     row = (
         scope_workspace_query(db.query(Experiment), Experiment.workspace_id, actor)
@@ -367,7 +369,7 @@ def post_experiment(
     key: str = Depends(require_idempotency_key),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
-):
+) -> CommandReceiptRead:
     """Create a planned study and return its retained command receipt."""
     return experiment_command_response(
         request,
@@ -395,11 +397,11 @@ def patch_experiment(
     response: Response,
     experiment_id: UUID,
     body: ExperimentPatch,
-    key: str = Depends(require_idempotency_key),
+    key: str | None = Depends(optional_idempotency_key),
     if_match: str | None = Header(None, alias="If-Match"),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
-):
+) -> CommandReceiptRead:
     """Edit study metadata at an expected revision and return a retained receipt."""
     return experiment_command_response(
         request,
@@ -432,7 +434,7 @@ def get_experiment_activity(
     offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> ExperimentActivityResponse:
     """Read a bounded page of immutable authored changes within one workspace."""
     workspace_id = active_workspace(actor).id
     visible_experiment(db, workspace_id, experiment_id)

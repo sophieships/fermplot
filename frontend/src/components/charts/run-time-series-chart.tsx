@@ -15,8 +15,12 @@ import { CanvasRenderer } from 'echarts/renderers';
 import { useEffect, useRef, useState } from 'react';
 import { useChartTheme } from '@/lib/chart-theme';
 import type { AxisId, PlotLayout } from '@/lib/validation/plot-layout.schema';
-import type { RunDataResponse, RunEventSummary } from '@/lib/validation/runs.schema';
-import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
+import type {
+  RunAssayResult,
+  RunDataResponse,
+  RunEventSummary,
+} from '@/lib/api/endpoints/runs';
+import type { SampleRead } from '@/lib/validation/samples.schema';
 import { type ChartWindow, type DataZoomEvent, dataZoomWindow } from './chart-window';
 import type { YAxisScale } from './metric-panel-option';
 import { RUN_CHART_HEIGHT_CLASS } from './run-chart-height';
@@ -45,7 +49,7 @@ const WIDTH_STEP_PX = 50;
 interface RunTimeSeriesChartProps {
   data: RunDataResponse;
   layout: PlotLayout;
-  assayResults?: AssayResultRead[];
+  assayResults?: RunAssayResult[];
   samples?: SampleRead[];
   events?: readonly RunEventSummary[];
   onZoomChange?: (window: ChartWindow | null) => void;

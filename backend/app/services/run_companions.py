@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Sequence
+from collections.abc import Iterable, Sequence
 from uuid import UUID
 
 from sqlalchemy import and_, false, func, or_
@@ -16,6 +16,7 @@ from app.models.domain import (
     Sample,
     Unit,
 )
+from app.schemas.samples import AssayResultRead
 from app.schemas.series import AcquisitionRead, SeriesDescriptor, SeriesView
 from app.services.assay_reads import assay_result_query, assay_result_read, sample_read
 from app.services.scientific_catalog import unit_evidence_fingerprints
@@ -131,7 +132,10 @@ def read_run_companions(
         frame="run_relative", run_origin_ts_utc=run.origin_ts_utc, run_origin_kind=run.origin_kind
     )
 
-    def descriptor(acquisition, metric, version, unit_id, effective_method):
+    def descriptor(
+        acquisition: Acquisition, metric: MeasurementType, version: int | None,
+        unit_id: UUID | None, effective_method: str | None,
+    ) -> SeriesDescriptor:
         return SeriesDescriptor(
             acquisition=AcquisitionRead.model_validate(acquisition),
             metric_id=metric.id,
@@ -144,7 +148,9 @@ def read_run_companions(
             view=view,
         )
 
-    def described(rows):
+    def described(
+        rows: Iterable[tuple[AssayResult, MeasurementType, Unit | None, Unit | None, Acquisition]],
+    ) -> list[AssayResultRead]:
         reads = []
         for result, metric, unit, canonical_unit, acquisition in rows:
             result_read = assay_result_read(result, metric, unit, canonical_unit)

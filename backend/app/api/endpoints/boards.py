@@ -13,9 +13,10 @@ from app.core.authorization import (
 )
 from app.core.commands import (
     assert_record_revision,
+    optional_idempotency_key,
     require_idempotency_key,
-    versioned_etag,
 )
+from app.kernel.wire import versioned_etag
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import Board
@@ -82,7 +83,7 @@ def get_boards(
     state: str | None = Query(None, pattern="^(active|archived)$"),
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> BoardPage:
     """List this workspace's boards newest first behind a stable scoped cursor."""
     return service.read_boards(db, actor, limit=limit, cursor=cursor, state=state)
 
@@ -102,7 +103,7 @@ def post_board(
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
     idempotency_key: str = Depends(require_idempotency_key),
-):
+) -> BoardReceiptRead:
     """Create a draft board and place its first items, or place nothing at all."""
     command = CommandRequest(
         operation="boards.create",
@@ -136,7 +137,7 @@ def get_board(
     board_id: UUID,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> BoardDetail:
     """Read one board, the evidence each item shows and the state of every citation."""
     detail = service.read_board(db, actor, board_id)
     response.headers["ETag"] = versioned_etag(
@@ -159,9 +160,9 @@ def put_board(
     body: BoardUpdate,
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-    idempotency_key: str = Depends(require_idempotency_key),
+    idempotency_key: str | None = Depends(optional_idempotency_key),
     if_match: str | None = Header(None, alias="If-Match"),
-):
+) -> BoardReceiptRead:
     """Replace the board's title, arrangement, ordered items and citation pins."""
     _editable(db, actor, board_id)
     command = CommandRequest(
@@ -199,9 +200,9 @@ def post_board_archive(
     board_id: UUID,
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-    idempotency_key: str = Depends(require_idempotency_key),
+    idempotency_key: str | None = Depends(optional_idempotency_key),
     if_match: str | None = Header(None, alias="If-Match"),
-):
+) -> BoardReceiptRead:
     """Archive the board; every item, artifact and citation pin is preserved unchanged."""
     command = CommandRequest(
         operation="boards.archive",

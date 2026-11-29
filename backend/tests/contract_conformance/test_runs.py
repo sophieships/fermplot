@@ -27,7 +27,6 @@ from tests.contract_conformance._runs_invalid_cases import PINS as INVALID_BODY_
 PINS = sorted([
     *RESPONSE_PINS, *INVALID_BODY_PINS,
     {'id': 'runs-75', 'method': 'GET', 'path': '/api/runs/facets', 'query': [['scale_l_min', 1], ['scale_l_max', 0]], 'body': None, 'status': 422, 'response': {'detail': {'code': 'invalid_run_filter', 'message': 'scale_l_min must be less than or equal to scale_l_max'}}, 'missing': False},
-    {'id': 'runs-76', 'method': 'POST', 'path': '/api/runs/{run_id}/events', 'query': [], 'body': {'event_type': '000000000000000000000000000000000000000000000000000'}, 'status': 500, 'response': 'Internal Server Error', 'missing': False, 'issue': 1676, 'failure_class': 'server-error'},
     {'id': 'runs-77', 'method': 'PUT', 'path': '/api/runs/{run_id}/phases/{phase_id}', 'query': [], 'body': {'metadata': {'\x00': None}}, 'location': ['body', 'metadata', '\x00'], 'missing': False},
 ], key=lambda pin: int(pin["id"].split("-")[1]))
 
@@ -67,6 +66,10 @@ def test_runs(operation, series_study, authed_client, ids, principal_factory):
             )}
     known = _known(identifiers, acquisition_ids)
 
+    def not_found(case, response):
+        return any(_matches_pin(pin, case, response, identifiers["run_id"][1], identifiers["run_id"][0],
+                                acquisition_ids) for pin in PINS if pin.get("status") == 404)
+
     def prepare(case, client):
         case.headers = {**(case.headers or {}), "Idempotency-Key": str(uuid4())}
         if case.method == "DELETE":
@@ -82,18 +85,18 @@ def test_runs(operation, series_study, authed_client, ids, principal_factory):
     @settings
     @given(case=cases(operation, identifiers, headers=headers))
     def valid(case):
-        check_case(case, client, prepare=prepare, known=known)
+        check_case(case, client, prepare=prepare, known=known, not_found=not_found)
 
     @settings
     @given(case=cases(operation, identifiers, missing=True, headers=headers))
     def missing(case):
         case.headers = {**(case.headers or {}), "Idempotency-Key": str(uuid4())}
-        check_case(case, client, known=known)
+        check_case(case, client, known=known, not_found=not_found)
 
     @settings
     @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
     def invalid(case):
-        check_case(case, client, invalid_body=True, prepare=prepare, known=known)
+        check_case(case, client, invalid_body=True, prepare=prepare, known=known, not_found=not_found)
 
     valid()
     if operation.path_parameters:
@@ -118,32 +121,20 @@ def _matches_pin(pin, case, response, missing_run_id, existing_run_id, acquisiti
         selected = selected if isinstance(selected, list) else [selected]
         if not selected or not any(str(value) not in acquisition_ids for value in selected):
             return False
-    if pin["status"] == 500:
-        field, maximum = ("time_source", 20) if pin["id"] == "runs-53" else ("event_type", 50)
-        value = case.body.get(field) if isinstance(case.body, dict) else None
-        return isinstance(value, str) and len(value) > maximum and response.text == pin["response"]
-
     body = response.json()
     expected = pin["response"]
     if pin["status"] == 409:
         return body.get("detail", {}).get("code") == expected["detail"]["code"]
-    if pin["status"] == 422 and isinstance(expected.get("detail"), str):
-        if expected["detail"].startswith("quality must be one of:"):
-            return isinstance(body.get("detail"), str) and body["detail"].startswith("quality must be one of: good, suspect, bad (got ")
-        if expected["detail"].startswith("unknown export components:"):
-            return isinstance(body.get("detail"), str) and body["detail"].startswith("unknown export components: ") and body["detail"].endswith("; choose from metadata, timeseries, assays, events, phases, sources, audit")
     return body == expected
 
 
 def _known(identifiers, acquisition_ids):
     return tuple(
-        (cls, lambda case, response, pin=pin: _matches_pin(
+        (pin["failure_class"], lambda case, response, pin=pin: _matches_pin(
             pin, case, response, identifiers["run_id"][1], identifiers["run_id"][0], acquisition_ids,
         ))
         for pin in PINS
         if "issue" in pin and pin["id"] not in VALIDATION_PINS
-        for cls in (("server-error", "undeclared-status") if pin["status"] == 500 else
-                    (pin["failure_class"],))
     )
 
 
@@ -184,6 +175,12 @@ def test_pin_runs(pin, series_study, authed_client, principal_factory):
     response = check_case(case, client, invalid_body=pin in INVALID_BODY_PINS)
     if pin["id"] in VALIDATION_PINS:
         assert response.status_code == 422
+    elif "issue" not in pin and pin["id"] == "runs-15":
+        detail = response.json()["detail"]
+        assert len(detail.pop("current_catalog_fingerprint")) == 64
+        assert (response.status_code, detail) == (409, {
+            "code": "run_data_revision_mismatch", "current_data_revision": "0",
+        })
     elif "issue" not in pin:
         assert (response.status_code, response.json()) == (pin["status"], pin["response"])
     if "location" in pin:

@@ -6,7 +6,7 @@ import { readStudyUnitSelection } from '@/features/experiments/hooks/use-study-u
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
 import { ValidationError } from '@/lib/api/errors';
 import type { Condition } from '@/lib/validation/experiment-design.schema';
-import type { RunSummary } from '@/lib/validation/runs.schema';
+import type { RunSummary } from '@/lib/api/endpoints/runs';
 import { useCurrentUser } from '@/providers/auth-provider';
 import type { RunCondition } from '../lib/run-color-slots';
 import { type RunUnitAssignments, runConditions } from '../lib/run-conditions';

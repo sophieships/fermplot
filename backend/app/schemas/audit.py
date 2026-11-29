@@ -8,10 +8,11 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.common import ResponseModel
 from app.models.domain import AuditAction, TargetType
 
 
-class AuditLogEntry(BaseModel):
+class AuditLogEntry(ResponseModel):
     """One audit log row returned by the API."""
 
     model_config = ConfigDict(from_attributes=True)

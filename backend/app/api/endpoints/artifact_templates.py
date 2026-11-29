@@ -38,7 +38,7 @@ router = APIRouter(
     dependencies=[Depends(require_auth)],
 )
 @limiter.limit(DATA_LIMIT)
-def get_templates(request: Request):
+def get_templates(request: Request) -> TemplatesRead:
     """List the immutable code-owned starter templates this build ships."""
     return TemplatesRead(templates=template_catalogue())
 
@@ -50,7 +50,7 @@ def get_templates(request: Request):
     dependencies=[Depends(require_auth)],
 )
 @limiter.limit(DATA_LIMIT)
-def get_template(request: Request, key: str):
+def get_template(request: Request, key: str) -> TemplateRead:
     """Read one starter template, its typed slots and the items it generates."""
     template = named_template(key)
     return next(entry for entry in template_catalogue() if entry.key == template.key)
@@ -69,7 +69,7 @@ def post_template_preview(
     body: TemplateRequest,
     actor: Principal = Depends(require_workspace_viewer),
     slot: PreparationSlot = Depends(admitted_preparation),
-):
+) -> TemplatePreviewRead:
     """Prepare the whole template under one aggregate budget, writing no domain row."""
     prepared = prepare_template(actor, named_template(key), body.bindings)
     slot.release()
@@ -93,7 +93,7 @@ def post_template_instantiate(
     db: Session = Depends(get_db),
     idempotency_key: str = Depends(require_idempotency_key),
     slot: PreparationSlot = Depends(admitted_preparation),
-):
+) -> BoardReceiptRead:
     """Publish the complete board, its artifacts and its evidence, or publish none of it."""
     template = named_template(key)
     command = CommandRequest(

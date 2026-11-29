@@ -50,6 +50,9 @@ def test_rename_answers_a_receipt_that_replays_and_refuses_a_reused_key(
 ):
     authorize_ingest_api_key(monkeypatch, API_KEY)
     run_id = _run("rename me")
+    with SessionLocal() as db:
+        db.get_one(Run, run_id).description = "Keep this description"
+        db.commit()
     key = f"rename-{uuid4()}"
     before = _receipts("run.update")
 
@@ -70,20 +73,70 @@ def test_rename_answers_a_receipt_that_replays_and_refuses_a_reused_key(
     assert reused.status_code == 409, reused.text
     assert reused.json()["detail"]["code"] == "idempotency_key_mismatch"
 
-    assert client.get(f"/api/runs/{run_id}", headers=_headers()).json()["name"] == "renamed"
+    detail = client.get(f"/api/runs/{run_id}", headers=_headers()).json()
+    assert detail["name"] == "renamed"
+    assert detail["description"] == "Keep this description"
     assert _receipts("run.update") == before + 1
     assert _audit_rows(run_id, "update") == 1
 
 
-def test_a_write_without_a_key_changes_nothing(requires_postgres, client, monkeypatch):
+def test_run_data_sends_an_empty_censored_assay_list(requires_postgres, client, monkeypatch):
+    authorize_ingest_api_key(monkeypatch, API_KEY)
+    run_id = _run("no assays")
+
+    response = client.get(
+        f"/api/runs/{run_id}/data",
+        params={"series_representation": "acquisition-v1"},
+        headers=_headers(),
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["assay_censored_results"] == []
+
+
+def test_an_edit_and_an_archive_without_a_key_commit_each_with_its_own_receipt(
+    requires_postgres, client, monkeypatch
+):
     authorize_ingest_api_key(monkeypatch, API_KEY)
     run_id = _run("keyless")
 
-    response = client.patch(f"/api/runs/{run_id}", json={"name": "changed"}, headers=_headers())
+    renamed = client.patch(f"/api/runs/{run_id}", json={"name": "changed"}, headers=_headers())
+    archived = client.delete(f"/api/runs/{run_id}", headers=_headers())
+    repeated = client.delete(f"/api/runs/{run_id}", headers=_headers())
+
+    for response, operation in (
+        (renamed, "run.update"),
+        (archived, "run.archive"),
+        (repeated, "run.archive"),
+    ):
+        assert response.status_code == 200, response.text
+        assert REPLAYED_HEADER not in response.headers
+        with SessionLocal() as db:
+            receipt = db.get(CommandReceipt, UUID(response.json()["receipt_id"]))
+        assert (receipt.operation, receipt.result_id) == (operation, run_id)
+        assert receipt.idempotency_key == response.json()["idempotency_key"]
+    assert archived.json()["receipt_id"] != repeated.json()["receipt_id"]
+    detail = client.get(f"/api/runs/{run_id}", headers=_headers()).json()
+    assert (detail["name"], detail["status"]) == ("changed", "archived")
+    assert (_audit_rows(run_id, "update"), _audit_rows(run_id, "delete")) == (1, 1)
+
+
+def test_an_event_without_a_key_is_refused_and_writes_nothing(
+    requires_postgres, client, monkeypatch
+):
+    authorize_ingest_api_key(monkeypatch, API_KEY)
+    run_id = _run("keyless event")
+
+    response = client.post(
+        f"/api/runs/{run_id}/events",
+        json={"event_type": "induction", "event_ts_utc": "2025-01-01T08:00:00Z"},
+        headers=_headers(),
+    )
 
     assert response.status_code == 422, response.text
     assert response.json()["detail"]["code"] == "idempotency_key_required"
-    assert client.get(f"/api/runs/{run_id}", headers=_headers()).json()["name"] == "keyless"
+    assert client.get(f"/api/runs/{run_id}/events", headers=_headers()).json()["events"] == []
+    assert client.get(f"/api/runs/{run_id}", headers=_headers()).json()["data_revision"] == "0"
 
 
 def test_a_run_in_another_workspace_is_not_found(requires_postgres, client, monkeypatch):

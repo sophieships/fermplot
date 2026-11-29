@@ -48,7 +48,6 @@ def test_pin_update_minimum_overflow(series_study, catalogue_admin, authed_clien
                authed_client(series_study, catalogue_admin))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: create missing submetric detail is string; #1699")
 def test_pin_create_missing_submetric(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "POST /api/metrics")
     with Session(series_study.engine) as db:
@@ -60,7 +59,6 @@ def test_pin_create_missing_submetric(series_study, catalogue_admin, authed_clie
                authed_client(series_study, catalogue_admin))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: update missing submetric detail is string; #1699")
 def test_pin_update_missing_submetric(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/metrics/{code}")
     name, value = _disposable_target(series_study, operation)
@@ -94,7 +92,7 @@ def test_pin_update_nul_submetric(series_study, catalogue_admin, authed_client):
     assert_nul_refused(response, "body", "sub_metrics", 0, "code")
 
 
-@pytest.mark.parametrize("field", ["molar_mass", "wavelength"])
+@pytest.mark.parametrize("field", ["wavelength", "validation_min"])
 def test_pin_boolean_numeric_update(field, series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/metrics/{code}")
     name, value = _disposable_target(series_study, operation)

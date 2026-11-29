@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { RunEventSummary } from '@/lib/validation/runs.schema';
+import type { RunEventSummary } from '@/lib/api/endpoints/runs';
 import { RUN_EVENT_SERIES_ID, runEventMarkers, runEventMarkLine } from '../run-event-markers';
 import { defaultAxisAssignment } from './fixtures/axis-assignment';
 import { buildRunTimeSeriesOption } from '../run-time-series-option';
@@ -9,6 +9,9 @@ import { seriesOf } from '@/__tests__/chart-series';
 
 function event(overrides: Partial<RunEventSummary> & { id: string }): RunEventSummary {
   return {
+    event_ts_utc: null,
+    description: null,
+    created_by: null,
     event_type: 'inoculation',
     time_source: 'synthetic',
     created_at: '2026-01-01T00:00:00Z',

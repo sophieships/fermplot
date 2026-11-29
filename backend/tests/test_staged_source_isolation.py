@@ -194,9 +194,10 @@ def test_the_database_refuses_a_staged_file_charged_to_another_workspace(two_wor
             expires_at=datetime.now(timezone.utc) + timedelta(days=1),
         )
 
-    with pytest.raises(IntegrityError) as refused, Session(engine) as db:
+    with Session(engine) as db:
         db.add(staged(other))
-        db.commit()
+        with pytest.raises(IntegrityError) as refused:
+            db.flush()
     with Session(engine) as db:
         db.add(staged(INGEST_WORKSPACE_ID))
         db.commit()

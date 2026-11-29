@@ -3,7 +3,7 @@
 from collections import defaultdict
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.orm import Session, attributes
 
 from app.kernel.refusals import Refusal, RefusalKind
@@ -17,8 +17,7 @@ from app.services.scientific_eligibility import UnitFingerprints
 from app.services.unit_conversion import conversion_root
 
 _METRIC_FIELDS = (
-    "id", "code", "default_unit_id", "data_type", "molar_mass", "method", "basis",
-    "wavelength", "assay_type",
+    "id", "code", "default_unit_id", "data_type", "method", "basis", "wavelength", "assay_type",
 )
 _UNIT_FIELDS = (
     "id", "symbol", "unit_type", "conversion_factor_numerator", "conversion_factor_denominator",
@@ -154,7 +153,7 @@ def unit_evidence_fingerprints(db: Session) -> UnitFingerprints:
     }, adopt_canonical=_adopting_metrics(db))
 
 
-def stale_evidence_condition(unit_fingerprints: dict[str, str]):
+def stale_evidence_condition(unit_fingerprints: dict[str, str]) -> ColumnElement[bool]:
     """Match channel rows whose unit evidence records a fingerprint no metric has now."""
     return _FINGERPRINT.is_not(None) & _FINGERPRINT.not_in(sorted(set(unit_fingerprints.values())))
 

@@ -67,6 +67,8 @@ workspace ingestion path does not introduce a private `MeasurementType` family.
 ### Historical references
 
 - Historical measurement rows continue pointing at the current `MeasurementType` identity in v1.
+- Every observation, a manual assay result included, records the metric's `current_version`
+  at the time of the write as `measurement_type_version`; no request names it.
 - The revision history captures definition changes over time.
 - If future regulatory requirements demand immutable metric-definition references on measurements, that should be a later expansion of this contract rather than a v1 blocker.
 
@@ -300,16 +302,17 @@ value. The run export's `assays.csv` carries `censoring` (`left`, `right` or emp
 beside the reported value.
 
 The assay read APIs return both, plus `canonical_status`, which separates the
-reasons a canonical value can be missing: `no_canonical_unit` when the analyte
+reasons a canonical value can be missing: `canonical_unit_missing` when the analyte
 defines none, `no_value` when the result is not numeric, and `unconvertible` when
 one was expected and could not be produced. Only the last is a defect, and only
-its results are excluded from the overlay for being one. A write now refuses an
+its results are excluded from the overlay for being one. A run read withholds a
+`canonical_unit_missing` result and counts it under the same code, so it is stored
+and not plotted until its analyte has a canonical unit. A write now refuses an
 incompatible unit outright, so `unconvertible` can only describe a row written
 before this revision.
 
-Every assay point is drawn only on a panel whose axis states the unit that point
-is in: the canonical unit symbol for a converted result, the reported symbol for
-one whose analyte defines no canonical unit. On any other panel the point is
+Every assay point is drawn at its canonical value, only on a panel whose axis
+states its canonical unit symbol. On any other panel the point is
 excluded and counted under its own reason — a different unit, or no unit reported
 at all — because drawing a reported `1000 mg/L` on a `g/L` axis is the defect
 `#637` names, and a canonical `1 g/L` on an axis labelled `RPM` is the same
@@ -320,7 +323,7 @@ frontend.
 
 The built-in metric catalog sets no `default_unit_id`, so until a platform
 administrator gives an analyte a canonical unit, its assay results are
-`no_canonical_unit` and the dimension check has nothing to check against.
+`canonical_unit_missing` and the dimension check has nothing to check against.
 
 ## Scientific series identity amendment (2026-08-30)
 
@@ -570,9 +573,8 @@ a `metric_revisions` snapshot of the previous values and a version bump.
 - `volume`: working volume of broth;
 - `cumulative_volume_withdrawn`: broth removed by sampling since the start of the record.
 
-`species` is a lower-case code matching `^[a-z][a-z0-9_]*$`, at most 50 characters, such
-as `glucose`, `ethanol` or `biomass`. There is no species table: a species is a code, and
-`molar_mass` stays on the metric.
+`species` is the code of a row of the species catalogue ("Species (2026-11-27)"), such as
+`glucose`, `ethanol` or `biomass`.
 
 The database enforces the pairing with CHECK constraints: the three amount kinds require a
 species, the two volume kinds have none, and a metric with no kind has none. The metrics
@@ -592,15 +594,125 @@ Two metrics may share a species and a kind, such as glucose by HPLC and by enzym
 assay. Nothing in the catalogue ranks them; choosing between two that both have data in
 one run is the reader's refusal.
 
-The classification is not part of the per-metric unit-evidence fingerprint
-(`unit_evidence_fingerprints`): it does not change what a value converts to, so editing it
-stales no normalized row. It is part of `scientific_catalog_fingerprint` and of the
-`catalogue_digest` a pilot catalogue plan pins, as every metric column is, so editing it
-stales every plan registration and every pinned catalogue fingerprint.
+The classification and `reported_as` are not part of the per-metric unit-evidence
+fingerprint (`unit_evidence_fingerprints`), so editing them stales no channel. Ingestion
+never converts with either, so stored values and their unit evidence do not depend on
+them; a reader that converts with `reported_as` does so on read, and an edit of it, as of
+any species row or its parts, moves the catalogue epoch. They are part of
+`scientific_catalog_fingerprint` and of the `catalogue_digest` a pilot catalogue plan pins,
+as every metric column is, so editing them stales every plan registration and every pinned
+catalogue fingerprint.
 
 `product` is the product mass in the vessel, concentration times volume, and falls when
 broth is sampled. Its former name "Cumulative product mass" is one of its alternative
 names, so a header carrying it resolves to `product`.
+
+## Species (2026-11-27)
+
+A **species** is one row of the `species` table (revision `species_20261127_01`): a
+compound, an ion, an element, or a material with no single formula. It is platform data. A
+platform admin writes it through `POST /api/species` and `PATCH /api/species/{species_code}`;
+any signed-in principal reads it through `GET /api/species`. There is no delete.
+
+- `code` is the key: the lower-case code a metric's `species` names. It never changes.
+- `name` and `alternative_names` are matched trimmed and case-folded, with the code, as
+  metric names are. No name belongs to two rows: a write that would give one to a second
+  row is `409 species_name_taken` with the `name`. `GET /api/species?name=` returns the row
+  a code or any of its names names, so `Dextrose` and `Glucose, anhydrous` find `glucose`.
+- `formula` may be null: a row can exist before anyone knows its formula. A row with a
+  formula states its `formula_kind`, and `core/composition.py` always reads the formula with
+  it, its `charge` and its `ash_fraction`. A **molecular** formula counts the atoms of one
+  molecule, and a dot joins a hydrate. An **empirical** formula gives the atoms per carbon
+  atom and has exactly one carbon. `CH1.8O0.5N0.2` is 24.626 g per carbon mole as empirical
+  and is refused at the token `0` as molecular; `C2H3.5O` is C2H3O5, 107.041 g/mol, as
+  molecular and is refused as empirical. A formula the module cannot read is
+  `422 species_formula_invalid` with its `formula`, `token`, `position` and `reason`. A
+  formula and its kind change together. A row without a formula has charge 0
+  (`422 species_charge_without_formula`).
+- `ash_fraction` is the grams of ash in one gram of dry mass, the share the formula does
+  not describe: at least 0, below 1, and only on an empirical formula
+  (`422 species_ash_fraction_not_allowed`). A source that gives r grams of ash per gram of
+  ash-free mass is stored as r / (1 + r).
+- `carbon_fraction` and `nitrogen_fraction` are grams per gram, for a material with no
+  formula such as yeast extract. A row has a formula or fractions, never both
+  (`species_formula_with_fractions`). Either fraction may be absent, they sum to at most 1
+  (`species_fractions_above_one`),
+  and `fraction_source` names where they came from, which a row without fractions does not
+  have (`species_fraction_source_mismatch`).
+- `inchikey` is the standard InChIKey and `pubchem_cid` the PubChem compound identifier.
+  Each belongs to one row (`409 species_inchikey_taken`, `409 species_pubchem_cid_taken`).
+  A CAS number is not stored: one compound carries several.
+- `used_by_cells` is `yes`, `no` or `not_known` (the default): whether the cells use the
+  ingredient up.
+- `gives` (table `species_parts`) lists each species the row gives and the moles of it in
+  one mole of the row: glucose monohydrate gives 1 glucose and 1 water, magnesium sulfate
+  heptahydrate 1 magnesium, 1 sulfate and 7 water. A list replaces the row's parts. Only a
+  row with a formula gives parts (`422 species_parts_without_formula`); each part is
+  another row with a formula, and no part carries more of an element other than H and O
+  than the row holds (`422 species_part_is_itself`, `species_part_unknown`,
+  `species_part_without_formula`, `species_part_exceeds_ingredient`, each with the `part`).
+  The parts add up to the row: for every element, the row's formula holds the sum over its
+  parts of moles times the part's count, and the row's charge is the sum of moles times
+  each part's charge, both within 1e-9. A row that breaks this is
+  `422 species_parts_unbalanced`, naming the row in `species` and the first element that
+  differs, or `charge`, in `element`. An edit of a part's formula or charge is checked
+  against every row that gives it, and refused the same way naming the first such row.
+  An edit that would leave a row that gives this one unreadable, by removing this
+  formula or by changing it to more than that row holds, is `409 species_formula_in_use`
+  naming the first such row.
+
+Derived numbers are never stored. A read computes `molar_mass` (grams per mole, per carbon
+mole for an empirical formula, over the share of dry mass the formula describes),
+`degree_of_reduction` (per mole, null for a formula with an element outside the
+composition module's valences) and each part's `grams_per_gram` from the formulas.
+
+A write runs as a platform command under the `species_catalog` advisory lock. An edit
+records the previous state in `species_revisions` (revision
+`species_revisions_20261127_01`) and advances `version`; each create and
+edit through the API writes one audit row with target `species`, and a seeded row has
+none. An edit that changes nothing writes nothing. Every write to `species` or
+`species_parts`, from the API, the seed or SQL, moves the catalogue epoch, as a metric or
+unit write does.
+
+**A metric's species.** `measurement_types.species` is a foreign key to `species.code`
+(`ON DELETE RESTRICT`). The metrics API refuses a code with no row with
+`422 metric_species_unknown`, whose detail carries `field` and the `species`.
+`reported_as` is the species a metric's values are expressed as when that is not its
+species: an analyser that reports ammonia "as N" has species `ammonia` and `reported_as`
+`nitrogen`. It is a key of `species` too, and only a metric with a different species has
+one (`chk_measurement_types_reported_as`, `422 metric_reported_as_not_allowed`). The
+conversion is the ratio of the two formulas, computed where a reader needs it; a reader
+refuses a metric whose species or basis has no formula. A metric has no molar mass: the
+formula of its species is the one place for it.
+
+**The seed and how a row reaches a deployed database.** `app/db/seeds/species.csv` holds
+the seeded rows. Revision `species_20261127_01` inserted the 53 rows it held then, and a
+row named by its code, with no formula, for any other species a metric named. After that,
+`python -m app.db.seeds.runner metrics`, which the backend runs at every start and every
+test template runs once, inserts each row of the file whose code the table lacks, before
+the metrics, parts after the rows they give, through the same checks and under the same
+lock as an API write. It never changes a row that exists, so an admin's edit stays. A row
+the checks refuse, such as one whose name an admin has since given another row, fails the
+command: it prints every refused row with its code and reason, inserts no species and no
+metric, and exits non-zero, and the backend does not start until a platform admin resolves
+the clash. A new seed
+row therefore reaches a deployed database at its next deploy with no migration; a
+correction to a seeded row that exists is a platform-admin edit. The file's
+`record_molar_mass` is the mass the structure record prints; the seed test checks the
+formula against it, and it is not stored.
+
+The seed holds a row for every species code a seeded metric names, the formulas of the
+products and substrates a balance counts, and the salts, hydrates and acids of a defined
+medium with the ions and water they give. A seeded metric keeps its code, and the exact
+name is an alternative name: `glucose` is D-glucose (PubChem 5793), `glutamine`
+L-glutamine (5961), `penicillin` benzylpenicillin (5904); `glutamate` and `lactate` are the
+ions L-glutamate (5460299) and L-lactate (5460161), as `acetate` is C2H3O2 with charge
+-1. `nitrogen` is the element, `N`, 14.007 g/mol, the basis of `total_nitrogen`; the gas
+N2 is `dinitrogen`. `amino_acids`, `product` and `viable_cells` have no formula.
+
+`biomass` is `CH1.8O0.5N0.2`, empirical, with an ash fraction of 0.05/1.05 = 0.0476: 25.858 g
+per carbon mole and 0.4645 g of carbon per gram of dry mass. It is a default, not a
+measurement of any strain.
 
 ## Mapping review source context (2026-11-16)
 
@@ -619,7 +731,9 @@ before point overrides:
 - `value_numeric_min`, `value_numeric_max` and each sample's `value_numeric` are finite
   values as the source reported them: the stored source values where the source unit
   differs from the canonical unit, else the stored values. A point with no finite value
-  reports `null`.
+  reports `null`, and so does every point of a channel row whose source unit differs and
+  that holds no source values (measurement-rw, "Source values and the mapping on a
+  channel row").
 - `unit_raw_values` and each sample's `unit_raw` give the symbol of the resolved source
   unit, none when the source gave no unit. The text the file wrote is the mapping's
   `unit_symbol_raw`.

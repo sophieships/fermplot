@@ -4,7 +4,7 @@ import math
 from typing import cast
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -14,7 +14,7 @@ from app.core.authorization import (
     scope_workspace_query,
     workspace_not_found,
 )
-from app.core.quality import MeasurementQuality, parse_quality_filter, quality_matches_filter
+from app.core.quality import MeasurementQuality, quality_matches_filter, requested_quality_filter
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import CHANNEL_QUALITY_CODES, MeasurementChannel, MeasurementType, Run
@@ -30,14 +30,6 @@ from app.services.channel_fetch import (
 )
 
 router = APIRouter()
-
-
-def _parse_requested_qualities(quality: str | None) -> tuple[str, ...] | None:
-    """Parse a comma-separated quality filter into canonical values."""
-    try:
-        return parse_quality_filter(quality)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 def visible_run(db: Session, actor: Principal, run_id: str) -> Run:
@@ -107,13 +99,13 @@ def get_normalized_data(
     end_hours: FiniteFloat | None = Query(None),
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> StoredPointsResponse:
     """Return the run's stored points for quality review, each with its curated state.
 
-    The quality filter applies to the quality ingestion gave the point. The metric and the
+    The quality filter applies to the point's curated quality. The metric and the
     inclusive hour bounds, when given, narrow the points.
     """
-    allowed_qualities = _parse_requested_qualities(quality)
+    allowed_qualities = requested_quality_filter(quality)
     run = visible_run(db, actor, run_id)
     metric_codes = None
     if measurement_type_id is not None:
@@ -143,7 +135,7 @@ def get_normalized_data(
             for point in _channel_points(stored, *automatic[stored.channel.id])
             if (start_hours is None or point.time_hours >= start_hours)
             and (end_hours is None or point.time_hours <= end_hours)
-            and quality_matches_filter(point.quality, allowed_qualities)
+            and quality_matches_filter(point.curated_quality, allowed_qualities)
         ),
         key=lambda entry: entry[:3],
     )

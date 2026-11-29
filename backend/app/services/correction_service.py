@@ -6,6 +6,7 @@ from collections.abc import Iterable, Mapping
 from uuid import UUID
 
 from sqlalchemy.orm import Session
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.quality import validate_quality_value
 from app.models.domain import CurationAction, DataSource, IngestionJob, MetricMapping
@@ -43,7 +44,7 @@ class CorrectionService:
         db: Session,
         *,
         workspace_id: UUID | None = None,
-    ):
+    ) -> None:
         self._db = db
         if workspace_id is None:
             raise CurationValidationError("Workspace context is required for curation")
@@ -222,9 +223,13 @@ class CorrectionService:
         """Reverse a prior correction, or queue the single-attempt job that reverses a remap."""
         action = self.load_action(action_id, for_update=True)
         if action.action_type == "reverse_action":
-            raise CurationConflictError("reverse_action records cannot be reversed")
+            raise CurationConflictError(
+                "reverse_action records cannot be reversed", "curation_action_not_reversible"
+            )
         if action.status != "applied":
-            raise CurationConflictError(f"CurationAction {action_id} is not applied")
+            raise CurationConflictError(
+                f"CurationAction {action_id} is not applied", "curation_action_not_applied"
+            )
         if action.action_type == "remap_metric":
             RemapHandler(self._db, workspace_id=self._workspace_id).reversal_target(action)
             return enqueue_reverse_remap_job(
@@ -362,7 +367,7 @@ class CorrectionService:
             raise CurationNotFoundError("Measurement", "selection")
         return [points[cell] for cell in targets]
 
-    def _load_scoped_mapping(self, *filters) -> MetricMapping | None:
+    def _load_scoped_mapping(self, *filters: ColumnElement[bool]) -> MetricMapping | None:
         return (
             self._db.query(MetricMapping)
             .join(DataSource, MetricMapping.data_source_id == DataSource.id)

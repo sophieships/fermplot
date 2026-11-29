@@ -8,7 +8,7 @@ import re
 import subprocess
 import sys
 import tempfile
-from collections.abc import Iterable, Mapping, MutableMapping, Sequence
+from collections.abc import Iterable, Generator, Mapping, MutableMapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,6 +16,7 @@ from urllib.parse import unquote
 
 import psycopg
 from psycopg import sql
+from psycopg.rows import TupleRow
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import ArgumentError
 
@@ -321,7 +322,7 @@ def prune_sibling_databases(
 
 
 @contextmanager
-def own_test_database(config: TestDatabaseConfig):
+def own_test_database(config: TestDatabaseConfig) -> Generator[psycopg.Connection[TupleRow]]:
     """Hold the base's server-side ownership until its run and cleanup finish."""
     owner_key = "FERMPLOT_TEST_DATABASE_OWNER"
     inherited = os.environ.get(owner_key)
@@ -523,7 +524,7 @@ def _require_sibling_targets(
         )
 
 
-def _terminate_connections(cursor, database_name: str) -> None:
+def _terminate_connections(cursor: psycopg.Cursor[TupleRow], database_name: str) -> None:
     cursor.execute(
         """
         SELECT pg_terminate_backend(pid)

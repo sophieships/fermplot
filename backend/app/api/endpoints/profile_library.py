@@ -14,7 +14,7 @@ from app.api.endpoints.source_profiles import (
     replay_profile_command,
     run_profile_command,
 )
-from app.api.refusals import coded_refusal, refusal_responses, validation_responses
+from app.api.refusals import TEXT, coded_refusal, refusal_responses, validation_responses
 from app.core.auth import require_auth
 from app.core.authorization import active_workspace, require_workspace_technician
 from app.core.commands import require_idempotency_key
@@ -41,7 +41,6 @@ router = APIRouter(route_class=no_store_route(
     "invalid_source_profile_request", max_body=BodyLimit(PREVIEW_BODY_BYTES, TOO_LARGE_CODE)
 ))
 
-_TEXT: dict[str, object] = {"type": "string"}
 _UNRESOLVED = coded_refusal(
     library.RULES_UNRESOLVED,
     rules={
@@ -50,9 +49,9 @@ _UNRESOLVED = coded_refusal(
             "type": "object",
             "required": ["channel", "field", "value", "reason"],
             "properties": {
-                "channel": _TEXT,
+                "channel": TEXT,
                 "field": {"type": "string", "enum": ["metric", "unit"]},
-                "value": _TEXT,
+                "value": TEXT,
                 "reason": {"type": "string", "enum": ["unknown", "incompatible"]},
             },
         },
@@ -81,7 +80,7 @@ def list_profile_library(
     limit: int = Query(LIBRARY_PAGE_MAX, ge=1, le=LIBRARY_PAGE_MAX),
     offset: Offset = 0,
     actor: Principal = Depends(require_auth),
-):
+) -> LibraryPage:
     """List the public profile library's entries by id."""
     del actor
     found = library.entries()
@@ -110,7 +109,7 @@ def import_profile_library_entry(
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
     idempotency_key: str = Depends(require_idempotency_key),
-):
+) -> SourceProfileReceiptRead:
     """Name a new profile whose first revision proposes a library entry on a staged file.
 
     The entry's rules resolve to this catalogue's metrics and units, all or none. The

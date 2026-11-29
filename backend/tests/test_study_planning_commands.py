@@ -657,8 +657,8 @@ def test_guarded_workspace_reset_removes_planning_children_and_keeps_audit(plann
         retained = db.get(CommandReceipt, group_id)
         assert len(retained.result_experiment_ids) == 2
         assert db.query(CommandReceiptExperiment).filter(CommandReceiptExperiment.receipt_id == group_id).count() == 1
+        db.execute(text("DELETE FROM experiments WHERE id=:id"), {"id": other_id})
         with pytest.raises(IntegrityError):
-            db.execute(text("DELETE FROM experiments WHERE id=:id"), {"id": other_id})
             db.commit()
         db.rollback()
         workspace = db.get(Workspace, DEVELOPMENT_SANDBOX_ID)
@@ -1230,6 +1230,44 @@ def test_move_atomic_swap_retains_source_plan_history_and_grouped_replay(plannin
     } for index in range(2)])
     assert noop.status_code == 200, noop.text
     assert noop.json()["result"]["experiments"] == refs
+
+
+def test_a_binding_or_a_move_that_names_a_new_unit_is_refused_without_a_key(planning):
+
+    client, engine, _ = planning
+    source = _create(client, key=str(uuid4())).json()["result"]["id"]
+    destination = _create(client, key=str(uuid4())).json()["result"]["id"]
+    (run_id,) = _execution_rows(engine, experiment_id=source)
+    unit = {"sample_role": "treatment"}
+    revisions = {
+        parent: client.get(f"/api/experiments/{parent}").json()["record_revision"]
+        for parent in (source, destination)
+    }
+    etag = client.get(f"/api/experiments/{source}").headers["ETag"]
+    counts = _counts(engine)
+
+    bound = client.post(
+        f"/api/experiments/{source}/runs",
+        json={"bindings": [{"run_id": run_id, "unit": unit}]},
+        headers={"If-Match": etag},
+    )
+    moved = client.post(
+        "/api/experiments/move-runs",
+        json={"reason": "Correction", "expected_revisions": revisions, "moves": [{
+            "run_id": run_id, "expected_home_experiment_id": source,
+            "experiment_id": destination, "unit": unit,
+        }]},
+    )
+
+    for response in (bound, moved):
+        assert response.status_code == 422, response.text
+        assert response.json()["detail"]["code"] == "idempotency_key_required"
+    assert _counts(engine) == counts
+    with Session(engine) as db:
+        units = db.query(ExperimentDesignUnit).filter(
+            ExperimentDesignUnit.experiment_id.in_([source, destination])
+        )
+        assert units.count() == 0
 
 
 def test_move_preconditions_rollback_privacy_and_live_replay(planning):

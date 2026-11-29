@@ -222,7 +222,12 @@ def record_failure(op, request, response, cls):
         return output
 
 
-def check_case(case, client, *, invalid_body=False, known=(), prepare=None):
+def check_case(case, client, *, invalid_body=False, known=(), not_found=None, prepare=None):
+    """Send the case and fail on any conformance defect that ``known`` does not excuse.
+
+    ``not_found`` decides whether the request names a missing or hidden target. When it is
+    given, a 404 conforms only for such a request, whether or not the route declares 404.
+    """
     if prepare is not None:
         prepare(case, client)
     if invalid_body:
@@ -253,11 +258,17 @@ def check_case(case, client, *, invalid_body=False, known=(), prepare=None):
             failures.append((cls, str(error)))
     definition = case.operation.responses.find_by_status_code(response.status_code)
     if definition is not None:
-        missing = [name for name, _ in definition.headers.items() if name not in response.headers]
+        missing = [name for name, header in definition.headers.items()
+                   if header.is_required and name not in response.headers]
         if missing:
             failures.append(("header-schema", f"Missing declared response headers: {missing}"))
     if invalid_body and 200 <= response.status_code < 300 and body_is_invalid(case, response):
         failures.append(("accepts-invalid", "Schema-invalid request body accepted with 2xx"))
+    if not_found is not None and response.status_code == 404:
+        if not_found(case, response):
+            failures = [(cls, message) for cls, message in failures if cls != "undeclared-status"]
+        elif not any(cls == "undeclared-status" for cls, _ in failures):
+            failures.append(("undeclared-status", "404 for a request that names no missing target"))
     failures = [(cls, message) for cls, message in failures
                 if not any(expected == cls and predicate(case, response)
                            for expected, predicate in known)]

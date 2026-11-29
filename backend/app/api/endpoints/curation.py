@@ -14,7 +14,7 @@ from app.api.command_routes import command_receipt, run_scoped_command
 from app.api.curation_responses import action_response, mutation_response, replayed_response
 from app.api.endpoints.data import visible_run
 from app.api.ingestion_queue import refuse_active_generation, run_queue_command
-from app.api.refusals import coded_refusal, coded_validation_responses, refusal_responses
+from app.api.refusals import TEXT, coded_refusal, coded_validation_responses, refusal_responses
 from app.core.authorization import (
     active_workspace,
     require_workspace_scientist,
@@ -79,7 +79,7 @@ def _correction_service(
     return CorrectionService(db, workspace_id=active_workspace(actor).id)
 
 
-def _run_curation_command(
+def _run_curation_command[ActionT: CurationActionResponse](
     request: Request,
     response: Response,
     db: Session,
@@ -87,12 +87,12 @@ def _run_curation_command(
     key: str,
     operation: str,
     payload: BaseModel,
-    write: Callable[[CommandContext], CurationActionResponse],
+    write: Callable[[CommandContext], ActionT],
     *,
     path: dict[str, str] | None = None,
-) -> CurationActionResponse:
+) -> ActionT | CurationMutationResponse:
     """Stage one correction under the scoped command's lock, live authority and receipt."""
-    written: list[CurationActionResponse] = []
+    written: list[ActionT] = []
 
     def handler(context: CommandContext) -> CommandResult:
         written.append(write(context))
@@ -116,12 +116,12 @@ def _run_curation_command(
     return _curation_answer(db, response, outcome, written)
 
 
-def _curation_answer(
+def _curation_answer[ActionT: CurationActionResponse](
     db: Session,
     response: Response,
     outcome: CommandOutcome,
-    written: list[CurationActionResponse],
-) -> CurationActionResponse:
+    written: list[ActionT],
+) -> ActionT | CurationMutationResponse:
     """Answer a committed correction, or a replayed one as it now stands."""
     apply_receipt_headers(response, outcome.receipt, replayed=outcome.replayed)
     if outcome.replayed:
@@ -219,7 +219,7 @@ def mark_measurements_invalid(
     key: str = Depends(require_idempotency_key),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
-):
+) -> CurationMutationResponse:
     """Mark stored points as invalid through CorrectionService."""
     return _run_curation_command(
         request, response, db, actor, key, "curation.mark_invalid", payload,
@@ -245,7 +245,7 @@ def mark_measurements_suspect(
     key: str = Depends(require_idempotency_key),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
-):
+) -> CurationMutationResponse:
     """Mark stored points as suspect through CorrectionService."""
     return _run_curation_command(
         request, response, db, actor, key, "curation.mark_suspect", payload,
@@ -271,7 +271,7 @@ def restore_measurement_quality(
     key: str = Depends(require_idempotency_key),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
-):
+) -> CurationMutationResponse:
     """Restore stored points to good quality through CorrectionService."""
     return _run_curation_command(
         request, response, db, actor, key, "curation.restore_quality", payload,
@@ -297,7 +297,7 @@ def add_deviation_note(
     key: str = Depends(require_idempotency_key),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
-):
+) -> CurationActionResponse:
     """Record a ledger-only deviation note through CorrectionService."""
     return _run_curation_command(
         request, response, db, actor, key, "curation.deviation_note", payload,
@@ -321,7 +321,7 @@ def add_deviation_note(
             "The point's metric or unit is not the one the request names, or the key was reused",
             coded_refusal(
                 "point_channel_changed",
-                message={"type": "string"},
+                message=TEXT,
                 measurement_type_id={"type": "string", "format": "uuid"},
                 unit={"type": ["string", "null"]},
             ),
@@ -338,7 +338,7 @@ def edit_measurement_value(
     key: str = Depends(require_idempotency_key),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
-):
+) -> CurationMutationResponse:
     """Edit the value of one stored point through CorrectionService."""
     return _run_curation_command(
         request, response, db, actor, key, "curation.edit_value", payload,
@@ -368,7 +368,7 @@ def remap_metric_mapping(
     key: str = Depends(require_idempotency_key),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
-):
+) -> CurationJobReceiptRead:
     """Queue the remap of one persisted metric mapping."""
     return _remap_command(
         request, response, db, actor, key, "curation.remap_mapping", payload,
@@ -393,7 +393,7 @@ def remap_data_source_column_metric(
     key: str = Depends(require_idempotency_key),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
-):
+) -> CurationJobReceiptRead:
     """Queue the remap of the metric mapping for one data-source column."""
     return _remap_command(
         request, response, db, actor, key, "curation.remap_column", payload,
@@ -419,10 +419,10 @@ def reverse_curation_action(
     key: str = Depends(require_idempotency_key),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
-):
+) -> CurationMutationResponse | CurationJobReceiptRead:
     """Reverse a prior correction, or queue the job that reverses a remap."""
     service = _correction_service(db, actor)
-    written: list[CurationActionResponse] = []
+    written: list[CurationMutationResponse] = []
 
     def handler(context: CommandContext) -> CommandResult:
         action = service.load_action(action_id)
@@ -468,7 +468,7 @@ def list_run_curation_actions(
     offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> CurationActionListResponse:
     """List curation actions affecting the points of one run."""
     run = visible_run(db, actor, str(run_id))
 
@@ -511,7 +511,7 @@ def list_run_curation_metrics(
     run_id: str,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> CurationMetricListResponse:
     """List the run's metrics that hold stored points, with each one's point count."""
     run = visible_run(db, actor, run_id)
     timed_points = func.sum(

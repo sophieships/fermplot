@@ -87,8 +87,7 @@ vi.mock('@/providers/auth-provider', () => ({
 
 import { SelectionToolbar } from '@/features/runs/components/selection-toolbar';
 import { RunStatus } from '@/lib/run-status';
-import { runsAPI } from '@/lib/api/endpoints/runs';
-import type { RunListItem } from '@/lib/validation/runs.schema';
+import { runsAPI, type RunListItem } from '@/lib/api/endpoints/runs';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
 
@@ -140,6 +139,13 @@ describe('SelectionToolbar — Compare entry point', () => {
 
 function runSummary(overrides: Partial<RunListItem> = {}): RunListItem {
   return {
+    timezone: null,
+    origin_ts_utc: null,
+    origin_kind: null,
+    run_start_ts_utc: null,
+    run_end_ts_utc: null,
+    experiment_id: null,
+    duration_hours: null,
     id: 'run-1',
     experiment_name: null,
     name: 'Run A',
@@ -195,6 +201,10 @@ describe('Run detail Compare button', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(runsAPI.get).mockResolvedValue({
+      server_release: null,
+      duration_hours: null,
+      organism: null,
+      strain: null,
       id: 'run-42',
       name: 'Test Run',
       status: RunStatus.COMPLETED,
@@ -210,7 +220,7 @@ describe('Run detail Compare button', () => {
       updated_at: '2026-01-01T00:00:00Z',
       experiment_id: null,
       description: null,
-      run_metadata: {},
+      metadata: {},
     });
   });
 
@@ -220,6 +230,10 @@ describe('Run detail Compare button', () => {
     const longExperimentId = 'experimentwithaverylongunbrokenidentifierthatmustnotwidenthepage';
     const longMetadataKey = 'sourcefilewithaverylongunbrokenmetadatakeythatmustwraponnarrowscreens';
     vi.mocked(runsAPI.get).mockResolvedValue({
+      server_release: null,
+      duration_hours: null,
+      organism: null,
+      strain: null,
       id: 'run-42',
       name: longRunName,
       status: RunStatus.COMPLETED,
@@ -235,7 +249,7 @@ describe('Run detail Compare button', () => {
       updated_at: '2026-01-01T00:00:00Z',
       experiment_id: longExperimentId,
       description: null,
-      run_metadata: {
+      metadata: {
         [longMetadataKey]: 'syntheticfermentationdataexportwithanextralongnameandnonaturalbreakcsv',
       },
     });

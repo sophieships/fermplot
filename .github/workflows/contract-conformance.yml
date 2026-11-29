@@ -1,6 +1,9 @@
 name: Contract conformance
 
 on:
+  pull_request:
+    paths:
+      - .github/workflows/contract-conformance.yml
   schedule:
     - cron: '23 3 * * *'
   workflow_dispatch:
@@ -15,7 +18,12 @@ concurrency:
 jobs:
   sweep:
     name: Golden OpenAPI conformance sweep
-    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-full"]') }}
+    runs-on: >-
+      ${{ (vars.CI_HOSTED == 'true' ||
+           (github.event_name == 'pull_request' &&
+            (github.event.pull_request.user.login == 'dependabot[bot]' ||
+             github.event.pull_request.head.repo.full_name != github.repository)))
+          && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-full"]') }}
     timeout-minutes: 90
     services:
       postgres:
@@ -36,7 +44,6 @@ jobs:
           --health-retries 30
     env:
       CONTRACT_EXAMPLES: "100"
-      CI_INTEGRATION_WORKERS: ${{ vars.CI_HOSTED == 'true' && '2' || '4' }}
     outputs:
       failed: ${{ steps.failures.outputs.failed }}
     defaults:
@@ -44,13 +51,13 @@ jobs:
         shell: bash
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       - name: Toolchain
         uses: ./.github/actions/toolchain
 
       - name: Backend environment
-        run: make backend-env
+        run: make backend-env BACKEND_GROUPS="--group test"
 
       - name: Relax durability on the disposable Postgres service
         env:
@@ -63,9 +70,10 @@ jobs:
 
       - name: Run the conformance sweep
         env:
+          CI_INTEGRATION_WORKERS: ${{ runner.environment == 'github-hosted' && '2' || '4' }}
           TEST_DATABASE_URL: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@localhost:${{ job.services.postgres.ports['5432'] }}/fermplot_test
           TEST_MIGRATION_DATABASE_URL: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@localhost:${{ job.services.postgres.ports['5432'] }}/fermplot_test
-        run: make test-contract-conformance 2>&1 | tee "$RUNNER_TEMP/sweep.log"
+        run: make test-contract-conformance BACKEND_GROUPS="--group test" 2>&1 | tee "$RUNNER_TEMP/sweep.log"
 
       - name: List the failing tests
         id: failures
@@ -81,7 +89,7 @@ jobs:
 
       - name: Upload the repro files
         if: failure()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: contract-conformance-${{ github.run_id }}
           path: backend/.contract-conformance/
@@ -92,14 +100,14 @@ jobs:
   report:
     name: Track the sweep in an issue
     needs: sweep
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && github.event_name != 'pull_request' }}
     runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted"]') }}
     timeout-minutes: 5
     permissions:
       issues: write
     steps:
       - name: Open, update or close the contract-conformance issue
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           RESULT: ${{ needs.sweep.result }}
           FAILED: ${{ needs.sweep.outputs.failed }}

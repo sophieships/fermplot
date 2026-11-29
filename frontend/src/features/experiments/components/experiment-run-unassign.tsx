@@ -17,7 +17,7 @@ import {
   type ExecutionUnassign,
 } from '@/lib/validation/experiment-membership.schema';
 import type { Experiment } from '@/lib/validation/experiments.schema';
-import type { RunSummary } from '@/lib/validation/runs.schema';
+import type { RunSummary } from '@/lib/api/endpoints/runs';
 import { readMembershipReview, type MembershipReview } from '../hooks/use-binding-reads';
 import { useStudyCommand } from '../hooks/use-study-command';
 import { runBindingLabel } from '../lib/binding-drafts';

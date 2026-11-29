@@ -4,8 +4,12 @@ import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
 import { acquisitionNameSuffixes, withSuffix } from '@/lib/series-identity';
 import { formatMetricLabel, metricNameWithoutUnit } from '@/lib/units';
 import type { AxisId, PlotLayout } from '@/lib/validation/plot-layout.schema';
-import type { RunDataResponse, RunDataVariable } from '@/lib/validation/runs.schema';
-import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
+import type {
+  RunAssayResult,
+  RunDataResponse,
+  RunDataVariable,
+} from '@/lib/api/endpoints/runs';
+import type { SampleRead } from '@/lib/validation/samples.schema';
 import {
   ASSAY_GOOD_MARKER_PX,
   censoredAssaySeries,
@@ -61,7 +65,7 @@ export function isFlaggedScatterSeries(entry: RunChartSeries): entry is RunFlagg
 export type RunFlaggedScatterSeries = FlaggedMarkerSeries & { yAxisIndex: number };
 
 export interface RunAssayOverlay {
-  results: AssayResultRead[];
+  results: RunAssayResult[];
   samples: SampleRead[];
 }
 

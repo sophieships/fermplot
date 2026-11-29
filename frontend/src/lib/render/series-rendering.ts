@@ -12,7 +12,7 @@ import type {
   ProcessPhase,
   RunComparisonMissingReason,
   RunEventSummary,
-} from '@/lib/validation/runs.schema';
+} from '@/lib/api/endpoints/runs';
 import type {
   RenderChart,
   RenderChartSeries,

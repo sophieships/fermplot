@@ -247,32 +247,32 @@ def test_an_edit_is_checked_against_the_stored_half_of_the_pair(client):
 def test_create_stores_the_classification_and_an_edit_records_the_old_values(client):
     created = client.post(
         "/api/metrics",
-        json={"display_name": "Qk Xylose", "quantity_kind": "concentration", "species": "xylose"},
+        json={"display_name": "Qk Lactose", "quantity_kind": "concentration", "species": "lactose"},
     )
     assert created.status_code == 201, created.text
     assert (created.json()["quantity_kind"], created.json()["species"]) == (
-        "concentration", "xylose"
+        "concentration", "lactose"
     )
 
     edited = client.put(
-        "/api/metrics/qk_xylose",
-        json={"quantity_kind": "cumulative_amount_delivered", "species": "xylose_feed"},
+        "/api/metrics/qk_lactose",
+        json={"quantity_kind": "cumulative_amount_delivered", "species": "glucose"},
     )
-    cleared = client.put("/api/metrics/qk_xylose", json={"quantity_kind": None, "species": None})
+    cleared = client.put("/api/metrics/qk_lactose", json={"quantity_kind": None, "species": None})
 
     assert edited.status_code == 200, edited.text
     assert (edited.json()["version"], edited.json()["quantity_kind"], edited.json()["species"]) == (
-        2, "cumulative_amount_delivered", "xylose_feed"
+        2, "cumulative_amount_delivered", "glucose"
     )
     assert (cleared.json()["version"], cleared.json()["quantity_kind"]) == (3, None)
-    history = client.get("/api/metrics/qk_xylose/history")
+    history = client.get("/api/metrics/qk_lactose/history")
     assert history.status_code == 200, history.text
     assert sorted(
         (entry["version"], entry["snapshot"]["quantity_kind"], entry["snapshot"]["species"])
         for entry in history.json()
     ) == [
-        (1, "concentration", "xylose"),
-        (2, "cumulative_amount_delivered", "xylose_feed"),
+        (1, "concentration", "lactose"),
+        (2, "cumulative_amount_delivered", "glucose"),
     ]
 
 
@@ -295,7 +295,8 @@ def test_every_column_the_synthetic_generator_emits_resolves_to_a_seeded_metric(
         {
             column
             for model_key, simulate in SIMULATORS.items()
-            for group in simulate(RunRecipe(model_key=model_key)).series_groups
+            # Each family declares its columns up front; a coarse step only shortens the run.
+            for group in simulate(RunRecipe(model_key=model_key, dt_h=0.5)).series_groups
             for column in group["metrics"]
         }
     )

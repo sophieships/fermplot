@@ -11,12 +11,13 @@ import {
   seriesCanUseRunAnnotations,
   seriesCoordinateKey,
   seriesCoordinateLabel,
+  type SeriesDescriptor,
 } from '@/lib/series-identity';
 import { nearestTemporalObservation, temporalToleranceHours } from '@/lib/temporal-nearest';
 import { formatUnitSymbol, metricNameWithoutUnit } from '@/lib/units';
 import type { Quality } from '@/lib/validation/common.schema';
-import type { RunComparisonResponse, RunComparisonSeries } from '@/lib/validation/runs.schema';
-import type { ObservationOrigin, SeriesDescriptor } from '@/lib/validation/series.schema';
+import type { RunComparisonResponse, RunComparisonSeries } from '@/lib/api/endpoints/runs';
+import type { ObservationOrigin } from '@/lib/validation/series.schema';
 import type { UnitReconciliation } from '../hooks/use-comparison-params';
 import type { RunStyle } from './run-color-slots';
 

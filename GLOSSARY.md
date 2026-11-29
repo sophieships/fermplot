@@ -29,6 +29,14 @@ One fermentation in one vessel. A run belongs to one workspace. It belongs to on
 or to no study.
 _Avoid_: experiment, batch, trial
 
+**Organism**:
+The taxonomic species that a run grew. The shared organism catalog gives its code,
+scientific name and NCBI Taxonomy ID. Use that ID to join published data to an organism.
+
+**Strain**:
+Free text for a strain or cell line within a run's organism. A run needs an organism
+before it can name a strain. Example: Cricetulus griseus with the strain `CHO-K1`.
+
 **Time origin**:
 The moment that is 0 h for a run. fermPlot counts the elapsed time of all the data of the
 run from it. Example: inoculation at 09:40 is 0 h, so a reading at 21:40 is at 12 h. A
@@ -245,6 +253,60 @@ whether an admin archived the run. It does not describe the fermentation.
   person cannot add it to the design of a study. A scientist can restore it.
 - `running`: no run has this status. fermPlot reserves it for data that arrives during
   the fermentation.
+
+## Species balances
+
+**Species**:
+What a balance counts, such as glucose, ethanol or biomass. A metric that reports an
+amount can name the species it measures.
+
+**Ingredient**:
+What a lab weighs out, such as ammonium sulfate. One mole of ammonium sulfate gives two
+moles of ammonium. Closure counts an unassayed ingredient as used up if the cells use it.
+
+**Composition**:
+A formula with its charge and, for an empirical formula, its ash fraction. A molecular
+formula uses whole counts and `·`, `*` or `.` between parts, such as the water of a hydrate.
+An empirical formula uses decimal counts per carbon mole. Without a formula, a composition
+can give **element fractions**, such as grams of carbon or nitrogen per gram of ingredient.
+The **ash fraction** is the share of dry mass the formula does not describe.
+
+**Degree of reduction**:
+The moles of electrons one mole gives up on oxidation to CO2, H2O, NH3, phosphate and
+sulfate. For those elements it is `4C + H - 2O - 3N + 5P + 6S - charge`. K, Na, Mg, Ca and
+Cl contribute by their fixed valence. Element fractions and formulas with other elements
+have no degree of reduction here.
+
+**Solution**:
+A liquid a lab makes for a run, such as a medium, feed, base or inoculum.
+
+**Addition**:
+A quantity that enters the vessel at a stated time. A balance takes the mass of each
+species in the addition, such as the glucose in a bolus.
+
+**Calibration**:
+A conversion from optical density to dry cell weight for one lab and instrument.
+
+**Species balance**:
+An account of one species over an interval. The terms are the amounts at the start and
+end and the amounts delivered, withdrawn in samples or removed by another route.
+
+**Closure**:
+What stayed in the vessel and what left it, divided by what went in. For carbon, nitrogen
+or electrons, each species contributes its share of that quantity. Electron closure counts
+net oxygen uptake with what left, at four moles of electrons per mole of oxygen.
+A result near one means the totals agree for the terms counted.
+
+**Broth** and **liquid**:
+Broth is the liquid and cells in the vessel, excluding gas. Liquid is the cell-free part.
+The **liquid fraction** is the liters of liquid per liter of broth, above zero and at most
+one. Multiply a liquid-basis concentration by this fraction to get a broth-basis value.
+
+**Working volume** and **gas hold-up**:
+Working volume is the broth volume. Its series names its source, such as a probe, mass
+over density, a controller, or a reconstruction from additions and withdrawals.
+Gas hold-up is the gas share of the aerated volume. Gas raises the measured level.
+_Avoid_ for working volume: level, fill volume
 
 ## Studies
 

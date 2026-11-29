@@ -50,39 +50,12 @@ def lane_world(series_study, authed_client, ids, request):
     return build
 
 
-def _known_error(case, response):
-    if response.status_code != 422:
-        return False
-    payload = response.json()
-    if set(payload) != {"detail"} or not isinstance(payload["detail"], str):
-        return False
-    detail = payload["detail"]
-    key = operation_key(case.operation)
-    if key in {
-        "GET /api/runs/{run_id}/samples", "GET /api/runs/{run_id}/assay-results",
-    } and detail == "after_id requires cursor pagination":
-        return bool((case.query or {}).get("after_id"))
-    if key == "POST /api/samples/{sample_id}/assay-results":
-        return (isinstance(case.body, dict)
-                and detail == f"Unknown measurement type code: {case.body.get('measurement_type_code')}")
-    if key == "GET /api/runs/{run_id}/assay-results":
-        return (detail == "quality filter must include at least one of good, suspect, bad"
-                or detail.startswith("quality must be one of: "))
-    return False
-
-
 def _not_found(case, response, identifiers):
     if response.status_code != 404 or response.json() != {"detail": {"code": "not_found"}}:
         return False
     return (operation_key(case.operation) in {operation_key(op) for op in OPERATIONS if op.path_parameters}
             and any(value == identifiers[name][1]
                     for name, value in (case.path_parameters or {}).items()))
-
-
-def _duplicate_sample(case, response):
-    return (operation_key(case.operation) == "POST /api/runs/{run_id}/samples"
-            and response.status_code == 409
-            and response.json().get("detail", {}).get("code") == "sample_code_exists")
 
 
 def _sample_time_source_length(case, response):
@@ -96,8 +69,6 @@ def _sample_time_source_length(case, response):
 KNOWN = (
     ("server-error", _sample_time_source_length),
     ("undeclared-status", _sample_time_source_length),
-    ("body-schema", _known_error),
-    ("undeclared-status", _duplicate_sample),
 )
 
 
@@ -107,7 +78,9 @@ def test_samples_analysis(operation, lane_world):
     """Exercise schema-valid, schema-invalid and missing-resource requests."""
     client, headers, identifiers = lane_world(operation)
 
-    known = (*KNOWN, ("undeclared-status", lambda case, response: _not_found(case, response, identifiers)))
+
+    def not_found(case, response):
+        return _not_found(case, response, identifiers)
 
     def prepare(case, client):
         case.headers = {**(case.headers or {}), "Idempotency-Key": str(uuid4())}
@@ -115,17 +88,17 @@ def test_samples_analysis(operation, lane_world):
     @settings
     @given(case=cases(operation, identifiers, headers=headers))
     def valid(case):
-        check_case(case, client, known=known, prepare=prepare)
+        check_case(case, client, known=KNOWN, not_found=not_found, prepare=prepare)
 
     @settings
     @given(case=cases(operation, identifiers, missing=True, headers=headers))
     def missing(case):
-        check_case(case, client, known=known, prepare=prepare)
+        check_case(case, client, known=KNOWN, not_found=not_found, prepare=prepare)
 
     @settings
     @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
     def invalid(case):
-        check_case(case, client, invalid_body=True, known=known, prepare=prepare)
+        check_case(case, client, invalid_body=True, known=KNOWN, not_found=not_found, prepare=prepare)
 
     valid()
     if operation.path_parameters:
@@ -173,30 +146,13 @@ NUL_LOCATIONS = {
     "sample-name-nul": ("body", "sample_name"),
     "sample-metadata-key-nul": ("body", "metadata", "\x00"),
 }
-PIN_REASONS = {
-    'assay-cursor-error': "contract-conformance body-schema: #1621",
-    'sample-cursor-error': "contract-conformance body-schema: #1627",
-    'assay-quality-error': "contract-conformance body-schema: #1621",
-    'assay-metric-error': "contract-conformance body-schema: #1625",
-    'duplicate-sample': "contract-conformance undeclared-status: #1626",
-    'missing-get_analysis_run_api_analysis_runs__analysis_run_id__get': "contract-conformance undeclared-status: #1620",
-    'missing-list_run_assay_results_api_runs__run_id__assay_results_get': "contract-conformance undeclared-status: #1629",
-    'missing-list_run_samples_api_runs__run_id__samples_get': "contract-conformance undeclared-status: #1629",
-    'missing-create_run_sample_api_runs__run_id__samples_post': "contract-conformance undeclared-status: #1632",
-    'missing-get_sample_api_samples__sample_id__get': "contract-conformance undeclared-status: #1630",
-    'missing-list_sample_assay_results_api_samples__sample_id__assay_results_get': "contract-conformance undeclared-status: #1630",
-    'missing-create_assay_result_api_samples__sample_id__assay_results_post': "contract-conformance undeclared-status: #1631",
-}
 
 
 @pytest.mark.parametrize("pin,key,query,body", [
-    pytest.param(*case, id=case[0],
-                 marks=pytest.mark.xfail(strict=True, reason=PIN_REASONS[case[0]])
-                 if case[0] in PIN_REASONS else ())
-    for case in PIN_CASES
+    pytest.param(*case, id=case[0]) for case in PIN_CASES
 ])
 def test_pin_samples_analysis(pin, key, query, body, lane_world):
-    """Pin one minimized response-contract defect without a broad exclusion."""
+    """Check one minimized request against the contract and its literal answer."""
     operation = next(op for op in OPERATIONS if operation_key(op) == key)
     client, headers, identifiers = lane_world(operation)
     path_parameters = {parameter.name: identifiers[parameter.name][int(pin.startswith("missing-"))]
@@ -216,3 +172,10 @@ def test_pin_samples_analysis(pin, key, query, body, lane_world):
     elif pin.endswith("offset-overflow"):
         assert response.status_code == 422
         assert response.json()["detail"][0]["loc"] == ["query", "offset"]
+    elif pin.startswith("missing-"):
+        assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
+    elif pin == "duplicate-sample":
+        assert (response.status_code, response.json()) == (409, {"detail": {
+            "code": "sample_code_exists", "message": "Sample code 'S-1' already exists for this run",
+            "sample_code": "S-1",
+        }})

@@ -39,6 +39,7 @@ def _duplicate_visibility(
     "/experiments/{experiment_id}/duplicate",
     response_model=CommandReceiptRead,
     operation_id="duplicate_experiment",
+    status_code=201,
     dependencies=[Depends(_duplicate_visibility), Depends(require_workspace_scientist)],
 )
 @limiter.limit(DATA_LIMIT)
@@ -51,7 +52,7 @@ def post_duplicate(
     if_match: str | None = Header(None, alias="If-Match"),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
-):
+) -> CommandReceiptRead:
     """Create a fresh planned follow-up from selected source planning rows."""
     values = body.model_dump(mode="json")
     return experiment_command_response(

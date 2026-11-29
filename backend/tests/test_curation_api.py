@@ -212,8 +212,10 @@ def test_edit_value_endpoint_requires_a_numeric_value(curation_client):
 
 @pytest.mark.parametrize("error,status,detail", [
     (CurationNotFoundError("CurationAction", "a-1"), 404, {"code": "not_found"}),
-    (CurationConflictError("already reversed"), 409, "already reversed"),
-    (CurationValidationError("nothing to reverse"), 422, "nothing to reverse"),
+    (CurationConflictError("already reversed", "curation_action_not_applied"), 409,
+     {"code": "curation_action_not_applied", "message": "already reversed"}),
+    (CurationValidationError("nothing to reverse"), 422,
+     {"code": "invalid_curation_request", "message": "nothing to reverse"}),
 ])
 @pytest.mark.integration
 def test_reverse_endpoint_answers_each_curation_refusal(scoped_curation_client, monkeypatch,

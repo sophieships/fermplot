@@ -60,7 +60,7 @@ def _known(mode):
         return (mode == "disabled" and case.operation in SESSION_OPERATIONS
                 and _detail(response, 503, {"code": "session_login_unavailable"}))
     return (("body-schema", _workspace_error), ("body-schema", _password_policy),
-            ("server-error", disabled_session), ("undeclared-status", disabled_session))
+            ("server-error", disabled_session))
 
 
 def _session_context(engine, user_id):
@@ -145,10 +145,9 @@ def test_auth(operation, mode, auth_world, api_client, monkeypatch):
         invalid()
 
 
-@pytest.mark.xfail(strict=True, reason="#1562: disabled session endpoint returns undeclared 503")
 @pytest.mark.parametrize("operation", [registered(op) for op in SESSION_OPERATIONS])
-def test_pin_disabled_session(operation, auth_world, api_client, monkeypatch):
-    """Disabled mode returns an undeclared service error for session endpoints."""
+def test_disabled_session_answers_its_declared_503(operation, auth_world, api_client, monkeypatch):
+    """With sign-in off, a session operation answers its declared 503 session_login_unavailable."""
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("ENV", "development")
     bodies = {
@@ -162,10 +161,13 @@ def test_pin_disabled_session(operation, auth_world, api_client, monkeypatch):
         kwargs.update(body=bodies[operation.path], media_type="application/json")
     if operation.method == "get":
         kwargs["query"] = {"token": "0"}
-    check_case(operation.Case(**kwargs), api_client(raise_server_exceptions=False))
+    response = check_case(operation.Case(**kwargs), api_client(raise_server_exceptions=False),
+                          known=_known("disabled"))
+
+    assert (response.status_code, response.json()) == (
+        503, {"detail": {"code": "session_login_unavailable"}})
 
 
-@pytest.mark.xfail(strict=True, reason="#1563: password policy detail is an object")
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS
                                       if op.method == "post" and op.path in {
                                           "/api/auth/accept-invite", "/api/auth/password-reset"}])
@@ -176,7 +178,6 @@ def test_pin_password_policy(operation, auth_world, api_client):
     check_case(case, api_client(raise_server_exceptions=False))
 
 
-@pytest.mark.xfail(strict=True, reason="#1555: malformed workspace selector detail is an object")
 @pytest.mark.parametrize("mode", ["jwt", "disabled"])
 def test_pin_workspace_selector(mode, auth_world, api_client, monkeypatch):
     """An authenticated me request with an invalid selector has an incompatible 422 body."""

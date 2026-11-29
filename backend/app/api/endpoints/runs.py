@@ -1,7 +1,8 @@
 """Endpoints for run-centric data access."""
 
 import logging
-from typing import Annotated, cast
+from datetime import datetime
+from typing import Annotated, Protocol, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
@@ -10,9 +11,11 @@ from sqlalchemy import (
     union_all,
 )
 from sqlalchemy.orm import Session
+from starlette.types import Receive, Scope, Send
 
 from app.api.admission import demo_preparation
 from app.api.run_discovery import run_discovery_filters
+from app.kernel.refusals import Refusal, RefusalKind
 from app.kernel.wire import NO_STORE
 from app.services.scientific_catalog import (
     read_catalog_epoch,
@@ -31,23 +34,27 @@ from app.core.authorization import (
 from app.api.command_routes import run_command
 from app.api.endpoints.samples import HOURS_DISAGREE
 from app.api.refusals import (
+    TEXT,
     coded_refusal,
     coded_validation_responses,
     refusal_responses,
     validation_responses,
 )
-from app.core.commands import require_idempotency_key
+from app.core.commands import optional_idempotency_key, require_idempotency_key
 from app.core.digests import ASCII_COMPACT, canonical_digest, sha256_hex
 from app.core.elapsed import INVALID_RUN_FILTER, validate_hour_window
+from app.core.metric_filter import normalize_metric_filter
 from app.core.performance import performance_phase
+from app.core.release import running_release
 from app.core.quality import (
     DEFAULT_QUALITY_FILTER,
     MeasurementQuality,
     normalize_quality_filter,
-    parse_quality_filter,
+    requested_quality_filter,
 )
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
+from app.core.run_status import RunStatusValue
 from app.db.database import (
     get_db,
     get_scientific_db,
@@ -55,6 +62,7 @@ from app.db.database import (
     ScientificReadUnavailable,
 )
 from app.models.domain import (
+    Organism,
     ProcessPhase,
     Run,
     RunEvent,
@@ -90,6 +98,7 @@ from app.schemas.runs import (
     RunFacetsResponse,
     RunListItem,
     RunListResponse,
+    RunOriginKind,
     RunSortField,
     RunSortOrder,
     RunSummary,
@@ -112,9 +121,9 @@ from app.services.series_queries import (
     process_phase_read,
     read_cohort_events,
     resolve_series_scope,
-    run_detail_read,
     run_event_summary,
 )
+from app.services.run_detail import run_detail_read
 from app.services.run_commands import (
     INVALID_PROCESS_PHASE,
     archive_run as archive_run_command,
@@ -147,17 +156,20 @@ from app.services.run_discovery import (
     run_sort_criteria,
     run_summary_query,
 )
-from app.services.run_summaries import parse_summary_columns, summarize_runs
+from app.services.run_summaries import (
+    parse_summary_columns,
+    summarize_runs,
+    summary_request_refusal,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 RUN_DATA_PRIVATE_VARY = "Authorization, Cookie, X-Workspace-ID"
 RUN_DATA_IMMUTABLE_CACHE_CONTROL = "private, max-age=31536000, immutable"
 RUN_DETAIL_CACHE_CONTROL = "private, no-cache"
-_TEXT: dict[str, object] = {"type": "string"}
-_FILTER_REFUSED = coded_validation_responses(INVALID_RUN_FILTER, message=_TEXT)
+_FILTER_REFUSED = coded_validation_responses(INVALID_RUN_FILTER, message=TEXT)
 _PHASE_REFUSED = validation_responses(
-    coded_refusal(INVALID_PROCESS_PHASE, message=_TEXT), HOURS_DISAGREE
+    coded_refusal(INVALID_PROCESS_PHASE, message=TEXT), HOURS_DISAGREE
 )
 STRICT_COMPATIBILITY_WARNING_CODES = {
     AnalysisWarningCode.UNIT_MISMATCH.value,
@@ -170,11 +182,38 @@ STRICT_COMPATIBILITY_WARNING_CODES = {
 }
 
 
-def _run_list_item_from_row(row) -> RunListItem:
+class _RunListRow(Protocol):
+    id: UUID
+    name: str
+    status: str
+    data_revision: int
+    timezone: str | None
+    origin_ts_utc: datetime | None
+    origin_kind: RunOriginKind | None
+    run_start_ts_utc: datetime | None
+    run_end_ts_utc: datetime | None
+    created_at: datetime
+    experiment_id: UUID | None
+    experiment_name: str | None
+    program: str | None
+    site: str | None
+    scale_l: float | None
+    organism: str | None
+    product: str | None
+    model_key: str | None
+    operation_mode: str | None
+    anomaly_profile: str | None
+    campaign: str | None
+    seed: int | None
+    tags: list[str] | None
+    duration_hours: float | None
+
+
+def _run_list_item_from_row(row: _RunListRow) -> RunListItem:
     return RunListItem(
         id=str(row.id),
         name=row.name,
-        status=row.status,
+        status=cast(RunStatusValue, row.status),
         data_revision=row.data_revision,
         timezone=row.timezone,
         origin_ts_utc=row.origin_ts_utc,
@@ -220,6 +259,7 @@ def _run_summary_from_model(run: Run) -> RunSummary:
             else None
             for field in DISCOVERY_STRING_FIELDS
         },
+        organism=None if run.organism is None else run.organism.scientific_name,
         scale_l=(
             value
             if isinstance((value := metadata.get("scale_l")), int | float)
@@ -284,7 +324,7 @@ def list_runs(
     offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> RunListResponse:
     """List workspace runs with server-side discovery filters, ordering and pagination."""
     with performance_phase("db_fetch") as phase:
         total_query = apply_run_discovery_filters(
@@ -333,14 +373,15 @@ def list_run_facets(
     filters: RunDiscoveryFilters = Depends(run_discovery_filters),
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> RunFacetsResponse:
     """Return bounded workspace-local facets for the current run filters."""
     filtered_query = apply_run_discovery_filters(
         scope_workspace_query(
             db.query(
                 Run.id.label("id"),
                 Run.run_metadata.label("metadata"),
-            ),
+                Organism.scientific_name.label("organism"),
+            ).outerjoin(Organism, Organism.code == Run.organism_code),
             Run.workspace_id,
             actor,
         ),
@@ -397,17 +438,14 @@ def get_run_summaries(
     ),
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db),
-):
+) -> RunSummaryResponse:
     """Summarise one page of runs: quality counts, a headline trend and metric columns.
 
     Runs the caller cannot see are omitted, not reported: a hidden run and a missing run
     must be indistinguishable, and a per-run 404 inside a batch would distinguish them.
     """
     if len(ids) > MAX_SUMMARY_RUNS:
-        raise HTTPException(
-            status_code=422,
-            detail=f"at most {MAX_SUMMARY_RUNS} run ids per request",
-        )
+        raise summary_request_refusal(f"at most {MAX_SUMMARY_RUNS} run ids per request")
     requested = parse_summary_columns(columns)
     candidates = [code.strip() for code in (sparkline or "").split(",") if code.strip()]
 
@@ -435,7 +473,7 @@ def compare_runs(
     comparison: RunComparisonRequest,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db, scope="function"),
-):
+) -> RunComparisonResponse:
     """Compare persisted sparse time-series measurements across runs."""
     with performance_phase("db_fetch") as phase:
         scope = resolve_series_scope(
@@ -515,12 +553,10 @@ def compare_runs(
             warning for warning in warnings if warning.code in STRICT_COMPATIBILITY_WARNING_CODES
         ]
         if strict_warnings:
-            raise HTTPException(
-                status_code=422,
-                detail={
-                    "message": "Comparison compatibility check failed",
-                    "warnings": [warning.model_dump(mode="json") for warning in strict_warnings],
-                },
+            raise Refusal(
+                RefusalKind.INVALID, "comparison_incompatible",
+                message="Comparison compatibility check failed",
+                warnings=[warning.model_dump(mode="json") for warning in strict_warnings],
             )
 
     with performance_phase("db_fetch"):
@@ -609,14 +645,16 @@ def get_run(
     if_none_match: Annotated[str | None, Header()] = None,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> RunDetail | Response:
     """Get detailed information about a specific run."""
     run = _get_scoped_run_or_404(db, run_id, actor)
 
     catalog_fingerprint = scientific_catalog_fingerprint(db)
+    organism_stamp = "" if run.organism is None else run.organism.updated_at.isoformat()
     identity = (
         f"{RUN_DETAIL_REPRESENTATION}:{run.id}:{run.data_revision}:"
-        f"{run.updated_at.isoformat()}:{catalog_fingerprint}"
+        f"{run.updated_at.isoformat()}:{catalog_fingerprint}:{running_release()}:"
+        f"{organism_stamp}"
     ).encode()
     etag = f'"{sha256_hex(identity)}"'
     cache_headers = {
@@ -635,12 +673,19 @@ def get_run(
 @router.patch(
     "/runs/{run_id}",
     response_model=RunCommandReceiptRead,
-    responses=refusal_responses(
-        409,
-        "The status move is not one a command may make, or the key was reused",
-        coded_refusal("run_status_move_refused", **{"from": _TEXT, "to": _TEXT}),
-        coded_refusal("idempotency_key_mismatch"),
-    ),
+    responses={
+        **refusal_responses(
+            409,
+            "The status move is not one a command may make, or the key was reused",
+            coded_refusal("run_status_move_refused", **{"from": TEXT, "to": TEXT}),
+            coded_refusal("idempotency_key_mismatch"),
+        ),
+        **validation_responses(
+            coded_refusal("organism_unknown", message=TEXT, organism_code=TEXT),
+            coded_refusal("organism_inactive", message=TEXT, organism_code=TEXT),
+            coded_refusal("run_strain_without_organism", message=TEXT),
+        ),
+    },
     dependencies=[Depends(require_workspace_scientist)],
 )
 @limiter.limit(WRITE_LIMIT)
@@ -649,11 +694,11 @@ def update_run(
     response: Response,
     run_id: str,
     run_update: RunUpdate,
-    key: str = Depends(require_idempotency_key),
+    key: str | None = Depends(optional_idempotency_key),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
-):
-    """Edit run details or declare the absolute origin used by elapsed time.
+) -> RunCommandReceiptRead:
+    """Edit run details, declare the absolute origin of elapsed time, or set the organism.
 
     Archiving stays on the admin-gated DELETE, so no status here can archive.
     """
@@ -683,10 +728,10 @@ def archive_run(
         max_length=500,
         description="Why the run is being archived. Recorded in the audit trail.",
     ),
-    key: str = Depends(require_idempotency_key),
+    key: str | None = Depends(optional_idempotency_key),
     actor: Principal = Depends(require_workspace_admin),
     db: Session = Depends(get_db),
-):
+) -> RunCommandReceiptRead:
     """Archive a run. Nothing is hard-deleted, so the run stays restorable.
 
     ``reason`` is audit trail only, and optional on the wire so a client that predates
@@ -727,15 +772,21 @@ def get_run_data(
         str | None,
         Query(description="Exact canonical run data revision expected by this read."),
     ] = None,
+    release: Annotated[
+        str | None,
+        Query(description="The server release the run detail record reported."),
+    ] = None,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db, scope="function"),
-):
+) -> RunDataResponse:
     """Get time-series data for a run."""
     with performance_phase("db_fetch"):
         run = _get_scoped_run_or_404(db, run_id, actor)
 
     catalog_fingerprint = scientific_catalog_fingerprint(db)
-    if catalog is not None and catalog != catalog_fingerprint:
+    if (catalog is not None and catalog != catalog_fingerprint) or (
+        release is not None and release != running_release()
+    ):
         raise HTTPException(
             status_code=409,
             detail={
@@ -750,9 +801,8 @@ def get_run_data(
         try:
             requested_revision = parse_data_revision_wire(rev)
         except ValueError as exc:
-            raise HTTPException(
-                status_code=422,
-                detail=str(exc),
+            raise Refusal(
+                RefusalKind.INVALID, "invalid_data_revision", message=str(exc),
                 headers={
                     **NO_STORE,
                     "Vary": RUN_DATA_PRIVATE_VARY,
@@ -774,30 +824,16 @@ def get_run_data(
 
     response.headers["Cache-Control"] = (
         RUN_DATA_IMMUTABLE_CACHE_CONTROL
-        if rev is not None and catalog is not None
+        if rev is not None and catalog is not None and release is not None
         else NO_STORE["Cache-Control"]
     )
     response.headers["Vary"] = RUN_DATA_PRIVATE_VARY
 
-    try:
-        allowed_qualities = normalize_quality_filter(
-            parse_quality_filter(quality),
-            default=DEFAULT_QUALITY_FILTER,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    allowed_qualities = normalize_quality_filter(
+        requested_quality_filter(quality), default=DEFAULT_QUALITY_FILTER
+    )
 
-    selected_metrics: list[str] | None = None
-    if metrics is not None:
-        selected_metrics = []
-        seen_metrics: set[str] = set()
-        for raw_metric in metrics:
-            metric = raw_metric.strip()
-            if not metric:
-                raise HTTPException(status_code=422, detail="metrics entries must not be blank")
-            if metric not in seen_metrics:
-                selected_metrics.append(metric)
-                seen_metrics.add(metric)
+    selected_metrics = normalize_metric_filter(metrics) if metrics is not None else None
 
     validate_hour_window(start_hours, end_hours)
 
@@ -914,7 +950,7 @@ def get_run_data(
 class _PreparedBundleResponse(FileResponse):
     """Release a private artifact even when delivery is cancelled before the first byte."""
 
-    async def __call__(self, scope, receive, send):
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         from pathlib import Path
 
         scope = {
@@ -946,12 +982,14 @@ def export_run_bundle(
     ),
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> FileResponse:
     """Prepare a bounded run bundle in one snapshot, then release the database before delivery."""
     try:
         components = parse_bundle_components(include)
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise Refusal(
+            RefusalKind.INVALID, "invalid_export_components", message=str(exc)
+        ) from exc
     path = None
     try:
         with scientific_read_session(db.get_bind()) as snapshot:
@@ -999,7 +1037,7 @@ def get_run_events(
     run_id: str,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> RunEventsResponse:
     """Get all events for a run."""
     run = _get_scoped_run_or_404(db, run_id, actor)
 
@@ -1032,7 +1070,7 @@ def create_run_event(
     key: str = Depends(require_idempotency_key),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-):
+) -> RunCommandReceiptRead:
     """Create a new event for a run (requires authentication)."""
     return run_command(
         request, response, db, actor, key,
@@ -1056,7 +1094,7 @@ def list_run_phases(
     run_id: UUID,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> ProcessPhaseListResponse:
     """List process phases for a run."""
     run = _get_scoped_run_or_404(db, run_id, actor)
     phases = (
@@ -1092,7 +1130,7 @@ def create_run_phase(
     key: str = Depends(require_idempotency_key),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-):
+) -> RunCommandReceiptRead:
     """Create a process phase for a run."""
     return run_command(
         request, response, db, actor, key,
@@ -1118,10 +1156,10 @@ def update_run_phase(
     run_id: UUID,
     phase_id: UUID,
     phase_update: ProcessPhaseUpdate,
-    key: str = Depends(require_idempotency_key),
+    key: str | None = Depends(optional_idempotency_key),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-):
+) -> RunCommandReceiptRead:
     """Update a process phase for a run."""
     return run_command(
         request, response, db, actor, key,

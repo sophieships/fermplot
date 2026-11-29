@@ -203,7 +203,6 @@ def test_every_approval_names_a_canonical_unit_and_its_absent_unit_rule():
 def test_incompatible_source_is_not_a_contextual_conversion():
     target, source = _unit("g/L"), _unit("mol/L")
     metric = _metric("product", target)
-    metric.molar_mass = 100
     plan = _plan(
         [metric],
         [target, source],
@@ -313,9 +312,9 @@ def test_rate_structure_and_mixed_log_sources_are_explicit():
     assert rate_approval_error(rate.model_copy(update={"input_basis": rate.input_basis.model_copy(
         update={"unit_id": shifted.id})}), approval, pin, units) == "log_unit_incompatible"
     validate_rate_units([pin], units)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="numerator.*rate"):
         validate_rate_units([pin.model_copy(update={"numerator_unit_id": output.id})], units)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="root unit"):
         validate_rate_units([pin.model_copy(update={"output_unit_id": safe.id})], units)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="numerator.*rate"):
         validate_rate_units([pin, RateUnitPin(output_unit_id=basis.id, numerator_unit_id=output.id)], units)

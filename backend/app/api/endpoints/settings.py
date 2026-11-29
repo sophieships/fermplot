@@ -5,6 +5,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.schemas.common import ResponseModel
 from app.api.command_routes import run_platform_command
 
 from app.core.auth import require_auth
@@ -21,7 +22,7 @@ from app.services.audit_context import AuditContext
 router = APIRouter()
 
 
-class SettingResponse(BaseModel):
+class SettingResponse(ResponseModel):
     """Response model for a single setting."""
 
     key: str
@@ -42,7 +43,7 @@ def get_setting(
     key: str,
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
-):
+) -> SettingResponse:
     """Get a single setting by key."""
     setting = db.query(SystemSetting).filter(SystemSetting.key == key).first()
     if not setting:
@@ -56,7 +57,7 @@ def list_settings(
     request: Request,
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
-):
+) -> list[SettingResponse]:
     """List all system settings."""
     settings = db.query(SystemSetting).order_by(SystemSetting.key).all()
     return [SettingResponse(key=s.key, value=s.value, description=s.description) for s in settings]

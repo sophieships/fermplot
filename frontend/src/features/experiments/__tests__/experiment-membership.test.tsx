@@ -7,11 +7,10 @@ import { RunStatus } from '@/lib/run-status';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
 import { experimentMembershipAPI } from '@/lib/api/endpoints/experiment-membership';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
-import { runsAPI } from '@/lib/api/endpoints/runs';
+import { runsAPI, type RunListItem } from '@/lib/api/endpoints/runs';
 import { APIError, NetworkError } from '@/lib/api/errors';
 import type { PlannedUnit } from '@/lib/validation/experiment-design.schema';
 import type { ExperimentDetail, ExperimentReceipt } from '@/lib/validation/experiments.schema';
-import type { RunListItem } from '@/lib/validation/runs.schema';
 import { ExperimentRunBinding } from '../components/experiment-run-binding';
 import { ExperimentRunUnassign } from '../components/experiment-run-unassign';
 import { readMembershipReview } from '../hooks/use-binding-reads';
@@ -49,6 +48,12 @@ const experiment: ExperimentDetail = experimentFixture({
 });
 function run(index = 1): RunListItem {
   return {
+    timezone: null,
+    origin_ts_utc: null,
+    origin_kind: null,
+    run_start_ts_utc: null,
+    run_end_ts_utc: null,
+    duration_hours: null,
     id: runId(index),
     name: `Execution ${index}`,
     status: RunStatus.RUNNING,

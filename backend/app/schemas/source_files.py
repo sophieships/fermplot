@@ -13,7 +13,7 @@ from app.core.layout_profile.xlsx_parts import SheetKind
 from app.core.timezone import validate_iana_timezone
 from app.models.domain import ChannelIgnoreReason
 from app.schemas.channel_rules import ChannelRules
-from app.schemas.common import Closed, CommandReceiptRead, Digest
+from app.schemas.common import Closed, CommandReceiptRead, Digest, ResponseModel
 from app.schemas.source_profile_matches import SourceProfileMatchRead
 
 SOURCE_FILE_PAGE_MAX = 100
@@ -21,7 +21,7 @@ PREVIEW_BODY_BYTES = 520 * 1024
 TIMEZONE_CHARS = 64
 
 
-class SourceFileRead(Closed):
+class SourceFileRead(Closed, ResponseModel):
     """A staged source file, unparsed, with the time after which it is gone.
 
     ``duplicate`` says whether a data source of the workspace holds the same bytes, or an
@@ -42,7 +42,7 @@ class SourceFileRead(Closed):
     duplicate: Literal["staged", "ingested"] | None = None
 
 
-class SourceFilePage(Closed):
+class SourceFilePage(Closed, ResponseModel):
     """One page of staged source files with a stable scoped cursor."""
 
     schema_version: Literal[1] = 1
@@ -198,7 +198,7 @@ class SheetRead(Closed):
     refusal: SourceFileRefusalRead | None
 
 
-class SourceFileInspection(Closed):
+class SourceFileInspection(Closed, ResponseModel):
     """A staged file's table, its draft layout profile, the profiles it matches and suggestions.
 
     A workbook lists every sheet and the sets of sheets that share one layout;
@@ -283,7 +283,7 @@ class SeriesRead(Closed):
     ignore_reason: ChannelIgnoreReason | None
 
 
-class AccountingRead(Closed):
+class AccountingRead(Closed, ResponseModel):
     """Where every row of the file went; a workbook's sheet facts beside them.
 
     ``unread_row_numbers`` are the one-based rows ``unread_rows`` leaves unread, in file order.
@@ -310,7 +310,7 @@ class AccountingRead(Closed):
     hidden_columns: int | None = None
 
 
-class SourceFilePreview(Closed):
+class SourceFilePreview(Closed, ResponseModel):
     """A staged file read in full under a layout profile, with no scientific write.
 
     ``preview_digest`` names what the preview shows: the file, the profile, the reader's

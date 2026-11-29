@@ -1,4 +1,4 @@
-"""A response batch with a mismatched objective or an unknown catalogue entry stores nothing."""
+"""A response batch that breaks an objective, catalogue or dimensionless rule stores nothing."""
 
 from uuid import uuid4
 
@@ -68,14 +68,22 @@ def _unknown_output_unit(catalogue):
     return {**_spec(catalogue), "output": {"unit_id": str(uuid4())}}
 
 
+def _rate_basis(input_basis):
+    def spec(catalogue):
+        return {
+            **_spec(catalogue),
+            "calculation": {"method": "rate:v1", "parameters": {"input_basis": input_basis}},
+        }
+
+    return spec
+
+
 def _unknown_rate_basis(catalogue):
-    return {
-        **_spec(catalogue),
-        "calculation": {
-            "method": "rate:v1",
-            "parameters": {"input_basis": {"unit_id": str(uuid4())}},
-        },
-    }
+    return _rate_basis({"unit_id": str(uuid4())})(catalogue)
+
+
+def _dimensionless_output(catalogue):
+    return {**_spec(catalogue), "output": {"unit_id": None, "dimensionless": True}}
 
 
 @pytest.mark.parametrize(
@@ -84,9 +92,17 @@ def _unknown_rate_basis(catalogue):
         (_unknown_metric, "/spec/input/metric_id", "metric_unknown"),
         (_unknown_output_unit, "/spec/output/unit_id", "unit_unknown"),
         (_unknown_rate_basis, "/spec/calculation/parameters/input_basis/unit_id", "unit_unknown"),
+        (_dimensionless_output, "/spec/output/dimensionless", "dimensionless_unsupported"),
+        (
+            _rate_basis({"unit_id": None, "dimensionless": True}),
+            "/spec/calculation/parameters/input_basis/dimensionless",
+            "dimensionless_unsupported",
+        ),
     ],
 )
-def test_a_spec_naming_an_unknown_metric_or_unit_is_refused(responses, spec, pointer, code):
+def test_an_unknown_catalogue_entry_or_a_dimensionless_identity_is_refused(
+    responses, spec, pointer, code
+):
     client, engine, _, catalogue = responses
     experiment_id, _, _ = _experiment_with_runs(client, engine, runs=1)
     _assert_refused(client, experiment_id, catalogue, {"spec": spec(catalogue)}, pointer, code)

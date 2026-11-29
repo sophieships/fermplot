@@ -4,11 +4,19 @@ from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import select, text
 
 from app.db.database import SessionLocal
 from app.kernel.wire import RECEIPT_ID_HEADER, REPLAYED_HEADER
-from app.models.domain import AssayResult, AuditLog, CommandReceipt, Run, Sample, Workspace
+from app.models.domain import (
+    AssayResult,
+    AuditLog,
+    CommandReceipt,
+    MeasurementType,
+    Run,
+    Sample,
+    Workspace,
+)
 from app.services import sample_writes
 from tests.unit_resolution_support import (
     adopt_default_units,
@@ -183,13 +191,42 @@ def test_assay_create_stores_the_canonical_value_and_bumps_the_revision(client, 
     ]
 
 
+def test_an_assay_result_records_the_metric_version_current_at_the_write(client, headers):
+    run_id = create_run("manual assay version")
+    sample_id = _sample(client, headers, run_id)
+    path = f"/api/samples/{sample_id}/assay-results"
+    with SessionLocal() as db:
+        current = db.scalar(
+            select(MeasurementType.current_version).where(MeasurementType.code == "glucose")
+        )
+
+    created = client.post(
+        path,
+        json={
+            "measurement_type_code": "glucose",
+            "measurement_type_version": 999,
+            "unit_symbol": "g/L",
+            "value_numeric": 1,
+        },
+        headers=keyed(headers),
+    )
+
+    assert created.status_code == 201, created.text
+    (row,) = client.get(path, headers=headers).json()["assay_results"]
+    assert row["measurement_type_version"] == current
+
+
 @pytest.mark.parametrize(
     "body,status,detail",
     [
         (
             {"measurement_type_code": "nothing", "unit_symbol": "g/L", "value_numeric": 1},
             422,
-            "Unknown measurement type code: nothing",
+            {
+                "code": "unknown_metric",
+                "message": "Unknown measurement type code: nothing",
+                "metric": "nothing",
+            },
         ),
         (
             {"measurement_type_code": "glucose", "unit_symbol": "furlong", "value_numeric": 1},
@@ -214,10 +251,7 @@ def test_assay_refusals_write_nothing(client, headers, body, status, detail):
 
     assert refused.status_code == status, refused.text
     answered = refused.json()["detail"]
-    if isinstance(detail, str):
-        assert answered == detail
-    else:
-        assert {key: answered[key] for key in detail} == detail
+    assert {key: answered[key] for key in detail} == detail
     assert _rows(AssayResult, run_id) == 0
     assert _receipts("assay_result.create") == before
     assert _revision(run_id) == 1

@@ -625,7 +625,6 @@ def restore_phase(window: int) -> None:
                     "SET volume_device = volume_device + 1 WHERE id = 1"
                 )
             )
-            db.commit()
         report.update(
             {
                 "release_evidence_exact": True,

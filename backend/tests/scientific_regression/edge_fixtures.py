@@ -80,6 +80,7 @@ def create_manual_edges(db, run, metric):
     sample = create_sample(
         db,
         run_id=run.id,
+        run_origin=run.origin_ts_utc,
         sample_code=definition["sample"]["code"],
         sample_time_hours=definition["sample"]["time_hours"],
     )

@@ -1,5 +1,6 @@
 """Retained backup bundles: admitted scope, verified copies, one deadline and durable completion."""
 
+import errno
 import hashlib
 import os
 from datetime import datetime, timezone
@@ -107,10 +108,11 @@ def test_copy_verifies_digest_and_length_and_refuses_symlinks(tmp_path):
             checkpoint=NEVER,
         )
     (root / "link.csv").symlink_to(root / "s" / "run.csv")
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, match=r"link\.csv") as error:
         copy_verified(
             root / "link.csv", staging / "link.csv", _required("link.csv"), checkpoint=NEVER
         )
+    assert error.value.errno == errno.ELOOP
 
 
 def test_a_passed_deadline_stops_a_copy_before_it_writes(tmp_path):

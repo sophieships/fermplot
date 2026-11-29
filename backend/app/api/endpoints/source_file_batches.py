@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.orm import Session
 
 from app.api.command_routes import BodyLimit, no_store_route
-from app.api.refusals import coded_refusal, refusal_responses, validation_responses
+from app.api.refusals import INTEGER, TEXT, coded_refusal, refusal_responses, validation_responses
 from app.api.source_file_batch_commands import BATCH_INVALID, plan_batch
 from app.api.source_file_batch_ingest import ingest_step
 from app.core.authorization import active_workspace, require_workspace_technician
@@ -34,14 +34,12 @@ router = APIRouter(
     )
 )
 
-_TEXT: dict[str, object] = {"type": "string"}
-_INTEGER: dict[str, object] = {"type": "integer"}
-_CODED: dict[str, object] = {"type": "object", "required": ["code"], "properties": {"code": _TEXT}}
+_CODED: dict[str, object] = {"type": "object", "required": ["code"], "properties": {"code": TEXT}}
 _NOT_FOUND = refusal_responses(404, "Not in the active workspace", coded_refusal("not_found"))
 _ROW_ERROR: dict[str, object] = {
     "type": "object",
     "required": ["pointer", "code", "source_file_id"],
-    "properties": {"pointer": _TEXT, "code": _TEXT, "source_file_id": _TEXT},
+    "properties": {"pointer": TEXT, "code": TEXT, "source_file_id": TEXT},
 }
 
 
@@ -56,7 +54,7 @@ _ROW_ERROR: dict[str, object] = {
             409, "The revision cannot be read under now, or the key was reused", _CODED
         ),
         **refusal_responses(
-            412, "A study's ETag is stale", coded_refusal("precondition_failed", etag=_TEXT)
+            412, "A study's ETag is stale", coded_refusal("precondition_failed", etag=TEXT)
         ),
         **refusal_responses(
             413, "The request body is over its bound", coded_refusal(TOO_LARGE_CODE)
@@ -66,11 +64,11 @@ _ROW_ERROR: dict[str, object] = {
         ),
         **validation_responses(
             coded_refusal(INVALID_REQUEST),
-            coded_refusal(ROWS_EXCEEDED, limit=_INTEGER, found=_INTEGER),
+            coded_refusal(ROWS_EXCEEDED, limit=INTEGER, found=INTEGER),
             coded_refusal(
                 BATCH_INVALID,
                 errors={"type": "array", "items": _ROW_ERROR},
-                error_total=_INTEGER,
+                error_total=INTEGER,
             ),
         ),
     },
@@ -84,7 +82,7 @@ def plan_source_file_batch(
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
     idempotency_key: str = Depends(require_idempotency_key),
-):
+) -> SourceFileBatchReceiptRead:
     """Record where each staged file of a batch goes, under one approved revision.
 
     Each row sends one staged file the revision matches exactly to an existing run, a
@@ -123,7 +121,7 @@ def ingest_source_file_batch(
     batch_id: UUID,
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-):
+) -> SourceFileBatchRead:
     """Run the upload command of each of the batch's next pending files, then read it.
 
     Each file is its own upload command, receipt and ingestion job, so one refused file
@@ -146,6 +144,6 @@ def get_source_file_batch(
     batch_id: UUID,
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-):
+) -> SourceFileBatchRead:
     """Read each file of a batch: its status, run, latest job, and reasons grouped by code."""
     return batch_outcome(db, active_workspace(actor).id, batch_id)

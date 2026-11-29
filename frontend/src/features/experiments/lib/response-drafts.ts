@@ -26,6 +26,8 @@ export type MetricChoice = {
 
 export const RESPONSE_CAPACITY = 12;
 export const RESPONSE_PAGE_SIZE = 20;
+export const DIMENSIONLESS_UNSUPPORTED =
+  'No approved plan covers a dimensionless value. Choose a unit.';
 
 export const METHOD_LABELS: Record<MethodName, string> = {
   'min:v1': 'Minimum',
@@ -185,7 +187,7 @@ export function buildSpec(
 ): { ok: true; spec: ScientificSpecV1 } | { ok: false; errors: string[] } {
   const errors: string[] = [];
   if (!draft.metricId) errors.push('Choose a metric.');
-  if (!draft.outputChoice) errors.push('Choose an output unit or declare the value dimensionless.');
+  if (!draft.outputChoice) errors.push('Choose an output unit.');
   const isEvent = draft.method === 'event_value:v1';
   if (isEvent && draft.windowKind !== 'event')
     errors.push('Value at an event needs an event window.');
@@ -432,6 +434,8 @@ export function prepareResponses(
     if (built.ok && (!draft.original || !sameSpec(built.spec, draft.original.active_spec.spec))) {
       const approvalError = rateAuthoringError(draft.spec, metrics);
       if (approvalError) errors.push(`${label}: ${approvalError}`);
+      if (built.spec.output.dimensionless)
+        errors.push(`${label}: ${DIMENSIONLESS_UNSUPPORTED}`);
     }
     const values: Record<string, unknown> = {
       label: draft.label.trim(),

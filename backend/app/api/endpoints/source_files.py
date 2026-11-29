@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.api.command_routes import command_receipt, no_store_route, run_scoped_command
 from app.api.endpoints import upload as upload_endpoint
-from app.api.refusals import coded_refusal, refusal_responses, validation_responses
+from app.api.refusals import TEXT, coded_refusal, refusal_responses, validation_responses
 from app.api.upload_files import (
     cleanup_upload_file,
     publish_staged_upload,
@@ -25,7 +25,11 @@ from app.api.upload_files import (
 from app.api import upload_options
 from app.core.authorization import active_workspace, require_workspace_technician
 from app.core.clock import transaction_time
-from app.core.commands import apply_receipt_headers, require_idempotency_key
+from app.core.commands import (
+    apply_receipt_headers,
+    optional_idempotency_key,
+    require_idempotency_key,
+)
 from app.core.layout_profile.admission import DELIMITED_EXTENSIONS, admit_name
 from app.core.layout_profile.refusal import LAYOUT_WORKBOOK_PROFILE_REQUIRED, LayoutRefusal
 from app.core.rate_limit import DATA_LIMIT, STAGE_LIMIT, limiter
@@ -82,12 +86,10 @@ ARCHIVE_MEDIA_TYPES = {
 }
 STAGED_EXTENSIONS = (*DELIMITED_EXTENSIONS, *ARCHIVE_MEDIA_TYPES)
 
-_TEXT: dict[str, object] = {"type": "string"}
 _CODED: dict[str, object] = {
-    "type": "object", "required": ["code"], "properties": {"code": _TEXT}
+    "type": "object", "required": ["code"], "properties": {"code": TEXT}
 }
 _INVALID = coded_refusal("invalid_source_file_request")
-_KEY = (coded_refusal("idempotency_key_required"), coded_refusal("idempotency_key_invalid"))
 _NOT_FOUND = refusal_responses(
     404, "No staged source file in the active workspace has this id", coded_refusal("not_found")
 )
@@ -98,15 +100,14 @@ _KEY_REUSED = refusal_responses(
     409, "The key was used for another request", coded_refusal("idempotency_key_mismatch")
 )
 _STAGE_RESPONSES = {
-    **refusal_responses(400, "The multipart body cannot be read", _TEXT),
+    **refusal_responses(400, "The multipart body cannot be read", TEXT),
     **refusal_responses(409, "The upload volume cannot hold it, or the key was reused", _CODED),
     **refusal_responses(413, "The file is over the size bound", coded_refusal("upload_too_large")),
-    **refusal_responses(415, "The leading bytes are not the format the name says", _TEXT),
+    **refusal_responses(415, "The leading bytes are not the format the name says", TEXT),
     **validation_responses(
         _INVALID,
-        *_KEY,
-        coded_refusal("source_file_type_unsupported", extensions={"type": "array", "items": _TEXT}),
-        coded_refusal("layout_workbook_format_unsupported", message=_TEXT, extension=_TEXT),
+        coded_refusal("source_file_type_unsupported", extensions={"type": "array", "items": TEXT}),
+        coded_refusal("layout_workbook_format_unsupported", message=TEXT, extension=TEXT),
     ),
 }
 
@@ -193,7 +194,7 @@ def stage_source_file(
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
     idempotency_key: str = Depends(require_idempotency_key),
-):
+) -> SourceFileReceiptRead:
     """Store a file some upload reads, unparsed, for a later upload to promote.
 
     The file counts against the volume's upload reservation until it is promoted, deleted
@@ -340,7 +341,7 @@ def list_source_files(
     source_profile_revision_id: UUID | None = Query(None),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-):
+) -> SourceFilePage:
     """List this workspace's unexpired staged source files newest first.
 
     ``source_profile_revision_id`` keeps the files that held, when each was staged, the
@@ -366,7 +367,7 @@ def count_source_files(
     source_profile_revision_id: UUID = Query(...),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-):
+) -> SourceFileCount:
     """Count the staged source files the listing holds for ``source_profile_revision_id``.
 
     These are this workspace's unexpired staged files that held, when each was staged, the
@@ -389,7 +390,7 @@ def get_source_file(
     source_file_id: UUID,
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-):
+) -> SourceFileRead:
     """Read one unexpired staged source file."""
     workspace_id = active_workspace(actor).id
     return _reads(db, workspace_id, [visible_staged_file(db, workspace_id, source_file_id)])[0]
@@ -399,7 +400,7 @@ def get_source_file(
     "/source-files/{source_file_id}",
     response_model=SourceFileReceiptRead,
     operation_id="delete_source_file",
-    responses={**_NOT_FOUND, **_KEY_REUSED, **validation_responses(_INVALID, *_KEY)},
+    responses={**_NOT_FOUND, **_KEY_REUSED, **validation_responses(_INVALID)},
     dependencies=[Depends(require_workspace_technician)],
 )
 @limiter.limit(DATA_LIMIT)
@@ -409,8 +410,8 @@ def delete_source_file(
     source_file_id: UUID,
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-    idempotency_key: str = Depends(require_idempotency_key),
-):
+    idempotency_key: str | None = Depends(optional_idempotency_key),
+) -> SourceFileReceiptRead:
     """Delete a staged source file and return its charge on the upload volume."""
     workspace_id = active_workspace(actor).id
     removed: list[tuple[str, UUID | None]] = []

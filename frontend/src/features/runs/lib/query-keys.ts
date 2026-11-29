@@ -43,5 +43,6 @@ export const runKeys = {
   ) => ['growth-suggestion', scopeKey, runId, dataRevision, selection] as const,
 };
 
-// No workspace in the key: units are global (`docs/contracts/workspace-ownership.md`).
+// No workspace in the key: units and organisms are global (`docs/contracts/workspace-ownership.md`).
 export const unitsKey = () => ['units'] as const;
+export const organismsKey = () => ['organisms'] as const;

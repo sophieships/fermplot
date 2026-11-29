@@ -126,6 +126,5 @@ def test_storage_upgrade_preserves_audit_history_and_applies_measured_capacity(
                     "UPDATE retained_storage_capacity SET volume_device=volume_device+1 WHERE id=1"
                 )
             )
-            db.commit()
     finally:
         engine.dispose()

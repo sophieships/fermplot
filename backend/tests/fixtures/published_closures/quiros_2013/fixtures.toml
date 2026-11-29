@@ -1,0 +1,294 @@
+publication = "Quirós, M., Martínez-Moreno, R., Albiol, J., Morales, P., Vázquez-Lima, F., Barreiro-Vázquez, A., Ferrer, P., & Gonzalez, R. (2013). Metabolic flux analysis during the exponential growth phase of Saccharomyces cerevisiae in wine fermentations. PLoS ONE, 8(8), e71909."
+link = "https://doi.org/10.1371/journal.pone.0071909"
+
+[[fixture]]
+id = "quiros_2013_240_16"
+use = "arithmetic"
+organism = "Saccharomyces cerevisiae EC1118"
+condition = "anaerobic continuous culture, 240 g/L glucose, 16 °C"
+locator = "Table 1, p. 7, column 240 g/L glucose, 16 °C"
+sign = "amounts"
+
+[[fixture.recovery]]
+element = "carbon"
+printed = "0.998"
+unit = "fraction"
+stage = "not_stated"
+locator = "Table 1, p. 7, column 240 g/L glucose, 16 °C, row Carbon recovery"
+going_in = "the glucose consumed, the basis of every yield in the table; amino acid carbon taken up is not counted"
+carbon_dioxide = "output"
+oxygen = "absent"
+
+[[fixture.term]]
+name = "glucose consumed"
+printed = "1"
+unit = "C-mol per C-mol glucose"
+role = "delivered"
+stage = "not_stated"
+locator = "the basis of the yields (Table 1 title), not a printed value"
+exact = true
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in C-mol" }
+
+[[fixture.term]]
+name = "ethanol"
+printed = "0.555"
+unit = "C-mol per C-mol glucose"
+role = "removed"
+stage = "not_stated"
+locator = "row Ethanol"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in C-mol" }
+
+[[fixture.term]]
+name = "carbon dioxide"
+printed = "0.291"
+unit = "C-mol per C-mol glucose"
+role = "carbon_dioxide"
+stage = "not_stated"
+locator = "row CO2"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in C-mol" }
+
+[[fixture.term]]
+name = "glycerol"
+printed = "0.044"
+unit = "C-mol per C-mol glucose"
+role = "removed"
+stage = "not_stated"
+locator = "row Glycerol"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in C-mol" }
+
+[[fixture.term]]
+name = "acetic acid"
+printed = "0.007"
+unit = "C-mol per C-mol glucose"
+role = "removed"
+stage = "not_stated"
+locator = "row Acetic acid"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in C-mol" }
+
+[[fixture.term]]
+name = "biomass"
+printed = "0.100"
+unit = "C-mol per C-mol glucose"
+role = "removed"
+stage = "not_stated"
+locator = "row Biomass"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in C-mol" }
+
+[[fixture]]
+id = "quiros_2013_240_28"
+use = "arithmetic"
+organism = "Saccharomyces cerevisiae EC1118"
+condition = "anaerobic continuous culture, 240 g/L glucose, 28 °C"
+locator = "Table 1, p. 7, column 240 g/L glucose, 28 °C"
+sign = "amounts"
+
+[[fixture.recovery]]
+element = "carbon"
+printed = "0.994"
+unit = "fraction"
+stage = "not_stated"
+locator = "Table 1, p. 7, column 240 g/L glucose, 28 °C, row Carbon recovery"
+going_in = "the glucose consumed, the basis of every yield in the table; amino acid carbon taken up is not counted"
+carbon_dioxide = "output"
+oxygen = "absent"
+
+[[fixture.term]]
+name = "glucose consumed"
+printed = "1"
+unit = "C-mol per C-mol glucose"
+role = "delivered"
+stage = "not_stated"
+locator = "the basis of the yields (Table 1 title), not a printed value"
+exact = true
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in C-mol" }
+
+[[fixture.term]]
+name = "ethanol"
+printed = "0.557"
+unit = "C-mol per C-mol glucose"
+role = "removed"
+stage = "not_stated"
+locator = "row Ethanol"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in C-mol" }
+
+[[fixture.term]]
+name = "carbon dioxide"
+printed = "0.292"
+unit = "C-mol per C-mol glucose"
+role = "carbon_dioxide"
+stage = "not_stated"
+locator = "row CO2"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in C-mol" }
+
+[[fixture.term]]
+name = "glycerol"
+printed = "0.053"
+unit = "C-mol per C-mol glucose"
+role = "removed"
+stage = "not_stated"
+locator = "row Glycerol"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in C-mol" }
+
+[[fixture.term]]
+name = "acetic acid"
+printed = "0.006"
+unit = "C-mol per C-mol glucose"
+role = "removed"
+stage = "not_stated"
+locator = "row Acetic acid"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in C-mol" }
+
+[[fixture.term]]
+name = "biomass"
+printed = "0.086"
+unit = "C-mol per C-mol glucose"
+role = "removed"
+stage = "not_stated"
+locator = "row Biomass"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in C-mol" }
+
+[[fixture]]
+id = "quiros_2013_280_16"
+use = "arithmetic"
+organism = "Saccharomyces cerevisiae EC1118"
+condition = "anaerobic continuous culture, 280 g/L glucose, 16 °C"
+locator = "Table 1, p. 7, column 280 g/L glucose, 16 °C"
+sign = "amounts"
+
+[[fixture.recovery]]
+element = "carbon"
+printed = "0.998"
+unit = "fraction"
+stage = "not_stated"
+locator = "Table 1, p. 7, column 280 g/L glucose, 16 °C, row Carbon recovery"
+going_in = "the glucose consumed, the basis of every yield in the table; amino acid carbon taken up is not counted"
+carbon_dioxide = "output"
+oxygen = "absent"
+
+[[fixture.term]]
+name = "glucose consumed"
+printed = "1"
+unit = "C-mol per C-mol glucose"
+role = "delivered"
+stage = "not_stated"
+locator = "the basis of the yields (Table 1 title), not a printed value"
+exact = true
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in C-mol" }
+
+[[fixture.term]]
+name = "ethanol"
+printed = "0.532"
+unit = "C-mol per C-mol glucose"
+role = "removed"
+stage = "not_stated"
+locator = "row Ethanol"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in C-mol" }
+
+[[fixture.term]]
+name = "carbon dioxide"
+printed = "0.281"
+unit = "C-mol per C-mol glucose"
+role = "carbon_dioxide"
+stage = "not_stated"
+locator = "row CO2"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in C-mol" }
+
+[[fixture.term]]
+name = "glycerol"
+printed = "0.047"
+unit = "C-mol per C-mol glucose"
+role = "removed"
+stage = "not_stated"
+locator = "row Glycerol"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in C-mol" }
+
+[[fixture.term]]
+name = "acetic acid"
+printed = "0.009"
+unit = "C-mol per C-mol glucose"
+role = "removed"
+stage = "not_stated"
+locator = "row Acetic acid"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in C-mol" }
+
+[[fixture.term]]
+name = "biomass"
+printed = "0.129"
+unit = "C-mol per C-mol glucose"
+role = "removed"
+stage = "not_stated"
+locator = "row Biomass"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in C-mol" }
+
+[[fixture]]
+id = "quiros_2013_280_28"
+use = "arithmetic"
+organism = "Saccharomyces cerevisiae EC1118"
+condition = "anaerobic continuous culture, 280 g/L glucose, 28 °C"
+locator = "Table 1, p. 7, column 280 g/L glucose, 28 °C"
+sign = "amounts"
+
+[[fixture.recovery]]
+element = "carbon"
+printed = "0.997"
+unit = "fraction"
+stage = "not_stated"
+locator = "Table 1, p. 7, column 280 g/L glucose, 28 °C, row Carbon recovery"
+going_in = "the glucose consumed, the basis of every yield in the table; amino acid carbon taken up is not counted"
+carbon_dioxide = "output"
+oxygen = "absent"
+
+[[fixture.term]]
+name = "glucose consumed"
+printed = "1"
+unit = "C-mol per C-mol glucose"
+role = "delivered"
+stage = "not_stated"
+locator = "the basis of the yields (Table 1 title), not a printed value"
+exact = true
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in C-mol" }
+
+[[fixture.term]]
+name = "ethanol"
+printed = "0.541"
+unit = "C-mol per C-mol glucose"
+role = "removed"
+stage = "not_stated"
+locator = "row Ethanol"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in C-mol" }
+
+[[fixture.term]]
+name = "carbon dioxide"
+printed = "0.287"
+unit = "C-mol per C-mol glucose"
+role = "carbon_dioxide"
+stage = "not_stated"
+locator = "row CO2"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in C-mol" }
+
+[[fixture.term]]
+name = "glycerol"
+printed = "0.064"
+unit = "C-mol per C-mol glucose"
+role = "removed"
+stage = "not_stated"
+locator = "row Glycerol"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in C-mol" }
+
+[[fixture.term]]
+name = "acetic acid"
+printed = "0.009"
+unit = "C-mol per C-mol glucose"
+role = "removed"
+stage = "not_stated"
+locator = "row Acetic acid"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in C-mol" }
+
+[[fixture.term]]
+name = "biomass"
+printed = "0.095"
+unit = "C-mol per C-mol glucose"
+role = "removed"
+stage = "not_stated"
+locator = "row Biomass"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in C-mol" }

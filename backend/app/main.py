@@ -16,15 +16,18 @@ from slowapi.errors import RateLimitExceeded
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
+from starlette.types import ASGIApp
 
 from app.api.endpoints import (
     access_requests,
     activity,
     api_tokens,
     analysis,
+    artifact_requests,
     artifact_templates,
     artifacts,
     boards,
+    browser_errors,
     report_publications,
     audit,
     auth,
@@ -44,6 +47,7 @@ from app.api.endpoints import (
     experiment_moves,
     experiment_lifecycle,
     experiment_responses,
+    experiment_response_history,
     experiment_references,
     growth_suggestion,
     response_input_discovery,
@@ -52,11 +56,13 @@ from app.api.endpoints import (
     metric_mappings,
     metric_reads,
     metrics,
+    organisms,
     profile_library,
     runs,
     scientific_queries,
     samples,
     settings,
+    species,
     source_file_preview,
     source_file_batches,
     source_file_split,
@@ -66,8 +72,11 @@ from app.api.endpoints import (
     upload,
     users,
 )
+from app.api.command_routes import declare_idempotency_keys, declare_shared_refusals
 from app.api.nul_characters import refuse_nul_characters
-from app.api.refusals import refusal_handler, refusal_response
+from app.api.refusals import (
+    BODY_PARSE_ERROR, UNPROCESSABLE, declare_bodies, refusal_handler, refusal_response,
+)
 from app.core.access_log import install_access_log_redaction
 from app.core.auth_config import get_auth_mode
 from app.core.capabilities import configured_capabilities
@@ -113,7 +122,13 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     yield
 
 
-app = FastAPI(
+class _AuditedAPI(FastAPI):
+    def build_middleware_stack(self) -> ASGIApp:
+        """Keep the audit context active for Starlette's unhandled error response."""
+        return AuditContextMiddleware(super().build_middleware_stack())
+
+
+app = _AuditedAPI(
     title="FermPlot API",
     version="0.1.0",
     lifespan=lifespan,
@@ -122,26 +137,10 @@ app = FastAPI(
     dependencies=[
         Depends(enforce_delegated_policy, scope="function"), Depends(refuse_nul_characters),
     ],
+    responses=UNPROCESSABLE,
 )
 
 
-def _declare_nul_refusal(schemas: dict) -> None:
-    """Add the nul_character refusal any route can answer to FastAPI's validation detail."""
-    validation = schemas["HTTPValidationError"]["properties"]
-    validation["detail"] = {"anyOf": [validation["detail"], {
-        "type": "object",
-        "required": ["code", "location"],
-        "properties": {
-            "code": {"type": "string", "const": "nul_character"},
-            "location": {"type": "array", "items": {
-                "anyOf": [{"type": "string"}, {"type": "integer"}],
-            }},
-        },
-        "additionalProperties": False,
-    }]}
-
-
-BODY_PARSE_ERROR = "There was an error parsing the body"
 MULTIPART_PARSE_ERRORS = (
     r"Missing boundary in multipart\.",
     r'The Content-Disposition header field "name" must be provided\.',
@@ -174,24 +173,21 @@ def _declare_body_parse_refusal(document: dict) -> None:
                 continue
             multipart = "multipart/form-data" in operation["requestBody"]["content"]
             name = "MultipartParseError" if multipart else "BodyParseError"
-            reference = {"$ref": f"#/components/schemas/{name}"}
-            response = operation["responses"].setdefault(
-                "400", {"description": "The request body cannot be parsed"}
+            declare_bodies(
+                operation,
+                400,
+                "The request body cannot be parsed",
+                {"$ref": f"#/components/schemas/{name}"},
             )
-            media = response.setdefault("content", {}).setdefault("application/json", {})
-            if "schema" not in media:
-                media["schema"] = reference
-                continue
-            branches = media["schema"].get("anyOf", [media["schema"]])
-            media["schema"] = {"anyOf": [*branches, reference]}
 
 
 def _openapi() -> dict:
-    """Declare the request-boundary refusals any route can answer beside FastAPI's own."""
+    """Declare the body-parse refusal any route with a body can answer beside FastAPI's own."""
     if app.openapi_schema is None:
         document = FastAPI.openapi(app)
-        _declare_nul_refusal(document["components"]["schemas"])
         _declare_body_parse_refusal(document)
+        declare_idempotency_keys(app.routes, document)
+        declare_shared_refusals(app.routes, document)
     return app.openapi_schema
 
 
@@ -281,8 +277,7 @@ app.add_exception_handler(Refusal, refusal_handler)
 app.add_middleware(DelegatedPolicyMiddleware)
 if performance_timing_enabled():
     app.add_middleware(PerformanceTimingMiddleware)
-app.add_middleware(AuditContextMiddleware)
-# Added before CORS so CORS stays outermost: the preflight OPTIONS is answered by
+# Added before CORS so the preflight OPTIONS is answered by
 # CORSMiddleware, and a refused POST still carries CORS headers on its 403.
 app.add_middleware(TrustedOriginMiddleware)
 
@@ -326,6 +321,7 @@ app.include_router(source_file_split.router, prefix="/api", tags=["upload"])
 app.include_router(source_file_batches.router, prefix="/api", tags=["upload"])
 app.include_router(auth.router, prefix="/api", tags=["auth"])
 app.include_router(auth_recovery.router, prefix="/api", tags=["auth"])
+app.include_router(browser_errors.router, prefix="/api", tags=["browser-errors"])
 app.include_router(api_tokens.router, prefix="/api", tags=["api-tokens"])
 app.include_router(capabilities.router, prefix="/api", tags=["capabilities"])
 app.include_router(catalogue_status.router, prefix="/api", tags=["catalogue"])
@@ -340,12 +336,14 @@ app.include_router(experiment_design.router, prefix="/api", tags=["experiments"]
 app.include_router(experiment_membership.router, prefix="/api", tags=["experiments"])
 app.include_router(experiment_lifecycle.router, prefix="/api", tags=["experiments"])
 app.include_router(experiment_responses.router, prefix="/api", tags=["experiments"])
+app.include_router(experiment_response_history.router, prefix="/api", tags=["experiments"])
 app.include_router(experiment_references.router, prefix="/api", tags=["experiments"])
 app.include_router(response_input_discovery.router, prefix="/api", tags=["experiments"])
 app.include_router(response_preview.router, prefix="/api", tags=["experiments"])
 app.include_router(runs.router, prefix="/api", tags=["runs"])
 app.include_router(scientific_queries.router, prefix="/api", tags=["scientific-queries"])
 app.include_router(artifacts.router, prefix="/api", tags=["artifacts"])
+app.include_router(artifact_requests.router, prefix="/api", tags=["artifacts"])
 app.include_router(boards.router, prefix="/api", tags=["boards"])
 app.include_router(artifact_templates.router, prefix="/api", tags=["templates"])
 app.include_router(report_publications.router, prefix="/api", tags=["reports"])
@@ -361,6 +359,8 @@ app.include_router(growth_suggestion.router, prefix="/api", tags=["runs"])
 app.include_router(metrics.router, prefix="/api", tags=["metrics"])
 app.include_router(metric_reads.router, prefix="/api", tags=["metrics"])
 app.include_router(units.router, prefix="/api", tags=["units"])
+app.include_router(organisms.router, prefix="/api", tags=["organisms"])
+app.include_router(species.router, prefix="/api", tags=["species"])
 app.include_router(settings.router, prefix="/api", tags=["settings"])
 app.include_router(ingestion.router, prefix="/api", tags=["ingestion"])
 app.include_router(users.router, prefix="/api", tags=["users"])
@@ -368,14 +368,14 @@ app.include_router(access_requests.router, prefix="/api", tags=["access-requests
 app.include_router(activity.router, prefix="/api", tags=["activity"])
 
 
-@app.get("/")
-def read_root():
+@app.get("/", response_model=None)
+def read_root() -> dict[str, str]:
     """Return basic service status for the API root."""
     return {"message": "FermPlot API is running"}
 
 
-@app.get("/health")
-def health_check(db: Session = Depends(get_db)):
+@app.get("/health", response_model=None)
+def health_check(db: Session = Depends(get_db)) -> dict[str, str] | JSONResponse:
     """Return readiness status after verifying database connectivity."""
     try:
         db.execute(text("SELECT 1"))

@@ -5,6 +5,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from app.schemas.common import ResponseModel
+
 
 class UploadDestination(BaseModel):
     """An existing planned unit; an upload cannot create or move design content."""
@@ -14,7 +16,7 @@ class UploadDestination(BaseModel):
     unit_id: UUID
 
 
-class UploadDestinationAccepted(BaseModel):
+class UploadDestinationAccepted(ResponseModel):
     """Original queue receipt, before any scientific result or binding is published."""
 
     receipt_id: UUID

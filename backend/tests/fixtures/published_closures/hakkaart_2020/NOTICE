@@ -1,0 +1,18 @@
+fixtures.toml holds numbers printed in
+
+  Hakkaart, X., Liu, Y., Hulst, M., el Masoudi, A., Peuscher, E., Pronk, J.,
+  van Gulik, W., & Daran-Lapujade, P. (2020). Physiological responses of
+  Saccharomyces cerevisiae to industrially relevant conditions: Slow growth, low
+  pH, and high CO2 levels. Biotechnology and Bioengineering, 117(3), 721.
+  https://doi.org/10.1002/bit.27210
+
+Taken: Table 2, columns Chemostat and End retentostat (ammonium-limited cultures
+at pH 3), rows q N,in, q N,out, q N,X and Nitrogen-recovery (%), as printed,
+without their standard deviations. The table's legend defines N,in as nitrogen
+consumed, N,out as nitrogen excreted as protein and free amino acids, and N,X as
+nitrogen conserved in biomass; row C N prints residual ammonium as below the
+detection limit. The paper does not state whether the recoveries precede a
+reconciliation.
+
+Only these printed numbers are in the repository, used as facts with this
+citation. No text, table image or file of the source is copied.

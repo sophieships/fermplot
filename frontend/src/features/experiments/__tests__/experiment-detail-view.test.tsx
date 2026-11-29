@@ -7,10 +7,9 @@ import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { RunStatus } from '@/lib/run-status';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
-import { type RunsListParams, runsAPI } from '@/lib/api/endpoints/runs';
+import { type RunsListParams, runsAPI, type RunListItem } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
 import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
-import type { RunListItem } from '@/lib/validation/runs.schema';
 import ExperimentDetailView from '../experiment-detail-view';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
@@ -69,6 +68,10 @@ function experiment(overrides: Partial<ExperimentDetail> = {}): ExperimentDetail
 
 function run(index: number): RunListItem {
   return {
+    timezone: null,
+    origin_ts_utc: null,
+    origin_kind: null,
+    run_end_ts_utc: null,
     id: `run-${index}`,
     name: `Run ${index}`,
     status: RunStatus.COMPLETED,

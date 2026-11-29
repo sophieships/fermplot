@@ -20,8 +20,13 @@ ALLOWED_OPERATIONS: dict[str, DelegatedAllowance] = {
     "GET /api/capabilities": DelegatedAllowance(frozenset(), EITHER_MODE),
     "GET /api/metrics": DelegatedAllowance(frozenset({"data:read"}), EITHER_MODE),
     "GET /api/metrics/{code}": DelegatedAllowance(frozenset({"data:read"}), EITHER_MODE),
+    "GET /api/organisms": DelegatedAllowance(frozenset({"data:read"}), EITHER_MODE),
+    "GET /api/organisms/{organism_code}": DelegatedAllowance(
+        frozenset({"data:read"}), EITHER_MODE
+    ),
     "GET /api/runs": DelegatedAllowance(frozenset({"data:read"}), EITHER_MODE),
     "GET /api/runs/{run_id}": DelegatedAllowance(frozenset({"data:read"}), EITHER_MODE),
+    "GET /api/species": DelegatedAllowance(frozenset({"data:read"}), EITHER_MODE),
     "POST /api/scientific-queries": DelegatedAllowance(
         frozenset({"data:read"}), EITHER_MODE
     ),
@@ -130,6 +135,7 @@ DENIED_OPERATIONS: frozenset[str] = frozenset(
         "GET /api/auth/demo",
         "GET /api/auth/invite",
         "GET /api/auth/me",
+        "GET /api/auth/mode",
         "GET /api/auth/password-reset",
         "POST /api/auth/accept-invite",
         "POST /api/auth/demo",
@@ -139,6 +145,7 @@ DENIED_OPERATIONS: frozenset[str] = frozenset(
         "POST /api/auth/password-reset",
         "POST /api/auth/refresh",
         "POST /api/auth/request-access",
+        "POST /api/browser-errors",
         "POST /api/curation/actions/{action_id}/reverse",
         "POST /api/curation/data-sources/{data_source_id}/columns/remap-metric",
         "POST /api/curation/measurements/deviation-note",
@@ -195,6 +202,8 @@ DENIED_OPERATIONS: frozenset[str] = frozenset(
         "GET /api/metrics/{code}/history",
         "POST /api/metrics/{code}/review",
         "POST /api/metrics/resolve",
+        "POST /api/organisms",
+        "PATCH /api/organisms/{organism_code}",
         "GET /api/response-jobs/{job_id}",
         "POST /api/response-jobs/{job_id}/cancel",
         "GET /api/runs/facets",
@@ -249,6 +258,8 @@ DENIED_OPERATIONS: frozenset[str] = frozenset(
         "POST /api/source-profiles/{profile_id}/revisions/{revision_id}/approve",
         "POST /api/source-profiles/{profile_id}/revisions/{revision_id}/reject",
         "POST /api/source-profiles/{profile_id}/retire",
+        "POST /api/species",
+        "PATCH /api/species/{species_code}",
         "GET /api/units",
         "GET /api/units/{unit_id}",
         "PUT /api/units/{unit_id}",

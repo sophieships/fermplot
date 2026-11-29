@@ -7,10 +7,11 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator, model_validator
 
+from app.schemas.common import ResponseModel
 from app.core.exact_ratio import parse_ratio, ratio_to_columns
 
 
-class UnitResponse(BaseModel):
+class UnitResponse(ResponseModel):
     """Serialized unit record with conversion metadata.
 
     ``conversion_factor`` and ``conversion_offset`` are binary64 approximations;

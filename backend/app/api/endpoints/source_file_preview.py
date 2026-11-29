@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.api import upload_options
 from app.api.command_routes import BodyLimit, no_store_route
 from app.api.endpoints import upload as upload_endpoint
-from app.api.refusals import coded_refusal, refusal_responses, validation_responses
+from app.api.refusals import INTEGER, TEXT, coded_refusal, refusal_responses, validation_responses
 from app.core.authorization import active_workspace, require_workspace_technician
 from app.core.layout_profile.admission import admit_name
 from app.core.layout_profile.grammar import MAX_SHEET_NAME_CHARS, require_splittable
@@ -48,21 +48,19 @@ router = APIRouter(route_class=no_store_route(
     "invalid_source_file_request", max_body=BodyLimit(PREVIEW_BODY_BYTES, TOO_LARGE_CODE)
 ))
 
-_TEXT: dict[str, object] = {"type": "string"}
-_ROW: dict[str, object] = {"type": "integer"}
 _NOT_FOUND = refusal_responses(
     404, "No staged source file in the active workspace has this id", coded_refusal("not_found")
 )
 _INVALID = coded_refusal("invalid_source_file_request")
 PAST_BOUND = coded_refusal(
     PREVIEW_BOUND_EXCEEDED,
-    message=_TEXT,
+    message=TEXT,
     bound={"type": "string", "enum": ["bytes", "records"]},
-    limit={"type": "integer"},
-    found={"type": "integer"},
+    limit=INTEGER,
+    found=INTEGER,
 )
 RULE_REFUSED = coded_refusal(
-    RULE_INVALID, channel=_TEXT, field={"type": "string", "enum": ["metric_id", "unit_id"]}
+    RULE_INVALID, channel=TEXT, field={"type": "string", "enum": ["metric_id", "unit_id"]}
 )
 
 
@@ -80,9 +78,9 @@ def _staged(db: Session, actor: Principal, source_file_id: UUID) -> tuple[Staged
         **refusal_responses(413, "The file is over the preview's byte bound", PAST_BOUND),
         **validation_responses(
             _INVALID,
-            coded_refusal(LAYOUT_SHEET_NOT_FOUND, message=_TEXT, sheet=_TEXT),
+            coded_refusal(LAYOUT_SHEET_NOT_FOUND, message=TEXT, sheet=TEXT),
             coded_refusal(
-                LAYOUT_HEADER_ROW_OUT_OF_RANGE, message=_TEXT, header_row=_ROW, rows=_ROW
+                LAYOUT_HEADER_ROW_OUT_OF_RANGE, message=TEXT, header_row=INTEGER, rows=INTEGER
             ),
         ),
     },
@@ -96,7 +94,7 @@ def inspect_source_file(
     header_row: int | None = Query(None, ge=1),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-):
+) -> SourceFileInspection:
     """Read a staged file's table, its draft layout profile, its matches and metric suggestions.
 
     A workbook lists its sheets, their tables and the sheets that share a layout.
@@ -129,8 +127,9 @@ def inspect_source_file(
         ),
         **validation_responses(
             _INVALID,
-            coded_refusal(LAYOUT_PROFILE_INVALID, message=_TEXT),
-            coded_refusal("layout_container_mismatch", message=_TEXT, container=_TEXT),
+            *upload_options.LAYOUT_DOCUMENT_REFUSALS,
+            coded_refusal(LAYOUT_PROFILE_INVALID, message=TEXT, target=TEXT),
+            upload_options.CONTAINER_MISMATCH,
             RULE_REFUSED,
         ),
     },
@@ -143,7 +142,7 @@ def preview_source_file(
     body: SourceFilePreviewRequest,
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-):
+) -> SourceFilePreview:
     """Read a staged file in full under a layout profile and channel rules, writing nothing.
 
     The response shows each series as ingestion would bind it, by its rule or by the
@@ -178,9 +177,7 @@ def preview_source_file(
             PAST_BOUND,
         ),
         **validation_responses(
-            _INVALID,
-            coded_refusal(LAYOUT_PROFILE_INVALID, message=_TEXT),
-            coded_refusal("layout_container_mismatch", message=_TEXT, container=_TEXT),
+            _INVALID, *upload_options.LAYOUT_DOCUMENT_REFUSALS, upload_options.CONTAINER_MISMATCH
         ),
     },
     dependencies=[Depends(require_workspace_technician)],
@@ -192,7 +189,7 @@ def list_source_file_series(
     body: SourceFileSeriesRequest,
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-):
+) -> SourceFileSeriesRead:
     """List the series a staged file holds under a profile that selects none, writing nothing.
 
     Each series key value, series label or read block comes in file order with the data

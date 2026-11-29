@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from app.core.ingestion_status import IngestionJobStatus, UploadedFileStatus
 from app.core.quality import MeasurementQuality
 from app.models.domain import UnitResolutionState
-from app.schemas.common import FiniteFloat
+from app.schemas.common import FiniteFloat, ResponseModel
 from app.schemas.source_profile_matches import SourceProfileReference
 from app.schemas.data_revision import DataRevision
 
@@ -20,7 +20,7 @@ class AmbiguousResolution(BaseModel):
     candidates: list[str]
 
 
-class ResolutionStatus(BaseModel):
+class ResolutionStatus(ResponseModel):
     """Resolution summary for uploaded CSV columns."""
 
     resolved: list[str] = Field(default_factory=list)
@@ -30,7 +30,7 @@ class ResolutionStatus(BaseModel):
     unresolved: list[str] = Field(default_factory=list)
 
 
-class SourceInterpretationResponse(BaseModel):
+class SourceInterpretationResponse(ResponseModel):
     """Immutable parser choices applied to an uploaded source."""
 
     kind: Literal["timeseries", "assay"]
@@ -41,7 +41,7 @@ class SourceInterpretationResponse(BaseModel):
     fingerprint: str = Field(min_length=64, max_length=64)
 
 
-class FileUploadResponse(BaseModel):
+class FileUploadResponse(ResponseModel):
     """Response for CSV upload outcomes, including duplicate short-circuits.
 
     ``source_profile`` names the profile and revision the source was read under.
@@ -65,7 +65,7 @@ class FileUploadResponse(BaseModel):
     source_profile: SourceProfileReference | None = None
 
 
-class FileUploadAcceptedResponse(BaseModel):
+class FileUploadAcceptedResponse(ResponseModel):
     """Durable identity returned while an uploaded file awaits ingestion.
 
     ``source_profile`` names the profile and revision the source is read under.
@@ -82,7 +82,7 @@ class FileUploadAcceptedResponse(BaseModel):
     source_profile: SourceProfileReference | None = None
 
 
-class ValidationFlagResponse(BaseModel):
+class ValidationFlagResponse(ResponseModel):
     """Structured validation flag returned with a stored point."""
 
     rule: str
@@ -91,7 +91,7 @@ class ValidationFlagResponse(BaseModel):
     params: dict[str, Any] = Field(default_factory=dict)
 
 
-class StoredPointRead(BaseModel):
+class StoredPointRead(ResponseModel):
     """One stored point of a run, as ingestion wrote it and as curation left it.
 
     ``data_source_id``, ``column_name`` and ``row_index`` are the source cell a curation

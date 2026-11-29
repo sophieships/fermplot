@@ -11,7 +11,6 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
-    Float,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
@@ -31,7 +30,6 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
 from app.core.experiment_status import EXPERIMENT_STATUS, ExperimentStatus
-from app.core.run_status import RUN_STATUS, RunStatus
 from app.core.state_machine import guard_state_column
 from app.models.core import vocabulary_check
 
@@ -185,138 +183,7 @@ class Experiment(Base):
     )
 
 
-class RunOriginKind(StrEnum):
-    """How the absolute origin of a run was established."""
-
-    DECLARED = "declared"
-    DERIVED = "derived"
-
-
-class Run(Base):
-    """One fermentation or bioprocess run, optionally grouped under an Experiment.
-
-    Attributes:
-        id: Primary key UUID, auto-generated.
-        workspace_id: Required direct workspace owner.
-        experiment_id: Optional reference to parent experiment.
-        name: Run name/identifier.
-        description: Run description.
-        status: Run status (draft, running, completed, archived).
-        timezone: IANA timezone for this run's data.
-        origin_ts_utc: Absolute UTC instant from which elapsed hours are measured.
-        origin_kind: Whether the origin was declared or derived from source timestamps.
-        run_start_ts_utc: Run start timestamp in UTC.
-        run_end_ts_utc: Run end timestamp in UTC.
-        run_metadata: JSONB for flexible metadata.
-        data_revision: Monotonic freshness identity for persisted scientific plot inputs.
-        created_at: Timestamp of creation.
-        updated_at: Timestamp of last modification.
-    """
-
-    __tablename__ = "runs"
-    __table_args__ = (
-        UniqueConstraint("id", "workspace_id", name="uq_runs_id_workspace"),
-        CheckConstraint(
-            "data_revision >= 0",
-            name="chk_runs_data_revision_nonnegative",
-        ),
-        CheckConstraint(vocabulary_check("status", RunStatus), name="chk_runs_status"),
-        CheckConstraint(
-            "(origin_ts_utc IS NULL AND origin_kind IS NULL) OR "
-            "(origin_ts_utc IS NOT NULL AND origin_kind IN ('declared', 'derived'))",
-            name="chk_runs_origin_coherent",
-        ),
-        Index(
-            "idx_runs_workspace_created_id",
-            "workspace_id",
-            text("created_at DESC"),
-            text("id DESC"),
-        ),
-        Index(
-            "idx_runs_workspace_status_created",
-            "workspace_id",
-            "status",
-            text("created_at DESC"),
-            text("id DESC"),
-        ),
-        Index(
-            "idx_runs_workspace_seed",
-            "workspace_id",
-            text(
-                "(CASE WHEN jsonb_typeof(metadata -> 'seed') = 'number' "
-                "AND (metadata ->> 'seed') ~ '^-?[0-9]+$' "
-                "AND (metadata ->> 'seed')::numeric >= -9223372036854775808 "
-                "AND (metadata ->> 'seed')::numeric <= 9223372036854775807 "
-                "THEN (metadata ->> 'seed')::bigint ELSE NULL END)"
-            ),
-        ),
-        Index(
-            "idx_runs_metadata_tags_gin",
-            text("(metadata -> 'tags') jsonb_path_ops"),
-            postgresql_using="gin",
-        ),
-        Index(
-            "uq_runs_workspace_corpus_run_key",
-            "workspace_id",
-            text("(metadata ->> 'corpus_run_key')"),
-            unique=True,
-            postgresql_where=text(
-                "metadata ? 'corpus_run_key' AND length(metadata ->> 'corpus_run_key') > 0"
-            ),
-        ),
-        Index("idx_runs_workspace_name", "workspace_id", "name"),
-        Index("idx_runs_experiment_id", "experiment_id"),
-        Index("idx_runs_status", "status"),
-        ForeignKeyConstraint(
-            ["experiment_id", "workspace_id"],
-            ["experiments.id", "experiments.workspace_id"],
-            name="runs_experiment_id_fkey",
-            ondelete="SET NULL (experiment_id)",
-        ),
-    )
-
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
-    )
-    workspace_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("workspaces.id", ondelete="RESTRICT"),
-        nullable=False,
-    )
-    experiment_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True),
-        nullable=True,
-    )
-    name: Mapped[str] = mapped_column(String(255), nullable=False)
-    description: Mapped[str | None] = mapped_column(Text, nullable=True)
-    status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="draft")
-    timezone: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    origin_ts_utc: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
-    origin_kind: Mapped[str | None] = mapped_column(String(20), nullable=True)
-    run_start_ts_utc: Mapped[datetime | None] = mapped_column(
-        TIMESTAMP(timezone=True), nullable=True
-    )
-    run_end_ts_utc: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
-    duration_hours: Mapped[float | None] = mapped_column(Float, nullable=True)
-    run_metadata: Mapped[Any | None] = mapped_column("metadata", JSONB, nullable=True)
-    data_revision: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default=text("0"))
-    created_at: Mapped[datetime] = mapped_column(
-        "created_at",
-        TIMESTAMP(timezone=True),
-        nullable=False,
-        server_default=text("CURRENT_TIMESTAMP"),
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        "updated_at",
-        TIMESTAMP(timezone=True),
-        nullable=False,
-        server_default=text("CURRENT_TIMESTAMP"),
-        onupdate=text("CURRENT_TIMESTAMP"),
-    )
-
-
 guard_state_column(Experiment.status, EXPERIMENT_STATUS)
-guard_state_column(Run.status, RUN_STATUS)
 
 
 class SampleRole(StrEnum):

@@ -12,7 +12,8 @@ import pytest
 from app.schemas.rate_interval import rate_interval, slope_interval
 from app.schemas.retained_inputs import RetainedScalarResult
 from app.schemas.scientific_specs import ScientificSpecV1, ScientificSpecV2
-from app.services.reactor_balance import ReactorRecord, RefusalReason, Series, corrected_log_amounts
+from app.services.reactor_balance import RefusalReason, corrected_log_amounts
+from app.services.reactor_record import MeasuredVolume, ReactorRecord, Series, VolumeReading
 from app.services.scientific_balance import evaluate_balance
 from app.services.scientific_methods import (
     Observation,
@@ -106,7 +107,7 @@ def test_withdrawing_half_the_broth_inside_the_window_does_not_look_like_death()
     (lambda t: 2.0, lambda t: 0.2 * t, lambda t: math.exp((0.25 - 0.1) * t)),
     (lambda t: 1 + 0.2 * t, lambda t: 0.1 * t,
      lambda t: math.exp(0.25 * t) * (1 + 0.2 * t) ** -1.5),
-])
+], ids=["constant-volume", "increasing-volume"])
 def test_growth_on_amounts_is_exact_under_feed_and_continuous_sampling(volume, sampled, concentration):
     result = _evaluate(GROWTH, _vessel(volume, sampled) | {"concentration": _points(HOURS, concentration)})
     assert _value(result) == pytest.approx(0.25, rel=1e-12)
@@ -118,7 +119,9 @@ def test_the_growth_fit_and_interval_are_rate_v1s_on_the_corrected_series():
     result = _evaluate(GROWTH, vessel | {"concentration": concentration})
 
     record = ReactorRecord(
-        volume_l=Series(*zip(*vessel["volume"], strict=True)),
+        volume=MeasuredVolume(
+            Series(*zip(*vessel["volume"], strict=True)), VolumeReading.UNGASSED_VOLUME
+        ),
         concentrations_g_per_l={"c": Series(*zip(*concentration, strict=True))},
         sampled_volume_l=Series(*zip(*vessel["sampled_volume"], strict=True)),
     )
@@ -227,7 +230,7 @@ def test_an_online_reading_on_a_window_bound_is_its_own_bracket():
                  RefusalReason.NO_ONLINE_BRACKET, Outcome.MISSING, "delivered", 0,
                  id="no-delivered-bracket"),
     pytest.param(GROWTH, _vessel(online=[0, 10]) | {"concentration": _points([0, 5, 10], math.exp)},
-                 GAP, RefusalReason.BRACKET_TOO_WIDE, Outcome.MISSING, "volume", 5, id="too-wide"),
+                 GAP, RefusalReason.BRACKET_TOO_WIDE, Outcome.MISSING, "volume", None, id="too-wide"),
     pytest.param(GROWTH, _vessel() | {"concentration": _points([0, 4], math.exp)}, GAP,
                  RefusalReason.INSUFFICIENT_OBSERVATIONS, Outcome.MISSING, "concentration", None,
                  id="insufficient"),
@@ -256,6 +259,15 @@ def test_an_online_reading_on_a_window_bound_is_its_own_bracket():
         "consumed_delivered": [*_points(HOURS, lambda t: t), (3.0, 3.0)],
     }, GAP, RefusalReason.REPEATED_TIME, Outcome.AMBIGUOUS, "consumed_delivered", 3,
         id="repeated-delivered-time"),
+    pytest.param(NET, _vessel() | {
+        "concentration": _points([0, 6], lambda t: 1.0),
+        "delivered": _points(HOURS, lambda t: 2.5 * t if t <= 2 else t - 2),
+    }, GAP, RefusalReason.DECREASING_COUNTER, Outcome.INCOMPATIBLE, "delivered", 2,
+        id="decreasing-delivered"),
+    pytest.param(GROWTH, _vessel(sampled=lambda t: 0.1 * t - (0.2 if t >= 5 else 0))
+                 | {"concentration": _points(HOURS, math.exp)}, GAP,
+                 RefusalReason.DECREASING_COUNTER, Outcome.INCOMPATIBLE, "sampled_volume", 4,
+                 id="decreasing-sampled-volume"),
     pytest.param(NET, _vessel(sampled=lambda t: math.inf if t == 7 else 0.0)
                  | {"concentration": _points([0, 10], lambda t: 1.0)}, GAP,
                  ReasonCode.NON_FINITE_VALUE, Outcome.INCOMPATIBLE, "sampled_volume", None,
@@ -269,6 +281,22 @@ def test_each_refusal_is_a_no_result_reason_with_its_role_and_time(
         outcome, reason, role, time
     )
     assert result.value is None
+
+
+@pytest.mark.parametrize(("method", "inputs", "role", "segment"), [
+    pytest.param(GROWTH, _vessel(online=[0, 10]) | {"concentration": _points([0, 5, 10], math.exp)},
+                 "volume", (0, 10), id="value"),
+    pytest.param(NET, _vessel(online=[t / 4 for t in range(41)]) | {
+        "sampled_volume": _points([2, 4, 6], lambda t: 0.1 * t),
+        "concentration": _points([2, 4, 6], lambda t: 1.0),
+    }, "sampled_volume", (2, 4), id="integral"),
+])
+def test_a_gap_wider_than_the_cap_names_its_role_and_segment(method, inputs, role, segment):
+    result = _evaluate(method, inputs, gap=0.5)
+    assert (result.outcome, result.reason, result.role, result.time_hours) == (
+        Outcome.MISSING, RefusalReason.BRACKET_TOO_WIDE, role, None
+    )
+    assert (result.segment_start_hours, result.segment_end_hours) == segment
 
 
 @pytest.mark.parametrize(("field", "unresolved", "window"), [
@@ -297,16 +325,16 @@ def test_inputs_that_contradict_the_spec_or_each_other_are_caller_defects():
     spec = _spec(GROWTH, growth)
     with pytest.raises(ValueError, match="roles"):
         evaluate_balance(spec, {"volume": _input(growth["volume"])})
-    defects = [
-        {"volume": _input(growth["volume"], run=OTHER_RUN)},
-        {"volume": _input(growth["volume"], unit=None, dimensionless=True)},
-        {"volume": _input(growth["volume"], unit=Unresolved(ReasonCode.PHASE_MISSING))},
-        {"volume": _input([Observation(origin_id="x", acquisition_id=OTHER_RUN, quality="good",
-                                       value=2.0, time_hours=0.0)])},
-    ]
-    for defect in defects:
-        with pytest.raises(ValueError):
-            evaluate_balance(spec, {"concentration": _input(growth["concentration"])} | defect)
+    concentration = _input(growth["concentration"])
+    for volume, reason in (
+        (_input(growth["volume"], run=OTHER_RUN), "belongs to one run"),
+        (_input(growth["volume"], unit=None, dimensionless=True), "dimensionless"),
+        (_input(growth["volume"], unit=Unresolved(ReasonCode.PHASE_MISSING)), "reason for values_unit_id"),
+        (_input([Observation(origin_id="x", acquisition_id=OTHER_RUN, quality="good",
+                             value=2.0, time_hours=0.0)]), "observation x.*acquisition"),
+    ):
+        with pytest.raises(ValueError, match=reason):
+            evaluate_balance(spec, {"concentration": concentration, "volume": volume})
     phase_spec = _spec(GROWTH, growth, PHASE_WINDOW)
     with pytest.raises(ValueError, match="phase instance"):
         evaluate_balance(phase_spec, {

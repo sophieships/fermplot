@@ -1,4 +1,4 @@
-"""The thirteen curated tools and the server that exposes them over stdio.
+"""The nineteen curated tools and the server that exposes them over stdio.
 
 Every tool is a thin call into ``FermplotApi``: the API decides visibility, budgets and
 authority, and the adapter only shapes inputs, forwards refusals as structured
@@ -24,6 +24,7 @@ from app.mcp.client import (
     ARTIFACT_PREVIEW,
     ARTIFACTS,
     CAPABILITIES,
+    DESIGN_READS,
     EXPERIMENTS,
     MATERIALIZATION,
     QUERY,
@@ -35,7 +36,7 @@ from app.mcp.client import (
     FermplotApi,
     Route,
 )
-from app.mcp.drafts import DRAFT_KINDS, Drafts, register_draft_tools
+from app.mcp.drafts import DRAFT_KINDS, Drafts, register_draft_tools, register_recovery
 from app.mcp.journal import CommandJournal
 from app.mcp.refusals import forwarding
 from app.mcp.schemas import (
@@ -46,9 +47,11 @@ from app.mcp.schemas import (
     ExperimentSearch,
     MetricCode,
     RunSearch,
+    StudyDesignSearch,
     TemplateKey,
 )
 from app.mcp.settings import AdapterSettings
+from app.mcp.studies import STUDY_KINDS, register_study_tools
 from app.schemas.artifact_templates import TemplateBindings
 from app.schemas.artifacts import ArtifactSpec
 from app.schemas.scientific_queries import SERIES_RUN_LIMIT, ScientificQuery
@@ -56,9 +59,11 @@ from app.schemas.scientific_queries import SERIES_RUN_LIMIT, ScientificQuery
 SDK_VERSION = installed_version("mcp")
 SDK_PROTOCOL_VERSION = LATEST_PROTOCOL_VERSION
 
+KINDS = (*DRAFT_KINDS, *STUDY_KINDS)
 TOOL_ROUTES: dict[str, tuple[Route, ...]] = {
     "get_capabilities": (CAPABILITIES,),
     "find_experiments": (EXPERIMENTS,),
+    "find_study_design": tuple(DESIGN_READS.values()),
     "find_runs": (RUNS,),
     "list_templates": (TEMPLATES,),
     "query_science": (QUERY_ESTIMATE, QUERY),
@@ -66,8 +71,8 @@ TOOL_ROUTES: dict[str, tuple[Route, ...]] = {
     "find_artifacts": (ARTIFACTS, ARTIFACT, MATERIALIZATION),
     "preview_artifact": (ARTIFACT_PREVIEW,),
     "get_compare_link": (),
-    **{kind.tool: kind.routes for kind in DRAFT_KINDS},
-    "get_operation": tuple(dict.fromkeys(route for kind in DRAFT_KINDS for route in kind.routes)),
+    **{kind.tool: kind.routes for kind in KINDS},
+    "get_operation": tuple(dict.fromkeys(route for kind in KINDS for route in kind.routes)),
 }
 TOOL_NAMES: tuple[str, ...] = tuple(TOOL_ROUTES)
 
@@ -98,8 +103,8 @@ def _restriction(capabilities: Any) -> str:
     scopes = ", ".join(delegated.get("scopes", [])) or "none"
     if delegated.get("resource_mode") == "runs":
         return (
-            f"Fixed to {delegated.get('run_count')} explicit runs; study discovery, matrices "
-            f"and study templates are unavailable. Scopes: {scopes}. "
+            f"Fixed to {delegated.get('run_count')} explicit runs; study discovery, matrices, "
+            f"study templates and study drafting are unavailable. Scopes: {scopes}. "
             f"Expires {delegated.get('expires_at')}."
         )
     return (
@@ -111,7 +116,7 @@ def _restriction(capabilities: Any) -> str:
 def build_server(
     api: FermplotApi, settings: AdapterSettings, journal: CommandJournal | None = None
 ) -> MCPServer:
-    """Return the stdio server exposing exactly the thirteen tools over the given API client."""
+    """Return the stdio server exposing exactly the nineteen tools over the given API client."""
     journal = journal or CommandJournal()
     server = MCPServer(
         name=ADAPTER_NAME,
@@ -122,10 +127,13 @@ def build_server(
             "list_templates and find_artifacts; read science with query_science. Draft from a "
             "template with preview_evidence then create_draft_evidence, or compose: "
             "preview_artifact then create_draft_artifact for each chart, table, KPI and "
-            "narrative, then create_draft_board to arrange them. Recover a lost draft response "
-            "with get_operation. Drafts are reviewed and published by the human at the "
-            "returned link; no tool publishes, exports, mutates science, edits boards or "
-            "manages credentials. " + UNTRUSTED_CONTENT
+            "narrative, then create_draft_board to arrange them. Plan a study with "
+            "create_draft_study, then edit_study_factors, edit_study_design_units, "
+            "edit_study_conditions and edit_study_responses, reading ids back with "
+            "find_study_design. Recover a lost draft response with get_operation. Drafts are "
+            "reviewed by the human at the returned link, who publishes boards and starts "
+            "studies; no tool publishes, exports, starts a study, assigns runs, mutates "
+            "science, edits boards or manages credentials. " + UNTRUSTED_CONTENT
         ),
     )
     read_only = ToolAnnotations(read_only_hint=True, open_world_hint=False)
@@ -165,6 +173,18 @@ def build_server(
     ) -> dict[str, Any]:
         with forwarding():
             return api.experiments(_query_params(search)).body
+
+    def find_study_design(
+        search: Annotated[
+            StudyDesignSearch,
+            Field(description="The study, the design part and the page."),
+        ],
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {"limit": search.limit, "offset": search.offset}
+        if search.part != "conditions":
+            params["include_retired"] = search.include_retired
+        with forwarding():
+            return api.study_design(search.part, search.experiment_id, params).body
 
     def find_runs(
         search: Annotated[
@@ -279,6 +299,18 @@ def build_server(
         annotations=read_only,
     )
     server.add_tool(
+        find_study_design,
+        name="find_study_design",
+        title="Read a study's design",
+        description=(
+            "Read one page of a study's factors, design units or responses in position order, "
+            "or of its current condition assignments, at most 200 per page, with the ids the "
+            "edit_study_* tools patch and retire by. The study's status and record_revision "
+            "come from find_experiments. " + UNTRUSTED_CONTENT
+        ),
+        annotations=read_only,
+    )
+    server.add_tool(
         find_runs,
         name="find_runs",
         title="Find runs",
@@ -363,6 +395,9 @@ def build_server(
         ),
         annotations=read_only,
     )
-    register_draft_tools(server, Drafts(api, settings, journal, DRAFT_KINDS))
+    drafts = Drafts(api, settings, journal, KINDS)
+    register_draft_tools(server, drafts)
+    register_study_tools(server, drafts)
+    register_recovery(server, drafts)
     _close_arguments(server)
     return server

@@ -1,13 +1,14 @@
 import {
   fixtureRunReadFields,
+  fixtureAssayReadFields,
   fixtureDescriptor,
   FIXTURE_ACQUISITION_ID,
   fixtureOrigin,
 } from '@/lib/validation/__tests__/series-fixtures';
 import { describe, expect, it } from 'vitest';
 import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
-import type { RunDataResponse } from '@/lib/validation/runs.schema';
-import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
+import type { RunAssayResult, RunDataResponse } from '@/lib/api/endpoints/runs';
+import type { SampleRead } from '@/lib/validation/samples.schema';
 import { defaultAxisAssignment } from './fixtures/axis-assignment';
 import type { AxisId } from '@/lib/validation/plot-layout.schema';
 import type { YAxisScale } from '../metric-panel-option';
@@ -27,6 +28,7 @@ function layoutFor(data: RunDataResponse) {
 const runData: RunDataResponse = {
   ...fixtureRunReadFields,
   run_id: 'run-1',
+  downsampled: false,
   catalog_fingerprint: 'a'.repeat(64),
   data_revision: '0',
   origin_ts_utc: '2026-01-01T00:00:00Z',
@@ -50,11 +52,15 @@ const runData: RunDataResponse = {
       variable_name: 'OD600',
       variable_display_name: 'OD600',
       unit: 'AU',
+      terminal_gap_reason: null,
       times: [0, 2],
       values: [0.1, 0.8],
       qualities: ['good', 'good'],
       median_interval_hours: 2,
       gap_after: [false, false],
+      gap_reasons: [null, null],
+      original_point_count: 2,
+      downsampled: false,
     },
   ],
   quality_filter: ['good', 'suspect'],
@@ -77,8 +83,9 @@ function makeSample(overrides: Partial<SampleRead> = {}): SampleRead {
   };
 }
 
-function makeAssay(overrides: Partial<AssayResultRead> = {}): AssayResultRead {
+function makeAssay(overrides: Partial<RunAssayResult> = {}): RunAssayResult {
   return {
+    ...fixtureAssayReadFields,
     acquisition_id: FIXTURE_ACQUISITION_ID,
     acquisition_source_segment_id: null,
     observation_origin: fixtureOrigin(),
@@ -89,8 +96,9 @@ function makeAssay(overrides: Partial<AssayResultRead> = {}): AssayResultRead {
     measurement_type_id: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
     metric_code: 'OD600',
     metric_display_name: 'OD600',
-    canonical_status: 'no_canonical_unit',
+    canonical_status: 'converted',
     value_numeric: 0.5,
+    canonical_value_numeric: 0.5,
     unit_symbol: 'AU',
     quality: 'good',
     created_at: '2026-06-01T00:00:00Z',
@@ -99,7 +107,7 @@ function makeAssay(overrides: Partial<AssayResultRead> = {}): AssayResultRead {
   };
 }
 
-function explicitLayout(results: AssayResultRead[], samples: SampleRead[]) {
+function explicitLayout(results: RunAssayResult[], samples: SampleRead[]) {
   const groups = assaySeriesForSnapshot(results, samples).series;
   return {
     axes: [
@@ -138,6 +146,10 @@ describe('run time-series chart options', () => {
           qualities: ['good', 'good'],
           median_interval_hours: 2,
           gap_after: [false, false],
+          gap_reasons: [null, null],
+          terminal_gap_reason: null,
+          original_point_count: 2,
+          downsampled: false,
         },
       ],
     };
@@ -217,7 +229,12 @@ describe('assay scatter overlay', () => {
     const overlay = {
       results: [
         makeAssay({ metric_code: 'other' }),
-        makeAssay({ id: 'second', metric_code: 'other', value_numeric: 2 }),
+        makeAssay({
+          id: 'second',
+          metric_code: 'other',
+          value_numeric: 2,
+          canonical_value_numeric: 2,
+        }),
       ],
       samples: [makeSample()],
     };
@@ -275,8 +292,16 @@ describe('assay scatter overlay', () => {
     ).toEqual(['unconvertible']);
   });
 
-  it.each<[string, AssayResultRead, SampleRead]>([
-    ['nonnumeric', makeAssay({ value_numeric: null }), makeSample()],
+  it.each<[string, RunAssayResult, SampleRead]>([
+    [
+      'nonnumeric',
+      makeAssay({
+        canonical_status: 'no_value',
+        value_numeric: null,
+        canonical_value_numeric: null,
+      }),
+      makeSample(),
+    ],
     ['untimed', makeAssay(), makeSample({ sample_time_hours: null })],
   ])('does not plot a %s assay', (_name, result, sample) => {
     const overlay = { results: [result], samples: [sample] };

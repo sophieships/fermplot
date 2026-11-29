@@ -15,7 +15,7 @@ from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from pydantic import TypeAdapter, ValidationError
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
 from app.core.clock import utc_now
@@ -679,7 +679,7 @@ def read_artifacts(
 def _matching_freshness(
     db: Session,
     workspace_id: UUID,
-    statement,
+    statement: Select[tuple[Artifact]],
     *,
     limit: int,
     data_state: str,

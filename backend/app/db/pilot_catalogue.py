@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 
 from pydantic import ValidationError
-from sqlalchemy import create_engine
+from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session
 
 from app.db.transaction_budget import transaction_budget
@@ -21,7 +21,7 @@ from app.services.catalogue_readiness import (
 from app.services.pilot_catalogue_plans import PlanRegistrationError, register_pilot_plan
 
 
-def _inspect(engine, plan: PilotCataloguePlan | None) -> dict:
+def _inspect(engine: Engine, plan: PilotCataloguePlan | None) -> dict:
     with engine.connect() as connection:
         connection = connection.execution_options(
             isolation_level="REPEATABLE READ", postgresql_readonly=True
@@ -42,7 +42,7 @@ def _inspect(engine, plan: PilotCataloguePlan | None) -> dict:
     return report
 
 
-def _register(engine, plan: PilotCataloguePlan, *, actor: str, activate: bool) -> dict:
+def _register(engine: Engine, plan: PilotCataloguePlan, *, actor: str, activate: bool) -> dict:
     with Session(engine) as db:
         with transaction_budget(
             db.connection(), timeout_ms=15_000, statement_timeout_ms=5_000, lock_timeout_ms=2_000

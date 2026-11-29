@@ -14,7 +14,7 @@ from app.schemas.artifacts import (
     TITLE_MAX,
 )
 
-from app.schemas.common import Closed, CommandReceiptRead, Digest, Revision
+from app.schemas.common import Closed, CommandReceiptRead, Digest, ResponseModel, Revision
 
 BoardMode = Literal["grid", "document"]
 BoardState = Literal["active", "archived"]
@@ -26,7 +26,7 @@ CAPTION_MAX = 500
 ITEM_KEY_PATTERN = r"^[a-z0-9][a-z0-9_-]{0,63}$"
 
 
-class BoardItemLayout(Closed):
+class BoardItemLayout(Closed, ResponseModel):
     """Bounded placement of one item within its board's arrangement."""
 
     column_span: int = Field(default=12, ge=1, le=12)
@@ -97,7 +97,7 @@ class BoardUpdate(BoardDocument):
     """Replace a board's title, arrangement and complete ordered item list."""
 
 
-class BoardTemplateProvenance(Closed):
+class BoardTemplateProvenance(Closed, ResponseModel):
     """The starter template an instantiation used, retained after an explicit detach."""
 
     key: str
@@ -157,7 +157,7 @@ class BoardRead(Closed):
     archived_at: datetime | None
 
 
-class BoardDetail(Closed):
+class BoardDetail(Closed, ResponseModel):
     """One board with every placed item, its evidence and its citation state."""
 
     schema_version: Literal[1] = 1
@@ -165,7 +165,7 @@ class BoardDetail(Closed):
     items: list[BoardItemRead]
 
 
-class BoardPage(Closed):
+class BoardPage(Closed, ResponseModel):
     """One page of boards with a stable scoped cursor."""
 
     schema_version: Literal[1] = 1

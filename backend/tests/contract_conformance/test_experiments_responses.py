@@ -157,26 +157,24 @@ def test_experiments_responses(operation, response_world, ids):
     identifiers = ids(study)
     headers = authorized_headers(study.actor)
     prepare = partial(_prepare, study=study)
-    known = (
-        ("undeclared-status", partial(_not_found, study=study)),
-        ("undeclared-status", partial(_home_as_reference, study=study)),
-        *KNOWN,
-    )
+
+    def not_found(case, response):
+        return _not_found(case, response, study=study) or _home_as_reference(case, response, study=study)
 
     @settings
     @given(case=cases(operation, identifiers, headers=headers))
     def valid(case):
-        check_case(case, client, prepare=prepare, known=known)
+        check_case(case, client, prepare=prepare, known=KNOWN, not_found=not_found)
 
     @settings
     @given(case=cases(operation, identifiers, missing=True, headers=headers))
     def missing(case):
-        check_case(case, client, prepare=prepare, known=known)
+        check_case(case, client, prepare=prepare, known=KNOWN, not_found=not_found)
 
     @settings
     @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
     def invalid(case):
-        check_case(case, client, invalid_body=True, prepare=prepare, known=known)
+        check_case(case, client, invalid_body=True, prepare=prepare, known=KNOWN, not_found=not_found)
 
     valid()
     if operation.path_parameters:
@@ -206,14 +204,12 @@ def _minimal_case(operation, study, *, missing=False):
     return operation.Case(**kwargs)
 
 
-@pytest.mark.parametrize("operation", [registered(op, marks=pytest.mark.xfail(
-    strict=True, reason="#1706" if op in DISCOVERY
-    else "#1707" if "/api/response-jobs/" in op.path else "#1573",
-)) for op in OPERATIONS])
+@pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
 def test_pin_response_not_found(operation, response_world):
     study, client = response_world
     case = _minimal_case(operation, study, missing=True)
-    check_case(case, client, prepare=partial(_prepare, study=study))
+    response = check_case(case, client, prepare=partial(_prepare, study=study))
+    assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
 
 
 @pytest.mark.parametrize("operation", [registered(op) for op in LISTS])
@@ -226,7 +222,6 @@ def test_pin_response_offset_overflow(operation, response_world):
     assert response.json()["detail"][0]["loc"] == ["query", "offset"]
 
 
-@pytest.mark.xfail(strict=True, reason="#1670")
 @pytest.mark.parametrize("operation", [registered(op) for op in DISCOVERY])
 def test_pin_response_discovery_validation(operation, response_world):
     study, client = response_world
@@ -235,10 +230,10 @@ def test_pin_response_discovery_validation(operation, response_world):
     check_case(case, client)
 
 
-@pytest.mark.parametrize("operation", [registered(op, marks=pytest.mark.xfail(
-    strict=True, reason="#1571" if not op.path.endswith("/preview")
-    else "#1606",
-)) for op in OPERATIONS if operation_key(op) in VALIDATION_CODES and op not in DISCOVERY])
+@pytest.mark.parametrize("operation", [
+    registered(op) for op in OPERATIONS
+    if operation_key(op) in VALIDATION_CODES and op not in DISCOVERY
+])
 def test_pin_response_body_validation(operation, response_world):
     study, client = response_world
     case = _minimal_case(operation, study)
@@ -257,13 +252,13 @@ def test_pin_response_nul_search(operation, response_world):
     assert_nul_refused(check_case(case, client), "query", "search")
 
 
-@pytest.mark.xfail(strict=True, reason="#1706")
 @pytest.mark.parametrize("operation", [registered(op) for op in NESTED_DISCOVERY])
 def test_pin_response_home_as_reference(operation, response_world):
     study, client = response_world
     case = _minimal_case(operation, study)
     case.query = {"as_reference": True}
-    check_case(case, client)
+    response = check_case(case, client)
+    assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
 
 
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS

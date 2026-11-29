@@ -92,13 +92,11 @@ def test_experiments_design(operation, series_study, design_world, ids):
                 Run.workspace_id == active_workspace(series_study.actor).id,
                 Run.experiment_id == experiment_id,
             ))}
-    known = (
-        ("undeclared-status", lambda case, response: _missing_resource(case, response, existing_ids)),
-        ("undeclared-status", lambda case, response: _missing_matrix_reference(
+
+    def not_found(case, response):
+        return _missing_resource(case, response, existing_ids) or _missing_matrix_reference(
             case, response, {str(series_study.run_ids[0])}, response_ids, home_run_ids,
-        )),
-        *KNOWN,
-    )
+        )
 
     def prepare(case, client):
         if case.method.upper() in {"POST", "PUT"}:
@@ -111,17 +109,17 @@ def test_experiments_design(operation, series_study, design_world, ids):
     @settings
     @given(case=cases(operation, identifiers, headers=headers))
     def valid(case):
-        check_case(case, client, prepare=prepare, known=known)
+        check_case(case, client, prepare=prepare, known=KNOWN, not_found=not_found)
 
     @settings
     @given(case=cases(operation, identifiers, missing=True, headers=headers))
     def missing(case):
-        check_case(case, client, prepare=prepare, known=known)
+        check_case(case, client, prepare=prepare, known=KNOWN, not_found=not_found)
 
     @settings
     @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
     def invalid(case):
-        check_case(case, client, invalid_body=True, prepare=prepare, known=known)
+        check_case(case, client, invalid_body=True, prepare=prepare, known=KNOWN, not_found=not_found)
 
     valid()
     missing()
@@ -214,7 +212,6 @@ def _pin_case(operation, series_study, design_world, *, query=None, body=None, m
     return operation.Case(**values), client
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: missing resources return undocumented 404; #1573")
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
 def test_pin_design_missing_resource(operation, series_study, design_world):
     body = None
@@ -229,7 +226,8 @@ def test_pin_design_missing_resource(operation, series_study, design_world):
     elif operation.method == "post":
         body = {}
     case, client = _pin_case(operation, series_study, design_world, body=body, missing=True)
-    check_case(case, client)
+    response = check_case(case, client)
+    assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
 
 
 OFFSET_PATHS = {
@@ -253,7 +251,6 @@ def test_pin_design_offset_overflow(operation, series_study, design_world):
     assert response.json()["detail"][0]["loc"] == ["query", name]
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: batch validation detail is an object; #1571")
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS if op.method == "put" or (op.method == "post" and op.path.endswith("/reference-runs"))])
 def test_pin_design_batch_validation(operation, series_study, design_world):
     if operation.method == "put":
@@ -265,28 +262,24 @@ def test_pin_design_batch_validation(operation, series_study, design_world):
     check_case(case, client)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: filter conflict detail is an object; #1572")
 def test_pin_design_unit_filter_conflict(series_study, design_world):
     operation = next(op for op in OPERATIONS if op.method == "get" and op.path.endswith("/design-units"))
     case, client = _pin_case(operation, series_study, design_world, query={"unit_id": str(uuid4()), "unit_ids": [str(uuid4())]})
     check_case(case, client)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: matrix selection detail is an object; #1570")
 def test_pin_design_matrix_selection(series_study, design_world):
     operation = next(op for op in OPERATIONS if op.path.endswith("/matrix"))
     case, client = _pin_case(operation, series_study, design_world, query={"factor_version_ids": ""})
     check_case(case, client)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: reference removal validation detail is an object; #1571")
 def test_pin_design_reference_remove_validation(series_study, design_world):
     operation = next(op for op in OPERATIONS if op.path.endswith("/{run_id}/remove"))
     case, client = _pin_case(operation, series_study, design_world, body={"unknown": True})
     check_case(case, client)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: unselected sort response detail is an object; #1570")
 def test_pin_design_matrix_sort_response(series_study, design_world):
     operation = next(op for op in OPERATIONS if op.path.endswith("/matrix"))
     case, client = _pin_case(operation, series_study, design_world, query={
@@ -295,28 +288,28 @@ def test_pin_design_matrix_sort_response(series_study, design_world):
     check_case(case, client)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: missing matrix reference returns 404; #1573")
 def test_pin_design_matrix_missing_reference(series_study, design_world):
     operation = next(op for op in OPERATIONS if op.path.endswith("/matrix"))
     case, client = _pin_case(operation, series_study, design_world, query={
         "reference_run_ids": ["00000000-0000-0000-0000-000000000001"],
     })
-    check_case(case, client)
+    response = check_case(case, client)
+    assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: missing matrix response returns 404; #1573")
 def test_pin_design_matrix_missing_response(series_study, design_world):
     operation = next(op for op in OPERATIONS if op.path.endswith("/matrix"))
     case, client = _pin_case(operation, series_study, design_world, query={
         "response_ids": [str(uuid4())],
     })
-    check_case(case, client)
+    response = check_case(case, client)
+    assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: missing matrix run returns 404; #1573")
 def test_pin_design_matrix_missing_run(series_study, design_world):
     operation = next(op for op in OPERATIONS if op.path.endswith("/matrix"))
     case, client = _pin_case(operation, series_study, design_world, query={
         "run_ids": [str(uuid4())],
     })
-    check_case(case, client)
+    response = check_case(case, client)
+    assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})

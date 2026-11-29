@@ -41,7 +41,7 @@ def post_moves(
     key: str = Depends(require_idempotency_key),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
-):
+) -> MoveCommandReceiptRead:
     """Move stopped executions together using the exact supplied parent revisions."""
     values = body.model_dump(mode="json")
     outcome = run_scoped_command(

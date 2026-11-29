@@ -35,7 +35,7 @@ from app.schemas.response_preview import (
     ResponsePreview,
     ResponsePreviewRequest,
 )
-from app.schemas.scientific_specs import ScientificSpecV1
+from app.schemas.scientific_specs import ScientificSpecV1, dimensionless_pointer
 from app.services.experiment_responses import canonical_spec_digest
 from app.services.experiments import visible_experiment
 from app.services.jobs import NewJob, enqueue_unreceipted, request_cancel
@@ -100,7 +100,9 @@ def _visible_run(db: Session, workspace_id: UUID, experiment_id: UUID, run_id: U
         raise NotVisible()
 
 
-def _visible_instance(db: Session, model, identity: UUID, run_id: UUID) -> None:
+def _visible_instance(
+    db: Session, model: type[Acquisition | ProcessPhase | RunEvent], identity: UUID, run_id: UUID,
+) -> None:
     if db.scalar(select(model.id).where(model.id == identity, model.run_id == run_id)) is None:
         raise NotVisible()
 
@@ -151,12 +153,19 @@ def admit_preview(
     release frees it.
 
     Raises:
-        Refusal: 429 when the workspace or principal preparation limits are exhausted, or
-            409 when the active plan is absent or does not cover this specification.
+        Refusal: 422 when the specification declares a dimensionless identity, 429 when
+            the workspace or principal preparation limits are exhausted, or 409 when the
+            active plan is absent or does not cover this specification.
     """
     require_capability_enabled("responses")
     workspace_id = active_workspace(actor).id
     assert_live_workspace_authority(db, actor, "scientist")
+    pointer = dimensionless_pointer(request.spec)
+    if pointer is not None:
+        raise Refusal(
+            RefusalKind.INVALID, "dimensionless_unsupported", headers=NO_STORE,
+            pointer=f"/spec{pointer}",
+        )
     try:
         admission = admit_preparation(
             db,
@@ -196,19 +205,20 @@ def admit_preview(
     return preview
 
 
-def cancel_preview(db: Session, workspace_id: UUID, job_id: UUID) -> None:
+def cancel_preview(db: Session, workspace_id: UUID, job_id: UUID) -> bool:
     """Request the preview job's cancellation, so its body stops and publishes nothing.
 
     A job no loop claimed started nothing, so its admission finishes here; a claimed one
     keeps it until its loop frees the job's slot. A payload already published is cleared:
     the caller that cancels never receives it. A job the sweep already removed needs
-    nothing.
+    nothing. Returns whether a loop had claimed the job.
     """
     try:
         job = request_cancel(db, workspace_id, job_id)
     except NotVisible:
-        return
-    if job.state == JobState.CANCELLED and job.attempt_count == 0:
+        return False
+    claimed = job.attempt_count > 0
+    if job.state == JobState.CANCELLED and not claimed:
         release_job(db, job)
     db.execute(
         update(PreviewJob)
@@ -216,6 +226,7 @@ def cancel_preview(db: Session, workspace_id: UUID, job_id: UUID) -> None:
         .values(payload=None, payload_bytes=None)
         .execution_options(synchronize_session=False)
     )
+    return claimed
 
 
 def preview_outcome(db: Session, workspace_id: UUID, job_id: UUID) -> str | None:
