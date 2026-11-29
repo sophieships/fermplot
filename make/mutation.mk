@@ -5,7 +5,7 @@ MUTMUT := cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL 
 
 # Mutmut can reuse verdicts and copied dependencies after tests change.
 ci-mutation:
-	cd backend && uv sync --locked --no-dev --group test --group test-audit
+	cd backend && uv sync --locked --no-dev $(BACKEND_GROUPS) --group test-audit
 	git clean -fdX -- "$(abspath backend/mutants)"
 	$(MUTMUT) run --max-children $(CI_UNIT_WORKERS)
 	$(MUTMUT) export-cicd-stats
