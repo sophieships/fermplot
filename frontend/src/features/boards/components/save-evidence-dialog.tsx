@@ -15,11 +15,11 @@ import { AddToBoard } from '@/features/boards/components/add-to-board';
 import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
 import { cn } from '@/lib/utils';
 import { useCurrentUser } from '@/providers/auth-provider';
-import type { SavedArtifact } from '../hooks/use-artifact-save';
-import { isOpenRequest, useArtifactRequests } from '../hooks/use-artifacts';
-import type { EvidenceHandoff } from '../lib/save-evidence';
-import { ArtifactEditor } from './artifact-authoring';
-import { SaveViewForm } from './save-view-form';
+import type { SavedArtifact } from '@/features/artifacts/hooks/use-artifact-save';
+import { isOpenRequest, useArtifactRequests } from '@/features/artifacts/hooks/use-artifacts';
+import type { EvidenceHandoff } from '@/features/artifacts/lib/save-evidence';
+import { ArtifactEditor } from '@/features/artifacts/components/artifact-authoring';
+import { SaveViewForm } from '@/features/artifacts/components/save-view-form';
 
 function preparationLine(
   saved: SavedArtifact,

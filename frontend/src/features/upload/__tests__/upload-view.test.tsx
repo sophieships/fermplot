@@ -10,25 +10,43 @@ import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 const state = vi.hoisted(() => ({ role: 'viewer' }));
 
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
-vi.mock('@/lib/api', () => ({
-  apiClient: { get: vi.fn().mockResolvedValue({ timezone: 'UTC' }), post: vi.fn(), upload: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api')>);
-vi.mock('@/lib/api/endpoints/upload', () => ({
-  uploadAPI: {
-    limits: vi.fn(() => new Promise<never>(() => {})),
-    inferFileKind: vi.fn().mockResolvedValue({ file_kind: null }),
-  },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/upload')>);
-vi.mock('@/lib/api/endpoints/ingestions', () => ({
-  ingestionsAPI: {
-    list: vi.fn().mockResolvedValue({ jobs: [], total: 0, limit: 200, offset: 0, has_more: false }),
-    listForRun: vi.fn(),
-    get: vi.fn(),
-    retry: vi.fn(),
-    reprocess: vi.fn(),
-  },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/ingestions')>);
-vi.mock('@/features/data-library/hooks/use-ingestion-jobs', () => ({
+vi.mock(
+  '@/lib/api',
+  () =>
+    ({
+      apiClient: {
+        get: vi.fn().mockResolvedValue({ timezone: 'UTC' }),
+        post: vi.fn(),
+        upload: vi.fn(),
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api')>
+);
+vi.mock(
+  '@/lib/api/endpoints/upload',
+  () =>
+    ({
+      uploadAPI: {
+        limits: vi.fn(() => new Promise<never>(() => {})),
+        inferFileKind: vi.fn().mockResolvedValue({ file_kind: null }),
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/upload')>
+);
+vi.mock(
+  '@/lib/api/endpoints/ingestions',
+  () =>
+    ({
+      ingestionsAPI: {
+        list: vi
+          .fn()
+          .mockResolvedValue({ jobs: [], total: 0, limit: 200, offset: 0, has_more: false }),
+        listForRun: vi.fn(),
+        get: vi.fn(),
+        retry: vi.fn(),
+        reprocess: vi.fn(),
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/ingestions')>
+);
+vi.mock('../hooks/use-ingestion-jobs', () => ({
   useIngestionJobs: () => ({
     data: { jobs: [] },
     isPending: false,
@@ -121,7 +139,13 @@ it('finds an upload still in flight after a reload and follows it to its result'
       rows_processed: 42,
       columns_detected: ['od600'],
       time_ranges: {},
-      resolution_status: { resolved: [], auto_created: [], ambiguous: {}, fallback: [], unresolved: [] },
+      resolution_status: {
+        resolved: [],
+        auto_created: [],
+        ambiguous: {},
+        fallback: [],
+        unresolved: [],
+      },
       skipped_measurements: [],
       warnings: [],
     },

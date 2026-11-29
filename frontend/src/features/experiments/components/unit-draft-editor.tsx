@@ -10,7 +10,8 @@ import {
   ReplicateKindSchema,
 } from '@/lib/validation/experiment-design.schema';
 import type { UnitDraft } from '../lib/design-drafts';
-import { designSelectClass, designTextareaClass, plannedUnitLabel } from '../lib/design-utils';
+import { textareaClass } from '@/lib/textarea-class';
+import { designSelectClass, plannedUnitLabel } from '../lib/design-utils';
 
 export function UnitDraftEditor({
   draft,
@@ -122,7 +123,7 @@ export function UnitDraftEditor({
           <Label htmlFor={`unit-note-${draft.key}`}>Note</Label>
           <textarea
             id={`unit-note-${draft.key}`}
-            className={designTextareaClass}
+            className={textareaClass}
             maxLength={10000}
             disabled={draft.retire}
             value={draft.note}

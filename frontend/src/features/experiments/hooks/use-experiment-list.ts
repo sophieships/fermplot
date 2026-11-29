@@ -2,7 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { isAccessRefusal } from '@/lib/api/errors';
-import { experimentKeys } from '@/features/experiments/lib/query-keys';
+import { experimentKeys } from '@/lib/experiment-query-keys';
 import { type ExperimentsListParams, experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { retryUnlessRefused } from '@/lib/query-client';
 import { useCurrentUser } from '@/providers/auth-provider';

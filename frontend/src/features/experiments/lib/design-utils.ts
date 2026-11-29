@@ -12,8 +12,6 @@ export const UNIT_CAPACITY = 500;
 export const REFERENCE_CAPACITY = 12;
 export const designSelectClass =
   'border-input bg-background focus-visible:ring-ring h-9 w-full rounded-md border px-2 text-sm focus-visible:ring-2 disabled:opacity-60';
-export const designTextareaClass =
-  'border-input bg-background focus-visible:ring-ring min-h-20 w-full rounded-md border px-3 py-2 text-sm focus-visible:ring-2';
 export const designFieldLabels: Record<string, string> = {
   name: 'Name',
   kind: 'Type',
@@ -52,7 +50,8 @@ export function designReadOnlyReason(
 ): string | null {
   if (experiment.status === 'legacy')
     return 'An administrator must classify this legacy experiment before its design can be edited.';
-  if (!experiment.editable) return `${humanizeCode(experiment.status)} experiment designs are read-only.`;
+  if (!experiment.editable)
+    return `${humanizeCode(experiment.status)} experiment designs are read-only.`;
   return role === 'scientist' || role === 'admin'
     ? null
     : 'Only workspace scientists and administrators can edit the experiment design.';

@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { OptionSelect } from '@/components/option-select';
 import { Badge, StatusMetaBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { designTextareaClass } from '@/features/experiments/lib/design-utils';
+import { textareaClass } from '@/lib/textarea-class';
 import { freshnessBadges, KIND_LABELS } from '@/features/artifacts/lib/artifact-display';
 import {
   DEFAULT_RENDER_TIME_ZONE,
@@ -148,7 +148,7 @@ function CaptionField({
     <label className={cn('block text-sm', className)}>
       <span className="text-muted-foreground mb-1 block text-xs">Caption</span>
       <textarea
-        className={designTextareaClass}
+        className={textareaClass}
         rows={2}
         disabled={disabled}
         value={item.caption}

@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import FileUpload, { FILE_BROWSE_INPUT_ID } from '@/features/upload/components/file-upload';
-import { useIngestionJobs } from '@/features/data-library/hooks/use-ingestion-jobs';
+import { useIngestionJobs } from './hooks/use-ingestion-jobs';
 import { JobOutput } from './components/job-output';
 import { OpenUploads } from './components/open-uploads';
 import { StatusUnavailable } from './components/status-unavailable';

@@ -28,7 +28,7 @@ import type { IngestionJobListItem } from '@/lib/validation/ingestion.schema';
 import { pluralize } from '@/lib/count-label';
 import { formatCount, formatFileSize } from '@/lib/format-number';
 import { formatTimestamp } from '@/lib/format-timestamp';
-import { INGESTION_PAGE_SIZE, useIngestionJobs } from './hooks/use-ingestion-jobs';
+import { INGESTION_PAGE_SIZE, useIngestionJobs } from '@/features/upload/hooks/use-ingestion-jobs';
 
 function SourcesTable({ jobs }: { jobs: IngestionJobListItem[] }): React.ReactElement {
   return (
@@ -190,9 +190,7 @@ function DataLibraryContent(): React.ReactElement {
           )}
         </CardHeader>
         <CardContent className="space-y-3">
-          {isError && (
-            <StatusUnavailable error={error} retry={retry} fetching={isFetching} />
-          )}
+          {isError && <StatusUnavailable error={error} retry={retry} fetching={isFetching} />}
           {sources}
         </CardContent>
       </Card>

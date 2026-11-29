@@ -30,6 +30,7 @@ metrics-ratchet:
 
 metrics-baseline:
 	cd frontend && bun run generate:api-types
+	cd frontend && bun run lint:feature-imports --prune
 	$(REPO_GATES) metrics tighten
 
 golden-openapi:

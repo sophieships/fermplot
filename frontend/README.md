@@ -32,12 +32,15 @@ listed in `../.env.example`.
 | `bun run dev` | Dev server with Turbopack |
 | `node node_modules/next/dist/bin/next build` | Production build; it typechecks, so generate the API types first. CI and `docker/frontend/Dockerfile` use this form; `bun run build` compiles under Bun and does not match them (#440, #450) |
 | `bun run start` | Serve the production build |
-| `bun run lint`, `bun run typecheck` | ESLint (zero warnings allowed), `tsc --noEmit` |
+| `bun run lint`, `bun run typecheck` | ESLint and feature import checks, `tsc --noEmit` |
 | `bun run check`, `bun run format` | Biome check; Biome format (write) |
 | `bun run test`, `bun run test:run`, `bun run test:ui` | Vitest watch; once; with UI |
 | `bun run perf`, `perf:dev`, `perf:compare`, `perf:verify` | Performance scripts, see `scripts/performance/README.md` |
 
 From the repo root, `make ci-frontend` runs the static, test and build lanes the way CI does.
+Imports between features go through the target feature's root `index.ts`. Run
+`make metrics-baseline` from the repo root after removing a known deep import, and commit
+both baseline files with the change.
 
 ## Layout
 

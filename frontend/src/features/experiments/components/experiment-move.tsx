@@ -21,7 +21,8 @@ import { useExperimentAction } from '../hooks/use-experiment-action';
 import { useMoveReview } from '../hooks/use-move-review';
 import { bindingDraft, runBindingLabel } from '../lib/binding-drafts';
 import { moveParentIds, prepareMoves, type MoveDraft } from '../lib/move-drafts';
-import { designReadOnlyReason, designTextareaClass, plannedUnitLabel } from '../lib/design-utils';
+import { textareaClass } from '@/lib/textarea-class';
+import { designReadOnlyReason, plannedUnitLabel } from '../lib/design-utils';
 import {
   ExperimentActionFeedback,
   ExperimentWriteAvailability,
@@ -362,7 +363,7 @@ function MoveSession({ experiment }: { experiment: ExperimentDetail }) {
                 <Label htmlFor="study-move-reason">Reason for these moves</Label>
                 <textarea
                   id="study-move-reason"
-                  className={designTextareaClass}
+                  className={textareaClass}
                   required
                   maxLength={2000}
                   value={reason}

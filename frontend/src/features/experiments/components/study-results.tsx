@@ -25,7 +25,7 @@ import {
   useStudyReferences,
   useStudySummary,
 } from '../hooks/use-study-results';
-import { SaveEvidenceDialog } from '@/features/artifacts/components/save-evidence-dialog';
+import { SaveEvidenceDialog } from '@/features/boards/components/save-evidence-dialog';
 import { resultsEvidenceDraft } from '@/features/artifacts/lib/save-evidence';
 import { DesignUnavailable } from './design-controls';
 import { ResponseJobsPanel } from './response-jobs';

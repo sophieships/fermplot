@@ -14,15 +14,31 @@ import {
   versionedBoard,
 } from '@/features/boards/__tests__/board-test-fixtures';
 import { versionRead } from '@/features/artifacts/__tests__/artifact-test-fixtures';
-import { PublicationDialog } from '../components/publication-dialog';
+import { PublicationDialog } from '@/features/boards/components/publication-dialog';
 import { publishReceipt } from './report-test-fixtures';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
-vi.mock('@/lib/api/endpoints/boards', () => ({ boardsAPI: { get: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/boards')>);
-vi.mock('@/lib/api/endpoints/artifacts', () => ({
-  artifactsAPI: { materialization: vi.fn(), versions: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>);
-vi.mock('@/lib/api/endpoints/reports', () => ({ reportsAPI: { publish: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/reports')>);
+vi.mock(
+  '@/lib/api/endpoints/boards',
+  () =>
+    ({ boardsAPI: { get: vi.fn() } }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/boards')
+    >
+);
+vi.mock(
+  '@/lib/api/endpoints/artifacts',
+  () =>
+    ({
+      artifactsAPI: { materialization: vi.fn(), versions: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>
+);
+vi.mock(
+  '@/lib/api/endpoints/reports',
+  () =>
+    ({ reportsAPI: { publish: vi.fn() } }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/reports')
+    >
+);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'person:workspace', isSwitching: false }),
 }));

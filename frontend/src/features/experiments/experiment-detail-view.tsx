@@ -28,11 +28,14 @@ import { UuidSchema } from '@/lib/validation/common.schema';
 import type { Experiment } from '@/lib/validation/experiments.schema';
 import { pluralize } from '@/lib/count-label';
 import { humanizeCode } from '@/lib/status';
-import { ExperimentDetailSkeleton, ExperimentNotFound } from './components/experiment-detail-states';
+import {
+  ExperimentDetailSkeleton,
+  ExperimentNotFound,
+} from './components/experiment-detail-states';
 import { ExperimentStatusBadge } from './components/experiment-status-badge';
 import { ExperimentAuthoring } from './components/experiment-authoring';
 import { ExperimentActivity } from './components/experiment-activity';
-import { isExperimentNotFound, useExperiment } from './hooks/use-experiment';
+import { isExperimentNotFound, useExperiment } from '@/hooks/use-experiment';
 import { experimentDisplayName, experimentRunsHref } from './lib/experiment-utils';
 
 function DescriptionSection({ experiment }: { experiment: Experiment }) {
@@ -79,10 +82,7 @@ function ExperimentDetailContent({ experimentId }: { experimentId: string }) {
   }
   if (query.error) {
     return (
-      <LoadError
-        message={getApiErrorMessage(query.error)}
-        onRetry={() => void query.refetch()}
-      />
+      <LoadError message={getApiErrorMessage(query.error)} onRetry={() => void query.refetch()} />
     );
   }
   if (!experiment) return <ExperimentDetailSkeleton />;
@@ -140,9 +140,7 @@ function ExperimentDetailContent({ experimentId }: { experimentId: string }) {
           data-testid="experiment-detail-facts"
         >
           <span>
-            <span className="font-mono tabular-nums">
-              {formatCount(experiment.run_count)}
-            </span>{' '}
+            <span className="font-mono tabular-nums">{formatCount(experiment.run_count)}</span>{' '}
             {pluralize(experiment.run_count, 'run')}
           </span>
         </div>

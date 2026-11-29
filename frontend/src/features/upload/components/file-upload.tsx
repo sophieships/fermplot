@@ -4,8 +4,8 @@ import type React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { StageFiles } from '@/features/upload-batch/components/stage-files';
-import { useStageFiles } from '@/features/upload-batch/hooks/use-stage-files';
+import { StageFiles } from './stage-files';
+import { useStageFiles } from '../hooks/use-stage-files';
 import { apiClient } from '@/lib/api';
 import { uploadAPI } from '@/lib/api/endpoints/upload';
 import { logError } from '@/lib/error-utils';
@@ -234,7 +234,10 @@ export default function FileUpload({
     }
     setSelectedFiles([]);
     if ('data_revision' in data) {
-      setPlainUploads((prev) => [...prev, { key: data.data_source_id, scope: scopeKey, response: data }]);
+      setPlainUploads((prev) => [
+        ...prev,
+        { key: data.data_source_id, scope: scopeKey, response: data },
+      ]);
       onUploadCompleteRef.current?.(true, data.filename);
     } else {
       const upload: QueuedUpload = {

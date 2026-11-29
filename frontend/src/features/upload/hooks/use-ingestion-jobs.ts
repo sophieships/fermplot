@@ -6,7 +6,7 @@ import {
   MAX_FAILED_STATUS_READS,
   pollingFailureDelay,
   TERMINAL_JOB_STATUSES,
-} from '@/features/upload/ingestion-polling';
+} from '@/lib/ingestion-polling';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -50,8 +50,7 @@ export function useIngestionJobs({
       } catch (error) {
         if (!signal.aborted) {
           cadence.failures += 1;
-          cadence.paused =
-            isAccessRefusal(error) || cadence.failures >= MAX_FAILED_STATUS_READS;
+          cadence.paused = isAccessRefusal(error) || cadence.failures >= MAX_FAILED_STATUS_READS;
           cadence.delay = pollingFailureDelay(cadence.failures);
         }
         throw error;

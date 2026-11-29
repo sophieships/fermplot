@@ -2,7 +2,7 @@
 
 import { useQueries } from '@tanstack/react-query';
 import { useMemo } from 'react';
-import { experimentKeys } from '@/features/experiments/lib/query-keys';
+import { experimentKeys } from '@/lib/experiment-query-keys';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { retryUnlessRefused } from '@/lib/query-client';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -25,9 +25,7 @@ export function useExperimentNames(
   const pageIsFull = status === 'ready' && experiments.length >= EXPERIMENT_PAGE_SIZE;
   const missing = useMemo(
     () =>
-      enabled && pageIsFull
-        ? [...new Set(neededIds)].filter((id) => !listed.has(id)).sort()
-        : [],
+      enabled && pageIsFull ? [...new Set(neededIds)].filter((id) => !listed.has(id)).sort() : [],
     [enabled, pageIsFull, neededIds, listed]
   );
 

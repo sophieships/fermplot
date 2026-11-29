@@ -1,5 +1,7 @@
 'use client';
 
+import { METHOD_LABELS } from '@/lib/response-method-labels';
+
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
@@ -20,7 +22,6 @@ import { useResponseDefinitions } from '../hooks/use-response-definitions';
 import { useStudyCommand } from '../hooks/use-study-command';
 import { designReadOnlyReason } from '../lib/design-utils';
 import {
-  METHOD_LABELS,
   type MetricChoice,
   OBJECTIVE_LABELS,
   prepareResponses,

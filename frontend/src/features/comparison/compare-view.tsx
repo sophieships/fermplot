@@ -19,8 +19,8 @@ import { parseMetricPreset, presetForSelection } from '@/features/runs/lib/metri
 import { useSlotColor } from '@/lib/chart-theme';
 import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { SaveEvidenceDialog } from '@/features/artifacts/components/save-evidence-dialog';
-import { compareEvidenceDraft } from '@/features/artifacts/lib/save-evidence';
+import { SaveEvidenceDialog } from '@/features/boards/components/save-evidence-dialog';
+import { compareEvidenceDraft } from './lib/compare-evidence';
 import { AddRunsSheet } from './components/add-runs-sheet';
 import { CohortMobileSheet } from './components/cohort-mobile-sheet';
 import { CohortPanelGrid } from './components/cohort-panel-grid';

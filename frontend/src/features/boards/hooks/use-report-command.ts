@@ -4,17 +4,14 @@ import { isAPIError, isUnsentRequest } from '@/lib/api/errors';
 import { useReceiptCommand, type CommandRefusal } from '@/hooks/use-receipt-command';
 import type { ReportPublicationReceipt } from '@/lib/validation/reports.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { reportKeys } from '../lib/query-keys';
+import { reportKeys } from '@/lib/report-query-keys';
 import { reportRefusal, reportRefusalCode } from '../lib/report-refusals';
 
 function refusal(failure: unknown): CommandRefusal | null {
   if (isUnsentRequest(failure))
     return { error: 'This review is not one the server accepts, so nothing was sent.' };
   const code = reportRefusalCode(failure) ?? '';
-  if (
-    !isAPIError(failure) ||
-    (failure.status >= 500 && code !== 'capability_unavailable')
-  )
+  if (!isAPIError(failure) || (failure.status >= 500 && code !== 'capability_unavailable'))
     return null;
   return {
     error: reportRefusal(failure),
@@ -35,7 +32,9 @@ export function useReportCommand() {
   });
   return {
     ...command,
-    run: <T extends ReportPublicationReceipt>(identity: unknown, send: (key: string) => Promise<T>) =>
-      run(JSON.stringify([scopeKey, identity]), send),
+    run: <T extends ReportPublicationReceipt>(
+      identity: unknown,
+      send: (key: string) => Promise<T>
+    ) => run(JSON.stringify([scopeKey, identity]), send),
   };
 }

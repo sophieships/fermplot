@@ -15,7 +15,7 @@ import { retryUnlessRefused } from '@/lib/query-client';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { BatchOutcome } from './components/batch-outcome';
 import { BatchTable } from './components/batch-table';
-import { batchHref } from './lib/batch-rows';
+import { batchHref } from '@/lib/batch-href';
 
 /** The batch screen of one approved revision: its staged files to plan, or a planned batch. */
 export default function BatchView({

@@ -5,7 +5,7 @@ import { boardsAPI } from '@/lib/api/endpoints/boards';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { ValidationError } from '@/lib/api/errors';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { reportKeys } from '../lib/query-keys';
+import { reportKeys } from '@/lib/report-query-keys';
 
 export function usePublicationReview(boardId: string) {
   const { scopeKey, isSwitching } = useCurrentUser();

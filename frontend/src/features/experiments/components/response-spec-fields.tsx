@@ -1,5 +1,7 @@
 'use client';
 
+import { METHOD_LABELS } from '@/lib/response-method-labels';
+
 import { MetricPicker } from '@/components/metric-picker';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -17,7 +19,6 @@ import {
 import { designSelectClass } from '../lib/design-utils';
 import {
   EVENT_SELECTION_LABELS,
-  METHOD_LABELS,
   type MetricChoice,
   SOURCE_LABELS,
   type SpecDraft,
@@ -274,14 +275,13 @@ export function ResponseSpecFields({
             onChange={(event) => set('outputChoice', event.target.value)}
           >
             <option value="">Choose a unit</option>
-            {draft.outputChoice &&
-              !outputUnits.some((unit) => unit.id === draft.outputChoice) && (
-                <option value={draft.outputChoice}>
-                  {units.find((unit) => unit.id === draft.outputChoice)?.symbol ??
-                    'Saved unit unavailable'}{' '}
-                  · {draft.outputChoice}
-                </option>
-              )}
+            {draft.outputChoice && !outputUnits.some((unit) => unit.id === draft.outputChoice) && (
+              <option value={draft.outputChoice}>
+                {units.find((unit) => unit.id === draft.outputChoice)?.symbol ??
+                  'Saved unit unavailable'}{' '}
+                · {draft.outputChoice}
+              </option>
+            )}
             {outputUnits.map((unit) => (
               <option key={unit.id} value={unit.id}>
                 {unit.symbol} — {unit.name}

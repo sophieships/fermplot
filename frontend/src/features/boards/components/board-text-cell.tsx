@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { OptionSelect } from '@/components/option-select';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { designTextareaClass } from '@/features/experiments/lib/design-utils';
+import { textareaClass } from '@/lib/textarea-class';
 import { NarrativeBlocks } from '@/features/artifacts/components/artifact-evidence';
 import { useArtifactCommand } from '@/features/artifacts/hooks/use-artifact-command';
 import { savedArtifact } from '@/features/artifacts/hooks/use-artifact-save';
@@ -203,7 +203,7 @@ export function BoardTextCell({
       <textarea
         ref={editor}
         aria-label="Text"
-        className={cn(designTextareaClass, 'min-h-40 font-mono')}
+        className={cn(textareaClass, 'min-h-40 font-mono')}
         placeholder="Markdown: # heading, - list, **bold**, *italic*"
         value={source}
         readOnly={saving}
