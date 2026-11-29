@@ -2,6 +2,7 @@
 
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from uuid import UUID
 
 from pydantic import JsonValue
@@ -13,7 +14,6 @@ from app.core.job_status import JOB_TERMINAL
 from app.models.domain import (
     ActivePilotCataloguePlan,
     Experiment,
-    ExperimentReferenceRun,
     ExperimentResponseResult,
     Job,
     PilotCatalogueRegistration,
@@ -144,7 +144,7 @@ def prepared_refresh_dependencies(
     specs: dict[UUID, PreparedSpec],
     epoch: int,
     plan: Row[tuple[UUID, str, int, JsonValue]] | None,
-    references: dict[UUID, ExperimentReferenceRun],
+    references: dict[UUID, Row[tuple[UUID, str, datetime | None]]],
 ) -> dict[tuple[UUID, UUID], ResponseDependencies]:
     """Identify the refresh jobs a prepared cohort can admit for the active plan."""
     if (not experiment_editable(experiment.status) or plan is None
