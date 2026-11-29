@@ -6,6 +6,7 @@ import hashlib
 import math
 import numpy as np
 import pytest
+from functools import partial
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from uuid import uuid5, NAMESPACE_URL, uuid4
@@ -1143,11 +1144,19 @@ class TestRunEndpointsWithMocks:
         selector.assert_not_called()
 
     @pytest.mark.parametrize(
-        "value",
-        ["", "+1", "-1", "01", "1.0", "1e2", "9223372036854775808"],
+        ("value", "reason"),
+        [
+            ("", "canonical"),
+            ("+1", "canonical"),
+            ("-1", "canonical"),
+            ("01", "canonical"),
+            ("1.0", "canonical"),
+            ("1e2", "canonical"),
+            ("9223372036854775808", "BIGINT"),
+        ],
     )
-    def test_revision_wire_parser_rejects_noncanonical_or_out_of_range_values(self, value):
-        with pytest.raises(ValueError):
+    def test_revision_wire_parser_rejects_noncanonical_or_out_of_range_values(self, value, reason):
+        with pytest.raises(ValueError, match=reason):
             parse_data_revision_wire(value)
 
     @pytest.mark.parametrize(
@@ -1179,27 +1188,25 @@ class TestRunEndpointsWithMocks:
         run_query.filter.return_value.filter.return_value.all.return_value = [run]
         mock_db.query.return_value = run_query
 
+        request = make_mock_request()
+        if endpoint == "detail":
+            read = partial(
+                get_run_data,
+                series_representation="acquisition-v1",
+                run_id=RUN_A_ID,
+                response=Response(),
+                max_points=10,
+                quality=None,
+            )
+        else:
+            read = partial(
+                compare_runs,
+                comparison=RunComparisonRequest(
+                    series_representation="acquisition-v1", run_ids=[RUN_A_ID]
+                ),
+            )
         with pytest.raises(RuntimeError, match="retained selector failed"):
-            if endpoint == "detail":
-                get_run_data(
-                    series_representation="acquisition-v1",
-                    request=make_mock_request(),
-                    run_id=RUN_A_ID,
-                    response=Response(),
-                    max_points=10,
-                    quality=None,
-                    actor=self.actor,
-                    db=mock_db,
-                )
-            else:
-                compare_runs(
-                    request=make_mock_request(),
-                    comparison=RunComparisonRequest(
-                        series_representation="acquisition-v1", run_ids=[RUN_A_ID]
-                    ),
-                    actor=self.actor,
-                    db=mock_db,
-                )
+            read(request=request, actor=self.actor, db=mock_db)
 
         assert all(Measurement not in call.args for call in mock_db.query.call_args_list)
 

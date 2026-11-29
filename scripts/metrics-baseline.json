@@ -7,6 +7,7 @@
   "frontend.import_cycles": 3,
   "backend.vulture_findings": 198,
   "frontend.knip_findings": 139,
+  "frontend.response_schema_suppressions": 135,
   "repo.over_cap_files": 124,
   "backend.type_errors": 323.0
  },
@@ -18,6 +19,7 @@
   "knip_ignores": 1,
   "importlinter_ignores": 35,
   "session_commit_allowlist": 43,
-  "depcruise_ignores": 9
+  "depcruise_ignores": 9,
+  "ruff_ann_ignores": 143
  }
 }

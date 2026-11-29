@@ -34,10 +34,20 @@ def test_parse_ratio_reads_text_and_numbers_exactly(value, expected):
 
 
 @pytest.mark.parametrize(
-    "value", ["", "   ", "abc", "1/0", "1/2/3", float("nan"), float("inf"), True]
+    ("value", "reason"),
+    [
+        ("", "empty"),
+        ("   ", "empty"),
+        ("abc", "not a ratio"),
+        ("1/0", "not a ratio"),
+        ("1/2/3", "not a ratio"),
+        (float("nan"), "finite"),
+        (float("inf"), "finite"),
+        (True, "boolean"),
+    ],
 )
-def test_parse_ratio_rejects_unusable_input(value):
-    with pytest.raises(ValueError):
+def test_parse_ratio_rejects_unusable_input(value, reason):
+    with pytest.raises(ValueError, match=reason):
         parse_ratio(value)
 
 

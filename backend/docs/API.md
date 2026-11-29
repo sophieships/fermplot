@@ -13,8 +13,9 @@ native uvicorn. Examples below use 8100.
 Every `/api/*` route requires an authenticated principal resolved by `require_auth`
 (`backend/app/core/auth.py`) except `POST /api/auth/login`, `/logout`, `/refresh`,
 `/request-access`, `/forgot-password`, `/password-reset`, `/accept-invite`, `/demo`, the two
-`GET` token previews (`/api/auth/invite`, `/api/auth/password-reset`) and `GET /api/auth/demo`,
-which authenticate a credential, or start the demo session, rather than requiring one. `GET /` and `GET /health` are public. The principal
+`GET` token previews (`/api/auth/invite`, `/api/auth/password-reset`) and `GET /api/auth/demo`.
+`GET /api/auth/mode` is public and returns only the configured `mode`. `GET /` and
+`GET /health` are public. The principal
 (`backend/app/schemas/auth.py`, `Principal`) is a user or a service principal and is
 recorded on every audited write.
 
@@ -119,8 +120,8 @@ The per-route mapping is the `@limiter.limit` decorator on each handler under
 | `RATE_LIMIT_UPLOAD` | `5/minute` | `POST /api/upload` |
 | `RATE_LIMIT_STAGE` | `120/minute` | `POST /api/source-files` |
 | `RATE_LIMIT_DATA` | `100/minute` | Ordinary authenticated reads across access requests, activity, analysis, assays, audit, curation, data, docs, experiments, ingestions, mappings, metrics, runs, samples, settings, units, upload limits and users; also `POST /api/runs/compare` and the typed scientific queries |
-| `RATE_LIMIT_WRITE` | `30/minute` | Access-request decisions; curation; ingestion retry/reprocess; mapping, metric, unit and settings writes; run, event and phase writes; sample and assay writes; user, invite and membership writes |
-| `RATE_LIMIT_AUTH` | `60/minute` | `GET /api/auth/me`, `/demo`, invite and password-reset token previews; `POST /api/auth/logout`, `/refresh` |
+| `RATE_LIMIT_WRITE` | `30/minute` | Access-request decisions, browser error reports (per client), curation, ingestion retry/reprocess, and writes for mappings, metrics, units, settings, runs, events, phases, samples, assays, users, invites, and memberships |
+| `RATE_LIMIT_AUTH` | `60/minute` | `GET /api/auth/me`, `/mode`, `/demo`, invite and password-reset token previews; `POST /api/auth/logout`, `/refresh` |
 | `RATE_LIMIT_LOGIN` | `10/minute` | `POST /api/auth/login`, `/demo`, `/accept-invite`, `/password-reset` |
 | `RATE_LIMIT_ACCESS_REQUEST` | `5/minute` | `POST /api/auth/request-access` |
 | `RATE_LIMIT_PASSWORD_RESET` | `5/minute` | `POST /api/auth/forgot-password` |

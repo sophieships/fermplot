@@ -20,7 +20,7 @@ from app.api.endpoints import (
 from app.api.refusals import refusal_handler
 from app.db.database import ScientificReadUnavailable
 from app.kernel.refusals import Refusal, RefusalKind
-from app.main import _validation_error_handler
+from app.main import _validation_error_handler, app
 from app.schemas.scientific_queries import QueryRefusal
 from app.services.scientific_queries import QueryRefused
 
@@ -122,7 +122,7 @@ def test_batch_diagnostics_bound_and_escape_the_family_pointers(family, member):
     assert detail["errors"][-1]["pointer"] == "/items/99/a~0~1b"
 
 
-async def _stream_request(app, chunks, *, method="POST", declared_length=None):
+async def _stream_request(app, chunks, *, method="POST", path="/probe", declared_length=None):
     messages, consumed = [], []
     iterator = iter(enumerate(chunks))
 
@@ -131,6 +131,8 @@ async def _stream_request(app, chunks, *, method="POST", declared_length=None):
         consumed.append(index)
         if isinstance(chunk, Exception):
             raise chunk
+        if chunk is None:
+            return {"type": "http.disconnect"}
         return {"type": "http.request", "body": chunk, "more_body": index < len(chunks) - 1}
 
     async def send(message):
@@ -141,13 +143,24 @@ async def _stream_request(app, chunks, *, method="POST", declared_length=None):
         headers.append((b"content-length", str(declared_length).encode()))
     await app({
         "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
-        "method": method, "scheme": "http", "path": "/probe", "root_path": "",
+        "method": method, "scheme": "http", "path": path, "root_path": "",
         "query_string": b"", "headers": headers,
         "server": ("test", 80), "client": ("test", 1),
     }, receive, send)
     start = next(message for message in messages if message["type"] == "http.response.start")
     body = b"".join(message.get("body", b"") for message in messages)
     return start["status"], json.loads(body), dict(start["headers"]), consumed
+
+
+async def test_browser_report_disconnect_during_body_read_is_a_parse_error(caplog):
+    status, body, _, consumed = await _stream_request(
+        app, [b'{"message": "partial', None], path="/api/browser-errors",
+    )
+
+    assert status == 400
+    assert body == {"detail": "There was an error parsing the body"}
+    assert consumed == [0, 1]
+    assert not caplog.records
 
 
 @pytest.mark.parametrize("family,limit,code", [

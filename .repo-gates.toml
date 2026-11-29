@@ -169,6 +169,10 @@ tool = "knip"
 cwd = "frontend"
 target = 0
 
+[metrics.metric."frontend.response_schema_suppressions"]
+tool = "recorded"
+target = 0
+
 [metrics.metric."repo.over_cap_files"]
 tool = "over_cap"
 target = 0
@@ -202,6 +206,12 @@ removals_tighten = true
 kind = "pattern"
 file = "frontend/.dependency-cruiser.cjs"
 pattern = "pathNot"
+
+[metrics.ignore_list.ruff_ann_ignores]
+kind = "pattern"
+file = "backend/ruff-ann.toml"
+pattern = '^"app/[^"\n]+\.py"[ \t]*='
+removals_tighten = true
 
 [ci_budget.jobs."ci.yml"]
 "Backend (unit, integration, security, docs)" = 1686

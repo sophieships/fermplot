@@ -13,7 +13,6 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.attempt_policies import FAMILY_POLICIES
-from app.core.clock import utc_now
 from app.models.domain import (
     AnalysisResult,
     AnalysisRun,
@@ -33,12 +32,7 @@ from app.schemas.response_preview import ResponsePreview, ResponsePreviewRequest
 from app.services import response_preview as service
 from app.services.response_preview import cancel_preview, preview_refusal, release_preview_payload
 from app.services.retained_storage import RetainedStorageError
-from app.services.scientific_admission import (
-    AdmissionRefused,
-    PREPARATION_CONCURRENT_LIMITS,
-    admit_preparation,
-    expire_preparations,
-)
+from app.services.scientific_admission import expire_preparations
 from app.services.scientific_methods import Outcome
 from app.workers import job_queue, preview_control
 from app.workers.job_loop import JobReaper
@@ -46,6 +40,10 @@ from app.workers.job_queue import JobRefused, transact
 from app.workers.preview_control import storage_refusal_code
 
 from tests.preview_fixtures import (
+    HOUR,
+    _CLAIM_TIMES,
+    _admissions,
+    _fail,
     _STORE_PAYLOAD,
     _admit,
     _age_admissions,
@@ -81,8 +79,7 @@ DOMAIN_TABLES = (
     ScientificBlob,
     ScientificStorageReservation,
 )
-_CLAIM_TIMES = ("claimed_at", "lease_expires_at", "sql_deadline_at", "wall_deadline_at")
-HOUR = timedelta(hours=1)
+
 
 
 def test_a_preview_can_never_report_itself_as_committed_or_carry_extra_identities():
@@ -201,37 +198,6 @@ def test_every_refusal_is_uncacheable_and_carries_only_its_code(code, status):
     assert refusal.headers["Cache-Control"] == "private, no-store"
 
 
-def _can_admit(fixture) -> bool:
-    with Session(fixture.engine) as db:
-        try:
-            admit_preparation(
-                db,
-                workspace_id=fixture.actor.active_workspace.id,
-                principal_id=fixture.actor.id,
-                ttl_seconds=FAMILY_POLICIES["preview"].wall_deadline_seconds,
-            )
-        except AdmissionRefused as refused:
-            assert refused.code == "preparation_concurrency_exceeded"
-            return False
-        finally:
-            db.rollback()
-    return True
-
-
-def _admissions(engine) -> list[ScientificPreparationAdmission]:
-    with Session(engine) as db:
-        return list(db.scalars(select(ScientificPreparationAdmission)).all())
-
-
-def _fail(engine, claim, *, backend_confirmed=True) -> str:
-    return transact(
-        engine,
-        lambda db: job_queue.release(
-            db, claim, "preview_internal_error", backend_confirmed=backend_confirmed
-        ),
-    )
-
-
 def _release(fixture, job_id):
     with Session(fixture.engine) as db:
         outcome = release_preview_payload(db, fixture.actor, job_id)
@@ -341,61 +307,6 @@ def test_a_preview_the_route_cancelled_releases_nothing(previewable, unanswered_
         db.commit()
     assert _release(previewable, job.id) == (None, "preview_cancelled")
     assert _only_preview(previewable.engine).payload is None
-
-
-@pytest.mark.integration
-def test_an_unclaimed_preview_never_locks_a_principal_out_of_preparations(
-    previewable, unanswered_budget
-):
-    for _ in range(PREPARATION_CONCURRENT_LIMITS["principal"]):
-        assert _post(previewable).status_code == 503
-    assert _rows(previewable.engine, PreviewJob) == 2
-    assert _can_admit(previewable)
-
-
-@pytest.mark.integration
-@pytest.mark.parametrize(("state", "holds"), [("queued", False), ("running", False), ("backend", True)])
-def test_past_its_deadline_only_a_registered_backend_holds_a_slot_until_the_reaper_frees_it(
-    previewable, backdate_row, state, holds
-):
-    engine = previewable.engine
-    limit = PREPARATION_CONCURRENT_LIMITS["principal"]
-    _admit(previewable, limit, age=HOUR)
-    claims = {
-        "queued": list,
-        "running": lambda: [claim_preview(engine) for _ in range(limit)],
-        "backend": lambda: _claim_with_backend(engine),
-    }[state]()
-    assert _can_admit(previewable) is not holds
-    for claim in claims:
-        backdate_row("jobs", claim.job_id, HOUR, *_CLAIM_TIMES)
-    JobReaper(engine, []).run_once()
-    assert _can_admit(previewable)
-    assert [preview_job(engine, claim.job_id).state for claim in claims] == ["failed"] * len(claims)
-
-
-@pytest.mark.integration
-def test_an_ended_preview_gives_its_preparation_slot_back_before_the_ttl(previewable, tmp_path):
-    _admit(previewable, PREPARATION_CONCURRENT_LIMITS["principal"])
-    assert not _can_admit(previewable)
-    for _ in range(PREPARATION_CONCURRENT_LIMITS["principal"]):
-        assert _consume(previewable, tmp_path).state == "succeeded"
-    admissions = _admissions(previewable.engine)
-    assert len(admissions) == 2
-    assert all(admission.finished_at is not None for admission in admissions)
-    assert all(admission.expires_at > utc_now() for admission in admissions)
-    _admit(previewable)
-    assert _rows(previewable.engine, PreviewJob) == 3
-
-
-@pytest.mark.integration
-def test_a_preview_whose_backend_is_unconfirmed_keeps_its_preparation_slot(previewable):
-    engine = previewable.engine
-    _admit(previewable, PREPARATION_CONCURRENT_LIMITS["principal"])
-    for claim in _claim_with_backend(engine):
-        assert _fail(engine, claim, backend_confirmed=False) == "failed"
-    assert [admission.finished_at for admission in _admissions(engine)] == [None, None]
-    assert not _can_admit(previewable)
 
 
 @pytest.mark.integration

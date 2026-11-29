@@ -321,16 +321,16 @@ def test_contradictory_closure_requests_are_the_callers_defect():
     record = _medium(mops=1.0)
     entries = _entries(*FED_BATCH)
     mops = ClosureEntry(FORMULAS["mops"], UsedByCells.NO)
-    for species, element, absent in (
-        (entries | {"mops": mops}, Element.CARBON, {"carbon_dioxide"}),
-        (entries | {"mops": ClosureEntry(FORMULAS["mops"])}, Element.CARBON, ()),
+    for species, element, absent, reason in (
+        (entries | {"mops": mops}, Element.CARBON, {"carbon_dioxide"}, "declared absent"),
+        (entries | {"mops": ClosureEntry(FORMULAS["mops"])}, Element.CARBON, (), "unassayed.*mops"),
         (entries | {"mops": mops, "oxygen": ClosureEntry(ElementFractions({"O": 1.0}))},
-         Element.ELECTRONS, ()),
+         Element.ELECTRONS, (), "oxygen.*formula"),
     ):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match=reason):
             _close(record, species, element, absent=absent, gap=4)
     inlet = replace(record, delivered_g={**record.delivered_g, "carbon_dioxide": [(0, 1.0)]})
     with pytest.raises(ValueError, match="net of the inlet"):
         _close(inlet, entries, Element.CARBON, absent=(), gap=4)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="sometimes.*UsedByCells"):
         ClosureEntry(FORMULAS["mops"], "sometimes")

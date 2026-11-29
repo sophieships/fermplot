@@ -234,15 +234,15 @@ def test_growth_adds_each_listed_sample_over_the_working_volume_at_its_time():
 
 
 def test_contradictory_or_malformed_records_cannot_be_built():
-    for fields in (
-        {"sampled_volume_l": Series([0, 10], [0.0, 0.1]), "withdrawals": [(5, 0.1)]},
-        {"liquid_fractions": {"y": Series([0, 10], [0.9, 0.9])}},
-        {"sorts": {"x": SpeciesSort.FLOW_ONLY}},
-        {"sorts": {"y": "measured"}},
-        {"withdrawals": [(5, math.nan)]},
-        {"delivered_g": {"x": [(math.inf, 1.0)]}},
+    for fields, reason in (
+        ({"sampled_volume_l": Series([0, 10], [0.0, 0.1]), "withdrawals": [(5, 0.1)]}, "sampling"),
+        ({"liquid_fractions": {"y": Series([0, 10], [0.9, 0.9])}}, "liquid fraction"),
+        ({"sorts": {"x": SpeciesSort.FLOW_ONLY}}, "no concentration.*flow-only"),
+        ({"sorts": {"y": "measured"}}, "measured.*SpeciesSort"),
+        ({"withdrawals": [(5, math.nan)]}, "pair.*finite"),
+        ({"delivered_g": {"x": [(math.inf, 1.0)]}}, "pair.*finite"),
     ):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match=reason):
             ReactorRecord(volume=TWO_LITRES, concentrations_g_per_l={"x": FLAT}, **fields)
 
 
@@ -262,7 +262,7 @@ def test_an_online_series_is_read_under_the_gap_cap_with_the_channel_given():
     assert online_value(repeated, 0, max_bracket_gap_hours=2, **read) == Refusal(
         RefusalReason.REPEATED_TIME, Channel.REMOVED, "co2", 1
     )
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="time_hours.*NaN"):
         online_value(series, math.nan, max_bracket_gap_hours=2, **read)
 
 
@@ -280,5 +280,5 @@ def test_a_rate_is_summed_into_a_cumulative_series_on_its_own_times():
     assert cumulative_from_rate(repeated, max_bracket_gap_hours=2, **read) == Refusal(
         RefusalReason.REPEATED_TIME, Channel.DELIVERED, "oxygen", 1
     )
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="max_bracket_gap_hours.*negative"):
         cumulative_from_rate(rate, max_bracket_gap_hours=-1, **read)

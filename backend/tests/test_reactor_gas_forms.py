@@ -153,5 +153,5 @@ def test_a_quotient_is_read_under_the_gap_cap_inside_the_totals():
     assert respiratory_quotient(result, 2, 12, max_bracket_gap_hours=10) == Refusal(
         RefusalReason.NO_ONLINE_BRACKET, Channel.DELIVERED, "oxygen", 12
     )
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="start_hours.*after end_hours"):
         respiratory_quotient(result, 8, 2, max_bracket_gap_hours=10)

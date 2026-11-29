@@ -223,8 +223,8 @@ def test_source_kind_and_sample_import_lineage_are_database_enforced(
         with pytest.raises(IntegrityError), db.begin_nested():
             db.execute(text("UPDATE data_sources SET source_kind='timeseries' WHERE id=:id"), {"id": source_id})
         imported = db.query(SampleImport).filter(SampleImport.data_source_id == source_id).first()
-        with pytest.raises(IntegrityError), db.begin_nested():
-            db.add(SampleImport(sample_id=imported.sample_id, data_source_id=other_source, ingestion_job_id=other_job))
+        db.add(SampleImport(sample_id=imported.sample_id, data_source_id=other_source, ingestion_job_id=other_job))
+        with pytest.raises(IntegrityError):
             db.flush()
 
 

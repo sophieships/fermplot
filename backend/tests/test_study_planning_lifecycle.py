@@ -82,7 +82,6 @@ def test_lifecycle_completion_freezes_pinned_definitions_and_reopen_retains_evid
         ):
             with pytest.raises(IntegrityError) as caught:
                 db.execute(text(statement), {"id": snapshot_id})
-                db.commit()
             assert caught.value.orig.sqlstate == "23514"
             db.rollback()
     assert _design_edit(client, experiment_id, "design-units", {"units": [{"id": units[0]["id"], "label": "Blocked"}]}).status_code == 409

@@ -14,6 +14,7 @@ from typing import get_args
 from uuid import UUID
 
 import pytest
+from pydantic import ValidationError
 
 from app.schemas.scientific_specs import MethodName, ScientificSpecV1
 from app.services.scientific_methods import (
@@ -711,24 +712,24 @@ def test_an_explicit_selector_accepts_its_resolved_identity(kind):
 
 
 @pytest.mark.parametrize(
-    "build",
+    ("build", "reason"),
     [
-        pytest.param(lambda: _obs("", 1.0), id="empty-origin"),
-        pytest.param(lambda: _obs("a", 1.0, quality="questionable"), id="unknown-quality"),
-        pytest.param(lambda: _obs("a", 1.0, math.nan), id="nan-time"),
-        pytest.param(lambda: _obs("a", 1.0, math.inf), id="infinite-time"),
-        pytest.param(lambda: _obs("a", True), id="bool-value"),
-        pytest.param(lambda: _obs("a", 1.0, True), id="bool-time"),
-        pytest.param(lambda: ResolvedInterval(PHASE, False, 1.0), id="bool-interval-start"),
-        pytest.param(lambda: ResolvedInterval(PHASE, 0.0, True), id="bool-interval-end"),
-        pytest.param(lambda: ResolvedEventInstant(EVENT, True), id="bool-event-time"),
-        pytest.param(lambda: ResolvedInterval(PHASE, 3.0, 1.0), id="reversed-interval"),
-        pytest.param(lambda: ResolvedInterval(PHASE, 0.0, math.inf), id="open-interval"),
-        pytest.param(lambda: ResolvedEventInstant(EVENT, math.nan), id="nan-event"),
+        pytest.param(lambda: _obs("", 1.0), "origin_id", id="empty-origin"),
+        pytest.param(lambda: _obs("a", 1.0, quality="questionable"), "unknown.*quality", id="unknown-quality"),
+        pytest.param(lambda: _obs("a", 1.0, math.nan), "time_hours.*finite", id="nan-time"),
+        pytest.param(lambda: _obs("a", 1.0, math.inf), "time_hours.*finite", id="infinite-time"),
+        pytest.param(lambda: _obs("a", True), "value.*bool", id="bool-value"),
+        pytest.param(lambda: _obs("a", 1.0, True), "time_hours.*bool", id="bool-time"),
+        pytest.param(lambda: ResolvedInterval(PHASE, False, 1.0), "start_hours.*bool", id="bool-interval-start"),
+        pytest.param(lambda: ResolvedInterval(PHASE, 0.0, True), "end_hours.*bool", id="bool-interval-end"),
+        pytest.param(lambda: ResolvedEventInstant(EVENT, True), "time_hours.*bool", id="bool-event-time"),
+        pytest.param(lambda: ResolvedInterval(PHASE, 3.0, 1.0), "start_hours <= end_hours", id="reversed-interval"),
+        pytest.param(lambda: ResolvedInterval(PHASE, 0.0, math.inf), "finite bounds", id="open-interval"),
+        pytest.param(lambda: ResolvedEventInstant(EVENT, math.nan), "finite time_hours", id="nan-event"),
     ],
 )
-def test_typed_inputs_reject_what_they_cannot_mean(build):
-    with pytest.raises(ValueError):
+def test_typed_inputs_reject_what_they_cannot_mean(build, reason):
+    with pytest.raises(ValueError, match=reason):
         build()
 
 
@@ -749,8 +750,11 @@ def test_registry_parameters_fixtures_and_identity_are_usable(method):
     if method == "rate:v1":
         expected = {"fit": "linear", **parameters}
     assert effective == expected
-    with pytest.raises(ValueError):
+    with pytest.raises(ValidationError) as error:
         definition.parameter_schema.model_validate(parameters | {"unsupported": 1})
+    assert [(item["loc"], item["type"]) for item in error.value.errors()] == [
+        (("unsupported",), "extra_forbidden"),
+    ]
 
     for node in definition.fixture_nodes:
         path, function = node.split("::")

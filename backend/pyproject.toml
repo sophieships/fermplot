@@ -61,6 +61,7 @@ mcp = [
 ]
 
 [tool.pytest.ini_options]
+strict = true
 markers = [
     "acceptance: curated local cross-feature acceptance profile",
     "core: invariants every pull-request gate runs (workspace visibility and ownership, same-workspace lineage); see scripts/test_changed.py",
@@ -74,6 +75,10 @@ markers = [
 testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
+
+[tool.coverage.run]
+branch = true
+source_pkgs = ["app"]
 
 [tool.ty.src]
 include = ["app"]
@@ -94,6 +99,7 @@ select = [
     "D", "E", "W", "F", "BLE", "S110", "S112", "TRY203", "TID251",
     "B", "PLE", "PLW", "ASYNC", "DTZ", "LOG", "ISC004", "RUF006", "RUF012",
     "S113", "S301", "S307", "S324", "S501", "S506", "S602", "S605", "S701",
+    "PT011", "PT012", "PT017",
 ]
 ignore = [
     "B008",  # FastAPI declares dependencies as call defaults

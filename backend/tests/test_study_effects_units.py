@@ -272,9 +272,10 @@ def test_each_selected_response_gets_its_own_entry_beside_the_active_count(prepa
 
 
 def test_an_incomplete_cohort_is_refused(prepared_studies, titer, blocked):
+    study = prepared_studies.study([titer], blocked, cohort_complete=False)
+    raw = prepared_studies.raw(study)
     with pytest.raises(ExperimentRefused) as refused:
-        study = prepared_studies.study([titer], blocked, cohort_complete=False)
-        study_effects(study, (DOSE,), prepared_studies.raw(study))
+        study_effects(study, (DOSE,), raw)
 
     assert refused.value.code == "prepared_cohort_incomplete"
 

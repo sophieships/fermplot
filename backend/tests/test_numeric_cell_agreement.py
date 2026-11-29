@@ -46,17 +46,18 @@ def _time_series(cell, write_csv):
     return MISSING
 
 
-def _assay(cell, write_csv):
+def _assay(cell, expected, write_csv):
     path = write_csv(
         f"sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,{_quoted(cell)},g/L\n"
     )
-    try:
-        [row] = parse_assay_csv(path)
-    except AssayCSVError as exc:
-        assert exc.context["row"] == 2
-        assert exc.context["field"] == "value"
-        assert exc.context["value"] == cell
-        return exc.context["reason"]
+    if isinstance(expected, str):
+        with pytest.raises(AssayCSVError) as error:
+            parse_assay_csv(path)
+        assert error.value.context["row"] == 2
+        assert error.value.context["field"] == "value"
+        assert error.value.context["value"] == cell
+        return error.value.context["reason"]
+    [row] = parse_assay_csv(path)
     return row.value
 
 
@@ -64,7 +65,7 @@ def _assay(cell, write_csv):
 def test_every_parser_reads_the_cell_the_same_way(cell, expected, write_csv):
     assert {
         "time_series": _time_series(cell, write_csv),
-        "assay": _assay(cell, write_csv),
+        "assay": _assay(cell, expected, write_csv),
     } == dict.fromkeys(("time_series", "assay"), expected)
 
 

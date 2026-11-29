@@ -107,7 +107,7 @@ def test_withdrawing_half_the_broth_inside_the_window_does_not_look_like_death()
     (lambda t: 2.0, lambda t: 0.2 * t, lambda t: math.exp((0.25 - 0.1) * t)),
     (lambda t: 1 + 0.2 * t, lambda t: 0.1 * t,
      lambda t: math.exp(0.25 * t) * (1 + 0.2 * t) ** -1.5),
-])
+], ids=["constant-volume", "increasing-volume"])
 def test_growth_on_amounts_is_exact_under_feed_and_continuous_sampling(volume, sampled, concentration):
     result = _evaluate(GROWTH, _vessel(volume, sampled) | {"concentration": _points(HOURS, concentration)})
     assert _value(result) == pytest.approx(0.25, rel=1e-12)
@@ -325,16 +325,16 @@ def test_inputs_that_contradict_the_spec_or_each_other_are_caller_defects():
     spec = _spec(GROWTH, growth)
     with pytest.raises(ValueError, match="roles"):
         evaluate_balance(spec, {"volume": _input(growth["volume"])})
-    defects = [
-        {"volume": _input(growth["volume"], run=OTHER_RUN)},
-        {"volume": _input(growth["volume"], unit=None, dimensionless=True)},
-        {"volume": _input(growth["volume"], unit=Unresolved(ReasonCode.PHASE_MISSING))},
-        {"volume": _input([Observation(origin_id="x", acquisition_id=OTHER_RUN, quality="good",
-                                       value=2.0, time_hours=0.0)])},
-    ]
-    for defect in defects:
-        with pytest.raises(ValueError):
-            evaluate_balance(spec, {"concentration": _input(growth["concentration"])} | defect)
+    concentration = _input(growth["concentration"])
+    for volume, reason in (
+        (_input(growth["volume"], run=OTHER_RUN), "belongs to one run"),
+        (_input(growth["volume"], unit=None, dimensionless=True), "dimensionless"),
+        (_input(growth["volume"], unit=Unresolved(ReasonCode.PHASE_MISSING)), "reason for values_unit_id"),
+        (_input([Observation(origin_id="x", acquisition_id=OTHER_RUN, quality="good",
+                             value=2.0, time_hours=0.0)]), "observation x.*acquisition"),
+    ):
+        with pytest.raises(ValueError, match=reason):
+            evaluate_balance(spec, {"concentration": concentration, "volume": volume})
     phase_spec = _spec(GROWTH, growth, PHASE_WINDOW)
     with pytest.raises(ValueError, match="phase instance"):
         evaluate_balance(phase_spec, {

@@ -14,6 +14,7 @@ from app.kernel.refusals import Refusal
 
 TEXT: dict[str, object] = {"type": "string"}
 INTEGER: dict[str, object] = {"type": "integer"}
+BODY_PARSE_ERROR = "There was an error parsing the body"
 RequestFieldErrors = Annotated[
     list[dict[str, Any]],
     WithJsonSchema({"type": "array", "items": validation_error_definition}),

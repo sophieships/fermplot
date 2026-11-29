@@ -36,14 +36,24 @@ def test_client_actions_are_fixed_and_confined(tmp_path):
     )
     assert command[0] == "pg_dump" and "secret" not in " ".join(command)
     assert "--file=/evidence/staging/database.dump" in command
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="invalid retained client request"):
         client_command({"action": "exec", "command": "sh"}, evidence=tmp_path, url=URL)
-    with pytest.raises(ValueError):
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    (bundle / "database.dump").touch()
+    (staging / "bundle-key").write_text("/evidence/bundle", encoding="utf-8")
+    with pytest.raises(ValueError, match="unsupported retained client action"):
+        client_command(
+            {"id": "request", "action": "exec", "directory": "staging", "snapshot": ""},
+            evidence=tmp_path,
+            url=URL,
+        )
+    with pytest.raises(ValueError, match="evidence key"):
         private_path(tmp_path, "../escape")
     outside = tmp_path.parent / f"outside-{tmp_path.name}"
     outside.mkdir()
     (tmp_path / "outside").symlink_to(outside)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="outside.*subpath"):
         private_path(tmp_path, "outside")
 
 
