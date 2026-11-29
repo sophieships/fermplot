@@ -384,12 +384,21 @@ def test_a_working_volume_that_is_not_positive_is_refused():
 
 def test_malformed_calls_and_series_are_caller_defects():
     record = _record(concentrations={"x": _series(HOURS, lambda t: 1.0)})
-    for start, end, gap in ((5, 1, GAP), (math.nan, 1, GAP), (0, 1, -1), (0, 1, math.nan)):
-        with pytest.raises(ValueError):
-            species_balance(record, "x", start, end, max_bracket_gap_hours=gap)
-    for times, values in (
-        ([1, 0], [1, 2]), ([0], [1, 2]), ([0], [True]), ([0, 1], [1, math.inf]),
-        ([math.nan, 1], [1, 2]), ([0, 1], [-math.inf, 2]),
+    for start, end, gap, reason in (
+        (5, 1, GAP, "start_hours.*after end_hours"),
+        (math.nan, 1, GAP, "start_hours.*NaN"),
+        (0, 1, -1, "max_bracket_gap_hours.*negative"),
+        (0, 1, math.nan, "max_bracket_gap_hours.*NaN"),
     ):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match=reason):
+            species_balance(record, "x", start, end, max_bracket_gap_hours=gap)
+    for times, values, reason in (
+        ([1, 0], [1, 2], "times.*decrease"),
+        ([0], [1, 2], "one value per time"),
+        ([0], [True], "reading.*bool"),
+        ([0, 1], [1, math.inf], "reading.*finite"),
+        ([math.nan, 1], [1, 2], "reading.*finite"),
+        ([0, 1], [-math.inf, 2], "reading.*finite"),
+    ):
+        with pytest.raises(ValueError, match=reason):
             Series(times, values)

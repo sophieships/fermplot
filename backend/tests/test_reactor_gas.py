@@ -201,18 +201,20 @@ def test_the_totals_run_over_the_readings_every_series_covers_and_cap_only_those
 
 
 def test_malformed_gas_inputs_are_the_callers_defect():
-    for build in (
-        lambda: outlet(DRY, flat(0.2), flat(0.01), flow=flat(1.0)),
-        lambda: outlet(DRY, flat(0.2), flat(0.01), inert=flat(0.78)),
-        lambda: outlet("moist", flat(0.2), flat(0.01)),
-        lambda: line(oxygen=float("nan")),
-        lambda: line(name=" "),
-        lambda: gas_totals_from_composition([], outlet(DRY, flat(0.2), flat(0.01)),
-                                            max_bracket_gap_hours=10),
-        lambda: gas_totals_from_composition([line(), line()], outlet(DRY, flat(0.2), flat(0.01)),
-                                            max_bracket_gap_hours=10),
-        lambda: gas_totals_from_composition([line()], outlet(DRY, flat(0.2), flat(0.01)),
-                                            max_bracket_gap_hours=-1),
+    dry_outlet = outlet(DRY, flat(0.2), flat(0.01))
+    air, other_air = line(), line()
+    for build, reason in (
+        (lambda: outlet(DRY, flat(0.2), flat(0.01), flow=flat(1.0)), "outlet flow.*basis"),
+        (lambda: outlet(DRY, flat(0.2), flat(0.01), inert=flat(0.78)), "inert fraction.*gas"),
+        (lambda: outlet("moist", flat(0.2), flat(0.01)), "moist.*GasBasis"),
+        (lambda: line(oxygen=float("nan")), "oxygen.*NaN"),
+        (lambda: line(name=" "), "inlet line.*name"),
+        (lambda: gas_totals_from_composition([], dry_outlet, max_bracket_gap_hours=10),
+         "one or more inlet"),
+        (lambda: gas_totals_from_composition([air, other_air], dry_outlet, max_bracket_gap_hours=10),
+         "own name"),
+        (lambda: gas_totals_from_composition([air], dry_outlet, max_bracket_gap_hours=-1),
+         "max_bracket_gap_hours.*negative"),
     ):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match=reason):
             build()

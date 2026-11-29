@@ -325,16 +325,16 @@ def test_inputs_that_contradict_the_spec_or_each_other_are_caller_defects():
     spec = _spec(GROWTH, growth)
     with pytest.raises(ValueError, match="roles"):
         evaluate_balance(spec, {"volume": _input(growth["volume"])})
-    defects = [
-        {"volume": _input(growth["volume"], run=OTHER_RUN)},
-        {"volume": _input(growth["volume"], unit=None, dimensionless=True)},
-        {"volume": _input(growth["volume"], unit=Unresolved(ReasonCode.PHASE_MISSING))},
-        {"volume": _input([Observation(origin_id="x", acquisition_id=OTHER_RUN, quality="good",
-                                       value=2.0, time_hours=0.0)])},
-    ]
-    for defect in defects:
-        with pytest.raises(ValueError):
-            evaluate_balance(spec, {"concentration": _input(growth["concentration"])} | defect)
+    concentration = _input(growth["concentration"])
+    for volume, reason in (
+        (_input(growth["volume"], run=OTHER_RUN), "belongs to one run"),
+        (_input(growth["volume"], unit=None, dimensionless=True), "dimensionless"),
+        (_input(growth["volume"], unit=Unresolved(ReasonCode.PHASE_MISSING)), "reason for values_unit_id"),
+        (_input([Observation(origin_id="x", acquisition_id=OTHER_RUN, quality="good",
+                             value=2.0, time_hours=0.0)]), "observation x.*acquisition"),
+    ):
+        with pytest.raises(ValueError, match=reason):
+            evaluate_balance(spec, {"concentration": concentration, "volume": volume})
     phase_spec = _spec(GROWTH, growth, PHASE_WINDOW)
     with pytest.raises(ValueError, match="phase instance"):
         evaluate_balance(phase_spec, {

@@ -463,14 +463,13 @@ def test_a_direct_payload_edit_is_refused_after_publication(series_study):
     artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
     materialization_id = _detail(series_study, artifact_id)["head_materialization"]["id"]
     with Session(series_study.engine) as db:
-        with pytest.raises(Exception) as error:
+        with pytest.raises(IntegrityError, match="materializations are immutable"):
             db.execute(
                 text(
                     "UPDATE artifact_materializations SET payload_hash = :digest WHERE id = :id"
                 ),
                 {"digest": "c" * 64, "id": materialization_id},
             )
-        assert "immutable" in str(error.value)
         db.rollback()
         stored = db.scalar(
             select(ArtifactMaterialization.payload_hash).where(

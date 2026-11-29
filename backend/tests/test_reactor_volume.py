@@ -62,7 +62,7 @@ def test_a_volume_declares_its_source_and_every_source_gives_the_same_terms():
         terms.add((balance.start_amount_g, balance.end_amount_g, balance.delivered_g,
                    balance.net_formation_g))
     assert terms == {(20, 12, 10, 12 - 20 - 10)}
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="working volume.*source"):
         ReactorRecord(volume=litres, **run)
 
 
@@ -96,7 +96,7 @@ def test_a_declared_density_is_above_zero_and_states_its_source():
                            concentrations_g_per_l=FLAT)
     assert _balance(record) == Refusal(RefusalReason.OUT_OF_RANGE, Channel.DENSITY, None, 0)
     for source in ("", "   "):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="density.*source"):
             DensityConstant(1070.0, source)
 
 
@@ -226,11 +226,11 @@ def test_in_growth_a_liquid_fraction_multiplies_the_amount_only():
 
 
 def test_a_volume_or_density_outside_its_forms_cannot_be_built():
-    for build in (
-        lambda: WeightOverDensity(BROTH_MASS, 1070.0),
-        lambda: DensityValue(1070.0, 8, 4),
-        lambda: DensityValue(math.nan, 4, 8),
-        lambda: MeasuredVolume(BROTH_MASS, "level"),
+    for build, reason in (
+        (lambda: WeightOverDensity(BROTH_MASS, 1070.0), "density.*series"),
+        (lambda: DensityValue(1070.0, 8, 4), "range.*before it starts"),
+        (lambda: DensityValue(math.nan, 4, 8), "g_per_l.*finite"),
+        (lambda: MeasuredVolume(BROTH_MASS, "level"), "level.*VolumeReading"),
     ):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match=reason):
             build()
