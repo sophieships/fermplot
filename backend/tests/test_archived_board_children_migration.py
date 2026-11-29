@@ -6,7 +6,7 @@ from sqlalchemy import text
 from tests.migration_fixtures import _alembic
 from tests.migration_fixtures import migrated_engine as migrated_engine
 from tests.test_archived_board_children import CAPTION, archive, refusal
-from tests.test_board_migration import populated as populated
+from tests.artifact_graph_fixtures import populated as populated
 
 pytestmark = pytest.mark.integration
 

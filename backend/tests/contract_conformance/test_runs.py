@@ -23,9 +23,10 @@ from tests.contract_conformance._harness import (
 
 from tests.contract_conformance._runs_cases import PINS as RESPONSE_PINS
 from tests.contract_conformance._runs_invalid_cases import PINS as INVALID_BODY_PINS
+from tests.contract_conformance._runs_nul_cases import PINS as NUL_PINS
 
 PINS = sorted([
-    *RESPONSE_PINS, *INVALID_BODY_PINS,
+    *RESPONSE_PINS, *NUL_PINS, *INVALID_BODY_PINS,
     {'id': 'runs-75', 'method': 'GET', 'path': '/api/runs/facets', 'query': [['scale_l_min', 1], ['scale_l_max', 0]], 'body': None, 'status': 422, 'response': {'detail': {'code': 'invalid_run_filter', 'message': 'scale_l_min must be less than or equal to scale_l_max'}}, 'missing': False},
     {'id': 'runs-77', 'method': 'PUT', 'path': '/api/runs/{run_id}/phases/{phase_id}', 'query': [], 'body': {'metadata': {'\x00': None}}, 'location': ['body', 'metadata', '\x00'], 'missing': False},
 ], key=lambda pin: int(pin["id"].split("-")[1]))

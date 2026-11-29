@@ -11,8 +11,8 @@ from sqlalchemy.orm import Session
 from tests.artifact_fixtures import series_study as series_study
 from tests.database_synchronization import wait_for_blocked_session
 from tests.migration_fixtures import migrated_engine as migrated_engine
-from tests.test_board_migration import _INSERT_ITEM
-from tests.test_board_migration import populated as populated
+from tests.artifact_graph_fixtures import _INSERT_ITEM
+from tests.artifact_graph_fixtures import populated as populated
 from tests.test_boards_api import _archive, _cited_board
 from tests.test_set_based_inputs_migration import _refusal as refusal
 
