@@ -4,6 +4,7 @@ import { promisify } from 'node:util';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, type Response } from '@playwright/test';
 import { test } from './browser-errors';
+import { deniesFraming } from './frame-ancestors';
 
 const runFixture = promisify(execFile);
 
@@ -36,14 +37,18 @@ async function openSignIn(page: Page) {
 
 function expectSecurityHeaders(response: Response | null) {
   expect(response?.status()).toBe(200);
-  expect.soft(response?.headers(), `F4 headers on ${response?.url()}`).toMatchObject({
+  const headers = response?.headers();
+  expect.soft(headers, `F4 headers on ${response?.url()}`).toMatchObject({
     'strict-transport-security': 'max-age=31536000',
     'x-content-type-options': 'nosniff',
     'referrer-policy': 'strict-origin-when-cross-origin',
-    'content-security-policy': expect.stringMatching(/(?:^|;\s*)frame-ancestors 'none'\s*(?:;|$)/),
     'x-frame-options': 'DENY',
     'permissions-policy': 'camera=(), microphone=(), geolocation=()',
   });
+  const policy = headers?.['content-security-policy'];
+  expect
+    .soft(deniesFraming(policy), `Effective frame-ancestors on ${response?.url()} in ${policy}`)
+    .toBe(true);
 }
 
 async function scan(page: Page, screen: string, scope?: string) {
