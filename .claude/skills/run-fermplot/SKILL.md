@@ -95,7 +95,7 @@ needs nothing installed and renders a page as the default persona in 5 to 10 s:
 
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --disable-gpu \
       --hide-scrollbars --window-size=1440,900 --virtual-time-budget=15000 \
-      --screenshot=<agent notes> \
+      --screenshot="<agent notes>" \
       http://localhost:3100/runs
 
 For clicks and forms, the Claude in Chrome tools work only when `list_connected_browsers`
