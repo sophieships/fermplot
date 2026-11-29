@@ -1,8 +1,7 @@
 .PHONY: hooks check-hooks gates metrics-ratchet metrics-baseline golden-openapi golden-exports lint-imports lint-session-commits lint-string-refusals
 
 REPO_GATES_SHA := $(shell sed -n 's/^version *= *"\([0-9a-f]\{40\}\)".*/\1/p' .repo-gates.toml)
-REPO_GATES_ENV := uvx --from git+https://github.com/sophieships/repo-gates@$(REPO_GATES_SHA)
-REPO_GATES := $(REPO_GATES_ENV) repo-gates
+REPO_GATES := uvx --from git+https://github.com/sophieships/repo-gates@$(REPO_GATES_SHA) repo-gates
 
 hooks:
 	git config core.hooksPath .githooks
@@ -14,7 +13,7 @@ check-hooks:
 
 gates:
 	@status=0; \
-	echo "== repo-gates guard"; $(REPO_GATES_ENV) python3 -P scripts/repo_gates_guard.py --base $(BASE_REF) || status=1; \
+	echo "== repo-gates guard"; $(REPO_GATES) guard --base $(BASE_REF) || status=1; \
 	echo "== repo-gates file-size"; $(REPO_GATES) file-size --range $(BASE_REF) HEAD || status=1; \
 	echo "== repo-gates size"; $(REPO_GATES) size --base $(BASE_REF) || status=1; \
 	exit $$status
