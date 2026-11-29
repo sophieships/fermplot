@@ -2,6 +2,8 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 
 const baselineFile = 'scripts/fixtures/dependency-cruiser-known-violations.json';
+const edgesFile = 'scripts/fixtures/dependency-cruiser-known-edges.txt';
+const edgeList = (entries) => entries.map(({ from, to }) => `${from} -> ${to}\n`).sort().join('');
 const known = JSON.parse(readFileSync(baselineFile, 'utf8'));
 const violations = JSON.parse(
   execFileSync(
@@ -32,10 +34,16 @@ if (prune) {
     for (const { rule } of violations) rule.severity = 'error';
     writeFileSync(baselineFile, `${JSON.stringify(violations, null, 2)}\n`);
   }
+  const edges = edgeList(violations);
+  if (readFileSync(edgesFile, 'utf8') !== edges) writeFileSync(edgesFile, edges);
 } else {
   const baseline = JSON.parse(readFileSync('../scripts/metrics-baseline.json', 'utf8'));
   const count = baseline.metrics['frontend.cross_feature_imports'];
-  if (violations.length !== known.length || known.length !== count) {
+  if (
+    violations.length !== known.length ||
+    known.length !== count ||
+    readFileSync(edgesFile, 'utf8') !== edgeList(known)
+  ) {
     console.error('The feature import baseline is out of date. Run make metrics-baseline.');
     process.exit(1);
   }

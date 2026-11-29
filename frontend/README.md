@@ -40,7 +40,8 @@ listed in `../.env.example`.
 From the repo root, `make ci-frontend` runs the static, test and build lanes the way CI does.
 Imports between features go through the target feature's root `index.ts`. Run
 `make metrics-baseline` from the repo root after removing a known deep import, and commit
-both baseline files with the change.
+the updated baseline files with the change. Repo-gates compares the generated edge list
+with the merge base, so new exceptions require `ratchet-loosen`.
 
 ## Layout
 

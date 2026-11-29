@@ -213,6 +213,11 @@ kind = "pattern"
 file = "frontend/.dependency-cruiser.cjs"
 pattern = "pathNot"
 
+[metrics.ignore_list.cross_feature_import_edges]
+kind = "lines"
+file = "frontend/scripts/fixtures/dependency-cruiser-known-edges.txt"
+removals_tighten = true
+
 [ci_budget.jobs."ci.yml"]
 "Backend (unit, integration, security, docs)" = 1686
 "CI success" = 7
