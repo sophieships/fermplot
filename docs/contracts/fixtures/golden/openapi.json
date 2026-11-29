@@ -4652,6 +4652,70 @@
         "title": "BoundUploadDestination",
         "type": "object"
       },
+      "BrowserErrorReport": {
+        "additionalProperties": false,
+        "description": "One uncaught browser error or failed API call.",
+        "properties": {
+          "browser_time": {
+            "format": "date-time",
+            "title": "Browser Time",
+            "type": "string"
+          },
+          "failed_request_id": {
+            "anyOf": [
+              {
+                "format": "uuid4",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failed Request Id"
+          },
+          "http_status": {
+            "anyOf": [
+              {
+                "maximum": 599.0,
+                "minimum": 100.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Http Status"
+          },
+          "kind": {
+            "enum": [
+              "uncaught_error",
+              "unhandled_rejection",
+              "api_error"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "message": {
+            "maxLength": 500,
+            "title": "Message",
+            "type": "string"
+          },
+          "route": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Route",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "message",
+          "route",
+          "browser_time"
+        ],
+        "title": "BrowserErrorReport",
+        "type": "object"
+      },
       "CapabilityState": {
         "additionalProperties": false,
         "description": "Whether this build and server permit new work in a capability.",
@@ -38440,6 +38504,82 @@
         "summary": "Post Board Publish",
         "tags": [
           "reports"
+        ]
+      }
+    },
+    "/api/browser-errors": {
+      "post": {
+        "description": "Record the error kind, page template and available failed-call metadata.",
+        "operationId": "report_browser_error_api_browser_errors_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BrowserErrorReport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "browser_error_report_too_large",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The report exceeds 4 KiB"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnprocessableContent"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Report Browser Error",
+        "tags": [
+          "browser-errors"
         ]
       }
     },

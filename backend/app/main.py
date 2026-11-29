@@ -27,6 +27,7 @@ from app.api.endpoints import (
     artifact_templates,
     artifacts,
     boards,
+    browser_errors,
     report_publications,
     audit,
     auth,
@@ -73,7 +74,9 @@ from app.api.endpoints import (
 )
 from app.api.command_routes import declare_idempotency_keys, declare_shared_refusals
 from app.api.nul_characters import refuse_nul_characters
-from app.api.refusals import UNPROCESSABLE, declare_bodies, refusal_handler, refusal_response
+from app.api.refusals import (
+    BODY_PARSE_ERROR, UNPROCESSABLE, declare_bodies, refusal_handler, refusal_response,
+)
 from app.core.access_log import install_access_log_redaction
 from app.core.auth_config import get_auth_mode
 from app.core.capabilities import configured_capabilities
@@ -138,7 +141,6 @@ app = _AuditedAPI(
 )
 
 
-BODY_PARSE_ERROR = "There was an error parsing the body"
 MULTIPART_PARSE_ERRORS = (
     r"Missing boundary in multipart\.",
     r'The Content-Disposition header field "name" must be provided\.',
@@ -319,6 +321,7 @@ app.include_router(source_file_split.router, prefix="/api", tags=["upload"])
 app.include_router(source_file_batches.router, prefix="/api", tags=["upload"])
 app.include_router(auth.router, prefix="/api", tags=["auth"])
 app.include_router(auth_recovery.router, prefix="/api", tags=["auth"])
+app.include_router(browser_errors.router, prefix="/api", tags=["browser-errors"])
 app.include_router(api_tokens.router, prefix="/api", tags=["api-tokens"])
 app.include_router(capabilities.router, prefix="/api", tags=["capabilities"])
 app.include_router(catalogue_status.router, prefix="/api", tags=["catalogue"])

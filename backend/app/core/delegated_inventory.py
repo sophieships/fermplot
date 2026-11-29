@@ -145,6 +145,7 @@ DENIED_OPERATIONS: frozenset[str] = frozenset(
         "POST /api/auth/password-reset",
         "POST /api/auth/refresh",
         "POST /api/auth/request-access",
+        "POST /api/browser-errors",
         "POST /api/curation/actions/{action_id}/reverse",
         "POST /api/curation/data-sources/{data_source_id}/columns/remap-metric",
         "POST /api/curation/measurements/deviation-note",
