@@ -30,17 +30,15 @@ concurrency:
 jobs:
   detect-changes:
     name: Detect changed areas
-    strategy: &default-runner-labels
-      matrix:
-        include:
-          - self_hosted: [self-hosted]
+    # A matrix would carry each job's labels, but GitHub appends matrix values to check
+    # names, and `CI success` must keep its exact name for the ruleset and the merge train.
     runs-on: &ci-runner >-
       ${{ (vars.CI_HOSTED == 'true' ||
            (github.event_name == 'workflow_dispatch' && inputs.use_hosted) ||
            (github.event_name == 'pull_request' &&
             (github.event.pull_request.user.login == 'dependabot[bot]' ||
              github.event.pull_request.head.repo.full_name != github.repository)))
-          && 'ubuntu-latest' || matrix.self_hosted }}
+          && 'ubuntu-latest' || fromJSON('["self-hosted"]') }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -58,6 +56,8 @@ jobs:
       PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
       PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     outputs:
+      # Backend needs the fermplot-full label, so it reads this job's routing.
+      hosted: ${{ runner.environment == 'github-hosted' }}
       active: ${{ steps.live.outputs.active }}
       mode: ${{ steps.mode.outputs.mode }}
       backend: ${{ steps.changes.outputs.backend }}
@@ -151,7 +151,6 @@ jobs:
     name: Pull-request gate (static, selected tests, core set)
     needs: detect-changes
     if: needs.detect-changes.outputs.mode == 'fast'
-    strategy: *default-runner-labels
     runs-on: *ci-runner
     # Core plus every conformance module beside the frontend lanes runs past ten minutes.
     timeout-minutes: 20
@@ -228,11 +227,7 @@ jobs:
     # build run as conditional steps below, so 10-40 seconds of work does not pay for its
     # own checkout, uv install and billed minute.
     if: needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.backend == 'true'
-    strategy:
-      matrix:
-        include:
-          - self_hosted: [self-hosted, fermplot-full]
-    runs-on: *ci-runner
+    runs-on: ${{ needs.detect-changes.outputs.hosted == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted", "fermplot-full"]') }}
     # Hosted integration alone takes 26m25s (PR #801); setup and audit need headroom.
     timeout-minutes: 45
     defaults:
@@ -415,7 +410,6 @@ jobs:
     name: Frontend (lint, typecheck, unit tests, build)
     needs: detect-changes
     if: needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.frontend == 'true'
-    strategy: *default-runner-labels
     runs-on: *ci-runner
     timeout-minutes: 15
     defaults:
@@ -467,7 +461,6 @@ jobs:
     name: Metrics ratchet
     needs: detect-changes
     if: needs.detect-changes.outputs.active == 'true'
-    strategy: *default-runner-labels
     runs-on: *ci-runner
     timeout-minutes: 10
     steps:
@@ -519,7 +512,6 @@ jobs:
       - metrics-ratchet
     # Cancellation of a ready run must fail the gate; a skipped check permits merging.
     if: always() && needs.detect-changes.outputs.active != 'false'
-    strategy: *default-runner-labels
     runs-on: *ci-runner
     timeout-minutes: 5
     permissions:
@@ -587,7 +579,6 @@ jobs:
     name: Advance the merge train
     needs: [ci-success]
     if: always() && github.event_name == 'workflow_dispatch' && startsWith(github.ref_name, 'train/')
-    strategy: *default-runner-labels
     runs-on: *ci-runner
     timeout-minutes: 5
     permissions:
