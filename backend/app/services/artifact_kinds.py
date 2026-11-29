@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import cast
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -37,6 +37,8 @@ from app.schemas.artifacts import (
     KpiSpec,
     MarkdownPayload,
     MarkdownSpec,
+    NarrativeBlock,
+    NarrativeInline,
     NARRATIVE_BYTES,
     PAYLOAD_SCHEMA_BUILD,
     RENDERER_PROFILE,
@@ -54,9 +56,10 @@ from app.schemas.prepared_study import (
     PreparedCell,
     PreparedResponse,
     PreparedRun,
+    PreparedSelection,
     PreparedStudy,
 )
-from app.schemas.scientific_queries import PAYLOAD_BYTES
+from app.schemas.scientific_queries import PAYLOAD_BYTES, SeriesQueryResult
 from app.schemas.study_summary import ResponseSummary, SummaryOptions
 from app.core.digests import (
     ARTIFACT_V1,
@@ -157,7 +160,9 @@ def _presentation(spec: ArtifactSpec) -> dict:
     return {"title": spec.title}
 
 
-def _series_edges(db: Session, workspace_id: UUID, result) -> tuple[list[dict], list[dict]]:
+def _series_edges(
+    db: Session, workspace_id: UUID, result: SeriesQueryResult
+) -> tuple[list[dict], list[dict]]:
     """Pin every consumed run, its acquisitions and the sources those acquisitions parse.
 
     A pinned source always carries its retained checksum: a source-backed series whose
@@ -317,13 +322,13 @@ def _cohort_revisions(db: Session, workspace_id: UUID, study: PreparedStudy) -> 
     return revisions
 
 
-def _deciding_responses(selection) -> set[UUID]:
+def _deciding_responses(selection: PreparedSelection) -> set[UUID]:
     """Name the responses whose values decide which runs the page shows."""
     deciding = {selection.sort_response_id}
     for control in (selection.value_filter, selection.sort):
         if control is not None and control.kind == "response":
             deciding.add(control.response_id)
-    return deciding - {None}
+    return cast(set[UUID], deciding - {None})
 
 
 def _pinned_cells(
@@ -685,7 +690,7 @@ def _prepare_markdown(
     return payload.model_dump(mode="json"), edges, manifest, {"warnings": []}
 
 
-def _inline_nodes(block) -> list[Any]:
+def _inline_nodes(block: NarrativeBlock) -> list[NarrativeInline]:
     if block.type == "list":
         return [node for item in block.items for node in item]
     return list(block.content)

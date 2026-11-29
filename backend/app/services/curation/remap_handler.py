@@ -80,7 +80,7 @@ class RemapHandler:
         *,
         pipeline_cls: type[IngestionPipeline] = IngestionPipeline,
         workspace_id: UUID | None = None,
-    ):
+    ) -> None:
         self._db = db
         self._pipeline_cls = pipeline_cls
         if workspace_id is None:

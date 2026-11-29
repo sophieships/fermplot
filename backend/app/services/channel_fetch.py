@@ -10,7 +10,7 @@ from uuid import UUID
 
 import numpy as np
 from numpy.typing import NDArray
-from sqlalchemy import LargeBinary, func, select
+from sqlalchemy import LargeBinary, Select, func, select
 from sqlalchemy.orm import Session, load_only
 
 from app.models.domain import (
@@ -196,7 +196,13 @@ def stored_channel_statement(
     channel_ids: Sequence[UUID] | None = None,
     start_hours: float | None = None,
     end_hours: float | None = None,
-):
+) -> Select[
+    tuple[
+        MeasurementChannel, Acquisition, datetime | None, str, int,
+        str, str | None, str | None, str | None,
+        bytes, bytes, bytes, bytes | None, bytes | None, bytes | None, bytes | None,
+    ]
+]:
     """Build the one statement that fetches the channel rows of a selection.
 
     Every point array is selected through ``array_send``, so it crosses the wire in

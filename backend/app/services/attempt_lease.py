@@ -95,7 +95,7 @@ class AttemptProgress:
         self,
         session_factory: Callable[[], Session],
         lease: AttemptLease,
-    ):
+    ) -> None:
         self._session_factory = session_factory
         self._lease = lease
 

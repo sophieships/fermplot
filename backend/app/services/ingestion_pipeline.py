@@ -180,7 +180,7 @@ class AssayRowResolutionError(CodedIngestionInputError):
 class IngestionPipeline:
     """Orchestrates the 5-step staged ingestion pipeline."""
 
-    def __init__(self, db: Session, *, progress: AttemptProgress | None = None):
+    def __init__(self, db: Session, *, progress: AttemptProgress | None = None) -> None:
         self._db = db
         self._progress = progress
         self._parsed_catalogue_epoch: int | None = None
