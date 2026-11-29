@@ -138,7 +138,6 @@ function RunsViewContent() {
   } = useRunsFilters();
   const offset = (page - 1) * RUNS_PAGE_SIZE;
   const scaleL = Number(filters.scaleL);
-  const matchesNothing = filters.status.length === 0 && filters.undeclaredStatus.length > 0;
 
   const discoveryParams = useMemo<RunsListParams>(
     () => ({
@@ -190,15 +189,6 @@ function RunsViewContent() {
 
   const loadData = useCallback(async () => {
     requestControllerRef.current?.abort();
-    if (matchesNothing) {
-      requestControllerRef.current = null;
-      setRuns([]);
-      setTotal(0);
-      setError(null);
-      setHasLoaded(true);
-      setLoading(false);
-      return;
-    }
     const controller = new AbortController();
     requestControllerRef.current = controller;
     try {
@@ -242,7 +232,7 @@ function RunsViewContent() {
         if (!controller.signal.aborted) setLoading(false);
       }
     }
-  }, [correctPage, discoveryParams, matchesNothing, offset]);
+  }, [correctPage, discoveryParams, offset]);
 
   useEffect(() => {
     void loadData();
@@ -305,7 +295,7 @@ function RunsViewContent() {
     try {
       const exported: RunView[] = [];
       let matched = 0;
-      while (!matchesNothing) {
+      while (true) {
         const response = await runsAPI.list(
           { ...discoveryParams, limit: EXPORT_PAGE_SIZE, offset: exported.length },
           { signal: controller.signal }
@@ -369,7 +359,9 @@ function RunsViewContent() {
         const clauses = [...byReason].map(
           ([failureReason, names]) => `${failureReason} (${nameList(names)})`
         );
-        toast.error(`Archived ${archived} of ${countLabel(selectedRuns.length, 'run')}. ${clauses.join(' ')}`);
+        toast.error(
+          `Archived ${archived} of ${countLabel(selectedRuns.length, 'run')}. ${clauses.join(' ')}`
+        );
       } else {
         toast.success(`Archived ${countLabel(archived, 'run')}.`);
       }
@@ -511,10 +503,8 @@ function RunsViewContent() {
                     ·
                   </span>
                   <span>
-                    <span className="font-mono tabular-nums">
-                      {formatCount(total)}
-                    </span>{' '}
-                    match these filters
+                    <span className="font-mono tabular-nums">{formatCount(total)}</span> match these
+                    filters
                   </span>
                 </>
               ) : null}

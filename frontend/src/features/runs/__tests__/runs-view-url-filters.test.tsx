@@ -537,19 +537,14 @@ describe('RunsView filter chips and the URL', () => {
     );
   });
 
-  it('keeps a status the run machine does not declare applied, matching no run', async () => {
+  it('drops an unknown status before loading the run list', async () => {
     navigation.search = 'status=failed';
 
     renderWithProviders(<RunsView />);
 
-    expect(await screen.findByTestId('runs-no-matches')).toBeInTheDocument();
-    expect(screen.getByTestId('filter-chip-status')).toHaveTextContent('failed');
-    expect(screen.queryByText('Filterable Run')).toBeNull();
-
-    await userEvent.click(screen.getByRole('button', { name: 'Remove filter: status is failed' }));
-
     expect(await screen.findByText('Filterable Run')).toBeInTheDocument();
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/runs'));
+    expect(screen.queryByTestId('filter-chip-status')).toBeNull();
+    expect(vi.mocked(runsAPI.list).mock.lastCall?.[0]).not.toHaveProperty('status');
   });
 
   it('sends only the declared statuses when the URL mixes in an undeclared one', async () => {
@@ -557,7 +552,9 @@ describe('RunsView filter chips and the URL', () => {
 
     renderWithProviders(<RunsView />);
 
-    expect(await screen.findByTestId('filter-chip-status')).toHaveTextContent('Running, aborted');
+    expect(
+      await screen.findByRole('button', { name: 'Remove filter: status is Running' })
+    ).toBeInTheDocument();
     await waitFor(() =>
       expect(runsAPI.list).toHaveBeenCalledWith(
         expect.objectContaining({ status: ['running'] }),

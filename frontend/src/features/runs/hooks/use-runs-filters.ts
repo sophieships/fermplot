@@ -18,9 +18,8 @@ import {
   serialiseMetricColumns,
   storeMetricColumns,
 } from '../lib/metric-columns';
-import { hasActiveFilters as computeHasActiveFilters } from '../lib/run-filters';
+import { hasActiveFilters as computeHasActiveFilters, STATUS_OPTIONS } from '../lib/run-filters';
 import type { RunsFilterState } from '../types';
-import { RunStatus } from '@/lib/run-status';
 import { EMPTY_RUN_FILTERS } from '../types';
 
 export type RunSortState = { field: RunSortField; order: RunSortOrder } | null;
@@ -36,7 +35,6 @@ function toQueryString({ filters, page, sort, metricColumns }: RunsQueryState): 
   const params = new URLSearchParams();
 
   for (const status of filters.status) params.append('status', status);
-  for (const status of filters.undeclaredStatus) params.append('status', status);
   if (filters.searchQuery) params.set('search', filters.searchQuery);
   if (filters.startedAfter) params.set('started_after', filters.startedAfter);
   if (filters.startedBefore) params.set('started_before', filters.startedBefore);
@@ -98,12 +96,9 @@ function dateParam(searchParams: URLSearchParams, name: string): string {
 }
 
 function initialFilters(searchParams: URLSearchParams): RunsFilterState {
-  const declared = Object.values(RunStatus) as string[];
-  const requested = new Set(searchParams.getAll('status').filter(Boolean));
-  const status = (Object.values(RunStatus) as RunStatus[]).filter((value) => requested.has(value));
+  const requested = new Set(searchParams.getAll('status'));
   return {
-    status,
-    undeclaredStatus: [...requested].filter((value) => !declared.includes(value)),
+    status: STATUS_OPTIONS.filter((status) => requested.has(status)),
     startedAfter: dateParam(searchParams, 'started_after'),
     startedBefore: dateParam(searchParams, 'started_before'),
     searchQuery: searchParams.get('search') || '',

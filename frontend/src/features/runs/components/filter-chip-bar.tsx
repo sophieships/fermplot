@@ -18,7 +18,7 @@ import {
   STATUS_OPTIONS,
 } from '../lib/run-filters';
 import { experimentIdLabel } from '../lib/run-utils';
-import type { RunStatus } from '@/lib/run-status';
+import { RunStatusSchema } from '@/lib/validation/runs.schema';
 import type { RunsFilterState } from '../types';
 import { type PickerItem, PickerList } from '@/components/picker-list';
 
@@ -100,16 +100,18 @@ export function FilterChipBar({
 
   const chooseValue = (attribute: FilterAttribute, operator: string, value: string) => {
     if (attribute.kind === 'status') {
-      const status = value as RunStatus;
+      const parsed = RunStatusSchema.safeParse(value);
+      if (!parsed.success) return;
+      const status = parsed.data;
       if (operator === 'is') {
-        apply({ status: [status], undeclaredStatus: [] });
+        apply({ status: [status] });
         return;
       }
       // "is any of" keeps the popover open, because a set is built one member at a time.
       const next = filters.status.includes(status)
         ? filters.status.filter((entry) => entry !== status)
         : [...filters.status, status];
-      onFiltersChange({ status: next, undeclaredStatus: [] });
+      onFiltersChange({ status: next });
       return;
     }
     if (attribute.field) apply({ [attribute.field]: value });

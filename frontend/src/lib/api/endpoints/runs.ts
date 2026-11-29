@@ -63,7 +63,7 @@ export interface RunsListParams {
   flagged?: boolean;
   ids?: readonly string[];
   experiment_id?: string;
-  status?: readonly string[];
+  status?: readonly Schemas['RunStatus'][];
   // A date-only `YYYY-MM-DD` bound names that whole day in the reader's zone.
   started_after?: string;
   started_before?: string;
@@ -101,8 +101,7 @@ function listQuery(params: RunsListParams) {
   return {
     ...params,
     ids: params.ids?.slice(),
-    // The filter callers pass strings. Keep backend validation of those values.
-    status: params.status?.slice() as Schemas['RunStatus'][] | undefined,
+    status: params.status?.slice(),
     tag: params.tag?.slice(),
     started_after: localMidnight(params.started_after, 0),
     started_before: localMidnight(params.started_before, 1),
