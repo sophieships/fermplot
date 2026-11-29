@@ -68,13 +68,14 @@ jobs:
 
             async function currentHead() {
               if (run.event === 'pull_request') {
+                if (!run.head_repository) return;
                 const { data: pulls } = await github.rest.pulls.list({
                   owner,
                   repo,
                   state: 'open',
-                  head: `${owner}:${run.head_branch}`,
+                  head: `${run.head_repository.owner.login}:${run.head_branch}`,
                 });
-                return pulls[0]?.head.sha;
+                return pulls.find((pull) => pull.head.repo?.id === run.head_repository.id)?.head.sha;
               }
               const { data: branch } = await github.rest.repos.getBranch({ owner, repo, branch: run.head_branch });
               return branch.commit.sha;
