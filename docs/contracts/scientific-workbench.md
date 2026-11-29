@@ -185,7 +185,9 @@ membership, role, capability, command receipt and publication fences remain requ
 New successful results advance the live pointer while preserving immutable previous
 executions and evidence. Pending or failed refresh leaves the last successful value
 available with its actual freshness and job status. Completed experiment snapshots,
-publications and narrative pins remain unchanged. A visible change notice and bounded
+publications and narrative pins remain unchanged. Completion detail and matrix exports
+read the frozen kinds `biological` and `technical` as `independent` and `grouped`.
+A visible change notice and bounded
 history/comparison expose scientific differences in values, units, outcomes, selection,
 windows, quality/exclusions and provenance, even when the scalar is unchanged.
 

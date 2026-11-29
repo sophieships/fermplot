@@ -16137,7 +16137,7 @@
       },
       "PreparedUnit": {
         "additionalProperties": false,
-        "description": "Current planned-unit declarations; absent units remain unplanned runs.",
+        "description": "Planned-unit declarations, including the spellings retained in frozen matrices.",
         "properties": {
           "block_label": {
             "anyOf": [
@@ -16210,13 +16210,24 @@
             "title": "Replicate Group"
           },
           "replicate_kind": {
-            "enum": [
-              "independent",
-              "grouped",
-              "unspecified"
+            "anyOf": [
+              {
+                "enum": [
+                  "independent",
+                  "grouped",
+                  "unspecified"
+                ],
+                "type": "string"
+              },
+              {
+                "enum": [
+                  "biological",
+                  "technical"
+                ],
+                "type": "string"
+              }
             ],
-            "title": "Replicate Kind",
-            "type": "string"
+            "title": "Replicate Kind"
           },
           "sample_role": {
             "enum": [

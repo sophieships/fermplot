@@ -6,9 +6,8 @@ group (docs/contracts/study-effects.md, "Runs to units").
 
 The upgrade rewrites every design unit's replicate kind in place and replaces
 ``chk_experiment_design_units_replicate_kind``. No declaration, fit or inputs digest
-changes, so alpha upgrades in place and needs no corpus reload. A saved response-table
-artifact keeps the payload it was captured with, so one captured before this revision
-reads as unsupported until it is refreshed (docs/contracts/artifacts.md).
+changes, so alpha upgrades in place and needs no corpus reload. Retained completion
+and response-table manifests keep their captured payloads and remain readable.
 
 The downgrade rewrites the rows back and restores the previous check.
 
