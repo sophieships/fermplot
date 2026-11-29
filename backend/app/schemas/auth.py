@@ -8,6 +8,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.core.auth_config import AuthMode
+
 if TYPE_CHECKING:
     from app.models.domain import ServicePrincipal, User
 
@@ -46,6 +48,12 @@ class DemoAvailability(BaseModel):
     """Whether this deployment can start a demo session right now."""
 
     available: bool
+
+
+class AuthModeResponse(BaseModel):
+    """Authentication mode configured for this deployment."""
+
+    mode: AuthMode
 
 
 class Principal(ResponseModel):

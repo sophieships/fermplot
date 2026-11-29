@@ -135,6 +135,7 @@ DENIED_OPERATIONS: frozenset[str] = frozenset(
         "GET /api/auth/demo",
         "GET /api/auth/invite",
         "GET /api/auth/me",
+        "GET /api/auth/mode",
         "GET /api/auth/password-reset",
         "POST /api/auth/accept-invite",
         "POST /api/auth/demo",

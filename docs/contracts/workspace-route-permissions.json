@@ -3,6 +3,7 @@
   "GET /": "public",
   "GET /health": "public",
   "GET /api/auth/me": "authenticated",
+  "GET /api/auth/mode": "public",
   "POST /api/auth/login": "public",
   "POST /api/auth/logout": "public",
   "POST /api/auth/refresh": "public",
