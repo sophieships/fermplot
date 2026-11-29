@@ -68,7 +68,7 @@ def list_run_metric_mappings(
     offset: Offset = 0,
     principal: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> MetricMappingListResponse:
     """List reviewable metric mappings for every data source in a run."""
     run = (
         scope_workspace_query(db.query(Run), Run.workspace_id, principal)
@@ -107,7 +107,7 @@ def list_data_source_metric_mappings(
     offset: Offset = 0,
     principal: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> MetricMappingListResponse:
     """List reviewable metric mappings for one data source."""
     data_source = (
         scope_workspace_query(db.query(DataSource), DataSource.workspace_id, principal)
@@ -177,7 +177,7 @@ def update_metric_mapping(
     key: str = Depends(require_idempotency_key),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-):
+) -> MetricMappingRead:
     """Update a persisted mapping to existing metric/unit identities."""
     return _mapping_command(
         request, response, db, actor, key,
@@ -202,7 +202,7 @@ def confirm_metric_mapping(
     key: str | None = Depends(optional_idempotency_key),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-):
+) -> MetricMappingRead:
     """Confirm a mapping so data-source reprocess preserves it."""
     note = payload.note if payload else None
     return _mapping_command(

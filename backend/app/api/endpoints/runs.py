@@ -1,7 +1,8 @@
 """Endpoints for run-centric data access."""
 
 import logging
-from typing import Annotated, cast
+from datetime import datetime
+from typing import Annotated, Protocol, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
@@ -10,6 +11,7 @@ from sqlalchemy import (
     union_all,
 )
 from sqlalchemy.orm import Session
+from starlette.types import Receive, Scope, Send
 
 from app.api.admission import demo_preparation
 from app.api.run_discovery import run_discovery_filters
@@ -52,6 +54,7 @@ from app.core.quality import (
 )
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
+from app.core.run_status import RunStatusValue
 from app.db.database import (
     get_db,
     get_scientific_db,
@@ -95,6 +98,7 @@ from app.schemas.runs import (
     RunFacetsResponse,
     RunListItem,
     RunListResponse,
+    RunOriginKind,
     RunSortField,
     RunSortOrder,
     RunSummary,
@@ -178,11 +182,38 @@ STRICT_COMPATIBILITY_WARNING_CODES = {
 }
 
 
-def _run_list_item_from_row(row) -> RunListItem:
+class _RunListRow(Protocol):
+    id: UUID
+    name: str
+    status: str
+    data_revision: int
+    timezone: str | None
+    origin_ts_utc: datetime | None
+    origin_kind: RunOriginKind | None
+    run_start_ts_utc: datetime | None
+    run_end_ts_utc: datetime | None
+    created_at: datetime
+    experiment_id: UUID | None
+    experiment_name: str | None
+    program: str | None
+    site: str | None
+    scale_l: float | None
+    organism: str | None
+    product: str | None
+    model_key: str | None
+    operation_mode: str | None
+    anomaly_profile: str | None
+    campaign: str | None
+    seed: int | None
+    tags: list[str] | None
+    duration_hours: float | None
+
+
+def _run_list_item_from_row(row: _RunListRow) -> RunListItem:
     return RunListItem(
         id=str(row.id),
         name=row.name,
-        status=row.status,
+        status=cast(RunStatusValue, row.status),
         data_revision=row.data_revision,
         timezone=row.timezone,
         origin_ts_utc=row.origin_ts_utc,
@@ -293,7 +324,7 @@ def list_runs(
     offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> RunListResponse:
     """List workspace runs with server-side discovery filters, ordering and pagination."""
     with performance_phase("db_fetch") as phase:
         total_query = apply_run_discovery_filters(
@@ -342,7 +373,7 @@ def list_run_facets(
     filters: RunDiscoveryFilters = Depends(run_discovery_filters),
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> RunFacetsResponse:
     """Return bounded workspace-local facets for the current run filters."""
     filtered_query = apply_run_discovery_filters(
         scope_workspace_query(
@@ -407,7 +438,7 @@ def get_run_summaries(
     ),
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db),
-):
+) -> RunSummaryResponse:
     """Summarise one page of runs: quality counts, a headline trend and metric columns.
 
     Runs the caller cannot see are omitted, not reported: a hidden run and a missing run
@@ -442,7 +473,7 @@ def compare_runs(
     comparison: RunComparisonRequest,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db, scope="function"),
-):
+) -> RunComparisonResponse:
     """Compare persisted sparse time-series measurements across runs."""
     with performance_phase("db_fetch") as phase:
         scope = resolve_series_scope(
@@ -614,7 +645,7 @@ def get_run(
     if_none_match: Annotated[str | None, Header()] = None,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> RunDetail | Response:
     """Get detailed information about a specific run."""
     run = _get_scoped_run_or_404(db, run_id, actor)
 
@@ -666,7 +697,7 @@ def update_run(
     key: str | None = Depends(optional_idempotency_key),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
-):
+) -> RunCommandReceiptRead:
     """Edit run details, declare the absolute origin of elapsed time, or set the organism.
 
     Archiving stays on the admin-gated DELETE, so no status here can archive.
@@ -700,7 +731,7 @@ def archive_run(
     key: str | None = Depends(optional_idempotency_key),
     actor: Principal = Depends(require_workspace_admin),
     db: Session = Depends(get_db),
-):
+) -> RunCommandReceiptRead:
     """Archive a run. Nothing is hard-deleted, so the run stays restorable.
 
     ``reason`` is audit trail only, and optional on the wire so a client that predates
@@ -747,7 +778,7 @@ def get_run_data(
     ] = None,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db, scope="function"),
-):
+) -> RunDataResponse:
     """Get time-series data for a run."""
     with performance_phase("db_fetch"):
         run = _get_scoped_run_or_404(db, run_id, actor)
@@ -919,7 +950,7 @@ def get_run_data(
 class _PreparedBundleResponse(FileResponse):
     """Release a private artifact even when delivery is cancelled before the first byte."""
 
-    async def __call__(self, scope, receive, send):
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         from pathlib import Path
 
         scope = {
@@ -951,7 +982,7 @@ def export_run_bundle(
     ),
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> FileResponse:
     """Prepare a bounded run bundle in one snapshot, then release the database before delivery."""
     try:
         components = parse_bundle_components(include)
@@ -1006,7 +1037,7 @@ def get_run_events(
     run_id: str,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> RunEventsResponse:
     """Get all events for a run."""
     run = _get_scoped_run_or_404(db, run_id, actor)
 
@@ -1039,7 +1070,7 @@ def create_run_event(
     key: str = Depends(require_idempotency_key),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-):
+) -> RunCommandReceiptRead:
     """Create a new event for a run (requires authentication)."""
     return run_command(
         request, response, db, actor, key,
@@ -1063,7 +1094,7 @@ def list_run_phases(
     run_id: UUID,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> ProcessPhaseListResponse:
     """List process phases for a run."""
     run = _get_scoped_run_or_404(db, run_id, actor)
     phases = (
@@ -1099,7 +1130,7 @@ def create_run_phase(
     key: str = Depends(require_idempotency_key),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-):
+) -> RunCommandReceiptRead:
     """Create a process phase for a run."""
     return run_command(
         request, response, db, actor, key,
@@ -1128,7 +1159,7 @@ def update_run_phase(
     key: str | None = Depends(optional_idempotency_key),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-):
+) -> RunCommandReceiptRead:
     """Update a process phase for a run."""
     return run_command(
         request, response, db, actor, key,

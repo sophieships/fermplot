@@ -94,7 +94,7 @@ def inspect_source_file(
     header_row: int | None = Query(None, ge=1),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-):
+) -> SourceFileInspection:
     """Read a staged file's table, its draft layout profile, its matches and metric suggestions.
 
     A workbook lists its sheets, their tables and the sheets that share a layout.
@@ -142,7 +142,7 @@ def preview_source_file(
     body: SourceFilePreviewRequest,
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-):
+) -> SourceFilePreview:
     """Read a staged file in full under a layout profile and channel rules, writing nothing.
 
     The response shows each series as ingestion would bind it, by its rule or by the
@@ -189,7 +189,7 @@ def list_source_file_series(
     body: SourceFileSeriesRequest,
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-):
+) -> SourceFileSeriesRead:
     """List the series a staged file holds under a profile that selects none, writing nothing.
 
     Each series key value, series label or read block comes in file order with the data

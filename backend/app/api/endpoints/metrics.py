@@ -278,7 +278,7 @@ def update_metric_quality_rules(
     payload: QualityRuleConfigList,
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
-):
+) -> QualityRuleConfigList:
     """Replace quality-rule configuration for a metric type."""
     audit = AuditContext.from_request(request, actor)
     rules = [rule.model_dump() for rule in payload.quality_rules]
@@ -324,7 +324,7 @@ def create_metric(
     metric_data: MetricCreate,
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
-):
+) -> MetricResponse:
     """Create a new metric with auto-generated code from display_name and qualifier fields."""
     code = _generate_code(
         metric_data.display_name,
@@ -442,7 +442,7 @@ def update_metric(
     metric_data: MetricUpdate,
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
-):
+) -> MetricResponse:
     """Update an existing metric."""
     audit = AuditContext.from_request(request, actor)
     return _run_catalog_command(
@@ -461,7 +461,7 @@ def delete_metric(
     code: str,
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
-):
+) -> None:
     """Soft delete a metric by setting is_active=False."""
     audit = AuditContext.from_request(request, actor)
 
@@ -492,7 +492,7 @@ def review_metric(
     code: str,
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
-):
+) -> MetricResponse:
     """Mark an auto-created metric as reviewed."""
     audit = AuditContext.from_request(request, actor)
 

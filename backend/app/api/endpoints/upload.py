@@ -293,7 +293,7 @@ def upload_file(
     if_match: str | None = Header(None, alias="If-Match"),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-):
+) -> UploadDestinationAccepted | PlainUploadResponse:
     """Upload a source file, deduplicate existing run attachments, and start ingestion.
 
     ``timezone`` (IANA) applies to naive source timestamps, which are rejected when it is
@@ -438,7 +438,9 @@ def upload_file(
     # functions to the command modules keeps them out of that import cycle.
     enqueue = enqueue_assay_ingestion_job if source_kind == "assay" else enqueue_ingestion_job
 
-    def queue(streamed: StreamedUpload):
+    def queue(
+        streamed: StreamedUpload,
+    ) -> tuple[UploadDestinationAccepted | PlainUploadResponse, Path | None]:
         staged = StagedUpload(
             file_id=file_id,
             safe_name=safe_name,

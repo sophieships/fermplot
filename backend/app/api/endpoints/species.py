@@ -111,7 +111,7 @@ def list_species(
     search: Optional[str] = Query(None, min_length=1),
     name: Optional[str] = Query(None, min_length=1, max_length=200),
     db: Session = Depends(get_db),
-):
+) -> SpeciesListResponse:
     """List catalogue species by name; ``name`` finds the row a code or any of its names names."""
     query = select(Species)
     if search is not None:
@@ -154,7 +154,7 @@ def create_species(
     species: SpeciesCreate,
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
-):
+) -> SpeciesRead:
     """Add a species, an ingredient or a material to the catalogue."""
     audit = AuditContext.from_request(request, actor)
     fields = species.model_dump()
@@ -200,7 +200,7 @@ def update_species(
     update: SpeciesUpdate,
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
-):
+) -> SpeciesRead:
     """Edit one row; a ``gives`` list replaces every part the row gives."""
     audit = AuditContext.from_request(request, actor)
     changes = update.model_dump(exclude_unset=True)

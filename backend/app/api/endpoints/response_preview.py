@@ -108,7 +108,7 @@ async def post_preview(
     body: ResponsePreviewRequest,
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
-):
+) -> ResponsePreview:
     """Evaluate an unsaved specification for one run without saving or publishing anything."""
     workspace_id = active_workspace(actor).id
     job_id, stop = await to_thread.run_sync(
@@ -120,7 +120,9 @@ async def post_preview(
     return await to_thread.run_sync(lambda: _release(db, actor, job_id, stop))
 
 
-def _admit(db: Session, actor: Principal, experiment_id: UUID, body: ResponsePreviewRequest):
+def _admit(
+    db: Session, actor: Principal, experiment_id: UUID, body: ResponsePreviewRequest
+) -> tuple[UUID, float]:
     with _bounded(db, lock_timeout_ms=ADMIT_LOCK_TIMEOUT_MS):
         preview = admit_preview(db, actor, experiment_id, body)
         remaining = (preview.deadline_at - database_now(db)).total_seconds()
