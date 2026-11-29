@@ -1,4 +1,11 @@
-import createClient, { type Client, defaultBodySerializer } from 'openapi-fetch';
+import createClient, {
+  type Client,
+  type ClientPathsWithMethod,
+  defaultBodySerializer,
+  type FetchOptions,
+  type MaybeOptionalInit,
+  type MethodResponse,
+} from 'openapi-fetch';
 import { apiClient, appendQueryParams, combineSignals, type ConditionalGetResult } from './client';
 import type { paths } from './generated/openapi';
 import type { RequestConfig } from './types';
@@ -13,67 +20,79 @@ class ReplayableRequest extends Request {
   }
 }
 
-type ResultData<T> = T extends { data: infer Data } ? Data : never;
-type Operation<T> = (client: Client<paths>) => Promise<T>;
-async function withClient<T>(
-  run: Operation<unknown>,
+type Api = Client<paths>;
+type Method = Parameters<Api['request']>[0];
+type Route<M extends Method> = ClientPathsWithMethod<Api, M>;
+type Init<M extends Method, P extends Route<M>> = Omit<FetchOptions<paths[P][M]>, 'parseAs'> & {
+  parseAs?: never;
+};
+type Data<M extends Method, P extends Route<M>> = MethodResponse<Api, M, P>;
+
+async function withClient<M extends Method, P extends Route<M>, T>(
+  method: M,
+  path: P,
+  options: Init<M, P>,
   config: RequestConfig,
   send: (endpoint: string, config: RequestConfig) => Promise<T>
 ): Promise<T> {
   const { retry, timeout, workspaceId, params, schema, signal, headers, body, ...init } = config;
   let result: Promise<T> | undefined;
-  await run(
-    createClient<paths>({
-      ...init,
-      baseUrl: new URL(apiClient.url('')).origin,
-      querySerializer: (query) => appendQueryParams(query).toString(),
-      headers: new Headers(headers),
-      bodySerializer: (value) => defaultBodySerializer(value),
-      Request: ReplayableRequest,
-      fetch: async (request) => {
-        if (!(request instanceof ReplayableRequest))
-          throw new TypeError('Expected a replayable request');
-        const { pathname, search } = new URL(request.url);
-        const requestHeaders = new Headers(request.init.headers);
-        if (typeof request.init.body === 'string') {
-          requestHeaders.set('Content-Type', 'application/json');
-        }
-        // The deployment base replaces the /api prefix in the snapshot.
-        result = send(pathname.slice('/api'.length) + search, {
-          ...request.init,
-          headers: requestHeaders,
-          body: request.init.body ?? body,
-          signal: combineSignals(signal, request.init.signal),
-          retry,
-          timeout,
-          workspaceId,
-          params,
-          schema,
-        });
-        await result;
-        // The transport reads the body inside its retry loop. A 204 keeps the library from reading it again.
-        return new Response(null, { status: 204 });
-      },
-    })
-  );
+  const client = createClient<paths>({
+    ...init,
+    baseUrl: new URL(apiClient.url('')).origin,
+    querySerializer: (query) => appendQueryParams(query).toString(),
+    headers: new Headers(headers),
+    bodySerializer: (value) => defaultBodySerializer(value),
+    Request: ReplayableRequest,
+    fetch: async (request) => {
+      if (!(request instanceof ReplayableRequest))
+        throw new TypeError('Expected a replayable request');
+      const { pathname, search } = new URL(request.url);
+      const requestHeaders = new Headers(request.init.headers);
+      if (typeof request.init.body === 'string') {
+        requestHeaders.set('Content-Type', 'application/json');
+      }
+      // The deployment base replaces the /api prefix in the snapshot.
+      result = send(pathname.slice('/api'.length) + search, {
+        ...request.init,
+        headers: requestHeaders,
+        body: request.init.body ?? body,
+        signal: combineSignals(signal, request.init.signal),
+        retry,
+        timeout,
+        workspaceId,
+        params,
+        schema,
+      });
+      await result;
+      // The transport reads the body inside its retry loop. A 204 keeps the library from reading it again.
+      return new Response(null, { status: 204 });
+    },
+  });
+  const request = client.request<M, P, MaybeOptionalInit<paths[P], M>>;
+  // The library's conditional tuple defers whether init is optional until the route is concrete.
+  await request(...([method, path, options] as unknown as Parameters<typeof request>));
   if (!result) throw new Error('OpenAPI operation did not use the transport');
   return result;
 }
 
-export function openapiRequest<T>(
-  run: Operation<T>,
+export function openapiRequest<M extends Method, P extends Route<M>>(
+  method: M,
+  path: P,
+  init: Init<NoInfer<M>, NoInfer<P>>,
   config: RequestConfig = {}
-): Promise<ResultData<T>> {
-  return withClient(run, config, (endpoint, init) =>
-    apiClient.request<ResultData<T>>(endpoint, init)
+): Promise<Data<M, P>> {
+  return withClient(method, path, init, config, (endpoint, init) =>
+    apiClient.request<Data<M, P>>(endpoint, init)
   );
 }
 
-export function openapiConditional<T>(
-  run: Operation<T>,
+export function openapiConditional<P extends Route<'get'>>(
+  path: P,
+  init: Init<'get', NoInfer<P>>,
   config: RequestConfig
-): Promise<ConditionalGetResult<ResultData<T>>> {
-  return withClient(run, config, (endpoint, init) =>
-    apiClient.getConditional<ResultData<T>>(endpoint, init)
+): Promise<ConditionalGetResult<Data<'get', P>>> {
+  return withClient('get', path, init, config, (endpoint, init) =>
+    apiClient.getConditional<Data<'get', P>>(endpoint, init)
   );
 }

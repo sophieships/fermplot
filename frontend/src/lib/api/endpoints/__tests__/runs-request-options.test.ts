@@ -104,9 +104,14 @@ describe('runsAPI request options', () => {
     });
 
     await expect(
-      openapiRequest((client) => client.GET('/api/runs', { signal: operation.signal }), {
-        signal: caller.signal,
-      })
+      openapiRequest(
+        'get',
+        '/api/runs',
+        { signal: operation.signal },
+        {
+          signal: caller.signal,
+        }
+      )
     ).rejects.toMatchObject({ name: 'AbortError' });
     expect(mockFetch.mock.lastCall?.[1]?.signal?.aborted).toBe(true);
   });
@@ -117,11 +122,12 @@ describe('runsAPI request options', () => {
     );
 
     const result = openapiRequest(
-      (client) =>
-        client.PATCH('/api/runs/{run_id}', {
-          params: { path: { run_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' } },
-          body: { name: 'New name' },
-        }),
+      'patch',
+      '/api/runs/{run_id}',
+      {
+        params: { path: { run_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' } },
+        body: { name: 'New name' },
+      },
       { retry: { times: 2, delay: 0 } }
     );
 

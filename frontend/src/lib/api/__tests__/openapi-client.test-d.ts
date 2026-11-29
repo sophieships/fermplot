@@ -1,0 +1,18 @@
+import { expectTypeOf } from 'vitest';
+import type { RunListResponse } from '../endpoints/runs';
+import { openapiRequest } from '../openapi-client';
+
+const runs = openapiRequest('get', '/api/runs', {});
+expectTypeOf(runs).toEqualTypeOf<Promise<RunListResponse>>();
+
+// @ts-expect-error Response parsing belongs to the transport.
+openapiRequest('get', '/api/runs', { parseAs: 'text' });
+
+// @ts-expect-error The runs list is the generated response object.
+export const text: Promise<string> = runs;
+
+// @ts-expect-error The comparison route has no GET operation.
+openapiRequest('get', '/api/runs/compare', {});
+
+// @ts-expect-error The detail route needs a run_id.
+openapiRequest('get', '/api/runs/{run_id}', { params: { path: {} } });

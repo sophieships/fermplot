@@ -133,10 +133,9 @@ export interface RunDataParams {
 export const runsAPI = {
   list: (params?: RunsListParams, config: RequestConfig = {}) =>
     openapiRequest(
-      (client) =>
-        client.GET('/api/runs', {
-          params: { query: params ? listQuery(params) : undefined },
-        }),
+      'get',
+      '/api/runs',
+      { params: { query: params ? listQuery(params) : undefined } },
       { ...config, params: undefined }
     ),
 
@@ -145,25 +144,25 @@ export const runsAPI = {
     config: RequestConfig = {}
   ) =>
     openapiRequest(
-      (client) =>
-        client.GET('/api/runs/facets', {
-          params: { query: params ? listQuery(params) : undefined },
-        }),
+      'get',
+      '/api/runs/facets',
+      { params: { query: params ? listQuery(params) : undefined } },
       { ...config, params: undefined }
     ),
 
   summary: (params: RunsSummaryParams, config: RequestConfig = {}) =>
     openapiRequest(
-      (client) =>
-        client.GET('/api/runs/summary', {
-          params: {
-            query: {
-              ids: [...params.ids],
-              columns: params.columns?.slice(),
-              sparkline: params.sparkline || undefined,
-            },
+      'get',
+      '/api/runs/summary',
+      {
+        params: {
+          query: {
+            ids: [...params.ids],
+            columns: params.columns?.slice(),
+            sparkline: params.sparkline || undefined,
           },
-        }),
+        },
+      },
       { ...config, params: undefined }
     ),
 
@@ -175,43 +174,43 @@ export const runsAPI = {
       ...request,
       series_representation: SERIES_REPRESENTATION,
     });
-    return openapiRequest((client) => client.POST('/api/runs/compare', { body }), config);
+    return openapiRequest('post', '/api/runs/compare', { body }, config);
   },
 
   get: (runId: string, config: RequestConfig = {}) =>
-    openapiRequest(
-      (client) => client.GET('/api/runs/{run_id}', { params: { path: { run_id: runId } } }),
-      config
-    ),
+    openapiRequest('get', '/api/runs/{run_id}', { params: { path: { run_id: runId } } }, config),
 
   getConditional: (runId: string, etag?: string, config: RequestConfig = {}) =>
     openapiConditional(
-      (client) =>
-        client.GET('/api/runs/{run_id}', {
-          params: { path: { run_id: runId }, header: etag ? { 'if-none-match': etag } : undefined },
-        }),
+      '/api/runs/{run_id}',
+      {
+        params: { path: { run_id: runId }, header: etag ? { 'if-none-match': etag } : undefined },
+      },
       config
     ),
 
   getData: (runId: string, params?: RunDataParams, config: RequestConfig = {}) =>
     openapiRequest(
-      (client) =>
-        client.GET('/api/runs/{run_id}/data', {
-          params: {
-            path: { run_id: runId },
-            query: {
-              ...params,
-              metrics: params?.metrics?.slice(),
-              series_representation: SERIES_REPRESENTATION,
-            },
+      'get',
+      '/api/runs/{run_id}/data',
+      {
+        params: {
+          path: { run_id: runId },
+          query: {
+            ...params,
+            metrics: params?.metrics?.slice(),
+            series_representation: SERIES_REPRESENTATION,
           },
-        }),
+        },
+      },
       { ...config, params: undefined }
     ),
 
   getEvents: (runId: string, config: RequestConfig = {}) =>
     openapiRequest(
-      (client) => client.GET('/api/runs/{run_id}/events', { params: { path: { run_id: runId } } }),
+      'get',
+      '/api/runs/{run_id}/events',
+      { params: { path: { run_id: runId } } },
       config
     ),
 
@@ -221,11 +220,9 @@ export const runsAPI = {
     config: RequestConfig = {}
   ) =>
     openapiRequest(
-      (client) =>
-        client.GET('/api/runs/{run_id}/acquisitions', {
-          cache: 'no-store',
-          params: { path: { run_id: runId }, query: params },
-        }),
+      'get',
+      '/api/runs/{run_id}/acquisitions',
+      { cache: 'no-store', params: { path: { run_id: runId }, query: params } },
       { ...config, params: undefined }
     ),
 
@@ -235,34 +232,28 @@ export const runsAPI = {
     config: RequestConfig = {}
   ) =>
     openapiRequest(
-      (client) =>
-        client.GET('/api/runs/{run_id}/growth-suggestion', {
-          cache: 'no-store',
-          params: { path: { run_id: runId }, query: params },
-        }),
+      'get',
+      '/api/runs/{run_id}/growth-suggestion',
+      { cache: 'no-store', params: { path: { run_id: runId }, query: params } },
       { ...config, params: undefined }
     ),
 
   // `async`, like `compare`: a body `parseRequest` rejects must arrive as a rejection, not a
   // synchronous throw past the caller's `catch`.
   update: async (runId: string, body: RunUpdate, key: string) =>
-    openapiRequest((client) =>
-      client.PATCH('/api/runs/{run_id}', {
-        body: parseRequest(RunUpdateSchema, body),
-        params: { path: { run_id: runId }, header: { 'Idempotency-Key': key } },
-      })
-    ),
+    openapiRequest('patch', '/api/runs/{run_id}', {
+      body: parseRequest(RunUpdateSchema, body),
+      params: { path: { run_id: runId }, header: { 'Idempotency-Key': key } },
+    }),
 
   // `reason` stays optional here because the route accepts calls without one; requiring it
   // is the form's job.
   archive: (runId: string, key: string, reason?: string) =>
-    openapiRequest((client) =>
-      client.DELETE('/api/runs/{run_id}', {
-        params: {
-          path: { run_id: runId },
-          header: { 'Idempotency-Key': key },
-          query: reason ? { reason } : undefined,
-        },
-      })
-    ),
+    openapiRequest('delete', '/api/runs/{run_id}', {
+      params: {
+        path: { run_id: runId },
+        header: { 'Idempotency-Key': key },
+        query: reason ? { reason } : undefined,
+      },
+    }),
 };
