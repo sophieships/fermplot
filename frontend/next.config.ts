@@ -19,7 +19,18 @@ const nextConfig: NextConfig = {
     // These pages keep the token in their URL; without this, every asset and API request
     // they make carries it in the Referer, where access logs record it.
     const noReferrer = [{ key: 'Referrer-Policy', value: 'no-referrer' }];
+    // Next applies matching entries in order and a later key replaces an earlier one, so
+    // this entry stays first and the token pages keep no-referrer.
+    const security = [
+      { key: 'Strict-Transport-Security', value: 'max-age=31536000' },
+      { key: 'X-Content-Type-Options', value: 'nosniff' },
+      { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+      { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
+      { key: 'X-Frame-Options', value: 'DENY' },
+      { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
+    ];
     return [
+      { source: '/:path*', headers: security },
       { source: '/invite/accept', headers: noReferrer },
       { source: '/reset-password', headers: noReferrer },
     ];
