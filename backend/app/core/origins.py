@@ -88,11 +88,7 @@ def untrusted_origin_reason(request: Request) -> str | None:
     if origin is None:
         # A header was sent and could not be parsed. Admitting it would make the only CSRF
         # control fail open on the one input an attacker chooses.
-        return (
-            "it declared a browsing context with no readable origin "
-            f"(origin={request.headers.get('origin')!r}, "
-            f"referer={request.headers.get('referer')!r})"
-        )
+        return "it declared a browsing context with no readable origin"
 
     trusted = set(allowed_origins())
     self_origin = _self_origin(request)
@@ -100,4 +96,4 @@ def untrusted_origin_reason(request: Request) -> str | None:
         trusted.add(self_origin)
     if origin in trusted:
         return None
-    return f"cross-origin request from origin {origin}"
+    return "cross-origin request"
