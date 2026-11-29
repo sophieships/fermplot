@@ -50,7 +50,7 @@ def post_board_publish(
     db: Session = Depends(get_db),
     idempotency_key: str = Depends(require_idempotency_key),
     if_match: str | None = Header(None, alias="If-Match"),
-):
+) -> ReportPublicationReceiptRead:
     """Freeze the reviewed pins of a document board as one immutable edition, or nothing."""
     service.assert_human_publisher(actor)
     outcome = run_scoped_command(
@@ -91,7 +91,7 @@ def get_report_publications(
     cursor: str | None = Query(None, max_length=512),
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> ReportPublicationPage:
     """List this workspace's editions newest first behind a stable scoped cursor."""
     return service.read_publications(db, actor, limit=limit, cursor=cursor, board_id=board_id)
 
@@ -109,7 +109,7 @@ def get_report_publication(
     publication_id: UUID,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> ReportPublicationDetail:
     """Read one edition exactly as stored, with source-newer status reported separately."""
     detail = service.read_publication(db, actor, publication_id)
     response.headers["ETag"] = versioned_etag("report_publication", detail.publication.id, 1)

@@ -66,7 +66,7 @@ def get_input_runs(
     selection: DiscoverySelection = Depends(_selection),
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db),
-):
+) -> ResponseInputRunPage:
     """Discover current home members and explicitly included labeled references."""
     return list_input_runs(
         db,
@@ -96,7 +96,7 @@ def get_input_acquisitions(
     selection: DiscoverySelection = Depends(_selection),
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db),
-):
+) -> ResponseAcquisitionPage:
     """Discover recorded source-kind identities without chart or observation selection."""
     return list_input_acquisitions(
         db,
@@ -126,7 +126,7 @@ def get_input_events(
     selection: DiscoverySelection = Depends(_selection),
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db),
-):
+) -> ResponseEventPage:
     """Discover bounded recorded event instants, preserving untimed entries."""
     return list_input_events(
         db,
@@ -155,7 +155,7 @@ def get_input_phases(
     selection: DiscoverySelection = Depends(_selection),
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db),
-):
+) -> ResponsePhasePage:
     """Discover recorded phase identities with absent and event-anchored bounds intact."""
     return list_input_phases(
         db,
@@ -183,7 +183,7 @@ def get_run_acquisitions(
     selection: DiscoverySelection = Depends(_selection),
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db),
-):
+) -> RunAcquisitionPage:
     """Discover one run's recorded acquisitions for choosing them by name."""
     return list_run_acquisitions(
         db,
@@ -206,6 +206,6 @@ def get_selected_metrics(
     request: Request,
     ids: list[UUID] = Query(..., min_length=1, max_length=12),
     db: Session = Depends(get_scientific_db),
-):
+) -> SelectedMetricsRead:
     """Resolve saved metric UUIDs without hiding inactive or unreviewed definitions."""
     return selected_metrics(db, ids)

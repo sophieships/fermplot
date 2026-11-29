@@ -194,7 +194,7 @@ def stage_source_file(
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
     idempotency_key: str = Depends(require_idempotency_key),
-):
+) -> SourceFileReceiptRead:
     """Store a file some upload reads, unparsed, for a later upload to promote.
 
     The file counts against the volume's upload reservation until it is promoted, deleted
@@ -341,7 +341,7 @@ def list_source_files(
     source_profile_revision_id: UUID | None = Query(None),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-):
+) -> SourceFilePage:
     """List this workspace's unexpired staged source files newest first.
 
     ``source_profile_revision_id`` keeps the files that held, when each was staged, the
@@ -367,7 +367,7 @@ def count_source_files(
     source_profile_revision_id: UUID = Query(...),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-):
+) -> SourceFileCount:
     """Count the staged source files the listing holds for ``source_profile_revision_id``.
 
     These are this workspace's unexpired staged files that held, when each was staged, the
@@ -390,7 +390,7 @@ def get_source_file(
     source_file_id: UUID,
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-):
+) -> SourceFileRead:
     """Read one unexpired staged source file."""
     workspace_id = active_workspace(actor).id
     return _reads(db, workspace_id, [visible_staged_file(db, workspace_id, source_file_id)])[0]
@@ -411,7 +411,7 @@ def delete_source_file(
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
     idempotency_key: str | None = Depends(optional_idempotency_key),
-):
+) -> SourceFileReceiptRead:
     """Delete a staged source file and return its charge on the upload volume."""
     workspace_id = active_workspace(actor).id
     removed: list[tuple[str, UUID | None]] = []

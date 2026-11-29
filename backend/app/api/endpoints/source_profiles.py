@@ -215,7 +215,7 @@ def create_source_profile(
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
     idempotency_key: str = Depends(require_idempotency_key),
-):
+) -> SourceProfileReceiptRead:
     """Name a new profile and propose its first revision, previewed on a staged example file.
 
     A layout the preview refuses is still proposed; its revision cannot be approved. A
@@ -261,7 +261,7 @@ def list_source_profiles(
     cursor: str | None = Query(None, max_length=512),
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> SourceProfilePage:
     """List this workspace's source profiles newest first, retired ones included."""
     return service.read_profiles(db, active_workspace(actor).id, limit=limit, cursor=cursor)
 
@@ -280,7 +280,7 @@ def get_source_profile(
     profile_id: UUID,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> SourceProfileRead:
     """Read one profile with every revision and its latest approved revision."""
     profile = service.read_profile(db, active_workspace(actor).id, profile_id)
     response.headers["ETag"] = versioned_etag(
@@ -311,7 +311,7 @@ def propose_source_profile_revision(
     db: Session = Depends(get_db),
     idempotency_key: str = Depends(require_idempotency_key),
     if_match: str | None = Header(None, alias="If-Match"),
-):
+) -> SourceProfileReceiptRead:
     """Propose the profile's next revision, previewed on a staged example file.
 
     ``If-Match`` names the profile's current record revision. A layout the preview refuses
@@ -365,7 +365,7 @@ def get_source_profile_revision(
     revision_id: UUID,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> SourceProfileRevisionRead:
     """Read one revision with the layout and pinned channel rules its body holds."""
     return service.read_revision(db, active_workspace(actor).id, profile_id, revision_id)
 
@@ -391,7 +391,7 @@ def approve_source_profile_revision(
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
     idempotency_key: str | None = Depends(optional_idempotency_key),
-):
+) -> SourceProfileReceiptRead:
     """Approve a proposed revision, bound to the digest of the preview the approver saw.
 
     ``source_file_id`` is a staged file holding the example's bytes, which may be staged
@@ -447,7 +447,7 @@ def reject_source_profile_revision(
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
     idempotency_key: str | None = Depends(optional_idempotency_key),
-):
+) -> SourceProfileReceiptRead:
     """Reject a proposed revision; it stays in the profile's history and is never approved."""
     workspace_id = active_workspace(actor).id
     outcome = run_profile_command(
@@ -481,7 +481,7 @@ def retire_source_profile(
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
     idempotency_key: str | None = Depends(optional_idempotency_key),
-):
+) -> SourceProfileReceiptRead:
     """Retire a profile for good: it takes no new revision, decision or upload after it."""
     workspace_id = active_workspace(actor).id
     outcome = run_profile_command(

@@ -6,7 +6,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import ValidationError
-from sqlalchemy import case, cast, exists, func, literal, select
+from sqlalchemy import Exists, case, cast, exists, func, literal, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
@@ -97,7 +97,7 @@ def build_metric_response(db: Session, metric: MeasurementType) -> MetricRespons
     return response
 
 
-def _alternative_name_matches(pattern: str):
+def _alternative_name_matches(pattern: str) -> Exists:
     """Match a metric whose alternative names include the escaped ILIKE pattern."""
     names = MeasurementType.alternative_names
     alternative_names = (
@@ -133,7 +133,7 @@ def list_metrics(
     limit: int = Query(50, ge=1, le=200),
     offset: Offset = 0,
     db: Session = Depends(get_db),
-):
+) -> MetricListResponse:
     """List active metrics with filtering and pagination."""
     query = db.query(MeasurementType)
 
@@ -178,7 +178,7 @@ def get_metric(
     request: Request,
     code: str,
     db: Session = Depends(get_db),
-):
+) -> MetricResponse:
     """Get a single metric by its code."""
     metric = get_metric_or_404(code, db)
     return build_metric_response(db, metric)
@@ -196,7 +196,7 @@ def get_metric_history(
     page: Page = 1,
     page_size: int = Query(20, ge=1, le=100),
     db: Session = Depends(get_db),
-):
+) -> list[MetricRevisionRead]:
     """List revision snapshots for a metric in descending version order."""
     metric = get_metric_or_404(code, db)
     offset = (page - 1) * page_size
@@ -218,7 +218,7 @@ def get_metric_quality_rules(
     metric_id: UUID,
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
-):
+) -> QualityRuleConfigList:
     """Get quality-rule configuration for a metric type."""
     metric = get_metric_by_id_or_404(metric_id, db)
     return QualityRuleConfigList(quality_rules=metric.quality_rules or [])
@@ -235,7 +235,7 @@ def resolve_metrics(
     request: Request,
     resolve_request: MetricResolveRequest,
     db: Session = Depends(get_db),
-):
+) -> MetricResolveResponse:
     """Resolve CSV column names to canonical metric definitions."""
     resolver = MetricResolver(db)
 

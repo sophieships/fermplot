@@ -84,7 +84,7 @@ def list_organisms(
     include_inactive: bool = Query(False),
     search: Optional[str] = Query(None, min_length=1),
     db: Session = Depends(get_db),
-):
+) -> OrganismListResponse:
     """List catalogue organisms by scientific name, active ones unless asked otherwise."""
     query = select(Organism)
     if not include_inactive:
@@ -120,7 +120,7 @@ def get_organism(
     request: Request,
     organism_code: str,
     db: Session = Depends(get_db),
-):
+) -> OrganismRead:
     """Read one organism by its code, also when it is inactive."""
     return OrganismRead.model_validate(_organism_or_404(db, organism_code))
 
@@ -144,7 +144,7 @@ def create_organism(
     organism: OrganismCreate,
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
-):
+) -> OrganismRead:
     """Add a species to the catalogue."""
     audit = AuditContext.from_request(request, actor)
 
@@ -193,7 +193,7 @@ def update_organism(
     update: OrganismUpdate,
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
-):
+) -> OrganismRead:
     """Rename, re-identify, deactivate or reactivate one organism."""
     audit = AuditContext.from_request(request, actor)
     changes = update.model_dump(exclude_unset=True)

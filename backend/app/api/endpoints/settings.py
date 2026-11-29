@@ -43,7 +43,7 @@ def get_setting(
     key: str,
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
-):
+) -> SettingResponse:
     """Get a single setting by key."""
     setting = db.query(SystemSetting).filter(SystemSetting.key == key).first()
     if not setting:
@@ -57,7 +57,7 @@ def list_settings(
     request: Request,
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
-):
+) -> list[SettingResponse]:
     """List all system settings."""
     settings = db.query(SystemSetting).order_by(SystemSetting.key).all()
     return [SettingResponse(key=s.key, value=s.value, description=s.description) for s in settings]
