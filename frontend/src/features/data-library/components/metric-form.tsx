@@ -28,7 +28,7 @@ interface MetricFormProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   editingMetric?: Metric;
-  onSuccess?: () => void;
+  onSuccess: () => void;
 }
 
 const CATEGORY_OPTIONS = [
@@ -79,7 +79,7 @@ function getInitialFormState(metric?: Metric) {
 }
 
 export function MetricForm({ open, onOpenChange, editingMetric, onSuccess }: MetricFormProps) {
-  const { create, update, isLoading } = useMetricMutations();
+  const { create, update, isLoading } = useMetricMutations(onSuccess);
   const isEditing = !!editingMetric;
 
   const [displayName, setDisplayName] = useState('');
@@ -159,14 +159,10 @@ export function MetricForm({ open, onOpenChange, editingMetric, onSuccess }: Met
       validation_max: parseFiniteNumber(validationMax),
     };
 
-    const onSaved = () => {
-      onOpenChange(false);
-      onSuccess?.();
-    };
     if (isEditing) {
-      update.mutate({ code: editingMetric.code, data }, { onSuccess: onSaved });
+      update.mutate({ code: editingMetric.code, data });
     } else {
-      create.mutate(data, { onSuccess: onSaved });
+      create.mutate(data);
     }
   };
 

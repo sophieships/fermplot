@@ -39,13 +39,13 @@ const glucose: Metric = {
 };
 
 function renderForm(editingMetric?: Metric) {
-  const onOpenChange = vi.fn();
+  const onSuccess = vi.fn();
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <MetricForm open onOpenChange={onOpenChange} editingMetric={editingMetric} />
+      <MetricForm open onOpenChange={vi.fn()} editingMetric={editingMetric} onSuccess={onSuccess} />
     </QueryClientProvider>
   );
-  return onOpenChange;
+  return onSuccess;
 }
 
 describe('MetricForm', () => {
@@ -86,7 +86,7 @@ describe('MetricForm', () => {
 
   it('shows the failure toast and keeps the metric draft after a refused save', async () => {
     mocks.create.mockRejectedValueOnce(new APIError(403, 'Forbidden'));
-    const onOpenChange = renderForm();
+    const onSuccess = renderForm();
 
     await userEvent.type(screen.getByLabelText('Display name'), 'Titer');
     await userEvent.click(screen.getByRole('button', { name: 'Create metric' }));
@@ -97,7 +97,7 @@ describe('MetricForm', () => {
       );
       expect(screen.getByRole('button', { name: 'Create metric' })).toBeEnabled();
     });
-    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(onSuccess).not.toHaveBeenCalled();
     expect(screen.getByRole('dialog', { name: 'Create metric' })).toBeVisible();
     expect(screen.getByLabelText('Display name')).toHaveValue('Titer');
   });
