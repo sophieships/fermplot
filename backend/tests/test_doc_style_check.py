@@ -93,7 +93,7 @@ def test_an_adr_without_a_required_section_fails(tmp_path: Path) -> None:
     result = _check(tmp_path, "0042-one-vessel.md", text)
 
     assert result.returncode == 1
-    assert "expected ['Problem', 'Decision', 'Rejected options'" in result.stdout
+    assert "docs/adr/0042-one-vessel.md:1: sections are" in result.stdout
 
 
 def test_a_dated_heading_fails(tmp_path: Path) -> None:
