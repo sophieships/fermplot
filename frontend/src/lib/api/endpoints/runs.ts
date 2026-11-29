@@ -176,17 +176,7 @@ export const runsAPI = {
       ...request,
       series_representation: SERIES_REPRESENTATION,
     });
-    return openapiRequest(
-      (client) =>
-        client.POST('/api/runs/compare', {
-          body: {
-            ...body,
-            alignment: body.alignment ?? 'relative',
-            max_points_per_series: body.max_points_per_series ?? 1000,
-          },
-        }),
-      config
-    );
+    return openapiRequest((client) => client.POST('/api/runs/compare', { body }), config);
   },
 
   get: (runId: string, config: RequestConfig = {}) =>

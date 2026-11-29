@@ -307,13 +307,12 @@ describe('runsAPI.compare', () => {
     mockFetch.mockReset();
   });
 
-  it('posts comparison requests to the backend-backed runs route', async () => {
+  it('posts a comparison without sending omitted alignment and point limit defaults', async () => {
     mockFetch.mockResolvedValueOnce(jsonResponse(comparisonResponse));
 
     const request = {
       run_ids: [runAId, runBId],
       metrics: ['OD600'],
-      alignment: 'relative' as const,
     };
 
     const result = await runsAPI.compare(request);
@@ -323,8 +322,6 @@ describe('runsAPI.compare', () => {
       series_representation: 'acquisition-v1',
       run_ids: ['aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'],
       metrics: ['OD600'],
-      alignment: 'relative',
-      max_points_per_series: 1000,
       compatibility_mode: 'warn',
     });
     expect(result.series[0].values[0]).toBe(0.5);
