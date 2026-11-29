@@ -5,11 +5,14 @@ import json
 import os
 import shutil
 import subprocess
+from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 from time import monotonic
-from uuid import uuid4
+from typing import cast
+from uuid import UUID, uuid4
 
-from sqlalchemy import create_engine
+from sqlalchemy import Engine, create_engine
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.orm import Session
 
@@ -37,7 +40,7 @@ TERMINATE_GRACE_SECONDS = 10
 CONTAINER_STOP_SECONDS = 30
 
 
-def deadline_checkpoint(deadline: float, error: type[Exception], code: str):
+def deadline_checkpoint(deadline: float, error: type[Exception], code: str) -> Callable[[], None]:
     """A checkpoint that raises ``error(code)`` once the one operation deadline has passed."""
 
     def check() -> None:
@@ -209,7 +212,18 @@ def main() -> int:
         engine.dispose()
 
 
-def _bundle(engine, args, *, parsed, root, staging, output, backup_id, started_at, deadline):
+def _bundle(
+    engine: Engine,
+    args: argparse.Namespace,
+    *,
+    parsed: URL,
+    root: Path,
+    staging: Path,
+    output: Path,
+    backup_id: UUID,
+    started_at: datetime,
+    deadline: float,
+) -> dict[str, object]:
     check = deadline_checkpoint(deadline, RetainedBackupError, "retained_backup_deadline")
     with retained_file_exclusion(root, whole_volume=True):
         with engine.connect() as connection:
@@ -265,7 +279,7 @@ def _bundle(engine, args, *, parsed, root, staging, output, backup_id, started_a
                         )
                         run_bounded(
                             command,
-                            password=parsed.password,
+                            password=cast(str, parsed.password),
                             deadline=deadline,
                             error=RetainedBackupError,
                             container_name=container_name,

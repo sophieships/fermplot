@@ -5,11 +5,12 @@ import json
 import os
 import tempfile
 from collections import Counter
+from collections.abc import Iterator
 from pathlib import Path
 from time import monotonic
 from uuid import UUID
 
-from sqlalchemy import create_engine, text
+from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.orm import Session
 
 from app.db._files import read_bounded_text, write_private_text
@@ -48,7 +49,7 @@ def write_inventory(
         manifests = []
         total_bytes = 0
 
-        def write_batches():
+        def write_batches() -> Iterator[ReadinessBatch]:
             nonlocal total_bytes
             for batch in inventory.batches():
                 inventory.check_budget()
@@ -88,7 +89,7 @@ def write_inventory(
 
 
 def restamp_workspace(
-    engine, workspace_id: UUID, plan: PilotCataloguePlan, *, ctx: AuditContext | None,
+    engine: Engine, workspace_id: UUID, plan: PilotCataloguePlan, *, ctx: AuditContext | None,
     reason: str | None,
 ) -> dict:
     """Restamp superseded evidence one committed run page at a time and total the pages."""

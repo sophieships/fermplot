@@ -45,6 +45,8 @@ from app.models.domain import (
     Run,
     TargetType,
 )
+from app.schemas.auth import Principal
+from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
@@ -95,7 +97,10 @@ def _refuse(code: ResponseFailureCode | JobRefusal, **detail: object) -> JobRefu
     return JobRefused(code, dict(detail) if detail else None)
 
 
-def _resolve(control: Engine, claim: JobClaim):
+def _resolve(control: Engine, claim: JobClaim) -> tuple[
+    ResponseRequest, Principal, AuditContext, ScientificSpecV1, PilotCataloguePlan,
+    tuple[int | None, int | None, str | None] | None,
+]:
     """Recheck the live credential, capability, method, dependencies, plan and version."""
     with Session(control) as db:
         bound_control_session(db)

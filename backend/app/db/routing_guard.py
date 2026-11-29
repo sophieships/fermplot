@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Generator
 from contextlib import contextmanager
 import os
 
@@ -22,7 +23,7 @@ LIBPQ_ROUTING_ENVIRONMENT = frozenset(
 
 
 @contextmanager
-def without_libpq_routing_environment():
+def without_libpq_routing_environment() -> Generator[None]:
     """Temporarily remove ambient libpq connection-routing variables."""
     saved = {name: os.environ[name] for name in LIBPQ_ROUTING_ENVIRONMENT if name in os.environ}
     for name in LIBPQ_ROUTING_ENVIRONMENT:

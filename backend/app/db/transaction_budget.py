@@ -1,10 +1,13 @@
 """A shared wall-clock budget for statements and commit in one database transaction."""
 
-from contextlib import contextmanager
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import AbstractContextManager, contextmanager
 from time import monotonic
-from collections.abc import Iterator
+from typing import cast
 
 from sqlalchemy import Connection, event
+from sqlalchemy.engine import ExecutionContext
+from sqlalchemy.engine.interfaces import DBAPICursor
 from sqlalchemy.sql.expression import RollbackToSavepointClause
 
 
@@ -48,7 +51,7 @@ def transaction_budget(
         nonlocal sent_statement_limit
         sent_statement_limit = None
 
-    def configure(conn) -> None:
+    def configure(conn: Connection) -> None:
         nonlocal sent_statement_limit
         remaining = int((deadline - monotonic()) * 1000)
         if remaining <= 0:
@@ -59,14 +62,21 @@ def transaction_budget(
             min(statement_timeout_ms, remaining) if statement_timeout_ms is not None else remaining
         )
         # Server-side cursors cannot execute settings as their declared query.
-        with conn.connection.cursor() as cursor:
+        with cast(AbstractContextManager[DBAPICursor], conn.connection.cursor()) as cursor:
             cursor.execute(
                 f"SELECT set_config('statement_timeout', '{statement_limit}', true),"
                 f" set_config('lock_timeout', '{min(lock_timeout_ms, remaining)}', true)"
             )
         sent_statement_limit = statement_limit
 
-    def bound_statement(conn, cursor, statement, parameters, context, executemany):
+    def bound_statement(
+        conn: Connection,
+        cursor: DBAPICursor,
+        statement: str,
+        parameters: Sequence[object] | Mapping[str, object],
+        context: ExecutionContext,
+        executemany: bool,
+    ) -> None:
         # Settings cannot precede recovery from an aborted savepoint: they hide the
         # original SQLSTATE and prevent the rollback that the transaction needs.
         if context.compiled is not None and isinstance(
@@ -77,7 +87,7 @@ def transaction_budget(
             return
         configure(conn)
 
-    def bound_commit(conn):
+    def bound_commit(conn: Connection) -> None:
         try:
             configure(conn)
         except TransactionBudgetExceeded:

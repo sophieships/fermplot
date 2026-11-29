@@ -134,7 +134,7 @@ def corpus_timeline(entries: list[dict[str, Any]], anchor: datetime) -> CorpusTi
 class MetricCatalogNotReadyError(RuntimeError):
     """Raised when the global metric catalog cannot resolve a corpus metric; seed the catalog."""
 
-    def __init__(self, unresolved: set[str]):
+    def __init__(self, unresolved: set[str]) -> None:
         self.unresolved = frozenset(unresolved)
         super().__init__(
             "global metric catalog is not ready for corpus measurements: "
@@ -468,7 +468,7 @@ def _initialize_load_ledger(
 def _load_or_resume_entry(
     db: Session,
     *,
-    ledger_id,
+    ledger_id: UUID,
     timeline: CorpusTimeline,
     workspace: Workspace,
     actor: str,
@@ -649,7 +649,7 @@ class _SourceWrite:
     reservation_id: UUID | None = None
 
 
-def _source_identity(data_source_id, workspace_id) -> bytes:
+def _source_identity(data_source_id: UUID, workspace_id: UUID) -> bytes:
     return (
         canonical_bytes(
             {"data_source_id": str(data_source_id), "workspace_id": str(workspace_id)},
@@ -661,7 +661,7 @@ def _source_identity(data_source_id, workspace_id) -> bytes:
 
 def _planned_source_write(
     source_id: UUID,
-    workspace_id,
+    workspace_id: UUID,
     csv_path: Path,
     truth_path: Path | None,
     *,
@@ -689,7 +689,7 @@ def _planned_source_write(
 
 
 def _reserve_source_write(
-    db: Session, write: _SourceWrite, workspace_id, *, storage_root: Path
+    db: Session, write: _SourceWrite, workspace_id: UUID, *, storage_root: Path
 ) -> None:
     write.reservation_id = reserve_retained_upload(
         db.get_bind(),
@@ -753,7 +753,7 @@ def _release_failed_write(
         summary.warnings.append(f"{key}: retained byte reservation kept for reconciliation: {exc}")
 
 
-def _record_failed_item(db: Session, ledger_id, key: str, exc: Exception) -> None:
+def _record_failed_item(db: Session, ledger_id: UUID, key: str, exc: Exception) -> None:
     failed_item = (
         db.query(CorpusLoadItem)
         .filter(
@@ -776,7 +776,7 @@ def _restart_item(item: CorpusLoadItem, status: str, error_message: str | None) 
     item.completed_at = None
 
 
-def _find_corpus_run(db: Session, workspace_id, corpus_run_key: str) -> Run | None:
+def _find_corpus_run(db: Session, workspace_id: UUID, corpus_run_key: str) -> Run | None:
     return (
         db.query(Run)
         .filter(
@@ -806,7 +806,7 @@ def _adopted_assay_source(
     return assay_source
 
 
-def _finalize_load_ledger(db: Session, ledger_id, *, expected: int) -> None:
+def _finalize_load_ledger(db: Session, ledger_id: UUID, *, expected: int) -> None:
     ledger = db.get(CorpusLoad, ledger_id)
     assert ledger is not None
     completed = (
@@ -958,7 +958,7 @@ def _load_entry(
 
 def _copy_retained_artifact(
     source_path: Path,
-    data_source_id,
+    data_source_id: UUID,
     *,
     storage_root: Path,
 ) -> Path:
@@ -1040,8 +1040,8 @@ def _adopt_retained_source(
 
 
 def _changed_artifacts(
-    source_id,
-    workspace_id,
+    source_id: UUID,
+    workspace_id: UUID,
     csv_path: Path,
     truth_path: Path | None,
     entry: dict[str, Any],
@@ -1078,8 +1078,8 @@ def _changed_artifacts(
 
 
 def _write_retained_source_identity(
-    data_source_id,
-    workspace_id,
+    data_source_id: UUID,
+    workspace_id: UUID,
     *,
     storage_root: Path,
 ) -> None:
@@ -1091,7 +1091,7 @@ def _write_retained_source_identity(
     temporary.replace(identity_path)
 
 
-def _marked_orphan_source(directory: Path, workspace_id, warnings: list[str]) -> UUID | None:
+def _marked_orphan_source(directory: Path, workspace_id: UUID, warnings: list[str]) -> UUID | None:
     """The data source a marker names, when it belongs to this workspace and directory."""
     raw = None
     try:
@@ -1122,7 +1122,7 @@ def _marked_orphan_source(directory: Path, workspace_id, warnings: list[str]) ->
 
 def _remove_orphaned_retained_sources(
     db: Session,
-    workspace_id,
+    workspace_id: UUID,
     *,
     storage_root: Path,
     warnings: list[str],

@@ -54,7 +54,7 @@ engine = create_engine(
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 
-def get_db():
+def get_db() -> Iterator[Session]:
     """Yield a SQLAlchemy session and ensure it is closed after use."""
     db = SessionLocal()
     try:

@@ -7,6 +7,7 @@ The API refuses any delegated edit once the study has left ``planned``.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -57,7 +58,7 @@ def _study(api: FermplotApi, settings: AdapterSettings, receipt: dict[str, Any])
     }
 
 
-def _edit_sender(part: str):
+def _edit_sender(part: str) -> Callable[[FermplotApi, DraftCommand], ApiResponse]:
     def send(api: FermplotApi, entry: DraftCommand) -> ApiResponse:
         experiment_id = UUID(entry.arguments["experiment_id"])
         revision = int(entry.arguments["record_revision"])

@@ -368,14 +368,14 @@ app.include_router(access_requests.router, prefix="/api", tags=["access-requests
 app.include_router(activity.router, prefix="/api", tags=["activity"])
 
 
-@app.get("/")
-def read_root():
+@app.get("/", response_model=None)
+def read_root() -> dict[str, str]:
     """Return basic service status for the API root."""
     return {"message": "FermPlot API is running"}
 
 
-@app.get("/health")
-def health_check(db: Session = Depends(get_db)):
+@app.get("/health", response_model=None)
+def health_check(db: Session = Depends(get_db)) -> dict[str, str] | JSONResponse:
     """Return readiness status after verifying database connectivity."""
     try:
         db.execute(text("SELECT 1"))

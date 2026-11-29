@@ -2,10 +2,17 @@
 
 from collections.abc import Callable
 from datetime import datetime
-from typing import Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any
 from uuid import UUID
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, Strict
+from pydantic_core import PydanticUndefined
+
+if TYPE_CHECKING:
+    type SerializedFields = dict[str, object]
+else:
+    # Inferring a return schema from dict would replace the model schema in OpenAPI.
+    SerializedFields = PydanticUndefined
 
 Revision = Annotated[str, Field(pattern=r"^(0|[1-9][0-9]*)$")]
 DIGEST_PATTERN = r"^[0-9a-f]{64}$"
