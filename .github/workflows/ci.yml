@@ -457,6 +457,39 @@ jobs:
       - name: Wait for unit tests
         wait: unit-tests
 
+  browser-journey:
+    name: Browser journey (production build)
+    needs: detect-changes
+    if: github.event_name != 'pull_request' && needs.detect-changes.outputs.mode == 'full'
+    runs-on: *ci-runner
+    timeout-minutes: 9
+    services:
+      postgres: *ci-postgres
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Toolchain
+        uses: ./.github/actions/toolchain
+        with:
+          bun: "true"
+          node: "true"
+
+      - name: Run the browser journey
+        run: make ci-browser-journey
+        env:
+          TEST_DATABASE_URL: &browser-test-dsn postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/fermplot_test
+          TEST_MIGRATION_DATABASE_URL: *browser-test-dsn
+          PLAYWRIGHT_INSTALL_ARGS: ${{ runner.environment == 'github-hosted' && '--with-deps' || '' }}
+
+      - name: Upload browser failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: browser-journey-${{ github.run_attempt }}
+          path: frontend/test-results/
+          retention-days: 1
+
   metrics-ratchet:
     name: Metrics ratchet
     needs: detect-changes
@@ -512,6 +545,7 @@ jobs:
       - pr-gate
       - backend
       - frontend
+      - browser-journey
       - metrics-ratchet
     # Cancellation of a ready run must fail the gate; a skipped check permits merging.
     if: always() && needs.detect-changes.outputs.active != 'false'

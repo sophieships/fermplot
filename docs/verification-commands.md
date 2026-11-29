@@ -7,7 +7,7 @@ root prints the same target list with one-line descriptions.
 
 | Area | Directory | Command | Checks |
 | --- | --- | --- | --- |
-| Full gate | root | `make ci` | Every lane `ci.yml` runs, scheduled as a dependency graph by `scripts/ci_gate.py` (`python3 scripts/ci_gate.py --list ci` prints lanes, CPU weights, dependencies) |
+| Full local gate | root | `make ci` | Standard CI lanes scheduled as a dependency graph by `scripts/ci_gate.py` (`python3 scripts/ci_gate.py --list ci` prints lanes, CPU weights, dependencies) |
 | Full gate, serial | root | `make ci-serial` | The same lanes one after another |
 | No services | root | `make ci-fast` | The lanes that need neither the database nor the network |
 | Pull-request gate | root | `make ci-pr BASE_REF=origin/main` | Static checks, the backend core set and the tests the diff selects, up to 30 backend and 25 frontend test files; over the cap or unclassifiable runs static checks, core, the contract-conformance pins of the changed routes and the scientific regression and analysis scoring tests the diff reaches; migrations and the gate definition expand to full lanes |
@@ -36,6 +36,7 @@ root prints the same target list with one-line descriptions.
 | Frontend static | root | `make ci-frontend-static` | Build-arg guard, ESLint, `tsc --noEmit` (the build lane skips Next's repeat of it) |
 | Frontend tests | `frontend` | `bun run test:run` | Vitest once |
 | Frontend build | `frontend` | `node node_modules/next/dist/bin/next build` | The production build as CI and the image build run it |
+| Browser journey | root | `make ci-browser-journey` | Headless Chromium against the JWT production build, live API and checkout-owned disposable Compose database. Playwright starts and stops both servers. Failed CI retries retain traces |
 | Biome | `frontend` | `bun run check` | Formatting and lint; existing warnings in older UI and performance files are not blockers, new errors are |
 | Docs | root | `make ci-docs` | ER diagram and Sphinx HTML; part of `make ci`, never of `make ci-changed` or `make ci-pr`; hosted CI builds it on main only |
 | Compose | root | `make ci-compose` | Production API/worker service definitions and DB budget |
@@ -131,6 +132,10 @@ Every push to main and every manual dispatch runs every lane. The
 [agent guide](../AGENTS.md#gates) defines the development, merge and repair sequence;
 `make publish-images` requires a green CI run on main for the exact commit, or the
 merge train's status on it.
+
+The browser journey runs on main and on manual dispatch, including merge-train dispatches.
+`CI success` requires it on those runs. Use `make ci-browser-journey` locally with the
+Compose database already running.
 
 A pull request with the `queue` label lands through the merge train
 (`.github/workflows/merge-train.yml`, `repo-gates train`). The train merges the queued
