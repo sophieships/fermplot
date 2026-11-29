@@ -133,7 +133,7 @@ jobs:
 
       - name: repo-gates
         if: steps.live.outputs.active == 'true' && github.event_name == 'pull_request'
-        uses: sophieships/repo-gates@5325d4d007eee89807e98d30e94e18eecf07a784
+        uses: sophieships/repo-gates@df601ef5dc7ae6644931d34ad4361fd432052974
 
       # The backend audit runs where a pull request changes what is installed, and weekly in
       # dependency-audit.yml, so a newly published advisory never reddens unrelated work.
@@ -479,8 +479,11 @@ jobs:
           (cd backend && uv sync --locked --no-dev --group lint)
           (cd frontend && bun install --frozen-lockfile)
 
+      # The action runs from the runner's download of repo-gates, so a GitHub-hosted runner
+      # needs no credentials for the private repository; `make metrics-ratchet` installs
+      # it with git.
       - name: Fail if an architecture metric regressed
-        run: make metrics-ratchet
+        uses: sophieships/repo-gates/metrics@df601ef5dc7ae6644931d34ad4361fd432052974
 
       - name: Import contracts
         run: make lint-imports
