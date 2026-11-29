@@ -70,7 +70,7 @@ also_copy = ["sample-data"]
 pytest_add_cli_args_test_selection = ["@tests/scientific-unit.args"]
 
 [tool.uv]
-required-version = "==0.13.5"
+required-version = ">=0.13.5,<0.14"
 
 [tool.pytest.ini_options]
 strict = true
