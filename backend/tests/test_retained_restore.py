@@ -387,14 +387,14 @@ def test_cli_only_restores_into_the_validated_test_database(monkeypatch, tmp_pat
 
 
 @pytest.mark.parametrize(
-    ("module_name", "limit"),
+    ("module_name", "label", "limit"),
     [
-        ("retained_restore", 1),
-        ("retained_storage", 1),
-        ("scientific_readiness", 4),
+        ("retained_restore", "Binding plan", 1),
+        ("retained_storage", "Plan document", 1),
+        ("scientific_readiness", "Review document", 4),
     ],
 )
-def test_operator_document_byte_limit_and_utf8(tmp_path, module_name, limit):
+def test_operator_document_byte_limit_and_utf8(tmp_path, module_name, label, limit):
     from importlib import import_module
 
     operator = import_module(f"app.db.{module_name}")
@@ -403,7 +403,7 @@ def test_operator_document_byte_limit_and_utf8(tmp_path, module_name, limit):
     document.write_bytes(payload.encode("utf-8"))
     assert operator._read(document) == payload
     document.write_bytes(payload.encode("utf-8") + b"x")
-    with pytest.raises(ValueError, match=rf"exceeds {limit} MiB"):
+    with pytest.raises(ValueError, match=rf"{label} exceeds {limit} MiB"):
         operator._read(document)
     document.write_bytes(b"\xff")
     with pytest.raises(UnicodeDecodeError):
