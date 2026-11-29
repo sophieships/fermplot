@@ -910,7 +910,7 @@ describe('DataTab controls', () => {
     renderTab();
     await screen.findAllByTestId('metric-panel');
 
-    const presets = within(screen.getByRole('group', { name: 'Metric preset' }));
+    const presets = within(screen.getByRole('radiogroup', { name: 'Metric preset' }));
     expect(presets.getAllByRole('radio').map((radio) => radio.textContent)).toEqual([
       'Growth',
       'Metabolites',
