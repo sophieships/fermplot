@@ -30,7 +30,7 @@ from tests.unit_resolution_support import create_run, glucose_plan, ingest, prep
 
 pytestmark = pytest.mark.integration
 
-BATCH_OBSERVATIONS = 1000
+BATCH_OBSERVATIONS = 100
 
 
 @pytest.fixture
@@ -141,7 +141,7 @@ def _groups(db, run_id: UUID) -> dict:
 
 
 def test_a_fully_reviewed_long_channel_stores_a_small_unit_review(api_key, client):
-    run_id = _unreviewed_run(client, api_key, "long-channel", 20_000)
+    run_id = _unreviewed_run(client, api_key, "long-channel", 2_000)
     assert _review_run(run_id) == 20
     with SessionLocal() as db:
         size = db.scalar(

@@ -240,7 +240,26 @@ REFUSALS = [
 @pytest.mark.parametrize(
     ("data", "code", "context", "message"),
     REFUSALS,
-    ids=[f"{code}:{context.get('row', context.get('key'))}" for _, code, context, _ in REFUSALS],
+    ids=[
+        "report_format_unknown:1",
+        "report_line_invalid:67",
+        "report_line_invalid:13",
+        "report_line_invalid:16",
+        "report_key_unknown:23",
+        "report_key_repeated:30",
+        "value_not_numeric:21:percent",
+        "value_not_numeric:21:with-units",
+        "value_not_numeric:19",
+        "non_finite_value:22",
+        "value_not_numeric:45",
+        "report_value_unexpected:5",
+        "report_value_unexpected:38",
+        "report_key_missing:Sample ID",
+        "report_key_missing:RunDate",
+        "layout_sample_code_missing:3",
+        "layout_bound_exceeded:3",
+        "csv_parse_invalid:3",
+    ],
 )
 def test_a_report_that_breaks_a_rule_is_refused_naming_the_line(data, code, context, message):
     refused, detail = _refusal(data)

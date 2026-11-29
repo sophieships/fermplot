@@ -9,13 +9,12 @@ import {
   RUN_DATA_REVISION_CHANNEL,
 } from '@/features/runs/lib/run-data-revision-sync';
 import { RunStatus } from '@/lib/run-status';
-import { runsAPI } from '@/lib/api/endpoints/runs';
+import { runsAPI, type RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import { DEFAULT_QUALITY_FILTER, DIAGNOSTIC_QUALITY_FILTER } from '@/lib/quality';
 import { isAPIError } from '@/lib/api/errors';
 import { problemCode } from '@/lib/api/problem';
 import { logError } from '@/lib/error-utils';
 import type { DataRevision } from '@/lib/validation/common.schema';
-import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import type { CompareAlignment } from '../lib/compare-alignment';
 import { alignmentRequestFields } from '../lib/compare-alignment';

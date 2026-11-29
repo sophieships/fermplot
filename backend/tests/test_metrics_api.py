@@ -5,7 +5,9 @@ from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pytest
+from pydantic import ValidationError
 
+from app.kernel.refusals import Refusal
 from app.models.domain import MeasurementType
 from app.schemas.metrics import MetricCreate, MetricUpdate, QualityRuleConfigList
 from tests.db_doubles import FakeQuery
@@ -39,16 +41,6 @@ def test_metric_column_overflow_returns_422(method, path, body, loc, api_client,
 
 class TestMetricSchemas:
     """Unit tests for Pydantic schema validators."""
-
-    @pytest.mark.parametrize("molar_mass", [-1.0, 0.0], ids=["negative", "zero"])
-    def test_molar_mass_must_be_positive(self, molar_mass):
-        with pytest.raises(ValueError, match="molar_mass must be positive"):
-            MetricCreate(display_name="Test Metric", molar_mass=molar_mass)
-
-    @pytest.mark.parametrize("molar_mass", [180.16, None], ids=["positive", "absent"])
-    def test_molar_mass_positive_or_absent_allowed(self, molar_mass):
-        metric = MetricCreate(display_name="Test Metric", molar_mass=molar_mass)
-        assert metric.molar_mass == molar_mass
 
     @pytest.mark.parametrize(
         ("validation_min", "validation_max"),
@@ -88,10 +80,6 @@ class TestMetricSchemas:
 class TestMetricUpdateSchema:
     """Unit tests for MetricUpdate validators."""
 
-    def test_update_molar_mass_must_be_positive(self):
-        with pytest.raises(ValueError, match="molar_mass must be positive"):
-            MetricUpdate(molar_mass=-1.0)
-
     def test_update_validation_range_rejected(self):
         with pytest.raises(ValueError, match="validation_min must be <= validation_max"):
             MetricUpdate(validation_min=100.0, validation_max=0.0)
@@ -122,8 +110,9 @@ class TestGenerateCode:
     def test_generate_code_raises_on_empty_slug(self, display_name):
         from app.api.endpoints.metrics import _generate_code
 
-        with pytest.raises(ValueError, match="empty slug"):
+        with pytest.raises(Refusal) as refused:
             _generate_code(display_name)
+        assert (refused.value.status, refused.value.detail) == (422, {"code": "metric_code_empty"})
 
 
 class TestMetricsEndpointsWithMocks:
@@ -179,7 +168,7 @@ class TestMetricsEndpointsWithMocks:
         metric.measurement_category = kwargs.get("measurement_category")
         metric.default_unit_id = kwargs.get("default_unit_id")
         metric.data_type = kwargs.get("data_type", "numeric")
-        metric.molar_mass = kwargs.get("molar_mass")
+        metric.reported_as = kwargs.get("reported_as")
         metric.method = kwargs.get("method")
         metric.basis = kwargs.get("basis")
         metric.wavelength = kwargs.get("wavelength")
@@ -294,21 +283,20 @@ class TestMetricsEndpointsWithMocks:
 
     def test_get_metric_not_found_returns_404(self):
         from app.api.endpoints.metric_reads import get_metric
-        from fastapi import HTTPException
 
         mock_db = MagicMock()
         mock_query = MagicMock()
         mock_query.filter.return_value.first.return_value = None
         mock_db.query.return_value = mock_query
 
-        with pytest.raises(HTTPException) as exc_info:
+        with pytest.raises(Refusal) as exc_info:
             get_metric(
                 request=self.request(),
                 code="nonexistent",
                 db=mock_db,
             )
 
-        assert exc_info.value.status_code == 404
+        assert (exc_info.value.status, exc_info.value.detail) == (404, {"code": "metric_not_found"})
 
     @pytest.mark.parametrize(
         "params,message",
@@ -354,14 +342,20 @@ class TestSubMetricSchemas:
     def test_sub_metric_input_rejects_empty_code(self):
         from app.schemas.metrics import SubMetricInput
 
-        with pytest.raises(ValueError):
+        with pytest.raises(ValidationError) as error:
             SubMetricInput(code="", priority=1)
+        assert [(item["loc"], item["type"]) for item in error.value.errors()] == [
+            (("code",), "string_too_short"),
+        ]
 
     def test_sub_metric_input_rejects_negative_priority(self):
         from app.schemas.metrics import SubMetricInput
 
-        with pytest.raises(ValueError):
+        with pytest.raises(ValidationError) as error:
             SubMetricInput(code="valid_code", priority=-1)
+        assert [(item["loc"], item["type"]) for item in error.value.errors()] == [
+            (("priority",), "greater_than_equal"),
+        ]
 
     def test_metric_create_rejects_duplicate_sub_metric_codes(self):
         from app.schemas.metrics import SubMetricInput

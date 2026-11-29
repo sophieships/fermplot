@@ -96,8 +96,13 @@ def _send_disabled(*, to: str, subject: str, text: str) -> bool:
 def _send_ses(*, to: str, subject: str, text: str) -> bool:
     # Imported here so the console and disabled backends never import boto3.
     import boto3
+    from botocore.config import Config
 
-    client = boto3.client("sesv2", region_name=_region())
+    client = boto3.client(
+        "sesv2",
+        region_name=_region(),
+        config=Config(connect_timeout=5, read_timeout=10, retries={"total_max_attempts": 1}),
+    )
     request = {
         "FromEmailAddress": sender_address(),
         "Destination": {"ToAddresses": [to]},

@@ -232,7 +232,7 @@ class _Gathered:
     plottable_count: int = 0
 
 
-def _nulls_last(value) -> tuple:
+def _nulls_last[T: (UUID, int, str)](value: T | None) -> tuple[bool, T | None]:
     return (value is None, value)
 
 

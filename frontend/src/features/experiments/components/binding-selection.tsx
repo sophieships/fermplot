@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { StatusBadge } from '@/components/ui/badge';
 import type { PlannedUnit } from '@/lib/validation/experiment-design.schema';
-import type { RunSummary } from '@/lib/validation/runs.schema';
+import type { RunSummary } from '@/lib/api/endpoints/runs';
 import { useUnassignedRuns } from '../hooks/use-binding-reads';
 import { useDesignUnits } from '../hooks/use-design-pages';
 import { runBindingLabel } from '../lib/binding-drafts';

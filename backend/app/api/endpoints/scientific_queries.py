@@ -1,6 +1,6 @@
 """Typed bounded scientific queries over series, retained responses and study tables."""
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response
 from sqlalchemy.orm import Session
 
 from app.api.command_routes import no_store_route
@@ -66,7 +66,7 @@ def post_estimate(
     query: ScientificQuery = Body(),
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db, scope="function"),
-):
+) -> QueryEstimateResponse:
     """Report the effective ceilings and bounded counts without extracting observations."""
     _assert_query_within_grant(actor, query)
     return estimate_query(db, actor, query)
@@ -85,7 +85,7 @@ def post_query(
     actor: Principal = Depends(require_workspace_viewer),
     slot: PreparationSlot = Depends(admitted_preparation),
     db: Session = Depends(get_scientific_db, scope="function"),
-):
+) -> Response:
     """Run one typed query, or refuse the whole selection with structured diagnostics."""
     _assert_query_within_grant(actor, query)
     return run_query(db, actor, query)

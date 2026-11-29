@@ -48,6 +48,20 @@ describe('shared payload fixtures', () => {
     }
   });
 
+  it('refuses a saved phase that starts without an offset', () => {
+    const document = artifactFixture('timeseries-v1') as { runs: { run_id: string }[] };
+    const runId = document.runs[0].run_id;
+    const phase = { id: 'phase-1', run_id: runId, phase_type: 'batch' };
+    const withStart = (start_ts_utc: string) =>
+      SeriesPayloadSchema.safeParse({
+        ...document,
+        phases: { [runId]: [{ ...phase, start_ts_utc }] },
+      }).success;
+
+    expect(withStart('2025-02-19T20:00:00Z')).toBe(true);
+    expect(withStart('2025-02-19T20:00:00')).toBe(false);
+  });
+
   it('pins every contributor a KPI counted as eligible', () => {
     const kpi = KpiPayloadSchema.parse(artifactFixture('kpi-v1'));
     expect(kpi.statistic).toBe('mean');

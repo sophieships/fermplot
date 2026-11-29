@@ -1,6 +1,7 @@
 import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
 import {
   fixtureDescriptor,
+  fixtureAssayReadFields,
   FIXTURE_ACQUISITION_ID,
   fixtureOrigin,
 } from '@/lib/validation/__tests__/series-fixtures';
@@ -21,7 +22,7 @@ import { NO_VALUE } from '@/lib/format-measurement';
 import type { Quality } from '@/lib/validation/common.schema';
 import type { AxisId } from '@/lib/validation/plot-layout.schema';
 import type { YAxisScale } from '../metric-panel-option';
-import type { RunDataResponse, RunEventSummary } from '@/lib/validation/runs.schema';
+import type { RunDataResponse, RunEventSummary } from '@/lib/api/endpoints/runs';
 import { RUN_CHART_HEIGHT_CLASS } from '../run-chart-height';
 import { defaultAxisAssignment } from './fixtures/axis-assignment';
 import {
@@ -507,6 +508,7 @@ describe('buildRunTimeSeriesOption flagged points', () => {
         updated_at: '2026-01-01T00:00:00Z',
       })),
       results: points.map(([, value, quality], index) => ({
+        ...fixtureAssayReadFields,
         acquisition_id: FIXTURE_ACQUISITION_ID,
         acquisition_source_segment_id: null,
         observation_origin: fixtureOrigin(),
@@ -519,7 +521,8 @@ describe('buildRunTimeSeriesOption flagged points', () => {
         metric_display_name: 'pH',
         unit_symbol: 'pH',
         value_numeric: value,
-        canonical_status: 'no_canonical_unit' as const,
+        canonical_status: 'converted' as const,
+        canonical_value_numeric: value,
         quality,
         created_at: '2026-01-01T00:00:00Z',
         updated_at: '2026-01-01T00:00:00Z',
@@ -952,6 +955,8 @@ const FOUR_EVENTS: RunEventSummary[] = ['inoculation', 'feed_start', 'induction'
     id: `e${index}`,
     event_type,
     event_ts_utc: `2026-01-01T0${index}:00:00Z`,
+    description: null,
+    created_by: null,
     time_source: 'synthetic' as const,
     created_at: '2026-01-01T00:00:00Z',
   })

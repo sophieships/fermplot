@@ -10,9 +10,8 @@ import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { APIError } from '@/lib/api/errors';
 import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
-import { runsAPI } from '@/lib/api/endpoints/runs';
+import { runsAPI, type RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import { SeriesPayloadSchema } from '@/lib/validation/artifacts.schema';
-import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
 import { SaveEvidenceDialog } from '../components/save-evidence-dialog';
 import { compareEvidenceDraft } from '../lib/save-evidence';
 import {

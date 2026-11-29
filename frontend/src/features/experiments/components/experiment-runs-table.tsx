@@ -6,7 +6,7 @@ import { compareHref } from '@/features/experiments/lib/experiment-utils';
 import { formatDuration } from '@/features/runs/lib/run-utils';
 import { formatDate, timestampTitle } from '@/lib/format-timestamp';
 import { cn } from '@/lib/utils';
-import type { RunSummary } from '@/lib/validation/runs.schema';
+import type { RunSummary } from '@/lib/api/endpoints/runs';
 
 interface Column {
   id: string;

@@ -36,8 +36,10 @@ jobs:
       pull-requests: write
       statuses: write
     steps:
-      - uses: sophieships/repo-gates/train@bee7450cb3b4d90c48cf9cc9ead3d51a40227abe
+      - uses: sophieships/repo-gates/train@4abf20cf0eae7af2b6e9f179f91ea929fe2601ea
         with:
           workflow: ci.yml
+          hosted-authors: 'dependabot[bot]'
+          hosted-input: use_hosted
           # The run that dispatched this call completes seconds after its last job.
           wait: ${{ github.event_name == 'workflow_dispatch' && '120' || '0' }}

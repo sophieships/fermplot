@@ -145,6 +145,10 @@ class AdapterSettings:
         """Return the human deep link to one draft board on the configured app origin."""
         return f"{self.app_origin}/boards/{board_id}"
 
+    def study_link(self, experiment_id: UUID) -> str:
+        """Return the human deep link to one study on the configured app origin."""
+        return f"{self.app_origin}/experiments/{experiment_id}"
+
     def compare_link(self, run_ids: Sequence[UUID], metric_codes: Sequence[str]) -> str:
         """Return the human Compare link for a run cohort and, optionally, its metrics."""
         params = {"runs": ",".join(str(run_id) for run_id in run_ids)}

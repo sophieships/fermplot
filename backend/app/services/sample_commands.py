@@ -80,6 +80,7 @@ def create_sample(
     sample = write_sample(
         db,
         run_id=run.id,
+        run_origin=run.origin_ts_utc,
         sample_code=payload.sample_code,
         sample_name=payload.sample_name,
         sample_time_hours=payload.sample_time_hours,
@@ -170,7 +171,6 @@ def create_assay_result(
         unit=unit,
         resolver=resolver,
         catalogue_fingerprint=unit_evidence_fingerprints(db)[str(metric.id)],
-        measurement_type_version=payload.measurement_type_version,
         value_numeric=payload.value_numeric,
         value_text=payload.value_text,
         value_json=payload.value_json,

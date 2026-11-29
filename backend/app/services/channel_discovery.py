@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Sequence
+from typing import Sequence, cast as type_cast
 from uuid import UUID
 
 import numpy as np
@@ -15,7 +15,9 @@ from sqlalchemy import (
     null,
     select,
 )
+from sqlalchemy.engine import Row
 from sqlalchemy.orm import Session, load_only
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.authorization import active_workspace
 from app.models.domain import (
@@ -70,7 +72,7 @@ _DISCOVERY_CONSTANTS = (
 )
 
 
-def _numbered_count():
+def _numbered_count() -> ColumnElement[int]:
     missing = (
         func.coalesce(func.cardinality(func.array_positions(MeasurementChannel.value, element)), 0)
         for element in (cast(literal("NaN"), Float), cast(null(), Float))
@@ -87,7 +89,7 @@ def _discovery_channels(
     acquisition_ids: Sequence[UUID] | None,
     start_hours: float | None,
     end_hours: float | None,
-):
+) -> Sequence[Row[tuple[MeasurementChannel, str, str | None, int, bool]]]:
     """Read the constants of every channel row the selection can hold, without its points.
 
     Each row comes with its metric code, its unit, its count of points that hold a number
@@ -120,7 +122,7 @@ def _discovery_channels(
         filters.append(MeasurementChannel.last_time_hours >= start_hours)
     if end_hours is not None:
         filters.append(MeasurementChannel.first_time_hours <= end_hours)
-    return db.execute(
+    rows = db.execute(
         select(
             MeasurementChannel,
             MeasurementType.code,
@@ -133,6 +135,7 @@ def _discovery_channels(
         .where(*filters)
         .options(load_only(*_DISCOVERY_CONSTANTS, raiseload=True))
     ).all()
+    return type_cast(Sequence[Row[tuple[MeasurementChannel, str, str | None, int, bool]]], rows)
 
 
 def count_discovered_series(

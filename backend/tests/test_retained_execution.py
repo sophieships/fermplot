@@ -5,6 +5,7 @@ import io
 import json
 import math
 import shutil
+from contextlib import ExitStack
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from fractions import Fraction
@@ -523,10 +524,12 @@ def test_retained_limits_reject_complete_inputs_without_truncation(scalar_fixtur
 def test_storage_accounting_commit_remains_inside_wall_clock_budget(scalar_fixture, monkeypatch):
     clock = [0.0]
     monkeypatch.setattr(budget_module, "monotonic", lambda: clock[0])
-    with pytest.raises(budget_module.TransactionBudgetExceeded):
-        with storage_transaction(scalar_fixture.engine) as db:
-            assert db.scalar(text("SELECT 1")) == 1
-            clock[0] = 6.0
+    with ExitStack() as transaction:
+        db = transaction.enter_context(storage_transaction(scalar_fixture.engine))
+        assert db.scalar(text("SELECT 1")) == 1
+        clock[0] = 6.0
+        with pytest.raises(budget_module.TransactionBudgetExceeded):
+            transaction.close()
 
 
 @pytest.mark.integration
@@ -932,11 +935,10 @@ def test_completion_scalar_pins_refuse_mutation_and_mixed_lineage(completed_reta
         ):
             with pytest.raises(IntegrityError):
                 db.execute(text(statement), {"id": uuid4()})
-                db.commit()
             db.rollback()
+        db.add(ExperimentCompletionScalarPin(**pin_values))
         with pytest.raises(IntegrityError, match="publication transaction"):
-            db.add(ExperimentCompletionScalarPin(**pin_values))
-            db.commit()
+            db.flush()
         db.rollback()
         saved = db.get(ExperimentCompletionSnapshot, UUID(snapshot_id))
         snapshot_values = {column.name: getattr(saved, column.name)
@@ -961,26 +963,29 @@ def test_completion_scalar_pins_refuse_mutation_and_mixed_lineage(completed_reta
             ({"input_manifest_id": alternate.manifest_id},
              "completion_scalar_pin_manifest_fkey"),
         ):
+            db.add(ExperimentCompletionScalarPin(**{
+                **pin_values, "snapshot_id": publishing_snapshot(), **substitution
+            }))
             with pytest.raises(IntegrityError) as caught:
-                db.add(ExperimentCompletionScalarPin(**{
-                    **pin_values, "snapshot_id": publishing_snapshot(), **substitution
-                }))
-                db.commit()
+                db.flush()
             assert caught.value.orig.sqlstate == "23503"
             assert caught.value.orig.diag.constraint_name == constraint
             db.rollback()
-        for substitution, refusal in (
-            ({"workspace_id": COMPANY_HISTORY_ID}, "publication transaction"),
+        for substitution, refusal, deferred in (
+            ({"workspace_id": COMPANY_HISTORY_ID}, "publication transaction", False),
             ({"analysis_run_id": alternate.execution_id,
               "analysis_result_id": alternate.result_id,
               "input_manifest_id": alternate.manifest_id},
-             "do not match retained manifest"),
+             "do not match retained manifest", True),
         ):
+            db.add(ExperimentCompletionScalarPin(**{
+                **pin_values, "snapshot_id": publishing_snapshot(), **substitution
+            }))
+            if deferred:
+                db.flush()
+            check = db.commit if deferred else db.flush
             with pytest.raises(IntegrityError, match=refusal) as caught:
-                db.add(ExperimentCompletionScalarPin(**{
-                    **pin_values, "snapshot_id": publishing_snapshot(), **substitution
-                }))
-                db.commit()
+                check()
             assert caught.value.orig.sqlstate == "23514"
             db.rollback()
         assert db.query(ExperimentCompletionSnapshot).count() == 1
@@ -1426,7 +1431,7 @@ def test_timestamp_only_assay_last_is_stable_when_origin_is_redeclared(scalar_fi
         metric = db.get(MeasurementType, fixture.spec.input.metric_id)
         unit = db.get(Unit, metric.default_unit_id)
         sample = create_sample(
-            db, run_id=run.id,
+            db, run_id=run.id, run_origin=run.origin_ts_utc,
             sample_code="timestamp-only", sample_ts_utc=run.origin_ts_utc + timedelta(hours=2),
         )
         create_assay_result(

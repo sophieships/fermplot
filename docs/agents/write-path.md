@@ -29,10 +29,6 @@ A route reaches the runner through `run_command` in `api/command_routes.py`, whi
 parses the path id, names the visibility check and shapes the receipt; the sample and
 assay-result writers (`services/sample_commands.py`) take the same wrapper.
 
-Platform writes (metrics, units, roles, settings) take `run_platform_command` in
-`api/command_routes.py` instead; the rest of the chain is the same shape without a
-workspace.
-
 The runners are the only committers. `make lint-session-commits`
 (`scripts/check_session_commits.py`) fails a commit anywhere else in `backend/app`
 unless `backend/session-commit-allowlist.txt` lists it, once per call; the list only
@@ -44,7 +40,10 @@ shrinks.
   lost or `5xx` retains the key, so the next attempt of the same command replays; a
   refusal the user can act on clears it. `useDurableCommand`
   (`hooks/use-durable-command.ts`) keeps the key and request in the tab's session
-  storage, and the screen sends an unsettled command again when it mounts.
+  storage, and the screen sends an unsettled command again when it mounts. A route that
+  creates an object, or whose repeat could store what the first attempt did not, takes
+  `require_idempotency_key`; any other takes `optional_idempotency_key`, and the runner
+  mints the key the request lacks (`docs/contracts/conventions.md`, "Idempotency keys").
 - **Lock.** The advisory lock serialises attempts with the same key, so two in-flight
   retries cannot both run the handler.
 - **Replay.** A committed receipt for the key answers the stored result with
@@ -62,3 +61,15 @@ shrinks.
 
 ADR-0001 (revision and receipt) and ADR-0002 (one runner) record why; `GLOSSARY.md`
 defines command, receipt and data revision.
+
+## Platform and credential writes
+
+Platform writes (metrics, units, roles, settings) use `run_platform_command` in
+`api/command_routes.py`. Platform data has no workspace to lock or to own a receipt.
+The runner checks live platform admin authority, runs the handler, and commits the
+change and audit row the handler stages.
+
+Credential writes, such as sign-in and password reset, use a third runner with the
+same bounded transaction and no authority check, receipt or idempotency key.
+
+Decision: ADR-0003.

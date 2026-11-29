@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Literal
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping, Sequence
 from enum import StrEnum
 from fractions import Fraction
 
@@ -12,6 +12,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    ColumnElement,
     Computed,
     Float,
     ForeignKey,
@@ -40,7 +41,13 @@ from app.core.exact_ratio import ratio_from_columns, ratio_to_columns
 from app.core.attempt_policies import ingestion_attempt_ceiling
 from app.core.ingestion_status import INGESTION_JOB, UPLOADED_FILE
 from app.core.state_machine import guard_state_column
-from app.core.quality import validate_quality_value, validate_validation_flags
+from app.core.quality import ValidationFlag, validate_quality_value, validate_validation_flags
+from app.core.run_event_limits import (
+    EVENT_TS_RAW_MAX,
+    EVENT_TYPE_MAX,
+    TIME_SOURCE_MAX,
+    TIMEZONE_MAX,
+)
 
 
 def no_infinity_check(column: str, *, nullable: bool) -> str:
@@ -91,6 +98,7 @@ class TargetType(StrEnum):
     METRIC = "metric"
     METRIC_QUALITY_RULES = "metric_quality_rules"
     METRIC_MAPPING = "metric_mapping"
+    ORGANISM = "organism"
     PILOT_CATALOGUE_PLAN = "pilot_catalogue_plan"
     PROCESS_PHASE = "process_phase"
     REPORT_PUBLICATION = "report_publication"
@@ -101,6 +109,7 @@ class TargetType(StrEnum):
     SAMPLE = "sample"
     SCIENTIFIC_RATE_UNIT = "scientific_rate_unit"
     SOURCE_PROFILE = "source_profile"
+    SPECIES = "species"
     SYSTEM_SETTING = "system_setting"
     UNIT = "unit"
     UPLOAD = "upload"
@@ -1048,7 +1057,7 @@ class Measurement(Base):
     )
 
     @validates("quality")
-    def _validate_quality(self, key, value):
+    def _validate_quality(self, key: str, value: str | None) -> str:
         return validate_quality_value(value)
 
 
@@ -1315,11 +1324,13 @@ class RunEvent(Base):
     run_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("runs.id", ondelete="CASCADE"), nullable=False
     )
-    event_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    event_type: Mapped[str] = mapped_column(String(EVENT_TYPE_MAX), nullable=False)
     event_ts_utc: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
-    event_ts_raw: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    time_source: Mapped[str] = mapped_column(String(20), nullable=False, server_default="export")
-    timezone: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    event_ts_raw: Mapped[str | None] = mapped_column(String(EVENT_TS_RAW_MAX), nullable=True)
+    time_source: Mapped[str] = mapped_column(
+        String(TIME_SOURCE_MAX), nullable=False, server_default="export"
+    )
+    timezone: Mapped[str | None] = mapped_column(String(TIMEZONE_MAX), nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     event_metadata: Mapped[Any | None] = mapped_column("metadata", JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
@@ -1843,7 +1854,7 @@ class IngestionJob(Base):
         return (self.job_attempt or 0) >= min(ceiling, self.max_attempts or ceiling)
 
     @attempts_exhausted.expression
-    def attempts_exhausted(cls, code: str | None = None):
+    def attempts_exhausted(cls, code: str | None = None) -> ColumnElement[bool]:
         """Return the SQL form of the attempt ceiling check."""
         return cls.job_attempt >= func.least(cls.max_attempts, ingestion_attempt_ceiling(code))
 
@@ -2209,11 +2220,13 @@ class MeasurementNormalized(Base):
     )
 
     @validates("quality")
-    def _validate_quality(self, key, value):
+    def _validate_quality(self, key: str, value: str | None) -> str:
         return validate_quality_value(value)
 
     @validates("validation_flags")
-    def _validate_validation_flags(self, key, value):
+    def _validate_validation_flags(
+        self, key: str, value: Sequence[Mapping[str, object]] | None
+    ) -> list[ValidationFlag] | None:
         return validate_validation_flags(value)
 
 
@@ -2468,9 +2481,11 @@ class AssayResult(Base):
     )
 
     @validates("quality")
-    def _validate_quality(self, key, value):
+    def _validate_quality(self, key: str, value: str | None) -> str:
         return validate_quality_value(value)
 
     @validates("validation_flags")
-    def _validate_validation_flags(self, key, value):
+    def _validate_validation_flags(
+        self, key: str, value: Sequence[Mapping[str, object]] | None
+    ) -> list[ValidationFlag] | None:
         return validate_validation_flags(value)

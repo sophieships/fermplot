@@ -6,7 +6,10 @@ from uuid import UUID
 
 from pydantic import (
     BaseModel,
+    ConfigDict,
     Field,
+    Strict,
+    StringConstraints,
     ValidationInfo,
     computed_field,
     field_validator,
@@ -15,17 +18,26 @@ from pydantic import (
 from pydantic.experimental.missing_sentinel import MISSING
 
 from app.core.listing import OffsetPage
+from app.core.metric_filter import normalize_metric_filter
 from app.core.quality import MeasurementQuality
+from app.core.run_event_limits import (
+    EVENT_TS_RAW_MAX,
+    EVENT_TYPE_MAX,
+    TIME_SOURCE_MAX,
+    TIMEZONE_MAX,
+)
 from app.core.run_status import RunPatchStatus, RunStatusValue
 from app.core.timezone import validate_iana_timezone
 from app.schemas.common import (
     CommandReceiptRead,
     Digest,
     FiniteFloat,
+    ResponseModel,
     StrictNumber,
     TimestampText,
 )
 from app.core.measurement_category import MeasurementCategoryType
+from app.schemas.organisms import OrganismCode
 from app.schemas.samples import AssayResultRead, SampleRead
 from app.schemas.data_revision import DataRevision, RunDataRevision, parse_data_revision_wire
 from app.schemas.series import ObservationOrigin, SeriesDescriptor, SeriesRepresentation
@@ -73,7 +85,7 @@ RunSortField = Literal[
 RunSortOrder = Literal["asc", "desc"]
 
 
-class RunSummary(BaseModel):
+class RunSummary(ResponseModel):
     """Summary information for a run in list views."""
 
     id: str
@@ -109,10 +121,20 @@ class RunListItem(RunSummary):
 
 # Part of the run detail ETag: a body shape change with no run write behind it, such as a
 # backfilled column, must not revalidate a cached body that lacks the change.
-RUN_DETAIL_REPRESENTATION = "run-detail-v3"
+RUN_DETAIL_REPRESENTATION = "run-detail-v4"
 
 
-class RunDetail(BaseModel):
+class OrganismRef(BaseModel):
+    """The catalogue organism a run names, as the catalogue names it now."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    code: str
+    scientific_name: str
+    ncbi_taxonomy_id: int
+
+
+class RunDetail(ResponseModel):
     """Detailed run information including metadata."""
 
     id: str
@@ -121,6 +143,7 @@ class RunDetail(BaseModel):
     status: RunStatusValue
     has_curated_generation: bool
     catalog_fingerprint: str
+    server_release: Optional[str] = None
     data_revision: DataRevision
     timezone: Optional[str] = None
     origin_ts_utc: Optional[datetime] = None
@@ -128,12 +151,14 @@ class RunDetail(BaseModel):
     run_start_ts_utc: Optional[datetime] = None
     run_end_ts_utc: Optional[datetime] = None
     duration_hours: Optional[FiniteFloat] = Field(default=None, ge=0)
+    organism: Optional[OrganismRef] = None
+    strain: Optional[str] = None
     run_metadata: Optional[dict[str, Any]] = Field(default=None, alias="metadata")
     experiment_id: Optional[str] = None
     created_at: datetime
     updated_at: datetime
 
-    model_config = {"populate_by_name": True}
+    model_config = ConfigDict(populate_by_name=True)
 
 
 class RunCommandResultRead(BaseModel):
@@ -159,6 +184,8 @@ class RunUpdate(BaseModel):
     description: Optional[str] = None
     status: RunPatchStatus | MISSING = MISSING
     origin_ts_utc: Optional[TimestampText] = None
+    organism_code: Optional[Annotated[OrganismCode, Strict()]] = None
+    strain: Optional[Annotated[str, Strict(), StringConstraints(max_length=200)]] = None
 
     @field_validator("name")
     @classmethod
@@ -175,6 +202,13 @@ class RunUpdate(BaseModel):
         if value.tzinfo is None or value.utcoffset() is None:
             raise ValueError("origin_ts_utc must include a UTC offset")
         return value.astimezone(timezone.utc)
+
+    @field_validator("strain", mode="before")
+    @classmethod
+    def _blank_strain_is_none(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            return value.strip() or None
+        return value
 
     @model_validator(mode="after")
     def _require_one_field(self) -> "RunUpdate":
@@ -220,7 +254,7 @@ class RunFacets(BaseModel):
     tags: RunFacetField
 
 
-class RunFacetsResponse(BaseModel):
+class RunFacetsResponse(ResponseModel):
     """Workspace-local facets for the current run filters."""
 
     total: int = Field(ge=0)
@@ -241,7 +275,7 @@ class ExpectedRunRevision(BaseModel):
         return parse_data_revision_wire(value)
 
 
-class RunComparisonRequest(BaseModel):
+class RunComparisonRequest(ResponseModel):
     """Request body for comparing persisted run time series."""
 
     series_representation: SeriesRepresentation
@@ -288,10 +322,7 @@ class RunComparisonRequest(BaseModel):
     def _normalize_metrics(cls, value: Optional[list[str]]) -> Optional[list[str]]:
         if value is None:
             return None
-        normalized = [metric.strip() for metric in value if metric.strip()]
-        if not normalized:
-            raise ValueError("metrics must include at least one metric when provided")
-        return list(dict.fromkeys(normalized))
+        return normalize_metric_filter(value)
 
     @field_validator("event_anchor", "phase_filter", "requested_unit")
     @classmethod
@@ -323,7 +354,7 @@ class RunComparisonRequest(BaseModel):
         return normalized
 
 
-class DescribedSeries(BaseModel):
+class DescribedSeries(ResponseModel):
     """A series whose identifiers come from its descriptor."""
 
     descriptor: SeriesDescriptor
@@ -380,7 +411,7 @@ class RunDataVariable(DescribedSeries):
         return self
 
 
-class RunDataDuplicateTime(BaseModel):
+class RunDataDuplicateTime(ResponseModel):
     """One metric's repeated relative time and the source rows that reported it."""
 
     metric: str
@@ -390,7 +421,7 @@ class RunDataDuplicateTime(BaseModel):
     columns: list[str] = Field(default_factory=list)
 
 
-class RunDataUnresolvedUnit(BaseModel):
+class RunDataUnresolvedUnit(ResponseModel):
     """One column whose unit the pipeline could not use, why, and its row count.
 
     ``reason`` defaults to ``unresolved`` for job summaries recorded before the
@@ -410,7 +441,7 @@ class RunDataMixedUnits(BaseModel):
     units: list[str | None]
 
 
-class RunDataWarning(BaseModel):
+class RunDataWarning(ResponseModel):
     """Run-level quality warning about the curated rows behind the response."""
 
     code: Literal["duplicate_timestamp", "unit_unresolved", "unit_mismatch"]
@@ -468,7 +499,7 @@ class ScientificMetricDefinition(BaseModel):
     measurement_category: Optional[MeasurementCategoryType]
 
 
-class RunDataResponse(BaseModel):
+class RunDataResponse(ResponseModel):
     """Run time-series response with global and per-variable time grids."""
 
     series_representation: SeriesRepresentation
@@ -529,7 +560,7 @@ class RunDataResponse(BaseModel):
         return self
 
 
-class RunComparisonAlignment(BaseModel):
+class RunComparisonAlignment(ResponseModel):
     """Describes how comparison series should be positioned on the x-axis."""
 
     mode: RunComparisonAlignmentMode
@@ -583,7 +614,7 @@ class RunComparisonSeries(DescribedSeries):
         return self
 
 
-class RunComparisonMetric(BaseModel):
+class RunComparisonMetric(ResponseModel):
     """Metric available across at least one compared run."""
 
     measurement_category: Optional[MeasurementCategoryType] = None
@@ -593,7 +624,7 @@ class RunComparisonMetric(BaseModel):
     run_ids: list[str]
 
 
-class RunComparisonMissingSeries(BaseModel):
+class RunComparisonMissingSeries(ResponseModel):
     """Requested or discovered run/metric pair the response does not plot, and why."""
 
     run_id: str
@@ -602,7 +633,7 @@ class RunComparisonMissingSeries(BaseModel):
     reason: RunComparisonMissingReason
 
 
-class RunComparisonWarning(BaseModel):
+class RunComparisonWarning(ResponseModel):
     """Structured comparison compatibility warning."""
 
     code: RunComparisonWarningCode
@@ -610,7 +641,7 @@ class RunComparisonWarning(BaseModel):
     detail: dict[str, Any] = Field(default_factory=dict)
 
 
-class RunComparisonResponse(BaseModel):
+class RunComparisonResponse(ResponseModel):
     """Backend-backed comparison payload using persisted sparse measurements."""
 
     series_representation: SeriesRepresentation
@@ -644,7 +675,7 @@ class RunComparisonResponse(BaseModel):
         return self
 
 
-class RunEventSummary(BaseModel):
+class RunEventSummary(ResponseModel):
     """Summary of a run event."""
 
     id: str
@@ -659,11 +690,11 @@ class RunEventSummary(BaseModel):
 class RunEventCreate(BaseModel):
     """Schema for creating a new run event."""
 
-    event_type: str
+    event_type: str = Field(..., max_length=EVENT_TYPE_MAX)
     event_ts_utc: Optional[TimestampText] = None
-    event_ts_raw: Optional[str] = None
-    time_source: str = "manual"
-    timezone: Optional[str] = None
+    event_ts_raw: Optional[str] = Field(None, max_length=EVENT_TS_RAW_MAX)
+    time_source: str = Field("manual", max_length=TIME_SOURCE_MAX)
+    timezone: Optional[str] = Field(None, max_length=TIMEZONE_MAX)
     description: Optional[str] = None
     metadata: Optional[dict[str, Any]] = None
 
@@ -684,7 +715,7 @@ class RunEventsResponse(BaseModel):
     total: int
 
 
-class ProcessPhaseRead(BaseModel):
+class ProcessPhaseRead(ResponseModel):
     """Run process phase interval."""
 
     id: UUID
@@ -701,7 +732,7 @@ class ProcessPhaseRead(BaseModel):
     created_at: datetime
     updated_at: datetime
 
-    model_config = {"populate_by_name": True}
+    model_config = ConfigDict(populate_by_name=True)
 
 
 class ProcessPhaseCreate(BaseModel):

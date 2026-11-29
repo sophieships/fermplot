@@ -13,7 +13,6 @@ const metric = {
   measurement_category: 'process_variable',
   description: null,
   is_timeseries: true,
-  molar_mass: null,
   validation_min: null,
   validation_max: null,
   alternative_names: [],

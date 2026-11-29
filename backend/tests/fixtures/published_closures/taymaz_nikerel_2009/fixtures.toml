@@ -1,0 +1,138 @@
+publication = "Taymaz-Nikerel, H., De Mey, M., Ras, C., ten Pierick, A., Seifar, R. M., van Dam, J. C., Heijnen, J. J., & van Gulik, W. M. (2009). Development and application of a differential method for reliable metabolome analysis in Escherichia coli. Analytical Biochemistry, 386(1), 9-19. Table 2, read from its reprint as Table 4.2 of Taymaz-Nikerel, H. (2010), Quantitative analysis of relationships between fluxome and metabolome in Escherichia coli, PhD thesis, Delft University of Technology."
+link = "https://doi.org/10.1016/j.ab.2008.11.018"
+
+[[fixture]]
+id = "taymaz_nikerel_2009_4l"
+use = "arithmetic"
+organism = "Escherichia coli K-12 MG1655"
+condition = "aerobic glucose-limited chemostat at 0.1 per hour, 4 L"
+locator = "journal Table 2; thesis Table 4.2, p. 82, row 4 l"
+sign = "amounts"
+
+[[fixture.recovery]]
+element = "carbon"
+printed = "96.1"
+unit = "%"
+stage = "before_reconciliation"
+locator = "thesis Table 4.2, p. 82, row 4 l, column Carbon recovery"
+going_in = "the glucose consumed (-qS)"
+carbon_dioxide = "output"
+oxygen = "output"
+
+[[fixture.recovery]]
+element = "electrons"
+printed = "97.4"
+unit = "%"
+stage = "before_reconciliation"
+locator = "thesis Table 4.2, p. 82, row 4 l, column Redox recovery"
+going_in = "the electrons of the glucose consumed (-qS); the oxygen consumed counts on the output side, 4 electrons per mole"
+carbon_dioxide = "output"
+oxygen = "output"
+
+[[fixture.term]]
+name = "glucose consumed"
+printed = "38.3"
+unit = "mmol per C-mol biomass per h"
+role = "delivered"
+stage = "before_reconciliation"
+locator = "column -qS"
+carbon = { coefficient = "6", kind = "formula", source = "C6H12O6" }
+electrons = { coefficient = "24", kind = "formula", source = "C6H12O6" }
+
+[[fixture.term]]
+name = "biomass formed, with the carbon of lysed cells"
+printed = "123.8"
+unit = "C-mmol per C-mol biomass per h"
+role = "removed"
+stage = "before_reconciliation"
+locator = "column qX' (qX' = qX + qbp, so the released carbon qbp is already inside and is not a term)"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in C-mol" }
+electrons = { coefficient = "4.2", kind = "assumption", source = "degree of reduction of biomass; Table 4.2 prints none, and thesis section 2.5.2 (p. 48) gives 4.2 for E. coli in aerobic glucose-limited chemostats" }
+
+[[fixture.term]]
+name = "carbon dioxide produced"
+printed = "97.1"
+unit = "mmol per C-mol biomass per h"
+role = "carbon_dioxide"
+stage = "before_reconciliation"
+locator = "column qCO2"
+carbon = { coefficient = "1", kind = "formula", source = "CO2" }
+electrons = { coefficient = "0", kind = "formula", source = "CO2" }
+
+[[fixture.term]]
+name = "oxygen consumed"
+printed = "93.9"
+unit = "mmol per C-mol biomass per h"
+role = "oxygen"
+stage = "before_reconciliation"
+locator = "column -qO2"
+carbon = { coefficient = "0", kind = "formula", source = "O2" }
+electrons = { coefficient = "4", kind = "formula", source = "O2 takes 4 electrons per mole" }
+
+[[fixture]]
+id = "taymaz_nikerel_2009_0_5l"
+use = "arithmetic"
+organism = "Escherichia coli K-12 MG1655"
+condition = "aerobic glucose-limited chemostat at 0.1 per hour, 0.5 L"
+locator = "journal Table 2; thesis Table 4.2, p. 82, row 0.5 l"
+sign = "amounts"
+
+[[fixture.recovery]]
+element = "carbon"
+printed = "95.5"
+unit = "%"
+stage = "before_reconciliation"
+locator = "thesis Table 4.2, p. 82, row 0.5 l, column Carbon recovery"
+going_in = "the glucose consumed (-qS)"
+carbon_dioxide = "output"
+oxygen = "output"
+
+[[fixture.recovery]]
+element = "electrons"
+printed = "96.0"
+unit = "%"
+stage = "before_reconciliation"
+locator = "thesis Table 4.2, p. 82, row 0.5 l, column Redox recovery"
+going_in = "the electrons of the glucose consumed (-qS); the oxygen consumed counts on the output side, 4 electrons per mole"
+carbon_dioxide = "output"
+oxygen = "output"
+
+[[fixture.term]]
+name = "glucose consumed"
+printed = "39.0"
+unit = "mmol per C-mol biomass per h"
+role = "delivered"
+stage = "before_reconciliation"
+locator = "column -qS"
+carbon = { coefficient = "6", kind = "formula", source = "C6H12O6" }
+electrons = { coefficient = "24", kind = "formula", source = "C6H12O6" }
+
+[[fixture.term]]
+name = "biomass formed, with the carbon of lysed cells"
+printed = "121.9"
+unit = "C-mmol per C-mol biomass per h"
+role = "removed"
+stage = "before_reconciliation"
+locator = "column qX' (qX' = qX + qbp, so the released carbon qbp is already inside and is not a term)"
+carbon = { coefficient = "1", kind = "element_unit", source = "printed in C-mol" }
+electrons = { coefficient = "4.2", kind = "assumption", source = "degree of reduction of biomass; Table 4.2 prints none, and thesis section 2.5.2 (p. 48) gives 4.2 for E. coli in aerobic glucose-limited chemostats" }
+
+[[fixture.term]]
+name = "carbon dioxide produced"
+printed = "101.5"
+unit = "mmol per C-mol biomass per h"
+role = "carbon_dioxide"
+stage = "before_reconciliation"
+locator = "column qCO2"
+carbon = { coefficient = "1", kind = "formula", source = "CO2" }
+electrons = { coefficient = "0", kind = "formula", source = "CO2" }
+
+[[fixture.term]]
+name = "oxygen consumed"
+printed = "96.6"
+unit = "mmol per C-mol biomass per h"
+role = "oxygen"
+stage = "before_reconciliation"
+locator = "column -qO2"
+carbon = { coefficient = "0", kind = "formula", source = "O2" }
+electrons = { coefficient = "4", kind = "formula", source = "O2 takes 4 electrons per mole" }

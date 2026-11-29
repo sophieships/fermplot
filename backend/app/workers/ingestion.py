@@ -6,7 +6,7 @@ import logging
 import os
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Generator, Mapping
 from contextlib import closing, contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
@@ -525,7 +525,7 @@ class IngestionQueueWakeup:
         *,
         poll_seconds: float = 5.0,
         connect: Callable[[str], psycopg.Connection] | None = None,
-    ):
+    ) -> None:
         self._dsn = dsn
         self._poll_seconds = poll_seconds
         self._connect = connect or _open_listener_connection
@@ -631,7 +631,7 @@ class IngestionWorker:
         worker_id: str | None = None,
         lease_seconds: int = FAMILY_POLICIES["ingestion"].lease_seconds,
         heartbeat_session_factory: Callable[[], Session] | None = None,
-    ):
+    ) -> None:
         self._db = db
         self._pipeline_cls = pipeline_cls
         self._worker_id = worker_id or f"ingestion-worker:{uuid4()}"
@@ -780,10 +780,11 @@ class IngestionWorker:
             raise CurationNotFoundError("IngestionJob", str(job_id))
         if not INGESTION_FAILED.holds(job.status):
             raise CurationConflictError(
-                f"Ingestion job {job.id} is not in a terminal failure state"
+                f"Ingestion job {job.id} is not in a terminal failure state",
+                "ingestion_job_not_failed",
             )
         if single_attempt_job(job) or (job.error_detail or {}).get("code") == REMAP_FAILED_CODE:
-            raise CurationConflictError("Remap jobs cannot be retried")
+            raise CurationConflictError("Remap jobs cannot be retried", "remap_job_not_retryable")
         job.status = IngestionJobStatus.PENDING
         job.current_step = "operator_retry"
         job.job_attempt = 0
@@ -896,7 +897,7 @@ class IngestionWorker:
             )
 
     @contextmanager
-    def _lease_heartbeat(self, lease: AttemptLease):
+    def _lease_heartbeat(self, lease: AttemptLease) -> Generator[None]:
         """Renew a claimed lease while its scientific transaction is running."""
         if self._heartbeat_session_factory is None:
             yield
@@ -996,7 +997,7 @@ class IngestionWorker:
         running = job.status == IngestionJobStatus.RUNNING
         if running and job.lease_owner != self._worker_id:
             raise CurationConflictError(
-                f"Ingestion job {job.id} is leased by another worker"
+                f"Ingestion job {job.id} is leased by another worker", "ingestion_job_leased"
             )
         if not running and INGESTION_JOB.move(job.status, IngestionJobStatus.RUNNING) is None:
             raise CurationValidationError(

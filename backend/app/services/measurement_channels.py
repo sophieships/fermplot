@@ -3,7 +3,7 @@
 import math
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from uuid import UUID, uuid4
 
 from sqlalchemy.orm import Session
@@ -49,7 +49,9 @@ def _channel_constants(
     }
 
 
-def _chunks(points: list[tuple[Measurement, MeasurementNormalized]]):
+def _chunks(
+    points: list[tuple[Measurement, MeasurementNormalized]],
+) -> Iterator[list[tuple[Measurement, MeasurementNormalized]]]:
     start = 0
     while start < len(points):
         end = min(start + CHUNK_POINTS, len(points))

@@ -3,13 +3,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { experimentEtag } from '@/lib/api/entity-tag';
 import { experimentDesignAPI, type VersionedDesign } from '@/lib/api/endpoints/experiment-design';
-import { runsAPI } from '@/lib/api/endpoints/runs';
+import { runsAPI, type RunSummary } from '@/lib/api/endpoints/runs';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { RunStatus } from '@/lib/run-status';
 import { APIError, ValidationError } from '@/lib/api/errors';
 import { retryUnlessRefused } from '@/lib/query-client';
 import type { PlannedUnit } from '@/lib/validation/experiment-design.schema';
-import type { RunSummary } from '@/lib/validation/runs.schema';
 import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import type { BindingDraft } from '../lib/binding-drafts';

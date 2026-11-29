@@ -6,26 +6,30 @@ import math
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, TypedDict, cast as type_cast
 from uuid import UUID
 
 from pydantic import JsonValue, TypeAdapter, ValidationError
-from sqlalchemy import String, and_, case, cast, func, literal, null, select
+from sqlalchemy import Row, SQLColumnExpression, Select, String, Subquery
+from sqlalchemy import and_, case, cast, func, literal, null, select
 from sqlalchemy.dialects.postgresql import JSONB, array
 from sqlalchemy.orm import Session, attributes
+from sqlalchemy.sql.elements import Case
+from sqlalchemy.sql.functions import Function
 
 from app.core.authorization import workspace_not_found
 from app.core.elapsed import elapsed_hours
 from app.models.domain import (
     Acquisition,
     AssayResult,
+    MeasurementType,
     ProcessPhase,
     Run,
     RunEvent,
     Sample,
     Unit,
 )
-from app.schemas.catalogue_readiness import PilotCataloguePlan
+from app.schemas.catalogue_readiness import PilotCataloguePlan, PilotMetricApproval, RateUnitPin
 from app.schemas.retained_inputs import (
     ResolverReason,
     RetainedNumber,
@@ -58,13 +62,25 @@ MAX_CONTEXT_BYTES = 5 * 1024**2
 ORIGIN_ADAPTER = TypeAdapter(ObservationOrigin)
 
 
-def bounded_json(expression):
+def bounded_json(
+    expression: SQLColumnExpression[JsonValue],
+) -> tuple[Case[JsonValue | None], Function[int]]:
     """Reject oversized projected evidence before the driver can allocate its payload."""
     size = func.octet_length(cast(expression, String))
     return case((size <= MAX_RECORD_BYTES, expression), else_=null()), size
 
 
-def catalogue(db: Session, plan: PilotCataloguePlan, metric_id: UUID):
+class _CatalogueEvidence(TypedDict):
+    """Catalogue validation fields consumed by a retained snapshot."""
+
+    plan_digest: str
+    catalogue_digest: str
+    definitions: dict[str, list[dict[str, object]]]
+
+
+def catalogue(
+    db: Session, plan: PilotCataloguePlan, metric_id: UUID,
+) -> tuple[MeasurementType, PilotMetricApproval, dict[UUID, Unit], _CatalogueEvidence, str]:
     """Validate the complete approved catalogue after bounding its database representation."""
     try:
         metrics, units, aliases = load_bounded_catalogue(db, limit_bytes=MAX_CONTEXT_BYTES)
@@ -83,7 +99,10 @@ def catalogue(db: Session, plan: PilotCataloguePlan, metric_id: UUID):
         # All chains were checked by catalogue approval; prevent lazy catalogue reads.
         attributes.set_committed_value(unit, "base_unit", by_unit.get(unit.base_unit_id))
     metric = next(item for item in metrics if item.id == metric_id)
-    return metric, approved, by_unit, report, scientific_catalog_fingerprint(db)
+    return (
+        metric, approved, by_unit, type_cast(_CatalogueEvidence, report),
+        scientific_catalog_fingerprint(db),
+    )
 
 
 def retained_units(units: dict[UUID, Unit]) -> tuple[RetainedUnit, ...]:
@@ -104,7 +123,7 @@ def retained_units(units: dict[UUID, Unit]) -> tuple[RetainedUnit, ...]:
 
 def assay_query(
     workspace_id: UUID, run_id: UUID, spec: ScientificSpecV1, unit_fingerprints: dict[str, str]
-):
+) -> Subquery:
     """Select every assay result of the metric independently of quality and numeric availability."""
     model = AssayResult
     evidence = model.result_metadata["scientific_unit_evidence"]
@@ -195,7 +214,10 @@ def assay_query(
     )
 
 
-def eligibility(base, approval, unavailable: set[UUID], *, log_incompatible=()):
+def eligibility(
+    base: Subquery, approval: PilotMetricApproval, unavailable: set[UUID],
+    *, log_incompatible: tuple[UUID, ...] = (),
+) -> Case[str | None]:
     """Choose one primary resolver exclusion before acquisition, quality and value reduction."""
     source_ok = base.c.source_unit_id.in_(approval.source_unit_ids)
     if approval.absent_unit == "adopt_canonical":
@@ -220,7 +242,7 @@ def select_acquisition(
     spec: ScientificSpecV1,
     count: int,
     sole: UUID | None,
-):
+) -> tuple[AcquisitionRead | None, ReasonCode | None, int]:
     """Choose the acquisition from the ``count`` that hold an admitted observation."""
     selector = spec.input.acquisition_selection
     if selector.policy == "explicit_per_run:v1":
@@ -260,7 +282,8 @@ def select_acquisition(
 
 
 def resolve_window(
-    db: Session, run, acquisition: AcquisitionRead | None, spec: ScientificSpecV1
+    db: Session, run: Row[tuple[UUID, int, datetime | None, str | None]],
+    acquisition: AcquisitionRead | None, spec: ScientificSpecV1,
 ) -> RetainedWindow:
     """Map physical events to a proved run clock without borrowing upload timestamps."""
     window = spec.selection.window
@@ -276,6 +299,7 @@ def resolve_window(
     )
     if reason:
         return RetainedWindow(kind="unresolved", reason=reason)
+    row = type_cast(Row[tuple[object, ...]], row)
     evidence: dict[str, JsonValue] = {
         "instance_id": str(row.id),
         "run_origin_ts_utc": run.origin_ts_utc.isoformat() if run.origin_ts_utc else None,
@@ -368,7 +392,10 @@ def resolve_window(
     )
 
 
-def output_reason(spec, approval, units, rate_relation=None):
+def output_reason(
+    spec: ScientificSpecV1, approval: PilotMetricApproval, units: dict[UUID, Unit],
+    rate_relation: RateUnitPin | None = None,
+) -> ReasonCode | None:
     """Check output identity before converting any finite candidate."""
     basis = evaluator_input_basis(spec)
     if spec.calculation.method == "rate:v1":
@@ -498,7 +525,7 @@ class AssayInputs:
             )
         )
 
-    def acquisition_ids(self):
+    def acquisition_ids(self) -> Select[tuple[UUID | None]]:
         """Select the acquisitions the results belong to."""
         column = self._base.c.acquisition_id
         return select(column).where(column.is_not(None)).distinct()
@@ -523,7 +550,10 @@ class AssayInputs:
         ).one()
         return int(results), int(size)
 
-    def exclude(self, approval, unavailable: set[UUID], log_incompatible=()) -> None:
+    def exclude(
+        self, approval: PilotMetricApproval, unavailable: set[UUID],
+        log_incompatible: tuple[UUID, ...] = (),
+    ) -> None:
         """Choose each result's primary resolver exclusion."""
         self._reason = eligibility(
             self._base, approval, unavailable, log_incompatible=log_incompatible

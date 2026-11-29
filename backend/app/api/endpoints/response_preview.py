@@ -6,6 +6,7 @@ from time import monotonic
 from uuid import UUID
 
 import anyio
+from anyio import to_thread
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
@@ -107,19 +108,21 @@ async def post_preview(
     body: ResponsePreviewRequest,
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
-):
+) -> ResponsePreview:
     """Evaluate an unsaved specification for one run without saving or publishing anything."""
     workspace_id = active_workspace(actor).id
-    job_id, stop = await anyio.to_thread.run_sync(
+    job_id, stop = await to_thread.run_sync(
         lambda: _admit(db, actor, experiment_id, body)
     )
     reason = await _await_outcome(request, db, workspace_id, job_id, stop)
     if reason != "prepared":
         raise preview_refusal(reason)
-    return await anyio.to_thread.run_sync(lambda: _release(db, actor, job_id, stop))
+    return await to_thread.run_sync(lambda: _release(db, actor, job_id, stop))
 
 
-def _admit(db: Session, actor: Principal, experiment_id: UUID, body: ResponsePreviewRequest):
+def _admit(
+    db: Session, actor: Principal, experiment_id: UUID, body: ResponsePreviewRequest
+) -> tuple[UUID, float]:
     with _bounded(db, lock_timeout_ms=ADMIT_LOCK_TIMEOUT_MS):
         preview = admit_preview(db, actor, experiment_id, body)
         remaining = (preview.deadline_at - database_now(db)).total_seconds()
@@ -145,12 +148,14 @@ def _release(db: Session, actor: Principal, job_id: UUID, stop: float) -> Respon
     return released
 
 
-def _cancel(db: Session, workspace_id: UUID, job_id: UUID) -> None:
+def _cancel(db: Session, workspace_id: UUID, job_id: UUID) -> bool:
     # A cancel that cannot be written in its budget leaves the job to its own deadline;
     # the caller still gets the refusal it was owed.
+    claimed = False
     with suppress(PreviewBusy), _bounded(db):
-        cancel_preview(db, workspace_id, job_id)
+        claimed = cancel_preview(db, workspace_id, job_id)
         db.commit()
+    return claimed
 
 
 async def _await_outcome(
@@ -167,18 +172,18 @@ async def _await_outcome(
     """
     while True:
         if await request.is_disconnected():
-            await anyio.to_thread.run_sync(lambda: _cancel(db, workspace_id, job_id))
+            await to_thread.run_sync(lambda: _cancel(db, workspace_id, job_id))
             return "preview_cancelled"
         try:
-            reason = await anyio.to_thread.run_sync(
+            reason = await to_thread.run_sync(
                 lambda: _read(db, lambda: preview_outcome(db, workspace_id, job_id))
             )
         except PreviewBusy:
-            await anyio.to_thread.run_sync(lambda: _cancel(db, workspace_id, job_id))
+            await to_thread.run_sync(lambda: _cancel(db, workspace_id, job_id))
             raise
         if reason is not None:
             return reason
         if monotonic() >= stop:
-            await anyio.to_thread.run_sync(lambda: _cancel(db, workspace_id, job_id))
-            return "preview_runtime_unavailable"
+            claimed = await to_thread.run_sync(lambda: _cancel(db, workspace_id, job_id))
+            return "preview_deadline_exceeded" if claimed else "preview_runtime_unavailable"
         await anyio.sleep(POLL_SECONDS)

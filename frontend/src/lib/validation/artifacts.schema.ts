@@ -12,11 +12,6 @@ import {
   PreparedSampleRoleSchema,
   PreparedStudySchema,
 } from './prepared-study.schema';
-import {
-  ProcessPhaseSchema,
-  RunComparisonMissingSeriesSchema,
-  RunEventSummarySchema,
-} from './runs.schema';
 import { SeriesQuerySchema, TableQuerySchema } from './scientific-queries.schema';
 import {
   ObservationOriginSchema,
@@ -303,6 +298,43 @@ const QueryRunContextSchema = z
     view: SeriesViewSchema,
   })
   .strict();
+
+const RunComparisonMissingSeriesSchema = z.object({
+  descriptor: SeriesDescriptorSchema.nullable(),
+  run_id: UuidSchema,
+  variable_name: z.string().min(1),
+  reason: z.enum([
+    'no_numeric_measurements',
+    'missing_anchor',
+    'missing_absolute_timestamps',
+    'ineligible_observations',
+  ]),
+});
+
+const RunEventSummarySchema = z.object({
+  id: z.string().min(1),
+  event_type: z.string().min(1),
+  event_ts_utc: z.string().nullable().optional(),
+  time_source: z.string().min(1),
+  description: z.string().nullable().optional(),
+  created_at: z.string(),
+  created_by: z.string().min(1).nullable().optional(),
+});
+
+/**
+ * Anchored by `start_time_hours` (elapsed) or `start_ts_utc` (wall clock); both are optional
+ * on the wire and readers fall back between them (`ProcessPhaseRead`).
+ */
+const ProcessPhaseSchema = z.object({
+  id: z.string().min(1),
+  run_id: z.string().min(1),
+  phase_type: z.string().min(1),
+  start_ts_utc: DatetimeSchema.nullable().optional(),
+  end_ts_utc: DatetimeSchema.nullable().optional(),
+  start_time_hours: z.number().finite().nullable().optional(),
+  end_time_hours: z.number().finite().nullable().optional(),
+  description: z.string().nullable().optional(),
+});
 
 /**
  * One retained source the saved series was parsed from. Only source-backed observations

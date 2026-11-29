@@ -1,9 +1,13 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { metricColumnParam, runsAPI } from '@/lib/api/endpoints/runs';
+import {
+  metricColumnParam,
+  runsAPI,
+  type RunSummaryEntry,
+  type RunSummaryResponse,
+} from '@/lib/api/endpoints/runs';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
-import type { RunSummaryEntry, RunSummaryResponse } from '@/lib/validation/run-summaries.schema';
 import { metricPreset } from '../lib/metric-presets';
 import type { MetricColumn } from '../lib/metric-columns';
 
@@ -41,7 +45,7 @@ export function useRunsSummary(
   useEffect(() => {
     controllerRef.current?.abort();
     if (!idKey) {
-      setState({ key: requestKey, response: { columns: [], runs: [] } });
+      setState({ key: requestKey, response: { sparkline_metric: null, columns: [], runs: [] } });
       return;
     }
     const controller = new AbortController();

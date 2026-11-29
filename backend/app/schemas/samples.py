@@ -7,12 +7,12 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.core.quality import MeasurementQuality
-from app.schemas.common import FiniteNumber, TimestampText
+from app.schemas.common import FiniteNumber, ResponseModel, TimestampText
 from app.schemas.series import ObservationOrigin, SeriesDescriptor
 
 
 
-class SampleRead(BaseModel):
+class SampleRead(ResponseModel):
     """Run-scoped sample record with time and source provenance."""
 
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
@@ -56,7 +56,7 @@ class SampleCreateRequest(BaseModel):
         return self
 
 
-class SampleListResponse(BaseModel):
+class SampleListResponse(ResponseModel):
     """Paginated sample list for a run."""
 
     samples: list[SampleRead]
@@ -67,18 +67,19 @@ class SampleListResponse(BaseModel):
     next_cursor: Optional[UUID] = None
 
 
-CanonicalStatus = Literal["converted", "no_canonical_unit", "unconvertible", "no_value"]
+CanonicalStatus = Literal["converted", "canonical_unit_missing", "unconvertible", "no_value"]
 """Why a result does or does not carry a value in its analyte's canonical unit.
 
-``no_canonical_unit`` means the analyte defines no ``default_unit_id`` and ``no_value``
-that the result is not numeric, so nothing was expected of either; ``unconvertible``
+``canonical_unit_missing`` means the analyte defines no ``default_unit_id``, and run reads
+withhold the result until it has one. ``no_value`` means the result is
+not numeric. Neither is a failed conversion; ``unconvertible``
 means one was expected and the stored value could not supply it, and only that is a
 defect. A write refuses an unconvertible unit outright, so ``unconvertible`` describes
 only rows written before revision ``unit_resolution_20260904_01``.
 """
 
 
-class AssayResultRead(BaseModel):
+class AssayResultRead(ResponseModel):
     """Offline assay result linked to sample and metric identity."""
 
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
@@ -128,7 +129,6 @@ class AssayResultCreateRequest(BaseModel):
     """Request body for one offline assay result; exactly one value field and one unit selector."""
 
     measurement_type_code: str = Field(..., min_length=1)
-    measurement_type_version: Optional[int] = Field(default=None, ge=1)
     unit_id: Optional[UUID] = None
     unit_symbol: Optional[str] = Field(default=None, min_length=1)
     value_numeric: Optional[FiniteNumber] = None
@@ -158,7 +158,7 @@ class AssayResultCreateRequest(BaseModel):
         return self
 
 
-class AssayResultListResponse(BaseModel):
+class AssayResultListResponse(ResponseModel):
     """Paginated assay result list."""
 
     assay_results: list[AssayResultRead]

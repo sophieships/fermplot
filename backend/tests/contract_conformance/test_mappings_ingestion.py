@@ -66,19 +66,19 @@ def test_mappings_ingestion(operation, ingestion_study, authed_client, ids):
     def valid(case):
         if operation.path == "/api/data/normalized":
             case.query = {**(case.query or {}), "run_id": identifiers["run_id"][0]}
-        check_case(case, client, prepare=prepare, known=_known(identifiers))
+        check_case(case, client, prepare=prepare, not_found=_missing_resource(identifiers))
 
     @settings
     @given(case=cases(operation, identifiers, missing=True, headers=headers))
     def missing(case):
         if operation.path == "/api/data/normalized":
             case.query = {**(case.query or {}), "run_id": identifiers["run_id"][1]}
-        check_case(case, client, prepare=prepare, known=_known(identifiers))
+        check_case(case, client, prepare=prepare, not_found=_missing_resource(identifiers))
 
     @settings
     @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
     def invalid(case):
-        check_case(case, client, invalid_body=True, prepare=prepare, known=_known(identifiers))
+        check_case(case, client, invalid_body=True, prepare=prepare, not_found=_missing_resource(identifiers))
 
     valid()
     if operation.path_parameters or operation.path == "/api/data/normalized":
@@ -88,19 +88,19 @@ def test_mappings_ingestion(operation, ingestion_study, authed_client, ids):
 
 
 MISSING_OPERATIONS = [op for op in OPERATIONS if op.path_parameters]
-MISSING_ISSUES = {
-    'GET /api/data-sources/{data_source_id}/metric-mappings': 1648,
-    'POST /api/ingestions/{data_source_id}/reprocess': 1649,
-    'GET /api/ingestions/{job_id}': 1642,
-    'POST /api/metric-mappings/{mapping_id}/confirm': 1650,
-    'GET /api/runs/{run_id}/ingestions': 1645,
-    'GET /api/runs/{run_id}/metric-mappings': 1647,
-    'POST /api/ingestions/{job_id}/retry': 1643,
-    'PATCH /api/metric-mappings/{mapping_id}': 1650,
+LOOKED_UP_FIRST = {
+    'GET /api/data-sources/{data_source_id}/metric-mappings',
+    'POST /api/ingestions/{data_source_id}/reprocess',
+    'GET /api/ingestions/{job_id}',
+    'POST /api/metric-mappings/{mapping_id}/confirm',
+    'GET /api/runs/{run_id}/ingestions',
+    'GET /api/runs/{run_id}/metric-mappings',
+    'POST /api/ingestions/{job_id}/retry',
+    'PATCH /api/metric-mappings/{mapping_id}',
 }
 
 
-def _known(identifiers):
+def _missing_resource(identifiers):
     def missing_resource(case, response):
         return (
             response.status_code == 404 and response.json() == {"detail": {"code": "not_found"}}
@@ -110,20 +110,10 @@ def _known(identifiers):
                      and (case.query or {}).get("run_id") != identifiers["run_id"][0]))
         )
 
-    def ingestion_conflict(case, response):
-        expected = {
-            "POST /api/ingestions/{job_id}/retry": "ingestion_not_retryable",
-            "POST /api/ingestions/{data_source_id}/reprocess": "ingestion_already_active",
-        }.get(operation_key(case.operation))
-        return (expected is not None and response.status_code == 409
-                and response.json().get("detail", {}).get("code") == expected)
-
-    return (("undeclared-status", missing_resource), ("undeclared-status", ingestion_conflict))
+    return missing_resource
 
 
-@pytest.mark.parametrize("operation", [registered(op, marks=pytest.mark.xfail(
-    strict=True, reason=f"#{MISSING_ISSUES[operation_key(op)]}: undeclared missing resource 404",
-) if operation_key(op) in MISSING_ISSUES else ()) for op in MISSING_OPERATIONS])
+@pytest.mark.parametrize("operation", [registered(op) for op in MISSING_OPERATIONS])
 def test_pin_missing_resource(operation, ingestion_study, authed_client, ids):
     study = ingestion_study
     identifiers = ids(study, run_id=study.run_id, metric_id=study.metric_id)
@@ -132,7 +122,9 @@ def test_pin_missing_resource(operation, ingestion_study, authed_client, ids):
     if operation.method in {"patch", "put"}:
         kwargs["body"] = {"kind": "run_zero"} if operation.method == "put" else {}
         kwargs["media_type"] = "application/json"
-    check_case(operation.Case(**kwargs), authed_client(study))
+    response = check_case(operation.Case(**kwargs), authed_client(study))
+    if operation_key(operation) in LOOKED_UP_FIRST:
+        assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
 
 
 def test_pin_quality_filter(ingestion_study, authed_client):
@@ -176,24 +168,26 @@ def test_pin_mapping_offset_overflow(path, parent, ingestion_study, authed_clien
     assert response.json()["detail"][0]["loc"] == ["query", "offset"]
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: completed ingestion retry 409; #1644")
 def test_pin_retry_completed(ingestion_study, authed_client):
     study = ingestion_study
-    check_case(schema["/api/ingestions/{job_id}/retry"]["post"].Case(
+    response = check_case(schema["/api/ingestions/{job_id}/retry"]["post"].Case(
         path_parameters={"job_id": str(study.job_id)},
         headers={**authorized_headers(study.actor), "Idempotency-Key": str(uuid4())},
     ), authed_client(study))
+    assert (response.status_code, response.json()) == (409, {"detail": {
+        "code": "ingestion_not_retryable", "job_id": str(study.job_id),
+        "message": "This ingestion job cannot be retried",
+    }})
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: normalized missing run 404; #1638")
 def test_pin_normalized_missing_run(ingestion_study, authed_client):
-    check_case(schema["/api/data/normalized"]["get"].Case(
+    response = check_case(schema["/api/data/normalized"]["get"].Case(
         query={"run_id": "00000000-0000-4000-8000-000000000099"},
         headers=authorized_headers(ingestion_study.actor),
     ), authed_client(ingestion_study))
+    assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: repeated reprocess 409; #1641")
 def test_pin_reprocess_active(ingestion_study, authed_client):
     study = ingestion_study
     client = authed_client(study)
@@ -203,7 +197,12 @@ def test_pin_reprocess_active(ingestion_study, authed_client):
     first = client.request(**case.as_transport_kwargs(base_url="http://testserver"))
     assert first.status_code == 202, first.text
     case.headers["Idempotency-Key"] = str(uuid4())
-    check_case(case, client)
+    response = check_case(case, client)
+    assert (response.status_code, response.json()) == (409, {"detail": {
+        "code": "ingestion_already_active", "data_source_id": str(study.data_source_id),
+        "job_id": first.json()["id"],
+        "message": "This data source already has active ingestion work",
+    }})
 
 
 def test_pin_ingestion_status_nul(ingestion_study, authed_client):

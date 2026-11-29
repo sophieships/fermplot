@@ -11,13 +11,18 @@ import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { type RunsListParams, runsAPI } from '@/lib/api/endpoints/runs';
+import {
+  type RunsListParams,
+  runsAPI,
+  type RunFacets,
+  type RunSummary,
+} from '@/lib/api/endpoints/runs';
 import { newIdempotencyKey } from '@/lib/api/idempotency';
 import { switchableDemoWorkspace } from '@/lib/demo-workspace';
 import { getApiErrorMessage, getErrorMessage, logError } from '@/lib/error-utils';
 import { formatCount } from '@/lib/format-number';
 import { readStored, writeStored } from '@/lib/storage';
-import { MAX_COMPARISON_RUNS, type RunFacets, type RunSummary } from '@/lib/validation/runs.schema';
+import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { ARCHIVE_NAMES_SHOWN, ArchiveRunsDialog } from './components/archive-runs-dialog';
 import { FilterChipBar } from './components/filter-chip-bar';

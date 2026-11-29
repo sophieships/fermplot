@@ -4,19 +4,19 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
-from datetime import datetime
 from time import monotonic
+from typing import cast
 from uuid import UUID
 
 import numpy as np
 from numpy.typing import NDArray
-from sqlalchemy import select, tuple_, update
+from sqlalchemy import Select, select, tuple_, update
 from sqlalchemy.orm import Session
 
 from app.core.ingestion_status import INGESTION_ACTIVE
-from app.core.digests import ASCII_COMPACT_FINITE, canonical_digest, sha256_hex
+from app.core.digests import READINESS_EVIDENCE, canonical_digest
 from app.models.domain import (
     CHANNEL_QUALITY_CODES,
     Acquisition,
@@ -83,26 +83,14 @@ _CHANNEL_EVIDENCE = (
 )
 
 
-def _readiness_evidence_value(value):
-    if isinstance(value, float) and not math.isfinite(value):
-        return {"float": str(value)}
-    if isinstance(value, bytes):
-        return {"bytes_sha256": sha256_hex(value), "length": len(value)}
-    if isinstance(value, (UUID, datetime)):
-        return str(value)
-    if isinstance(value, dict):
-        return {str(key): _readiness_evidence_value(item) for key, item in value.items()}
-    if isinstance(value, (tuple, list)):
-        return [_readiness_evidence_value(item) for item in value]
-    return value
-
-
 def readiness_digest(value: object) -> str:
     """Hash complete private evidence while exposing only its content identity."""
-    return canonical_digest(_readiness_evidence_value(value), ASCII_COMPACT_FINITE)
+    return canonical_digest(value, READINESS_EVIDENCE)
 
 
-def _stored(row) -> dict | None:
+def _stored(
+    row: Acquisition | AssayResult | DataSource | MetricMapping | UploadedFile | None,
+) -> dict[str, object] | None:
     if row is None:
         return None
     return {attribute.key: getattr(row, attribute.key) for attribute in row.__mapper__.column_attrs}
@@ -195,6 +183,11 @@ class AssayRecord(ReadinessRecord):
         return self.assay.unit_id
 
 
+type _ReadinessAssayColumns = tuple[
+    AssayResult, int, DataSource | None, UploadedFile | None, Acquisition | None, str | None,
+]
+
+
 class ReadinessInventory:
     """Classify a caller-owned coherent snapshot with bounded pages and source reads."""
 
@@ -205,7 +198,7 @@ class ReadinessInventory:
         plan: PilotCataloguePlan,
         *,
         deadline: float,
-    ):
+    ) -> None:
         self.db = db
         self.workspace_id = workspace_id
         self.deadline = deadline
@@ -334,7 +327,7 @@ class ReadinessInventory:
         return lineage
 
     def _points(
-        self, lineage: ChannelLineage, revision: int, positions
+        self, lineage: ChannelLineage, revision: int, positions: Iterable[int | np.intp]
     ) -> Iterator[PointRecord]:
         channel = lineage.stored.channel
         for position in positions:
@@ -412,9 +405,9 @@ class ReadinessInventory:
                     )
                     yield from self._points(lineage, revision, positions)
 
-    def assay_query(self):
+    def assay_query(self) -> Select[_ReadinessAssayColumns]:
         """Include every assay in the selected workspace, including projection aliases."""
-        return (
+        query = (
             select(
                 AssayResult,
                 Run.data_revision,
@@ -431,6 +424,7 @@ class ReadinessInventory:
             .outerjoin(Acquisition, Acquisition.id == AssayResult.acquisition_id)
             .where(Run.workspace_id == self.workspace_id)
         )
+        return cast(Select[_ReadinessAssayColumns], query)
 
     def records(
         self,
@@ -636,7 +630,9 @@ class ReadinessInventory:
         for run_id, (revision, observations) in pending.items():
             yield self._batch(run_id, revision, observations)
 
-    def _batch(self, run_id, revision, observations):
+    def _batch(
+        self, run_id: UUID, revision: int, observations: list[ObservationReadiness],
+    ) -> ReadinessBatch:
         return ReadinessBatch(
             schema_version=2,
             workspace_id=self.workspace_id,

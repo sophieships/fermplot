@@ -20,18 +20,13 @@ def missing_catalogue(case, response, missing_ids):
         return (case.path_parameters.get("unit_id") == missing_ids["unit_id"]
                 and detail == {"code": "unit_not_found"})
     if "metric_id" in (case.path_parameters or {}):
-        return case.path_parameters["metric_id"] == missing_ids["metric_id"] and detail == f"Metric type with id '{case.path_parameters['metric_id']}' not found"
+        return case.path_parameters["metric_id"] == missing_ids["metric_id"] and detail == {"code": "metric_not_found"}
     if "code" in (case.path_parameters or {}):
-        return case.path_parameters["code"] == missing_ids["code"] and detail == f"Metric with code '{case.path_parameters['code']}' not found"
+        return case.path_parameters["code"] == missing_ids["code"] and detail == {"code": "metric_not_found"}
     return False
 
 
-def _empty_slug(case, response):
-    return (operation_key(case.operation) == "POST /api/metrics" and response.status_code == 400
-            and response.json() == {"detail": "Cannot generate metric code: display_name produced an empty slug"})
-
-
-KNOWN = (("undeclared-status", missing_catalogue), ("body-schema", _empty_slug))
+KNOWN = (("undeclared-status", missing_catalogue),)
 
 
 def known_conditions(series_study, missing_ids):
@@ -45,7 +40,7 @@ def known_conditions(series_study, missing_ids):
         key = operation_key(case.operation)
         if key == "PUT /api/metrics/{code}" and response.status_code == 409:
             field = "default_unit_id"
-            expected = {"detail": "Concurrent metric update detected; please retry"}
+            expected = {"detail": {"code": "metric_catalog_conflict", "message": "Concurrent metric update detected; please retry"}}
         elif key == "PUT /api/units/{unit_id}" and response.status_code == 404:
             field = "base_unit_id"
             expected = {"detail": {"code": "base_unit_not_found"}}
@@ -60,30 +55,32 @@ def known_conditions(series_study, missing_ids):
     def duplicate_metric(case, response):
         if operation_key(case.operation) != "POST /api/metrics" or response.status_code != 409:
             return False
-        detail = response.json().get("detail", "")
+        detail = response.json().get("detail", {})
+        message = detail.get("message", "") if detail.get("code") == "metric_code_taken" else ""
         prefix, suffix = "Metric with code '", "' already exists"
-        if not detail.startswith(prefix) or not detail.endswith(suffix):
+        if not message.startswith(prefix) or not message.endswith(suffix):
             return False
         with Session(series_study.engine) as db:
-            return db.query(MeasurementType).filter_by(code=detail[len(prefix):-len(suffix)]).first() is not None
+            return db.query(MeasurementType).filter_by(code=message[len(prefix):-len(suffix)]).first() is not None
 
     def null_display_name(case, response):
         return (operation_key(case.operation) == "PUT /api/metrics/{code}" and response.status_code == 409
                 and isinstance(case.body, dict) and any(field in case.body and case.body[field] is None
                         for field in ("display_name", "is_timeseries"))
-                and response.json() == {"detail": "Concurrent metric update detected; please retry"})
+                and response.json() == {"detail": {"code": "metric_catalog_conflict", "message": "Concurrent metric update detected; please retry"}})
 
     def create_missing_unit(case, response):
         if (operation_key(case.operation) != "POST /api/metrics" or response.status_code != 409
                 or not isinstance(case.body, dict) or not case.body.get("default_unit_id")):
             return False
-        detail = response.json().get("detail", "")
+        detail = response.json().get("detail", {})
+        message = detail.get("message", "") if detail.get("code") == "metric_code_taken" else ""
         prefix, suffix = "Metric with code '", "' already exists"
-        if not detail.startswith(prefix) or not detail.endswith(suffix):
+        if not message.startswith(prefix) or not message.endswith(suffix):
             return False
         with Session(series_study.engine) as db:
             return (db.get(Unit, case.body["default_unit_id"]) is None
-                    and db.query(MeasurementType).filter_by(code=detail[len(prefix):-len(suffix)]).first() is None)
+                    and db.query(MeasurementType).filter_by(code=message[len(prefix):-len(suffix)]).first() is None)
 
     def numeric_overflow(case, response):
         return (operation_key(case.operation) in {"POST /api/metrics", "PUT /api/metrics/{code}"}

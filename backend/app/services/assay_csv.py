@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from typing import SupportsIndex, overload
 
 from app.core.assay_rows import ParsedAssayRow
 from app.core.numeric_cells import CellReading, read_cell
@@ -32,7 +33,7 @@ class AssayParseResult:
     original_columns: tuple[str, ...]
     checksum: str
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[ParsedAssayRow]:
         """Iterate rows for compatibility with row-oriented consumers."""
         return iter(self.rows)
 
@@ -40,7 +41,15 @@ class AssayParseResult:
         """Return the number of parsed assay result rows."""
         return len(self.rows)
 
-    def __getitem__(self, index):
+    @overload
+    def __getitem__(self, index: SupportsIndex) -> ParsedAssayRow: ...
+
+    @overload
+    def __getitem__(self, index: slice) -> tuple[ParsedAssayRow, ...]: ...
+
+    def __getitem__(
+        self, index: SupportsIndex | slice
+    ) -> ParsedAssayRow | tuple[ParsedAssayRow, ...]:
         """Return one row or row slice."""
         return self.rows[index]
 

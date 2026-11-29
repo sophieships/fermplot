@@ -12,7 +12,7 @@ import type {
   RunFacets,
   RunFacetsResponse,
   RunListItem,
-} from '@/lib/validation/runs.schema';
+} from '@/lib/api/endpoints/runs';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 vi.mock('@/lib/api/endpoints/analysis', () => ({ analysisAPI: { list: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/analysis')>);
@@ -55,6 +55,9 @@ function facetsResponse(fields: Partial<RunFacets>, total: number): RunFacetsRes
 
 function run(id: string, name: string): RunListItem {
   return {
+    origin_ts_utc: null,
+    origin_kind: null,
+    duration_hours: null,
     id,
     name,
     status: RunStatus.COMPLETED,

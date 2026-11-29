@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import func, select, text
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from app.core.authorization import workspace_not_found
@@ -254,7 +254,7 @@ def test_a_revoked_membership_publishes_nothing(series_study):
         ).is_active = False
         db.commit()
 
-    assert materialize(claim, series_study.engine) == "authorization_revoked"
+    assert materialize(claim, series_study.engine) == "authority_revoked"
     assert _request(series_study.engine, request_id).materialization_id is None
     with Session(series_study.engine) as db:
         assert db.query(ArtifactMaterialization).count() == 1
@@ -560,13 +560,12 @@ def test_the_version_a_request_names_is_the_only_one_it_can_publish_to(series_st
         )
         db.add(other)
         db.commit()
-        with pytest.raises(Exception) as error:
+        with pytest.raises(IntegrityError, match="request identity is immutable"):
             db.execute(
                 ArtifactMaterializationRequest.__table__.update()
                 .where(ArtifactMaterializationRequest.id == request_id)
                 .values(target_version_id=other.id)
             )
-        assert "immutable" in str(error.value)
         db.rollback()
 
 

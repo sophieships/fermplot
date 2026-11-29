@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from dataclasses import dataclass
+from typing import Literal, cast
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
@@ -107,18 +108,18 @@ def visible_board(
     return board
 
 
-def _authorship(row) -> str:
+def _authorship(row: Board | BoardItem) -> Literal["human", "agent"]:
     return "human" if row.principal_type == "user" else "agent"
 
 
-def _provenance(row, *, slot: bool) -> BoardTemplateProvenance | None:
+def _provenance(row: Board | BoardItem, *, slot: bool) -> BoardTemplateProvenance | None:
     if row.template_key is None:
         return None
     return BoardTemplateProvenance(
         key=row.template_key,
-        version=row.template_version,
-        hash=row.template_hash,
-        slot=row.template_slot if slot else None,
+        version=cast(int, row.template_version),
+        hash=cast(str, row.template_hash),
+        slot=cast(BoardItem, row).template_slot if slot else None,
     )
 
 

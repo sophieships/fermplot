@@ -169,7 +169,7 @@ describe('runsAPI.getConditional', () => {
     expect(result).toEqual({ notModified: true, etag: '"r7"' });
   });
 
-  it('validates a changed response and retains its ETag', async () => {
+  it('returns a changed response with its ETag', async () => {
     mockFetch.mockResolvedValueOnce(jsonResponse(runDetailResponse, { headers: { ETag: '"r8"' } }));
 
     const result = await runsAPI.getConditional(runAId, '"r7"');
@@ -330,22 +330,6 @@ describe('runsAPI.compare', () => {
     await expect(runsAPI.compare({ run_ids: ['run-a'] })).rejects.toThrow(ValidationError);
     expect(mockFetch).not.toHaveBeenCalled();
   });
-
-  it('validates comparison responses from the backend', async () => {
-    mockFetch.mockResolvedValueOnce(
-      jsonResponse({
-        ...comparisonResponse,
-        series: [
-          {
-            ...comparisonResponse.series[0],
-            values: [0.5, 0.6],
-          },
-        ],
-      })
-    );
-
-    await expect(runsAPI.compare({ run_ids: [runAId, runBId] })).rejects.toThrow(ValidationError);
-  });
 });
 
 describe('runsAPI.update', () => {
@@ -410,14 +394,6 @@ describe('runsAPI.update', () => {
     ).rejects.toThrow(ValidationError);
     expect(mockFetch).not.toHaveBeenCalled();
   });
-
-  it('rejects an answer that is not a run receipt', async () => {
-    mockFetch.mockResolvedValueOnce(jsonResponse(runDetailResponse));
-
-    await expect(runsAPI.update(runAId, { name: 'Renamed' }, 'ui-key')).rejects.toThrow(
-      ValidationError
-    );
-  });
 });
 
 describe('runsAPI.get', () => {
@@ -427,7 +403,7 @@ describe('runsAPI.get', () => {
     mockFetch.mockReset();
   });
 
-  it.each(['archived', 'draft'])('parses a run whose status is %s', async (status) => {
+  it.each(['archived', 'draft'])('returns a run whose status is %s', async (status) => {
     mockFetch.mockResolvedValueOnce(
       jsonResponse({
         ...runDetailResponse,
@@ -436,20 +412,6 @@ describe('runsAPI.get', () => {
     );
 
     await expect(runsAPI.get(runAId)).resolves.toMatchObject({ status });
-  });
-
-  it('exposes the wire `metadata` bag as run_metadata', async () => {
-    mockFetch.mockResolvedValueOnce(
-      jsonResponse({
-        ...runDetailResponse,
-        status: 'completed',
-        metadata: { site: 'Singapore MSAT', scale_l: 2.0 },
-      })
-    );
-
-    await expect(runsAPI.get(runAId)).resolves.toMatchObject({
-      run_metadata: { site: 'Singapore MSAT', scale_l: 2.0 },
-    });
   });
 });
 

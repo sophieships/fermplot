@@ -2,7 +2,6 @@ export const CORPUS_DETAILS = [
   ['program', 'Program'],
   ['site', 'Site'],
   ['scale_l', 'Scale (L)'],
-  ['organism', 'Organism'],
   ['product', 'Product'],
   ['campaign', 'Campaign'],
 ] as const;
@@ -14,7 +13,7 @@ export const OPTIONAL_DETAILS = [
   ['synthetic', 'Synthetic'],
 ] as const;
 
-// `run_metadata` is untyped JSON: anything not a non-blank string or a finite number is
+// Run `metadata` is untyped JSON: anything not a non-blank string or a finite number is
 // absent, not `[object Object]` or `NaN`.
 export function corpusValue(
   metadata: Record<string, unknown> | null | undefined,

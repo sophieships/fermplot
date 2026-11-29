@@ -2,22 +2,23 @@
 
 import json
 import operator
+from collections.abc import Sequence, Set
 from decimal import Decimal
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast as type_cast
 from uuid import UUID
 
-from pydantic import JsonValue, ValidationError
-from sqlalchemy import Text, and_, case, cast, func, select
+from pydantic import BaseModel, JsonValue, ValidationError
+from sqlalchemy import Result, Select, Text, and_, case, cast, func, select
 from sqlalchemy.dialects.postgresql import JSONPATH
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import InstrumentedAttribute, Session
+from sqlalchemy.sql.functions import Function
 
 from app.core.response_job_status import ResponseFailureCode
 from app.core.response_objective import ResponseObjective
 from app.core.study_limits import PLANNING_LIMITS, PREPARED_BYTES, RESPONSE_DEFINITIONS
 from app.kernel.refusals import RefusalKind
 from app.models.domain import (
-    ActivePilotCataloguePlan,
     AnalysisResult,
     ConditionAssignment,
     ExperimentDesignUnit,
@@ -25,16 +26,17 @@ from app.models.domain import (
     ExperimentResponseResult,
     ExperimentResponseSpecVersion,
     FactorDefinitionVersion,
-    PilotCatalogueRegistration,
     Job,
     ResponseJob,
     Run,
     ScientificInputManifest,
-    experiment_editable,
 )
+from app.schemas.experiment_design import ConditionKindInput
 from app.schemas.prepared_study import (
     MATRIX_CONTROL_FIELDS,
     MatrixResponseSort,
+    MatrixSort,
+    MatrixValueFilter,
     PreparedFactorColumn,
     PreparedTreatmentGroup,
     PreparedCell,
@@ -62,10 +64,9 @@ from app.services.experiments import visible_experiment
 from app.services.scientific_catalog import read_catalog_epoch
 from app.services.scientific_methods import REASON_OUTCOME, Outcome
 from app.services.response_dependencies import (
-    CurrentCellInputs, consumed_dependencies, current_response_dependencies,
-    matching_response_jobs, stale_reasons,
+    CurrentCellInputs, consumed_dependencies, matching_response_jobs,
+    prepared_refresh_dependencies, prepared_refresh_plan, stale_reasons,
 )
-from app.services.pilot_catalogue_plans import current_schema, plan_admission_refusal
 
 
 
@@ -83,32 +84,34 @@ class RetainedProjection:
     manifest_resolver: str | None = None
 
 
-def _decimal(value):
+def _decimal(value: Decimal | None) -> str | None:
     return None if value is None else format(value, "f")
 
 
-def _budget(payload) -> int:
+def _budget(payload: BaseModel) -> int:
     size = len(payload.model_dump_json().encode())
     if size > PREPARED_BYTES:
         raise ExperimentRefused("prepared_payload_too_large", RefusalKind.TOO_LARGE)
     return size
 
 
-def _bounded_rows(db, statement):
+def _bounded_rows[Columns: tuple[object, ...]](
+    db: Session, statement: Select[Columns],
+) -> Result[Columns]:
     projected = statement.subquery()
-    size = db.scalar(
+    size = db.execute(
         select(
             func.coalesce(
                 func.sum(func.octet_length(cast(func.to_jsonb(projected.table_valued()), Text))), 0
             )
         ).select_from(projected)
-    )
+    ).scalar_one()
     if size > PREPARED_BYTES:
         raise ExperimentRefused("prepared_payload_too_large", RefusalKind.TOO_LARGE)
     return db.execute(statement)
 
 
-def _spec(row) -> PreparedSpec:
+def _spec(row: ExperimentResponseSpecVersion) -> PreparedSpec:
     return PreparedSpec(
         id=row.id,
         response_id=row.response_id,
@@ -118,13 +121,17 @@ def _spec(row) -> PreparedSpec:
     )
 
 
-def _responses(db, workspace_id, experiment_id, selected):
+def _responses(
+    db: Session, workspace_id: UUID, experiment_id: UUID, selected: Sequence[UUID] | None,
+) -> tuple[int, list[PreparedResponse], dict[UUID, PreparedSpec]]:
     scope = (
         ExperimentResponseDefinition.workspace_id == workspace_id,
         ExperimentResponseDefinition.experiment_id == experiment_id,
         ExperimentResponseDefinition.retired_at.is_(None),
     )
-    total = db.scalar(select(func.count()).select_from(ExperimentResponseDefinition).where(*scope))
+    total = db.execute(
+        select(func.count()).select_from(ExperimentResponseDefinition).where(*scope)
+    ).scalar_one()
     query = select(ExperimentResponseDefinition).where(*scope)
     if selected is not None:
         query = query.where(ExperimentResponseDefinition.id.in_(selected))
@@ -162,7 +169,10 @@ def _responses(db, workspace_id, experiment_id, selected):
     return total, responses, by_response
 
 
-def _totals(db, query, workspace_id, experiment_id, response_total):
+def _totals[Columns: tuple[object, ...]](
+    db: Session, query: Select[Columns], workspace_id: UUID,
+    experiment_id: UUID, response_total: int,
+) -> PreparedTotals:
     cohort = query.subquery()
     columns = (cohort.c.membership, cohort.c.archived, cohort.c.sample_role, cohort.c.block_label)
     groups = [
@@ -178,7 +188,7 @@ def _totals(db, query, workspace_id, experiment_id, response_total):
     ]
     home = sum(group.count for group in groups if group.membership == "home")
     references = sum(group.count for group in groups if group.membership == "reference")
-    unexecuted = db.scalar(
+    unexecuted = db.execute(
         select(func.count())
         .select_from(ExperimentDesignUnit)
         .where(
@@ -187,7 +197,7 @@ def _totals(db, query, workspace_id, experiment_id, response_total):
             ExperimentDesignUnit.retired_at.is_(None),
             ExperimentDesignUnit.current_run_id.is_(None),
         )
-    )
+    ).scalar_one()
     return PreparedTotals(
         home_runs=home,
         references=references,
@@ -198,7 +208,9 @@ def _totals(db, query, workspace_id, experiment_id, response_total):
     )
 
 
-def _conditions(db, workspace_id, experiment_id, unit_ids):
+def _conditions(
+    db: Session, workspace_id: UUID, experiment_id: UUID, unit_ids: Sequence[UUID],
+) -> dict[UUID, list[PreparedCondition]]:
     assignment, version = ConditionAssignment, FactorDefinitionVersion
     query = (
         select(
@@ -246,13 +258,18 @@ def _conditions(db, workspace_id, experiment_id, unit_ids):
     return grouped
 
 
-def _project(context, key, fields):
+def _project(
+    context: InstrumentedAttribute[JsonValue], key: str, fields: Sequence[str],
+) -> Function[JsonValue]:
     return func.jsonb_build_object(
         *[item for field in fields for item in (field, context[key][field])]
     )
 
 
-def _retained(db, workspace_id, experiment_id, run_ids, response_ids):
+def _retained(
+    db: Session, workspace_id: UUID, experiment_id: UUID,
+    run_ids: Sequence[UUID], response_ids: Sequence[UUID],
+) -> dict[tuple[UUID, UUID], RetainedProjection]:
     pointer, manifest = ExperimentResponseResult, ScientificInputManifest
     context = manifest.context
     output_unit = func.jsonb_path_query_first(
@@ -353,7 +370,10 @@ def _retained(db, workspace_id, experiment_id, run_ids, response_ids):
     }
 
 
-def _jobs(db, workspace_id, experiment_id, run_ids, response_ids):
+def _jobs(
+    db: Session, workspace_id: UUID, experiment_id: UUID,
+    run_ids: Sequence[UUID], response_ids: Sequence[UUID],
+) -> dict[tuple[UUID, UUID], PreparedJob]:
     job = ResponseJob
     query = (
         select(
@@ -499,14 +519,18 @@ def current_value(cell: PreparedCell) -> float | None:
     return None
 
 
-def _condition(row: PreparedRun, version_id: UUID, kind: str | None):
+def _condition(
+    row: PreparedRun, version_id: UUID, kind: ConditionKindInput | None,
+) -> PreparedCondition | None:
     if row.unit is not None:
         return next((item for item in row.unit.conditions
                      if item.factor_version_id == version_id and item.kind == kind), None)
     return None
 
 
-def _column_value(row: PreparedRun, selector, selection: PreparedSelection):
+def _column_value(
+    row: PreparedRun, selector: MatrixSort | MatrixValueFilter, selection: PreparedSelection,
+) -> Decimal | str | None:
     if selector.kind == "factor":
         condition = _condition(row, selector.factor_version_id, selection.condition_kind)
         if condition is None:
@@ -542,7 +566,9 @@ def order_runs(rows: list[PreparedRun], selection: PreparedSelection) -> list[Pr
     return sorted(rows, key=lambda row: row.id)
 
 
-def _factor_columns(rows, selection):
+def _factor_columns(
+    rows: Sequence[PreparedRun], selection: PreparedSelection,
+) -> list[PreparedFactorColumn]:
     versions = {}
     if selection.condition_kind is not None:
         for row in rows:
@@ -563,7 +589,10 @@ def _factor_columns(rows, selection):
     return [versions[identity] for identity in identities]
 
 
-def _validate_columns(selection, columns, responses):
+def _validate_columns(
+    selection: PreparedSelection, columns: Sequence[PreparedFactorColumn],
+    responses: Sequence[PreparedResponse],
+) -> None:
     factor_ids = {column.factor_version_id: column for column in columns}
     response_ids = {response.id for response in responses}
     for operation, selector in (("sort", selection.sort), ("filter", selection.value_filter)):
@@ -581,25 +610,29 @@ def _validate_columns(selection, columns, responses):
         raise ExperimentRefused("matrix_sort_response_not_selected")
 
 
-def _decimal_identity(value: str):
+def _decimal_identity(value: str) -> list[int | str]:
     number = Decimal(value)
     if number.is_zero():
         return [0, "0", 0]
     sign, digits, exponent = number.as_tuple()
     coefficient = "".join(str(digit) for digit in digits)
     shortened = coefficient.rstrip("0")
-    return [sign, shortened, exponent + len(coefficient) - len(shortened)]
+    return [sign, shortened, type_cast(int, exponent) + len(coefficient) - len(shortened)]
 
 
-def _treatment_id(row, source, factor_universe):
-    assignments = [item for item in row.unit.conditions if item.kind == source] if row.unit else []
+def _treatment_id(
+    row: PreparedRun, source: ConditionKindInput | None, factor_universe: Set[UUID],
+) -> str:
+    unit = row.unit
+    assignments = [item for item in unit.conditions if item.kind == source] if unit else []
     if (not assignments or {item.factor_id for item in assignments} != factor_universe):
         key = {"condition_kind": source, "individual_run_id": str(row.id)}
     else:
+        unit = type_cast(PreparedUnit, unit)
         key = {
             "condition_kind": source, "membership": row.membership,
-            "sample_role": row.unit.sample_role, "design_role": row.unit.design_role,
-            "block_label": row.unit.block_label, "replicate_group": row.unit.replicate_group,
+            "sample_role": unit.sample_role, "design_role": unit.design_role,
+            "block_label": unit.block_label, "replicate_group": unit.replicate_group,
             "assignments": [{
                 "factor_id": str(item.factor_id), "factor_version_id": str(item.factor_version_id),
                 "value_numeric": (_decimal_identity(item.value_numeric)
@@ -691,32 +724,6 @@ def page_matrix(study: PreparedStudy) -> PreparedStudy:
 
 
 
-def _refresh_dependencies(
-    workspace_id, experiment, runs, responses, specs, epoch, plan, references,
-):
-    if (not experiment_editable(experiment.status) or plan is None
-            or plan.catalogue_epoch != epoch):
-        return {}
-    result = {}
-    for response in responses:
-        spec = specs[response.id]
-        if plan_admission_refusal(
-            plan.plan, spec=spec.spec,
-        ) is not None:
-            continue
-        for run in runs:
-            reference = references.get(run["id"]) if run["membership"] == "reference" else None
-            if run["archived"] or (reference is not None and reference.removed_at is not None):
-                continue
-            result[run["id"], response.id] = current_response_dependencies(
-                workspace_id=workspace_id, experiment_id=experiment.id, run_id=run["id"],
-                response_id=response.id, spec_version_id=spec.id, spec_digest=spec.spec_digest,
-                method=spec.spec.calculation.method, run_data_revision=run["data_revision"],
-                catalogue_epoch=epoch, plan_registration_id=plan.id, plan_digest=plan.plan_digest,
-            )
-    return result
-
-
 def prepare_study(
     db: Session,
     workspace_id: UUID,
@@ -749,17 +756,7 @@ def prepare_cohort(
     if selection.sort_response_id is not None and selection.sort_response_id not in response_ids:
         raise ExperimentRefused("matrix_sort_response_not_selected")
     epoch = read_catalog_epoch(db)
-    plan = db.execute(
-        select(PilotCatalogueRegistration.id, PilotCatalogueRegistration.plan_digest,
-               PilotCatalogueRegistration.catalogue_epoch, PilotCatalogueRegistration.plan)
-        .join(
-            ActivePilotCataloguePlan,
-            ActivePilotCataloguePlan.registration_id == PilotCatalogueRegistration.id,
-        )
-        .where(ActivePilotCataloguePlan.id == 1)
-    ).first()
-    if plan is not None and not current_schema(plan.plan):
-        plan = None
+    plan = prepared_refresh_plan(db)
     plan_id, plan_digest = (plan.id, plan.plan_digest) if plan is not None else (None, None)
     query, references = resolve_cohort(db, workspace_id, experiment_id, selection)
     totals = _totals(db, query, workspace_id, experiment_id, total_responses)
@@ -785,7 +782,7 @@ def prepare_cohort(
     )
     retained = _retained(db, workspace_id, experiment_id, run_ids, response_ids)
     jobs = _jobs(db, workspace_id, experiment_id, run_ids, response_ids)
-    dependencies = _refresh_dependencies(
+    dependencies = prepared_refresh_dependencies(
         workspace_id, experiment, run_rows, responses, active_specs, epoch, plan, references,
     )
     refresh_jobs = matching_response_jobs(db, workspace_id, experiment_id,

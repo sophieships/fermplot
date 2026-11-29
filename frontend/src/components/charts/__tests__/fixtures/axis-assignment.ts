@@ -1,5 +1,5 @@
 import type { AxisId, PlotLayout, PlotLayoutAxis } from '@/lib/validation/plot-layout.schema';
-import type { RunDataVariable } from '@/lib/validation/runs.schema';
+import type { RunDataVariable } from '@/lib/api/endpoints/runs';
 
 const NO_UNIT_KEY = '—';
 

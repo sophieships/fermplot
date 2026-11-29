@@ -59,4 +59,9 @@ def test_series_and_assays_stay_in_the_reported_unit(ingest_env, client):
         result["value_numeric"],
         result["canonical_status"],
         result["canonical_value_numeric"],
-    ) == ("mg/L", 250.0, "no_canonical_unit", None)
+    ) == ("mg/L", 250.0, "canonical_unit_missing", None)
+    assert data.json()["assay_results"] == []
+    assert [
+        (row["variable_name"], row["ineligibility_reason"], row["count"])
+        for row in data.json()["assay_eligibility_exclusions"]
+    ] == [("lysozyme_conc", "canonical_unit_missing", 1)]

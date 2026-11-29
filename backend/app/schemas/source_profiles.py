@@ -8,7 +8,7 @@ from pydantic import ConfigDict, Field, field_validator
 
 from app.core.timezone import validate_iana_timezone
 from app.schemas.channel_rules import ChannelRules
-from app.schemas.common import Closed, CommandReceiptRead, Digest, Revision
+from app.schemas.common import Closed, CommandReceiptRead, Digest, ResponseModel, Revision
 from app.schemas.experiments import Name
 from app.schemas.source_files import TIMEZONE_CHARS
 
@@ -100,7 +100,7 @@ class SourceProfileRead(SourceProfileSummary):
     revisions: list[SourceProfileRevisionEntry]
 
 
-class SourceProfilePage(Closed):
+class SourceProfilePage(Closed, ResponseModel):
     """One page of the workspace's source profiles with a stable scoped cursor."""
 
     schema_version: Literal[1] = 1

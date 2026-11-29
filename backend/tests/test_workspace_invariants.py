@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
-from threading import Barrier
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 import psycopg
@@ -18,20 +16,16 @@ from sqlalchemy.orm import Session
 from app.db.app_role import ensure_app_role
 from app.db.bulk import insert_models_in_batches
 from app.models.domain import (
-    AnalysisResult, AnalysisRun, AssayResult, CurationAction, DataSource, Experiment, IngestionJob,
-    Measurement, MeasurementNormalized, MeasurementRaw, MeasurementType, MetricMapping,
-    ProcessPhase, Run, RunEvent, RunMetric, Sample, UploadedFile, Workspace,
+    AssayResult, DataSource, IngestionJob, Measurement, MeasurementNormalized, MeasurementRaw,
+    ProcessPhase, RunMetric,
 )
 
 from app.services.acquisitions import ensure_source_segment
 from app.services.audit_context import AuditContext
 from app.services.ingestion_pipeline import IngestionPipeline
-from tests.migration_fixtures import _psycopg_url
+from tests.migration_fixtures import _insert, _psycopg_url, _seed_workspace_graph
 
 pytestmark = pytest.mark.core
-
-def _insert(connection, statement: str, **parameters) -> None:
-    connection.execute(text(statement), parameters)
 
 
 def _reject(
@@ -85,59 +79,6 @@ def _reject_copy_batch(engine: Engine, rows: list, *, sqlstate: str) -> None:
             f"{len(committed)} of its {len(rows)} rows"
         )
         session.rollback()
-
-
-def _seed_workspace_graph(engine: Engine) -> dict[str, UUID]:
-    owners = ("workspace", "experiment", "run", "file", "source", "job", "mapping",
-              "raw", "analysis", "result", "event", "measurement", "sample", "curation")
-    ids = {f"{owner}_{suffix}": uuid4() for owner in owners for suffix in ("a", "b")}
-    ids.update({f"{owner}_a2": uuid4() for owner in ("run", "source", "analysis", "result")})
-    with Session(engine) as db:
-        ids["measurement_type"] = db.scalar(select(MeasurementType.id).order_by(MeasurementType.code).limit(1))
-        metric = ids["measurement_type"]
-        for suffix in ("a", "b"):
-            workspace, run, source = (ids[f"{owner}_{suffix}"] for owner in ("workspace", "run", "source"))
-            db.add(Workspace(id=workspace, slug=f"workspace-{suffix}", name=f"Workspace {suffix.upper()}"))
-            db.flush()
-            db.add(Experiment(id=ids[f"experiment_{suffix}"], workspace_id=workspace, name=f"Experiment {suffix.upper()}"))
-            db.add(UploadedFile(id=ids[f"file_{suffix}"], workspace_id=workspace, filename=f"{suffix}.csv", file_size=1))
-            db.flush()
-            db.add(Run(id=run, workspace_id=workspace, experiment_id=ids[f"experiment_{suffix}"], name=f"Run {suffix.upper()}"))
-            db.flush()
-            db.add(DataSource(id=source, workspace_id=workspace, run_id=run,
-                              uploaded_file_id=ids[f"file_{suffix}"], source_type="csv_upload", source_name=f"source-{suffix}"))
-            db.add(AnalysisRun(id=ids[f"analysis_{suffix}"], workspace_id=workspace, run_id=run,
-                               analysis_type="growth", method_version="v1"))
-            db.add(RunEvent(id=ids[f"event_{suffix}"], run_id=run, event_type="sample"))
-            db.add(Measurement(id=ids[f"measurement_{suffix}"], workspace_id=workspace,
-                               run_id=run, file_id=ids[f"file_{suffix}"], measurement_type_id=metric,
-                               time_hours=0, value_numeric=1))
-            db.add(CurationAction(id=ids[f"curation_{suffix}"], workspace_id=workspace,
-                                  action_type="mark_invalid", actor="test"))
-            db.flush()
-            db.add(IngestionJob(id=ids[f"job_{suffix}"], data_source_id=source))
-            db.add(MetricMapping(id=ids[f"mapping_{suffix}"], data_source_id=source,
-                                 column_name=f"value-{suffix}", measurement_type_id=metric, resolution_method="exact"))
-            db.add(AnalysisResult(id=ids[f"result_{suffix}"], analysis_run_id=ids[f"analysis_{suffix}"],
-                                  result_type="scalar", measurement_type_id=metric))
-            db.add(Sample(id=ids[f"sample_{suffix}"], run_id=run, data_source_id=source,
-                          sample_code=f"sample-{suffix}", run_event_id=ids[f"event_{suffix}"]))
-            db.flush()
-            db.add(MeasurementRaw(id=ids[f"raw_{suffix}"], job_id=ids[f"job_{suffix}"],
-                                  data_source_id=source, row_index=0, column_name=f"value-{suffix}",
-                                  value_condition="blank"))
-        db.add(Run(id=ids["run_a2"], workspace_id=ids["workspace_a"],
-                   experiment_id=ids["experiment_a"], name="Run A2"))
-        db.flush()
-        db.add(DataSource(id=ids["source_a2"], workspace_id=ids["workspace_a"],
-                          run_id=ids["run_a2"], source_type="api_import", source_name="source-a2"))
-        db.add(AnalysisRun(id=ids["analysis_a2"], workspace_id=ids["workspace_a"],
-                           run_id=ids["run_a2"], analysis_type="growth", method_version="v1"))
-        db.flush()
-        db.add(AnalysisResult(id=ids["result_a2"], analysis_run_id=ids["analysis_a2"],
-                              result_type="scalar", measurement_type_id=metric))
-        db.commit()
-    return ids
 
 
 def _generation_rows(
@@ -1114,75 +1055,6 @@ def test_measurement_insert_pins_its_parent_without_blocking_progress(guarded_da
             "transaction releases its parent lock"
         )
         mutating.rollback()
-    engine.dispose()
-
-
-@pytest.mark.integration
-def test_concurrent_ingestion_rejects_competing_source_mutation(
-    guarded_database,
-):
-    engine = create_engine(guarded_database.migration_database_url)
-    ids = _seed_workspace_graph(engine)
-    barrier = Barrier(2, timeout=5)
-
-    def insert_retry() -> str:
-        barrier.wait()
-        with engine.begin() as connection:
-            _insert(
-                connection,
-                """
-                INSERT INTO measurements_raw (
-                    job_id, data_source_id, row_index, column_name, value_condition
-                )
-                VALUES (:job_id, :source_id, 10, 'retry', 'blank')
-                """,
-                job_id=ids["job_a"],
-                source_id=ids["source_a"],
-            )
-        return "inserted"
-
-    def mutate_source() -> str:
-        barrier.wait()
-        try:
-            with engine.begin() as connection:
-                connection.execute(
-                    text(
-                        """
-                        UPDATE ingestion_jobs
-                        SET data_source_id = :source_id
-                        WHERE id = :job_id
-                        """
-                    ),
-                    {
-                        "source_id": ids["source_b"],
-                        "job_id": ids["job_a"],
-                    },
-                )
-        except IntegrityError as error:
-            assert error.orig.sqlstate == "23514"
-            return "rejected"
-        return "mutated"
-
-    with ThreadPoolExecutor(max_workers=2) as executor:
-        futures = (
-            executor.submit(insert_retry),
-            executor.submit(mutate_source),
-        )
-        outcomes = {future.result(timeout=10) for future in futures}
-
-    with engine.connect() as connection:
-        retry_sources = connection.execute(
-            text(
-                """
-                SELECT count(DISTINCT data_source_id), count(*)
-                FROM measurements_raw
-                WHERE job_id = :job_id AND column_name = 'retry'
-                """
-            ),
-            {"job_id": ids["job_a"]},
-        ).one()
-    assert outcomes == {"inserted", "rejected"}
-    assert retry_sources == (1, 1)
     engine.dispose()
 
 

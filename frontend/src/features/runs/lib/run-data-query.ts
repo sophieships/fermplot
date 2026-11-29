@@ -20,6 +20,7 @@ export function runDataQueryKey(scopeKey: string, runId: string, selection: RunD
     {
       seriesRepresentation: SERIES_REPRESENTATION,
       catalog: selection.catalog ?? null,
+      release: selection.release ?? null,
       metrics: selection.metrics ? [...selection.metrics] : null,
       quality: selection.quality ?? null,
       startHours: selection.start_hours ?? null,

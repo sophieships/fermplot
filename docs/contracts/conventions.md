@@ -1,8 +1,9 @@
 # Engineering conventions
 
 Defaults for new backend code where no other contract decides: list pagination, service
-refusals, the study and revision vocabulary, and timestamp column defaults. Existing code
-that differs converts when a change touches it; nothing converts on its own.
+refusals, idempotency keys, the study and revision vocabulary, and timestamp column
+defaults. Existing code that differs converts when a change touches it; nothing converts
+on its own.
 
 ## List pagination (2026-09-11)
 
@@ -67,8 +68,9 @@ travel with it. `NotVisible` is the hidden-object `404 {"code": "not_found"}`.
 The API renders every `Refusal` in one handler, registered in `backend/app/main.py`. A
 route class or endpoint adds only the `Cache-Control: private, no-store` header, through
 `private_refusals()` in `backend/app/api/command_routes.py`; it never translates a
-refusal type. A refusal with no code answers its text as a plain-string `detail`, so a
-refusal of kind `invalid` always has a code (see "Unprocessable content").
+refusal type. A refusal with no code answers its text as a plain-string `detail`; only
+the `429` rate limit does. Every other refusal carries a code (see "Unprocessable
+content" and "Shared refusals").
 
 Parser input errors with a stable code and context subclass `CodedError` from the same
 module.
@@ -95,6 +97,30 @@ schema is one of the details it lists, or `UnprocessableContent` with a code non
 names. A code the route lists therefore validates only with the fields its details
 require. A code whose context fields differ by cause is listed once per set of fields,
 as `layout_profile_invalid` is in `backend/app/api/upload_options.py`.
+
+## Shared refusals (2026-11-26)
+
+A `403`, `404` or `409` always answers a coded `detail`. A route declares these statuses
+when a dependency it takes can answer them; `declare_shared_refusals` in
+`backend/app/api/command_routes.py` adds them from the dependency tree when `_openapi`
+builds the document:
+
+- `get_authorization_context` (every workspace route): `403` for a role that may not do
+  this, `404` for a workspace or object the caller cannot see, `409` for a request that
+  names no workspace;
+- `require_platform_admin`: `403 platform_admin_required`;
+- `require_idempotency_key` or `optional_idempotency_key` (every command): `409`, with
+  the optional `Retry-After` header that `command_busy` sets.
+
+Each declared status is the `Refused` body (`CodedRefusal`) beside any details the route
+declares itself. A route that lists its own refusals for one of these statuses keeps
+them, and the shared branch excludes the codes they name, as `validation_responses` does
+for `422`. A route that declares only a description for one of these statuses gets the
+shared body under that description.
+
+A route that takes none of these dependencies declares none of them; `/` and `/health`
+declare only `200` and `422`. Such a route that can answer one of these statuses declares
+it itself with `refusal_responses`.
 
 ## Amendment — 2026-11-08: NUL characters are refused at the request boundary
 
@@ -136,6 +162,49 @@ a part without a name, too many fields or files, or a part over its size limit. 
 multipart operation declares `MultipartParseError`, whose `detail` is FastAPI's text or
 one of Starlette's. A multipart body cut off inside a part is not this `400`; the route
 answers it as a missing or invalid field.
+
+## Idempotency keys (2026-11-22)
+
+A workspace command requires `Idempotency-Key` when a repeat of it could store what the
+first request did not: a second object, or a second change that neither a state check nor
+`If-Match` stops. Its route takes `require_idempotency_key` and answers
+`422 idempotency_key_required` without the header.
+Any other command takes `optional_idempotency_key`. When the header is absent,
+the scoped command runner mints a key, runs the command and writes its receipt as usual;
+nothing can replay that receipt, so a repeat is answered from the state it then finds.
+Every route that takes the key in either form refuses one outside the accepted pattern
+with `422 idempotency_key_invalid`.
+
+The route's dependency is the declaration; the HTTP method decides nothing. The OpenAPI
+document is built from it: the header is marked required on the routes that take
+`require_idempotency_key`, and each route's 422 names the key refusals it answers. A command
+creates an object when its handler can insert a row with a server-assigned identity that
+the client learns from the answer: a record, a version or revision, a queued job, an
+event, a phase, a sample, an assay result, a note, a curation action, a staged file, a
+batch. A command creates nothing when it changes or archives a row the request names,
+moves it through its states, sets values on rows that exist, or opens or closes the
+association of objects the request names. History, audit, receipt and snapshot rows that
+record such a change are not objects for this rule; the state check or `If-Match` stops a
+repeat from applying twice. A command that does both is a creating command.
+
+Three commands that create nothing require the key under the same rule. A metric mapping
+update is one: it records a changed metric as
+`manual`, and a repeat, which finds the metric already set, stores the method the request
+names. Clock-alignment declare and withdraw are the others: the request names the data
+source and not the alignment, so a late repeat of a declaration inserts a new alignment
+after a withdrawal, and a late repeat of a withdrawal removes a declaration made after
+it. A late repeat that writes the named row back to what the request sent, over a later
+edit, does not count; `If-Match` is the guard against that.
+
+Clients may send a key on any command, and the browser does.
+
+## Defaulted fields in OpenAPI responses
+
+A response field that the serializer always sends is required in OpenAPI, even when
+Pydantic supplies a default or the value can be null. Use `ResponseModel` for models
+with these fields. FastAPI uses the validation schema for request bodies, where
+defaulted fields can be omitted. A field the serializer can omit remains optional in
+the response schema.
 
 ## Numbers and timestamps in JSON request bodies (2026-11-22)
 

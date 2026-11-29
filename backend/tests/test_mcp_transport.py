@@ -56,8 +56,9 @@ def test_the_launcher_client_takes_no_proxy_or_certificate_from_the_environment(
     monkeypatch.setenv("HTTPS_PROXY", "http://proxy.example.test:3128")
     monkeypatch.setenv("SSL_CERT_FILE", "/nonexistent/corporate-ca.pem")
 
-    with pytest.raises(OSError):
+    with pytest.raises(FileNotFoundError) as error:
         httpx.Client(trust_env=True)
+    assert error.value.errno == 2
     with http_client(_settings(**{TIMEOUT_SECONDS: "7.5"})) as client:
         assert client.trust_env is False
         assert client.follow_redirects is False

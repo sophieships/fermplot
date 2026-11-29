@@ -5,7 +5,7 @@ from uuid import UUID
 
 from pydantic import Field
 
-from app.schemas.common import Closed, ClosedStrict, Digest
+from app.schemas.common import Closed, ClosedStrict, Digest, ResponseModel
 from app.schemas.rate_interval import RateInterval
 from app.schemas.response_input_discovery import ResponseInputStudy
 from app.schemas.retained_inputs import ScalarSnapshotContext, ScalarSourceEvidence
@@ -21,7 +21,7 @@ class ResponsePreviewRequest(Closed):
     spec: ScientificSpecV1
 
 
-class ResponsePreview(ClosedStrict):
+class ResponsePreview(ClosedStrict, ResponseModel):
     """Uncommitted scalar evidence with real input identities and no domain result IDs.
 
     Attributes:

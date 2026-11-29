@@ -1,11 +1,11 @@
 """The study effects read: the effects model of each response, fitted on read and never stored."""
 
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
 from pydantic import Field, model_validator
 
-from app.schemas.common import ClosedStrict, Digest, FiniteFloat, Revision
+from app.schemas.common import ClosedStrict, Digest, FiniteFloat, ResponseModel, Revision
 from app.schemas.retained_inputs import RetainedUnit
 from app.schemas.study_summary import CohortExclusion
 
@@ -107,7 +107,7 @@ class EffectsFit(ClosedStrict):
     largest_residual: EffectsUnit | None
 
 
-class EffectsRefusal(ClosedStrict):
+class EffectsRefusal(ClosedStrict, ResponseModel):
     """Why there is no number, with the unit, replicate group or term and levels that decided it."""
 
     reason: EffectsRefusalReason
@@ -118,14 +118,14 @@ class EffectsRefusal(ClosedStrict):
     levels: list[str | None] = Field(default_factory=list)
 
     @model_validator(mode="after")
-    def named_unit(self):
+    def named_unit(self) -> Self:
         """Name the unit whenever one decided the refusal."""
         if (self.unit_id is None) != (self.unit_name is None):
             raise ValueError("a refusal names the unit it identifies")
         return self
 
 
-class ResponseEffects(ClosedStrict):
+class ResponseEffects(ClosedStrict, ResponseModel):
     """One response's outcome: a fit, a refusal, or a fit withheld until its values are current.
 
     ``exclusions`` counts the runs that are not units or whose unit is left out of every
@@ -144,7 +144,7 @@ class ResponseEffects(ClosedStrict):
     withheld: WithheldReason | None = None
 
     @model_validator(mode="after")
-    def one_outcome(self):
+    def one_outcome(self) -> Self:
         """Carry exactly the detail the outcome names."""
         details = {"fitted": self.fit, "refused": self.refusal, "withheld": self.withheld}
         if [name for name, detail in details.items() if detail is not None] != [self.outcome]:

@@ -232,7 +232,7 @@ def remove_promoted_staged_copy(
 class _HashingWriter:
     """Write-through file wrapper that updates a hash as bytes stream to disk."""
 
-    def __init__(self, destination: IO[bytes], hasher: Sha256Stream, max_bytes: int):
+    def __init__(self, destination: IO[bytes], hasher: Sha256Stream, max_bytes: int) -> None:
         self._destination = destination
         self._hasher = hasher
         self._max_bytes = max_bytes

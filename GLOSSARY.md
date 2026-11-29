@@ -30,6 +30,16 @@ fermentation finished. **Archived** is a status, not a deletion: an archived run
 observations and its study home and accepts no new binding.
 Not: experiment, batch, trial.
 
+## Organism and strain
+
+An **organism** is what a run grew: one row of the global organism catalogue, platform
+data with a code, a scientific name and an identifier in the Taxonomy database of the
+National Center for Biotechnology Information (NCBI). Every row is a taxonomic species, and
+the identifier is what published data joins on. A **strain** is free text on a run that
+names the strain or cell line inside its organism, such as `K-12` or `CHO-K1`. A run has a
+strain only when it has an organism: CHO-K1 cells are the organism Cricetulus griseus with
+the strain `CHO-K1`.
+
 ## Observation
 
 One recorded value at one time on one run: a concentration, a temperature, a pH. An
@@ -101,6 +111,78 @@ A **sample** is material taken from a run at a time. An **assay result** is a va
 measured on a sample off-line, later. Assay results are observations on an assay
 acquisition.
 
+## Species and ingredient
+
+A **species** is a chemical a balance counts: glucose, ethanol, ammonium, carbon dioxide,
+biomass. A metric that reports an amount names the species it is an amount of. An
+**ingredient** is what a lab weighs out: glucose monohydrate, ammonium sulfate, yeast
+extract. An ingredient with a formula gives a counted species, a fixed number of moles per
+mole of ingredient: glucose monohydrate gives one glucose, ammonium sulfate gives two
+ammonium. An ingredient with no formula has carbon and nitrogen fractions instead. An
+ingredient nobody assays counts as used up.
+
+## Composition and degree of reduction
+
+The **composition** of a species or an ingredient is a formula with its charge and ash
+fraction or, for an ingredient with no formula such as yeast extract or a peptone, its
+**element fractions**: grams of carbon and of nitrogen per gram, as a certificate of
+analysis gives them. A formula is **molecular**, with whole-number counts and `·`, `*` or
+`.` before a part such as the water of a hydrate, or **empirical**, with decimal counts per
+carbon mole, as for biomass. The **ash fraction** is the share of dry mass the formula does
+not describe.
+
+The **degree of reduction** is the moles of electrons one mole gives up when it is oxidised
+to CO2, H2O, NH3, phosphate and sulfate: `4C + H - 2O - 3N + 5P + 6S - charge`, with K, Na,
+Mg, Ca and Cl counted by their fixed valence. A run whose nitrogen source is nitrate needs
+another reference. Element fractions, and a formula with any other element (Fe, Mn, Cu,
+Zn), have no electron content.
+
+## Solution and addition
+
+A **solution** is a liquid made up for a run, such as a batch medium, a feed, a base or an
+inoculum, with its composition written the way the lab writes it: "500 g/L glucose", "28 %
+w/w ammonia", "10 g/L yeast extract". A line of a solution can name another solution. An
+**addition** is a stated amount of a solution put into the vessel at a time: the batch
+medium, the inoculum, a bolus.
+
+## Calibration
+
+A **calibration** turns optical density into dry cell weight for one lab and one
+instrument.
+
+## Species balance and closure
+
+A **species balance** follows one species over an interval of a run in five **terms**:
+**start** and **end**, the amounts in the vessel at the two ends of the interval;
+**delivered**, what entered the vessel, such as feed, additions and oxygen from the gas;
+**withdrawn**, what left in samples; and **removed**, what left by another route, such as
+carbon dioxide in the off-gas.
+
+**Closure** is the check that a run's observations agree. For carbon, nitrogen, electrons
+or total mass, it is what stayed in the vessel and what left it (the end, withdrawn and
+removed terms) divided by what went in (the start and delivered terms), each species
+weighted by how much of the element a gram of it holds. For electrons, the oxygen taken up
+counts with what left, 4 mol of electrons per mole, and not with what went in. Near 1,
+nothing is missing and no measurement is far wrong; away from 1, a measurement is wrong or
+a by-product was not measured.
+
+## Broth, liquid and liquid fraction
+
+**Broth** is what a vessel holds except its gas: the liquid and the cells. **Liquid** is
+the cell-free part, what the supernatant of a centrifuged sample holds. A **liquid
+fraction** is the litres of liquid in one litre of broth, above 0 and at most 1; a
+concentration per litre of liquid times the liquid fraction is a concentration per litre
+of broth.
+
+## Working volume and gas hold-up
+
+The **working volume** is the volume of broth in a vessel. Its series declares where it
+comes from: a probe, a tared broth mass over a density, the controller's calculation, or a
+reconstruction from additions and withdrawals. The **gas hold-up** is the share of an
+aerated volume that is gas; it raises the level, so a gassed level is not a working
+volume.
+Not: level, fill volume.
+
 ## Study
 
 A planned set of runs compared under a design: factors, conditions, design units and the
@@ -126,7 +208,9 @@ sees one consistent run. Not: version, updated-at, ETag.
 
 A **command** is one requested change to a workspace's data, named by an **operation**
 such as `run.archive` and an **idempotency key**, a string the client makes once per
-intended change and sends again on every retry. A **receipt** is the durable record that
+intended change and sends again on every retry. A command that creates nothing, and whose
+repeat stores what the first attempt stored, may come without a key; the server mints
+one. A **receipt** is the durable record that
 the command was applied: what it produced and the data revision it left. Retrying a
 command returns its receipt. A command that is refused leaves no receipt.
 Not: mutation, request id, transaction.

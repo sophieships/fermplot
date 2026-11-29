@@ -33,7 +33,7 @@ def test_the_full_gate_runs_every_lane_main_validates_after_its_environment():
         "ci-backend-docstyle", "ci-backend-docs-validate", "ci-backend-unit", "ci-integration",
         "ci-docs", "ci-frontend-static",
         "ci-frontend-test", "ci-frontend-build", "lint-imports", "lint-session-commits",
-        "ci-scientific-versions",
+        "lint-string-refusals", "ci-scientific-versions",
     }
     assert order.index("backend-env") < order.index("ci-backend-docstyle")
     assert order.index("frontend-env") < order.index("ci-frontend-static") < order.index("ci-frontend-build")
@@ -184,7 +184,11 @@ with open(os.environ['CAPTURE'], 'a') as output:
         assert result.returncode == 0, result.stderr
         commands = [json.loads(line) for line in output.read_text().splitlines()]
         unit = next(c for c in commands if c['args'][:2] == ['run', 'pytest'])
-        args = unit['args']
+        args = [
+            expanded for arg in unit['args'] for expanded in (
+                (REPO_ROOT / "backend" / arg[1:]).read_text().splitlines() if arg.startswith("@") else [arg]
+            )
+        ]
         assert unit['database'] is None
         assert args[args.index("-m") + 1] == (
             "performance" if target == "ci-performance"

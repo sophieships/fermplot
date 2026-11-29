@@ -17,7 +17,6 @@ SNAPSHOT_FIELDS = (
     "valid_range_max",
     "quality_rules",
     "metadata_schema",
-    "molar_mass",
     "method",
     "basis",
     "wavelength",
@@ -30,6 +29,7 @@ SNAPSHOT_FIELDS = (
     "analysis_role",
     "quantity_kind",
     "species",
+    "reported_as",
 )
 
 

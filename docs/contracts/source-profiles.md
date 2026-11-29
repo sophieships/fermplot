@@ -265,8 +265,11 @@ example's bytes, lets an upload name it.
 
 ## Routes and permissions
 
-Every write needs workspace `technician` and an `Idempotency-Key`, and runs through
-`run_scoped_command`; every read but the library list needs `viewer`. No route is open to a
+Every write needs workspace `technician` and runs through `run_scoped_command`. Create,
+import, propose and channel-rule apply create a profile, a revision or a reprocess job and
+require an `Idempotency-Key`; retire, approve and reject change a row the request names
+and take the key when sent, and the runner mints it otherwise (`conventions.md`,
+"Idempotency keys"); every read but the library list needs `viewer`. No route is open to a
 delegated credential (`DENIED_OPERATIONS`). A profile or revision in another workspace is a
 generic `404` on every route. The list is paginated newest first per `conventions.md`; a
 profile read names its latest approved revision and, on each revision, how many data sources

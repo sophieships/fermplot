@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.api.command_routes import run_platform_command
 from app.api.invites import InviteEmail, invite_email, invite_response
+from app.api.refusals import coded_refusal, refusal_responses
 from app.core.authorization import require_platform_admin
 from app.core.demo_access import is_demo_address
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
@@ -368,7 +369,9 @@ def revoke_user_membership(
 @router.post(
     "/users/{user_id}/api-tokens/{token_id}/revoke",
     response_model=DelegatedCredentialSummary,
-    responses={404: {"description": "The account holds no credential with this id"}},
+    responses=refusal_responses(
+        404, "The account holds no credential with this id", coded_refusal("not_found")
+    ),
 )
 @limiter.limit(WRITE_LIMIT)
 def revoke_user_api_token(

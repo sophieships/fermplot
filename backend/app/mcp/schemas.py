@@ -1,8 +1,9 @@
 """Arguments the tools take that no API request model describes.
 
 Request bodies are the API's own models, imported from ``app.schemas`` where the tools are
-registered. What stays here is what the API reads as query parameters or path segments:
-the discovery filters, the draft key, the template key and the compare link's metric codes.
+registered. What stays here is what the API reads as query parameters, path segments or
+headers: the discovery filters, the study design page, the draft key, the study revision an
+edit names, the template key and the compare link's metric codes.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from pydantic import Field, model_validator
 from app.core.experiment_status import ExperimentStatus
 from app.core.listing import MAX_OFFSET
 from app.core.run_status import RunStatus
+from app.core.study_limits import PLANNING_LIMITS
 from app.kernel.wire import IDEMPOTENCY_KEY_PATTERN
 from app.schemas.artifacts import ARTIFACT_PAGE_MAX, ArtifactKindName, DataState
 from app.schemas.common import Closed
@@ -130,6 +132,35 @@ class ArtifactSearch(Closed):
         """
         if ARTIFACT_IDENTITIES & self.model_fields_set and len(self.model_fields_set) > 1:
             raise ValueError("artifact_id or materialization_id is given alone")
+        return self
+
+
+class StudyDesignSearch(Closed):
+    """One page of one part of a study's authored design."""
+
+    experiment_id: UUID = Field(description="The study, as find_experiments or a receipt names it.")
+    part: Literal["factors", "design-units", "conditions", "responses"]
+    include_retired: bool = Field(
+        default=False,
+        description="Also return retired factors, design units or responses; conditions "
+        "are always the current assignments.",
+    )
+    limit: int = Field(
+        default=50, ge=1, le=PLANNING_LIMITS["read_page"], description="Items per page."
+    )
+    offset: int = Field(
+        default=0, ge=0, le=MAX_OFFSET, description="Items to skip before this page."
+    )
+
+    @model_validator(mode="after")
+    def _retired_conditions(self) -> StudyDesignSearch:
+        """Refuse ``include_retired`` for conditions, whose read has no such filter.
+
+        Raises:
+            ValueError: include_retired is true for the conditions part.
+        """
+        if self.include_retired and self.part == "conditions":
+            raise ValueError("include_retired does not apply to conditions")
         return self
 
 

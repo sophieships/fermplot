@@ -86,3 +86,42 @@ def test_compare_runs_prunes_by_the_requested_metrics(
     assert len(series["times"]) == series["original_point_count"] == requested_count
     assert series["values"] == [10.0, 11.0, 12.0]
     assert excluded_code not in response.text
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("metrics", "message"),
+    [
+        (["glucose", ""], "metrics entries must not be blank"),
+        ([" "], "metrics entries must not be blank"),
+        ([], "metrics must include at least one metric when provided"),
+    ],
+)
+def test_compare_runs_refuses_a_blank_or_empty_metric_filter(
+    guarded_database,
+    monkeypatch: pytest.MonkeyPatch,
+    metrics: list[str],
+    message: str,
+):
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with Session(engine) as db:
+            seed_development(db)
+            db.commit()
+    finally:
+        engine.dispose()
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/runs/compare",
+            json={
+                "series_representation": "acquisition-v1",
+                "run_ids": [str(uuid4())],
+                "metrics": metrics,
+            },
+        )
+
+    assert response.status_code == 422, response.text
+    assert response.json() == {"detail": {"code": "invalid_metric_filter", "message": message}}

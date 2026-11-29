@@ -1,13 +1,14 @@
+import { fixtureRunSummaryFields } from '@/lib/validation/__tests__/series-fixtures';
 import { describe, expect, it } from 'vitest';
-import { RunSummarySchema } from '@/lib/validation/runs.schema';
+import type { RunSummary } from '@/lib/api/endpoints/runs';
 import { toRunView } from '../runs-view';
 import { RunStatus } from '@/lib/run-status';
 
-const BASE_SUMMARY = {
+const BASE_SUMMARY: RunSummary = {
+  ...fixtureRunSummaryFields,
   id: 'run-1',
   name: 'BPR-2024-001',
-  status: 'completed' as const,
-  catalog_fingerprint: 'a'.repeat(64),
+  status: 'completed',
   data_revision: '0',
   timezone: 'UTC',
   run_start_ts_utc: '2024-01-15T08:00:00Z',
@@ -18,8 +19,7 @@ const BASE_SUMMARY = {
 
 describe('toRunView', () => {
   it('maps valid summary to RunView', () => {
-    const summary = RunSummarySchema.parse(BASE_SUMMARY);
-    const view = toRunView(summary);
+    const view = toRunView(BASE_SUMMARY);
 
     expect(view.id).toBe('run-1');
     expect(view.name).toBe('BPR-2024-001');
@@ -32,14 +32,13 @@ describe('toRunView', () => {
   });
 
   it('maps nullish optional fields to undefined', () => {
-    const summary = RunSummarySchema.parse({
+    const view = toRunView({
       ...BASE_SUMMARY,
       timezone: null,
       run_start_ts_utc: null,
       run_end_ts_utc: null,
       experiment_id: null,
     });
-    const view = toRunView(summary);
 
     expect(view.timezone).toBeUndefined();
     expect(view.startTime).toBeUndefined();
@@ -48,9 +47,8 @@ describe('toRunView', () => {
   });
 
   it('returns undefined for startTime/endTime when date string is invalid', () => {
-    const summary = RunSummarySchema.parse(BASE_SUMMARY);
     const invalidSummary = {
-      ...summary,
+      ...BASE_SUMMARY,
       run_start_ts_utc: 'not-a-date',
       run_end_ts_utc: 'also-not-a-date',
     };
@@ -61,13 +59,8 @@ describe('toRunView', () => {
   });
 
   it('returns undefined for createdAt when date string is invalid', () => {
-    const summary = RunSummarySchema.parse(BASE_SUMMARY);
-    const view = toRunView({ ...summary, created_at: 'not-a-date' });
+    const view = toRunView({ ...BASE_SUMMARY, created_at: 'not-a-date' });
 
     expect(view.createdAt).toBeUndefined();
-  });
-
-  it('rejects invalid status values at schema level', () => {
-    expect(() => RunSummarySchema.parse({ ...BASE_SUMMARY, status: 'invalid-status' })).toThrow();
   });
 });

@@ -1,10 +1,12 @@
 """Fresh planned follow-ups preserving selected planned values and version semantics."""
 
+from typing import cast
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
+from pydantic import JsonValue
 from sqlalchemy import func, or_, select, null
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Query, Session
 
 from app.core.authorization import workspace_not_found
 from app.core.study_limits import PLANNING_LIMITS
@@ -28,11 +30,15 @@ from app.services.experiments import (
 )
 
 
-def check_duplicate_visibility(db, workspace_id, experiment_id, body):
+def check_duplicate_visibility(
+    db: Session, workspace_id: UUID, experiment_id: UUID, body: dict[str, JsonValue]
+) -> None:
     """Scope every requested source slot and optional owner before permission/replay."""
     visible_experiment(db, workspace_id, experiment_id)
     check_references(db, workspace_id, body)
-    identifiers = set(body.get("unit_ids") or []) | set(body.get("sample_role_overrides") or {})
+    unit_ids = cast(list[str] | None, body.get("unit_ids"))
+    role_overrides = cast(dict[str, str] | None, body.get("sample_role_overrides"))
+    identifiers = set(unit_ids or []) | set(role_overrides or {})
     if identifiers:
         count = (
             db.query(func.count(ExperimentDesignUnit.id))
@@ -47,7 +53,7 @@ def check_duplicate_visibility(db, workspace_id, experiment_id, body):
             raise workspace_not_found()
 
 
-def _bounded_rows(query, maximum):
+def _bounded_rows[T](query: Query[T], maximum: int) -> list[T]:
     output = []
     while True:
         page_size = min(200, maximum + 1 - len(output))

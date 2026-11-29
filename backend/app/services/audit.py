@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Mapping
-from contextlib import nullcontext
+from contextlib import AbstractContextManager, nullcontext
 from typing import Any
 from uuid import UUID
 
@@ -100,7 +100,7 @@ def audit_log_export_payload(log: AuditLog) -> dict[str, Any]:
     }
 
 
-def savepoint(db: Session):
+def savepoint(db: Session) -> AbstractContextManager[object]:
     """Open a savepoint on ``db``, or a no-op context for a test double without one."""
     return db.begin_nested() if hasattr(db, "begin_nested") else nullcontext()
 

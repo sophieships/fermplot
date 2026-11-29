@@ -2,9 +2,11 @@
 
 import json
 from decimal import Decimal
+from typing import NoReturn, cast
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
+from pydantic import JsonValue
 from sqlalchemy import func, null, tuple_
 from sqlalchemy.orm import Session
 
@@ -15,6 +17,7 @@ from app.models.domain import (
     ConditionAssignment,
     Experiment,
     ExperimentDesignUnit,
+    ExperimentResponseDefinition,
     FactorDefinition,
     FactorDefinitionVersion,
     Unit,
@@ -41,11 +44,16 @@ UNIT_FIELDS = (
 VERSION_FIELDS = ("name", "kind", "unit_id", "dimensionless", "levels")
 
 
-def _json_value(value):
+def _json_value(value: object) -> JsonValue:
     return json.loads(json.dumps(value, default=str))
 
 
-def _visible_rows(db: Session, model, workspace_id: UUID, experiment_id: UUID, ids: set[str]):
+type _DesignRow = ExperimentDesignUnit | ExperimentResponseDefinition | FactorDefinition
+
+
+def _visible_rows[T: _DesignRow](
+    db: Session, model: type[T], workspace_id: UUID, experiment_id: UUID, ids: set[str]
+) -> dict[str, T]:
     rows = (
         db.query(model)
         .filter(
@@ -87,7 +95,7 @@ def check_design_visibility(
         )
 
 
-def _batch_error(pointer: str, code: str, *, status: int = 422) -> None:
+def _batch_error(pointer: str, code: str, *, status: int = 422) -> NoReturn:
     raise HTTPException(
         status_code=status,
         detail={
@@ -126,7 +134,12 @@ def _latest_version(db: Session, factor_id: UUID) -> FactorDefinitionVersion:
 
 
 def _capacity(
-    db: Session, model, experiment: Experiment, added: int, retired: int, maximum: int
+    db: Session,
+    model: type[_DesignRow],
+    experiment: Experiment,
+    added: int,
+    retired: int,
+    maximum: int,
 ) -> None:
     current = (
         db.query(func.count(model.id))
@@ -161,6 +174,7 @@ def edit_factors(db: Session, context: CommandContext, experiment_id: UUID) -> C
     for index, item in enumerate(items):
         row = rows.get(item.get("id"))
         if item.get("retire"):
+            row = cast(FactorDefinition, row)
             if row.retired_at is None:
                 before[str(row.id)] = {"retired_at": None}
                 changes.append((row, None, None))
@@ -288,6 +302,7 @@ def edit_units(db: Session, context: CommandContext, experiment_id: UUID) -> Com
     for index, item in enumerate(items):
         row = rows.get(item.get("id"))
         if item.get("retire"):
+            row = cast(ExperimentDesignUnit, row)
             if row.retired_at is None:
                 if row.current_run_id is not None:
                     _batch_error(f"/units/{index}/id", "unit_bound", status=409)

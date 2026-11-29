@@ -41,6 +41,15 @@ def test_normalize_value_factor_only_conversion():
     assert normalize_value(500.0, milliliters, liters) == 0.5
 
 
+@pytest.mark.parametrize("missing", ["source", "target"])
+def test_normalize_value_passes_a_value_through_when_one_unit_is_missing(missing):
+    liters = _make_unit("L")
+    milliliters = _make_unit("mL", conversion_factor=Fraction(1, 1000), base_unit=liters)
+    source, target = (None, liters) if missing == "source" else (milliliters, None)
+
+    assert normalize_value(500.0, source, target) == 500.0
+
+
 def test_normalize_value_converts_a_root_value_to_a_derived_unit():
     celsius = _make_unit("°C")
     fahrenheit = _make_unit(

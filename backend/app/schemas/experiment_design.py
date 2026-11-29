@@ -1,6 +1,5 @@
 """Bounded factor, planned-unit and typed condition authoring contracts."""
 
-import re
 from decimal import Decimal, InvalidOperation
 from datetime import datetime
 from typing import Annotated, Literal
@@ -10,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, 
 from pydantic.experimental.missing_sentinel import MISSING
 
 from app.core.listing import OffsetPage
+from app.core.numeric_cells import PLAIN_DECIMAL
 from app.core.study_limits import PLANNING_LIMITS
 from app.schemas.experiments import LongText, Program
 
@@ -18,7 +18,30 @@ ConditionKindInput = Literal["planned", "recorded"]
 SampleRoleInput = Literal["treatment", "control", "blank"]
 DesignRoleInput = Literal["factorial", "center_point", "validation", "unspecified"]
 ReplicateKindInput = Literal["independent", "grouped", "unspecified"]
-_DECIMAL = re.compile(r"^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$")
+
+
+def stored_decimal(value: str | None, what: str) -> str | None:
+    """Return the fixed-point text of a decimal the NUMERIC(38, 18) columns store exactly.
+
+    Raises:
+        ValueError: The text is not a plain decimal, or it needs more than 38 digits or
+            18 fractional places; the message starts with ``what``.
+    """
+    if value is None:
+        return None
+    if not PLAIN_DECIMAL.fullmatch(value):
+        raise ValueError(f"{what} must be decimal strings")
+    try:
+        decimal = Decimal(value)
+    except InvalidOperation as exc:
+        raise ValueError("Invalid decimal") from exc
+    _, digits, exponent = decimal.as_tuple()
+    if not isinstance(exponent, int):
+        raise ValueError(f"{what} must be finite")
+    fractional = max(-exponent, 0)
+    if fractional > 18 or max(len(digits) + exponent, 0) + fractional > 38:
+        raise ValueError(f"{what} allow 38 digits and 18 fractional places")
+    return format(decimal, "f")
 
 
 class FactorUpsert(BaseModel):
@@ -56,7 +79,7 @@ class RetireDesignItem(BaseModel):
 
     @field_validator("retire", mode="before")
     @classmethod
-    def validate_explicit_retirement(cls, value):
+    def validate_explicit_retirement(cls, value: object) -> Literal[True]:
         """Require a JSON true boolean for an explicit retirement."""
         if value is not True:
             raise ValueError("Retirement requires true")
@@ -120,23 +143,7 @@ class ConditionValue(BaseModel):
     @classmethod
     def validate_decimal(cls, value: str | None) -> str | None:
         """Require finite decimal values without storage rounding or excess precision."""
-        if value is None:
-            return None
-        if not _DECIMAL.fullmatch(value):
-            raise ValueError("Numeric values must be decimal strings")
-        try:
-            decimal = Decimal(value)
-        except InvalidOperation as exc:
-            raise ValueError("Invalid decimal") from exc
-        if not decimal.is_finite():
-            raise ValueError("Numeric values must be finite")
-        digits = decimal.as_tuple().digits
-        exponent = decimal.as_tuple().exponent
-        fractional = max(-exponent, 0)
-        integer = max(len(digits) + exponent, 0)
-        if fractional > 18 or integer + fractional > 38:
-            raise ValueError("Numeric values allow 38 digits and 18 fractional places")
-        return format(decimal, "f")
+        return stored_decimal(value, "Numeric values")
 
     @model_validator(mode="after")
     def validate_value_and_provenance(self) -> "ConditionValue":
@@ -162,7 +169,7 @@ class ConditionClear(BaseModel):
 
     @field_validator("clear", mode="before")
     @classmethod
-    def validate_explicit_clear(cls, value):
+    def validate_explicit_clear(cls, value: object) -> Literal[True]:
         """Require a JSON true boolean for an explicit clear."""
         if value is not True:
             raise ValueError("Clearing requires true")

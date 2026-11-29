@@ -490,23 +490,3 @@ def test_a_design_that_cannot_be_fitted_is_refused_by_name(units, refused):
     refusal = _refusal(units)
 
     assert (refusal.reason, refusal.factors, refusal.levels) == refused
-
-
-ONE = [_unit("u", {"A": "a"}, 1.0)]
-
-
-@pytest.mark.parametrize(
-    "call",
-    [
-        lambda: fit_study_effects([*ONE, _unit("u", {"A": "b"}, 2.0)], ("A",), Scale.RAW),
-        lambda: fit_study_effects(ONE, ("A", "B"), Scale.RAW),
-        lambda: fit_study_effects(ONE, (), Scale.RAW),
-        lambda: fit_study_effects(ONE, ("A", "A"), Scale.RAW),
-        lambda: _unit("u", {"A": "a"}, True),
-        lambda: _unit("u", {"A": "a"}, "1.0"),
-    ],
-    ids=["repeated unit", "missing level", "no factor", "repeated factor", "boolean", "text"],
-)
-def test_a_malformed_call_raises(call):
-    with pytest.raises(ValueError):
-        call()

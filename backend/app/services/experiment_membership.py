@@ -26,7 +26,9 @@ from app.services.experiments import (
 )
 
 
-def _visible_runs(db: Session, workspace_id: UUID, run_ids: set[str], *, lock=False):
+def _visible_runs(
+    db: Session, workspace_id: UUID, run_ids: set[str], *, lock: bool = False
+) -> dict[str, Run]:
     query = db.query(Run).filter(Run.workspace_id == workspace_id, Run.id.in_(run_ids))
     if lock:
         query = query.order_by(Run.id).with_for_update()

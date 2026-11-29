@@ -1,9 +1,9 @@
 import type {
-  RunComparisonAlignmentMode,
   RunComparisonResponse,
   RunComparisonWarning,
   RunComparisonWarningCode,
-} from '@/lib/validation/runs.schema';
+} from '@/lib/api/endpoints/runs';
+import type { RunComparisonAlignmentMode } from '@/lib/validation/runs.schema';
 import { comparisonPlottedPointCount } from './comparison-chart-options';
 import { withRunNames } from './comparison-warnings';
 
@@ -74,7 +74,7 @@ function toCause(
   runNames: Map<string, string> | undefined,
   alignment: RunComparisonAlignmentMode
 ): ComparisonEmptyCause {
-  const runId = typeof warning.detail?.run_id === 'string' ? warning.detail.run_id : null;
+  const runId = typeof warning.detail.run_id === 'string' ? warning.detail.run_id : null;
   return {
     code: warning.code,
     label: comparisonWarningLabel(warning.code),

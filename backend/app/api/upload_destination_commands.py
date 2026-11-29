@@ -180,7 +180,7 @@ def queue_destination_upload(
         staged, destination=destination, idempotency_key=idempotency_key, if_match=if_match
     )
 
-    def handler(context):
+    def handler(context: CommandContext) -> CommandResult:
         nonlocal stored_path
         experiment = lock_destination(
             db,

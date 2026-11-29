@@ -58,7 +58,7 @@ const assayResultRead = {
   measurement_type_id: METRIC_ID,
   metric_code: 'glucose',
   metric_display_name: 'Glucose',
-  canonical_status: 'no_canonical_unit',
+  canonical_status: 'canonical_unit_missing',
   measurement_type_version: null,
   unit_id: null,
   unit_symbol: 'g/L',

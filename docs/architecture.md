@@ -27,8 +27,8 @@ This list adds the words the architecture itself needs and the ADRs use.
   key. The local MCP adapter acts as the user who issued its delegated credential. A
   principal becomes a member of a workspace with one **role**: viewer, technician,
   scientist or admin.
-- **Platform.** The part of the system no workspace owns: metrics, units, roles, settings
-  and user accounts. Platform data is global to the deployment.
+- **Platform.** The part of the system no workspace owns: metrics, units, organisms,
+  roles, settings and user accounts. Platform data is global to the deployment.
 - **Deployment.** One running copy of fermPlot with its own database. A deployment serves
   one organisation, and its workspaces are that organisation's teams.
 - **Layers.** An observation is stored three times: a **raw** row (what the file said), a
@@ -129,7 +129,7 @@ Decision: ADR-0001.
 
 ## Writes: the receipt
 
-Every workspace write carries an idempotency key. The server keeps one receipt per
+Every workspace receipt carries an idempotency key. The server keeps one receipt per
 workspace, principal, operation and key. The sequence below shows what the key buys.
 
 ```mermaid
@@ -149,7 +149,8 @@ sequenceDiagram
 - A retry with the same key and the same body returns the stored receipt and does no work.
 - The same key with a different body is refused. The client made two different changes
   under one key, which is a client bug the server must not guess around.
-- A write with no key is refused with `422 idempotency_key_required`.
+- A write that a retry could apply twice is refused without a key
+  (`422 idempotency_key_required`); for other writes the server mints one.
 - A refusal commits nothing and leaves no receipt. Only accepted writes have receipts.
 
 Decision: ADR-0001 and ADR-0002.
@@ -211,15 +212,7 @@ Decision: ADR-0002.
 
 ## Platform writes have their own runner
 
-Metrics, units, roles, settings and user accounts belong to no workspace, so the
-workspace runner cannot serve them: it has no workspace to lock or to own the receipt. A
-second, smaller runner does the same work without a receipt. It checks live platform admin
-authority, runs the handler, which stages the change and one audit row, and commits.
-
-Credential writes, such as sign-in and password reset, run on a third runner with the
-same bounded transaction and no authority check, receipt or idempotency key.
-
-Decision: ADR-0003.
+See [platform and credential writes](agents/write-path.md#platform-and-credential-writes).
 
 ## Observations live in three layers
 
@@ -366,9 +359,9 @@ Decision: ADR-0007.
 ## Frontend reads are client-side queries with one key factory
 
 The browser fetches through one HTTP client that attaches the workspace header and the
-session. Every read is a TanStack Query whose response is validated by a schema. A cache
-key that carries the run's `data_revision` comes from one factory function per resource,
-so the revision is a key segment built in one place.
+session. Every read is a TanStack Query whose response is typed from the OpenAPI document
+or validated by a schema. A cache key that carries the run's `data_revision` comes from one
+factory function per resource, so the revision is a key segment built in one place.
 Every write goes through one hook that mints the idempotency key, keeps it while the
 outcome is unknown, and invalidates the keys the command names. Server Components render
 the page shell and hold no workspace identity; the data path is client-side.

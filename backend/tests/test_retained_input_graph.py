@@ -60,26 +60,7 @@ def test_graph_requires_complete_contiguous_chunks_and_one_result(retained_graph
         ("source_count", 2),
         ("observed_count", 1),
     ):
-        with pytest.raises(IntegrityError, match="incomplete"):
-            with db.begin_nested():
-                manifest = ScientificInputManifest(
-                    id=uuid4(),
-                    workspace_id=rows["workspace"].id,
-                    run_id=rows["run"].id,
-                    schema_version=1,
-                    root_sha256="b" * 64,
-                    context={},
-                    observed_count=0,
-                    chunk_count=0,
-                    chunk_bytes=0,
-                    source_count=0,
-                )
-                setattr(manifest, column, value)
-                db.add(manifest)
-                db.flush()
-                db.execute(text("SET CONSTRAINTS retained_graph_complete IMMEDIATE"))
-    with pytest.raises(IntegrityError, match="exactly one result"):
-        with db.begin_nested():
+        with db.begin_nested() as savepoint:
             manifest = ScientificInputManifest(
                 id=uuid4(),
                 workspace_id=rows["workspace"].id,
@@ -92,40 +73,62 @@ def test_graph_requires_complete_contiguous_chunks_and_one_result(retained_graph
                 chunk_bytes=0,
                 source_count=0,
             )
+            setattr(manifest, column, value)
             db.add(manifest)
             db.flush()
-            db.add(
-                AnalysisRun(
-                    id=uuid4(),
-                    workspace_id=manifest.workspace_id,
-                    run_id=manifest.run_id,
-                    input_manifest_id=manifest.id,
-                    analysis_type="scientific_scalar",
-                    method_version="min:v1",
-                    status="completed",
-                )
+            with pytest.raises(IntegrityError, match="incomplete"):
+                db.execute(text("SET CONSTRAINTS retained_graph_complete IMMEDIATE"))
+            savepoint.rollback()
+    with db.begin_nested() as savepoint:
+        manifest = ScientificInputManifest(
+            id=uuid4(),
+            workspace_id=rows["workspace"].id,
+            run_id=rows["run"].id,
+            schema_version=1,
+            root_sha256="b" * 64,
+            context={},
+            observed_count=0,
+            chunk_count=0,
+            chunk_bytes=0,
+            source_count=0,
+        )
+        db.add(manifest)
+        db.flush()
+        db.add(
+            AnalysisRun(
+                id=uuid4(),
+                workspace_id=manifest.workspace_id,
+                run_id=manifest.run_id,
+                input_manifest_id=manifest.id,
+                analysis_type="scientific_scalar",
+                method_version="min:v1",
+                status="completed",
             )
-            db.flush()
+        )
+        db.flush()
+        with pytest.raises(IntegrityError, match="exactly one result"):
             db.execute(text("SET CONSTRAINTS retained_execution_result IMMEDIATE"))
+        savepoint.rollback()
 
 
 def test_published_graph_cannot_be_extended_or_truncated(retained_graph):
     db, rows = retained_graph
     manifest, _, _ = publish_graph(db, rows)
-    with pytest.raises(IntegrityError, match="atomically"):
-        with db.begin_nested():
-            db.add(
-                ScientificManifestChunk(
-                    manifest_id=manifest.id,
-                    workspace_id=manifest.workspace_id,
-                    ordinal=1,
-                    blob_id=rows["blob"].id,
-                    kind="observations",
-                    record_count=1,
-                    byte_length=rows["blob"].byte_length,
-                )
+    with db.begin_nested() as savepoint:
+        db.add(
+            ScientificManifestChunk(
+                manifest_id=manifest.id,
+                workspace_id=manifest.workspace_id,
+                ordinal=1,
+                blob_id=rows["blob"].id,
+                kind="observations",
+                record_count=1,
+                byte_length=rows["blob"].byte_length,
             )
+        )
+        with pytest.raises(IntegrityError, match="atomically"):
             db.flush()
+        savepoint.rollback()
     for table in (
         "analysis_results",
         "analysis_runs",
@@ -144,29 +147,35 @@ def test_sql_cannot_discard_charges_or_cross_workspace_blob_references(retained_
     for statement in (
         "UPDATE retained_storage_capacity SET reserved_bytes=0",
         "UPDATE scientific_storage_budgets SET accounted_bytes=0",
-        "UPDATE scientific_storage_reservations SET remaining_bytes=remaining_bytes+1",
     ):
-        with pytest.raises(IntegrityError):
-            with db.begin_nested():
-                db.execute(text(statement))
+        with db.begin_nested() as savepoint:
+            db.execute(text(statement))
+            with pytest.raises(IntegrityError):
                 db.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
+            savepoint.rollback()
+    with pytest.raises(IntegrityError, match="reservation transition"):
+        with db.begin_nested():
+            db.execute(text(
+                "UPDATE scientific_storage_reservations SET remaining_bytes=remaining_bytes+1"
+            ))
     foreign = Workspace(id=uuid4(), slug=str(uuid4()), name="Foreign retained workspace")
     db.add(foreign)
     db.flush()
-    with pytest.raises(IntegrityError):
-        with db.begin_nested():
-            db.add(
-                ScientificBlob(
-                    id=uuid4(),
-                    workspace_id=foreign.id,
-                    sha256="e" * 64,
-                    byte_length=2,
-                    storage_key="foreign/chunk",
-                    format_version=1,
-                    creating_reservation_id=rows["reservation"].id,
-                )
+    with db.begin_nested() as savepoint:
+        db.add(
+            ScientificBlob(
+                id=uuid4(),
+                workspace_id=foreign.id,
+                sha256="e" * 64,
+                byte_length=2,
+                storage_key="foreign/chunk",
+                format_version=1,
+                creating_reservation_id=rows["reservation"].id,
             )
+        )
+        with pytest.raises(IntegrityError):
             db.flush()
+        savepoint.rollback()
 
 
 def test_truth_pin_protects_only_consumed_metadata_and_requires_original(retained_graph):

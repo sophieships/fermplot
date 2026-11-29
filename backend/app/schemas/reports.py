@@ -8,7 +8,7 @@ from pydantic import Field, model_validator
 
 from app.models.domain import REPORT_ITEM_LIMIT
 from app.schemas.artifacts import TITLE_MAX, ArtifactAttribution, DataStateReason
-from app.schemas.common import Closed, CommandReceiptRead, Digest, Revision
+from app.schemas.common import Closed, CommandReceiptRead, Digest, ResponseModel, Revision
 from app.schemas.report_publication import CAPTION_MAX, PublicationLayout
 
 PUBLICATION_PAGE_MAX = 100
@@ -77,7 +77,7 @@ class ReportPublishRequest(Closed):
         return self
 
 
-class PublicationSourceStatus(Closed):
+class PublicationSourceStatus(Closed, ResponseModel):
     """Whether current science has moved past the edition, from bounded counters only."""
 
     source_state: SourceState
@@ -107,7 +107,7 @@ class ReportPublicationRead(Closed):
     source_status: PublicationSourceStatus
 
 
-class ReportPublicationDetail(Closed):
+class ReportPublicationDetail(Closed, ResponseModel):
     """One edition with its complete frozen manifest exactly as stored."""
 
     schema_version: Literal[1] = 1
@@ -115,7 +115,7 @@ class ReportPublicationDetail(Closed):
     manifest: dict
 
 
-class ReportPublicationPage(Closed):
+class ReportPublicationPage(Closed, ResponseModel):
     """One page of editions newest first with a stable scoped cursor."""
 
     schema_version: Literal[1] = 1

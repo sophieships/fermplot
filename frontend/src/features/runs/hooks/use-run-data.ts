@@ -8,14 +8,17 @@ import {
   type RunDataSelection,
   runDataQueryKey,
 } from '@/features/runs/lib/run-data-query';
-import { runsAPI } from '@/lib/api/endpoints/runs';
+import {
+  runsAPI,
+  type RunAssayResult,
+  type RunDataResponse,
+  type RunDataVariable,
+  type RunEligibilityExclusion,
+} from '@/lib/api/endpoints/runs';
 import { isAPIError } from '@/lib/api/errors';
 import { problemDetail } from '@/lib/api/problem';
 import type { DataRevision } from '@/lib/validation/common.schema';
-import type {
-  RunDataResponse, RunDataVariable, RunEligibilityExclusion,
-} from '@/lib/validation/runs.schema';
-import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
+import type { SampleRead } from '@/lib/validation/samples.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 const RevisionMismatchDetailSchema = z.object({
@@ -25,7 +28,7 @@ const RevisionMismatchDetailSchema = z.object({
 });
 
 export interface RunOverlayState {
-  results: AssayResultRead[];
+  results: RunAssayResult[];
   samples: SampleRead[];
   resultTotal: number;
   sampleTotal: number;
@@ -38,7 +41,7 @@ export interface UseRunDataResult {
   availableVariables: readonly RunDataVariable[];
   availableExclusions: readonly RunEligibilityExclusion[];
   availableAssayExclusions: readonly RunEligibilityExclusion[];
-  availableAssays: readonly AssayResultRead[];
+  availableAssays: readonly RunAssayResult[];
   overlay: RunOverlayState;
   loading: boolean;
   refreshing: boolean;
@@ -55,7 +58,7 @@ const NO_OVERLAY: RunOverlayState = {
   samplesTruncated: false,
 };
 
-function plottedAssays(dataset: RunDataResponse): AssayResultRead[] {
+function plottedAssays(dataset: RunDataResponse): RunAssayResult[] {
   return [...dataset.assay_results, ...dataset.assay_censored_results];
 }
 
@@ -67,7 +70,7 @@ export function useRunData(
   runId: string,
   dataRevision: DataRevision,
   params: Omit<RunDataSelection, 'rev'> = {},
-  onRevisionMismatch?: (dataRevision: DataRevision, catalogFingerprint?: string) => void
+  onRevisionMismatch?: (dataRevision?: DataRevision, catalogFingerprint?: string) => void
 ): UseRunDataResult {
   const { scopeKey } = useCurrentUser();
   const selection: RunDataSelection = {
@@ -81,7 +84,14 @@ export function useRunData(
     } catch (error) {
       if (isAPIError(error) && error.status === 409) {
         const mismatch = problemDetail(error.body, RevisionMismatchDetailSchema);
-        if (mismatch !== null) {
+        // Both identities the client sent are current, so the server release changed;
+        // only a fresh run detail record names the new one.
+        if (
+          mismatch?.current_data_revision === read.rev &&
+          mismatch.current_catalog_fingerprint === read.catalog
+        ) {
+          onRevisionMismatch?.();
+        } else if (mismatch !== null) {
           onRevisionMismatch?.(
             mismatch.current_data_revision as DataRevision,
             mismatch.current_catalog_fingerprint

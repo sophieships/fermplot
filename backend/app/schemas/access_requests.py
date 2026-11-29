@@ -8,6 +8,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.schemas.common import ResponseModel
 from app.core.emails import normalize_email
 from app.core.passwords import MAX_PASSWORD_LENGTH
 from app.schemas.users import UserRead
@@ -49,7 +50,7 @@ class AccessRequestSubmit(BaseModel):
         return value
 
 
-class AccessRequestReceived(BaseModel):
+class AccessRequestReceived(ResponseModel):
     """The one answer the public form ever gets."""
 
     status: Literal["received"] = "received"

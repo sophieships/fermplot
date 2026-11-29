@@ -6,7 +6,7 @@ import {
   fixtureOrigin,
   fixtureSeriesColumns,
 } from '@/lib/validation/__tests__/series-fixtures';
-import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
+import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import {
   type CohortPanel,
   cohortPanelFootnote,

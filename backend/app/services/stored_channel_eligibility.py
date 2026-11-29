@@ -32,12 +32,12 @@ class ChannelIneligibility:
         return self.reason
 
 
-def _astext(document, key: str) -> str | None:
+def _astext(document: object, key: str) -> str | None:
     value = document.get(key) if isinstance(document, dict) else None
     return value if value is None or isinstance(value, str) else str(value)
 
 
-def _is_number(document, key: str, number: int) -> bool:
+def _is_number(document: object, key: str, number: int) -> bool:
     value = document.get(key) if isinstance(document, dict) else None
     return type(value) in (int, float) and value == number
 

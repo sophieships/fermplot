@@ -4,10 +4,7 @@ import { useMemo } from 'react';
 import { useChartTheme } from '@/lib/chart-theme';
 import { numericExtent } from '@/lib/numeric-extent';
 import { summaryUnavailableLabel } from '../lib/summary-availability';
-import type {
-  RunSummaryUnavailableReason,
-  RunSummarySparkline,
-} from '@/lib/validation/run-summaries.schema';
+import type { RunSummaryUnavailableReason, RunSummarySparkline } from '@/lib/api/endpoints/runs';
 
 const WIDTH = 40;
 const HEIGHT = 16;
