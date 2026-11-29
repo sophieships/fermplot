@@ -185,7 +185,7 @@ export function comparisonSeriesCounts(
   }
   for (const series of comparison.series)
     add(series.run_id, series.variable_name, series.descriptor);
-  for (const excluded of comparison.quality_exclusions ?? [])
+  for (const excluded of comparison.quality_exclusions)
     add(excluded.run_id, excluded.variable_name, excluded.descriptor);
   for (const missing of comparison.missing_series)
     if (missing.descriptor) add(missing.run_id, missing.variable_name, missing.descriptor);

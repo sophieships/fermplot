@@ -44,6 +44,14 @@ vi.mock('@/providers/auth-provider', () => ({
 
 function run(overrides: Partial<RunDetail> = {}): RunDetail {
   return {
+    description: null,
+    server_release: null,
+    timezone: null,
+    run_start_ts_utc: null,
+    run_end_ts_utc: null,
+    duration_hours: null,
+    organism: null,
+    strain: null,
     id: runId,
     name: 'Run A',
     status: RunStatus.COMPLETED,

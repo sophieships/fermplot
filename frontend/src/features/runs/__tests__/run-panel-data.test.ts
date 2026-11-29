@@ -1,13 +1,14 @@
 import {
   fixtureDescriptor,
+  fixtureAssayReadFields,
   FIXTURE_ACQUISITION_ID,
   fixtureOrigin,
   fixtureRunReadFields,
 } from '@/lib/validation/__tests__/series-fixtures';
 import { describe, expect, it } from 'vitest';
 import { metricPanelLogOmissions } from '@/components/charts/metric-panel-option';
-import type { ProcessPhase, RunDataResponse, RunDataVariable } from '@/lib/api/endpoints/runs';
-import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
+import type { ProcessPhase, RunAssayResult, RunDataResponse, RunDataVariable } from '@/lib/api/endpoints/runs';
+import type { SampleRead } from '@/lib/validation/samples.schema';
 import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
 import { acquisitionTitleSuffixes, seriesColorSlots } from '@/lib/series-identity';
 import {
@@ -142,11 +143,12 @@ describe('variableChartSeries', () => {
 
 describe('assaySeriesForSnapshot', () => {
   const sample = { id: 's1', sample_time_hours: 6 } as SampleRead;
-  function result(overrides: Partial<AssayResultRead> = {}): AssayResultRead {
+  function result(overrides: Partial<RunAssayResult> = {}): RunAssayResult {
     const descriptor = fixtureDescriptor('run-1', { unit_symbol: 'g/L' });
     descriptor.acquisition.source_kind = 'assay';
     descriptor.acquisition.native_origin = { schema_version: 1, kind: 'sample_collection' };
     return {
+      ...fixtureAssayReadFields,
       id: 'result-1',
       sample_id: 's1',
       run_id: 'run-1',
@@ -191,7 +193,7 @@ describe('assaySeriesForSnapshot', () => {
   });
 
   it('counts the observations of an assay-only panel in its footnote', () => {
-    const footnotes = (results: AssayResultRead[]) =>
+    const footnotes = (results: RunAssayResult[]) =>
       buildRunMetricPanels(
         response({ variables: [] }),
         ['od_600'],
@@ -428,7 +430,7 @@ describe('manual assay entries (#1265)', () => {
     sampleId: string,
     value: number,
     method: string | null = null
-  ): AssayResultRead {
+  ): RunAssayResult {
     const descriptor = fixtureDescriptor('run-1', { unit_symbol: 'g/L', method });
     descriptor.acquisition.id = `323e4567-e89b-42d3-a456-4266141740${index}0`;
     descriptor.acquisition.source_kind = 'assay';
@@ -438,6 +440,7 @@ describe('manual assay entries (#1265)', () => {
       entry_id: ENTRY_IDS[index],
     };
     return {
+      ...fixtureAssayReadFields,
       id: ENTRY_IDS[index],
       sample_id: sampleId,
       run_id: 'run-1',

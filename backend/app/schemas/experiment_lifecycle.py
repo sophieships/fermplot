@@ -7,7 +7,7 @@ from uuid import UUID
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StrictBool, model_validator
 
 from app.core.listing import OffsetPage
-from app.schemas.common import Closed, Revision
+from app.schemas.common import Closed, ResponseModel, Revision
 from app.schemas.experiments import _trim
 from app.schemas.prepared_study import PreparedStudy
 
@@ -93,7 +93,7 @@ class CompletionSnapshotRead(BaseModel):
     created_at: datetime
 
 
-class CompletionUnavailableManifest(Closed):
+class CompletionUnavailableManifest(Closed, ResponseModel):
     """The original unavailable response manifest retained by R1 milestones."""
 
     schema_version: Literal[1] = 1
@@ -107,7 +107,7 @@ CompletionIncompleteReason = Literal[
 ]
 
 
-class CompletionPreparedManifest(Closed):
+class CompletionPreparedManifest(Closed, ResponseModel):
     """Complete frozen study context and exact retained outcomes at completion."""
 
     schema_version: Literal[2] = 2

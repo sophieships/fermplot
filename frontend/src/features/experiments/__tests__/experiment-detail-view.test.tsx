@@ -68,6 +68,10 @@ function experiment(overrides: Partial<ExperimentDetail> = {}): ExperimentDetail
 
 function run(index: number): RunListItem {
   return {
+    timezone: null,
+    origin_ts_utc: null,
+    origin_kind: null,
+    run_end_ts_utc: null,
     id: `run-${index}`,
     name: `Run ${index}`,
     status: RunStatus.COMPLETED,

@@ -5,7 +5,7 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
-from app.schemas.common import ClosedStrict, Digest, FiniteFloat, Revision
+from app.schemas.common import ClosedStrict, Digest, FiniteFloat, ResponseModel, Revision
 from app.schemas.retained_inputs import RetainedUnit
 from app.schemas.study_summary import CohortExclusion
 
@@ -107,7 +107,7 @@ class EffectsFit(ClosedStrict):
     largest_residual: EffectsUnit | None
 
 
-class EffectsRefusal(ClosedStrict):
+class EffectsRefusal(ClosedStrict, ResponseModel):
     """Why there is no number, with the unit, replicate group or term and levels that decided it."""
 
     reason: EffectsRefusalReason
@@ -125,7 +125,7 @@ class EffectsRefusal(ClosedStrict):
         return self
 
 
-class ResponseEffects(ClosedStrict):
+class ResponseEffects(ClosedStrict, ResponseModel):
     """One response's outcome: a fit, a refusal, or a fit withheld until its values are current.
 
     ``exclusions`` counts the runs that are not units or whose unit is left out of every

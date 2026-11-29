@@ -110,7 +110,15 @@ function titerSeries(view: SeriesDescriptor['view']): Series {
 }
 
 function event(id: string, eventType: string, at: string | null): RunEvents[number] {
-  return { id, event_type: eventType, event_ts_utc: at, time_source: 'manual', created_at: ORIGIN };
+  return {
+    id,
+    event_type: eventType,
+    event_ts_utc: at,
+    time_source: 'manual',
+    created_at: ORIGIN,
+    description: null,
+    created_by: null,
+  };
 }
 
 // An untimed `inoculation` listed first and the anchor stored as `Inoculation` two hours later.

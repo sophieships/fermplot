@@ -53,6 +53,15 @@ vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
 function run(hasData = true): RunDetail {
   return {
+    description: null,
+    server_release: null,
+    timezone: null,
+    run_start_ts_utc: null,
+    run_end_ts_utc: null,
+    duration_hours: null,
+    organism: null,
+    strain: null,
+    experiment_id: null,
     id: runId,
     name: 'Run A',
     status: hasData ? RunStatus.COMPLETED : RunStatus.DRAFT,

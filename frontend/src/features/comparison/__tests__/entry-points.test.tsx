@@ -139,6 +139,13 @@ describe('SelectionToolbar — Compare entry point', () => {
 
 function runSummary(overrides: Partial<RunListItem> = {}): RunListItem {
   return {
+    timezone: null,
+    origin_ts_utc: null,
+    origin_kind: null,
+    run_start_ts_utc: null,
+    run_end_ts_utc: null,
+    experiment_id: null,
+    duration_hours: null,
     id: 'run-1',
     experiment_name: null,
     name: 'Run A',
@@ -194,6 +201,10 @@ describe('Run detail Compare button', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(runsAPI.get).mockResolvedValue({
+      server_release: null,
+      duration_hours: null,
+      organism: null,
+      strain: null,
       id: 'run-42',
       name: 'Test Run',
       status: RunStatus.COMPLETED,
@@ -219,6 +230,10 @@ describe('Run detail Compare button', () => {
     const longExperimentId = 'experimentwithaverylongunbrokenidentifierthatmustnotwidenthepage';
     const longMetadataKey = 'sourcefilewithaverylongunbrokenmetadatakeythatmustwraponnarrowscreens';
     vi.mocked(runsAPI.get).mockResolvedValue({
+      server_release: null,
+      duration_hours: null,
+      organism: null,
+      strain: null,
       id: 'run-42',
       name: longRunName,
       status: RunStatus.COMPLETED,

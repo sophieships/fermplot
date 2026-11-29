@@ -1,13 +1,14 @@
 import {
   fixtureRunReadFields,
+  fixtureAssayReadFields,
   fixtureDescriptor,
   FIXTURE_ACQUISITION_ID,
   fixtureOrigin,
 } from '@/lib/validation/__tests__/series-fixtures';
 import { describe, expect, it } from 'vitest';
 import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
-import type { RunDataResponse } from '@/lib/api/endpoints/runs';
-import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
+import type { RunAssayResult, RunDataResponse } from '@/lib/api/endpoints/runs';
+import type { SampleRead } from '@/lib/validation/samples.schema';
 import { defaultAxisAssignment } from './fixtures/axis-assignment';
 import type { AxisId } from '@/lib/validation/plot-layout.schema';
 import type { YAxisScale } from '../metric-panel-option';
@@ -51,6 +52,7 @@ const runData: RunDataResponse = {
       variable_name: 'OD600',
       variable_display_name: 'OD600',
       unit: 'AU',
+      terminal_gap_reason: null,
       times: [0, 2],
       values: [0.1, 0.8],
       qualities: ['good', 'good'],
@@ -81,8 +83,9 @@ function makeSample(overrides: Partial<SampleRead> = {}): SampleRead {
   };
 }
 
-function makeAssay(overrides: Partial<AssayResultRead> = {}): AssayResultRead {
+function makeAssay(overrides: Partial<RunAssayResult> = {}): RunAssayResult {
   return {
+    ...fixtureAssayReadFields,
     acquisition_id: FIXTURE_ACQUISITION_ID,
     acquisition_source_segment_id: null,
     observation_origin: fixtureOrigin(),
@@ -104,7 +107,7 @@ function makeAssay(overrides: Partial<AssayResultRead> = {}): AssayResultRead {
   };
 }
 
-function explicitLayout(results: AssayResultRead[], samples: SampleRead[]) {
+function explicitLayout(results: RunAssayResult[], samples: SampleRead[]) {
   const groups = assaySeriesForSnapshot(results, samples).series;
   return {
     axes: [
@@ -144,6 +147,7 @@ describe('run time-series chart options', () => {
           median_interval_hours: 2,
           gap_after: [false, false],
           gap_reasons: [null, null],
+          terminal_gap_reason: null,
           original_point_count: 2,
           downsampled: false,
         },
@@ -288,7 +292,7 @@ describe('assay scatter overlay', () => {
     ).toEqual(['unconvertible']);
   });
 
-  it.each<[string, AssayResultRead, SampleRead]>([
+  it.each<[string, RunAssayResult, SampleRead]>([
     [
       'nonnumeric',
       makeAssay({

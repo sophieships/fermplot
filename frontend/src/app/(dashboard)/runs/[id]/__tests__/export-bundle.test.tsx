@@ -56,6 +56,15 @@ vi.mock('@/features/runs/lib/export', async (importOriginal) => ({
 
 function run(): RunDetail {
   return {
+    description: null,
+    server_release: null,
+    timezone: null,
+    run_start_ts_utc: null,
+    run_end_ts_utc: null,
+    duration_hours: null,
+    organism: null,
+    strain: null,
+    experiment_id: null,
     id: runId,
     name: 'Run A',
     status: RunStatus.COMPLETED,

@@ -5,6 +5,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.schemas.common import ResponseModel
 from app.api.command_routes import run_platform_command
 
 from app.core.auth import require_auth
@@ -21,7 +22,7 @@ from app.services.audit_context import AuditContext
 router = APIRouter()
 
 
-class SettingResponse(BaseModel):
+class SettingResponse(ResponseModel):
     """Response model for a single setting."""
 
     key: str

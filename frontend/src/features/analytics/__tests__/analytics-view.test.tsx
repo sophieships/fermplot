@@ -55,6 +55,9 @@ function facetsResponse(fields: Partial<RunFacets>, total: number): RunFacetsRes
 
 function run(id: string, name: string): RunListItem {
   return {
+    origin_ts_utc: null,
+    origin_kind: null,
+    duration_hours: null,
     id,
     name,
     status: RunStatus.COMPLETED,

@@ -49,7 +49,7 @@ function Outcome({ suggestion }: { suggestion: GrowthSuggestion }): React.ReactE
     return <p className="text-sm text-muted-foreground">More than one biomass metric</p>;
   }
   if (suggestion.outcome === 'series_choice_required') {
-    const series = (suggestion.candidates ?? []).flatMap((candidate) =>
+    const series = suggestion.candidates.flatMap((candidate) =>
       candidate.acquisition ? [{ acquisition: candidate.acquisition, unit: candidate.unit }] : []
     );
     const suffixes = acquisitionTitleSuffixes(series.map(({ acquisition }) => acquisition));

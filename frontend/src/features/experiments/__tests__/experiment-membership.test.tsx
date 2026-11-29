@@ -48,6 +48,12 @@ const experiment: ExperimentDetail = experimentFixture({
 });
 function run(index = 1): RunListItem {
   return {
+    timezone: null,
+    origin_ts_utc: null,
+    origin_kind: null,
+    run_start_ts_utc: null,
+    run_end_ts_utc: null,
+    duration_hours: null,
     id: runId(index),
     name: `Execution ${index}`,
     status: RunStatus.RUNNING,

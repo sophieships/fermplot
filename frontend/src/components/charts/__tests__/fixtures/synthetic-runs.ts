@@ -21,10 +21,12 @@ function continuous(
     | 'qualities'
     | 'original_point_count'
     | 'downsampled'
+    | 'terminal_gap_reason'
   >
 ): RunDataVariable {
   return {
     ...variable,
+    terminal_gap_reason: null,
     qualities: variable.times.map(() => 'good'),
     median_interval_hours: 1,
     gap_after: variable.times.map(() => false),
@@ -146,6 +148,7 @@ export const sixUnitRun: RunDataResponse = {
   variables: [
     ...fourUnitRun.variables.map((variable) => ({
       ...variable,
+    terminal_gap_reason: null,
       times: hours(3),
       values: variable.variable_name === 'pH' ? [7, 6.9, 6.8] : variable.values.slice(0, 3),
       observation_origins: hours(3).map((_, index) => fixtureOrigin(index)),

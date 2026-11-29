@@ -23,6 +23,15 @@ function comparison(overrides: Partial<RunComparisonResponse> = {}): RunComparis
       run_ids: payload.series.map((series) => series.run_id),
       alignment: 'relative',
       max_points_per_series: 250,
+      series_representation: 'acquisition-v1',
+      compatibility_mode: 'warn',
+      expected_revisions: null,
+      expected_catalog_fingerprint: null,
+      event_anchor: null,
+      metrics: null,
+      phase_filter: null,
+      quality: null,
+      requested_unit: null,
     },
     runs: payload.series.map((series) => ({ id: series.run_id, name: series.run_id })),
     metrics: [],
@@ -173,7 +182,13 @@ describe('save evidence from Compare', () => {
       runNames: new Map([[payload.series[0].run_id, 'ECP101-U01']]),
       comparison: comparison({
         metrics: [
-          { variable_name: 'ph', variable_display_name: 'pH', units: ['pH'], run_ids: [] },
+          {
+            variable_name: 'ph',
+            variable_display_name: 'pH',
+            units: ['pH'],
+            run_ids: [],
+            measurement_category: null,
+          },
         ],
         missing_series: [
           {
@@ -183,7 +198,7 @@ describe('save evidence from Compare', () => {
             reason: 'no_numeric_measurements',
           },
         ],
-      } as Partial<RunComparisonResponse>),
+      }),
     }));
     expect(refusals[0]).toContain('pH on ECP101-U01');
     expect(refusals[0]).toContain('no resolved metric identity');
@@ -207,7 +222,7 @@ describe('save evidence from Compare', () => {
             reason: 'no_numeric_measurements',
           },
         ],
-      } as Partial<RunComparisonResponse>),
+      }),
     }));
     expect(refusals).toEqual([]);
     const built = buildArtifactSpec(draft);
@@ -234,11 +249,12 @@ describe('save evidence from Compare', () => {
     const { draft, refusals } = compareEvidenceDraft(selection({
       comparison: comparison({
         request: {
+          ...comparison().request,
           run_ids: payload.series.map((series) => series.run_id),
           alignment: 'relative',
           max_points_per_series: 8000,
         },
-      } as Partial<RunComparisonResponse>),
+      }),
     }));
     expect(refusals).toHaveLength(1);
     expect(refusals[0]).toContain('at most 8000 points per series');

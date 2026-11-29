@@ -8,7 +8,14 @@ from pydantic import Field, model_validator
 
 from app.core.quality import MeasurementQuality
 from app.schemas._series_coordinates import validate_series_coordinates
-from app.schemas.common import Closed, CommandReceiptRead, Digest, FiniteFloat, Revision
+from app.schemas.common import (
+    Closed,
+    CommandReceiptRead,
+    Digest,
+    FiniteFloat,
+    ResponseModel,
+    Revision,
+)
 from app.schemas.prepared_study import MATRIX_CONTROL_FIELDS, PreparedStudy, SampleRole
 from app.schemas.runs import ProcessPhaseRead, RunEventSummary
 from app.schemas.scientific_queries import (
@@ -74,7 +81,7 @@ class TextNode(Closed):
     value: str = Field(min_length=1, max_length=2000)
 
 
-class EmphasisNode(Closed):
+class EmphasisNode(Closed, ResponseModel):
     """Emphasised literal text, rendered as emphasis or strong emphasis."""
 
     type: Literal["emphasis"]
@@ -89,7 +96,7 @@ class CodeNode(Closed):
     value: str = Field(min_length=1, max_length=2000)
 
 
-class CitationNode(Closed):
+class CitationNode(Closed, ResponseModel):
     """A citation to one frozen materialization the author wrote this text against."""
 
     type: Literal["citation"]
@@ -117,7 +124,7 @@ class ParagraphNode(Closed):
     content: list[NarrativeInline] = Field(min_length=1, max_length=256)
 
 
-class ListNode(Closed):
+class ListNode(Closed, ResponseModel):
     """One ordered or unordered list of literal inline items."""
 
     type: Literal["list"]
@@ -130,7 +137,7 @@ NarrativeBlock = Annotated[
 ]
 
 
-class TimeseriesSpec(Closed):
+class TimeseriesSpec(Closed, ResponseModel):
     """A saved bounded series selection and the presentation it is captured under."""
 
     kind: Literal["timeseries:v1"]
@@ -139,7 +146,7 @@ class TimeseriesSpec(Closed):
     query: SeriesQuery
 
 
-class ResponseTableSpec(Closed):
+class ResponseTableSpec(Closed, ResponseModel):
     """A saved prepared matrix selection and the page it is captured under."""
 
     kind: Literal["response_table:v1"]
@@ -148,7 +155,7 @@ class ResponseTableSpec(Closed):
     query: TableQuery
 
 
-class KpiSpec(Closed):
+class KpiSpec(Closed, ResponseModel):
     """One approved summary statistic of one response, scoped by block and role.
 
     ``statistic`` names a value the prepared study summary already computes. There is no
@@ -179,7 +186,7 @@ class KpiSpec(Closed):
         return self
 
 
-class MarkdownSpec(Closed):
+class MarkdownSpec(Closed, ResponseModel):
     """A sanitized declarative narrative and the evidence its citations name."""
 
     kind: Literal["markdown:v1"]
@@ -336,7 +343,7 @@ ArtifactPayload = Annotated[
 ]
 
 
-class ArtifactFreshness(Closed):
+class ArtifactFreshness(Closed, ResponseModel):
     """Three independent axes; reasons are only reported after full authorization."""
 
     data_state: DataState
@@ -345,7 +352,7 @@ class ArtifactFreshness(Closed):
     reasons: list[DataStateReason] = Field(default_factory=list)
 
 
-class ArtifactKindRead(Closed):
+class ArtifactKindRead(Closed, ResponseModel):
     """Immutable code-owned discovery of one artifact kind."""
 
     kind: ArtifactKindName
@@ -359,7 +366,7 @@ class ArtifactKindRead(Closed):
     payload_schema: dict
 
 
-class ArtifactKindsRead(Closed):
+class ArtifactKindsRead(Closed, ResponseModel):
     """Every artifact kind this build implements."""
 
     schema_version: Literal[1] = 1
@@ -389,7 +396,7 @@ class ArtifactVersionRead(Closed):
     created_at: datetime
 
 
-class ArtifactDependencyRead(Closed):
+class ArtifactDependencyRead(Closed, ResponseModel):
     """One normalized dependency edge, exposed as safe identities and digests."""
 
     edge_kind: Literal[
@@ -412,7 +419,7 @@ class ArtifactDependencyRead(Closed):
     digest: str | None = None
 
 
-class ArtifactManifestRead(Closed):
+class ArtifactManifestRead(Closed, ResponseModel):
     """Frozen input identity of one materialization and its ordered edges."""
 
     id: UUID
@@ -477,7 +484,7 @@ class ArtifactRead(Closed):
     scope: ArtifactScope | None
 
 
-class ArtifactPage(Closed):
+class ArtifactPage(Closed, ResponseModel):
     """One page of artifacts with a stable scoped cursor."""
 
     schema_version: Literal[1] = 1
@@ -485,7 +492,7 @@ class ArtifactPage(Closed):
     next_cursor: str | None
 
 
-class ArtifactVersionPage(Closed):
+class ArtifactVersionPage(Closed, ResponseModel):
     """One page of an artifact's definition history with a stable scoped cursor."""
 
     schema_version: Literal[1] = 1
@@ -493,7 +500,7 @@ class ArtifactVersionPage(Closed):
     next_cursor: str | None
 
 
-class ArtifactDetail(Closed):
+class ArtifactDetail(Closed, ResponseModel):
     """One artifact with its head definition and head evidence resolved."""
 
     schema_version: Literal[1] = 1
@@ -508,7 +515,7 @@ class ArtifactPreviewRequest(Closed):
     spec: ArtifactSpec
 
 
-class ArtifactPreviewRead(Closed):
+class ArtifactPreviewRead(Closed, ResponseModel):
     """Ephemeral evidence and diagnostics; no artifact, version or domain row exists."""
 
     schema_version: Literal[1] = 1
@@ -560,7 +567,7 @@ class ArtifactRequestRead(Closed):
     finished_at: datetime | None
 
 
-class ArtifactRequestPage(Closed):
+class ArtifactRequestPage(Closed, ResponseModel):
     """One page of materialization requests with a stable scoped cursor."""
 
     schema_version: Literal[1] = 1

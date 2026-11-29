@@ -17,7 +17,7 @@ from pydantic import (
 )
 from pydantic_core import PydanticCustomError
 
-from app.schemas.common import ClosedStrict, Digest
+from app.schemas.common import ClosedStrict, Digest, ResponseModel
 from app.schemas.scientific_specs import SpecOutput
 
 NonBlank = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
@@ -66,7 +66,7 @@ class RateApproval(ClosedStrict):
     rationale: NonBlank
 
 
-class PilotMetricApproval(BaseModel):
+class PilotMetricApproval(ResponseModel):
     """The approved target and source units for one pinned catalogue metric.
 
     ``absent_unit`` says whether an observation whose source gave no unit, and which

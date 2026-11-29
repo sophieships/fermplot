@@ -198,6 +198,14 @@ edit, does not count; `If-Match` is the guard against that.
 
 Clients may send a key on any command, and the browser does.
 
+## Defaulted fields in OpenAPI responses
+
+A response field that the serializer always sends is required in OpenAPI, even when
+Pydantic supplies a default or the value can be null. Use `ResponseModel` for models
+with these fields. FastAPI uses the validation schema for request bodies, where
+defaulted fields can be omitted. A field the serializer can omit remains optional in
+the response schema.
+
 ## Numbers and timestamps in JSON request bodies (2026-11-22)
 
 A JSON request body field the OpenAPI document declares as a number takes a JSON number
