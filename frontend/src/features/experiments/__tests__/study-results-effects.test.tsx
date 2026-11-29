@@ -99,7 +99,10 @@ describe('Study effects', () => {
     expect(screen.getByRole('tabpanel')).not.toHaveTextContent(/significan/i);
   });
 
-  it('counts the runs a grouped unit averages beside the units used', async () => {
+  it.each([
+    [2, '15 independent values from 16 runs used'],
+    [1, '15 independent values from 15 runs used'],
+  ])('counts runs used when a grouped unit has %i contributing values', async (valueCount, expected) => {
     const effects = read();
     const responses = effects.responses.map((response) => {
       if (response.outcome !== 'fitted' || response.fit.scale !== 'raw') return response;
@@ -107,12 +110,12 @@ describe('Study effects', () => {
       const grouped = {
         ...first,
         run_ids: [...first.run_ids, ...second.run_ids],
-        value_count: 2,
+        value_count: valueCount,
       };
       return { ...response, fit: { ...response.fit, units: [grouped, ...rest] } };
     });
     const panel = await openEffects({ ...effects, responses });
-    expect(panel).toHaveTextContent('Residual standard deviation 0.2345 on 11 df · 15 independent values from 16 runs used');
+    expect(panel).toHaveTextContent(expected);
   });
 
   it('shows log-scale effects as ratios', async () => {

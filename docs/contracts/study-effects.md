@@ -35,6 +35,9 @@ A unit with no present value is left out of the fit and counted as `missing_resp
 still declares the design. A unit whose replicate structure is undeclared refuses the
 whole fit.
 
+The Effects tab counts each fitted unit once and counts only the runs whose values
+contributed to those units. A run with no value can still appear among its group's run IDs.
+
 ## The model
 
 Ordinary least squares on the unit responses with an intercept and these terms, in this

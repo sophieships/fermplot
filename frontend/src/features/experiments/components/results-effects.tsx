@@ -159,7 +159,7 @@ function EffectsTable({ fit, label, unit }: { fit: EffectsFit; label: string; un
 
 function FitDetail({ fit }: { fit: EffectsFit }) {
   const largest = fit.largest_residual;
-  const runCount = fit.units.reduce((total, unit) => total + unit.run_ids.length, 0);
+  const runCount = fit.units.reduce((total, unit) => total + unit.value_count, 0);
   return (
     <ul className="space-y-1 text-sm">
       <li>
