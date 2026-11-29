@@ -461,7 +461,7 @@ jobs:
     name: Browser journey (production build)
     needs: detect-changes
     if: github.event_name != 'pull_request' && needs.detect-changes.outputs.mode == 'full'
-    runs-on: *ci-runner
+    runs-on: ${{ needs.detect-changes.outputs.hosted == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted", "fermplot-full"]') }}
     timeout-minutes: 9
     services:
       postgres: *ci-postgres
@@ -476,8 +476,9 @@ jobs:
           node: "true"
 
       - name: Run the browser journey
-        run: make ci-browser-journey
+        run: $HOST_SLOT make ci-browser-journey
         env:
+          HOST_SLOT: ${{ runner.environment == 'self-hosted' && 'ci-slot fermplot --' || '' }}
           TEST_DATABASE_URL: &browser-test-dsn postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/fermplot_test
           TEST_MIGRATION_DATABASE_URL: *browser-test-dsn
           PLAYWRIGHT_INSTALL_ARGS: ${{ runner.environment == 'github-hosted' && '--with-deps' || '' }}

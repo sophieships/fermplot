@@ -164,9 +164,10 @@ redispatches of the same batch. If the train dispatches recovery CI on the defau
 branch after a partial landing, it uses the authors of the members that landed.
 Every CI job uses `ubuntu-latest` when the input is true.
 
-On the self-hosted runners, the Backend lane uses `fermplot-full` and waits for one of
-the host's two heavy-command slots (`ci-slot`) before running integration tests. Jobs
-assigned to the self-hosted runners queue while those runners are down.
+On self-hosted runners, the Backend and Browser journey lanes use `fermplot-full`.
+They wait for one of the host's two heavy-command slots (`ci-slot`) before backend
+integration tests or the browser journey's production build and tests. Jobs assigned
+to the self-hosted runners queue while those runners are down.
 
 `.github/workflows/ci-recovery.yml` reruns the failed jobs of
 a pull-request run's first attempt once when the only failures are jobs no runner
