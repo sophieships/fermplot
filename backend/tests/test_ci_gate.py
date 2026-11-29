@@ -184,7 +184,11 @@ with open(os.environ['CAPTURE'], 'a') as output:
         assert result.returncode == 0, result.stderr
         commands = [json.loads(line) for line in output.read_text().splitlines()]
         unit = next(c for c in commands if c['args'][:2] == ['run', 'pytest'])
-        args = unit['args']
+        args = [
+            expanded for arg in unit['args'] for expanded in (
+                (REPO_ROOT / "backend" / arg[1:]).read_text().splitlines() if arg.startswith("@") else [arg]
+            )
+        ]
         assert unit['database'] is None
         assert args[args.index("-m") + 1] == (
             "performance" if target == "ci-performance"

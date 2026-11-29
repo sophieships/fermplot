@@ -59,6 +59,15 @@ lint = [
 mcp = [
     "mcp==2.2.0",
 ]
+test-audit = [
+    "mutmut==3.8.1",
+]
+
+[tool.mutmut]
+source_paths = ["app"]
+only_mutate = ["app/services/scientific_methods.py", "app/services/unit_conversion.py"]
+also_copy = ["sample-data"]
+pytest_add_cli_args_test_selection = ["@tests/scientific-unit.args"]
 
 [tool.uv]
 required-version = "==0.13.5"
