@@ -1,6 +1,9 @@
 name: Dependency audit
 
 on:
+  pull_request:
+    paths:
+      - .github/workflows/dependency-audit.yml
   schedule:
     - cron: '17 6 * * 1'
 
@@ -10,11 +13,16 @@ permissions:
 jobs:
   audit:
     name: Dependency audit
-    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-full"]') }}
+    runs-on: >-
+      ${{ (vars.CI_HOSTED == 'true' ||
+           (github.event_name == 'pull_request' &&
+            (github.event.pull_request.user.login == 'dependabot[bot]' ||
+             github.event.pull_request.head.repo.full_name != github.repository)))
+          && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-full"]') }}
     timeout-minutes: 10
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       - name: Toolchain
         uses: ./.github/actions/toolchain

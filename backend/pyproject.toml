@@ -60,6 +60,9 @@ mcp = [
     "mcp==2.2.0",
 ]
 
+[tool.uv]
+required-version = "==0.13.5"
+
 [tool.pytest.ini_options]
 strict = true
 markers = [
