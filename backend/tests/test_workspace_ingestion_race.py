@@ -35,26 +35,25 @@ def test_concurrent_ingestion_rejects_competing_source_mutation(
             )
         return "inserted"
 
-    def mutate_source() -> IntegrityError | None:
+    def mutate_source() -> str:
         barrier.wait()
-        try:
-            with engine.begin() as connection:
-                connection.execute(
-                    text(
-                        """
-                        UPDATE ingestion_jobs
-                        SET data_source_id = :source_id
-                        WHERE id = :job_id
-                        """
-                    ),
-                    {
-                        "source_id": ids["source_b"],
-                        "job_id": ids["job_a"],
-                    },
-                )
-        except IntegrityError as refusal:
-            return refusal
-        return None
+        with engine.connect() as connection, pytest.raises(
+            IntegrityError, match="ingestion job source is immutable"
+        ) as refusal:
+            connection.execute(
+                text(
+                    """
+                    UPDATE ingestion_jobs
+                    SET data_source_id = :source_id
+                    WHERE id = :job_id
+                    """
+                ),
+                {
+                    "source_id": ids["source_b"],
+                    "job_id": ids["job_a"],
+                },
+            )
+        return refusal.value.orig.sqlstate
 
     with ThreadPoolExecutor(max_workers=2) as executor:
         futures = (
@@ -75,7 +74,6 @@ def test_concurrent_ingestion_rejects_competing_source_mutation(
             {"job_id": ids["job_a"]},
         ).one()
     assert inserted == "inserted"
-    assert isinstance(refusal, IntegrityError)
-    assert refusal.orig.sqlstate == "23514"
+    assert refusal == "23514"
     assert retry_sources == (1, 1)
     engine.dispose()

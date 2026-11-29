@@ -293,7 +293,7 @@ def test_a_no_op_update_cannot_reopen_a_sealed_grant(minted):
     """A rewrite would give the credential the current transaction's issuing identity."""
     engine, _, _, credential_id = minted
 
-    with engine.connect() as connection, pytest.raises(DBAPIError, match="revocation") as refused:
+    with engine.connect() as connection, pytest.raises(DBAPIError) as refused:
         connection.execute(
             text("UPDATE delegated_credentials SET name = name WHERE id = :id"),
             {"id": credential_id},
@@ -307,6 +307,7 @@ def test_a_no_op_update_cannot_reopen_a_sealed_grant(minted):
         ).scalars().all()
 
     assert refused.value.orig.sqlstate == "23514"
+    assert "accepts no update" in refused.value.orig.diag.message_primary
     assert scopes == ["data:read"]
 
 
