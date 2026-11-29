@@ -1,5 +1,3 @@
-# Dependabot pull requests run CI on the self-hosted runners, which install the versions
-# they propose. The 7-day cooldown keeps a release from its first week off that host.
 # Cooldown applies to version updates only; security updates open without delay.
 version: 2
 updates:

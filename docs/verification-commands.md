@@ -145,20 +145,30 @@ pull request removes its label and comments with the run; with several it labels
 is removed with a comment. A run that was cancelled, or failed only in jobs no runner
 picked up, rebuilds the train, as does a push to main or to a member while it ran.
 
-Every job runs on the self-hosted runners on the runner host. The Backend lane runs only on
-`fermplot-full`; every other job takes any idle runner, so `fermplot-fast` is always free
-of the Backend lane. The host runs two heavy commands at once across all its
-repositories' runners, and the Backend integration step waits for one of those slots
-(`ci-slot`, installed on the host). While the runners are down, jobs queue instead of moving
-to GitHub-hosted runners. `.github/workflows/ci-recovery.yml` leaves the merge train's
-runs alone. It reruns the failed jobs of
+### CI runner selection
+
+All `pull_request` jobs for Dependabot and fork PRs run on GitHub's `ubuntu-latest`
+runners. Maintainer approval still applies to a new contributor's first workflow run.
+Same-repository agent PRs, pushes, merge-train batches of agent changes, and scheduled
+jobs default to self-hosted runners on the runner host. Only Sophie sets or deletes
+`CI_HOSTED`, which selects `ubuntu-latest` for all jobs when set to `true`.
+
+The merge train accepts only branches in this repository. Its `repo-gates` action
+dispatches CI using the train branch and sends no PR origin, so a batch containing a
+Dependabot PR still uses the self-hosted default. Routing that batch to GitHub-hosted
+runners requires the train action to pass the origin of its members to CI.
+
+On the self-hosted runners, the Backend lane uses `fermplot-full` and waits for one of
+the host's two heavy-command slots (`ci-slot`) before running integration tests. Jobs
+assigned to the self-hosted runners queue while those runners are down.
+
+`.github/workflows/ci-recovery.yml` reruns the failed jobs of
 a pull-request run's first attempt once when the only failures are jobs no runner
-acquired, and of a failed main run's first attempt once whatever failed; it skips a run
-cancelled by hand and a run whose pull request or branch has a newer head. When the rerun
-fails too, it opens a `main-red` issue, which the `CI success` job of the next green main
-run closes. Only Sophie sets the `CI_HOSTED`
-repository variable to `true`, which moves every job to GitHub-hosted runners until she
-deletes it.
+acquired, and of a failed main run's first attempt once whatever failed. The recovery
+job reads GitHub metadata and reruns the original workflow, which keeps the original PR
+event and commit. It skips train runs, runs canceled by hand, and runs whose pull request
+or branch has a newer head. When a main rerun fails too, it opens a `main-red` issue,
+which the `CI success` job of the next green main run closes.
 
 ## Concurrent test runs
 

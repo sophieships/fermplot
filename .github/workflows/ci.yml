@@ -23,22 +23,18 @@ concurrency:
   cancel-in-progress: false
   queue: ${{ github.event_name == 'push' && 'single' || 'max' }}
 
-# Runner selection. Every job runs on the self-hosted runners on the runner host. The
-# Backend lane runs only on `fermplot-full`, so the other runners stay free of the
-# 15-minute lane; every other job takes any idle runner. The host runs two heavy commands
-# at once across all its repositories' runners, and the Backend integration step waits
-# for one of those slots (`ci-slot`).
-# While those runners are down, jobs queue; they never fall back to GitHub-hosted
-# runners. Only Sophie moves CI to hosted runners, with the CI_HOSTED repository
-# variable, and deletes it to move back:
-#   gh variable set CI_HOSTED -R sophieships/fermplot --body true
-# Steps that only make sense on a hosted runner (apt installs, Actions cache for uv)
-# are gated on runner.environment so a hosted run stays complete.
-
 jobs:
   detect-changes:
     name: Detect changed areas
-    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted"]') }}
+    strategy: &default-runner-labels
+      matrix:
+        include:
+          - self_hosted: [self-hosted]
+    runs-on: &pr-runner >-
+      ${{ (vars.CI_HOSTED == 'true' || (github.event_name == 'pull_request' &&
+          (github.event.pull_request.user.login == 'dependabot[bot]' ||
+           github.event.pull_request.head.repo.full_name != github.repository)))
+          && 'ubuntu-latest' || matrix.self_hosted }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -86,8 +82,11 @@ jobs:
       # A run for an older head can no longer gate the merge, and its test jobs would hold
       # runners the new head is waiting for. Runs for this head are left alone: a
       # cancelled ready run fails `CI success` for the head it shares with this run.
+      # Fork PR tokens have read-only Actions access.
       - name: Cancel this pull request's runs for older heads
-        if: steps.live.outputs.active == 'true' && github.event_name == 'pull_request'
+        if: >-
+          steps.live.outputs.active == 'true' && github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository
         uses: actions/github-script@v9
         with:
           script: |
@@ -104,7 +103,7 @@ jobs:
                 per_page: 100,
               });
               for (const run of runs) {
-                if (run.head_sha === head.sha) continue;
+                if (run.head_repository?.id !== head.repo.id || run.head_sha === head.sha) continue;
                 try {
                   await github.rest.actions.cancelWorkflowRun({ owner, repo, run_id: run.id });
                   core.notice(`Cancelled run ${run.id} for the older head ${run.head_sha}.`);
@@ -146,7 +145,8 @@ jobs:
     name: Pull-request gate (static, selected tests, core set)
     needs: detect-changes
     if: needs.detect-changes.outputs.mode == 'fast'
-    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted"]') }}
+    strategy: *default-runner-labels
+    runs-on: *pr-runner
     # Core plus every conformance module beside the frontend lanes runs past ten minutes.
     timeout-minutes: 20
     services:
@@ -169,8 +169,6 @@ jobs:
           --health-timeout 5s
           --health-retries 30
     env:
-      CI_UNIT_WORKERS: ${{ vars.CI_HOSTED == 'true' && '2' || '1' }}
-      CI_INTEGRATION_WORKERS: ${{ vars.CI_HOSTED == 'true' && '2' || '3' }}
       CI_VITEST_WORKERS: "2"
       SCIENTIFIC_REGRESSION_OUTPUT: ${{ github.workspace }}/.scientific-regression
       SCIENTIFIC_REGRESSION_INVOCATION: ${{ github.run_id }}-${{ github.run_attempt }}-pr-gate
@@ -184,6 +182,12 @@ jobs:
         uses: ./.github/actions/toolchain
         with:
           bun: "true"
+
+      - name: Install Graphviz development headers for the docs dependency group
+        if: runner.environment == 'github-hosted'
+        run: &install-graphviz |
+          sudo apt-get update
+          sudo apt-get install -y graphviz libgraphviz-dev
 
       # Durability off on the disposable service container: every per-case DROP DATABASE
       # forces a checkpoint + fsync. fsync and full_page_writes only need a reload.
@@ -201,6 +205,8 @@ jobs:
       - name: Run the pull-request gate
         run: make ci-pr CI_PR_DIFF=--github
         env:
+          CI_UNIT_WORKERS: ${{ runner.environment == 'github-hosted' && '2' || '1' }}
+          CI_INTEGRATION_WORKERS: ${{ runner.environment == 'github-hosted' && '2' || '3' }}
           AUDIT_REQUIREMENTS: ${{ runner.temp }}/requirements.txt
           EVENT_NAME: ${{ github.event_name }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -216,7 +222,11 @@ jobs:
     # build run as conditional steps below, so 10-40 seconds of work does not pay for its
     # own checkout, uv install and billed minute.
     if: needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.backend == 'true'
-    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-full"]') }}
+    strategy:
+      matrix:
+        include:
+          - self_hosted: [self-hosted, fermplot-full]
+    runs-on: *pr-runner
     # Hosted integration alone takes 26m25s (PR #801); setup and audit need headroom.
     timeout-minutes: 45
     defaults:
@@ -228,8 +238,6 @@ jobs:
     # (eralchemy2 -> pygraphviz) fail to build without libgraphviz-dev on the runner.
     env:
       UV_NO_SYNC: "1"
-      CI_UNIT_WORKERS: ${{ vars.CI_HOSTED == 'true' && '2' || '4' }}
-      CI_INTEGRATION_WORKERS: ${{ vars.CI_HOSTED == 'true' && '2' || '4' }}
       SCIENTIFIC_REGRESSION_OUTPUT: ${{ github.workspace }}/.scientific-regression
       SCIENTIFIC_REGRESSION_INVOCATION: ${{ github.run_id }}-${{ github.run_attempt }}-backend
     steps:
@@ -268,6 +276,7 @@ jobs:
       # to integration mode at import time when TEST_DATABASE_URL is set.
       - name: Run unit tests
         env:
+          CI_UNIT_WORKERS: ${{ runner.environment == 'github-hosted' && '2' || '4' }}
           RATE_LIMIT_DATA: 2/minute
         run: >-
           uv run pytest -n "$CI_UNIT_WORKERS" --dist=worksteal --durations=20
@@ -284,9 +293,7 @@ jobs:
       # --- Sphinx documentation (main only) -----------------------------------------
       - name: Install Graphviz (hosted runners only; preinstalled on self-hosted)
         if: github.event_name != 'pull_request' && runner.environment == 'github-hosted'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y graphviz libgraphviz-dev
+        run: *install-graphviz
 
       - name: Install docs dependencies
         if: github.event_name != 'pull_request'
@@ -372,6 +379,7 @@ jobs:
       # ci-slot fails here instead of running outside the host's limit.
       - name: Run integration tests
         env:
+          CI_INTEGRATION_WORKERS: ${{ runner.environment == 'github-hosted' && '2' || '4' }}
           HOST_SLOT: ${{ runner.environment == 'self-hosted' && 'ci-slot fermplot --' || '' }}
         run: >-
           $HOST_SLOT uv run python -m app.db.test_database run -- uv run pytest
@@ -401,7 +409,8 @@ jobs:
     name: Frontend (lint, typecheck, unit tests, build)
     needs: detect-changes
     if: needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.frontend == 'true'
-    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted"]') }}
+    strategy: *default-runner-labels
+    runs-on: *pr-runner
     timeout-minutes: 15
     defaults:
       run:
@@ -452,7 +461,8 @@ jobs:
     name: Metrics ratchet
     needs: detect-changes
     if: needs.detect-changes.outputs.active == 'true'
-    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted"]') }}
+    strategy: *default-runner-labels
+    runs-on: *pr-runner
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -503,7 +513,8 @@ jobs:
       - metrics-ratchet
     # Cancellation of a ready run must fail the gate; a skipped check permits merging.
     if: always() && needs.detect-changes.outputs.active != 'false'
-    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted"]') }}
+    strategy: *default-runner-labels
+    runs-on: *pr-runner
     timeout-minutes: 5
     permissions:
       contents: read
