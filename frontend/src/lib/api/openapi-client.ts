@@ -1,5 +1,5 @@
 import createClient, { type Client, defaultBodySerializer } from 'openapi-fetch';
-import { apiClient, combineSignals, type ConditionalGetResult } from './client';
+import { apiClient, appendQueryParams, combineSignals, type ConditionalGetResult } from './client';
 import type { paths } from './generated/openapi';
 import type { RequestConfig } from './types';
 
@@ -26,6 +26,7 @@ async function withClient<T>(
     createClient<paths>({
       ...init,
       baseUrl: new URL(apiClient.url('')).origin,
+      querySerializer: (query) => appendQueryParams(query).toString(),
       headers: new Headers(headers),
       bodySerializer: (value) => defaultBodySerializer(value),
       Request: ReplayableRequest,

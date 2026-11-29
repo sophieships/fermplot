@@ -4,7 +4,7 @@ import { requestUrl } from '@/__tests__/request-url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { openapiRequest } from '../../openapi-client';
-import { runsAPI, type RunListResponse } from '../runs';
+import { runsAPI, type RunListResponse, type RunsListParams } from '../runs';
 
 describe('runsAPI request options', () => {
   const mockFetch = vi.fn<typeof fetch>();
@@ -24,6 +24,25 @@ describe('runsAPI request options', () => {
     await runsAPI.list(undefined, { headers: [['X-Caller-Tag', 'review']] });
 
     expect(new Headers(mockFetch.mock.lastCall?.[1]?.headers).get('X-Caller-Tag')).toBe('review');
+  });
+
+  it.each([
+    ['an escaped string', { search: 'a b~!*+' }, '?search=a+b%7E%21*%2B'],
+    ['repeated keys', { tag: ['first', 'second tag'] }, '?tag=first&tag=second+tag'],
+    ['an empty string', { search: '' }, '?search='],
+    ['an empty array', { tag: [] }, ''],
+    ['an undefined value', { search: undefined }, ''],
+    ['a false boolean', { flagged: false }, '?flagged=false'],
+  ] satisfies [
+    string,
+    RunsListParams,
+    string,
+  ][])('serializes %s byte for byte', async (_name, query, suffix) => {
+    mockFetch.mockResolvedValueOnce(jsonResponse(emptyRunList));
+
+    await runsAPI.list(query);
+
+    expect(mockFetch.mock.lastCall?.[0]).toBe(`http://localhost:3100/api/runs${suffix}`);
   });
 
   it('sends JSON even when a comparison caller supplies a form content type', async () => {

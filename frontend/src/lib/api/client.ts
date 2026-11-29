@@ -15,6 +15,21 @@ export function combineSignals(
   return AbortSignal.any(availableSignals);
 }
 
+export function appendQueryParams(
+  params: Record<string, unknown>,
+  searchParams = new URLSearchParams()
+): URLSearchParams {
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null) {
+      const values = Array.isArray(value) ? value : [value];
+      for (const item of values) {
+        searchParams.append(key, String(item));
+      }
+    }
+  }
+  return searchParams;
+}
+
 async function readResponseBody(response: Response): Promise<unknown> {
   const contentType = response.headers.get('content-type');
   return contentType?.includes('application/json') ? response.json() : response.text();
@@ -145,16 +160,7 @@ class APIClient {
 
     const url = new URL(`${baseUrl}${endpoint}`);
 
-    if (params) {
-      for (const [key, value] of Object.entries(params)) {
-        if (value !== undefined && value !== null) {
-          const values = Array.isArray(value) ? value : [value];
-          for (const item of values) {
-            url.searchParams.append(key, String(item));
-          }
-        }
-      }
-    }
+    if (params) appendQueryParams(params, url.searchParams);
 
     return url.toString();
   }
