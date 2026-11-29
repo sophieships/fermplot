@@ -116,7 +116,7 @@
   },
   "src/lib/api/endpoints/source-files.ts": {
     "fermplot/no-handwritten-response-schema": {
-      "count": 10
+      "count": 11
     }
   },
   "src/lib/api/endpoints/source-profiles.ts": {
@@ -141,7 +141,7 @@
   },
   "src/lib/api/endpoints/upload.ts": {
     "fermplot/no-handwritten-response-schema": {
-      "count": 1
+      "count": 4
     }
   },
   "src/lib/api/endpoints/users.ts": {

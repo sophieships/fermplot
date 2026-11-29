@@ -1,10 +1,22 @@
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const sourceRoot = fileURLToPath(new URL('../src/', import.meta.url));
 const configArguments = new Map([
   ['get', 1],
   ['getConditional', 1],
   ['delete', 1],
+  ['request', 1],
   ['post', 2],
   ['put', 2],
   ['patch', 2],
+  ['upload', 2],
+]);
+
+const responseHelpers = new Map([
+  [resolve(sourceRoot, 'lib/api/endpoints/experiment-design'), ['readVersionedPage', 2]],
+  [resolve(sourceRoot, 'lib/api/endpoints/experiment-actions'), ['versioned', 2]],
+  [resolve(sourceRoot, 'lib/api/endpoints/curation'), ['command', 1]],
 ]);
 
 function memberName(member) {
@@ -55,6 +67,57 @@ function isConfigObject(node, sourceCode) {
   return false;
 }
 
+function bindingFor(identifier, sourceCode) {
+  for (let scope = sourceCode.getScope(identifier); scope; scope = scope.upper) {
+    const binding = scope.set.get(identifier.name);
+    if (binding) return binding;
+  }
+}
+
+function helperSchemaArgument(node, { filename, sourceCode }) {
+  if (node.callee.type !== 'Identifier') return;
+  const binding = bindingFor(node.callee, sourceCode);
+  const definition = binding?.defs[0];
+  let modulePath;
+  let name;
+  if (definition?.type === 'ImportBinding' && definition.node.type === 'ImportSpecifier') {
+    const specifier = definition.parent.source.value;
+    if (specifier.startsWith('@/')) modulePath = resolve(sourceRoot, specifier.slice(2));
+    else if (specifier.startsWith('.')) modulePath = resolve(dirname(filename), specifier);
+    name = definition.node.imported.name ?? definition.node.imported.value;
+  } else if (definition?.type === 'FunctionName' && binding.scope.type === 'module') {
+    modulePath = filename;
+    name = definition.name.name;
+  }
+  const helper = responseHelpers.get(modulePath?.replace(/\.[jt]s$/, ''));
+  if (helper && helper[0] === name) return node.arguments[helper[1]];
+}
+
+function parsesClientResponse(node, sourceCode) {
+  const method = memberName(node.callee);
+  if ((method !== 'parse' && method !== 'safeParse') || !isSchemaValue(node.callee.object)) {
+    return false;
+  }
+
+  const [value] = node.arguments;
+  if (value?.type === 'AwaitExpression') return isClientCall(value.argument);
+  if (value?.type !== 'Identifier') return false;
+
+  const callback = sourceCode.getScope(node).variableScope.block;
+  const then = callback.parent;
+  const returnsParse =
+    callback.body === node || (node.parent.type === 'ReturnStatement' && node.parent.argument === node);
+  return (
+    then?.type === 'CallExpression' &&
+    memberName(then.callee) === 'then' &&
+    isClientCall(then.callee.object) &&
+    then.arguments[0] === callback &&
+    returnsParse &&
+    callback.params?.[0]?.type === 'Identifier' &&
+    bindingFor(value, sourceCode)?.defs[0]?.name === callback.params[0]
+  );
+}
+
 export default {
   meta: {
     type: 'problem',
@@ -74,31 +137,8 @@ export default {
         if (key === 'schema' && isConfigObject(node.parent, context.sourceCode)) report(node.value);
       },
       CallExpression(node) {
-        const name = node.callee.name;
-        let schemaArgument;
-        if (
-          name === 'readVersionedPage' ||
-          (name === 'versioned' && context.filename.endsWith('/endpoints/experiment-actions.ts'))
-        ) {
-          schemaArgument = node.arguments[2];
-        } else if (name === 'command' && context.filename.endsWith('/endpoints/curation.ts')) {
-          schemaArgument = node.arguments[1];
-        }
-        if (isSchemaValue(schemaArgument)) report(schemaArgument);
-
-        if (memberName(node.callee) !== 'then' || !isClientCall(node.callee.object)) return;
-        const [callback] = node.arguments;
-        if (callback?.type !== 'ArrowFunctionExpression' || callback.params[0]?.type !== 'Identifier') {
-          return;
-        }
-        const { body } = callback;
-        if (body.type !== 'CallExpression' || memberName(body.callee) !== 'parse') return;
-        if (
-          isSchemaValue(body.callee.object) &&
-          body.arguments[0]?.name === callback.params[0].name
-        ) {
-          report(body);
-        }
+        report(helperSchemaArgument(node, context));
+        if (parsesClientResponse(node, context.sourceCode)) report(node);
       },
     };
   },
