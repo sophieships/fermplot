@@ -67,7 +67,7 @@ def post_reference(
     if_match: str | None = Header(None, alias="If-Match"),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
-):
+) -> CommandReceiptRead:
     """Add an explicitly labeled reference without changing its home or conditions."""
     return experiment_command_response(
         request,
@@ -108,7 +108,7 @@ def remove_reference(
     if_match: str | None = Header(None, alias="If-Match"),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
-):
+) -> CommandReceiptRead:
     """Close a reference interval while retaining its original label and provenance."""
     return experiment_command_response(
         request,
@@ -146,7 +146,7 @@ def list_references(
     offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db),
-):
+) -> ReferenceRunList:
     """Read labeled references with archived targets explicitly marked historical."""
     workspace_id = experiment_read_headers(db, actor, experiment_id, response)
     query = (

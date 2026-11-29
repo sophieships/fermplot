@@ -57,7 +57,7 @@ def get_response_history(
     offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db),
-):
+) -> ResponseHistoryPage:
     """Read exact retained outcomes without touching input files or current scientific data."""
     response.headers.update(NO_STORE)
     return read_response_history(
@@ -83,7 +83,7 @@ def get_response_diff(
     to_execution_id: UUID,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db),
-):
+) -> ResponseHistoryDiff:
     """Compare two exact scoped executions with scientific fields and runtime metadata separate."""
     response.headers.update(NO_STORE)
     try:

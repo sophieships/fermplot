@@ -175,7 +175,7 @@ def get_responses(
     offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db),
-):
+) -> ResponseListResponse:
     """Read a bounded snapshot of responses with their active immutable spec versions."""
     workspace_id = experiment_read_headers(db, actor, experiment_id, response)
     query = db.query(ExperimentResponseDefinition).filter(
@@ -219,7 +219,7 @@ def put_responses(
     if_match: str | None = Header(None, alias="If-Match"),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
-):
+) -> CommandReceiptRead:
     """Upsert or retire responses atomically; a changed spec creates an immutable version."""
     values = body.model_dump(mode="json", exclude_unset=True)
     return experiment_command_response(
@@ -279,7 +279,7 @@ def post_recompute(
     if_match: str | None = Header(None, alias="If-Match"),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
-):
+) -> JobCommandReceiptRead:
     """Queue one job per selected pair without a live matching job, or refuse the whole request."""
     values = body.model_dump(mode="json")
     outcome = run_scoped_command(
@@ -321,7 +321,7 @@ def post_refresh(
     if_match: str | None = Header(None, alias="If-Match"),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
-):
+) -> JobCommandReceiptRead:
     """Queue only needed selected dependencies, without replacing authority or failed evidence."""
     values = body.model_dump(mode="json")
     outcome = run_scoped_command(
@@ -383,7 +383,7 @@ def get_response_jobs(
     offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db),
-):
+) -> ResponseJobListResponse:
     """Rediscover durable job state for a study, newest first, with a complete total."""
     workspace_id = active_workspace(actor).id
     visible_experiment(db, workspace_id, experiment_id)
@@ -422,7 +422,7 @@ def get_response_job(
     job_id: UUID,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db),
-):
+) -> ResponseJobRead:
     """Read one job's safe durable state and its control ETag."""
     subject, job = visible_job(db, active_workspace(actor).id, job_id)
     response.headers.update(NO_STORE)
@@ -445,7 +445,7 @@ def post_cancel(
     if_match: str | None = Header(None, alias="If-Match"),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
-):
+) -> JobCommandReceiptRead:
     """Cancel a job at its expected control revision; a terminal job is a successful no-op."""
     outcome = run_scoped_command(
         request,
@@ -491,7 +491,7 @@ def get_experiment_matrix(
     value_filter: str | None = Query(None, max_length=512),
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db),
-):
+) -> PreparedStudy:
     """Read current study context and retained scalars without implicit computation."""
     response.headers.update(NO_STORE)
     try:
@@ -538,7 +538,7 @@ def get_experiment_summary(
     condition_kind: ConditionKindInput | None = None,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db),
-):
+) -> PreparedSummary:
     """Describe complete retained cohorts by block, with explicit objective and factor semantics."""
     response.headers.update(NO_STORE)
     try:
@@ -588,7 +588,7 @@ def get_experiment_effects(
     response_ids: list[UUID] | None = Query(None, min_length=1, max_length=12),
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db),
-):
+) -> StudyEffectsRead:
     """Fit the study effects model to each selected response, every active one by default."""
     response.headers.update(NO_STORE)
     try:

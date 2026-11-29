@@ -66,7 +66,7 @@ def post_bindings(
     if_match: str | None = Header(None, alias="If-Match"),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
-):
+) -> CommandReceiptRead:
     """Bind existing runs to explicit planned slots and return one retained receipt."""
     values = body.model_dump(mode="json")
     return experiment_command_response(
@@ -106,7 +106,7 @@ def post_unassign(
     if_match: str | None = Header(None, alias="If-Match"),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
-):
+) -> CommandReceiptRead:
     """Unassign a stopped execution without deleting its plan or scientific data."""
     return experiment_command_response(
         request,

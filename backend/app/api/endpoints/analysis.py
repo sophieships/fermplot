@@ -13,7 +13,7 @@ from app.core.authorization import (
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
-from app.models.domain import AnalysisRun
+from app.models.domain import AnalysisResult, AnalysisRun
 from app.schemas.analysis_results import (
     AnalysisResultRead,
     AnalysisRunListResponse,
@@ -24,7 +24,7 @@ from app.schemas.auth import Principal
 router = APIRouter()
 
 
-def _analysis_result_read(result) -> AnalysisResultRead:
+def _analysis_result_read(result: AnalysisResult) -> AnalysisResultRead:
     return AnalysisResultRead(
         id=result.id,
         analysis_run_id=result.analysis_run_id,
@@ -70,7 +70,7 @@ def list_analysis_runs(
     offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> AnalysisRunListResponse:
     """List persisted analysis runs, optionally filtered by run."""
     query = scope_workspace_query(
         db.query(AnalysisRun),
@@ -106,7 +106,7 @@ def get_analysis_run(
     analysis_run_id: UUID,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> AnalysisRunRead:
     """Get one persisted analysis run."""
     analysis_run = (
         scope_workspace_query(

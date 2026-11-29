@@ -97,7 +97,7 @@ def _assert_preparation_admitted(
     dependencies=[Depends(require_auth)],
 )
 @limiter.limit(DATA_LIMIT)
-def get_artifact_kinds(request: Request):
+def get_artifact_kinds(request: Request) -> ArtifactKindsRead:
     """Describe the immutable code-owned artifact kinds this build implements."""
     return ArtifactKindsRead(kinds=[ArtifactKindRead(**entry) for entry in kind_catalogue()])
 
@@ -114,7 +114,7 @@ def post_artifact_preview(
     body: ArtifactPreviewRequest = Body(),
     actor: Principal = Depends(require_workspace_viewer),
     slot: PreparationSlot = Depends(admitted_preparation),
-):
+) -> ArtifactPreviewRead:
     """Prepare bounded ephemeral evidence for an unsaved definition, writing no domain row."""
     prepared = service.prepare(actor, body.spec)
     slot.release()
@@ -147,7 +147,7 @@ def get_artifacts(
     freshness: DataState | None = Query(None),
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> ArtifactPage:
     """List this workspace's artifacts newest first behind a stable scoped cursor.
 
     ``state`` and ``kind`` narrow the query itself. ``freshness`` narrows on the computed
@@ -182,7 +182,7 @@ def post_artifact(
     db: Session = Depends(get_db),
     idempotency_key: str = Depends(require_idempotency_key),
     slot: PreparationSlot = Depends(admitted_preparation),
-):
+) -> ArtifactReceiptRead:
     """Create a draft artifact, its first definition and its first saved evidence."""
     _assert_preparation_admitted(actor, body.spec, body.preparation)
     command = CommandRequest(
@@ -230,7 +230,7 @@ def get_artifact(
     artifact_id: UUID,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> ArtifactDetail:
     """Read one artifact with its head definition and head evidence resolved."""
     detail = service.read_artifact(db, actor, artifact_id)
     response.headers["ETag"] = versioned_etag(
@@ -253,7 +253,7 @@ def get_artifact_versions(
     cursor: str | None = Query(None, max_length=512),
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> ArtifactVersionPage:
     """List one artifact's immutable definitions newest first."""
     return service.read_versions(db, actor, artifact_id, limit=limit, cursor=cursor)
 
@@ -320,7 +320,7 @@ def post_artifact_version(
     idempotency_key: str = Depends(require_idempotency_key),
     if_match: str | None = Header(None, alias="If-Match"),
     slot: PreparationSlot = Depends(admitted_preparation),
-):
+) -> ArtifactReceiptRead:
     """Publish a new definition; every earlier payload, hash and pin stays exactly as it was."""
     _assert_preparation_admitted(actor, body.spec, body.preparation)
     artifact = _editable(db, active_workspace(actor).id, artifact_id)
@@ -385,7 +385,7 @@ def post_artifact_refresh(
     idempotency_key: str = Depends(require_idempotency_key),
     if_match: str | None = Header(None, alias="If-Match"),
     slot: PreparationSlot = Depends(admitted_preparation),
-):
+) -> ArtifactReceiptRead:
     """Re-materialize the head definition against current inputs, or refuse the whole command."""
     artifact = _editable(db, active_workspace(actor).id, artifact_id)
     if artifact.head_version_id is None:
@@ -460,7 +460,7 @@ def post_artifact_archive(
     db: Session = Depends(get_db),
     idempotency_key: str | None = Depends(optional_idempotency_key),
     if_match: str | None = Header(None, alias="If-Match"),
-):
+) -> ArtifactReceiptRead:
     """Archive the identity; every version, payload and pin is preserved unchanged."""
     command = CommandRequest(
         operation="artifacts.archive",
@@ -500,7 +500,7 @@ def get_artifact_materialization(
     materialization_id: UUID,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> ArtifactMaterializationRead:
     """Read exact saved evidence after its complete owning chain is authorized."""
     return service.read_materialization(db, actor, materialization_id)
 

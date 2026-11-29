@@ -72,7 +72,7 @@ def post_transition(
     if_match: str | None = Header(None, alias="If-Match"),
     actor: Principal = Depends(_transition_authority),
     db: Session = Depends(get_db),
-):
+) -> CommandReceiptRead:
     """Apply an explicit role-appropriate lifecycle command at the expected revision."""
     return experiment_command_response(
         request,
@@ -92,7 +92,7 @@ def post_transition(
     )
 
 
-def _snapshot_read(row):
+def _snapshot_read(row: ExperimentCompletionSnapshot) -> CompletionSnapshotRead:
     return CompletionSnapshotRead(
         id=row.id,
         experiment_id=row.experiment_id,
@@ -124,7 +124,7 @@ def list_completion_snapshots(
     offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db),
-):
+) -> CompletionSnapshotList:
     """Read bounded milestone metadata without hydrating completion context payloads."""
     workspace_id = experiment_read_headers(db, actor, experiment_id, response)
     model = ExperimentCompletionSnapshot
@@ -177,7 +177,7 @@ def get_completion_snapshot(
     pin_offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db),
-):
+) -> CompletionSnapshotDetail:
     """Read the exact retained milestone after checking its same-workspace parent."""
     workspace_id = experiment_read_headers(db, actor, experiment_id, response)
     row = (

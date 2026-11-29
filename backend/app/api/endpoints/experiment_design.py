@@ -1,5 +1,6 @@
 """Bounded snapshot reads and atomic commands for authored experiment designs."""
 
+from collections.abc import Callable
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
@@ -39,7 +40,7 @@ from app.schemas.experiment_design import (
     UnitListResponse,
 )
 from app.schemas.experiments import CommandReceiptRead
-from app.services.command_receipts import CommandRequest
+from app.services.command_receipts import CommandContext, CommandRequest, CommandResult
 from app.services.experiment_design import (
     check_design_visibility,
     edit_conditions,
@@ -94,8 +95,17 @@ def _condition_visibility(
 
 
 def _edit_response(
-    request, response, db, actor, experiment_id, body, key, if_match, operation, handler
-):
+    request: Request,
+    response: Response,
+    db: Session,
+    actor: Principal,
+    experiment_id: UUID,
+    body: FactorBatch | UnitBatch | ConditionBatch,
+    key: str | None,
+    if_match: str | None,
+    operation: str,
+    handler: Callable[[Session, CommandContext, UUID], CommandResult],
+) -> CommandReceiptRead:
     values = body.model_dump(mode="json", exclude_unset=True)
     return experiment_command_response(
         request,
@@ -133,7 +143,7 @@ def put_factors(
     if_match: str | None = Header(None, alias="If-Match"),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
-):
+) -> CommandReceiptRead:
     """Apply an atomic batch of immutable factor definitions and retirements."""
     return _edit_response(
         request,
@@ -165,7 +175,7 @@ def put_units(
     if_match: str | None = Header(None, alias="If-Match"),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
-):
+) -> CommandReceiptRead:
     """Create, edit or retire explicitly classified planned slots."""
     return _edit_response(
         request,
@@ -197,7 +207,7 @@ def put_conditions(
     if_match: str | None = Header(None, alias="If-Match"),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
-):
+) -> CommandReceiptRead:
     """Author planned or recorded values while retaining superseded assignments."""
     return _edit_response(
         request,
@@ -229,7 +239,7 @@ def get_factors(
     offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db),
-):
+) -> FactorListResponse:
     """Read one bounded snapshot of stable factors and their latest versions."""
     workspace_id = experiment_read_headers(db, actor, experiment_id, response)
     latest = (
@@ -295,7 +305,7 @@ def get_units(
     offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db),
-):
+) -> UnitListResponse:
     """Read a bounded snapshot of planned units with explicit scientific roles."""
     workspace_id = experiment_read_headers(db, actor, experiment_id, response)
     if unit_id is not None and unit_ids is not None:
@@ -343,7 +353,7 @@ def get_conditions(
     offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db),
-):
+) -> ConditionListResponse:
     """Read current assignments with their pinned immutable definitions."""
     workspace_id = experiment_read_headers(db, actor, experiment_id, response)
     check_design_visibility(

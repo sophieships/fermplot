@@ -36,7 +36,7 @@ def experiment_command_response(
     capability: CapabilityName = "planning",
 ) -> CommandReceiptRead:
     """Check experiment, reference and design visibility before executing the command."""
-    def check_visibility():
+    def check_visibility() -> None:
         workspace_id = active_workspace(actor).id
         if experiment_id is not None:
             visible_experiment(db, workspace_id, experiment_id)

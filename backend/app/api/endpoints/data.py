@@ -99,7 +99,7 @@ def get_normalized_data(
     end_hours: FiniteFloat | None = Query(None),
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> StoredPointsResponse:
     """Return the run's stored points for quality review, each with its curated state.
 
     The quality filter applies to the point's curated quality. The metric and the
