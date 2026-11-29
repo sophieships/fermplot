@@ -6,12 +6,13 @@ import pytest
 from sqlalchemy import text
 
 from app.db.database import SessionLocal
-from app.models.domain import CurationAction
+from app.models.domain import CurationAction, MeasurementType
 from tests.unit_resolution_support import (
     INGEST_WORKSPACE_ID,
     create_run,
     ingest,
     keyed,
+    mapping_for,
     prepare_ingest_env,
 )
 
@@ -29,6 +30,34 @@ def _edit(row: dict, value: float) -> dict:
         "reason": "Transcription error",
         "value_numeric": value,
     }
+
+
+@pytest.mark.integration
+def test_quality_tab_keeps_readings_visible_for_a_deactivated_metric(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    api_key = prepare_ingest_env(monkeypatch, tmp_path)
+    run_id = create_run("Quality review after metric deactivation")
+    ingest(
+        client, api_key, "retired-glucose.csv",
+        "Time (h),Glucose (g/L)\n0,13.0\n2,15.0\n", run_id,
+    )
+    metric_id = mapping_for(run_id, "Glucose (g/L)").measurement_type_id
+    with SessionLocal() as db:
+        metric = db.get(MeasurementType, metric_id)
+        metric.is_active = False
+        metric.is_reviewed = False
+        db.commit()
+
+    listing = client.get(
+        "/api/data/normalized",
+        params={"run_id": run_id, "measurement_type_id": str(metric_id)},
+        headers={"X-Api-Key": api_key},
+    )
+    assert listing.status_code == 200, listing.text
+    assert [
+        (row["variable_name"], row["value_numeric"]) for row in listing.json()["measurements"]
+    ] == [("glucose", 13.0), ("glucose", 15.0)]
 
 
 @pytest.mark.integration
