@@ -25,7 +25,7 @@ router = APIRouter(route_class=no_store_route(
     responses=refusal_responses(413, "The report exceeds 4 KiB", coded_refusal(_TOO_LARGE)),
 )
 @limiter.limit(WRITE_LIMIT, key_func=client_rate_key)
-async def report_browser_error(request: Request, report: BrowserErrorReport) -> Response:
+def report_browser_error(request: Request, report: BrowserErrorReport) -> Response:
     """Record the error kind, page template and available failed-call metadata."""
     logger.warning(
         "Browser error kind=%s route=%s http_status=%s failed_request_id=%s",
