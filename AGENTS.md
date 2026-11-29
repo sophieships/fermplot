@@ -85,6 +85,20 @@ needs fixing.
 - `make ci-scale` is not part of `make ci`. Run it before a release and after changing
   ingestion, corpus loading, reset or measurement lineage.
 
+## Migrations
+
+A migration replaces one form of code with another. Start one only when three things exist:
+a lint rule that rejects the old form in new and changed code; a count of the remaining old
+sites, kept by an ESLint suppressions file or a repo-gates metric, that can only fall; and a
+codemod or a finish date on the tracker. A pull request that removes old sites lowers the
+baseline in the same commit.
+
+For #1996, `fermplot/no-handwritten-response-schema` rejects response schemas supplied to
+the API client in `frontend/src/lib/api/`. After removing a site, run
+`cd frontend && bun run lint:prune-suppressions` and commit both updated baselines with the
+migration. Use the generated OpenAPI response type and keep checks for request data and
+stored documents.
+
 ## Invariants
 
 `docs/contracts/` holds the rules the code keeps. Read the relevant contract before work on

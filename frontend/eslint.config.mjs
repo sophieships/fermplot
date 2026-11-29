@@ -1,5 +1,6 @@
 import nextVitals from 'eslint-config-next/core-web-vitals';
 import nextTypescript from 'eslint-config-next/typescript';
+import noHandwrittenResponseSchema from './eslint-rules/no-handwritten-response-schema.mjs';
 import noSwallowedErrors from './eslint-rules/no-swallowed-errors.mjs';
 
 const restrictedSyntax = [
@@ -64,9 +65,18 @@ const eslintConfig = [
     },
   },
   {
+    plugins: {
+      fermplot: {
+        rules: {
+          'no-handwritten-response-schema': noHandwrittenResponseSchema,
+          'no-swallowed-errors': noSwallowedErrors,
+        },
+      },
+    },
+  },
+  {
     files: ['src/**/*.ts', 'src/**/*.tsx'],
     ignores: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'src/**/__tests__/**'],
-    plugins: { fermplot: { rules: { 'no-swallowed-errors': noSwallowedErrors } } },
     rules: {
       'fermplot/no-swallowed-errors': 'error',
       'no-restricted-syntax': [
@@ -79,6 +89,11 @@ const eslintConfig = [
   {
     files: ['src/lib/validation/common.schema.ts'],
     rules: { 'no-restricted-syntax': ['error', ...restrictedSyntax] },
+  },
+  {
+    files: ['src/lib/api/**/*.{js,jsx,ts,tsx}'],
+    ignores: ['**/*.test.*', '**/__tests__/**'],
+    rules: { 'fermplot/no-handwritten-response-schema': 'error' },
   },
   keyFactoryRule('runs', 'runKeys'),
   keyFactoryRule('reports', 'reportKeys'),

@@ -169,6 +169,10 @@ tool = "knip"
 cwd = "frontend"
 target = 0
 
+[metrics.metric."frontend.response_schema_suppressions"]
+tool = "recorded"
+target = 0
+
 [metrics.metric."repo.over_cap_files"]
 tool = "over_cap"
 target = 0
