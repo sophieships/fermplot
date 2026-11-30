@@ -3,7 +3,6 @@
 from unittest.mock import MagicMock
 from uuid import uuid4
 
-from psycopg import Connection
 from psycopg.types.json import Jsonb
 
 from app.db.bulk import insert_models_in_batches
@@ -35,9 +34,7 @@ def _session_with_copy_capture():
 
     cursor = MagicMock()
     cursor.__enter__.return_value.copy.side_effect = copy
-    connection = MagicMock(spec=Connection)
-    connection.cursor.return_value = cursor
-    db.connection.return_value.connection.driver_connection = connection
+    db.connection.return_value.connection.dbapi_connection.cursor.return_value = cursor
     return db, copies
 
 
