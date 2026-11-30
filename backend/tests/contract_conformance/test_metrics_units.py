@@ -14,11 +14,11 @@ from tests.contract_conformance._harness import (
     settings,
 )
 from tests.contract_conformance._metrics_units_cases import (  # noqa: F401
-    MISSING_ISSUES,
     OPERATIONS,
     _disposable_target,
     catalogue_admin_fixture,
     known_conditions,
+    missing_target,
 )
 
 pytestmark = pytest.mark.integration
@@ -35,7 +35,8 @@ def test_metrics_units(operation, series_study, catalogue_admin, authed_client, 
     headers = authorized_headers(catalogue_admin)
     missing_ids = {name: pair[1] for name, pair in identifiers.items()}
 
-    known = known_conditions(series_study, missing_ids)
+    known = known_conditions()
+    not_found = missing_target(series_study, missing_ids)
 
     def prepare(case, client):
         if operation.method.upper() in {"PUT", "DELETE", "POST"} and operation.path_parameters:
@@ -47,19 +48,21 @@ def test_metrics_units(operation, series_study, catalogue_admin, authed_client, 
     def valid(case):
         if operation.path == "/api/metric-types/selected":
             case.query = {**(case.query or {}), "ids": [str(series_study.catalogue["metric_id"])]}
-        check_case(case, client, prepare=prepare, known=known)
+        check_case(case, client, prepare=prepare, known=known, not_found=not_found)
 
     @settings
     @given(case=cases(operation, identifiers, missing=True, headers=headers))
     def missing(case):
         if operation.path == "/api/metric-types/selected":
             case.query = {**(case.query or {}), "ids": [missing_ids["metric_id"]]}
-        check_case(case, client, known=known)
+        check_case(case, client, known=known, not_found=not_found)
 
     @settings
     @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
     def invalid(case):
-        check_case(case, client, invalid_body=True, prepare=prepare, known=known)
+        check_case(
+            case, client, invalid_body=True, prepare=prepare, known=known, not_found=not_found
+        )
 
     valid()
     if operation.path_parameters or operation.path == "/api/metric-types/selected":
@@ -73,19 +76,7 @@ MISSING_OPERATIONS = [
 ]
 
 
-@pytest.mark.parametrize(
-    "operation",
-    [
-        registered(
-            op,
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason=f"#{MISSING_ISSUES[operation_key(op)]}: undeclared catalogue 404",
-            ),
-        )
-        for op in MISSING_OPERATIONS
-    ],
-)
+@pytest.mark.parametrize("operation", [registered(op) for op in MISSING_OPERATIONS])
 def test_pin_missing_catalogue(operation, series_study, catalogue_admin, authed_client):
     parameters = {
         parameter.name: "contract_nonexistent_metric"
@@ -105,7 +96,9 @@ def test_pin_missing_catalogue(operation, series_study, catalogue_admin, authed_
             else {},
             media_type="application/json",
         )
-    check_case(operation.Case(**kwargs), authed_client(series_study, catalogue_admin))
+    response = check_case(operation.Case(**kwargs), authed_client(series_study, catalogue_admin))
+    code = "unit_not_found" if operation.path.startswith("/api/units/") else "metric_not_found"
+    assert (response.status_code, response.json()) == (404, {"detail": {"code": code}})
 
 
 @pytest.mark.parametrize(
@@ -175,9 +168,11 @@ def test_pin_nullable_names(series_study, catalogue_admin, authed_client):
     assert response.json()["is_timeseries"] is False
 
 
-@pytest.mark.xfail(
-    strict=True, reason="contract-conformance undeclared-status: duplicate metric code 409; #1616"
-)
+UNKNOWN_DEFAULT_UNIT = {
+    "detail": {"code": "metric_default_unit_unknown", "field": "default_unit_id"}
+}
+
+
 def test_pin_duplicate_metric_code(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "POST /api/metrics")
     client = authed_client(series_study, catalogue_admin)
@@ -186,7 +181,7 @@ def test_pin_duplicate_metric_code(series_study, catalogue_admin, authed_client)
         "/api/metrics", json={"display_name": "Contract duplicate metric"}, headers=headers
     )
     assert response.status_code == 201
-    check_case(
+    response = check_case(
         operation.Case(
             body={"display_name": "Contract duplicate metric"},
             media_type="application/json",
@@ -194,16 +189,14 @@ def test_pin_duplicate_metric_code(series_study, catalogue_admin, authed_client)
         ),
         client,
     )
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "metric_code_taken"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="contract-conformance undeclared-status: nonexistent metric default unit 409; #1616",
-)
 def test_pin_missing_default_unit(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/metrics/{code}")
     name, value = _disposable_target(series_study, operation)
-    check_case(
+    response = check_case(
         operation.Case(
             path_parameters={name: value},
             body={
@@ -215,15 +208,13 @@ def test_pin_missing_default_unit(series_study, catalogue_admin, authed_client):
         ),
         authed_client(series_study, catalogue_admin),
     )
+    assert (response.status_code, response.json()) == (422, UNKNOWN_DEFAULT_UNIT)
 
 
-@pytest.mark.xfail(
-    strict=True, reason="contract-conformance undeclared-status: nonexistent base unit 404; #1611"
-)
 def test_pin_missing_base_unit(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/units/{unit_id}")
     name, value = _disposable_target(series_study, operation)
-    check_case(
+    response = check_case(
         operation.Case(
             path_parameters={name: value},
             body={"base_unit_id": "00000000-0000-0000-0000-000000000001"},
@@ -231,6 +222,10 @@ def test_pin_missing_base_unit(series_study, catalogue_admin, authed_client):
             headers=authorized_headers(catalogue_admin),
         ),
         authed_client(series_study, catalogue_admin),
+    )
+    assert (response.status_code, response.json()) == (
+        404,
+        {"detail": {"code": "base_unit_not_found"}},
     )
 
 
@@ -248,10 +243,6 @@ def test_pin_null_display_name(series_study, catalogue_admin, authed_client):
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="contract-conformance undeclared-status: missing unit reported as duplicate metric 409; #1616",
-)
 def test_pin_create_missing_unit(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "POST /api/metrics")
     with Session(series_study.engine) as db:
@@ -259,7 +250,7 @@ def test_pin_create_missing_unit(series_study, catalogue_admin, authed_client):
             db.query(MeasurementType).filter_by(code="contract_missing_unit_create").first() is None
         )
         assert db.get(Unit, "00000000-0000-0000-0000-000000000001") is None
-    check_case(
+    response = check_case(
         operation.Case(
             body={
                 "display_name": "Contract missing unit create",
@@ -270,6 +261,11 @@ def test_pin_create_missing_unit(series_study, catalogue_admin, authed_client):
         ),
         authed_client(series_study, catalogue_admin),
     )
+    assert (response.status_code, response.json()) == (422, UNKNOWN_DEFAULT_UNIT)
+    with Session(series_study.engine) as db:
+        assert (
+            db.query(MeasurementType).filter_by(code="contract_missing_unit_create").first() is None
+        )
 
 
 def test_pin_null_timeseries(series_study, catalogue_admin, authed_client):

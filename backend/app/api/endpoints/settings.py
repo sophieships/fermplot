@@ -6,6 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.command_routes import run_platform_command
+from app.api.refusals import coded_refusal, refusal_responses
 from app.core.auth import require_auth
 from app.core.authorization import require_platform_admin
 from app.core.digests import UTF8_COMPACT, canonical_bytes
@@ -19,6 +20,7 @@ from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 
 router = APIRouter()
+_SETTING_MISSING = refusal_responses(404, "No such setting", coded_refusal("setting_not_found"))
 
 
 class SettingResponse(ResponseModel):
@@ -35,7 +37,7 @@ class SettingUpdate(BaseModel):
     value: str | int | float | bool | dict | list
 
 
-@router.get("/settings/{key}", response_model=SettingResponse)
+@router.get("/settings/{key}", response_model=SettingResponse, responses=_SETTING_MISSING)
 @limiter.limit(DATA_LIMIT)
 def get_setting(
     request: Request,
@@ -65,6 +67,7 @@ def list_settings(
 @router.put(
     "/settings/{key}",
     response_model=SettingResponse,
+    responses=_SETTING_MISSING,
     dependencies=[Depends(require_platform_admin)],
 )
 @limiter.limit(WRITE_LIMIT)
