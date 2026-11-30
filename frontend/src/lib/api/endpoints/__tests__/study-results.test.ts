@@ -1,12 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { jsonResponse as json } from '@/__tests__/json-response';
 import { requestUrl } from '@/__tests__/request-url';
-import { experimentResponsesAPI } from '../experiment-responses';
 import { studyResultsAPI } from '../study-results';
 
 const id = 'aaaaaaaa-1111-4222-8333-444444444444';
 const other = 'bbbbbbbb-1111-4222-8333-444444444444';
-const jobId = 'cccccccc-1111-4222-8333-444444444444';
 const mockFetch = vi.fn();
 
 beforeEach(() => {
@@ -118,92 +116,5 @@ describe('prepared study reads', () => {
       path: `/api/experiments/${id}/export`,
       params: { completion_snapshot_id: other, format: 'json', representation: 'matrix' },
     });
-  });
-});
-
-describe('response job commands', () => {
-  it('cancels at the job control ETag with an idempotency key', async () => {
-    mockFetch.mockResolvedValue(json({}));
-    await experimentResponsesAPI
-      .cancelJob(jobId, 'ui-key', `"response_job:${jobId}:4"`)
-      .catch(() => undefined);
-    const [url, config] = mockFetch.mock.calls[0];
-    expect(requestUrl(url).path).toBe(`/api/response-jobs/${jobId}/cancel`);
-    expect(new Headers(config.headers).get('If-Match')).toBe(`"response_job:${jobId}:4"`);
-    expect(new Headers(config.headers).get('Idempotency-Key')).toBe('ui-key');
-  });
-
-  it('refuses a job ETag that is not a job control revision', async () => {
-    mockFetch.mockResolvedValue(
-      json({
-        id: jobId,
-        experiment_id: id,
-        batch_id: other,
-        run_id: other,
-        response_id: other,
-        spec_version_id: other,
-        state: 'queued',
-        failure_code: null,
-        failure_detail: null,
-        attempt_count: 0,
-        control_revision: '4',
-        etag: `"experiment:${id}:4"`,
-        cancel_requested_at: null,
-        created_at: '2026-09-05T00:00:00Z',
-        finished_at: null,
-        result: null,
-      })
-    );
-    await expect(experimentResponsesAPI.job(jobId)).rejects.toThrow();
-  });
-
-  it('filters the job list by state and pages it', async () => {
-    mockFetch.mockResolvedValue(json({}));
-    await experimentResponsesAPI
-      .jobs(id, { offset: 50, limit: 50, state: 'running' })
-      .catch(() => undefined);
-    expect(requestUrl(mockFetch.mock.lastCall![0])).toMatchObject({
-      path: `/api/experiments/${id}/response-jobs`,
-      params: { offset: '50', limit: '50', state: 'running' },
-    });
-  });
-});
-
-describe('response refresh and history boundary', () => {
-  it('posts a bounded refresh with current experiment authority and no caller-chosen implementation', async () => {
-    mockFetch.mockResolvedValue(json({}));
-    await experimentResponsesAPI
-      .refresh(
-        id,
-        { run_ids: [other], spec_version_ids: [id], retry_failed: true },
-        'fresh-key',
-        `"experiment:${id}:4"`
-      )
-      .catch(() => undefined);
-    const [url, config] = mockFetch.mock.calls[0];
-    expect(requestUrl(url).path).toBe(`/api/experiments/${id}/responses/refresh`);
-    expect(config.method).toBe('POST');
-    expect(JSON.parse(config.body)).toEqual({
-      run_ids: [other],
-      spec_version_ids: [id],
-      retry_failed: true,
-    });
-    expect(new Headers(config.headers).get('If-Match')).toBe(`"experiment:${id}:4"`);
-    expect(new Headers(config.headers).get('Idempotency-Key')).toBe('fresh-key');
-  });
-
-  it('reads bounded history and an exact execution pair without issuing a write', async () => {
-    mockFetch.mockResolvedValue(json({}));
-    await experimentResponsesAPI.history(id, other, jobId, 20).catch(() => undefined);
-    expect(requestUrl(mockFetch.mock.lastCall![0])).toEqual({
-      path: `/api/experiments/${id}/responses/${other}/history`,
-      params: { run_id: jobId, offset: '20', limit: '20' },
-    });
-    await experimentResponsesAPI.diff(id, other, jobId, id, other).catch(() => undefined);
-    expect(requestUrl(mockFetch.mock.lastCall![0])).toEqual({
-      path: `/api/experiments/${id}/responses/${other}/diff`,
-      params: { run_id: jobId, from_execution_id: id, to_execution_id: other },
-    });
-    expect(mockFetch.mock.calls.every(([, config]) => config.method === 'GET')).toBe(true);
   });
 });

@@ -39,11 +39,6 @@
       "count": 2
     }
   },
-  "src/lib/api/endpoints/experiment-responses.ts": {
-    "fermplot/no-handwritten-response-schema": {
-      "count": 10
-    }
-  },
   "src/lib/api/endpoints/experiments.ts": {
     "fermplot/no-handwritten-response-schema": {
       "count": 12
@@ -57,16 +52,6 @@
   "src/lib/api/endpoints/reports.ts": {
     "fermplot/no-handwritten-response-schema": {
       "count": 3
-    }
-  },
-  "src/lib/api/endpoints/response-input-discovery.ts": {
-    "fermplot/no-handwritten-response-schema": {
-      "count": 5
-    }
-  },
-  "src/lib/api/endpoints/response-preview.ts": {
-    "fermplot/no-handwritten-response-schema": {
-      "count": 1
     }
   },
   "src/lib/api/endpoints/source-files.ts": {

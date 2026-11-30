@@ -1,15 +1,17 @@
+import type { components } from '@/lib/api/generated/openapi';
 import type { RateChoice } from '@/lib/validation/experiment-responses.schema';
-import type {
-  RateInterval,
-  RetainedScalarResult,
-  RetainedUnit,
-} from '@/lib/validation/prepared-study.schema';
+import { rateFitLabel } from '../lib/response-drafts';
 
-function slopeUncertainty(fit: RetainedScalarResult['fit'], interval?: RateInterval) {
+type Schemas = components['schemas'];
+type Scalar = Pick<Schemas['RetainedScalarResult'], 'accounting' | 'fit' | 'method'>;
+type RateInterval = Schemas['RateInterval'];
+
+function slopeUncertainty(fit: Scalar['fit'], interval?: RateInterval | null) {
   if (!fit || !('standard_error' in fit)) return 'Not recorded';
   if (fit.standard_error_reason === 'autocorrelated_residuals')
     return 'Withheld — autocorrelated residuals';
   if (fit.standard_error_reason === 'fit_unavailable') return 'Withheld — fit unavailable';
+  if (fit.standard_error_reason !== null) return 'Withheld — reason unavailable';
   if (!interval || interval.interval_low === null || interval.interval_high === null)
     return 'Not recorded';
   const halfWidth = (interval.interval_high - interval.interval_low) / 2;
@@ -22,10 +24,10 @@ export function RateEvidence({
   units,
   interval,
 }: {
-  scalar: RetainedScalarResult;
-  rate?: RateChoice;
-  units: readonly RetainedUnit[];
-  interval?: RateInterval;
+  scalar: Scalar;
+  rate?: RateChoice | null;
+  units: readonly Pick<Schemas['RetainedUnit'], 'id' | 'symbol'>[];
+  interval?: RateInterval | null;
 }) {
   if (scalar.method !== 'rate:v1') return null;
   const fit = scalar.fit;
@@ -36,13 +38,7 @@ export function RateEvidence({
       <h4 className="font-medium">Rate evidence</h4>
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 break-words">
         <dt>Fit</dt>
-        <dd>
-          {rate
-            ? rate.approval.fit === 'linear'
-              ? 'Linear'
-              : 'Natural-log linear'
-            : 'Approval not recorded'}
-        </dd>
+        <dd>{rate ? rateFitLabel(rate.approval.fit) : 'Approval not recorded'}</dd>
         <dt>Input basis</dt>
         <dd>
           {basis
@@ -63,7 +59,9 @@ export function RateEvidence({
               ? fit.r_squared
               : fit.r_squared_reason === 'constant_response'
                 ? 'Undefined — constant response'
-                : 'Undefined — fit unavailable'}
+                : fit.r_squared_reason === 'fit_unavailable' || fit.r_squared_reason === null
+                  ? 'Undefined — fit unavailable'
+                  : 'Undefined — reason unavailable'}
         </dd>
         <dt>Slope uncertainty</dt>
         <dd className="font-mono tabular-nums">{slopeUncertainty(fit, interval)}</dd>

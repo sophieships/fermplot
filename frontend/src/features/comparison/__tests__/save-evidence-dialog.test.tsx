@@ -120,7 +120,7 @@ beforeEach(() => {
   vi.mocked(runsAPI.acquisitions).mockResolvedValue(
     runAcquisitionPageFixture({ run_id: runIds[0], acquisitions: [] })
   );
-  vi.mocked(responseInputAPI.metrics).mockResolvedValue({ metrics: [] } as never);
+  vi.mocked(responseInputAPI.metrics).mockResolvedValue({ metrics: [], catalogue_epoch: '1' });
 });
 
 describe('saving a Compare view as an artifact', () => {

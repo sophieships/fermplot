@@ -1,17 +1,8 @@
-import {
-  type ResponseAcquisitionPage,
-  ResponseAcquisitionPageSchema,
-  type ResponseEventPage,
-  ResponseEventPageSchema,
-  type ResponseInputRunPage,
-  ResponseInputRunPageSchema,
-  type ResponsePhasePage,
-  ResponsePhasePageSchema,
-  type SelectedMetricsRead,
-  SelectedMetricsReadSchema,
-} from '@/lib/validation/response-input-discovery.schema';
-import { apiClient } from '../client';
+import type { components } from '../generated/openapi';
+import { openapiRequest } from '../openapi-client';
 import type { RequestConfig } from '../types';
+
+export type ResponseInputRun = components['schemas']['ResponseInputRun'];
 
 type DiscoverySelection = { ids?: readonly string[]; limit?: number; offset?: number };
 export type InputRunParams = DiscoverySelection & {
@@ -26,57 +17,80 @@ export type InputInstanceParams = DiscoverySelection & {
   event_type?: string;
   phase_type?: string;
 };
-const path = (studyId: string, runId?: string) =>
-  `/experiments/${encodeURIComponent(studyId)}/response-input-runs${runId ? `/${encodeURIComponent(runId)}` : ''}`;
+
 export const responseInputAPI = {
   runs: (studyId: string, params: InputRunParams, config: RequestConfig = {}) =>
-    apiClient.get<ResponseInputRunPage>(path(studyId), {
-      ...config,
-      cache: 'no-store',
-      params,
-      schema: ResponseInputRunPageSchema,
-    }),
+    openapiRequest(
+      'get',
+      '/api/experiments/{experiment_id}/response-input-runs',
+      {
+        cache: 'no-store',
+        params: {
+          path: { experiment_id: studyId },
+          query: { ...params, ids: params.ids?.slice() },
+        },
+      },
+      { ...config, params: undefined }
+    ),
   acquisitions: (
     studyId: string,
     runId: string,
     params: InputInstanceParams,
     config: RequestConfig = {}
   ) =>
-    apiClient.get<ResponseAcquisitionPage>(`${path(studyId, runId)}/acquisitions`, {
-      ...config,
-      cache: 'no-store',
-      params,
-      schema: ResponseAcquisitionPageSchema,
-    }),
+    openapiRequest(
+      'get',
+      '/api/experiments/{experiment_id}/response-input-runs/{run_id}/acquisitions',
+      {
+        cache: 'no-store',
+        params: {
+          path: { experiment_id: studyId, run_id: runId },
+          query: { ...params, ids: params.ids?.slice() },
+        },
+      },
+      { ...config, params: undefined }
+    ),
   events: (
     studyId: string,
     runId: string,
     params: InputInstanceParams,
     config: RequestConfig = {}
   ) =>
-    apiClient.get<ResponseEventPage>(`${path(studyId, runId)}/events`, {
-      ...config,
-      cache: 'no-store',
-      params,
-      schema: ResponseEventPageSchema,
-    }),
+    openapiRequest(
+      'get',
+      '/api/experiments/{experiment_id}/response-input-runs/{run_id}/events',
+      {
+        cache: 'no-store',
+        params: {
+          path: { experiment_id: studyId, run_id: runId },
+          query: { ...params, ids: params.ids?.slice() },
+        },
+      },
+      { ...config, params: undefined }
+    ),
   phases: (
     studyId: string,
     runId: string,
     params: InputInstanceParams,
     config: RequestConfig = {}
   ) =>
-    apiClient.get<ResponsePhasePage>(`${path(studyId, runId)}/phases`, {
-      ...config,
-      cache: 'no-store',
-      params,
-      schema: ResponsePhasePageSchema,
-    }),
+    openapiRequest(
+      'get',
+      '/api/experiments/{experiment_id}/response-input-runs/{run_id}/phases',
+      {
+        cache: 'no-store',
+        params: {
+          path: { experiment_id: studyId, run_id: runId },
+          query: { ...params, ids: params.ids?.slice() },
+        },
+      },
+      { ...config, params: undefined }
+    ),
   metrics: (ids: readonly string[], config: RequestConfig = {}) =>
-    apiClient.get<SelectedMetricsRead>('/metric-types/selected', {
-      ...config,
-      cache: 'no-store',
-      params: { ids },
-      schema: SelectedMetricsReadSchema,
-    }),
+    openapiRequest(
+      'get',
+      '/api/metric-types/selected',
+      { cache: 'no-store', params: { query: { ids: ids.slice() } } },
+      { ...config, params: undefined }
+    ),
 };

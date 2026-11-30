@@ -1,9 +1,15 @@
 'use client';
 
 import { useState } from 'react';
+import type { ResponseDefinition } from '@/lib/api/endpoints/experiment-responses';
+import { METHOD_LABELS } from '@/lib/response-method-labels';
 import type { DesignCatalogUnit } from '@/lib/validation/experiment-design.schema';
-import type { ResponseDefinition } from '@/lib/validation/experiment-responses.schema';
-import { EVENT_SELECTION_LABELS, SOURCE_LABELS, specDraft } from '../lib/response-drafts';
+import {
+  EVENT_SELECTION_LABELS,
+  rateFitLabel,
+  SOURCE_LABELS,
+  specDraft,
+} from '../lib/response-drafts';
 import { ResponseSavedBindings } from './response-bindings-editor';
 
 export function ResponseDefinitionDetails({
@@ -26,21 +32,29 @@ export function ResponseDefinitionDetails({
         <div className="mt-2 space-y-3">
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 break-words">
             <dt className="text-muted-foreground">Source</dt>
-            <dd>{SOURCE_LABELS[spec.input.source_kind]}</dd>
+            <dd>
+              {Object.hasOwn(SOURCE_LABELS, spec.input.source_kind)
+                ? SOURCE_LABELS[spec.input.source_kind]
+                : 'Unknown source'}
+            </dd>
             <dt className="text-muted-foreground">Quality</dt>
             <dd>{spec.selection.quality.join(', ')}</dd>
-            {spec.input.assay_method && (
+            {spec.input.source_kind === 'assay_results' && spec.input.assay_method && (
               <>
                 <dt className="text-muted-foreground">Assay method</dt>
                 <dd>{spec.input.assay_method}</dd>
               </>
             )}
             <dt className="text-muted-foreground">Method</dt>
-            <dd className="font-mono">{spec.calculation.method}</dd>
+            <dd className="font-mono">
+              {Object.hasOwn(METHOD_LABELS, spec.calculation.method)
+                ? spec.calculation.method
+                : 'Unknown method'}
+            </dd>
             {rate && (
               <>
                 <dt className="text-muted-foreground">Rate fit</dt>
-                <dd>{rate.fit === 'linear' ? 'Linear' : 'Natural-log linear'}</dd>
+                <dd>{rateFitLabel(rate.fit)}</dd>
                 <dt className="text-muted-foreground">Input basis</dt>
                 <dd>
                   {rate.input_basis.dimensionless
@@ -57,14 +71,20 @@ export function ResponseDefinitionDetails({
             )}
             <dt className="text-muted-foreground">Acquisition</dt>
             <dd>
-              {draft.acquisitionPolicy === 'unique'
+              {spec.input.acquisition_selection.policy === 'unique_eligible_acquisition:v1'
                 ? 'The single eligible acquisition'
-                : 'Explicit per-run bindings'}
+                : spec.input.acquisition_selection.policy === 'explicit_per_run:v1'
+                  ? 'Explicit per-run bindings'
+                  : 'Unknown acquisition selector'}
             </dd>
             {spec.calculation.method === 'event_value:v1' && (
               <>
                 <dt className="text-muted-foreground">Event selection</dt>
-                <dd>{EVENT_SELECTION_LABELS[spec.calculation.parameters.selection]}</dd>
+                <dd>
+                  {Object.hasOwn(EVENT_SELECTION_LABELS, spec.calculation.parameters.selection)
+                    ? EVENT_SELECTION_LABELS[spec.calculation.parameters.selection]
+                    : 'Unknown event selection'}
+                </dd>
                 <dt className="text-muted-foreground">Tolerance</dt>
                 <dd>{spec.calculation.parameters.tolerance_hours} h, inclusive</dd>
               </>
