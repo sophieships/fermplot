@@ -2,8 +2,6 @@
 
 import { IconUpload } from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
 import { useCallback, useState } from 'react';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
@@ -17,6 +15,7 @@ import { IngestionStatus } from '@/features/upload/components/ingestion-status';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { uploadAPI } from '@/lib/api/endpoints/upload';
 import { formatFileSize } from '@/lib/format-number';
+import { Link, useSearchParams } from '@/lib/navigation';
 import { UuidSchema } from '@/lib/validation/common.schema';
 import type { BoundUploadDestination } from '@/lib/validation/upload-destination.schema';
 import { useCurrentUser } from '@/providers/auth-provider';

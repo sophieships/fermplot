@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
@@ -14,6 +13,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { formatTimestampIn } from '@/lib/format-timestamp';
+import { Link } from '@/lib/navigation';
 import { SourceStatus } from './components/source-status';
 import { useReportPages } from './hooks/use-reports';
 

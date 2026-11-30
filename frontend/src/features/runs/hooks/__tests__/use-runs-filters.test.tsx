@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { navigation } from '@/__tests__/navigation-mock';
 import { useRunsFilters } from '../use-runs-filters';
 
-vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
+vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 
 function lastReplacedParams(): URLSearchParams {
   const url = navigation.replace.mock.lastCall?.[0] as string;

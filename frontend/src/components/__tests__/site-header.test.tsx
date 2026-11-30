@@ -6,7 +6,7 @@ import { SiteHeader } from '../site-header';
 const mocks = vi.hoisted(() => ({ openModal: vi.fn() }));
 const breadcrumbMock = vi.hoisted(() => ({ override: null as string | null }));
 
-vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
+vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 
 vi.mock('@/components/breadcrumb-title-provider', () => ({
   useBreadcrumbTitleOverride: () => breadcrumbMock.override,

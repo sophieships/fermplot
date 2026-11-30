@@ -1,13 +1,12 @@
 'use client';
 
-import dynamic from 'next/dynamic';
-import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
+import { dynamic, Link } from '@/lib/navigation';
 import { PREVIEW_RENDER, useArtifactPreview } from '../hooks/use-artifact-preview';
 import { type SavedArtifact, useArtifactSave } from '../hooks/use-artifact-save';
 import { useArtifactKinds } from '../hooks/use-artifacts';
@@ -16,7 +15,6 @@ import type { EvidenceSummary } from '../lib/save-evidence';
 import { EvidenceNotices } from './artifact-evidence';
 
 const ArtifactChartCanvas = dynamic(() => import('./artifact-chart-canvas'), {
-  ssr: false,
   loading: () => <Skeleton className="h-44 w-full" />,
 });
 

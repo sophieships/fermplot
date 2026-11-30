@@ -1,9 +1,7 @@
 'use client';
 
 import { IconDotsVertical, IconLogin2, IconLogout, IconRefresh } from '@tabler/icons-react';
-import Link from 'next/link';
 import { toast } from 'sonner';
-
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import {
   DropdownMenu,
@@ -24,6 +22,7 @@ import {
 import { sessionAuthEnabled } from '@/lib/api/auth-session';
 import { devPersonas } from '@/lib/dev-auth';
 import { logError } from '@/lib/error-utils';
+import { Link } from '@/lib/navigation';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 function initials(displayName: string): string {

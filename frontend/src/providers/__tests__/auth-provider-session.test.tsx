@@ -26,7 +26,7 @@ vi.mock(
 
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
-vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
+vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 
 const workspace = {
   id: '00000000-0000-0000-0000-000000000100',

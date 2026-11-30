@@ -1,11 +1,11 @@
 'use client';
 
-import Link from 'next/link';
 import { useRef, useState } from 'react';
 import { OptionSelect } from '@/components/option-select';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { boardsAPI } from '@/lib/api/endpoints/boards';
+import { Link } from '@/lib/navigation';
 import { BOARD_ITEM_LIMIT, type BoardDocument } from '@/lib/validation/boards.schema';
 import { useBoardCommand } from '../hooks/use-board-command';
 import { useBoardPages } from '../hooks/use-boards';

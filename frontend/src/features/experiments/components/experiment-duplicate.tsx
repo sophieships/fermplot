@@ -1,6 +1,5 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
 import { useCallback, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
@@ -16,6 +15,7 @@ import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import { experimentEtag } from '@/lib/api/entity-tag';
 import { isAccessRefusal } from '@/lib/api/errors';
+import { useRouter } from '@/lib/navigation';
 import { humanizeCode } from '@/lib/status';
 import { unhandledKind } from '@/lib/unhandled-kind';
 import {

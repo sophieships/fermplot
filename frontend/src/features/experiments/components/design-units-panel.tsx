@@ -1,10 +1,10 @@
 'use client';
 
-import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
 import { isAccessRefusal } from '@/lib/api/errors';
+import { Link } from '@/lib/navigation';
 import { humanizeCode } from '@/lib/status';
 import { type PlannedUnit, type PlannedUnitPage } from '@/lib/validation/experiment-design.schema';
 import { useDesignBatchEditor } from '../hooks/use-design-batch-editor';

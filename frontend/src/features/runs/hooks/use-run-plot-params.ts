@@ -1,6 +1,5 @@
 'use client';
 
-import { useSearchParams } from 'next/navigation';
 import { useMemo } from 'react';
 import type { RunTimeAxisMode, YAxisScale } from '@/components/charts/metric-panel-option';
 import {
@@ -12,6 +11,7 @@ import {
   SHOW_ALL_PARAM,
 } from '@/features/runs/lib/metric-presets';
 import { useQueryWriter } from '@/hooks/use-query-writer';
+import { useSearchParams } from '@/lib/navigation';
 
 export type RunPlotLayoutMode = 'panels' | 'overlay';
 

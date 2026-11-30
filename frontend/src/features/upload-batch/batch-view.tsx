@@ -1,7 +1,6 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { usePublishBreadcrumbTitle } from '@/components/breadcrumb-title-provider';
 import { PageContainer } from '@/components/page-container';
@@ -11,6 +10,7 @@ import { useSourceProfile } from '@/features/source-profiles/hooks/use-source-pr
 import { CommandError } from '@/features/upload/components/layout-review-approve';
 import { sourceProfilesAPI } from '@/lib/api/endpoints/source-profiles';
 import { getApiErrorMessage } from '@/lib/error-utils';
+import { useRouter } from '@/lib/navigation';
 import { retryUnlessRefused } from '@/lib/query-client';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { BatchOutcome } from './components/batch-outcome';

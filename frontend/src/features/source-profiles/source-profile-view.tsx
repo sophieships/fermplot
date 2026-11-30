@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { usePublishBreadcrumbTitle } from '@/components/breadcrumb-title-provider';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
@@ -31,6 +30,7 @@ import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
 import { batchHref } from '@/features/upload-batch/lib/batch-rows';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
+import { Link } from '@/lib/navigation';
 import { humanizeCode } from '@/lib/status';
 import type { SourceProfile } from '@/lib/validation/source-profiles.schema';
 import { useCurrentUser } from '@/providers/auth-provider';

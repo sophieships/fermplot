@@ -9,7 +9,7 @@ import { APIError } from '@/lib/api/errors';
 import { getQueryClient } from '@/lib/query-client';
 
 vi.mock('@/lib/query-client', () => ({ getQueryClient: vi.fn() }));
-vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
+vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
 
 function PrivateView() {

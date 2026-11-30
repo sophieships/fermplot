@@ -1,8 +1,8 @@
 'use client';
 
 import { IconChartLine, IconDatabaseOff, IconFilterOff } from '@tabler/icons-react';
-import Link from 'next/link';
 import { Button } from '@/components/ui/button';
+import { Link } from '@/lib/navigation';
 import type { ComparisonEmptyState } from '../lib/comparison-empty-state';
 
 const ICONS = {

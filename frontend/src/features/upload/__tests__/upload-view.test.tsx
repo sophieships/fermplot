@@ -9,7 +9,7 @@ import UploadView from '../upload-view';
 
 const state = vi.hoisted(() => ({ role: 'viewer' }));
 
-vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
+vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 vi.mock(
   '@/lib/api',
   () =>
