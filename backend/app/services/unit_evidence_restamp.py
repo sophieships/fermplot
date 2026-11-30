@@ -145,14 +145,16 @@ def restamp_superseded_evidence(
     found = db.execute(page).all()
     if not found:
         return {
-            "applied": ctx is not None, "examined": 0, "restamped": 0, "reasons": {},
+            "applied": ctx is not None,
+            "examined": 0,
+            "restamped": 0,
+            "reasons": {},
             "last_key": None,
         }
     candidates, rows, points = [], 0, 0
     for channel in found:
         over = (
-            rows + len(channel.row_ids) > RESTAMP_ROWS
-            or points + channel.points > RESTAMP_POINTS
+            rows + len(channel.row_ids) > RESTAMP_ROWS or points + channel.points > RESTAMP_POINTS
         )
         if channel.run_id != found[0].run_id or (candidates and over):
             break
@@ -161,21 +163,31 @@ def restamp_superseded_evidence(
         points += channel.points
     run_id = candidates[0].run_id
     if ctx is not None:
-        if db.scalar(
-            select(Workspace.id).where(Workspace.id == workspace_id).with_for_update(read=True)
-        ) is None:
+        if (
+            db.scalar(
+                select(Workspace.id).where(Workspace.id == workspace_id).with_for_update(read=True)
+            )
+            is None
+        ):
             raise ValueError("Workspace not found")
         source_ids = sorted({row.data_source_id for row in candidates})
         db.scalars(
-            select(DataSource.id).where(DataSource.id.in_(source_ids))
-            .order_by(DataSource.id).with_for_update()
+            select(DataSource.id)
+            .where(DataSource.id.in_(source_ids))
+            .order_by(DataSource.id)
+            .with_for_update()
         ).all()
-        if db.scalar(
-            select(IngestionJob.id).where(
-                IngestionJob.data_source_id.in_(source_ids),
-                INGESTION_ACTIVE.sql(IngestionJob.status),
-            ).limit(1)
-        ) is not None:
+        if (
+            db.scalar(
+                select(IngestionJob.id)
+                .where(
+                    IngestionJob.data_source_id.in_(source_ids),
+                    INGESTION_ACTIVE.sql(IngestionJob.status),
+                )
+                .limit(1)
+            )
+            is not None
+        ):
             raise ValueError("Drain active source ingestion before restamping evidence")
         db.scalars(select(Run.id).where(Run.id == run_id).with_for_update()).all()
     epoch = read_catalog_epoch(db)

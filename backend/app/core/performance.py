@@ -159,7 +159,10 @@ _NO_OP_PHASE = _NoOpPhase()
 def performance_timing_enabled() -> bool:
     """Return whether request performance logging is explicitly enabled."""
     return env_bool(
-        PERFORMANCE_TIMING_ENV, default=False, minimum=None, blank="strip",
+        PERFORMANCE_TIMING_ENV,
+        default=False,
+        minimum=None,
+        blank="strip",
         true_values={"1", "true", "yes", "on"},
     )
 
@@ -217,9 +220,7 @@ class PerformanceTimingMiddleware:
             _tracker.reset(token)
             response_started = response_started_at is not None
             time_to_response_start_ms = (
-                (response_started_at - started) * 1000
-                if response_started_at is not None
-                else None
+                (response_started_at - started) * 1000 if response_started_at is not None else None
             )
             report = {
                 "event": "http_performance",

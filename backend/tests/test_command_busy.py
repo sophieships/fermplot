@@ -4,12 +4,12 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from time import monotonic
 
-from fastapi import HTTPException, Request
 import psycopg
+import pytest
+from fastapi import HTTPException, Request
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
-import pytest
 
 from app.api.command_routes import run_scoped_command
 from app.db.transaction_budget import TransactionBudgetExceeded, transaction_budget
@@ -18,8 +18,8 @@ from app.kernel.refusals import Refusal
 from app.schemas.experiments import ExperimentCreate
 from app.services.command_receipts import CommandRequest
 from app.services.experiments import create_experiment
-
-from tests.planning_fixtures import planning as planning, _counts, _create
+from tests.planning_fixtures import _counts, _create
+from tests.planning_fixtures import planning as planning
 
 pytestmark = [pytest.mark.core, pytest.mark.integration]
 
@@ -28,9 +28,7 @@ _BUSY = (409, {"code": "command_busy"}, {"Retry-After": "1"})
 
 
 def _lock(db, experiment_id):
-    db.execute(
-        text("SELECT id FROM experiments WHERE id = :id FOR UPDATE"), {"id": experiment_id}
-    )
+    db.execute(text("SELECT id FROM experiments WHERE id = :id FOR UPDATE"), {"id": experiment_id})
 
 
 def _command(db, actor, key, handler):
@@ -42,7 +40,10 @@ def _command(db, actor, key, handler):
     )
     try:
         run_scoped_command(
-            _REQUEST, db, actor, command,
+            _REQUEST,
+            db,
+            actor,
+            command,
             handler=handler,
             check_visibility=lambda: None,
             minimum_role="scientist",
@@ -223,11 +224,11 @@ def test_the_limits_are_sent_again_only_past_the_allowed_overrun(
         return execute(cursor, *args, **kwargs)
 
     monkeypatch.setattr(psycopg.Cursor, "execute", counted)
-    monkeypatch.setattr(
-        "app.db.transaction_budget.monotonic", lambda: budget_clock[0]
-    )
+    monkeypatch.setattr("app.db.transaction_budget.monotonic", lambda: budget_clock[0])
     with transaction_budget(
-        budget_connection, timeout_ms=15_000, lock_timeout_ms=5_000,
+        budget_connection,
+        timeout_ms=15_000,
+        lock_timeout_ms=5_000,
         max_overrun_ms=max_overrun_ms,
     ):
         for _ in range(10):

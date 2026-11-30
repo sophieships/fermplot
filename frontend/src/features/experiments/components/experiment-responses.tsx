@@ -2,10 +2,12 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
-import { isAccessRefusal } from '@/lib/api/errors';
 import { useSelectedMetrics } from '@/hooks/use-metric-search';
+import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
+import { isAccessRefusal } from '@/lib/api/errors';
+import { countLabel } from '@/lib/count-label';
+import type { DesignCatalogUnit } from '@/lib/validation/experiment-design.schema';
 import type {
   ResponseBatch,
   ResponseDefinition,
@@ -13,7 +15,6 @@ import type {
   ScientificSpecV1,
 } from '@/lib/validation/experiment-responses.schema';
 import type { Experiment } from '@/lib/validation/experiments.schema';
-import type { DesignCatalogUnit } from '@/lib/validation/experiment-design.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useDesignCatalog } from '../hooks/use-design-pages';
 import { useResponseDefinitions } from '../hooks/use-response-definitions';
@@ -26,8 +27,8 @@ import {
   prepareResponses,
   RESPONSE_CAPACITY,
   RESPONSE_PAGE_SIZE,
-  responseDraft,
   type ResponseDraft,
+  responseDraft,
 } from '../lib/response-drafts';
 import {
   DesignCommandFeedback,
@@ -36,9 +37,8 @@ import {
   DesignSaveActions,
   DesignUnavailable,
 } from './design-controls';
-import { ResponseEditor } from './response-editor';
 import { ResponseDefinitionDetails } from './response-definition-details';
-import { countLabel } from '@/lib/count-label';
+import { ResponseEditor } from './response-editor';
 
 function windowSummary(spec: ScientificSpecV1): string {
   const window = spec.selection.window;

@@ -69,16 +69,18 @@ def _job(job_id: UUID) -> IngestionJob:
 
 def _supersede_audits(job_id: UUID) -> list[AuditLog]:
     with SessionLocal() as db:
-        return db.query(AuditLog).filter(
-            AuditLog.target_type == TargetType.INGESTION_JOB,
-            AuditLog.target_id == str(job_id),
-            AuditLog.after_json["status"].astext == "superseded",
-        ).all()
+        return (
+            db.query(AuditLog)
+            .filter(
+                AuditLog.target_type == TargetType.INGESTION_JOB,
+                AuditLog.target_id == str(job_id),
+                AuditLog.after_json["status"].astext == "superseded",
+            )
+            .all()
+        )
 
 
-def test_a_new_generation_supersedes_only_terminal_jobs_and_clears_their_failure(
-    api_key, client
-):
+def test_a_new_generation_supersedes_only_terminal_jobs_and_clears_their_failure(api_key, client):
     run_id = create_run("supersede")
     first = UUID(ingest(client, api_key, "ph.csv", CSV, run_id)["id"])
     dead = _sibling(first, "dead_letter", current_step="intake", **FAILURE)
@@ -103,17 +105,20 @@ def test_a_new_generation_supersedes_only_terminal_jobs_and_clears_their_failure
     ):
         [audit] = _supersede_audits(job_id)
         assert (audit.before_json["status"], audit.before_json["error_message"]) == before
-        assert audit.after_json == audit.before_json | {"status": "superseded", "error_message": None}
+        assert audit.after_json == audit.before_json | {
+            "status": "superseded",
+            "error_message": None,
+        }
     assert _supersede_audits(superseded) == []
     kept = _job(superseded)
     assert (kept.status, kept.current_step, kept.updated_at) == (
-        "superseded", "deduplicated", untouched
+        "superseded",
+        "deduplicated",
+        untouched,
     )
 
 
-def test_an_operator_retry_of_a_dead_letter_runs_beside_a_completed_generation(
-    api_key, client
-):
+def test_an_operator_retry_of_a_dead_letter_runs_beside_a_completed_generation(api_key, client):
     run_id = create_run("retry beside completed")
     first = UUID(ingest(client, api_key, "ph.csv", CSV, run_id)["id"])
     dead = _sibling(first, "dead_letter", current_step="intake", **FAILURE)

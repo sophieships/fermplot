@@ -42,8 +42,7 @@ DEFAULT_BASE_URL = "https://alpha.fermplot.com"
 DEFAULT_SSH_HOST = "fermplot-alpha"
 DEFAULT_DEPLOY_DIR = "/srv/fermplot/deploy"
 DEFAULT_COMPOSE = (
-    "docker compose --env-file .env.prod "
-    "-f docker-compose.base.yml -f docker-compose.prod.yml"
+    "docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml"
 )
 EMAIL_ENV = "DEMO_SEED_EMAIL"
 BOOTSTRAP_EMAIL_ENV = "BOOTSTRAP_ADMIN_EMAIL"
@@ -228,8 +227,9 @@ def corpus_paths(sample_data_root: Path, names: Sequence[str] = CORPUS_FILES) ->
     missing = [str(path) for path in paths if not path.is_file()]
     if missing:
         raise DemoCorpusError(
-            "Missing corpus files:\n  " + "\n  ".join(missing) +
-            "\nPass --sample-data pointing at backend/sample-data/v2 in a checkout."
+            "Missing corpus files:\n  "
+            + "\n  ".join(missing)
+            + "\nPass --sample-data pointing at backend/sample-data/v2 in a checkout."
         )
     return paths
 
@@ -282,7 +282,7 @@ class ExistingRun:
 class DemoSeedApi:
     """The API calls the seeder makes, against one deployment."""
 
-    def __init__(self, base_url: str, transport: Transport):
+    def __init__(self, base_url: str, transport: Transport) -> None:
         self._base_url = base_url.rstrip("/")
         self._transport = transport
 

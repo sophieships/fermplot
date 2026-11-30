@@ -2,9 +2,8 @@
 
 import uuid
 from datetime import datetime
-from typing import Any
-
 from enum import StrEnum
+from typing import Any
 
 from sqlalchemy import (
     BigInteger,
@@ -18,12 +17,12 @@ from sqlalchemy import (
     UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP, UUID
-from sqlalchemy.sql import text
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.sql import text
 
 from app.core.board_limits import BOARD_ITEM_LIMIT
-from app.models.base import Base
 from app.models.artifacts import _ARTIFACT_AUTHORITY
+from app.models.base import Base
 from app.models.core import vocabulary_check
 
 
@@ -99,8 +98,7 @@ class Board(Base):
             name="chk_boards_state",
         ),
         CheckConstraint(
-            "record_revision > 0 "
-            f"AND item_count BETWEEN 0 AND {BOARD_ITEM_LIMIT}",
+            f"record_revision > 0 AND item_count BETWEEN 0 AND {BOARD_ITEM_LIMIT}",
             name="chk_boards_counters",
         ),
         CheckConstraint("length(title) BETWEEN 1 AND 200", name="chk_boards_title"),
@@ -200,9 +198,7 @@ class BoardItem(Base):
             deferrable=True,
             initially="DEFERRED",
         ),
-        UniqueConstraint(
-            "board_id", "item_key", "artifact_id", name="uq_board_items_key_artifact"
-        ),
+        UniqueConstraint("board_id", "item_key", "artifact_id", name="uq_board_items_key_artifact"),
         UniqueConstraint(
             "id", "board_id", "workspace_id", "kind", name="uq_board_items_id_parent_kind"
         ),
@@ -226,13 +222,12 @@ class BoardItem(Base):
         CheckConstraint(
             vocabulary_check("origin", BoardItemOrigin)
             + " AND (origin = 'manual') = (template_key IS NULL) "
-            + " AND " + _BOARD_TEMPLATE_PROVENANCE
+            + " AND "
+            + _BOARD_TEMPLATE_PROVENANCE
             + " AND (template_key IS NULL) = (template_slot IS NULL)",
             name="chk_board_items_origin",
         ),
-        CheckConstraint(
-            "principal_type IN ('user','service')", name="chk_board_items_principal"
-        ),
+        CheckConstraint("principal_type IN ('user','service')", name="chk_board_items_principal"),
         CheckConstraint(_ARTIFACT_AUTHORITY, name="chk_board_items_authority"),
         ForeignKeyConstraint(
             ["board_id", "workspace_id"],

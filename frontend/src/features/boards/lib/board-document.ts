@@ -129,9 +129,7 @@ export function withoutItem(items: readonly DraftItem[], itemKey: string): Draft
       item.citations.some((citation) => citation.evidence_item_key === itemKey)
         ? {
             ...item,
-            citations: item.citations.filter(
-              (citation) => citation.evidence_item_key !== itemKey
-            ),
+            citations: item.citations.filter((citation) => citation.evidence_item_key !== itemKey),
           }
         : item
     );

@@ -43,18 +43,21 @@ def test_a_scientific_input_change_runs_the_scientific_regression_beyond_the_cap
     assert selected == [SCIENTIFIC_REGRESSION]
 
 
-@pytest.mark.parametrize("path", [
-    "backend/app/services/channel_fetch.py",
-    "backend/app/services/retained_snapshot.py",
-    "backend/app/services/retained_channels.py",
-    "backend/app/services/acquisitions.py",
-    "backend/app/services/channel_cells.py",
-    "backend/app/services/clock_alignment.py",
-    "backend/app/services/catalogue_readiness.py",
-    "backend/app/services/retained_windows.py",
-    "backend/app/services/unit_conversion.py",
-    "backend/app/core/exact_ratio.py",
-])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "backend/app/services/channel_fetch.py",
+        "backend/app/services/retained_snapshot.py",
+        "backend/app/services/retained_channels.py",
+        "backend/app/services/acquisitions.py",
+        "backend/app/services/channel_cells.py",
+        "backend/app/services/clock_alignment.py",
+        "backend/app/services/catalogue_readiness.py",
+        "backend/app/services/retained_windows.py",
+        "backend/app/services/unit_conversion.py",
+        "backend/app/core/exact_ratio.py",
+    ],
+)
 def test_a_module_the_resolver_or_evaluator_imports_runs_the_scientific_regression(graph, path):
     _, selected, _, _ = test_changed.gate_plan([path], graph, {})
 
@@ -79,25 +82,30 @@ HAND_KEPT_LIST = (
 def test_every_file_the_hand_kept_list_selected_still_runs_the_scientific_regression(graph):
     tracked = subprocess.run(
         ["git", "ls-files", "backend/app", "backend/tests", "sample-data"],
-        cwd=REPO_ROOT, check=True, capture_output=True, text=True,
+        cwd=REPO_ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
     ).stdout.splitlines()
     listed = [path for path in tracked if path.startswith(HAND_KEPT_LIST)]
 
     assert len(listed) > 20
     assert [
-        path for path in listed
+        path
+        for path in listed
         if SCIENTIFIC_REGRESSION not in test_changed.gate_plan([path], graph, {})[1]
     ] == []
 
 
-@pytest.mark.parametrize("path", [
-    "backend/app/services/boards.py",
-    "backend/app/api/endpoints/upload.py",
-    "backend/app/api/endpoints/runs.py",
-])
-def test_a_module_neither_imports_leaves_the_scientific_regression_to_the_import_graph(
-    graph, path
-):
+@pytest.mark.parametrize(
+    "path",
+    [
+        "backend/app/services/boards.py",
+        "backend/app/api/endpoints/upload.py",
+        "backend/app/api/endpoints/runs.py",
+    ],
+)
+def test_a_module_neither_imports_leaves_the_scientific_regression_to_the_import_graph(graph, path):
     _, selected, _, _ = test_changed.gate_plan([path], graph, {})
 
     assert SCIENTIFIC_REGRESSION not in selected

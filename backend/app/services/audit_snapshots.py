@@ -219,9 +219,7 @@ def mapping_snapshot(
         "data_source_id": str(mapping.data_source_id),
         "column_name": mapping.column_name,
         "measurement_type_id": (
-            str(mapping.measurement_type_id)
-            if mapping.measurement_type_id is not None
-            else None
+            str(mapping.measurement_type_id) if mapping.measurement_type_id is not None else None
         ),
         "measurement_type_code": metric.code if metric is not None else None,
         "unit_id": str(mapping.unit_id) if mapping.unit_id else None,
@@ -247,9 +245,7 @@ def restore_mapping_state(mapping: MetricMapping, snapshot: MappingSnapshot) -> 
     """Restore mutable mapping fields from a recorded mapping state."""
     measurement_type_id = snapshot["measurement_type_id"]
     mapping.measurement_type_id = (
-        coerce_uuid(measurement_type_id)
-        if measurement_type_id is not None
-        else None
+        coerce_uuid(measurement_type_id) if measurement_type_id is not None else None
     )
     unit_id = snapshot.get("unit_id")
     mapping.unit_id = coerce_uuid(unit_id) if unit_id else None
@@ -306,12 +302,8 @@ def job_snapshot(job: IngestionJob) -> JobSnapshot:
         "completed_at": completed_at.isoformat() if completed_at else None,
         "error_message": getattr(job, "error_message", None),
         "curation_replay": {
-            "replayed_action_ids": [
-                str(value) for value in replay.get("replayed_action_ids", [])
-            ],
-            "orphaned_action_ids": [
-                str(value) for value in replay.get("orphaned_action_ids", [])
-            ],
+            "replayed_action_ids": [str(value) for value in replay.get("replayed_action_ids", [])],
+            "orphaned_action_ids": [str(value) for value in replay.get("orphaned_action_ids", [])],
         },
     }
 

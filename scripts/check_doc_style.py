@@ -18,8 +18,11 @@ CHECKED = (
     "GLOSSARY.md",
     "docs/README.md",
     "docs/adr/*.md",
+    "docs/agents/domain.md",
+    "docs/agents/write-path.md",
     "docs/architecture.md",
     "docs/contracts/ingestion-worker.md",
+    "frontend/README.md",
 )
 
 MAX_SENTENCE_WORDS = 25
@@ -45,8 +48,8 @@ VAGUE_PHRASES = r"which is its own|in its own right|as such|in terms of|with res
 FUTURE = r"will|shall|going to"
 
 _PARTICIPLES = (
-    r"\w+ed|built|chosen|done|drawn|found|given|held|kept|known|left|lost|made|meant|"
-    r"paid|read|run|seen|sent|set|shown|taken|told|written"
+    r"\w{2,}ed|built|chosen|done|drawn|fed|found|given|held|kept|known|led|left|lost|made|meant|"
+    r"paid|read|run|seen|sent|set|shown|taken|told|wed|written"
 )
 PASSIVE = re.compile(
     rf"\b(?:is|are|was|were|be|been|being)\s+(?:not\s+|then\s+|\w+ly\s+)?(?:{_PARTICIPLES})\b",
@@ -57,6 +60,9 @@ STATE_WORDS = {"closed", "allowed", "required", "fixed", "limited", "signed", "b
 
 SENTENCE_END = re.compile(r"(?<=[.?!])[\"')\]]*\s+(?=[A-Z`\"(\[*_]|fermPlot)")
 WORD = re.compile(r"[A-Za-z0-9][\w'’/%°.-]*")
+_SECTION_TITLE = r'"[^"\s](?:[^"]*[^"\s])?"'
+_CONTRACT_REFERENCE = rf"`(?:[\w-]+/)+[\w.-]+\.md`, {_SECTION_TITLE}(?: and {_SECTION_TITLE})?"
+ADR_RULE = re.compile(rf"Rule: {_CONTRACT_REFERENCE}(?:,? and {_CONTRACT_REFERENCE})?\.")
 
 
 def _blocks(text: str) -> list[tuple[int, str]]:
@@ -128,12 +134,13 @@ def _prose_faults(text: str) -> list[tuple[int, str]]:
 def _adr_faults(text: str) -> list[tuple[int, str]]:
     faults: list[tuple[int, str]] = []
     lines = text.splitlines()
-    if not re.match(r"# ADR-\d{4}: \S", lines[0]):
+    if not lines or not re.match(r"# ADR-\d{4}: \S", lines[0]):
         faults.append((1, "title is not '# ADR-NNNN: <the decision as one sentence>'"))
     headings = [line[3:] for line in lines if line.startswith("## ")]
     if headings != ADR_HEADINGS:
         faults.append((1, f"sections are {headings}, expected {ADR_HEADINGS}"))
-    if not any(line.startswith("Rule: `") for line in lines):
+    decision = re.search(r"^## Decision\n(.*?)(?=^## |\Z)", text, re.MULTILINE | re.DOTALL)
+    if decision is None or not any(ADR_RULE.fullmatch(block) for _, block in _blocks(decision[1])[1:]):
         faults.append((1, "no 'Rule: <contract>, \"<section>\".' line after the decision"))
     for number, line in enumerate(lines, 1):
         if re.match(r"\**(?:Status|Date)\**:", line):

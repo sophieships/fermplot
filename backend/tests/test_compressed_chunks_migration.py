@@ -19,6 +19,14 @@ _FORMATS = text(
     " JOIN scientific_manifest_chunks AS c ON c.blob_id = b.id"
     " WHERE c.manifest_id = :manifest"
 )
+_AS_VERSION_2 = text(
+    "INSERT INTO scientific_blobs"
+    " (workspace_id, sha256, byte_length, storage_key, format_version, creating_reservation_id)"
+    " SELECT b.workspace_id, repeat('e', 64), b.byte_length, b.storage_key || '.v2', 2,"
+    " b.creating_reservation_id FROM scientific_blobs AS b"
+    " JOIN scientific_manifest_chunks AS c ON c.blob_id = b.id"
+    " WHERE c.manifest_id = :manifest LIMIT 1"
+)
 
 
 def _formats(engine, published) -> set[int]:
@@ -46,13 +54,16 @@ def test_version_1_chunks_survive_the_upgrade_and_version_2_chunks_block_the_dow
     scalar_fixture, guarded_database, migrated_engine, monkeypatch
 ):
     fixture = scalar_fixture
-    _migrate(guarded_database, "downgrade", PREVIOUS_REVISION)
     with monkeypatch.context() as patch:
         patch.setattr(retained_input_files, "encode_chunk", lambda records: (1, records))
         before, before_guard = prepare(fixture)
         uncompressed = publish(fixture, before, before_guard)
-    with pytest.raises(IntegrityError, match="chk_scientific_blob_size"):
-        prepare(fixture)
+    _migrate(guarded_database, "downgrade", PREVIOUS_REVISION)
+    assert _formats(migrated_engine, uncompressed) == {1}
+    with migrated_engine.connect() as connection:
+        connection.execute(text("ALTER TABLE scientific_blobs DISABLE TRIGGER USER"))
+        with pytest.raises(IntegrityError, match="chk_scientific_blob_size"):
+            connection.execute(_AS_VERSION_2, {"manifest": uncompressed.manifest_id})
 
     _migrate(guarded_database, "upgrade", "head")
     checked = _alembic(guarded_database, "check")

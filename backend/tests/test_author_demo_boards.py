@@ -121,7 +121,9 @@ def test_the_lead_report_states_the_best_treatment_against_the_next_and_cites_it
     assert plan["lead"]["finding"] == finding
     content = _paragraph(plan)
     assert content[0]["value"].startswith(finding + " The 12 runs are overlaid")
-    assert [(node["artifact"], node["label"]) for node in content if node["type"] == "citation"] == [
+    assert [
+        (node["artifact"], node["label"]) for node in content if node["type"] == "citation"
+    ] == [
         ("lead-overlay", "Figure 1"),
         ("lead-responses", "Table 1"),
     ]
@@ -142,7 +144,11 @@ def test_a_minimized_response_counts_only_runs_with_a_current_value():
 def test_a_targeted_response_names_the_treatment_closest_to_its_target():
     # Means 1.2, 2.4 and 3.5 g/L sit 0.8, 0.4 and 1.5 g/L from the 2 g/L target.
     study = demo_study(
-        "Screen", 6, levels=3, objective="target", target=2.0,
+        "Screen",
+        6,
+        levels=3,
+        objective="target",
+        target=2.0,
         values=(1.0, 2.5, 4.0, 1.4, 2.3, 3.0),
     )
 

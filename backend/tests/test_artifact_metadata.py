@@ -6,8 +6,8 @@ from uuid import uuid4
 
 import pytest
 
-from app.schemas.auth import Principal
 from app.core.digests import ARTIFACT_V1, CanonicalizationError, canonical_bytes
+from app.schemas.auth import Principal
 
 
 def test_artifact_kinds_report_the_schemas_the_frontend_shares(client, api_client):
@@ -37,4 +37,6 @@ def test_canonical_payload_bytes_are_stable_and_finite():
     with pytest.raises(CanonicalizationError):
         canonical_bytes({"value": Decimal("NaN")}, ARTIFACT_V1)
     with pytest.raises(CanonicalizationError):
-        canonical_bytes({"when": datetime(2026, 1, 1, tzinfo=timezone.utc), "bad": {1: "x"}}, ARTIFACT_V1)
+        canonical_bytes(
+            {"when": datetime(2026, 1, 1, tzinfo=timezone.utc), "bad": {1: "x"}}, ARTIFACT_V1
+        )

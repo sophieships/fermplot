@@ -2,9 +2,8 @@
 
 import uuid
 from datetime import datetime
-from typing import Any
-
 from enum import StrEnum
+from typing import Any
 
 from sqlalchemy import (
     BigInteger,
@@ -18,8 +17,8 @@ from sqlalchemy import (
     UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP, UUID
-from sqlalchemy.sql import text
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.sql import text
 
 from app.core.payload_limits import ARTIFACT_SPEC_BYTES
 from app.core.payload_limits import SCIENTIFIC_PAYLOAD_BYTES as ARTIFACT_PAYLOAD_BYTES
@@ -282,8 +281,7 @@ class ArtifactVersion(Base):
             name="chk_artifact_versions_identity",
         ),
         CheckConstraint(
-            "jsonb_typeof(spec) = 'object' "
-            f"AND octet_length(spec::text) <= {ARTIFACT_SPEC_BYTES}",
+            f"jsonb_typeof(spec) = 'object' AND octet_length(spec::text) <= {ARTIFACT_SPEC_BYTES}",
             name="chk_artifact_versions_spec",
         ),
         CheckConstraint(

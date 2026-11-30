@@ -2,14 +2,14 @@
 
 import type { LayoutQuestion } from '@/lib/validation/source-files.schema';
 import {
-  type ElapsedSpan,
-  type LayoutAnswers,
-  UNIT_HOURS,
   answerKey,
   answerSlots,
+  type ElapsedSpan,
   formatSpan,
+  type LayoutAnswers,
   readDate,
   slotOptions,
+  UNIT_HOURS,
 } from '../lib/layout-answers';
 
 const HEADINGS: Readonly<Record<LayoutQuestion['kind'], string>> = {

@@ -14,8 +14,8 @@ from sqlalchemy.orm import Session
 
 from app.core.auth_config import AuthMode, get_auth_mode, verify_api_key
 from app.core.clock import statement_time
-from app.core.digests import sha256_hex
 from app.core.demo_access import demo_workspace_slug, is_demo_address
+from app.core.digests import sha256_hex
 from app.core.identity_reads import AUTH_SERVICE_UNAVAILABLE_DETAIL, AuthServiceBusy, identity_read
 from app.core.rate_limit import budget_identity, client_rate_key
 from app.core.tokens import InvalidToken, TokenType, decode_token, refresh_ttl, session_ttl

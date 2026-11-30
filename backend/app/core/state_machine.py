@@ -24,9 +24,7 @@ class Move:
     source: str
     target: str
     actors: frozenset[str]
-    sets: Mapping[str, Callable[[type], Any]] = field(
-        default_factory=lambda: MappingProxyType({})
-    )
+    sets: Mapping[str, Callable[[type], Any]] = field(default_factory=lambda: MappingProxyType({}))
     chosen: frozenset[str] = frozenset()
 
 

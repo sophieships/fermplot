@@ -257,11 +257,14 @@ def test_destination_binding_needs_its_own_reviewed_measurement_not_the_source_a
     assert digest != manifest["source"]["capacity"]["measurement_digest"]
     assert plan.source_capacity.model_dump(mode="json") == manifest["source"]["capacity"]
     assert plan.required_reserve_bytes == 400 and available > 0
-    assert measure_destination(
-        read_bundle_manifest(_bundle(tmp_path / "no-capacity", [], capacity=False)),
-        destination_root=destination,
-        destination_address=DESTINATION,
-    ) is None
+    assert (
+        measure_destination(
+            read_bundle_manifest(_bundle(tmp_path / "no-capacity", [], capacity=False)),
+            destination_root=destination,
+            destination_address=DESTINATION,
+        )
+        is None
+    )
 
 
 @pytest.mark.parametrize(
@@ -387,25 +390,24 @@ def test_cli_only_restores_into_the_validated_test_database(monkeypatch, tmp_pat
 
 
 @pytest.mark.parametrize(
-    ("module_name", "message"),
+    ("module_name", "label", "limit"),
     [
-        ("retained_restore", "Binding plan exceeds 1 MiB"),
-        ("retained_storage", "Plan document exceeds 1 MiB"),
-        ("scientific_readiness", "Review document exceeds 4 MiB"),
+        ("retained_restore", "Binding plan", 1),
+        ("retained_storage", "Plan document", 1),
+        ("scientific_readiness", "Review document", 4),
     ],
 )
-def test_operator_document_byte_limit_and_utf8(tmp_path, module_name, message):
+def test_operator_document_byte_limit_and_utf8(tmp_path, module_name, label, limit):
     from importlib import import_module
 
     operator = import_module(f"app.db.{module_name}")
     document = tmp_path / "plan.json"
-    payload = "é" * (operator.DOCUMENT_BYTE_LIMIT // 2)
+    payload = "é" * (limit * 1024 * 1024 // 2)
     document.write_bytes(payload.encode("utf-8"))
     assert operator._read(document) == payload
     document.write_bytes(payload.encode("utf-8") + b"x")
-    with pytest.raises(ValueError) as error:
+    with pytest.raises(ValueError, match=rf"{label} exceeds {limit} MiB"):
         operator._read(document)
-    assert str(error.value) == message
     document.write_bytes(b"\xff")
     with pytest.raises(UnicodeDecodeError):
         operator._read(document)

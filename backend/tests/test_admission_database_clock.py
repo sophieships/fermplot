@@ -43,9 +43,7 @@ def _admissions(engine) -> int:
         return db.scalar(select(func.count(ScientificPreparationAdmission.id)))
 
 
-def test_an_admission_made_while_the_application_clock_lags_keeps_its_slot(
-    engine, monkeypatch
-):
+def test_an_admission_made_while_the_application_clock_lags_keeps_its_slot(engine, monkeypatch):
     with monkeypatch.context() as patch:
         skewed_application_clock(patch, skew=-LAG)
         _admit(engine)
@@ -73,9 +71,7 @@ def test_an_admission_past_its_database_expiry_is_swept_while_the_application_cl
     assert _admissions(engine) == 0
 
 
-def test_an_admission_released_while_the_application_clock_lags_is_finished(
-    engine, monkeypatch
-):
+def test_an_admission_released_while_the_application_clock_lags_is_finished(engine, monkeypatch):
     token = _admit(engine)
     skewed_application_clock(monkeypatch, skew=-LAG)
 
@@ -84,8 +80,11 @@ def test_an_admission_released_while_the_application_clock_lags_is_finished(
         db.commit()
 
     with Session(engine) as db:
-        assert db.scalar(
-            select(ScientificPreparationAdmission.finished_at).where(
-                ScientificPreparationAdmission.token == token
+        assert (
+            db.scalar(
+                select(ScientificPreparationAdmission.finished_at).where(
+                    ScientificPreparationAdmission.token == token
+                )
             )
-        ) is not None
+            is not None
+        )

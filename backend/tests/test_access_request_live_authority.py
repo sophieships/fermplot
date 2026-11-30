@@ -12,9 +12,13 @@ from app.schemas.auth import Principal
 from tests.factories.access_requests import (
     APPROVE,
     DECLINE,
-    admin as admin,
     commit_access_request,
     decision_state,
+)
+from tests.factories.access_requests import (
+    admin as admin,
+)
+from tests.factories.access_requests import (
     mail as mail,
 )
 from tests.factories.platform_admins import commit_platform_admin
@@ -28,7 +32,11 @@ from tests.platform_route_support import (
     revocation,
 )
 
-pytestmark = [pytest.mark.integration, pytest.mark.core, pytest.mark.usefixtures("jwt_session_mode")]
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.core,
+    pytest.mark.usefixtures("jwt_session_mode"),
+]
 
 DECISIONS = pytest.mark.parametrize("decision", [APPROVE, DECLINE], ids=["approve", "decline"])
 
@@ -68,14 +76,18 @@ def test_a_revoked_session_of_an_active_admin_cannot_decide(api_client, admin, m
 
 
 @DECISIONS
-def test_a_sign_out_waits_for_the_decision_to_commit(api_client, admin, mail, monkeypatch, decision):
+def test_a_sign_out_waits_for_the_decision_to_commit(
+    api_client, admin, mail, monkeypatch, decision
+):
     request_id = commit_access_request()
     race = Race(
         revocation("session_revoked", admin),
         lambda db: db.scalar(select(AccessRequest.status).where(AccessRequest.id == request_id)),
     )
     before_call(
-        monkeypatch, access_requests_endpoint, "record_access_request_decided",
+        monkeypatch,
+        access_requests_endpoint,
+        "record_access_request_decided",
         race.start_and_wait_blocked,
     )
 

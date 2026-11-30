@@ -36,6 +36,46 @@ def test_an_opaque_origin_is_refused_on_any_unsafe_route(client: TestClient):
 
 
 @pytest.mark.parametrize(
+    ("headers", "warning"),
+    [
+        pytest.param(
+            {"Referer": "https://example.test/invite/accept?token=abc123"},
+            "Refused a request to /api/metrics/resolve: cross-origin request",
+            id="cross-origin-referer",
+        ),
+        pytest.param(
+            {"Referer": "/invite/accept?token=abc123"},
+            "Refused a request to /api/metrics/resolve: "
+            "it declared a browsing context with no readable origin",
+            id="unreadable-referer",
+        ),
+        pytest.param(
+            {"Origin": "https://abc123.example"},
+            "Refused a request to /api/metrics/resolve: cross-origin request",
+            id="cross-origin-header",
+        ),
+    ],
+)
+def test_origin_refusal_logs_one_warning_without_header_values(
+    client: TestClient,
+    caplog: pytest.LogCaptureFixture,
+    headers: dict[str, str],
+    warning: str,
+):
+    with caplog.at_level("DEBUG"):
+        response = client.post(UNSAFE_ROUTE, json={}, headers=headers)
+
+    assert response.status_code == 403
+    assert response.json() == {"detail": {"code": "untrusted_origin"}}
+    assert "abc123" not in caplog.text
+    assert [
+        (record.levelname, record.getMessage())
+        for record in caplog.records
+        if record.name == "app.middleware.trusted_origin"
+    ] == [("WARNING", warning)]
+
+
+@pytest.mark.parametrize(
     "headers",
     [
         pytest.param({"Origin": "http://testserver"}, id="the_deployments_own_origin"),

@@ -2,15 +2,15 @@
 
 import Link from 'next/link';
 import { useRef, useState } from 'react';
-import { Alert, AlertDescription } from '@/components/ui/alert';
 import { OptionSelect } from '@/components/option-select';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { boardsAPI } from '@/lib/api/endpoints/boards';
 import { BOARD_ITEM_LIMIT, type BoardDocument } from '@/lib/validation/boards.schema';
+import { useBoardCommand } from '../hooks/use-board-command';
+import { useBoardPages } from '../hooks/use-boards';
 import { refusalMessage } from '../lib/board-display';
 import { draftFromDetail, nextItemKey, toDocument } from '../lib/board-document';
-import { useBoardPages } from '../hooks/use-boards';
-import { useBoardCommand } from '../hooks/use-board-command';
 
 type Placement = { boardId: string; document: BoardDocument; etag: string };
 

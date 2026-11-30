@@ -105,9 +105,7 @@ def _expected_value(bind: Any) -> Any:
         return False
     if isinstance(bind, Null):
         return None
-    raise AssertionError(
-        f"Query double cannot read the right-hand side {bind!r} of a criterion."
-    )
+    raise AssertionError(f"Query double cannot read the right-hand side {bind!r} of a criterion.")
 
 
 def matches_criterion(row: Any, criterion: Any) -> bool:

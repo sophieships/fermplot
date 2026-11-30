@@ -6,6 +6,13 @@ import { APIError, isTimeoutError, NetworkError, ValidationError } from '../erro
 
 global.fetch = vi.fn();
 
+function fetchUntilAborted(_input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  return new Promise((_resolve, reject) => {
+    const signal = init?.signal;
+    signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+  });
+}
+
 Object.defineProperty(window, 'location', {
   value: {
     origin: 'http://localhost:3100',
@@ -15,7 +22,7 @@ Object.defineProperty(window, 'location', {
 
 describe('APIClient', () => {
   let client: APIClient;
-  const mockFetch = global.fetch as ReturnType<typeof vi.fn>;
+  const mockFetch = vi.mocked(global.fetch);
 
   beforeEach(() => {
     client = new APIClient('https://api.example.com', 5000);
@@ -89,14 +96,7 @@ describe('APIClient', () => {
 
     it('aborts in-flight requests owned by the previous workspace', async () => {
       const workspaceA = '00000000-0000-0000-0000-000000000100';
-      mockFetch.mockImplementationOnce(
-        (_url: string, init: RequestInit) =>
-          new Promise((_resolve, reject) => {
-            init.signal?.addEventListener('abort', () => reject(init.signal?.reason), {
-              once: true,
-            });
-          })
-      );
+      mockFetch.mockImplementationOnce(fetchUntilAborted);
       client.setActiveWorkspace(workspaceA);
 
       const pendingRequest = client.get('/runs');
@@ -113,14 +113,7 @@ describe('APIClient', () => {
 
     it('keeps newer same-workspace requests tracked after cancelled requests settle', async () => {
       const workspaceA = '00000000-0000-0000-0000-000000000100';
-      mockFetch.mockImplementation(
-        (_url: string, init: RequestInit) =>
-          new Promise((_resolve, reject) => {
-            init.signal?.addEventListener('abort', () => reject(init.signal?.reason), {
-              once: true,
-            });
-          })
-      );
+      mockFetch.mockImplementation(fetchUntilAborted);
       client.setActiveWorkspace(workspaceA);
 
       const cancelledRequest = client.get('/runs/old');
@@ -141,14 +134,7 @@ describe('APIClient', () => {
 
     it('honors a caller abort signal', async () => {
       const controller = new AbortController();
-      mockFetch.mockImplementationOnce(
-        (_url: string, init: RequestInit) =>
-          new Promise((_resolve, reject) => {
-            init.signal?.addEventListener('abort', () => reject(init.signal?.reason), {
-              once: true,
-            });
-          })
-      );
+      mockFetch.mockImplementationOnce(fetchUntilAborted);
 
       const pendingRequest = client.get('/runs', {
         signal: controller.signal,
@@ -294,7 +280,7 @@ describe('APIClient', () => {
           body: JSON.stringify(body),
         })
       );
-      const sentHeaders = new Headers(mockFetch.mock.calls[0][1].headers);
+      const sentHeaders = new Headers(mockFetch.mock.calls[0][1]?.headers);
       expect(sentHeaders.get('Content-Type')).toBe('application/json');
       expect(result).toEqual({ id: 1, ...body });
     });
@@ -302,16 +288,8 @@ describe('APIClient', () => {
 
   describe('error handling', () => {
     it.each([
-      [
-        'honours the abort',
-        (_url: string, init: RequestInit) =>
-          new Promise((_resolve, reject) => {
-            init.signal?.addEventListener('abort', () => reject(init.signal?.reason), {
-              once: true,
-            });
-          }),
-      ],
-      ['ignores the signal', () => new Promise(() => undefined)],
+      ['honors the abort', fetchUntilAborted],
+      ['ignores the signal', () => new Promise<Response>(() => undefined)],
     ])('rejects with a TimeoutError when fetch %s', async (_name, implementation) => {
       mockFetch.mockImplementationOnce(implementation);
 
@@ -346,21 +324,12 @@ describe('APIClient', () => {
     });
 
     it('retries a timed-out attempt under the default policy', async () => {
-      mockFetch
-        .mockImplementationOnce(
-          (_url: string, init: RequestInit) =>
-            new Promise((_resolve, reject) => {
-              init.signal?.addEventListener('abort', () => reject(init.signal?.reason), {
-                once: true,
-              });
-            })
-        )
-        .mockResolvedValueOnce(
-          new Response(JSON.stringify({ data: 'retry succeeded' }), {
-            status: 200,
-            headers: { 'Content-Type': 'application/json' },
-          })
-        );
+      mockFetch.mockImplementationOnce(fetchUntilAborted).mockResolvedValueOnce(
+        new Response(JSON.stringify({ data: 'retry succeeded' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      );
 
       await expect(
         client.get('/runs', { timeout: 20, retry: { times: 2, delay: 1 } })
@@ -559,7 +528,7 @@ describe('APIClient', () => {
         })
       );
       // fetch sets multipart/form-data with the boundary itself; a preset type breaks the body.
-      const sentHeaders = new Headers(mockFetch.mock.calls[0][1].headers);
+      const sentHeaders = new Headers(mockFetch.mock.calls[0][1]?.headers);
       expect(sentHeaders.has('Content-Type')).toBe(false);
       expect(sentHeaders.get('Idempotency-Key')).toBe('ui-key');
       expect(result).toEqual({ fileId: '123' });
@@ -589,7 +558,7 @@ describe('APIClient', () => {
         'https://api.example.com/runs/run-a/export?include=metadata%2Ctimeseries',
         expect.objectContaining({ method: 'GET' })
       );
-      const sentHeaders = new Headers(mockFetch.mock.calls[0][1].headers);
+      const sentHeaders = new Headers(mockFetch.mock.calls[0][1]?.headers);
       expect(sentHeaders.get('X-Workspace-ID')).toBe('workspace-1');
       expect(result.filename).toBe('run-a-1234abcd.zip');
       expect(await result.blob.text()).toBe('PK');

@@ -45,21 +45,21 @@ _PIPELINE = frozenset({IngestionActor.PIPELINE})
 _OPERATOR = frozenset({IngestionActor.OPERATOR})
 
 INGESTION_ACTIVE = Predicate(frozenset({IngestionJobStatus.PENDING, IngestionJobStatus.RUNNING}))
-INGESTION_FAILED = Predicate(
-    frozenset({IngestionJobStatus.FAILED, IngestionJobStatus.DEAD_LETTER})
-)
+INGESTION_FAILED = Predicate(frozenset({IngestionJobStatus.FAILED, IngestionJobStatus.DEAD_LETTER}))
 INGESTION_SUPERSEDABLE = Predicate(
     frozenset(
         {IngestionJobStatus.COMPLETED, IngestionJobStatus.FAILED, IngestionJobStatus.DEAD_LETTER}
     )
 )
 
-_CLEAR_FAILURE = MappingProxyType({
-    "error_message": lambda _entity: None,
-    "error_detail": lambda _entity: None,
-    "terminal_failure": lambda _entity: False,
-    "failure_kind": lambda _entity: None,
-})
+_CLEAR_FAILURE = MappingProxyType(
+    {
+        "error_message": lambda _entity: None,
+        "error_detail": lambda _entity: None,
+        "terminal_failure": lambda _entity: False,
+        "failure_kind": lambda _entity: None,
+    }
+)
 
 INGESTION_JOB = StateMachine(
     name="ingestion_job",

@@ -7,25 +7,37 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.domain import Experiment, Role, Run, WorkspaceMembership
-
 from tests.contract_conformance._harness import authorized_headers, registered, schema
 from tests.factories.platform_admins import commit_platform_admin
 
-
-AUDIT_OPERATIONS = [registered(schema[path]["get"]) for path in (
-    "/api/audit-logs", "/api/workspace-audit-logs",
-)]
-QUERY_OPERATIONS = [registered(schema[path]["post"]) for path in (
-    "/api/scientific-queries", "/api/scientific-queries/estimate",
-)]
-TEMPLATE_OPERATIONS = [registered(schema[path]["post"]) for path in (
-    "/api/templates/{key}/preview", "/api/templates/{key}/instantiate",
-)]
+AUDIT_OPERATIONS = [
+    registered(schema[path]["get"])
+    for path in (
+        "/api/audit-logs",
+        "/api/workspace-audit-logs",
+    )
+]
+QUERY_OPERATIONS = [
+    registered(schema[path]["post"])
+    for path in (
+        "/api/scientific-queries",
+        "/api/scientific-queries/estimate",
+    )
+]
+TEMPLATE_OPERATIONS = [
+    registered(schema[path]["post"])
+    for path in (
+        "/api/templates/{key}/preview",
+        "/api/templates/{key}/instantiate",
+    )
+]
 
 
 def json_case(operation, study, body):
     """Build a JSON request with the seeded scientist's headers."""
-    return operation.Case(body=body, media_type="application/json", headers=authorized_headers(study.actor))
+    return operation.Case(
+        body=body, media_type="application/json", headers=authorized_headers(study.actor)
+    )
 
 
 def template_case(operation, study, body):
@@ -37,34 +49,51 @@ def template_case(operation, study, body):
 
 
 def _template_slots(case, response):
-    if (case.operation.path not in {"/api/templates/{key}/preview", "/api/templates/{key}/instantiate"}
-            or unquote((case.path_parameters or {}).get("key", "")) != "run-comparison:v1"
-            or response.status_code != 422):
+    if (
+        case.operation.path
+        not in {"/api/templates/{key}/preview", "/api/templates/{key}/instantiate"}
+        or unquote((case.path_parameters or {}).get("key", "")) != "run-comparison:v1"
+        or response.status_code != 422
+    ):
         return False
     detail = response.json().get("detail")
     if detail == {"code": "invalid_template_request"}:
         return True
     if isinstance(case.body, dict) and isinstance(case.body.get("bindings"), dict):
         run_ids = case.body["bindings"].get("run_ids")
-        if (isinstance(run_ids, list) and len(run_ids) == 1
-                and detail == {"code": "template_slot_too_small", "slot": "run_ids", "allowed": 2}):
+        if (
+            isinstance(run_ids, list)
+            and len(run_ids) == 1
+            and detail == {"code": "template_slot_too_small", "slot": "run_ids", "allowed": 2}
+        ):
             return True
-    if not isinstance(detail, dict) or not isinstance(detail.get("slots"), list) or not detail["slots"]:
+    if (
+        not isinstance(detail, dict)
+        or not isinstance(detail.get("slots"), list)
+        or not detail["slots"]
+    ):
         return False
-    allowed = {"template_binding_incomplete": {"metric_id", "narrative", "run_ids", "title"},
-               "template_slot_unknown": {"experiment_id", "response_id"}}
+    allowed = {
+        "template_binding_incomplete": {"metric_id", "narrative", "run_ids", "title"},
+        "template_slot_unknown": {"experiment_id", "response_id"},
+    }
     return detail.get("code") in allowed and set(detail["slots"]) <= allowed[detail["code"]]
 
 
 def _query_validation(case, response):
-    return (case.operation.path in {"/api/scientific-queries", "/api/scientific-queries/estimate"}
-            and response.status_code == 422
-            and response.json() == {"detail": {"code": "invalid_scientific_query"}})
+    return (
+        case.operation.path in {"/api/scientific-queries", "/api/scientific-queries/estimate"}
+        and response.status_code == 422
+        and response.json() == {"detail": {"code": "invalid_scientific_query"}}
+    )
 
 
 def _missing_query_resource(case, response, study):
-    if (response.status_code != 404 or response.json() != {"detail": {"code": "not_found"}}
-            or not isinstance(case.body, dict)):
+    if (
+        response.status_code != 404
+        or response.json() != {"detail": {"code": "not_found"}}
+        or not isinstance(case.body, dict)
+    ):
         return False
     body = case.body
     if case.operation.path in {"/api/templates/{key}/preview", "/api/templates/{key}/instantiate"}:
@@ -82,7 +111,9 @@ def _missing_query_resource(case, response, study):
 
 
 def _missing_key(case, response):
-    return (case.path_parameters or {}).get("key") == "missing-conformance-key" and response.status_code == 404
+    return (case.path_parameters or {}).get(
+        "key"
+    ) == "missing-conformance-key" and response.status_code == 404
 
 
 def _principal(study, operation):
@@ -91,13 +122,16 @@ def _principal(study, operation):
         return commit_platform_admin("conformance-misc")
     if operation.path == "/api/workspace-audit-logs":
         with Session(study.engine) as db:
-            membership = db.scalars(select(WorkspaceMembership).where(
-                WorkspaceMembership.user_id == actor.id,
-                WorkspaceMembership.workspace_id == actor.active_workspace.id,
-            )).one()
+            membership = db.scalars(
+                select(WorkspaceMembership).where(
+                    WorkspaceMembership.user_id == actor.id,
+                    WorkspaceMembership.workspace_id == actor.active_workspace.id,
+                )
+            ).one()
             membership.role_id = db.scalars(select(Role.id).where(Role.name == "admin")).one()
             db.commit()
         access = actor.active_workspace.model_copy(update={"role": "admin"})
-        actor = actor.model_copy(update={"roles": ["admin"], "active_workspace": access,
-                                         "workspaces": [access]})
+        actor = actor.model_copy(
+            update={"roles": ["admin"], "active_workspace": access, "workspaces": [access]}
+        )
     return actor

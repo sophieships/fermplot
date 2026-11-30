@@ -2,30 +2,50 @@
 
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import model_serializer, Field, TypeAdapter, field_validator, model_validator
+from pydantic import (
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    TypeAdapter,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 from app.core.response_job_status import ResponseFailureCode
-from app.core.study_limits import PLANNING_LIMITS, RESPONSE_DEFINITIONS
 from app.core.response_objective import ResponseObjective
-from app.schemas.common import Closed, ClosedStrict, Digest, Revision
+from app.core.study_limits import PLANNING_LIMITS, RESPONSE_DEFINITIONS
+from app.schemas.common import (
+    Closed,
+    ClosedStrict,
+    Digest,
+    ResponseModel,
+    Revision,
+    SerializedFields,
+    allow_omitted_response_fields,
+)
 from app.schemas.experiment_design import ConditionKindInput, DesignRoleInput, ReplicateKindInput
 from app.schemas.rate_interval import RateInterval
 from app.schemas.retained_inputs import (
     ResolverReason,
+    RetainedRateContext,
     RetainedScalarResult,
     RetainedUnit,
-    RetainedRateContext,
     RetainedWindow,
 )
 from app.schemas.scientific_specs import MethodName, ScientificSpecV1, SpecOutput
 
 SampleRole = Literal["treatment", "control", "blank", "unclassified"]
 FreshnessReason = Literal[
-    "spec_changed", "method_changed", "resolver_changed", "run_changed",
-    "catalogue_changed", "plan_changed"
+    "spec_changed",
+    "method_changed",
+    "resolver_changed",
+    "run_changed",
+    "catalogue_changed",
+    "plan_changed",
 ]
 
 
@@ -62,7 +82,9 @@ class MatrixNumericPredicate(Closed):
 
     operator: Literal["lt", "lte", "eq", "gte", "gt"]
     value: str = Field(
-        min_length=1, max_length=128, strict=True,
+        min_length=1,
+        max_length=128,
+        strict=True,
         pattern=r"^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$",
     )
 
@@ -97,12 +119,20 @@ MatrixValueFilter = Annotated[
     MatrixFactorPredicate | MatrixResponsePredicate, Field(discriminator="kind")
 ]
 MATRIX_CONTROL_FIELDS = (
-    "factor_version_ids", "condition_kind", "sort", "group_by", "value_filter",
+    "factor_version_ids",
+    "condition_kind",
+    "sort",
+    "group_by",
+    "value_filter",
 )
 
 
 class MatrixControls(Closed):
     """Typed table controls whose absence stays absent in immutable older payloads."""
+
+    model_config = ConfigDict(
+        json_schema_extra=allow_omitted_response_fields(*MATRIX_CONTROL_FIELDS)
+    )
 
     factor_version_ids: list[UUID] | None = None
     condition_kind: ConditionKindInput | None = None
@@ -111,13 +141,14 @@ class MatrixControls(Closed):
     value_filter: MatrixValueFilter | None = None
 
     @model_validator(mode="after")
-    def valid_matrix_controls(self):
+    def valid_matrix_controls(self) -> Self:
         """Require a factor source and reject competing or duplicate selectors."""
         if self.factor_version_ids is not None:
             if len(self.factor_version_ids) != len(set(self.factor_version_ids)):
                 raise ValueError("Factor version identities must be unique")
         uses_factor = (
-            self.factor_version_ids is not None or self.group_by is not None
+            self.factor_version_ids is not None
+            or self.group_by is not None
             or isinstance(self.sort, MatrixFactorSort)
             or isinstance(self.value_filter, MatrixFactorPredicate)
         )
@@ -131,7 +162,9 @@ class MatrixControls(Closed):
         return self
 
     @model_serializer(mode="wrap")
-    def preserve_matrix_control_presence(self, handler):
+    def preserve_matrix_control_presence(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> SerializedFields:
         """Preserve historical selection and artifact query serialization."""
         value = handler(self)
         for field in MATRIX_CONTROL_FIELDS:
@@ -141,22 +174,32 @@ class MatrixControls(Closed):
 
 
 def matrix_query_controls(
-    *, factor_version_ids: str | None, condition_kind: ConditionKindInput | None,
-    sort: str | None, group_by: Literal["treatment"] | None, value_filter: str | None,
+    *,
+    factor_version_ids: str | None,
+    condition_kind: ConditionKindInput | None,
+    sort: str | None,
+    group_by: Literal["treatment"] | None,
+    value_filter: str | None,
 ) -> dict:
     """Decode bounded JSON GET controls into the same types used by native queries."""
     return {
-        "factor_version_ids": (TypeAdapter(list[UUID]).validate_json(factor_version_ids)
-                               if factor_version_ids is not None else None),
+        "factor_version_ids": (
+            TypeAdapter(list[UUID]).validate_json(factor_version_ids)
+            if factor_version_ids is not None
+            else None
+        ),
         "condition_kind": condition_kind,
         "sort": TypeAdapter(MatrixSort).validate_json(sort) if sort is not None else None,
         "group_by": group_by,
-        "value_filter": (TypeAdapter(MatrixValueFilter).validate_json(value_filter)
-                         if value_filter is not None else None),
+        "value_filter": (
+            TypeAdapter(MatrixValueFilter).validate_json(value_filter)
+            if value_filter is not None
+            else None
+        ),
     }
 
 
-class PreparedSelection(MatrixControls, ClosedStrict):
+class PreparedSelection(MatrixControls, ClosedStrict, ResponseModel):
     """Resolve a complete cohort before paging, with explicit reference opt-in."""
 
     run_ids: list[UUID] | None = Field(
@@ -167,16 +210,14 @@ class PreparedSelection(MatrixControls, ClosedStrict):
     reference_run_ids: list[UUID] = Field(
         default_factory=list, max_length=PLANNING_LIMITS["reference_runs"]
     )
-    response_ids: list[UUID] | None = Field(
-        None, min_length=1, max_length=RESPONSE_DEFINITIONS
-    )
+    response_ids: list[UUID] | None = Field(None, min_length=1, max_length=RESPONSE_DEFINITIONS)
     limit: int = Field(50, ge=1, le=200)
     offset: int = Field(0, ge=0)
     sort_response_id: UUID | None = None
     direction: Literal["asc", "desc"] = "asc"
 
     @model_validator(mode="after")
-    def unique_selections(self):
+    def unique_selections(self) -> Self:
         """Reject duplicate selection identities before resolving visibility."""
         for values in (self.run_ids, self.reference_run_ids, self.response_ids):
             if values is not None and len(values) != len(set(values)):
@@ -224,8 +265,8 @@ class PreparedCondition(ClosedStrict):
     reason: str | None
 
 
-class PreparedUnit(ClosedStrict):
-    """Current planned-unit declarations; absent units remain unplanned runs."""
+class PreparedUnit(ClosedStrict, ResponseModel):
+    """Planned-unit declarations, including the spellings retained in frozen matrices."""
 
     id: UUID
     label: str | None
@@ -234,9 +275,18 @@ class PreparedUnit(ClosedStrict):
     design_role: DesignRoleInput
     block_label: str | None
     replicate_group: str | None
-    replicate_kind: ReplicateKindInput
+    replicate_kind: ReplicateKindInput | Literal["biological", "technical"]
     placement: str | None
     conditions: list[PreparedCondition] = Field(default_factory=list)
+
+    @property
+    def current_replicate_kind(self) -> ReplicateKindInput:
+        """Return the current label without changing the retained payload's hash."""
+        if self.replicate_kind == "biological":
+            return "independent"
+        if self.replicate_kind == "technical":
+            return "grouped"
+        return self.replicate_kind
 
 
 class PreparedJob(ClosedStrict):
@@ -282,8 +332,15 @@ class PreparedRefresh(ClosedStrict):
     job_id: UUID | None
 
 
-class PreparedCell(ClosedStrict):
+_OPTIONAL_CELL_FIELDS = ("resolver_implementation_digest", "refresh")
+
+
+class PreparedCell(ClosedStrict, ResponseModel):
     """Retained outcome and independent numerical freshness and job state."""
+
+    model_config = ConfigDict(
+        json_schema_extra=allow_omitted_response_fields(*_OPTIONAL_CELL_FIELDS)
+    )
 
     response_id: UUID
     spec_version_id: UUID | None = None
@@ -306,12 +363,13 @@ class PreparedCell(ClosedStrict):
     evidence: PreparedEvidence | None = None
     latest_job: PreparedJob | None = None
 
-
     @model_serializer(mode="wrap")
-    def preserve_retained_field_presence(self, handler):
+    def preserve_retained_field_presence(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> SerializedFields:
         """Keep pre-refresh frozen payload bytes stable while live cells supply both fields."""
         value = handler(self)
-        for field in ("resolver_implementation_digest", "refresh"):
+        for field in _OPTIONAL_CELL_FIELDS:
             if field not in self.model_fields_set:
                 value.pop(field, None)
         return value
@@ -375,8 +433,15 @@ class PreparedTreatmentGroup(ClosedStrict):
     continued_after: bool
 
 
-class PreparedStudy(ClosedStrict):
+_OPTIONAL_PROJECTION_FIELDS = ("factor_columns", "filtered_runs", "treatment_groups")
+
+
+class PreparedStudy(ClosedStrict, ResponseModel):
     """Detached coherent response cohort reusable by summary, completion and exports."""
+
+    model_config = ConfigDict(
+        json_schema_extra=allow_omitted_response_fields(*_OPTIONAL_PROJECTION_FIELDS)
+    )
 
     schema_version: Literal[1] = 1
     experiment_id: UUID
@@ -400,10 +465,12 @@ class PreparedStudy(ClosedStrict):
     treatment_groups: list[PreparedTreatmentGroup] = Field(default_factory=list)
 
     @model_serializer(mode="wrap")
-    def preserve_matrix_projection_presence(self, handler):
+    def preserve_matrix_projection_presence(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> SerializedFields:
         """Keep immutable prepared payloads unchanged when new fields were absent."""
         value = handler(self)
-        for field in ("factor_columns", "filtered_runs", "treatment_groups"):
+        for field in _OPTIONAL_PROJECTION_FIELDS:
             if field not in self.model_fields_set:
                 value.pop(field, None)
         return value

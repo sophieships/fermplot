@@ -6,7 +6,6 @@ import pytest
 from hypothesis import given
 
 from app.services import scientific_admission
-
 from tests.contract_conformance._harness import (
     assert_nul_refused,
     authorized_headers,
@@ -32,15 +31,26 @@ from tests.contract_conformance._misc_cases import (
 )
 
 pytestmark = pytest.mark.integration
-OPERATIONS = [op for op in operations() if operation_key(op) in {
-    "GET /api/audit-logs",
-    "GET /api/workspace-audit-logs", "GET /api/docs/schema",
-    "GET /api/docs/schema/tables", "GET /api/settings/timezone/default",
-    "GET /api/settings/{key}", "PUT /api/settings/{key}",
-    "GET /api/templates", "GET /api/templates/{key}",
-    "POST /api/templates/{key}/preview", "POST /api/templates/{key}/instantiate",
-    "POST /api/scientific-queries", "POST /api/scientific-queries/estimate",
-}]
+OPERATIONS = [
+    op
+    for op in operations()
+    if operation_key(op)
+    in {
+        "GET /api/audit-logs",
+        "GET /api/workspace-audit-logs",
+        "GET /api/docs/schema",
+        "GET /api/docs/schema/tables",
+        "GET /api/settings/timezone/default",
+        "GET /api/settings/{key}",
+        "PUT /api/settings/{key}",
+        "GET /api/templates",
+        "GET /api/templates/{key}",
+        "POST /api/templates/{key}/preview",
+        "POST /api/templates/{key}/instantiate",
+        "POST /api/scientific-queries",
+        "POST /api/scientific-queries/estimate",
+    }
+]
 
 
 @pytest.fixture(autouse=True)
@@ -49,8 +59,7 @@ def preparation_budget(monkeypatch):
         monkeypatch.setitem(scientific_admission.PREPARATION_MINUTE_LIMITS, scope, 100000)
 
 
-KNOWN = (("undeclared-status", _missing_key), ("body-schema", _template_slots),
-         ("body-schema", _query_validation))
+KNOWN = (("body-schema", _template_slots), ("body-schema", _query_validation))
 
 
 @pytest.fixture
@@ -69,21 +78,26 @@ def test_settings_templates_misc(operation, series_study, authed_client, ids):
         "missing-conformance-key",
     )
     headers = authorized_headers(actor)
-    known = (*KNOWN, ("undeclared-status", lambda case, response:
-                      _missing_query_resource(case, response, series_study)))
+
+    def not_found(case, response):
+        return _missing_key(case, response) or _missing_query_resource(case, response, series_study)
 
     passes = [(False, False)]
     if operation.path_parameters:
         passes.append((True, False))
     if any(body.is_negatable for body in operation.body):
         passes.append((False, True))
+
     def exercise_pass(missing, invalid_body):
         @settings
-        @given(case=cases(operation, identifiers, missing=missing,
-                          invalid_body=invalid_body, headers=headers))
+        @given(
+            case=cases(
+                operation, identifiers, missing=missing, invalid_body=invalid_body, headers=headers
+            )
+        )
         def exercise(case):
             case.headers = {**(case.headers or {}), "Idempotency-Key": str(uuid4())}
-            check_case(case, client, invalid_body=invalid_body, known=known)
+            check_case(case, client, invalid_body=invalid_body, known=KNOWN, not_found=not_found)
 
         exercise()
 
@@ -93,31 +107,49 @@ def test_settings_templates_misc(operation, series_study, authed_client, ids):
 
 def test_pin_invalid_workspace_capabilities(series_study, authed_client):
     operation = schema["/api/capabilities"]["get"]
-    case = operation.Case(headers={**authorized_headers(series_study.actor),
-                                   "X-Workspace-ID": "null"})
+    case = operation.Case(
+        headers={**authorized_headers(series_study.actor), "X-Workspace-ID": "null"}
+    )
     check_case(case, authed_client(series_study))
 
 
-@pytest.mark.parametrize("operation", [registered(schema["/api/settings/{key}"][method], marks=pytest.mark.xfail(strict=True, reason="#1556: undeclared missing setting404"))
-                                        for method in ("get", "put")] + [
-    registered(schema["/api/templates/{key}"]["get"], marks=pytest.mark.xfail(strict=True, reason="#1557: undeclared missing template404")),
-    registered(schema["/api/templates/{key}/preview"]["post"], marks=pytest.mark.xfail(strict=True, reason="#1557: undeclared missing template404")),
-    registered(schema["/api/templates/{key}/instantiate"]["post"], marks=pytest.mark.xfail(strict=True, reason="#1557: undeclared missing template404")),
-])
+@pytest.mark.parametrize(
+    "operation",
+    [
+        registered(
+            schema["/api/settings/{key}"][method],
+            marks=pytest.mark.xfail(strict=True, reason="#1556: undeclared missing setting404"),
+        )
+        for method in ("get", "put")
+    ]
+    + [
+        registered(
+            schema["/api/templates/{key}"]["get"],
+            marks=pytest.mark.xfail(strict=True, reason="#1557: undeclared missing template404"),
+        ),
+        registered(schema["/api/templates/{key}/preview"]["post"]),
+        registered(schema["/api/templates/{key}/instantiate"]["post"]),
+    ],
+)
 def test_pin_missing_key(operation, series_study, authed_client):
     actor = _principal(series_study, operation)
-    kwargs = {"path_parameters": {"key": "missing-conformance-key"},
-              "headers": {**authorized_headers(actor), "Idempotency-Key": str(uuid4())}}
+    kwargs = {
+        "path_parameters": {"key": "missing-conformance-key"},
+        "headers": {**authorized_headers(actor), "Idempotency-Key": str(uuid4())},
+    }
     if operation.method == "put":
         kwargs.update(body={"value": False}, media_type="application/json")
     elif operation.method == "post":
         kwargs.update(body={"bindings": {}}, media_type="application/json")
-    check_case(operation.Case(**kwargs), authed_client(series_study, actor))
+    response = check_case(operation.Case(**kwargs), authed_client(series_study, actor))
+    assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
 
 
 @pytest.mark.parametrize("operation", AUDIT_OPERATIONS)
 @pytest.mark.parametrize("defect_class", ["server-error", "undeclared-status"])
-def test_pin_audit_offset(operation, defect_class, series_study, authed_client, known_other_classes):
+def test_pin_audit_offset(
+    operation, defect_class, series_study, authed_client, known_other_classes
+):
     actor = _principal(series_study, operation)
     case = operation.Case(query={"offset": 9223372036854775808}, headers=authorized_headers(actor))
     response = check_case(case, authed_client(series_study, actor), known=known_other_classes)
@@ -126,17 +158,21 @@ def test_pin_audit_offset(operation, defect_class, series_study, authed_client, 
 
 
 @pytest.mark.parametrize("operation", QUERY_OPERATIONS)
-@pytest.mark.xfail(strict=True, reason="#1573: undeclared missing experiment404")
 def test_pin_missing_query_experiment(operation, series_study, authed_client):
     case = json_case(operation, series_study, {"kind": "responses", "experiment_id": str(uuid4())})
-    check_case(case, authed_client(series_study))
+    response = check_case(case, authed_client(series_study))
+    assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
 
 
 def test_pin_setting_nul(series_study, authed_client):
     operation = schema["/api/settings/{key}"]["put"]
     actor = _principal(series_study, operation)
-    case = operation.Case(path_parameters={"key": "default_timezone"}, body={"value": {"\0": None}},
-                          media_type="application/json", headers=authorized_headers(actor))
+    case = operation.Case(
+        path_parameters={"key": "default_timezone"},
+        body={"value": {"\0": None}},
+        media_type="application/json",
+        headers=authorized_headers(actor),
+    )
     assert_nul_refused(check_case(case, authed_client(series_study, actor)), "body", "value", "\0")
 
 
@@ -154,12 +190,18 @@ def test_pin_audit_target_nul(operation, series_study, authed_client):
 
 
 @pytest.mark.parametrize("operation", QUERY_OPERATIONS)
-@pytest.mark.xfail(strict=True, reason="#1573 undeclared-status: missing series run404")
 def test_pin_missing_query_run(operation, series_study, authed_client):
-    case = json_case(operation, series_study, {
-        "kind": "series", "run_ids": [str(uuid4())], "series_representation": "acquisition-v1",
-    })
-    check_case(case, authed_client(series_study))
+    case = json_case(
+        operation,
+        series_study,
+        {
+            "kind": "series",
+            "run_ids": [str(uuid4())],
+            "series_representation": "acquisition-v1",
+        },
+    )
+    response = check_case(case, authed_client(series_study))
+    assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
 
 
 @pytest.mark.parametrize("operation", TEMPLATE_OPERATIONS)
@@ -170,54 +212,94 @@ def test_pin_unknown_template_slot(operation, series_study, authed_client):
 
 @pytest.mark.parametrize("operation", QUERY_OPERATIONS)
 def test_pin_duplicate_query_quality(operation, series_study, authed_client):
-    case = json_case(operation, series_study, {
-        "kind": "series", "run_ids": [str(series_study.run_ids[0])],
-        "series_representation": "acquisition-v1", "quality": ["bad", "bad"],
-    })
+    case = json_case(
+        operation,
+        series_study,
+        {
+            "kind": "series",
+            "run_ids": [str(series_study.run_ids[0])],
+            "series_representation": "acquisition-v1",
+            "quality": ["bad", "bad"],
+        },
+    )
     check_case(case, authed_client(series_study))
 
 
 @pytest.mark.parametrize("operation", QUERY_OPERATIONS)
 def test_pin_query_factor_selection(operation, series_study, authed_client):
-    case = json_case(operation, series_study, {
-        "kind": "table", "experiment_id": str(series_study.experiment_id), "factor_version_ids": [],
-    })
+    case = json_case(
+        operation,
+        series_study,
+        {
+            "kind": "table",
+            "experiment_id": str(series_study.experiment_id),
+            "factor_version_ids": [],
+        },
+    )
     check_case(case, authed_client(series_study))
 
 
 @pytest.mark.parametrize("operation", TEMPLATE_OPERATIONS)
 def test_pin_template_short_run_list(operation, series_study, authed_client):
-    case = template_case(operation, series_study, {"bindings": {
-        "run_ids": [str(series_study.run_ids[0])], "metric_id": str(series_study.catalogue["metric_id"]),
-        "title": "0", "narrative": "0",
-    }})
+    case = template_case(
+        operation,
+        series_study,
+        {
+            "bindings": {
+                "run_ids": [str(series_study.run_ids[0])],
+                "metric_id": str(series_study.catalogue["metric_id"]),
+                "title": "0",
+                "narrative": "0",
+            }
+        },
+    )
     check_case(case, authed_client(series_study))
 
 
 @pytest.mark.parametrize("operation", TEMPLATE_OPERATIONS)
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: missing template run404; #1573")
 def test_pin_template_missing_run(operation, series_study, authed_client):
-    case = template_case(operation, series_study, {"bindings": {
-        "run_ids": [str(series_study.run_ids[0]), str(uuid4())],
-        "metric_id": str(series_study.catalogue["metric_id"]), "title": "0", "narrative": "0",
-    }})
-    check_case(case, authed_client(series_study))
+    case = template_case(
+        operation,
+        series_study,
+        {
+            "bindings": {
+                "run_ids": [str(series_study.run_ids[0]), str(uuid4())],
+                "metric_id": str(series_study.catalogue["metric_id"]),
+                "title": "0",
+                "narrative": "0",
+            }
+        },
+    )
+    response = check_case(case, authed_client(series_study))
+    assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
 
 
 @pytest.mark.parametrize("operation", QUERY_OPERATIONS)
 def test_pin_query_competing_sort(operation, series_study, authed_client):
-    case = json_case(operation, series_study, {
-        "kind": "table", "experiment_id": str(series_study.experiment_id),
-        "sort": {"kind": "block", "direction": "asc"}, "sort_response_id": str(uuid4()),
-    })
+    case = json_case(
+        operation,
+        series_study,
+        {
+            "kind": "table",
+            "experiment_id": str(series_study.experiment_id),
+            "sort": {"kind": "block", "direction": "asc"},
+            "sort_response_id": str(uuid4()),
+        },
+    )
     check_case(case, authed_client(series_study))
 
 
 @pytest.mark.parametrize("operation", QUERY_OPERATIONS)
 def test_pin_query_grouping(operation, series_study, authed_client):
-    case = json_case(operation, series_study, {
-        "kind": "table", "experiment_id": str(series_study.experiment_id), "group_by": "treatment",
-    })
+    case = json_case(
+        operation,
+        series_study,
+        {
+            "kind": "table",
+            "experiment_id": str(series_study.experiment_id),
+            "group_by": "treatment",
+        },
+    )
     check_case(case, authed_client(series_study))
 
 
@@ -230,20 +312,41 @@ def test_pin_template_missing_bindings(suffix, series_study, authed_client):
 
 @pytest.mark.parametrize("operation", QUERY_OPERATIONS)
 def test_pin_query_factor_filter(operation, series_study, authed_client):
-    case = json_case(operation, series_study, {
-        "kind": "table", "experiment_id": str(series_study.experiment_id),
-        "value_filter": {"kind": "factor", "factor_version_id": str(uuid4()), "operator": "eq", "value": ".0"},
-    })
+    case = json_case(
+        operation,
+        series_study,
+        {
+            "kind": "table",
+            "experiment_id": str(series_study.experiment_id),
+            "value_filter": {
+                "kind": "factor",
+                "factor_version_id": str(uuid4()),
+                "operator": "eq",
+                "value": ".0",
+            },
+        },
+    )
     check_case(case, authed_client(series_study))
 
 
-@pytest.mark.parametrize("suffix,body", [
-    pytest.param("instantiate", {"bindings": {"response_id": ""}}, id="invalid-response-id"),
-    pytest.param("instantiate", {"bindings": {"response_id": "0"}}, id="nonempty-invalid-response-id"),
-    pytest.param("preview", {"bindings": {"": None}}, id="unknown-binding-field"),
-    pytest.param("instantiate", {"bindings": {"experiment_id": ""}}, id="invalid-experiment-id"),
-    pytest.param("preview", {"bindings": {"acquisition_ids": False, "experiment_id": False}}, id="boolean-bindings"),
-])
+@pytest.mark.parametrize(
+    "suffix,body",
+    [
+        pytest.param("instantiate", {"bindings": {"response_id": ""}}, id="invalid-response-id"),
+        pytest.param(
+            "instantiate", {"bindings": {"response_id": "0"}}, id="nonempty-invalid-response-id"
+        ),
+        pytest.param("preview", {"bindings": {"": None}}, id="unknown-binding-field"),
+        pytest.param(
+            "instantiate", {"bindings": {"experiment_id": ""}}, id="invalid-experiment-id"
+        ),
+        pytest.param(
+            "preview",
+            {"bindings": {"acquisition_ids": False, "experiment_id": False}},
+            id="boolean-bindings",
+        ),
+    ],
+)
 def test_pin_template_binding(suffix, body, series_study, authed_client):
     case = template_case(schema[f"/api/templates/{{key}}/{suffix}"]["post"], series_study, body)
     check_case(case, authed_client(series_study), invalid_body=True)
@@ -251,17 +354,28 @@ def test_pin_template_binding(suffix, body, series_study, authed_client):
 
 @pytest.mark.parametrize("operation", QUERY_OPERATIONS)
 def test_pin_query_factor_sort(operation, series_study, authed_client):
-    case = json_case(operation, series_study, {
-        "kind": "table", "experiment_id": str(series_study.experiment_id),
-        "sort": {"kind": "factor", "direction": "asc", "factor_version_id": str(uuid4())},
-    })
+    case = json_case(
+        operation,
+        series_study,
+        {
+            "kind": "table",
+            "experiment_id": str(series_study.experiment_id),
+            "sort": {"kind": "factor", "direction": "asc", "factor_version_id": str(uuid4())},
+        },
+    )
     check_case(case, authed_client(series_study))
 
 
 @pytest.mark.parametrize("operation", QUERY_OPERATIONS)
 def test_pin_query_competing_direction(operation, series_study, authed_client):
-    case = json_case(operation, series_study, {
-        "kind": "table", "experiment_id": str(series_study.experiment_id),
-        "sort": {"kind": "block", "direction": "asc"}, "direction": "desc",
-    })
+    case = json_case(
+        operation,
+        series_study,
+        {
+            "kind": "table",
+            "experiment_id": str(series_study.experiment_id),
+            "sort": {"kind": "block", "direction": "asc"},
+            "direction": "desc",
+        },
+    )
     check_case(case, authed_client(series_study))

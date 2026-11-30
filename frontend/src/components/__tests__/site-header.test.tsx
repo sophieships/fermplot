@@ -1,8 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-
-import { SiteHeader } from '../site-header';
 import { navigation } from '@/__tests__/navigation-mock';
+import { SiteHeader } from '../site-header';
 
 const mocks = vi.hoisted(() => ({ openModal: vi.fn() }));
 const breadcrumbMock = vi.hoisted(() => ({ override: null as string | null }));

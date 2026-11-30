@@ -15,9 +15,9 @@ import {
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { apiClient } from '@/lib/api/client';
+import type { RunDetail } from '@/lib/api/endpoints/runs';
 import { isAPIError, isNetworkError, isTimeoutError } from '@/lib/api/errors';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
-import type { RunDetail } from '@/lib/validation/runs.schema';
 import { downloadBlob } from '../lib/export';
 import { roleLevel, WORKSPACE_ROLE_LEVEL } from '../lib/workspace-role';
 
@@ -92,36 +92,35 @@ export function ExportBundleDialog({ run, workspaceRole }: ExportBundleDialogPro
     });
   }
 
-  async function download() {
+  function download() {
     const controller = new AbortController();
     downloadAbortRef.current = controller;
     setDownloading(true);
-    try {
-      const { blob, filename } = await apiClient.getBlob(
-        `/runs/${encodeURIComponent(run.id)}/export`,
-        {
-          // One comma-separated value: the route declares `include` as a single string
-          // and `buildURL` would append it once per array member.
-          params: { include: included.map(({ id }) => id).join(',') },
-          timeout: BUNDLE_TIMEOUT_MS,
-          signal: controller.signal,
+    apiClient
+      .getBlob(`/runs/${encodeURIComponent(run.id)}/export`, {
+        // One comma-separated value: the route declares `include` as a single string
+        // and `buildURL` would append it once per array member.
+        params: { include: included.map(({ id }) => id).join(',') },
+        timeout: BUNDLE_TIMEOUT_MS,
+        signal: controller.signal,
+      })
+      .then(({ blob, filename }) => {
+        // A ZIP always carries an end-of-central-directory record, so an empty blob is corrupt.
+        if (blob.size === 0) {
+          throw new Error('The export came back empty. Try again, or select fewer components.');
         }
-      );
-      // A ZIP always carries an end-of-central-directory record, so an empty blob is corrupt.
-      if (blob.size === 0) {
-        throw new Error('The export came back empty. Try again, or select fewer components.');
-      }
-      downloadBlob(blob, filename ?? `run-${run.id}.zip`);
-      setOpen(false);
-    } catch (error) {
-      // A cancellation is the user's own doing: neither a toast nor a logged failure.
-      if (controller.signal.aborted) return;
-      logError(error, { runId: run.id, operation: 'exportRunBundle' });
-      toast.error(exportErrorMessage(error));
-    } finally {
-      if (downloadAbortRef.current === controller) downloadAbortRef.current = null;
-      setDownloading(false);
-    }
+        downloadBlob(blob, filename ?? `run-${run.id}.zip`);
+        setOpen(false);
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        logError(error, { runId: run.id, operation: 'exportRunBundle' });
+        toast.error(exportErrorMessage(error));
+      })
+      .finally(() => {
+        if (downloadAbortRef.current === controller) downloadAbortRef.current = null;
+        setDownloading(false);
+      });
   }
 
   return (

@@ -21,15 +21,11 @@ made one.
 
 - **One acquisition for each channel.** Each channel of a time-series source has one
   acquisition, and the acquisition holds the whole channel.
-- **Assay acquisitions.** Each assay result that has an acquisition has an assay
-  acquisition. The database refuses an assay result on the acquisition of a time-series
-  channel. An assay result that a person entered by hand has its own acquisition, with
-  no source.
-- **One exception.** An assay result that names one reading as its origin keeps the
-  acquisition of that reading. No code makes such a result today.
-- **One code path.** Each bulk load of synthetic or historical data uses the same
-  program steps as an upload. Thus a loaded run passes the same checks and has the same
-  audit entries as an uploaded run.
+- **Assay acquisitions.** Manual and imported assay results use assay acquisitions.
+  Each manual result has its own acquisition with no source. A new assay projection
+  of a time-series reading must carry the reading's acquisition, segment and origin.
+- **One code path.** The corpus loader writes time series and assay results through
+  the ingestion pipeline. It uses the same audited status move as an upload.
 
 Rule: `docs/contracts/source-interpretation.md`, "Acquisition identity", and
 `docs/contracts/ingestion-worker.md`, "Corpus loader".
@@ -48,7 +44,7 @@ Rule: `docs/contracts/source-interpretation.md`, "Acquisition identity", and
 
 ## What would show it wrong
 
-- After a corpus load, an assay result is on the acquisition of a time-series channel.
+- After a corpus load, an imported assay result is on a time-series acquisition.
 - A run that the corpus loader made has no audit entry for its change to `completed`.
 - A full corpus load exceeds the time limit of `make ci-scale`, because the code of an
   upload checks each row. Then the loader needs a faster way to load readings only,

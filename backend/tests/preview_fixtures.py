@@ -19,7 +19,7 @@ from starlette.requests import Request
 
 from app.core.attempt_policies import FAMILY_POLICIES
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
-from app.models.domain import Job, PreviewJob, WorkspaceMembership
+from app.models.domain import Job, PreviewJob, ScientificPreparationAdmission, WorkspaceMembership
 from app.schemas.response_preview import ResponsePreviewRequest
 from app.services import response_preview as service
 from app.services.response_preview import admit_preview
@@ -27,8 +27,24 @@ from app.workers import job_queue
 from app.workers.job_loop import KindLoop
 from app.workers.job_queue import JobClaim, transact
 from app.workers.preview_control import PREVIEW_KIND, run_attempt
-
 from tests.response_fixtures import _activate_plan, _experiment_with_runs, _spec
+
+_CLAIM_TIMES = ("claimed_at", "lease_expires_at", "sql_deadline_at", "wall_deadline_at")
+HOUR = timedelta(hours=1)
+
+
+def _admissions(engine) -> list[ScientificPreparationAdmission]:
+    with Session(engine) as db:
+        return list(db.scalars(select(ScientificPreparationAdmission)).all())
+
+
+def _fail(engine, claim, *, backend_confirmed=True) -> str:
+    return transact(
+        engine,
+        lambda db: job_queue.release(
+            db, claim, "preview_internal_error", backend_confirmed=backend_confirmed
+        ),
+    )
 
 
 def _age_admissions(db) -> None:

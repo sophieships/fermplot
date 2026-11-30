@@ -18,16 +18,15 @@ from app.models.domain import (
 from app.workers.ingestion import IngestionWorker
 from tests.layout_profile_fixtures import (
     CONTROLLER_GERMAN,
+    HOURS,
     LONG_VESSELS,
     PREAMBLE_UNITS_ROW,
-    HOURS,
     document,
     labelled,
     stress_bytes,
     timestamp,
     value,
 )
-from tests.workbook_fixtures import ELAPSED, one_sheet, sheet_profile
 from tests.unit_resolution_support import (
     adopt_default_units,
     create_run,
@@ -36,6 +35,7 @@ from tests.unit_resolution_support import (
     prepare_ingest_env,
     run_data_admission,
 )
+from tests.workbook_fixtures import ELAPSED, one_sheet, sheet_profile
 
 pytestmark = pytest.mark.integration
 

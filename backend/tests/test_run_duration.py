@@ -63,9 +63,7 @@ def test_a_run_without_an_origin_lasts_until_its_last_good_or_suspect_hour(
             "/api/runs", params={"sort": "duration_hours", "order": order}, headers=headers
         )
         assert ordered.status_code == 200, ordered.text
-        assert [
-            run["id"] for run in ordered.json()["runs"] if run["id"] in listed
-        ] == expected
+        assert [run["id"] for run in ordered.json()["runs"] if run["id"] in listed] == expected
 
     detail = client.get(f"/api/runs/{relative_run}", headers=headers)
     assert detail.status_code == 200, detail.text

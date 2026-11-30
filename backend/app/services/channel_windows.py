@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.models.domain import ProcessPhase
 from app.services.channel_fetch import EPOCH, MICROSECOND, NO_INSTANT, StoredChannel
 
+PhaseWindow = tuple[float | None, float | None, int | None, int | None]
 
 
 def _microseconds(instant: datetime) -> int:
@@ -22,9 +23,9 @@ def _microseconds(instant: datetime) -> int:
 
 def phase_windows(
     db: Session, run_ids: Sequence[str | UUID], phase_type: str
-) -> dict[UUID, list[tuple]]:
+) -> dict[UUID, list[PhaseWindow]]:
     """Return each run's phases of one type as hour bounds and instant bounds."""
-    windows: dict[UUID, list[tuple]] = {}
+    windows: dict[UUID, list[PhaseWindow]] = {}
     for run_id, start, end, start_ts, end_ts in db.execute(
         select(
             ProcessPhase.run_id,
@@ -45,7 +46,11 @@ def phase_windows(
     return windows
 
 
-def within(values: NDArray, lower, upper) -> NDArray[np.bool_]:
+def within(
+    values: NDArray[np.float64] | NDArray[np.int64],
+    lower: float | int | None,
+    upper: float | int | None,
+) -> NDArray[np.bool_]:
     """Mark the values inside a closed range; a bound of None is open."""
     inside = np.ones(values.size, dtype=np.bool_)
     if lower is not None:
@@ -55,7 +60,7 @@ def within(values: NDArray, lower, upper) -> NDArray[np.bool_]:
     return inside
 
 
-def in_phase(stored: StoredChannel, windows: list[tuple]) -> NDArray[np.bool_]:
+def in_phase(stored: StoredChannel, windows: list[PhaseWindow]) -> NDArray[np.bool_]:
     """Mark the points a declared phase holds on both of the clocks it bounds."""
     inside = np.zeros(stored.time_hours.size, dtype=np.bool_)
     for start, end, start_instant, end_instant in windows:

@@ -1,17 +1,21 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { mockCurrentUser, signIn } from '@/__tests__/auth-form';
+import { principalFixture } from '@/__tests__/fixtures/principal';
+import { navigation } from '@/__tests__/navigation-mock';
 import { authAPI } from '@/lib/api/endpoints/auth';
 import { APIError, ValidationError } from '@/lib/api/errors';
 import { LoginForm } from '../components/login-form';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { navigation } from '@/__tests__/navigation-mock';
-import { mockCurrentUser, signIn } from '@/__tests__/auth-form';
-import { principalFixture } from '@/__tests__/fixtures/principal';
 
-vi.mock('@/lib/api/endpoints/auth', () => ({
-  authAPI: { login: vi.fn(), demoAvailability: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/auth')>);
+vi.mock(
+  '@/lib/api/endpoints/auth',
+  () =>
+    ({
+      authAPI: { login: vi.fn(), demoAvailability: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/auth')>
+);
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: vi.fn(),

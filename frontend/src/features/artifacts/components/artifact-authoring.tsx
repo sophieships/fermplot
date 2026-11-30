@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { OptionSelect } from '@/components/option-select';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
@@ -14,19 +15,19 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { OptionSelect } from '@/components/option-select';
 import type { ArtifactKindName, PreparationMode } from '@/lib/validation/artifacts.schema';
-import { ArtifactEvidence } from './artifact-evidence';
-import {
-  type ArtifactDraft,
-  buildArtifactSpec,
-  emptyDraft,
-} from '../lib/artifact-drafts';
-import { KIND_LABELS } from '../lib/artifact-display';
 import { PREVIEW_RENDER, useArtifactPreview } from '../hooks/use-artifact-preview';
 import { type SavedArtifact, useArtifactSave } from '../hooks/use-artifact-save';
 import { useArtifactKinds } from '../hooks/use-artifacts';
-import { KpiFields, MarkdownFields, ResponseTableFields, TimeseriesFields } from './artifact-form-fields';
+import { KIND_LABELS } from '../lib/artifact-display';
+import { type ArtifactDraft, buildArtifactSpec, emptyDraft } from '../lib/artifact-drafts';
+import { ArtifactEvidence } from './artifact-evidence';
+import {
+  KpiFields,
+  MarkdownFields,
+  ResponseTableFields,
+  TimeseriesFields,
+} from './artifact-form-fields';
 import { SaveLinkFailedAlert } from './save-view-form';
 
 /**
@@ -173,8 +174,8 @@ export function ArtifactEditor({
               ))}
             </ul>
             <p className="mt-1">
-              Change the selection or save it knowing the artifact records the settings shown
-              above, not the ones this view is using.
+              Change the selection or save it knowing the artifact records the settings shown above,
+              not the ones this view is using.
             </p>
           </AlertDescription>
         </Alert>
@@ -208,10 +209,19 @@ export function ArtifactEditor({
       {command.linkFailed ? <SaveLinkFailedAlert /> : null}
 
       <div className="flex flex-wrap gap-2">
-        <Button type="button" variant="outline" onClick={() => void runPreview()} disabled={previewing}>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => void runPreview()}
+          disabled={previewing}
+        >
           {previewing ? 'Preparing preview…' : 'Preview'}
         </Button>
-        <Button type="button" onClick={() => void save()} disabled={command.busy || command.committed}>
+        <Button
+          type="button"
+          onClick={() => void save()}
+          disabled={command.busy || command.committed}
+        >
           {command.busy ? 'Saving…' : 'Save artifact'}
         </Button>
         <Button type="button" variant="ghost" onClick={onCancel}>

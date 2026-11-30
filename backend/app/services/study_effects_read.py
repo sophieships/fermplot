@@ -113,7 +113,7 @@ def _design(study: PreparedStudy, factors: Sequence[ActiveFactor]) -> _Design:
         if reason is not None:
             design.exclusions[reason] += 1
         elif (unit := run.unit) is not None:
-            group = unit.replicate_group if unit.replicate_kind == "technical" else None
+            group = unit.replicate_group if unit.replicate_kind == "grouped" else None
             key = ("group", group) if group is not None else ("unit", str(unit.id))
             members.setdefault(key, []).append((run, unit))
     units = []
@@ -129,19 +129,22 @@ def _design(study: PreparedStudy, factors: Sequence[ActiveFactor]) -> _Design:
             design.exclusions["levels_missing"] += len(pairs)
             continue
         unit_id, name = min((str(unit.id), run.name) for run, unit in pairs)
-        units.append(_Unit(
-            unit_id=unit_id,
-            name=name,
-            runs=tuple(sorted((run for run, _ in pairs), key=lambda run: run.id)),
-            block=block,
-            levels=levels,
-            declared=kind == "group" or pairs[0][1].replicate_kind == "biological",
-            centre=all(unit.design_role == "center_point" for _, unit in pairs),
-        ))
+        units.append(
+            _Unit(
+                unit_id=unit_id,
+                name=name,
+                runs=tuple(sorted((run for run, _ in pairs), key=lambda run: run.id)),
+                block=block,
+                levels=levels,
+                declared=kind == "group" or pairs[0][1].replicate_kind == "independent",
+                centre=all(unit.design_role == "center_point" for _, unit in pairs),
+            )
+        )
     if design.refusal is not None:
         return design
-    grid = [{unit.levels[index] for unit in units if not unit.centre}
-            for index in range(len(factors))]
+    grid = [
+        {unit.levels[index] for unit in units if not unit.centre} for index in range(len(factors))
+    ]
     design.units = []
     for unit in sorted(units, key=lambda unit: unit.unit_id):
         if unit.centre and any(level not in grid[i] for i, level in enumerate(unit.levels)):
@@ -153,7 +156,8 @@ def _design(study: PreparedStudy, factors: Sequence[ActiveFactor]) -> _Design:
         design.refusal = EffectsRefusal(reason="no_factors")
     elif undeclared is not None:
         design.refusal = EffectsRefusal(
-            reason="undeclared_replicates", unit_id=undeclared.unit_id,
+            reason="undeclared_replicates",
+            unit_id=undeclared.unit_id,
             unit_name=undeclared.name,
         )
     return design
@@ -174,19 +178,29 @@ def _cell_inputs(cell: PreparedCell) -> dict[str, object]:
 def _digest(
     units: list[_Unit], factors: Sequence[ActiveFactor], response_id: UUID, scale: Scale
 ) -> str:
-    return canonical_digest({
-        "model_version": STUDY_MODEL_VERSION,
-        "scale": scale.value,
-        "factors": [{"id": factor.id, "version": factor.version} for factor in factors],
-        "units": [{
-            "id": unit.unit_id,
-            "block": unit.block,
-            "replicates_declared": unit.declared,
-            "levels": {str(factor.id): level
-                       for factor, level in zip(factors, unit.levels, strict=True)},
-            "cells": {str(run.id): _cell_inputs(_cell(run, response_id)) for run in unit.runs},
-        } for unit in units],
-    }, ARTIFACT_V1)
+    return canonical_digest(
+        {
+            "model_version": STUDY_MODEL_VERSION,
+            "scale": scale.value,
+            "factors": [{"id": factor.id, "version": factor.version} for factor in factors],
+            "units": [
+                {
+                    "id": unit.unit_id,
+                    "block": unit.block,
+                    "replicates_declared": unit.declared,
+                    "levels": {
+                        str(factor.id): level
+                        for factor, level in zip(factors, unit.levels, strict=True)
+                    },
+                    "cells": {
+                        str(run.id): _cell_inputs(_cell(run, response_id)) for run in unit.runs
+                    },
+                }
+                for unit in units
+            ],
+        },
+        ARTIFACT_V1,
+    )
 
 
 def _refusal(refusal: Refusal, units: list[_Unit]) -> EffectsRefusal:
@@ -209,7 +223,7 @@ def _fit(effects: StudyEffects, units: list[_Unit]) -> EffectsFit:
             unit_name=names[fitted.unit_id],
             run_ids=runs[fitted.unit_id],
             response=fitted.response,
-            technical_replicates=fitted.technical_replicates,
+            value_count=fitted.value_count,
             standardised_residual=fitted.standardised_residual,
         )
 
@@ -221,38 +235,61 @@ def _fit(effects: StudyEffects, units: list[_Unit]) -> EffectsFit:
         residual_sd=effects.residual_sd,
         residual_df=effects.residual_df,
         residual_sum_of_squares=effects.residual_sum_of_squares,
-        terms=[EffectsTerm(
-            factors=list(term.factors),
-            sum_of_squares=term.sum_of_squares,
-            numerator_df=term.numerator_df,
-            denominator_df=term.denominator_df,
-            f_statistic=None if exact else term.f_statistic,
-            p_value=term.p_value,
-            resolved=term.resolved,
-        ) for term in effects.terms],
-        cells=[EffectsCell(
-            levels=list(cell.levels), units=cell.units,
-            estimate=cell.estimate, low=cell.low, high=cell.high,
-        ) for cell in effects.cells],
-        margins=[EffectsMargin(
-            factor=margin.factor, level=margin.level,
-            estimate=margin.estimate, low=margin.low, high=margin.high,
-        ) for margin in effects.margins],
-        effects=[EffectsEffect(
-            factor=effect.factor,
-            level=effect.level,
-            reference=effect.reference,
-            estimate=effect.estimate,
-            low=effect.low,
-            high=effect.high,
-            smallest_resolvable=effect.smallest_resolvable,
-            resolved=effect.resolved,
-        ) for effect in effects.effects],
+        terms=[
+            EffectsTerm(
+                factors=list(term.factors),
+                sum_of_squares=term.sum_of_squares,
+                numerator_df=term.numerator_df,
+                denominator_df=term.denominator_df,
+                f_statistic=None if exact else term.f_statistic,
+                p_value=term.p_value,
+                resolved=term.resolved,
+            )
+            for term in effects.terms
+        ],
+        cells=[
+            EffectsCell(
+                levels=list(cell.levels),
+                units=cell.units,
+                estimate=cell.estimate,
+                low=cell.low,
+                high=cell.high,
+            )
+            for cell in effects.cells
+        ],
+        margins=[
+            EffectsMargin(
+                factor=margin.factor,
+                level=margin.level,
+                estimate=margin.estimate,
+                low=margin.low,
+                high=margin.high,
+            )
+            for margin in effects.margins
+        ],
+        effects=[
+            EffectsEffect(
+                factor=effect.factor,
+                level=effect.level,
+                reference=effect.reference,
+                estimate=effect.estimate,
+                low=effect.low,
+                high=effect.high,
+                smallest_resolvable=effect.smallest_resolvable,
+                resolved=effect.resolved,
+            )
+            for effect in effects.effects
+        ],
         units=[unit(fitted) for fitted in effects.units],
-        left_out=[EffectsLeftOut(
-            unit_id=left.unit_id, unit_name=names[left.unit_id], run_ids=runs[left.unit_id],
-            reason=left.reason.value,
-        ) for left in effects.left_out],
+        left_out=[
+            EffectsLeftOut(
+                unit_id=left.unit_id,
+                unit_name=names[left.unit_id],
+                run_ids=runs[left.unit_id],
+                reason=left.reason.value,
+            )
+            for left in effects.left_out
+        ],
         largest_residual=(
             None if effects.largest_residual is None else unit(effects.largest_residual)
         ),
@@ -260,8 +297,11 @@ def _fit(effects: StudyEffects, units: list[_Unit]) -> EffectsFit:
 
 
 def _response_effects(
-    study: PreparedStudy, response: PreparedResponse, design: _Design,
-    factors: Sequence[ActiveFactor], scale: Scale,
+    study: PreparedStudy,
+    response: PreparedResponse,
+    design: _Design,
+    factors: Sequence[ActiveFactor],
+    scale: Scale,
 ) -> ResponseEffects:
     def entry(**outcome) -> ResponseEffects:
         return ResponseEffects(
@@ -284,11 +324,20 @@ def _response_effects(
     if all(value is None for row in values for value in row):
         return entry(outcome="withheld", withheld="no_current_values")
     names = [factor.name for factor in factors]
-    result = fit_study_effects([
-        StudyUnit(unit.unit_id, unit.block, dict(zip(names, unit.levels, strict=True)), row,
-                  unit.declared)
-        for unit, row in zip(units, values, strict=True)
-    ], names, scale)
+    result = fit_study_effects(
+        [
+            StudyUnit(
+                unit.unit_id,
+                unit.block,
+                dict(zip(names, unit.levels, strict=True)),
+                row,
+                unit.declared,
+            )
+            for unit, row in zip(units, values, strict=True)
+        ],
+        names,
+        scale,
+    )
     if isinstance(result, Refusal):
         return entry(outcome="refused", refusal=_refusal(result, units))
     return entry(outcome="fitted", fit=_fit(result, units))

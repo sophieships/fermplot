@@ -1,14 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import type { RunEventSummary } from '@/lib/validation/runs.schema';
+import { seriesOf } from '@/__tests__/chart-series';
+import type { RunEventSummary } from '@/lib/api/endpoints/runs';
 import { RUN_EVENT_SERIES_ID, runEventMarkers, runEventMarkLine } from '../run-event-markers';
-import { defaultAxisAssignment } from './fixtures/axis-assignment';
 import { buildRunTimeSeriesOption } from '../run-time-series-option';
+import { defaultAxisAssignment } from './fixtures/axis-assignment';
 import { TEST_CHART_THEME } from './fixtures/chart-theme';
 import { fourUnitRun } from './fixtures/synthetic-runs';
-import { seriesOf } from '@/__tests__/chart-series';
 
 function event(overrides: Partial<RunEventSummary> & { id: string }): RunEventSummary {
   return {
+    event_ts_utc: null,
+    description: null,
+    created_by: null,
     event_type: 'inoculation',
     time_source: 'synthetic',
     created_at: '2026-01-01T00:00:00Z',
@@ -31,15 +34,18 @@ describe('runEventMarkers', () => {
 
   it('labels temperature and production transitions without calling them induction', () => {
     const transitions = ['temperature_shift', 'production_start', 'induction'].map(
-      (event_type, index) => event({
-        id: `transition-${index}`,
-        event_type,
-        event_ts_utc: '2026-01-01T01:00:00Z',
-      })
+      (event_type, index) =>
+        event({
+          id: `transition-${index}`,
+          event_type,
+          event_ts_utc: '2026-01-01T01:00:00Z',
+        })
     );
 
     expect(runEventMarkers(fourUnitRun, transitions).map((marker) => marker.label)).toEqual([
-      'Temperature shift', 'Production start', 'Induction',
+      'Temperature shift',
+      'Production start',
+      'Induction',
     ]);
   });
 
@@ -50,14 +56,18 @@ describe('runEventMarkers', () => {
   });
 
   it('orders the markers by time whatever order they arrive in', () => {
-    expect(
-      runEventMarkers(fourUnitRun, [EVENTS[1], EVENTS[0]]).map((m) => m.hours)
-    ).toEqual([0, 2]);
+    expect(runEventMarkers(fourUnitRun, [EVENTS[1], EVENTS[0]]).map((m) => m.hours)).toEqual([
+      0, 2,
+    ]);
   });
 
   it.each([
     ['there are no events', fourUnitRun, []],
-    ['the run data has no origin', { ...fourUnitRun, origin_ts_utc: null, origin_kind: null }, EVENTS],
+    [
+      'the run data has no origin',
+      { ...fourUnitRun, origin_ts_utc: null, origin_kind: null },
+      EVENTS,
+    ],
     ['an event carries no timestamp', fourUnitRun, [event({ id: 'e3', event_ts_utc: null })]],
     [
       'an event falls outside the plotted span',

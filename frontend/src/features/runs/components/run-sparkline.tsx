@@ -1,13 +1,10 @@
 'use client';
 
 import { useMemo } from 'react';
+import type { RunSummarySparkline, RunSummaryUnavailableReason } from '@/lib/api/endpoints/runs';
 import { useChartTheme } from '@/lib/chart-theme';
 import { numericExtent } from '@/lib/numeric-extent';
 import { summaryUnavailableLabel } from '../lib/summary-availability';
-import type {
-  RunSummaryUnavailableReason,
-  RunSummarySparkline,
-} from '@/lib/validation/run-summaries.schema';
 
 const WIDTH = 40;
 const HEIGHT = 16;

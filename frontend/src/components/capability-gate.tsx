@@ -57,7 +57,6 @@ export function CapabilityGate({
       </PageContainer>
     );
   }
-  if (!capabilities.enabled(capability))
-    return <CapabilityUnavailable capability={capability} />;
+  if (!capabilities.enabled(capability)) return <CapabilityUnavailable capability={capability} />;
   return <>{children}</>;
 }

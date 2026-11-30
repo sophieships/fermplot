@@ -203,8 +203,7 @@ def reset_workspace(
             except OSError as exc:
                 inventory.cleanup_errors.append(f"{path}: {exc}")
         directories = {
-            retained_root / str(source_id)
-            for source_id in inventory.retained_source_ids
+            retained_root / str(source_id) for source_id in inventory.retained_source_ids
         }
         directories.update(_workspace_orphan_directories(retained_root, workspace.id))
         for directory in sorted(directories):

@@ -12,9 +12,10 @@ import pytest
 from app.api.endpoints.audit import _serialize_csv
 from app.services.csv_safety import SafeCsvWriter, safe_cell
 
-
 FORMULA_CELLS = json.loads(
-    (Path(__file__).resolve().parents[2] / "docs/contracts/fixtures/csv-formula-cells.json").read_text()
+    (
+        Path(__file__).resolve().parents[2] / "docs/contracts/fixtures/csv-formula-cells.json"
+    ).read_text()
 )
 
 

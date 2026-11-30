@@ -50,10 +50,13 @@ def test_sources_survive_the_upgrade_and_freeze_the_revision_they_were_read_unde
         upgrade = _alembic(target, "upgrade", PROFILES_REVISION)
         assert upgrade.returncode == 0, upgrade.stderr
         with engine.begin() as connection:
-            assert connection.execute(
-                text("SELECT source_profile_revision_id FROM data_sources WHERE id = :id"),
-                {"id": source},
-            ).scalar_one() is None
+            assert (
+                connection.execute(
+                    text("SELECT source_profile_revision_id FROM data_sources WHERE id = :id"),
+                    {"id": source},
+                ).scalar_one()
+                is None
+            )
             connection.execute(text(_PROFILE), {"profile": profile, "run": run})
             connection.execute(text(_REVISION), {"revision": revision, "profile": profile})
             connection.execute(text(_AUDIT), {"profile": str(profile)})
@@ -66,18 +69,24 @@ def test_sources_survive_the_upgrade_and_freeze_the_revision_they_were_read_unde
         downgrade = _alembic(target, "downgrade", PREVIOUS_REVISION)
         assert downgrade.returncode == 0, downgrade.stderr
         with engine.connect() as connection:
-            assert connection.execute(
-                text("SELECT count(*) FROM audit_logs WHERE target_id = :profile"),
-                {"profile": str(profile)},
-            ).scalar_one() == 0
-            assert connection.execute(
-                text("SELECT count(*) FROM data_sources WHERE id = :id"), {"id": source}
-            ).scalar_one() == 1
+            assert (
+                connection.execute(
+                    text("SELECT count(*) FROM audit_logs WHERE target_id = :profile"),
+                    {"profile": str(profile)},
+                ).scalar_one()
+                == 0
+            )
+            assert (
+                connection.execute(
+                    text("SELECT count(*) FROM data_sources WHERE id = :id"), {"id": source}
+                ).scalar_one()
+                == 1
+            )
         again = _alembic(target, "upgrade", PROFILES_REVISION)
         assert again.returncode == 0, again.stderr
         with engine.connect() as connection:
-            assert connection.execute(
-                text("SELECT count(*) FROM source_profiles")
-            ).scalar_one() == 0
+            assert (
+                connection.execute(text("SELECT count(*) FROM source_profiles")).scalar_one() == 0
+            )
     finally:
         engine.dispose()

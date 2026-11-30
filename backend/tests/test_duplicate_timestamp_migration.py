@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-
 import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
@@ -67,12 +66,8 @@ def test_upgrade_refuses_an_existing_duplicate_instant_and_changes_nothing(guard
     try:
         _seed_lineage(engine)
         with engine.begin() as connection:
-            _add_measurement(
-                connection, time_hours=0.0, ts_utc="2025-01-15T08:00:00Z", value=0.10
-            )
-            _add_measurement(
-                connection, time_hours=0.0, ts_utc="2025-01-15T08:00:00Z", value=0.30
-            )
+            _add_measurement(connection, time_hours=0.0, ts_utc="2025-01-15T08:00:00Z", value=0.10)
+            _add_measurement(connection, time_hours=0.0, ts_utc="2025-01-15T08:00:00Z", value=0.30)
 
         head = _alembic(target, "upgrade", INDEX_REVISION)
 
@@ -109,9 +104,7 @@ def test_index_refuses_a_new_duplicate_instant_but_allows_duplicate_relative_tim
 
         with engine.begin() as connection:
             assert _index_exists(connection) is True
-            _add_measurement(
-                connection, time_hours=0.0, ts_utc="2025-01-15T08:00:00Z", value=0.10
-            )
+            _add_measurement(connection, time_hours=0.0, ts_utc="2025-01-15T08:00:00Z", value=0.10)
             _add_measurement(connection, time_hours=0.5, ts_utc=None, value=0.20)
             _add_measurement(connection, time_hours=0.5, ts_utc=None, value=0.20)
 

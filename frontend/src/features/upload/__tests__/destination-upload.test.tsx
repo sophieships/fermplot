@@ -1,12 +1,10 @@
-import { createTestQueryClient } from '@/__tests__/query-client';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createTestQueryClient } from '@/__tests__/query-client';
 import { APIError, NetworkError, ValidationError } from '@/lib/api/errors';
-import type { PlannedUnit } from '@/lib/validation/experiment-design.schema';
-import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
-import FileUpload, { type DestinationAccess } from '../components/file-upload';
+import FileUpload from '../components/file-upload';
 
 const mocks = vi.hoisted(() => ({
   ingestionGet: vi.fn(),
@@ -19,168 +17,73 @@ const mocks = vi.hoisted(() => ({
   units: vi.fn(),
 }));
 
-vi.mock('@/lib/api', () => ({
-  apiClient: { get: vi.fn().mockResolvedValue({ timezone: 'UTC' }), post: vi.fn(), upload: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api')>);
-vi.mock('@/lib/api/endpoints/ingestions', () => ({
-  ingestionsAPI: { get: mocks.ingestionGet, retry: mocks.ingestionRetry },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/ingestions')>);
-vi.mock('@/lib/api/endpoints/upload', () => ({
-  uploadAPI: {
-    limits: vi.fn(),
-    toDestination: mocks.toDestination,
-    plain: mocks.plain,
-    inferFileKind: mocks.inferFileKind,
-  },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/upload')>);
-vi.mock('@/lib/api/endpoints/experiments', () => ({
-  experimentsAPI: { list: mocks.experimentList, get: mocks.experimentGet },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>);
-vi.mock('@/lib/api/endpoints/experiment-design', () => ({
-  experimentDesignAPI: { units: mocks.units },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-design')>);
+vi.mock(
+  '@/lib/api',
+  () =>
+    ({
+      apiClient: {
+        get: vi.fn().mockResolvedValue({ timezone: 'UTC' }),
+        post: vi.fn(),
+        upload: vi.fn(),
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api')>
+);
+vi.mock(
+  '@/lib/api/endpoints/ingestions',
+  () =>
+    ({
+      ingestionsAPI: { get: mocks.ingestionGet, retry: mocks.ingestionRetry },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/ingestions')>
+);
+vi.mock(
+  '@/lib/api/endpoints/upload',
+  () =>
+    ({
+      uploadAPI: {
+        limits: vi.fn(),
+        toDestination: mocks.toDestination,
+        plain: mocks.plain,
+        inferFileKind: mocks.inferFileKind,
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/upload')>
+);
+vi.mock(
+  '@/lib/api/endpoints/experiments',
+  () =>
+    ({
+      experimentsAPI: { list: mocks.experimentList, get: mocks.experimentGet },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>
+);
+vi.mock(
+  '@/lib/api/endpoints/experiment-design',
+  () =>
+    ({
+      experimentDesignAPI: { units: mocks.units },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-design')>
+);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'user:workspace', principal: null }),
 }));
 
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
-const experimentId = 'ffffffff-1111-4222-8333-444444444444';
-const unitId = 'eeeeeeee-1111-4222-8333-444444444444';
-const boundUnitId = 'dddddddd-1111-4222-8333-444444444444';
-const jobId = 'cccccccc-1111-4222-8333-444444444444';
-const runId = 'bbbbbbbb-1111-4222-8333-444444444444';
+import {
+  access,
+  boundUnitId,
+  chooseUnitDestination,
+  experiment,
+  experimentId,
+  job,
+  jobId,
+  receipt,
+  runId,
+  selectFile,
+  studyServer,
+  unit,
+  unitId,
+} from './destination-fixtures';
 
-function experiment(overrides: Partial<ExperimentDetail> = {}): ExperimentDetail {
-  return {
-    id: experimentId,
-    name: 'Glucose feed screen',
-    description: null,
-    status: 'planned',
-    editable: true,
-    run_count: 0,
-    created_at: '2026-09-01T00:00:00Z',
-    updated_at: '2026-09-02T00:00:00Z',
-    objective: 'Find the feed rate',
-    experiment_type: 'optimization',
-    program: null,
-    legacy_status: null,
-    owner_membership_id: null,
-    predecessor_id: null,
-    record_revision: '3',
-    context_revision: '3',
-    planned_unit_count: 2,
-    bound_unit_count: 1,
-    started_at: null,
-    completed_at: null,
-    archived_at: null,
-    archived_from_status: null,
-    owner: null,
-    predecessor: null,
-    ...overrides,
-  };
-}
-
-function unit(id: string, overrides: Partial<PlannedUnit> = {}): PlannedUnit {
-  return {
-    id,
-    current_run_id: null,
-    label: id === unitId ? 'Reactor A' : 'Reactor B',
-    position: id === unitId ? 1 : 2,
-    sample_role: 'treatment',
-    design_role: 'factorial',
-    replicate_kind: 'biological',
-    block_label: 'Block 1',
-    replicate_group: null,
-    placement: 'Bay 3',
-    note: null,
-    retired_at: null,
-    ...overrides,
-  };
-}
-
-function receipt(revision = '3') {
-  return {
-    receipt_id: 'aaaaaaaa-1111-4222-8333-444444444444',
-    result_kind: 'ingestion_job' as const,
-    job_id: jobId,
-    destination: { experiment_id: experimentId, unit_id: unitId },
-    expected_record_revision: revision,
-    expected_context_revision: revision,
-  };
-}
-
-function job(status: string, overrides: Record<string, unknown> = {}) {
-  return {
-    id: jobId,
-    data_source_id: '99999999-1111-4222-8333-444444444444',
-    run_id: runId,
-    filename: 'data.csv',
-    status,
-    actor: 'tester',
-    current_step: status === 'pending' ? 'queued' : 'curate',
-    step_details: {},
-    failure_kind: null,
-    error_code: null,
-    safe_error_message: null,
-    retry_allowed: false,
-    result:
-      status === 'completed'
-        ? {
-            file_id: null,
-            run_id: runId,
-            data_revision: '1',
-            filename: 'data.csv',
-            rows_processed: 3,
-            columns_detected: ['Time (h)', 'OD 600'],
-            time_ranges: {},
-            resolution_status: {
-              resolved: ['OD 600'],
-              auto_created: [],
-              ambiguous: {},
-              fallback: [],
-              unresolved: [],
-            },
-            skipped_measurements: [],
-            warnings: [],
-            destination: {
-              experiment_id: experimentId,
-              unit_id: unitId,
-              binding_id: '77777777-1111-4222-8333-444444444444',
-              receipt_id: 'aaaaaaaa-1111-4222-8333-444444444444',
-              record_revision: '4',
-              context_revision: '4',
-            },
-          }
-        : null,
-    job_attempt: 1,
-    last_error_at: null,
-    started_at: null,
-    completed_at: null,
-    created_at: '2026-09-05T12:00:00Z',
-    updated_at: '2026-09-05T12:00:00Z',
-    ...overrides,
-  };
-}
-
-const access: DestinationAccess = { retained: true, verified: true, reason: null };
-
-function serveStudy(current: ExperimentDetail, units: PlannedUnit[]) {
-  mocks.experimentGet.mockImplementation(async () => current);
-  mocks.experimentList.mockImplementation(async () => ({
-    experiments: [current],
-    total: 1,
-    limit: 20,
-    offset: 0,
-  }));
-  mocks.units.mockImplementation(async (_id: string, params: { unit_ids?: string[] }) => {
-    const rows = params.unit_ids ? units.filter((row) => params.unit_ids?.includes(row.id)) : units;
-    return {
-      data: { units: rows, total: rows.length, limit: 20, offset: 0 },
-      etag: `"experiment:${experimentId}:${current.record_revision}"`,
-    };
-  });
-}
+const serveStudy = studyServer(mocks);
 
 function renderUpload(ui: ReactElement) {
   const client = createTestQueryClient();
@@ -190,23 +93,6 @@ function renderUpload(ui: ReactElement) {
     ),
   });
   return { ...view, client };
-}
-
-async function selectFile(name = 'data.csv'): Promise<void> {
-  const input = document.getElementById('file-browse-input') as HTMLInputElement;
-  fireEvent.change(input, {
-    target: { files: [new File(['a,b\n1,2'], name, { type: 'text/csv', lastModified: 5 })] },
-  });
-  await act(async () => {});
-}
-
-async function chooseUnitDestination() {
-  fireEvent.click(
-    screen.getByRole('radio', { name: 'A new run bound to a planned unit in an experiment' })
-  );
-  fireEvent.click(await screen.findByRole('radio', { name: /Glucose feed screen/ }));
-  fireEvent.click(await screen.findByRole('radio', { name: /Reactor A/ }));
-  await screen.findByTestId('upload-destination-review');
 }
 
 function lastUploadCall() {
@@ -243,7 +129,10 @@ describe('Upload into a planned unit', () => {
 
   it('wraps a long unit note inside its fact', async () => {
     const note = 'Feed-line-swapped-after-the-second-sampling-window-'.repeat(4);
-    serveStudy(experiment(), [unit(unitId, { note }), unit(boundUnitId, { current_run_id: runId })]);
+    serveStudy(experiment(), [
+      unit(unitId, { note }),
+      unit(boundUnitId, { current_run_id: runId }),
+    ]);
     renderUpload(<FileUpload scopeKey="user:workspace" destinationAccess={access} />);
 
     await chooseUnitDestination();
@@ -390,41 +279,44 @@ describe('Upload into a planned unit', () => {
       new ValidationError('Response validation failed', null),
       'could not be read',
     ],
-  ])('keeps the exact request when %s and only allows its identical replay', async (_case, error, wording) => {
-    mocks.toDestination.mockRejectedValueOnce(error);
-    renderUpload(<FileUpload scopeKey="user:workspace" destinationAccess={access} />);
-    await chooseUnitDestination();
-    await selectFile();
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Upload into planned unit' }));
-    });
+  ])(
+    'keeps the exact request when %s and only allows its identical replay',
+    async (_case, error, wording) => {
+      mocks.toDestination.mockRejectedValueOnce(error);
+      renderUpload(<FileUpload scopeKey="user:workspace" destinationAccess={access} />);
+      await chooseUnitDestination();
+      await selectFile();
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Upload into planned unit' }));
+      });
 
-    const notice = screen.getByTestId('destination-uncertain');
-    expect(notice).toHaveTextContent(wording);
-    expect(within(notice).queryByRole('button', { name: /Discard/ })).toBeNull();
-    expect(within(notice).getByRole('link', { name: 'Check Recent uploads' })).toHaveAttribute(
-      'href',
-      '#recent-uploads'
-    );
-    const first = lastUploadCall();
-    expect(screen.getByRole('button', { name: 'Remove data.csv' })).toBeDisabled();
-    expect(screen.getByLabelText('Read file as')).toBeDisabled();
-    expect(screen.getByRole('radio', { name: /Reactor A/ })).toBeDisabled();
-    expect(screen.getByRole('radio', { name: 'A new run on its own' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Upload into planned unit' })).toBeDisabled();
+      const notice = screen.getByTestId('destination-uncertain');
+      expect(notice).toHaveTextContent(wording);
+      expect(within(notice).queryByRole('button', { name: /Discard/ })).toBeNull();
+      expect(within(notice).getByRole('link', { name: 'Check Recent uploads' })).toHaveAttribute(
+        'href',
+        '#recent-uploads'
+      );
+      const first = lastUploadCall();
+      expect(screen.getByRole('button', { name: 'Remove data.csv' })).toBeDisabled();
+      expect(screen.getByLabelText('Read file as')).toBeDisabled();
+      expect(screen.getByRole('radio', { name: /Reactor A/ })).toBeDisabled();
+      expect(screen.getByRole('radio', { name: 'A new run on its own' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Upload into planned unit' })).toBeDisabled();
 
-    await act(async () => {
-      fireEvent.click(within(notice).getByRole('button', { name: 'Retry the same upload' }));
-    });
+      await act(async () => {
+        fireEvent.click(within(notice).getByRole('button', { name: 'Retry the same upload' }));
+      });
 
-    const second = lastUploadCall();
-    expect(second.key).toBe(first.key);
-    expect(second.etag).toBe(first.etag);
-    expect(second.formData.get('file')).toBe(first.formData.get('file'));
-    expect(second.formData.get('destination')).toBe(first.formData.get('destination'));
-    expect(screen.getByText('Upload queued')).toBeInTheDocument();
-    expect(screen.getByText(/data\.csv is safely stored/)).toBeInTheDocument();
-  });
+      const second = lastUploadCall();
+      expect(second.key).toBe(first.key);
+      expect(second.etag).toBe(first.etag);
+      expect(second.formData.get('file')).toBe(first.formData.get('file'));
+      expect(second.formData.get('destination')).toBe(first.formData.get('destination'));
+      expect(screen.getByText('Upload queued')).toBeInTheDocument();
+      expect(screen.getByText(/data\.csv is safely stored/)).toBeInTheDocument();
+    }
+  );
 
   it('sends once while an upload is in flight and starts fresh after a scope change discards it', async () => {
     mocks.toDestination.mockImplementationOnce(() => new Promise(() => undefined));

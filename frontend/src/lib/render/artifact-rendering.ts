@@ -1,7 +1,7 @@
-import type { ChartGapSpan } from '@/lib/chart-rules';
-import type { ChartTheme } from '@/lib/chart-theme';
 import type { FlaggedPoint } from '@/components/charts/flagged-markers';
 import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
+import type { ChartGapSpan } from '@/lib/chart-rules';
+import type { ChartTheme } from '@/lib/chart-theme';
 import type {
   ArtifactKindName,
   NarrativeBlock,

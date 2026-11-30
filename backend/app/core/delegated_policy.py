@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 
 from fastapi import Request
 from sqlalchemy.exc import OperationalError
@@ -28,29 +28,29 @@ from app.core.delegated_credentials import (
     resolve_delegated_grant,
 )
 from app.core.delegated_inventory import CLASSIFIED_OPERATIONS, allowance_for
+from app.db.database import SessionLocal, engine
 from app.kernel.refusals import Refusal, RefusalKind
 from app.kernel.roles import WORKSPACE_ROLES
 from app.kernel.wire import NO_STORE, WORKSPACE_ID_HEADER
-from app.db.database import SessionLocal, engine
 from app.models.domain import Role, Workspace, WorkspaceMembership
 from app.schemas.auth import DelegatedGrant, Principal
 
 logger = logging.getLogger(__name__)
 
 
-def _credential_candidates(headers) -> list[str]:
+def _credential_candidates(headers: Mapping[str, str]) -> list[str]:
     authorization = headers.get("Authorization")
     bearer = authorization[7:] if authorization and authorization.startswith("Bearer ") else None
     api_key = headers.get("X-API-Key")
     return [value for value in (bearer, api_key) if value is not None]
 
 
-def selects_delegated_authentication(headers) -> bool:
+def selects_delegated_authentication(headers: Mapping[str, str]) -> bool:
     """Report whether either credential header presents a delegated secret."""
     return any(looks_delegated(value) for value in _credential_candidates(headers))
 
 
-def presented_delegated_secret(headers) -> str:
+def presented_delegated_secret(headers: Mapping[str, str]) -> str:
     """Return the delegated secret these headers select.
 
     Raises:

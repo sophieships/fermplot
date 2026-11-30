@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import { studyResultsAPI } from '@/lib/api/endpoints/study-results';
@@ -11,19 +12,26 @@ import type {
 } from '@/lib/validation/experiment-actions.schema';
 import { ExperimentCompletions } from '../components/experiment-completions';
 import { ids, run, study } from './study-results-fixtures';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
-vi.mock('@/lib/api/endpoints/experiment-actions', () => ({
-  experimentActionsAPI: {
-    snapshots: vi.fn(),
-    snapshot: vi.fn(),
-    export: vi.fn(),
-    exportCsv: vi.fn(),
-  },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-actions')>);
-vi.mock('@/lib/api/endpoints/study-results', () => ({
-  studyResultsAPI: { exportMatrix: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/study-results')>);
+vi.mock(
+  '@/lib/api/endpoints/experiment-actions',
+  () =>
+    ({
+      experimentActionsAPI: {
+        snapshots: vi.fn(),
+        snapshot: vi.fn(),
+        export: vi.fn(),
+        exportCsv: vi.fn(),
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-actions')>
+);
+vi.mock(
+  '@/lib/api/endpoints/study-results',
+  () =>
+    ({
+      studyResultsAPI: { exportMatrix: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/study-results')>
+);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'person:workspace', isSwitching: false }),
 }));

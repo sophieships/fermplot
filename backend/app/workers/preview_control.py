@@ -15,8 +15,10 @@ from __future__ import annotations
 
 import logging
 import threading
+from collections.abc import Iterable
 from pathlib import Path
 from time import monotonic
+from uuid import UUID
 
 from fastapi import HTTPException
 from sqlalchemy import Engine, select
@@ -34,8 +36,11 @@ from app.db.database import DATABASE_URL
 from app.db.transaction_budget import TransactionBudgetExceeded
 from app.kernel.database_waits import is_bounded_wait_error
 from app.models.domain import Experiment, Job, PreviewJob
+from app.schemas.auth import Principal
+from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.schemas.response_input_discovery import ResponseInputStudy
 from app.schemas.response_preview import ResponsePreview, ResponsePreviewRequest
+from app.schemas.retained_inputs import ScalarSnapshotContext, ScalarSourceEvidence
 from app.services.command_receipts import CommandBusyError
 from app.services.initiating_authority import initiating_actor
 from app.services.pilot_catalogue_plans import active_plan, registered_plan
@@ -67,7 +72,7 @@ def storage_refusal_code(error: RetainedStorageError) -> str:
     return PREVIEW_STORAGE_REFUSALS.get(str(error), "preview_internal_error")
 
 
-def _input_digest(selected_count: int, sources) -> str:
+def _input_digest(selected_count: int, sources: Iterable[ScalarSourceEvidence]) -> str:
     return canonical_digest(
         {
             "selected_count": selected_count,
@@ -77,7 +82,7 @@ def _input_digest(selected_count: int, sources) -> str:
     )
 
 
-def _context_digest(context) -> str:
+def _context_digest(context: ScalarSnapshotContext) -> str:
     return canonical_digest(context.model_dump(mode="json"), ASCII_COMPACT_FINITE)
 
 
@@ -96,7 +101,17 @@ def _study(db: Session, preview: PreviewJob) -> ResponseInputStudy:
     )
 
 
-def _resolve(control: Engine, claim: JobClaim):
+def _resolve(
+    control: Engine, claim: JobClaim
+) -> tuple[
+    Principal,
+    ResponsePreviewRequest,
+    PilotCataloguePlan,
+    UUID,
+    ResponseInputStudy,
+    str,
+    float,
+]:
     """Recheck the lease, the caller's deadline, live authority, capability and plan."""
     with Session(control) as db:
         bound_control_session(db)

@@ -82,7 +82,7 @@ class Smoke:
         base_url: str,
         max_seconds: float,
         clock: Callable[[], float] = time.monotonic,
-    ):
+    ) -> None:
         self.transport = transport
         self.base_url = base_url.rstrip("/")
         self.max_seconds = max_seconds

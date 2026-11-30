@@ -5,8 +5,8 @@ import { beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import {
-  PREVIEW_DIGEST,
   answerProfileCommands,
+  PREVIEW_DIGEST,
 } from '@/lib/validation/__tests__/source-profile-fixtures';
 import { LayoutReview } from '../layout-review';
 
@@ -131,7 +131,13 @@ beforeEach(() => {
 
 const UNITS = [
   { id: GRAMS, symbol: 'g/L', name: 'grams per liter', unit_type: 'mass', base_unit_id: null },
-  { id: MILLIGRAMS, symbol: 'mg/L', name: 'milligrams per liter', unit_type: 'mass', base_unit_id: GRAMS },
+  {
+    id: MILLIGRAMS,
+    symbol: 'mg/L',
+    name: 'milligrams per liter',
+    unit_type: 'mass',
+    base_unit_id: GRAMS,
+  },
   { id: PERCENT, symbol: '%', name: 'percent', unit_type: 'dimensionless', base_unit_id: null },
 ];
 
@@ -139,7 +145,9 @@ function boundToGrams() {
   const shown = readings();
   return {
     ...shown,
-    series: [{ ...shown.series[0], binding: { metric: GLUCOSE, unit: { id: GRAMS, symbol: 'g/L' } } }],
+    series: [
+      { ...shown.series[0], binding: { metric: GLUCOSE, unit: { id: GRAMS, symbol: 'g/L' } } },
+    ],
   };
 }
 
@@ -219,7 +227,9 @@ it('ignores a channel for its reason and approves the profile with that rule', a
   await user.click(screen.getByRole('combobox', { name: 'Reading of GLC' }));
   await user.click(await screen.findByRole('option', { name: 'Ignore: setpoint' }));
 
-  await waitFor(() => expect(lastChannels()).toEqual({ GLC: { action: 'ignore', reason: 'setpoint' } }));
+  await waitFor(() =>
+    expect(lastChannels()).toEqual({ GLC: { action: 'ignore', reason: 'setpoint' } })
+  );
   const shown = within(screen.getByRole('region', { name: 'Readings' }));
   expect(await shown.findByText('Ignored: Setpoint')).toBeVisible();
   expect(shown.getByText('4.1')).toBeVisible();
@@ -227,7 +237,9 @@ it('ignores a channel for its reason and approves the profile with that rule', a
   await waitFor(() => expect(approveButton()).toBeEnabled());
   await user.click(approveButton());
 
-  await waitFor(() => expect(onUpload).toHaveBeenCalledWith(STAGED, expect.any(String), 'timeseries'));
+  await waitFor(() =>
+    expect(onUpload).toHaveBeenCalledWith(STAGED, expect.any(String), 'timeseries')
+  );
   expect(profiles.create.mock.calls[0][0].channels).toEqual({
     GLC: { action: 'ignore', reason: 'setpoint' },
   });

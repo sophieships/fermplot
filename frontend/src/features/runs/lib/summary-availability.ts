@@ -1,4 +1,4 @@
-import type { RunSummaryUnavailableReason } from '@/lib/validation/run-summaries.schema';
+import type { RunSummaryUnavailableReason } from '@/lib/api/endpoints/runs';
 
 export function summaryUnavailableLabel(
   reason: RunSummaryUnavailableReason,

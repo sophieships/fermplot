@@ -9,7 +9,7 @@ from pydantic.experimental.missing_sentinel import MISSING
 
 from app.core.listing import OffsetPage
 from app.models.domain import ChannelIgnoreReason, UnitResolutionState
-from app.schemas.common import StrictNumber
+from app.schemas.common import ResponseModel, StrictNumber
 from app.schemas.source_profile_matches import SourceProfileReference
 
 MappingReviewMethod = Literal[
@@ -43,7 +43,7 @@ class MetricMappingUnitSummary(BaseModel):
     unit_type: str = Field(..., min_length=1)
 
 
-class MetricMappingCandidate(BaseModel):
+class MetricMappingCandidate(ResponseModel):
     """Candidate metric considered during automated resolution."""
 
     code: str = Field(..., min_length=1)
@@ -52,7 +52,7 @@ class MetricMappingCandidate(BaseModel):
     is_reviewed: Optional[bool] = None
 
 
-class MetricMappingDataSourceSummary(BaseModel):
+class MetricMappingDataSourceSummary(ResponseModel):
     """Source file/data-source details for a mapping row."""
 
     id: UUID
@@ -65,7 +65,7 @@ class MetricMappingDataSourceSummary(BaseModel):
     ingested_at: Optional[datetime] = None
 
 
-class MetricMappingSampleValue(BaseModel):
+class MetricMappingSampleValue(ResponseModel):
     """Small raw-row sample for frontend review tables."""
 
     row_index: int
@@ -74,7 +74,7 @@ class MetricMappingSampleValue(BaseModel):
     unit_raw: Optional[str] = None
 
 
-class MetricMappingSourceContext(BaseModel):
+class MetricMappingSourceContext(ResponseModel):
     """Source context for one original column.
 
     ``raw_count`` is None when the column has no stored point, not that the column is empty.
@@ -89,7 +89,7 @@ class MetricMappingSourceContext(BaseModel):
     sample_values: list[MetricMappingSampleValue] = Field(default_factory=list)
 
 
-class MetricMappingRead(BaseModel):
+class MetricMappingRead(ResponseModel):
     """Reviewable column-to-metric mapping row.
 
     ``ignore_reason`` is set on a ``profile`` mapping whose channel rule ignores the column.
@@ -169,4 +169,3 @@ class MetricMappingConfirmRequest(BaseModel):
     """Optional body for confirming a mapping."""
 
     note: Optional[str] = Field(None, max_length=500)
-

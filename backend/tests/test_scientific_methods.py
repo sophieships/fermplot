@@ -4,6 +4,7 @@ Expected values are hand-derived from the fixtures below, never read back from t
 evaluator.
 """
 
+import csv
 import json
 import math
 from dataclasses import asdict
@@ -13,6 +14,7 @@ from typing import get_args
 from uuid import UUID
 
 import pytest
+from pydantic import ValidationError
 
 from app.schemas.scientific_specs import MethodName, ScientificSpecV1
 from app.services.scientific_methods import (
@@ -51,8 +53,13 @@ EVENT_WINDOW = {
 
 
 def _spec(
-    method="max:v1", *, window=None, quality=("good",), parameters=None,
-    source_kind="measurements", dimensionless=False,
+    method="max:v1",
+    *,
+    window=None,
+    quality=("good",),
+    parameters=None,
+    source_kind="measurements",
+    dimensionless=False,
 ):
     selection = {"quality": list(quality)}
     if window is not None:
@@ -65,7 +72,10 @@ def _spec(
             "input": {"metric_id": str(METRIC), "source_kind": source_kind},
             "selection": selection,
             "calculation": calculation,
-            "output": {"unit_id": None if dimensionless else str(UNIT), "dimensionless": dimensionless},
+            "output": {
+                "unit_id": None if dimensionless else str(UNIT),
+                "dimensionless": dimensionless,
+            },
         }
     )
 
@@ -88,7 +98,11 @@ def _obs(origin, value, time=None, quality="good", acquisition=ACQUISITION):
 
 
 def _input(
-    observations, *, acquisition=None, values_unit_id=UNIT, window_instance=None,
+    observations,
+    *,
+    acquisition=None,
+    values_unit_id=UNIT,
+    window_instance=None,
     values_dimensionless=False,
 ):
     return RunEvaluationInput(
@@ -157,7 +171,11 @@ def test_an_empty_selection_is_missing_never_zero(method):
 
 
 def test_quality_is_filtered_before_the_reduction():
-    observations = [_obs("g", 3.0), _obs("s", 1000.0, quality="suspect"), _obs("b", 5000.0, quality="bad")]
+    observations = [
+        _obs("g", 3.0),
+        _obs("s", 1000.0, quality="suspect"),
+        _obs("b", 5000.0, quality="bad"),
+    ]
 
     good_only = evaluate(_spec("max:v1"), _input(observations))
     with_suspect = evaluate(_spec("max:v1", quality=("good", "suspect")), _input(observations))
@@ -285,7 +303,9 @@ def test_sample_mean_of_values_near_the_double_limit_does_not_overflow():
 
 def test_sample_mean_does_not_depend_on_consumption_order():
     values = [0.1, 0.2, 0.3, 1e-9, 7.0]
-    forward = evaluate(_spec("sample_mean:v1"), _input([_obs(f"f{i}", v) for i, v in enumerate(values)]))
+    forward = evaluate(
+        _spec("sample_mean:v1"), _input([_obs(f"f{i}", v) for i, v in enumerate(values)])
+    )
     backward = evaluate(
         _spec("sample_mean:v1"), _input([_obs(f"b{i}", v) for i, v in enumerate(reversed(values))])
     )
@@ -342,7 +362,8 @@ def test_last_under_a_time_window_counts_untimed_as_outside_it():
 )
 def test_nearest_within_tolerance_or_missing(tolerance, outcome, value):
     result = evaluate(
-        _event_spec("nearest", tolerance), _at_event(2.0, _obs("a", 10.0, 0.0), _obs("b", 30.0, 3.0))
+        _event_spec("nearest", tolerance),
+        _at_event(2.0, _obs("a", 10.0, 0.0), _obs("b", 30.0, 3.0)),
     )
 
     assert (result.outcome, result.value) == (outcome, value)
@@ -350,7 +371,11 @@ def test_nearest_within_tolerance_or_missing(tolerance, outcome, value):
         assert result.reason is ReasonCode.NO_CANDIDATE_WITHIN_TOLERANCE
         assert result.accounting.outside_window == 2
     else:
-        assert (result.time_hours, result.event_time_hours, result.distance_hours) == (3.0, 2.0, 1.0)
+        assert (result.time_hours, result.event_time_hours, result.distance_hours) == (
+            3.0,
+            2.0,
+            1.0,
+        )
         assert result.origin_ids == ("b",)
 
 
@@ -372,7 +397,8 @@ def test_gf08_zero_valued_neighbour_does_not_become_the_answer():
 )
 def test_directional_selection_picks_its_own_side(selection, tolerance, value, time, distance):
     result = evaluate(
-        _event_spec(selection, tolerance), _at_event(2.0, _obs("a", 10.0, 0.0), _obs("b", 30.0, 3.0))
+        _event_spec(selection, tolerance),
+        _at_event(2.0, _obs("a", 10.0, 0.0), _obs("b", 30.0, 3.0)),
     )
 
     assert (result.outcome, result.value) == (Outcome.VALUE, value)
@@ -382,10 +408,14 @@ def test_directional_selection_picks_its_own_side(selection, tolerance, value, t
 @pytest.mark.parametrize(("selection", "tolerance"), [("prior", 1), ("next", 0.5)])
 def test_directional_selection_does_not_reach_across_the_event(selection, tolerance):
     result = evaluate(
-        _event_spec(selection, tolerance), _at_event(2.0, _obs("a", 10.0, 0.0), _obs("b", 30.0, 3.0))
+        _event_spec(selection, tolerance),
+        _at_event(2.0, _obs("a", 10.0, 0.0), _obs("b", 30.0, 3.0)),
     )
 
-    assert (result.outcome, result.reason) == (Outcome.MISSING, ReasonCode.NO_CANDIDATE_WITHIN_TOLERANCE)
+    assert (result.outcome, result.reason) == (
+        Outcome.MISSING,
+        ReasonCode.NO_CANDIDATE_WITHIN_TOLERANCE,
+    )
 
 
 @pytest.mark.parametrize(
@@ -405,11 +435,16 @@ def test_an_observation_at_the_event_instant_qualifies_for_every_selection(
 def test_exact_selection_needs_time_equality():
     result = evaluate(_event_spec("exact"), _at_event(2.0, _obs("a", 10.0, 1.9999999)))
 
-    assert (result.outcome, result.reason) == (Outcome.MISSING, ReasonCode.NO_CANDIDATE_WITHIN_TOLERANCE)
+    assert (result.outcome, result.reason) == (
+        Outcome.MISSING,
+        ReasonCode.NO_CANDIDATE_WITHIN_TOLERANCE,
+    )
 
 
 def test_two_observations_at_the_exact_instant_are_ambiguous_even_when_equal():
-    result = evaluate(_event_spec("exact"), _at_event(2.0, _obs("a", 5.0, 2.0), _obs("b", 5.0, 2.0)))
+    result = evaluate(
+        _event_spec("exact"), _at_event(2.0, _obs("a", 5.0, 2.0), _obs("b", 5.0, 2.0))
+    )
 
     assert (result.outcome, result.value) == (Outcome.AMBIGUOUS, None)
     assert result.reason is ReasonCode.TIED_WINNING_CANDIDATE
@@ -456,7 +491,9 @@ def test_directional_ties_at_the_winning_instant_are_ambiguous(selection, time, 
 
 
 def test_untimed_observations_are_never_event_candidates():
-    result = evaluate(_event_spec("nearest", 2), _at_event(2.0, _obs("a", 30.0, 3.0), _obs("assay", 1.0)))
+    result = evaluate(
+        _event_spec("nearest", 2), _at_event(2.0, _obs("a", 30.0, 3.0), _obs("assay", 1.0))
+    )
 
     assert (result.outcome, result.value) == (Outcome.VALUE, 30.0)
     assert result.accounting.untimed == 1
@@ -477,10 +514,14 @@ def _never_iterated():
         ("event_value:v1", 2.5, 1, ("o1",)),
     ],
 )
-def test_dimensionless_methods_match_independent_literal_oracles(method, expected, included, origins):
+def test_dimensionless_methods_match_independent_literal_oracles(
+    method, expected, included, origins
+):
     event = method == "event_value:v1"
     spec = _spec(
-        method, dimensionless=True, window=EVENT_WINDOW if event else None,
+        method,
+        dimensionless=True,
+        window=EVENT_WINDOW if event else None,
         parameters={"selection": "exact"} if event else None,
     )
     result = evaluate(
@@ -536,7 +577,9 @@ def test_unresolved_units_do_not_become_the_requested_dimensionless_identity(dim
     )
 
     assert (result.outcome, result.reason, result.value) == (
-        Outcome.INCOMPATIBLE, ReasonCode.OUTPUT_UNIT_INCOMPATIBLE, None,
+        Outcome.INCOMPATIBLE,
+        ReasonCode.OUTPUT_UNIT_INCOMPATIBLE,
+        None,
     )
     assert result.accounting.total == 0
 
@@ -710,24 +753,42 @@ def test_an_explicit_selector_accepts_its_resolved_identity(kind):
 
 
 @pytest.mark.parametrize(
-    "build",
+    ("build", "reason"),
     [
-        pytest.param(lambda: _obs("", 1.0), id="empty-origin"),
-        pytest.param(lambda: _obs("a", 1.0, quality="questionable"), id="unknown-quality"),
-        pytest.param(lambda: _obs("a", 1.0, math.nan), id="nan-time"),
-        pytest.param(lambda: _obs("a", 1.0, math.inf), id="infinite-time"),
-        pytest.param(lambda: _obs("a", True), id="bool-value"),
-        pytest.param(lambda: _obs("a", 1.0, True), id="bool-time"),
-        pytest.param(lambda: ResolvedInterval(PHASE, False, 1.0), id="bool-interval-start"),
-        pytest.param(lambda: ResolvedInterval(PHASE, 0.0, True), id="bool-interval-end"),
-        pytest.param(lambda: ResolvedEventInstant(EVENT, True), id="bool-event-time"),
-        pytest.param(lambda: ResolvedInterval(PHASE, 3.0, 1.0), id="reversed-interval"),
-        pytest.param(lambda: ResolvedInterval(PHASE, 0.0, math.inf), id="open-interval"),
-        pytest.param(lambda: ResolvedEventInstant(EVENT, math.nan), id="nan-event"),
+        pytest.param(lambda: _obs("", 1.0), "origin_id", id="empty-origin"),
+        pytest.param(
+            lambda: _obs("a", 1.0, quality="questionable"), "unknown.*quality", id="unknown-quality"
+        ),
+        pytest.param(lambda: _obs("a", 1.0, math.nan), "time_hours.*finite", id="nan-time"),
+        pytest.param(lambda: _obs("a", 1.0, math.inf), "time_hours.*finite", id="infinite-time"),
+        pytest.param(lambda: _obs("a", True), "value.*bool", id="bool-value"),
+        pytest.param(lambda: _obs("a", 1.0, True), "time_hours.*bool", id="bool-time"),
+        pytest.param(
+            lambda: ResolvedInterval(PHASE, False, 1.0),
+            "start_hours.*bool",
+            id="bool-interval-start",
+        ),
+        pytest.param(
+            lambda: ResolvedInterval(PHASE, 0.0, True), "end_hours.*bool", id="bool-interval-end"
+        ),
+        pytest.param(
+            lambda: ResolvedEventInstant(EVENT, True), "time_hours.*bool", id="bool-event-time"
+        ),
+        pytest.param(
+            lambda: ResolvedInterval(PHASE, 3.0, 1.0),
+            "start_hours <= end_hours",
+            id="reversed-interval",
+        ),
+        pytest.param(
+            lambda: ResolvedInterval(PHASE, 0.0, math.inf), "finite bounds", id="open-interval"
+        ),
+        pytest.param(
+            lambda: ResolvedEventInstant(EVENT, math.nan), "finite time_hours", id="nan-event"
+        ),
     ],
 )
-def test_typed_inputs_reject_what_they_cannot_mean(build):
-    with pytest.raises(ValueError):
+def test_typed_inputs_reject_what_they_cannot_mean(build, reason):
+    with pytest.raises(ValueError, match=reason):
         build()
 
 
@@ -748,16 +809,25 @@ def test_registry_parameters_fixtures_and_identity_are_usable(method):
     if method == "rate:v1":
         expected = {"fit": "linear", **parameters}
     assert effective == expected
-    with pytest.raises(ValueError):
+    with pytest.raises(ValidationError) as error:
         definition.parameter_schema.model_validate(parameters | {"unsupported": 1})
+    assert [(item["loc"], item["type"]) for item in error.value.errors()] == [
+        (("unsupported",), "extra_forbidden"),
+    ]
 
     for node in definition.fixture_nodes:
         path, function = node.split("::")
         assert Path(__file__).resolve() == (Path(__file__).parents[1] / path).resolve()
         assert callable(globals()[function])
 
-    spec = _event_spec("exact") if method == "event_value:v1" else _spec(method, parameters=parameters)
-    run_input = _at_event(2.0, _obs("a", 3.0, 2.0)) if method == "event_value:v1" else _input([_obs("a", 3.0, 2.0)])
+    spec = (
+        _event_spec("exact") if method == "event_value:v1" else _spec(method, parameters=parameters)
+    )
+    run_input = (
+        _at_event(2.0, _obs("a", 3.0, 2.0))
+        if method == "event_value:v1"
+        else _input([_obs("a", 3.0, 2.0)])
+    )
     result = evaluate(spec, run_input)
     assert result.implementation_digest == definition.implementation_digest
     assert len(bytes.fromhex(result.implementation_digest)) == 32
@@ -786,18 +856,28 @@ def test_unmapped_physical_window_is_incompatible_before_observations(spec):
 
 
 def _rate_spec(fit="linear", window=None, dimensionless=False):
-    return _spec("rate:v1", window=window, parameters={
-        "fit": fit, "input_basis": {"unit_id": None if dimensionless else str(UNIT),
-                                    "dimensionless": dimensionless},
-    }).model_copy(update={"output": _spec().output.model_copy(update={"unit_id": OTHER_UNIT})})
+    return _spec(
+        "rate:v1",
+        window=window,
+        parameters={
+            "fit": fit,
+            "input_basis": {
+                "unit_id": None if dimensionless else str(UNIT),
+                "dimensionless": dimensionless,
+            },
+        },
+    ).model_copy(update={"output": _spec().output.model_copy(update={"unit_id": OTHER_UNIT})})
 
 
-@pytest.mark.parametrize("times,values,slope,r_squared", [
-    ([0, 1, 3], [1, 2, 2], 2 / 7, 4 / 7),
-    ([0, 1, 1, 3], [0, 0, 2, 3], 1, 19 / 27),
-    ([0, 1, 2], [10, 12, 14], 2, 1),
-    ([0, 1, 2], [25, 29, 33], 4, 1),
-])
+@pytest.mark.parametrize(
+    "times,values,slope,r_squared",
+    [
+        ([0, 1, 3], [1, 2, 2], 2 / 7, 4 / 7),
+        ([0, 1, 1, 3], [0, 0, 2, 3], 1, 19 / 27),
+        ([0, 1, 2], [10, 12, 14], 2, 1),
+        ([0, 1, 2], [25, 29, 33], 4, 1),
+    ],
+)
 def test_rate_independent_goldens(times, values, slope, r_squared):
     result = evaluate(_rate_spec(), _input(iter(_timed(zip(times, values, strict=True)))))
     assert (result.outcome, result.value) == (Outcome.VALUE, slope)
@@ -811,15 +891,25 @@ def test_rate_independent_goldens(times, values, slope, r_squared):
 def test_rate_log_accounting_and_selected_infinity_precedence():
     spec = _rate_spec("log_linear", {"kind": "interval", "start_hours": 0, "end_hours": 3})
     observations = _timed([(0, 1), (1, 2), (3, 8)]) + [
-        _obs("bad", 0, -1, "bad"), _obs("missing", None, 1),
-        _obs("untimed", 4), _obs("outside", math.inf, 4),
-        _obs("zero", 0, 2), _obs("negative", -2, 2),
+        _obs("bad", 0, -1, "bad"),
+        _obs("missing", None, 1),
+        _obs("untimed", 4),
+        _obs("outside", math.inf, 4),
+        _obs("zero", 0, 2),
+        _obs("negative", -2, 2),
     ]
     result = evaluate(spec, _input(observations))
     assert result.value == pytest.approx(0.6931471805599453, abs=1e-15)
     assert result.fit.r_squared == pytest.approx(1, abs=1e-15)
-    assert asdict(result.accounting) == dict(quality_excluded=1, missing_value=1, untimed=1,
-        outside_window=1, non_finite=0, nonpositive=2, included=3)
+    assert asdict(result.accounting) == dict(
+        quality_excluded=1,
+        missing_value=1,
+        untimed=1,
+        outside_window=1,
+        non_finite=0,
+        nonpositive=2,
+        included=3,
+    )
     assert result.accounting.total == 9
     poisoned = evaluate(spec, _input(observations + [_obs("infinite", math.inf, 2)]))
     assert poisoned.reason == ReasonCode.NON_FINITE_VALUE
@@ -830,13 +920,21 @@ def test_rate_log_accounting_and_selected_infinity_precedence():
     assert all_window.value == 1 and all_window.accounting.untimed == 1
 
 
-@pytest.mark.parametrize("points,reason,value,r_squared_reason", [
-    ([(0, 5), (1, 5), (3, 5)], None, 0, "constant_response"),
-    ([(2, 1), (2, 2), (2, 3)], ReasonCode.DEGENERATE_RATE_TIME, None, "fit_unavailable"),
-    ([(0, 1), (1, 2)], ReasonCode.INSUFFICIENT_RATE_OBSERVATIONS, None, "fit_unavailable"),
-    ([], ReasonCode.INSUFFICIENT_RATE_OBSERVATIONS, None, "fit_unavailable"),
-    ([(0, -1e308), (1e-308, 0), (2e-308, 1e308)], ReasonCode.NON_FINITE_VALUE, None, "fit_unavailable"),
-])
+@pytest.mark.parametrize(
+    "points,reason,value,r_squared_reason",
+    [
+        ([(0, 5), (1, 5), (3, 5)], None, 0, "constant_response"),
+        ([(2, 1), (2, 2), (2, 3)], ReasonCode.DEGENERATE_RATE_TIME, None, "fit_unavailable"),
+        ([(0, 1), (1, 2)], ReasonCode.INSUFFICIENT_RATE_OBSERVATIONS, None, "fit_unavailable"),
+        ([], ReasonCode.INSUFFICIENT_RATE_OBSERVATIONS, None, "fit_unavailable"),
+        (
+            [(0, -1e308), (1e-308, 0), (2e-308, 1e308)],
+            ReasonCode.NON_FINITE_VALUE,
+            None,
+            "fit_unavailable",
+        ),
+    ],
+)
 def test_rate_nonvalue_and_constant_fit_evidence(points, reason, value, r_squared_reason):
     result = evaluate(_rate_spec(), _input(_timed(points)))
     assert (result.reason, result.value) == (reason, value)
@@ -847,8 +945,11 @@ def test_rate_nonvalue_and_constant_fit_evidence(points, reason, value, r_square
 
 def test_rate_basis_is_distinct_and_legacy_serialization_stays_absent():
     from app.schemas.retained_inputs import RetainedScalarResult
-    rate = evaluate(_rate_spec(dimensionless=True), _input(
-        _timed([(0, 1), (1, 2), (2, 3)]), values_unit_id=None, values_dimensionless=True))
+
+    rate = evaluate(
+        _rate_spec(dimensionless=True),
+        _input(_timed([(0, 1), (1, 2), (2, 3)]), values_unit_id=None, values_dimensionless=True),
+    )
     assert rate.value == 1
     with pytest.raises(ValueError, match="identity"):
         evaluate(_rate_spec(), _input([], values_unit_id=OTHER_UNIT))
@@ -859,3 +960,39 @@ def test_rate_basis_is_distinct_and_legacy_serialization_stays_absent():
     payload = legacy.model_dump_json()
     assert '"fit"' not in payload and '"nonpositive"' not in payload
     assert RetainedScalarResult.model_validate_json(payload).model_dump_json() == payload
+
+
+def _published_od600(series):
+    path = (
+        Path(__file__).parent
+        / "fixtures"
+        / "published_growth_rates"
+        / "lambauer_kratzer_2022_od600.csv"
+    )
+    with path.open(newline="", encoding="utf-8") as stream:
+        return [
+            (float(row["time_h"]), float(row["od600"]))
+            for row in csv.DictReader(stream)
+            if row["series"] == series
+        ]
+
+
+@pytest.mark.parametrize(
+    "series,start_hours,end_hours,printed_slope",
+    [
+        ("gas_1", 47.58333333337214, 71.98333333345363, 0.0705),
+        ("gas_2", 52.41666666674428, 75.99999999994179, 0.0903),
+        ("gas_3", 53.58333333337214, 70.00000000011642, 0.0849),
+        ("gas_4", 42.75, 55.41666666674428, 0.1048),
+        ("biomass_guided", 66.83333333325572, 102.16666666668607, 0.0551),
+        ("constant_low", 86.29999999998836, 137.66666666680248, 0.0075),
+    ],
+)
+def test_rate_log_linear_reproduces_published_growth_rates(
+    series, start_hours, end_hours, printed_slope
+):
+    """Lambauer and Kratzer, Bioengineering 2022, 9(5), 204: Figure S6 rates on the workbook's OD600."""
+    window = {"kind": "interval", "start_hours": start_hours, "end_hours": end_hours}
+    result = evaluate(_rate_spec("log_linear", window), _input(_timed(_published_od600(series))))
+    assert result.outcome == Outcome.VALUE
+    assert result.value == pytest.approx(printed_slope, abs=0.00005)

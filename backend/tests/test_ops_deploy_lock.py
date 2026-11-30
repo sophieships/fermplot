@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
 import subprocess
+from pathlib import Path
 
 import pytest
 
 from tests.ops_host_fixtures import (
+    STACK,
     calls,
     deploy,
     hold_lock,
@@ -16,7 +17,6 @@ from tests.ops_host_fixtures import (
     running,
     set_revisions,
     slot,
-    STACK,
     stub_host,
     stub_slot,
 )

@@ -3,11 +3,10 @@
 from uuid import UUID, uuid4
 
 import pytest
+from hypothesis import given
 from sqlalchemy.orm import Session
 
 from app.models.domain import Artifact
-from hypothesis import given
-
 from app.services import scientific_admission
 from tests.contract_conformance._harness import (
     assert_nul_refused,
@@ -56,36 +55,52 @@ def test_boards_reports(operation, report_world, ids):
     def known_missing(case, response):
         if response.status_code != 404 or response.json() != {"detail": {"code": "not_found"}}:
             return False
-        if any(value == identifiers[name][1] for name, value in (case.path_parameters or {}).items()):
+        if any(
+            value == identifiers[name][1] for name, value in (case.path_parameters or {}).items()
+        ):
             return True
         if isinstance(case.body, dict):
             with Session(study.engine) as db:
-                return any(db.get(Artifact, UUID(item["artifact_id"])) is None
-                           for item in case.body.get("items", [])
-                           if isinstance(item, dict) and "artifact_id" in item)
+                return any(
+                    db.get(Artifact, UUID(item["artifact_id"])) is None
+                    for item in case.body.get("items", [])
+                    if isinstance(item, dict) and "artifact_id" in item
+                )
         return False
 
     def known_validation(case, response):
-        code = "invalid_publication_request" if operation.path.endswith("/publish") else "invalid_board_request"
-        return (operation.definition.raw["operationId"] in {
-                    "create_board", "update_board", "publish_board"}
-                and response.status_code == 422 and response.json() == {"detail": {"code": code}})
+        code = (
+            "invalid_publication_request"
+            if operation.path.endswith("/publish")
+            else "invalid_board_request"
+        )
+        return (
+            operation.definition.raw["operationId"]
+            in {"create_board", "update_board", "publish_board"}
+            and response.status_code == 422
+            and response.json() == {"detail": {"code": code}}
+        )
 
     known = (
-        ("undeclared-status", known_missing),
         ("body-schema", known_validation),
-        ("body-schema", lambda case, response:
-            operation.definition.raw["operationId"] in {
-                "list_boards", "list_report_publications"}
-            and "cursor" in (case.query or {}) and response.status_code == 422
-            and response.json() == {"detail": {"code": "invalid_cursor"}}),
+        (
+            "body-schema",
+            lambda case, response: (
+                operation.definition.raw["operationId"]
+                in {"list_boards", "list_report_publications"}
+                and "cursor" in (case.query or {})
+                and response.status_code == 422
+                and response.json() == {"detail": {"code": "invalid_cursor"}}
+            ),
+        ),
     )
 
     def prepare(case, client):
         case.headers = {**(case.headers or {}), "Idempotency-Key": str(uuid4())}
         if operation.path.endswith("/archive") and case.path_parameters["board_id"] == str(BOARD):
             created = client.post(
-                "/api/boards", json={"title": "Disposable board", "mode": "document"},
+                "/api/boards",
+                json={"title": "Disposable board", "mode": "document"},
                 headers={**headers, "Idempotency-Key": str(uuid4())},
             )
             assert created.status_code == 201, created.text
@@ -102,17 +117,19 @@ def test_boards_reports(operation, report_world, ids):
     @settings
     @given(case=cases(operation, identifiers, headers=headers))
     def valid(case):
-        check_case(case, client, prepare=prepare, known=known)
+        check_case(case, client, prepare=prepare, known=known, not_found=known_missing)
 
     @settings
     @given(case=cases(operation, identifiers, missing=True, headers=headers))
     def missing(case):
-        check_case(case, client, prepare=prepare, known=known)
+        check_case(case, client, prepare=prepare, known=known, not_found=known_missing)
 
     @settings
     @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
     def invalid(case):
-        check_case(case, client, invalid_body=True, prepare=prepare, known=known)
+        check_case(
+            case, client, invalid_body=True, prepare=prepare, known=known, not_found=known_missing
+        )
 
     valid()
     if operation.path_parameters:
@@ -121,33 +138,38 @@ def test_boards_reports(operation, report_world, ids):
         invalid()
 
 
-PIN_CASES = [
-    (op, "missing-path") for op in OPERATIONS if op.path_parameters
-] + [
-    (op, "missing-artifact") for op in OPERATIONS
-    if op.definition.raw["operationId"] in {"create_board", "update_board", "publish_board"}
-] + [
-    (op, "invalid-body") for op in OPERATIONS
-    if op.definition.raw["operationId"] in {"create_board", "update_board", "publish_board"}
-] + [
-    (op, "cursor") for op in OPERATIONS
-    if op.definition.raw["operationId"] in {
-        "list_boards", "list_report_publications"}
-] + [
-    (op, "nul-title") for op in OPERATIONS
-    if op.definition.raw["operationId"] in {"create_board", "update_board"}
-]
+PIN_CASES = (
+    [(op, "missing-path") for op in OPERATIONS if op.path_parameters]
+    + [
+        (op, "missing-artifact")
+        for op in OPERATIONS
+        if op.definition.raw["operationId"] in {"create_board", "update_board", "publish_board"}
+    ]
+    + [
+        (op, "invalid-body")
+        for op in OPERATIONS
+        if op.definition.raw["operationId"] in {"create_board", "update_board", "publish_board"}
+    ]
+    + [
+        (op, "cursor")
+        for op in OPERATIONS
+        if op.definition.raw["operationId"] in {"list_boards", "list_report_publications"}
+    ]
+    + [
+        (op, "nul-title")
+        for op in OPERATIONS
+        if op.definition.raw["operationId"] in {"create_board", "update_board"}
+    ]
+)
 
 
-@pytest.mark.parametrize("operation,kind", [
-    pytest.param(op, kind, id=f"{op.definition.raw['operationId']}-{kind}",
-                 marks=pytest.mark.xfail(strict=True, reason=f"#{issue}: contract-conformance "
-                 f"{'body-schema' if kind in {'invalid-body', 'cursor'} else 'undeclared-status'}") if issue else ())
-    for (op, kind), issue in zip(PIN_CASES, (
-        1602, 1602, 1602, 1602, 1604,
-        1602, 1602, 1602, None, None, None, None, None, None, None,
-    ), strict=True)
-])
+@pytest.mark.parametrize(
+    "operation,kind",
+    [
+        pytest.param(op, kind, id=f"{op.definition.raw['operationId']}-{kind}")
+        for op, kind in PIN_CASES
+    ],
+)
 def test_pin_boards_reports(operation, kind, report_world):
     study, client, publication_id = report_world
     paths = {"board_id": str(BOARD), "publication_id": publication_id}
@@ -162,8 +184,14 @@ def test_pin_boards_reports(operation, kind, report_world):
         body = {"mode": "document", "title": "Contract pin", "items": []}
         if operation.path.endswith("/publish"):
             body["acknowledgements"] = ACKNOWLEDGED
-            body["items"] = [{"item_key": "missing", "artifact_id": str(uuid4()),
-                              "version_id": str(uuid4()), "materialization_id": str(uuid4())}]
+            body["items"] = [
+                {
+                    "item_key": "missing",
+                    "artifact_id": str(uuid4()),
+                    "version_id": str(uuid4()),
+                    "materialization_id": str(uuid4()),
+                }
+            ]
         if kind == "missing-artifact" and not operation.path.endswith("/publish"):
             body["items"] = [{"item_key": "missing", "artifact_id": str(uuid4())}]
         if kind == "invalid-body":
@@ -179,3 +207,5 @@ def test_pin_boards_reports(operation, kind, report_world):
     response = check_case(operation.Case(**kwargs), client, invalid_body=kind == "invalid-body")
     if kind == "nul-title":
         assert_nul_refused(response, "body", "title")
+    if kind.startswith("missing-"):
+        assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})

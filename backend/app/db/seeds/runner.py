@@ -5,10 +5,11 @@ from uuid import UUID
 
 import click
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import InstrumentedAttribute, Session
 
 from app.db.seeds.metrics import get_metrics
-from app.db.seeds.workspaces import PERSONAS, WORKSPACES, membership_id
+from app.db.seeds.species import seed_species
+from app.db.seeds.workspaces import PERSONAS, WORKSPACES, PersonaSeed, membership_id
 from app.models.domain import (
     MeasurementType,
     Role,
@@ -28,7 +29,7 @@ def cli() -> None:
 @cli.command()
 @click.option("--dry-run", is_flag=True, help="Show what would be created without making changes")
 def metrics(dry_run: bool) -> None:
-    """Seed common bioprocess metrics."""
+    """Seed the species catalogue and the common bioprocess metrics."""
     from app.db.database import SessionLocal
 
     db = SessionLocal()
@@ -72,13 +73,13 @@ def development(dry_run: bool) -> None:
         db.close()
 
 
-def _require_seed_identity(
+def _require_seed_identity[Model: (Workspace, User)](
     db: Session,
-    model: type[Workspace] | type[User],
+    model: type[Model],
     stable_id: UUID,
-    natural_field,
+    natural_field: InstrumentedAttribute[str],
     natural_value: str,
-):
+) -> Model | None:
     """Reject natural-key collisions instead of taking over unrelated records."""
     by_id = db.query(model).filter(model.id == stable_id).first()
     by_natural_key = db.query(model).filter(natural_field == natural_value).first()
@@ -93,7 +94,7 @@ def _require_seed_identity(
 
 def _reconcile_persona_memberships(
     db: Session,
-    persona,
+    persona: PersonaSeed,
     roles: dict[str, Role],
     *,
     dry_run: bool,
@@ -104,9 +105,7 @@ def _reconcile_persona_memberships(
         for workspace_id, role_name in persona.memberships
     }
     existing_memberships = (
-        db.query(WorkspaceMembership)
-        .filter(WorkspaceMembership.user_id == persona.id)
-        .all()
+        db.query(WorkspaceMembership).filter(WorkspaceMembership.user_id == persona.id).all()
     )
     existing_by_workspace = {
         membership.workspace_id: membership for membership in existing_memberships
@@ -115,9 +114,7 @@ def _reconcile_persona_memberships(
     for workspace_id, (stable_id, role_name) in expected.items():
         membership = existing_by_workspace.get(workspace_id)
         by_stable_id = (
-            db.query(WorkspaceMembership)
-            .filter(WorkspaceMembership.id == stable_id)
-            .first()
+            db.query(WorkspaceMembership).filter(WorkspaceMembership.id == stable_id).first()
         )
         if membership is not None and membership.id != stable_id:
             raise ValueError(
@@ -153,9 +150,7 @@ def _preflight_membership_identities(db: Session) -> None:
         for workspace_id, _ in persona.memberships:
             stable_id = membership_id(persona.id, workspace_id)
             existing = (
-                db.query(WorkspaceMembership)
-                .filter(WorkspaceMembership.id == stable_id)
-                .first()
+                db.query(WorkspaceMembership).filter(WorkspaceMembership.id == stable_id).first()
             )
             if existing is not None and (
                 existing.user_id != persona.id
@@ -167,7 +162,7 @@ def _preflight_membership_identities(db: Session) -> None:
 
 def _reconcile_persona_platform_roles(
     db: Session,
-    persona,
+    persona: PersonaSeed,
     roles: dict[str, Role],
     *,
     dry_run: bool,
@@ -191,11 +186,9 @@ def seed_development(db: Session, dry_run: bool = False) -> None:
         raise RuntimeError("Development seeds require ENV=development")
 
     roles = {role.name: role for role in db.query(Role).all()}
-    required_roles = {
-        role_name
-        for persona in PERSONAS
-        for _, role_name in persona.memberships
-    } | {role_name for persona in PERSONAS for role_name in persona.platform_roles}
+    required_roles = {role_name for persona in PERSONAS for _, role_name in persona.memberships} | {
+        role_name for persona in PERSONAS for role_name in persona.platform_roles
+    }
     missing_roles = sorted(required_roles - roles.keys())
     if missing_roles:
         raise ValueError(f"Missing deterministic role rows: {', '.join(missing_roles)}")
@@ -255,7 +248,11 @@ def seed_development(db: Session, dry_run: bool = False) -> None:
 
 
 def seed_metrics(db: Session, dry_run: bool = False) -> None:
-    """Insert the seeded metrics that are missing; leave every existing metric unchanged."""
+    """Insert the seeded species, then the seeded metrics, that are missing.
+
+    Every existing species and metric is left unchanged.
+    """
+    seed_species(db, dry_run)
     existing = set(db.scalars(select(MeasurementType.code)))
     created = kept = 0
 

@@ -8,8 +8,12 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.core.auth_config import AuthMode
+
 if TYPE_CHECKING:
     from app.models.domain import ServicePrincipal, User
+
+from app.schemas.common import ResponseModel
 
 
 class WorkspaceAccess(BaseModel):
@@ -46,7 +50,13 @@ class DemoAvailability(BaseModel):
     available: bool
 
 
-class Principal(BaseModel):
+class AuthModeResponse(BaseModel):
+    """Authentication mode configured for this deployment."""
+
+    mode: AuthMode
+
+
+class Principal(ResponseModel):
     """Authenticated principal shared across human and service actors."""
 
     model_config = ConfigDict(from_attributes=True)

@@ -26,9 +26,7 @@ from app.services.command_receipts import CommandRequest
 from app.services.starter_templates import named_template, template_catalogue
 from app.services.template_instantiation import instantiate_template, preview_template
 
-router = APIRouter(
-    route_class=no_store_route("invalid_template_request")
-)
+router = APIRouter(route_class=no_store_route("invalid_template_request"))
 
 
 @router.get(
@@ -38,7 +36,7 @@ router = APIRouter(
     dependencies=[Depends(require_auth)],
 )
 @limiter.limit(DATA_LIMIT)
-def get_templates(request: Request):
+def get_templates(request: Request) -> TemplatesRead:
     """List the immutable code-owned starter templates this build ships."""
     return TemplatesRead(templates=template_catalogue())
 
@@ -50,7 +48,7 @@ def get_templates(request: Request):
     dependencies=[Depends(require_auth)],
 )
 @limiter.limit(DATA_LIMIT)
-def get_template(request: Request, key: str):
+def get_template(request: Request, key: str) -> TemplateRead:
     """Read one starter template, its typed slots and the items it generates."""
     template = named_template(key)
     return next(entry for entry in template_catalogue() if entry.key == template.key)
@@ -69,7 +67,7 @@ def post_template_preview(
     body: TemplateRequest,
     actor: Principal = Depends(require_workspace_viewer),
     slot: PreparationSlot = Depends(admitted_preparation),
-):
+) -> TemplatePreviewRead:
     """Prepare the whole template under one aggregate budget, writing no domain row."""
     prepared = prepare_template(actor, named_template(key), body.bindings)
     slot.release()
@@ -93,7 +91,7 @@ def post_template_instantiate(
     db: Session = Depends(get_db),
     idempotency_key: str = Depends(require_idempotency_key),
     slot: PreparationSlot = Depends(admitted_preparation),
-):
+) -> BoardReceiptRead:
     """Publish the complete board, its artifacts and its evidence, or publish none of it."""
     template = named_template(key)
     command = CommandRequest(
@@ -103,7 +101,11 @@ def post_template_instantiate(
         body=body.model_dump(mode="json"),
     )
     outcome = run_prepared_command(
-        request, db, actor, command, slot,
+        request,
+        db,
+        actor,
+        command,
+        slot,
         prepare=lambda: prepare_template(actor, template, body.bindings),
         handler=lambda context, prepared: instantiate_template(
             db, context, prepared, body.bindings
@@ -113,6 +115,9 @@ def post_template_instantiate(
         capability="artifacts",
     )
     return versioned_command_response(
-        response, outcome, BoardReceiptRead, BoardResultRead,
+        response,
+        outcome,
+        BoardReceiptRead,
+        BoardResultRead,
         location=f"/api/boards/{outcome.receipt.result_id}",
     )

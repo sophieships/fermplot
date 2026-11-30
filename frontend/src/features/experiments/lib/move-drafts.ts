@@ -1,12 +1,12 @@
+import type { RunSummary } from '@/lib/api/endpoints/runs';
 import {
-  ExecutionMoveBatchSchema,
   type ExecutionMoveBatch,
+  ExecutionMoveBatchSchema,
   type ReferenceRun,
 } from '@/lib/validation/experiment-actions.schema';
-import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
 import type { PlannedUnit } from '@/lib/validation/experiment-design.schema';
-import type { RunSummary } from '@/lib/validation/runs.schema';
-import { prepareBindings, type BindingDraft } from './binding-drafts';
+import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
+import { type BindingDraft, prepareBindings } from './binding-drafts';
 import type { PreparedBatch } from './design-drafts';
 
 export type MoveDraft = BindingDraft & {

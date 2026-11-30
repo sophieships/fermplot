@@ -31,9 +31,7 @@ def test_the_fixture_station_opens_with_one_station_and_every_history(ambr_stati
         assert package.station == "B01"
         assert package.catalog_path == "VariableIdentifiers.txt"
         assert package.experiment_path == "ambr250 Experiment.txt"
-        assert {
-            path: member.header.variable_key for path, member in package.histories.items()
-        } == {
+        assert {path: member.header.variable_key for path, member in package.histories.items()} == {
             "01/DO (% air sat.) A3989317B910D16E95FF83D48979CF4B0286F75A.all.csv": (
                 "DO (% air sat.)"
             ),

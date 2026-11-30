@@ -24,6 +24,7 @@ declares each move, and the worker, the pipeline and an operator retry make only
 - `superseded` has no exit.
 - A guard trigger on `ingestion_jobs` refuses any other pair when the status changes.
 - The database refuses a status outside the six (`chk_ingestion_jobs_status`).
+- At commit, the database checks that only a `running` job carries a lease.
 - A `completed`, `failed` or `dead_letter` job carries a `completed_at`
   (`chk_ingestion_jobs_terminal_completed_at`). A `superseded` job keeps the
   `completed_at` it had, because that is the time its generation finished.
@@ -31,8 +32,7 @@ declares each move, and the worker, the pipeline and an operator retry make only
   it directly, as the corpus loader does. The reaper never sees it, because it has no
   expiry.
 
-An uploaded file has its own status, and it follows its job. `UPLOADED_FILE` declares
-these moves:
+An uploaded file has its own status. `UPLOADED_FILE` declares these moves:
 
 - from `processing` to `completed` or `failed`;
 - from `failed` to `completed`, when a later attempt curates rows;
@@ -40,6 +40,8 @@ these moves:
 
 A `completed` upload never moves again. A guard trigger on `uploaded_files` and the ORM
 refuse any other pair, as they do for a job.
+
+See [Stuck states](../ops/stuck-states.md) for overdue jobs and uploads.
 
 ## Claim and lease
 
@@ -107,10 +109,11 @@ decision, and no code path classifies a failure by its exception class.
 
 - An automatic retry returns the job to `pending` with `failure_kind = 'transient'`. It
   waits `min(2^(attempt-1), 300)` seconds, through `available_at`.
-- A job has at most five attempts. Its own `max_attempts` can lower that ceiling and
-  never raise it.
-- The claim, the reaper, a recorded failure and `make stuck-states` apply the same
-  ceiling.
+- An automatic sequence has at most five attempts. The claim and `make stuck-states`
+  use the lower of that ceiling and the job's `max_attempts`.
+- A recorded failure can lower that limit further through its code's policy. The
+  reaper uses the policy for `attempt_lease_expired`.
+  `IngestionJob.attempts_exhausted` applies those limits.
 - An exhausted job moves to `dead_letter` with `failure_kind = 'exhausted'`.
 - A code without automatic retry moves the job straight to `dead_letter` with
   `failure_kind = 'permanent'`. Each move to `dead_letter` sets `terminal_failure` and
@@ -123,6 +126,7 @@ decision, and no code path classifies a failure by its exception class.
 | `no_columns_matched_metric_catalog`, `unknown_analyte`, `unknown_unit` | no | yes | A new metric, analyte, unit or alias lets the same file ingest. |
 | `source_interpretation_unsupported`, `source_profile_rules_stale` | no | yes | A deployment with the stored parser, or current source profile rules, lets the same job succeed. |
 | `assay_sample_metadata_conflict` | no | yes | The conflict is with a sample that another source or a person recorded. |
+| `time_inconsistent` | no | yes | The sample's hours and timestamp disagree under the declared run origin. An operator can correct the origin. |
 | Every other declared code, such as the `csv_`, `assay_csv_`, `layout_`, `timestamp_`, `ambr_`, `bio_ht_` and `report_` codes, `no_rows_parsed`, `duplicate_timestamp`, `value_not_numeric`, `non_finite_value`, `assay_duplicate_result` and `assay_unit_incompatible` | no | no | The file is wrong. Only a new upload changes it. |
 | `invalid_worker_payload`, `curation_failed`, `upload_destination_unavailable` | no | no | Each attempt reads the same queued payload and refuses it again. |
 | `remap_metric_reprocess_failed` | no | no | A failed metric remap never applies later. |
@@ -140,7 +144,7 @@ An operator retry restarts one terminal generation:
 - It accepts a `failed` or `dead_letter` job whose code allows operator retry. It
   refuses a `remap_metric` or `reverse_remap` job, and any job that carries
   `remap_metric_reprocess_failed`.
-- It sets the job to `pending`, resets `job_attempt` to 0, sets `available_at` to now
+- It sets the job to `pending`, resets `job_attempt` to 0, sets `available_at` to the database time
   and clears the failure fields and the lease. It keeps the workspace snapshot and the
   source.
 - It marks the worker payload as an operator retry. The worker then runs the job even
@@ -185,7 +189,8 @@ The worker writes the upload in the same transaction as the failure:
   exception text.
 - The upload stays `processing` while the job returns to `pending`, because the queue
   still holds work for it.
-- The upload becomes `failed` only when the job moves to `dead_letter`.
+- A dead letter moves a `processing` upload to `failed`. The pipeline also
+  makes that move when it demotes the artifacts of an empty first ingestion.
 - The reaper writes nothing on an upload when it returns a job to the queue. When the
   reaper moves a job to `dead_letter`, it writes the same record as an attempt, with
   `attempt_lease_expired`.
@@ -194,6 +199,12 @@ The worker writes the upload in the same transaction as the failure:
 - A later attempt that curates rows drops the recorded cause. It moves the upload to
   `completed`, from `failed` or from `processing`.
 - A duplicate upload of a failed file returns the recorded cause as a warning.
+
+If a worker crashes after rolling back a missing-file attempt, the reaper returns
+the job to the queue. The next attempt dead-letters with `source_file_missing`
+at `intake`. Its failure record carries
+the pipeline's message and omits the server path. The upload reads `failed`
+with the same code in its metadata.
 
 ## Replay and visibility
 
@@ -366,8 +377,10 @@ interpretation is `409 source_interpretation_conflict`. A duplicate:
 
 - run on `run_scoped_command` as `ingestion.reprocess` and `ingestion.retry`;
 - require the technician role, and no capability turns them off (`UNGATED_OPERATIONS`);
-- answer `422 idempotency_key_required` without an `Idempotency-Key`, and
-  `422 idempotency_key_invalid` for a key outside the pattern, before any write;
+- answer `422 idempotency_key_invalid` for a supplied key outside the pattern,
+  before any write. Reprocess requires `Idempotency-Key` and answers
+  `422 idempotency_key_required` when it is absent. The runner generates a key
+  for a retry that omits the header;
 - answer `404 {"code": "not_found"}` and commit nothing when the caller loses membership
   during the request.
 

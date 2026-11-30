@@ -47,7 +47,7 @@ def get_growth_suggestion(
     quality: Literal["good", "good,suspect"] = "good",
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db),
-):
+) -> GrowthSuggestionRead:
     """Suggest an exponential growth window and its ``rate:v1`` rate; nothing is stored."""
     return read_growth_suggestion(
         db, actor, run_id, metric_id=metric_id, qualities=_QUALITIES[quality]

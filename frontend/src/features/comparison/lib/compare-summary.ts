@@ -1,6 +1,6 @@
-import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
-import type { SeriesDescriptor } from '@/lib/validation/series.schema';
+import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import { numericExtent } from '@/lib/numeric-extent';
+import type { SeriesDescriptor } from '@/lib/series-identity';
 import { formatUnitSymbol } from '@/lib/units';
 import type { Quality } from '@/lib/validation/common.schema';
 

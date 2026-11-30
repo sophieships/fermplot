@@ -1,9 +1,9 @@
+import { describe, expect, it } from 'vitest';
 import {
   FIXTURE_ACQUISITION_ID,
-  fixtureOrigin,
   fixtureDescriptor,
+  fixtureOrigin,
 } from '@/lib/validation/__tests__/series-fixtures';
-import { describe, expect, it } from 'vitest';
 import {
   AssayResultCreateRequestSchema,
   AssayResultReadSchema,
@@ -29,7 +29,7 @@ const assayResultRead = {
   measurement_type_id: METRIC_ID,
   metric_code: 'glucose',
   metric_display_name: 'Glucose',
-  canonical_status: 'no_canonical_unit',
+  canonical_status: 'canonical_unit_missing',
   measurement_type_version: 1,
   unit_id: null,
   unit_symbol: 'g/L',

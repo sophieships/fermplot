@@ -99,10 +99,10 @@ def get_normalized_data(
     end_hours: FiniteFloat | None = Query(None),
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> StoredPointsResponse:
     """Return the run's stored points for quality review, each with its curated state.
 
-    The quality filter applies to the quality ingestion gave the point. The metric and the
+    The quality filter applies to the point's curated quality. The metric and the
     inclusive hour bounds, when given, narrow the points.
     """
     allowed_qualities = requested_quality_filter(quality)
@@ -135,7 +135,7 @@ def get_normalized_data(
             for point in _channel_points(stored, *automatic[stored.channel.id])
             if (start_hours is None or point.time_hours >= start_hours)
             and (end_hours is None or point.time_hours <= end_hours)
-            and quality_matches_filter(point.quality, allowed_qualities)
+            and quality_matches_filter(point.curated_quality, allowed_qualities)
         ),
         key=lambda entry: entry[:3],
     )

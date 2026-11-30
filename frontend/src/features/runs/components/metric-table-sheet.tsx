@@ -12,11 +12,11 @@ import type { MetricPanelSpec } from '@/features/runs/components/metric-panel-gr
 import { formatAssayValue, NO_VALUE } from '@/lib/format-measurement';
 import { formatCount } from '@/lib/format-number';
 import { observationOriginLabel } from '@/lib/series-identity';
-import type { ObservationOrigin } from '@/lib/validation/series.schema';
 import { QUALITY_META } from '@/lib/status';
 import { formatUnitSymbol } from '@/lib/units';
 import type { Quality } from '@/lib/validation/common.schema';
 import type { Censoring } from '@/lib/validation/samples.schema';
+import type { ObservationOrigin } from '@/lib/validation/series.schema';
 
 interface MetricTableRow {
   observationOrigin: ObservationOrigin;

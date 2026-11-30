@@ -60,8 +60,11 @@ def test_catalogue_epoch_cannot_reset_or_disappear(catalog_engine, statement):
 
 
 def test_catalogue_fence_rejects_intervening_committed_change(catalog_engine):
-    steps = [SessionStep("reader", "read"), SessionStep("writer", "commit"),
-             SessionStep("reader", "conflict")]
+    steps = [
+        SessionStep("reader", "read"),
+        SessionStep("writer", "commit"),
+        SessionStep("reader", "conflict"),
+    ]
     with PostgresSessionBarrier(
         catalog_engine, session_names=["reader", "writer"], steps=steps
     ) as barrier:
@@ -82,12 +85,19 @@ def test_catalogue_fence_rejects_intervening_committed_change(catalog_engine):
 
 
 def test_catalogue_final_fence_blocks_publication_until_reader_commits(catalog_engine):
-    steps = [SessionStep("reader", "fence"), SessionStep("writer", "blocked"),
-             SessionStep("reader", "commit"), SessionStep("writer", "commit")]
+    steps = [
+        SessionStep("reader", "fence"),
+        SessionStep("writer", "blocked"),
+        SessionStep("reader", "commit"),
+        SessionStep("writer", "commit"),
+    ]
     with PostgresSessionBarrier(
-        catalog_engine, session_names=["reader", "writer"], steps=steps,
+        catalog_engine,
+        session_names=["reader", "writer"],
+        steps=steps,
         timeout_seconds=0.15,
     ) as barrier:
+
         def fence(db):
             before = read_catalog_epoch(db)
             fence_catalog_epoch(db, before)
@@ -115,10 +125,12 @@ def test_catalogue_final_fence_blocks_publication_until_reader_commits(catalog_e
 def test_alias_insert_and_truncate_also_advance_epoch(catalog_engine):
     with Session(catalog_engine) as db:
         before = read_catalog_epoch(db)
-        db.execute(text("""
+        db.execute(
+            text("""
             INSERT INTO unit_aliases (alias,unit_id)
             SELECT 'epoch-test-alias',id FROM units ORDER BY id LIMIT 1
-        """))
+        """)
+        )
         assert read_catalog_epoch(db) == before + 1
         db.execute(text("TRUNCATE unit_aliases"))
         assert read_catalog_epoch(db) == before + 2
@@ -128,6 +140,7 @@ def test_alias_insert_and_truncate_also_advance_epoch(catalog_engine):
 
 def test_rate_relation_statement_writes_advance_same_epoch_without_unit_changes(catalog_engine):
     from app.services.scientific_catalog import scientific_catalog_fingerprint
+
     with Session(catalog_engine) as db:
         epoch, fingerprint = read_catalog_epoch(db), scientific_catalog_fingerprint(db)
         statements = [

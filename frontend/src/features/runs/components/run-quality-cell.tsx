@@ -1,9 +1,9 @@
 'use client';
 
+import type { RunSummaryEntry } from '@/lib/api/endpoints/runs';
+import { countLabel } from '@/lib/count-label';
 import { QUALITY_META } from '@/lib/status';
 import { cn } from '@/lib/utils';
-import type { RunSummaryEntry } from '@/lib/validation/run-summaries.schema';
-import { countLabel } from '@/lib/count-label';
 
 const NO_SUMMARY = '—';
 
@@ -32,7 +32,10 @@ export function RunQualityCell({ summary, loading, running }: RunQualityCellProp
         ? `${countLabel(summary.mappings_to_review, 'mapping')} to review`
         : 'Not ingested';
     return (
-      <span className="text-muted-foreground text-xs" title="This run holds no curated measurements.">
+      <span
+        className="text-muted-foreground text-xs"
+        title="This run holds no curated measurements."
+      >
         {reason}
       </span>
     );

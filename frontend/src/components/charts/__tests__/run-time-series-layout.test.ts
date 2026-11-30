@@ -36,19 +36,20 @@ const DOMAIN_CASES: [number | null, AxisId[], number, number][] = [
 ];
 
 describe('axisLayout', () => {
-  it.each(
-    DOMAIN_CASES
-  )('reproduces the legacy domain at %s px with axes %j', (width, usedAxes, domainRight, y3Position) => {
-    const pixels = width ?? UNMEASURED_WIDTH_PX;
-    const room = Math.min(AXIS_NAME_ROOM_PX, pixels / 4);
-    const plotWidth = pixels - 2 * room;
-    const layout = axisLayout(width, usedAxes);
+  it.each(DOMAIN_CASES)(
+    'reproduces the legacy domain at %s px with axes %j',
+    (width, usedAxes, domainRight, y3Position) => {
+      const pixels = width ?? UNMEASURED_WIDTH_PX;
+      const room = Math.min(AXIS_NAME_ROOM_PX, pixels / 4);
+      const plotWidth = pixels - 2 * room;
+      const layout = axisLayout(width, usedAxes);
 
-    expect(layout.gridLeft).toBe(room);
-    expect(layout.gridRight).toBeCloseTo((1 - domainRight) * plotWidth + room, 6);
-    expect(layout.positions[3].offset).toBeCloseTo((y3Position - domainRight) * plotWidth, 6);
-    expect(layout.positions[4].offset).toBeCloseTo((1 - domainRight) * plotWidth, 6);
-  });
+      expect(layout.gridLeft).toBe(room);
+      expect(layout.gridRight).toBeCloseTo((1 - domainRight) * plotWidth + room, 6);
+      expect(layout.positions[3].offset).toBeCloseTo((y3Position - domainRight) * plotWidth, 6);
+      expect(layout.positions[4].offset).toBeCloseTo((1 - domainRight) * plotWidth, 6);
+    }
+  );
 
   it('converts the 1200px four-axis case to known pixel margins', () => {
     const layout = axisLayout(1200, [1, 2, 3, 4]);
@@ -72,12 +73,15 @@ describe('axisLayout', () => {
     [358, [1] as AxisId[]],
     [null, [1] as AxisId[]],
     [1200, [] as AxisId[]],
-  ])('reserves no axis-name room on the right at %s px when nothing is drawn there', (width, usedAxes) => {
-    const layout = axisLayout(width, usedAxes);
+  ])(
+    'reserves no axis-name room on the right at %s px when nothing is drawn there',
+    (width, usedAxes) => {
+      const layout = axisLayout(width, usedAxes);
 
-    expect(layout.gridLeft).toBe(60);
-    expect(layout.gridRight).toBe(16);
-  });
+      expect(layout.gridLeft).toBe(60);
+      expect(layout.gridRight).toBe(16);
+    }
+  );
 
   it('keeps the right axis-name room for a lone right axis', () => {
     expect(axisLayout(358, [2]).gridRight).toBe(60);

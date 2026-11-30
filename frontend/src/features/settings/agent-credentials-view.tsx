@@ -24,28 +24,25 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { countLabel } from '@/lib/count-label';
+import { canManageAgentCredentials } from '@/lib/credential-management';
+import { formatTimestamp } from '@/lib/format-timestamp';
 import {
-  RESOURCE_MODE_LABELS,
-  SCOPE_LABELS,
-} from './lib/credential-labels';
-import {
-  MAXIMUM_ACTIVE_CREDENTIALS,
   type DelegatedCredentialCreate,
   type DelegatedCredentialCreated,
   type DelegatedCredentialSummary,
+  MAXIMUM_ACTIVE_CREDENTIALS,
 } from '@/lib/validation/delegated-credentials.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { countLabel } from '@/lib/count-label';
 import { CreateCredentialDialog } from './components/create-credential-dialog';
 import { CredentialSecretDialog } from './components/credential-secret-dialog';
 import {
-  MANAGEMENT_ROLE_REQUIRED,
   credentialError,
+  MANAGEMENT_ROLE_REQUIRED,
   useAgentCredentials,
   useCredentialCommands,
 } from './hooks/use-agent-credentials';
-import { canManageAgentCredentials } from '@/lib/credential-management';
-import { formatTimestamp } from '@/lib/format-timestamp';
+import { RESOURCE_MODE_LABELS, SCOPE_LABELS } from './lib/credential-labels';
 
 function when(iso: string | null): string {
   return formatTimestamp(iso, iso ?? 'Never');
@@ -202,7 +199,9 @@ export default function AgentCredentialsView(): React.ReactElement {
           key={scopeKey}
           open={creating}
           busy={create.isPending}
-          error={create.error ? credentialError(create.error, 'The credential was not minted.') : null}
+          error={
+            create.error ? credentialError(create.error, 'The credential was not minted.') : null
+          }
           workspaceName={workspace?.name ?? 'this workspace'}
           onOpenChange={setCreating}
           onSubmit={mint}

@@ -1,16 +1,23 @@
 """Golden-contract requests for experiment discovery and core commands."""
 
-from uuid import uuid4
 from functools import partial
+from uuid import uuid4
 
 import pytest
-from hypothesis import given, strategies as st
+from hypothesis import given
+from hypothesis import strategies as st
 
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID, WORKSPACE_ADMIN_USER_ID, membership_id
 from tests.artifact_fixtures import build_study
 from tests.contract_conformance._experiments_core_cases import (
-    KNOWN, _not_found, FINAL_BRANCH_REQUESTS,
-    OFFSET_PINS, NOT_FOUND_PINS, BATCH_VALIDATION_PINS, COMMAND_STATUS_PINS, STORAGE_NUL_PINS,
+    BATCH_VALIDATION_PINS,
+    COMMAND_STATUS_PINS,
+    FINAL_BRANCH_REQUESTS,
+    KNOWN,
+    NOT_FOUND_PINS,
+    OFFSET_PINS,
+    STORAGE_NUL_PINS,
+    _not_found,
 )
 from tests.contract_conformance._harness import (
     assert_nul_refused,
@@ -47,7 +54,9 @@ OPERATIONS = [op for op in operations(tag="experiments") if op.path in PATHS]
 def test_experiments_core(operation, series_study, authed_client, ids, principal_factory, tmp_path):
     """Exercise positive, schema-invalid body and missing-identifier requests."""
     actor = principal_factory(
-        "admin", id=WORKSPACE_ADMIN_USER_ID, principal_type="user",
+        "admin",
+        id=WORKSPACE_ADMIN_USER_ID,
+        principal_type="user",
         workspace_id=DEVELOPMENT_SANDBOX_ID,
     )
     client = authed_client(series_study, actor)
@@ -60,14 +69,20 @@ def test_experiments_core(operation, series_study, authed_client, ids, principal
         if case.method in {"POST", "PATCH"} and "experiment_id" in (case.path_parameters or {}):
             if case.operation.path.endswith("/unassign"):
                 target = build_study(
-                    client, series_study.engine, actor, series_study.catalogue, tmp_path,
+                    client,
+                    series_study.engine,
+                    actor,
+                    series_study.catalogue,
+                    tmp_path,
                 )
                 case.path_parameters.update(
-                    experiment_id=str(target.experiment_id), run_id=str(target.run_ids[0]),
+                    experiment_id=str(target.experiment_id),
+                    run_id=str(target.run_ids[0]),
                 )
             else:
                 created = client.post(
-                    "/api/experiments", headers={**headers, "Idempotency-Key": str(uuid4())},
+                    "/api/experiments",
+                    headers={**headers, "Idempotency-Key": str(uuid4())},
                     json={"name": "Conformance target", "experiment_type": "optimization"},
                 )
                 assert created.status_code == 201, created.text
@@ -75,35 +90,38 @@ def test_experiments_core(operation, series_study, authed_client, ids, principal
         if any(header.name.lower() == "if-match" for header in operation.headers):
             target = case.path_parameters["experiment_id"]
             case.headers["If-Match"] = client.get(
-                f"/api/experiments/{target}", headers=headers,
+                f"/api/experiments/{target}",
+                headers=headers,
             ).headers["ETag"]
 
-    known = (*KNOWN, ("undeclared-status", partial(
-        _not_found, identifiers=identifiers, engine=series_study.engine,
-    )))
+    not_found = partial(_not_found, identifiers=identifiers, engine=series_study.engine)
 
     @settings
     @given(case=cases(operation, identifiers, headers=headers), real_references=st.booleans())
     def valid(case, real_references):
         if real_references and isinstance(case.body, dict):
             if case.body.get("owner_membership_id") is not None:
-                case.body["owner_membership_id"] = str(membership_id(actor.id, DEVELOPMENT_SANDBOX_ID))
+                case.body["owner_membership_id"] = str(
+                    membership_id(actor.id, DEVELOPMENT_SANDBOX_ID)
+                )
             if case.body.get("predecessor_id") is not None:
                 case.body["predecessor_id"] = str(series_study.experiment_id)
         if real_references and isinstance((case.query or {}).get("run_ids"), list):
             case.query["run_ids"] = [str(series_study.run_ids[0])]
-        check_case(case, client, prepare=prepare, known=known)
+        check_case(case, client, prepare=prepare, known=KNOWN, not_found=not_found)
 
     @settings
     @given(case=cases(operation, identifiers, missing=True, headers=headers))
     def missing(case):
         case.headers = {**(case.headers or {}), "Idempotency-Key": str(uuid4())}
-        check_case(case, client, known=known)
+        check_case(case, client, known=KNOWN, not_found=not_found)
 
     @settings
     @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
     def invalid(case):
-        check_case(case, client, invalid_body=True, prepare=prepare, known=known)
+        check_case(
+            case, client, invalid_body=True, prepare=prepare, known=KNOWN, not_found=not_found
+        )
 
     valid()
     if operation.path_parameters:
@@ -112,26 +130,30 @@ def test_experiments_core(operation, series_study, authed_client, ids, principal
         invalid()
 
 
-@pytest.mark.parametrize('path', OFFSET_PINS)
+@pytest.mark.parametrize("path", OFFSET_PINS)
 def test_pin_experiments_core_offset(path, series_study, authed_client):
     operation = next(op for op in OPERATIONS if op.path == path and op.method == "get")
     case = operation.Case(
         path_parameters={"experiment_id": str(series_study.experiment_id)},
-        query={"offset": 9223372036854775808}, headers=authorized_headers(series_study.actor),
+        query={"offset": 9223372036854775808},
+        headers=authorized_headers(series_study.actor),
     )
     response = check_case(case, authed_client(series_study))
     assert response.status_code == 422
     assert response.json()["detail"][0]["loc"] == ["query", "offset"]
 
 
-@pytest.mark.parametrize('key', NOT_FOUND_PINS)
+@pytest.mark.parametrize("key", NOT_FOUND_PINS)
 def test_pin_experiments_core_not_found(key, series_study, authed_client):
-    """Pin absent resources and invisible authored references."""
+    """An absent resource or an invisible authored reference answers 404."""
     operation = next(op for op in OPERATIONS if operation_key(op) == key)
     path = {"experiment_id": str(series_study.experiment_id)}
     body = None
     query = {}
-    if key in {"GET /api/experiments/{experiment_id}", "GET /api/experiments/{experiment_id}/activity"}:
+    if key in {
+        "GET /api/experiments/{experiment_id}",
+        "GET /api/experiments/{experiment_id}/activity",
+    }:
         path["experiment_id"] = str(uuid4())
     elif key == "GET /api/experiments/{experiment_id}/export":
         query = {"completion_snapshot_id": str(uuid4())}
@@ -148,13 +170,25 @@ def test_pin_experiments_core_not_found(key, series_study, authed_client):
     elif key.endswith("/runs"):
         body = {"bindings": [{"run_id": str(uuid4()), "unit_id": str(uuid4())}]}
     elif key.endswith("move-runs"):
-        body = {"reason": "Conformance", "moves": [{"run_id": str(uuid4()),
-                "unit_id": str(uuid4()), "expected_home_experiment_id": None,
-                "experiment_id": str(uuid4())}]}
+        body = {
+            "reason": "Conformance",
+            "moves": [
+                {
+                    "run_id": str(uuid4()),
+                    "unit_id": str(uuid4()),
+                    "expected_home_experiment_id": None,
+                    "experiment_id": str(uuid4()),
+                }
+            ],
+        }
     elif key.endswith("/duplicate"):
         body = {"name": "Conformance", "owner_membership_id": str(uuid4())}
     else:
-        body = {"name": "Conformance", "experiment_type": "other", "owner_membership_id": str(uuid4())}
+        body = {
+            "name": "Conformance",
+            "experiment_type": "other",
+            "owner_membership_id": str(uuid4()),
+        }
     client = authed_client(series_study)
     headers = {**authorized_headers(series_study.actor), "Idempotency-Key": str(uuid4())}
     if key.startswith("PATCH") or key.endswith(("/duplicate", "/runs")):
@@ -164,20 +198,31 @@ def test_pin_experiments_core_not_found(key, series_study, authed_client):
         ).headers["ETag"]
     kwargs = {"body": body, "media_type": "application/json"} if body is not None else {}
     case = operation.Case(
-        path_parameters=path, query=query,
-        headers=headers, **kwargs,
+        path_parameters=path,
+        query=query,
+        headers=headers,
+        **kwargs,
     )
-    check_case(case, authed_client(series_study))
+    response = check_case(case, authed_client(series_study))
+    assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
 
 
-@pytest.mark.parametrize('suffix', BATCH_VALIDATION_PINS)
+@pytest.mark.parametrize("suffix", BATCH_VALIDATION_PINS)
 def test_pin_experiments_core_batch_validation(suffix, series_study, authed_client):
     """Pin destination validation responses against the declared error schema."""
     operation = next(op for op in OPERATIONS if op.path == f"/api/experiments/{suffix}")
     body = {"bindings": [{"run_id": str(series_study.run_ids[0])}]}
     if suffix == "move-runs":
-        body = {"reason": "Move", "moves": [{"run_id": str(series_study.run_ids[0]),
-                "expected_home_experiment_id": None, "experiment_id": str(series_study.experiment_id)}]}
+        body = {
+            "reason": "Move",
+            "moves": [
+                {
+                    "run_id": str(series_study.run_ids[0]),
+                    "expected_home_experiment_id": None,
+                    "experiment_id": str(series_study.experiment_id),
+                }
+            ],
+        }
     if suffix.endswith("duplicate"):
         body = {"name": " "}
     if suffix.endswith("transitions"):
@@ -189,8 +234,10 @@ def test_pin_experiments_core_batch_validation(suffix, series_study, authed_clie
         headers=authorized_headers(series_study.actor),
     ).headers["ETag"]
     case = operation.Case(
-        path_parameters={"experiment_id": str(series_study.experiment_id)}, body=body,
-        media_type="application/json", headers=headers,
+        path_parameters={"experiment_id": str(series_study.experiment_id)},
+        body=body,
+        media_type="application/json",
+        headers=headers,
     )
     check_case(case, authed_client(series_study))
 
@@ -200,33 +247,45 @@ def test_pin_experiments_core_summary_selection(series_study, authed_client):
     operation = next(op for op in OPERATIONS if op.path.endswith("/summary"))
     case = operation.Case(
         path_parameters={"experiment_id": str(series_study.experiment_id)},
-        query={"condition_kind": "planned"}, headers=authorized_headers(series_study.actor),
+        query={"condition_kind": "planned"},
+        headers=authorized_headers(series_study.actor),
     )
     check_case(case, authed_client(series_study))
 
 
-@pytest.mark.parametrize('suffix,body', COMMAND_STATUS_PINS)
-def test_pin_experiments_core_command_status(suffix, body, series_study, authed_client):
-    """Pin successful duplication and lifecycle conflict statuses."""
+@pytest.mark.parametrize("suffix,body,status,detail", COMMAND_STATUS_PINS)
+def test_pin_experiments_core_command_status(
+    suffix, body, status, detail, series_study, authed_client
+):
+    """Duplication answers 201 and completing a planned study a coded 409."""
     client = authed_client(series_study)
     client.headers.update(authorized_headers(series_study.actor))
     operation = next(op for op in OPERATIONS if op.path.endswith(f"/{suffix}"))
     target = str(series_study.experiment_id)
     if suffix == "transitions":
         created = client.post(
-            "/api/experiments", headers={"Idempotency-Key": str(uuid4())},
+            "/api/experiments",
+            headers={"Idempotency-Key": str(uuid4())},
             json={"name": "Conformance planned target", "experiment_type": "other"},
         )
         assert created.status_code == 201, created.text
         target = created.json()["result"]["id"]
     case = operation.Case(
-        path_parameters={"experiment_id": target}, body=body,
-        media_type="application/json", headers={**authorized_headers(series_study.actor),
-            "Idempotency-Key": str(uuid4()), "If-Match": client.get(
+        path_parameters={"experiment_id": target},
+        body=body,
+        media_type="application/json",
+        headers={
+            **authorized_headers(series_study.actor),
+            "Idempotency-Key": str(uuid4()),
+            "If-Match": client.get(
                 f"/api/experiments/{target}",
-            ).headers["ETag"]},
+            ).headers["ETag"],
+        },
     )
-    check_case(case, client)
+    response = check_case(case, client)
+    assert response.status_code == status
+    if detail is not None:
+        assert response.json() == detail
 
 
 def test_pin_experiments_core_duplicate_nul(series_study, authed_client):
@@ -236,20 +295,29 @@ def test_pin_experiments_core_duplicate_nul(series_study, authed_client):
     operation = next(op for op in OPERATIONS if op.path.endswith("/duplicate"))
     case = operation.Case(
         path_parameters={"experiment_id": str(series_study.experiment_id)},
-        body={"name": "a\x00"}, media_type="application/json",
-        headers={**authorized_headers(series_study.actor), "Idempotency-Key": str(uuid4()),
-                 "If-Match": client.get(f"/api/experiments/{series_study.experiment_id}").headers["ETag"]},
+        body={"name": "a\x00"},
+        media_type="application/json",
+        headers={
+            **authorized_headers(series_study.actor),
+            "Idempotency-Key": str(uuid4()),
+            "If-Match": client.get(f"/api/experiments/{series_study.experiment_id}").headers[
+                "ETag"
+            ],
+        },
     )
     assert_nul_refused(check_case(case, client), "body", "name")
 
 
-@pytest.mark.parametrize('target', STORAGE_NUL_PINS)
+@pytest.mark.parametrize("target", STORAGE_NUL_PINS)
 def test_pin_experiments_core_storage_nul(target, series_study, authed_client, tmp_path):
     """NUL text in authored names, discovery searches and unassignment reasons is refused."""
     client = authed_client(series_study)
     client.headers.update(authorized_headers(series_study.actor))
     path = "/api/experiments"
-    kwargs = {"body": {"name": "\x00", "experiment_type": "other"}, "media_type": "application/json"}
+    kwargs = {
+        "body": {"name": "\x00", "experiment_type": "other"},
+        "media_type": "application/json",
+    }
     location = ("body", "name")
     method = "post"
     identifiers = {}
@@ -260,7 +328,9 @@ def test_pin_experiments_core_storage_nul(target, series_study, authed_client, t
         kwargs = {"query": {"search": "\x00"}}
         location = ("query", "search")
     if target == "unassign":
-        study = build_study(client, series_study.engine, series_study.actor, series_study.catalogue, tmp_path)
+        study = build_study(
+            client, series_study.engine, series_study.actor, series_study.catalogue, tmp_path
+        )
         path += "/{experiment_id}/runs/{run_id}/unassign"
         identifiers = {"experiment_id": str(study.experiment_id), "run_id": str(study.run_ids[0])}
         headers["If-Match"] = client.get(f"/api/experiments/{study.experiment_id}").headers["ETag"]
@@ -276,68 +346,108 @@ def test_pin_experiments_core_export_selection(series_study, authed_client):
     operation = next(op for op in OPERATIONS if op.path.endswith("/export"))
     case = operation.Case(
         path_parameters={"experiment_id": str(series_study.experiment_id)},
-        query={"factor_version_ids": ""}, headers=authorized_headers(series_study.actor),
+        query={"factor_version_ids": ""},
+        headers=authorized_headers(series_study.actor),
     )
     check_case(case, authed_client(series_study))
 
 
-@pytest.mark.xfail(strict=True, reason='#1591')
 def test_pin_experiments_core_completion_acknowledgment(series_study, authed_client):
-    """Pin completion without acknowledgment when the active study has no responses."""
+    """Completing a study with no responses and no acknowledgment is a coded 409."""
     client = authed_client(series_study)
     client.headers.update(authorized_headers(series_study.actor))
     operation = next(op for op in OPERATIONS if op.path.endswith("/transitions"))
     case = operation.Case(
         path_parameters={"experiment_id": str(series_study.experiment_id)},
-        body={"action": "complete", "conclusion": "Conformance"}, media_type="application/json",
-        headers={**authorized_headers(series_study.actor), "Idempotency-Key": str(uuid4()),
-                 "If-Match": client.get(f"/api/experiments/{series_study.experiment_id}").headers["ETag"]},
+        body={"action": "complete", "conclusion": "Conformance"},
+        media_type="application/json",
+        headers={
+            **authorized_headers(series_study.actor),
+            "Idempotency-Key": str(uuid4()),
+            "If-Match": client.get(f"/api/experiments/{series_study.experiment_id}").headers[
+                "ETag"
+            ],
+        },
     )
-    check_case(case, client)
+    response = check_case(case, client)
+    assert (response.status_code, response.json()) == (
+        409,
+        {
+            "detail": {
+                "code": "completion_acknowledgment_required",
+                "reasons": ["no_response_definitions"],
+            }
+        },
+    )
 
 
-@pytest.mark.parametrize("candidate", [
-    "unassign-list-body",
-    "unassign-missing-reason-extra-key",
-    "patch-program-nul",
-    "unassign-null-body",
-    "create-program-nul",
-    "patch-objective-nul",
-    "unassign-reason-missing",
-    pytest.param("summary-recorded-factor-missing", marks=pytest.mark.xfail(strict=True, reason="undeclared-status; #1573")),
-    "search-nul",
-    pytest.param("predecessor-missing", marks=pytest.mark.xfail(strict=True, reason="#1573")),
-    "description-nul",
-    pytest.param("duplicate-unit-missing", marks=pytest.mark.xfail(strict=True, reason="#1573")),
-    pytest.param("export-unit-missing", marks=pytest.mark.xfail(strict=True, reason="#1592")),
-    "unassign-whitespace",
-    pytest.param("summary-response-missing", marks=pytest.mark.xfail(strict=True, reason="#1573")),
-    "create-description-nul",
-    "patch-name-nul",
-    pytest.param("duplicate-override-missing", marks=pytest.mark.xfail(strict=True, reason="undeclared-status: missing override unit; #1573")),
-    "unassign-invalid-json",
-    "create-objective-nul",
-    pytest.param("patch-predecessor-missing", marks=pytest.mark.xfail(strict=True, reason="undeclared-status: missing predecessor; #1573")),
-    "unassign-reason-long",
-    pytest.param("summary-run-missing", marks=pytest.mark.xfail(strict=True, reason="undeclared-status: missing summary run; #1573")),
-    pytest.param("summary-factor-missing", marks=pytest.mark.xfail(strict=True, reason="undeclared-status: missing summary factor; #1573")),
-    "effects-response-missing",
-    "effects-response-repeated",
-])
+MISSING_BRANCHES = {
+    "summary-recorded-factor-missing",
+    "predecessor-missing",
+    "duplicate-unit-missing",
+    "export-unit-missing",
+    "summary-response-missing",
+    "duplicate-override-missing",
+    "patch-predecessor-missing",
+    "summary-run-missing",
+    "summary-factor-missing",
+}
+
+
+@pytest.mark.parametrize(
+    "candidate",
+    [
+        "unassign-list-body",
+        "unassign-missing-reason-extra-key",
+        "patch-program-nul",
+        "unassign-null-body",
+        "create-program-nul",
+        "patch-objective-nul",
+        "unassign-reason-missing",
+        "summary-recorded-factor-missing",
+        "search-nul",
+        "predecessor-missing",
+        "description-nul",
+        "duplicate-unit-missing",
+        "export-unit-missing",
+        "unassign-whitespace",
+        "summary-response-missing",
+        "create-description-nul",
+        "patch-name-nul",
+        "duplicate-override-missing",
+        "unassign-invalid-json",
+        "create-objective-nul",
+        "patch-predecessor-missing",
+        "unassign-reason-long",
+        "summary-run-missing",
+        "summary-factor-missing",
+        "effects-response-missing",
+        "effects-response-repeated",
+    ],
+)
 def test_pin_experiments_core_final_branches(candidate, series_study, authed_client):
     """Pin the request branches minimized by the final property sweep."""
     key, body, query, *nul_location = FINAL_BRANCH_REQUESTS[candidate]
     operation = next(op for op in OPERATIONS if operation_key(op) == key)
     client = authed_client(series_study)
     client.headers.update(authorized_headers(series_study.actor))
-    headers = {**authorized_headers(series_study.actor), "Idempotency-Key": str(uuid4()),
-               "If-Match": client.get(f"/api/experiments/{series_study.experiment_id}").headers["ETag"]}
+    headers = {
+        **authorized_headers(series_study.actor),
+        "Idempotency-Key": str(uuid4()),
+        "If-Match": client.get(f"/api/experiments/{series_study.experiment_id}").headers["ETag"],
+    }
     kwargs = {"body": body, "media_type": "application/json"} if body is not None else {}
     case = operation.Case(
-        path_parameters={"experiment_id": str(series_study.experiment_id),
-                         "run_id": str(series_study.run_ids[0])},
-        query=query, headers=headers, **kwargs,
+        path_parameters={
+            "experiment_id": str(series_study.experiment_id),
+            "run_id": str(series_study.run_ids[0]),
+        },
+        query=query,
+        headers=headers,
+        **kwargs,
     )
     response = check_case(case, client)
     if nul_location:
         assert_nul_refused(response, *nul_location)
+    if candidate in MISSING_BRANCHES:
+        assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})

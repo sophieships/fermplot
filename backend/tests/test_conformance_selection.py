@@ -39,11 +39,15 @@ def test_the_routes_a_pull_request_retypes_run_the_pins_that_xpassed(graph):
     ]
     _, selected, _, _ = test_changed.gate_plan(paths, graph, {})
 
-    assert {CONFORMANCE + "test_runs.py", CONFORMANCE + "test_mappings_ingestion.py"} <= set(selected)
+    assert {CONFORMANCE + "test_runs.py", CONFORMANCE + "test_mappings_ingestion.py"} <= set(
+        selected
+    )
 
 
 def test_an_upload_route_change_runs_the_pins_of_every_route_that_imports_it(graph):
-    _, selected, _, notes = test_changed.gate_plan(["backend/app/api/endpoints/upload.py"], graph, {})
+    _, selected, _, notes = test_changed.gate_plan(
+        ["backend/app/api/endpoints/upload.py"], graph, {}
+    )
 
     assert _conformance(selected) == [
         CONFORMANCE + "test_curation.py",
@@ -65,7 +69,9 @@ def test_a_module_every_route_imports_runs_every_conformance_module_and_says_why
 
 
 def test_a_change_no_route_reaches_runs_no_conformance_module(graph):
-    _, selected, _, notes = test_changed.gate_plan(["backend/scripts/validate_model_docstrings.py"], graph, {})
+    _, selected, _, notes = test_changed.gate_plan(
+        ["backend/scripts/validate_model_docstrings.py"], graph, {}
+    )
 
     assert _conformance(selected) == []
     assert not any("conformance" in note for note in notes)

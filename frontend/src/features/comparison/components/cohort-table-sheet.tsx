@@ -12,9 +12,9 @@ import type { CohortPanel } from '@/features/comparison/lib/compare-cohort';
 import { formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
 import { formatCount } from '@/lib/format-number';
 import { observationOriginLabel } from '@/lib/series-identity';
-import type { ObservationOrigin } from '@/lib/validation/series.schema';
-import type { Quality } from '@/lib/validation/common.schema';
 import { formatUnitSymbol } from '@/lib/units';
+import type { Quality } from '@/lib/validation/common.schema';
+import type { ObservationOrigin } from '@/lib/validation/series.schema';
 
 interface CohortTableRow {
   hours: number;

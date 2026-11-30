@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import func, select, text
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from app.core.authorization import workspace_not_found
@@ -33,7 +33,6 @@ from app.workers import artifact_control, job_queue
 from app.workers.artifact_control import ARTIFACT_KIND
 from app.workers.attempt_updates import control_engine
 from app.workers.job_queue import transact
-from tests.database_synchronization import await_database_clock, wait_for_blocked_session
 from tests.artifact_fixtures import (
     _async_refresh,
     _created_artifact,
@@ -41,14 +40,21 @@ from tests.artifact_fixtures import (
     _detail,
     _table_spec,
     _timeseries_spec,
-    claim_materialization as _claim,
     materialize,
-    release_materialization as _release,
 )
 from tests.artifact_fixtures import (
     artifact_study as artifact_study,
+)
+from tests.artifact_fixtures import (
+    claim_materialization as _claim,
+)
+from tests.artifact_fixtures import (
+    release_materialization as _release,
+)
+from tests.artifact_fixtures import (
     series_study as series_study,
 )
+from tests.database_synchronization import await_database_clock, wait_for_blocked_session
 from tests.response_fixtures import skewed_application_clock
 
 pytestmark = pytest.mark.integration
@@ -80,7 +86,10 @@ def _held(db):
 def _async_version(series_study, artifact_id, spec, *, key=None):
     return series_study.client.post(
         f"/api/artifacts/{artifact_id}/versions",
-        headers={"Idempotency-Key": key or str(uuid4()), "If-Match": series_study.etag(artifact_id)},
+        headers={
+            "Idempotency-Key": key or str(uuid4()),
+            "If-Match": series_study.etag(artifact_id),
+        },
         json={"spec": spec, "preparation": "async"},
     )
 
@@ -254,7 +263,7 @@ def test_a_revoked_membership_publishes_nothing(series_study):
         ).is_active = False
         db.commit()
 
-    assert materialize(claim, series_study.engine) == "authorization_revoked"
+    assert materialize(claim, series_study.engine) == "authority_revoked"
     assert _request(series_study.engine, request_id).materialization_id is None
     with Session(series_study.engine) as db:
         assert db.query(ArtifactMaterialization).count() == 1
@@ -298,9 +307,7 @@ def test_an_artifact_request_runs_three_immediate_attempts_on_a_two_minute_lease
         states.append(_release(series_study.engine, claim, "worker_stopped"))
 
     assert states == ["queued", "queued", "failed"]
-    assert windows == [
-        (timedelta(seconds=120), timedelta(seconds=300), timedelta(seconds=600))
-    ] * 3
+    assert windows == [(timedelta(seconds=120), timedelta(seconds=300), timedelta(seconds=600))] * 3
     assert _job(series_study.engine, request_id).error_code == "worker_stopped"
 
 
@@ -348,15 +355,17 @@ def test_an_async_version_installs_its_definition_and_head_together(series_study
     assert after["artifact"]["title"] == "Renamed chart"
     assert after["head_version"]["title"] == "Renamed chart"
     listed = series_study.client.get("/api/artifacts").json()["items"]
-    assert [item["title"] for item in listed if item["id"] == str(artifact_id)] == [
-        "Renamed chart"
-    ]
+    assert [item["title"] for item in listed if item["id"] == str(artifact_id)] == ["Renamed chart"]
 
 
 def test_only_one_live_request_exists_per_version_and_slots_are_bounded(series_study):
     first_id = _created_artifact(series_study, _timeseries_spec(series_study))
-    second_id = _created_artifact(series_study, {**_timeseries_spec(series_study), "title": "Second chart"})
-    third_id = _created_artifact(series_study, {**_timeseries_spec(series_study), "title": "Third chart"})
+    second_id = _created_artifact(
+        series_study, {**_timeseries_spec(series_study), "title": "Second chart"}
+    )
+    third_id = _created_artifact(
+        series_study, {**_timeseries_spec(series_study), "title": "Third chart"}
+    )
     assert _async_refresh(series_study, first_id).status_code == 202
     duplicate = _async_refresh(series_study, first_id)
     assert duplicate.status_code == 409
@@ -444,7 +453,9 @@ def _hold_slots(engine, principal_ids):
 
 def test_a_principal_at_its_limit_does_not_hold_back_a_colleagues_newer_request(series_study):
     first_id = _created_artifact(series_study, _timeseries_spec(series_study))
-    second_id = _created_artifact(series_study, {**_timeseries_spec(series_study), "title": "Second chart"})
+    second_id = _created_artifact(
+        series_study, {**_timeseries_spec(series_study), "title": "Second chart"}
+    )
     assert _async_refresh(series_study, first_id).status_code == 202
     colleague_request_id, colleague_id = _queue_for_colleague(series_study, second_id)
     _hold_slots(series_study.engine, [DEVELOPER_USER_ID, DEVELOPER_USER_ID])
@@ -464,7 +475,9 @@ def test_a_principal_at_its_limit_does_not_hold_back_a_colleagues_newer_request(
 
 def test_a_workspace_at_its_limit_claims_none_of_its_requests(series_study):
     first_id = _created_artifact(series_study, _timeseries_spec(series_study))
-    second_id = _created_artifact(series_study, {**_timeseries_spec(series_study), "title": "Second chart"})
+    second_id = _created_artifact(
+        series_study, {**_timeseries_spec(series_study), "title": "Second chart"}
+    )
     assert _async_refresh(series_study, first_id).status_code == 202
     colleague_request_id, _ = _queue_for_colleague(series_study, second_id)
     _hold_slots(series_study.engine, [uuid4() for _ in range(7)])
@@ -560,20 +573,21 @@ def test_the_version_a_request_names_is_the_only_one_it_can_publish_to(series_st
         )
         db.add(other)
         db.commit()
-        with pytest.raises(Exception) as error:
+        with pytest.raises(IntegrityError, match="request identity is immutable"):
             db.execute(
                 ArtifactMaterializationRequest.__table__.update()
                 .where(ArtifactMaterializationRequest.id == request_id)
                 .values(target_version_id=other.id)
             )
-        assert "immutable" in str(error.value)
         db.rollback()
 
 
 def test_a_claim_and_an_interactive_query_contend_for_one_shared_allowance(series_study):
     """One principal's two slots cover materialization and interactive reads together."""
     first_id = _created_artifact(series_study, _timeseries_spec(series_study))
-    second_id = _created_artifact(series_study, {**_timeseries_spec(series_study), "title": "Second chart"})
+    second_id = _created_artifact(
+        series_study, {**_timeseries_spec(series_study), "title": "Second chart"}
+    )
     assert _async_refresh(series_study, first_id).status_code == 202
     assert _async_refresh(series_study, second_id).status_code == 202
 
@@ -634,7 +648,9 @@ def _registered_backend(series_study, claim):
     try:
         assert transact(
             series_study.engine,
-            lambda db: job_queue.register_backend(db, claim, connection, "fermplot-artifact-orphan"),
+            lambda db: job_queue.register_backend(
+                db, claim, connection, "fermplot-artifact-orphan"
+            ),
         )
         yield _job(series_study.engine, claim.job_id).backend_pid
     finally:
@@ -696,7 +712,9 @@ def test_the_reaper_requeues_an_orphaned_claim_and_ends_its_backend(series_study
 def test_a_second_request_for_one_version_is_refused_not_a_server_error(series_study):
     artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
     version_id = UUID(_detail(series_study, artifact_id)["artifact"]["head_version_id"])
-    other_id = _created_artifact(series_study, {**_timeseries_spec(series_study), "title": "Other chart"})
+    other_id = _created_artifact(
+        series_study, {**_timeseries_spec(series_study), "title": "Other chart"}
+    )
     assert _async_refresh(series_study, other_id).status_code == 202
 
     contended: list = []
@@ -709,9 +727,7 @@ def test_a_second_request_for_one_version_is_refused_not_a_server_error(series_s
 
     with Session(series_study.engine) as blocker:
         blocker.execute(
-            select(ArtifactVersion.id)
-            .where(ArtifactVersion.id == version_id)
-            .with_for_update()
+            select(ArtifactVersion.id).where(ArtifactVersion.id == version_id).with_for_update()
         )
         _queue(blocker, artifact_id, version_id)
         thread = Thread(target=contend)
@@ -726,9 +742,7 @@ def test_a_second_request_for_one_version_is_refused_not_a_server_error(series_s
     assert contended[0].json()["detail"]["code"] == "artifact_materialization_in_flight"
     with Session(series_study.engine) as db:
         assert (
-            db.query(ArtifactMaterializationRequest)
-            .filter_by(target_version_id=version_id)
-            .count()
+            db.query(ArtifactMaterializationRequest).filter_by(target_version_id=version_id).count()
             == 1
         )
 

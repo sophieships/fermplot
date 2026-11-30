@@ -212,7 +212,10 @@ def test_unknown_revision_is_refused_with_the_history_rule(guarded_database):
 
 
 INFINITY_CONSTRAINED_TABLES = (
-    "measurement_channels", "measurements", "measurements_normalized", "measurements_raw",
+    "measurement_channels",
+    "measurements",
+    "measurements_normalized",
+    "measurements_raw",
 )
 
 
@@ -577,9 +580,9 @@ def test_source_interpretation_backfill_identity_and_immutability(guarded_databa
                 assert fingerprint == profile.fingerprint
                 inserted.append((source_id, profile))
 
-        with pytest.raises(IntegrityError) as duplicate:
-            with engine.begin() as connection:
-                profile = variants[0]
+        with engine.connect() as connection:
+            profile = variants[0]
+            with pytest.raises(IntegrityError) as duplicate:
                 connection.execute(
                     text(
                         """

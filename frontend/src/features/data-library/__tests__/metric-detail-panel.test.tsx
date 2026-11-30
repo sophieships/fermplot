@@ -10,7 +10,6 @@ const metric = {
   measurement_category: 'process_variable',
   description: null,
   is_timeseries: true,
-  molar_mass: null,
   quantity_kind: 'cumulative_amount_delivered',
   species: 'glucose',
   validation_min: null,

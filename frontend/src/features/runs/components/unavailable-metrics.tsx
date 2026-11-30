@@ -1,8 +1,8 @@
 'use client';
 
 import { IconX } from '@tabler/icons-react';
+import type { RunEligibilityExclusion } from '@/lib/api/endpoints/runs';
 import { countLabel } from '@/lib/count-label';
-import type { RunEligibilityExclusion } from '@/lib/validation/runs.schema';
 
 export interface UnavailableMetric {
   code: string;

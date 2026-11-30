@@ -9,9 +9,8 @@ import type {
   TooltipComponentOption,
 } from 'echarts/components';
 import type { ComposeOption } from 'echarts/core';
+import type { RunDataResponse, RunEventSummary } from '@/lib/api/endpoints/runs';
 import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
-import { escapeHtml } from '@/lib/escape-html';
-import type { MetricPanelAssayPoint, YAxisScale } from './metric-panel-option';
 import {
   baseLogAxis,
   baseValueAxis,
@@ -20,25 +19,26 @@ import {
   logSafeSeries,
 } from '@/lib/chart-rules';
 import type { ChartTheme } from '@/lib/chart-theme';
+import { escapeHtml } from '@/lib/escape-html';
 import { formatElapsedHours, formatMeasurement } from '@/lib/format-measurement';
 import type { AxisId, PlotLayout } from '@/lib/validation/plot-layout.schema';
-import type { RunDataResponse, RunEventSummary } from '@/lib/validation/runs.schema';
+import { EVENT_LABEL_STRIP_PX } from './event-label-placement';
 import {
   CENSORED_MARKER_SYMBOLS,
   FLAGGED_MARKER_SYMBOLS,
   flaggedMarkerSeriesId,
 } from './flagged-markers';
+import type { MetricPanelAssayPoint, YAxisScale } from './metric-panel-option';
 import { plottedTimeExtent, runEventAnnotationSeries, runEventMarkers } from './run-event-markers';
-import { EVENT_LABEL_STRIP_PX } from './event-label-placement';
 import { axisLayout, axisTitle, drawnAxes, UNMEASURED_WIDTH_PX } from './run-time-series-layout';
 import {
   buildRunFlaggedScatterSeries,
   buildRunTimeSeriesSeries,
   isFlaggedScatterSeries,
+  type RunAssayOverlay,
   type RunChartSeries,
   runChartNames,
   runSeriesColors,
-  type RunAssayOverlay,
 } from './run-time-series-options';
 
 /** Narrows series to the charts `run-time-series-chart.tsx` registers. */

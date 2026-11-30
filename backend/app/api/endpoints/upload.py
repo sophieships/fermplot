@@ -18,14 +18,25 @@ from fastapi import (
     UploadFile,
     status,
 )
+from pydantic import BaseModel, Field, ValidationError, WithJsonSchema
 from sqlalchemy.orm import Session
 
-from pydantic import BaseModel, Field, ValidationError, WithJsonSchema
-
+from app.api import refusals
+from app.api.refusals import TEXT, refusal_responses, validation_responses
 from app.api.upload_commands import PlainUploadResponse, queue_plain_upload, replay_plain_upload
 from app.api.upload_destination_commands import (
     queue_destination_upload,
     replay_destination_upload,
+)
+from app.api.upload_files import (
+    StagedUpload,
+    StreamedUpload,
+    UploadRequest,
+    open_staged_source,
+    promote_upload,
+    upload_checksum,
+    validate_mime_type,
+    validate_zip_upload,
 )
 from app.api.upload_options import (
     ASSAY_READER_REFUSALS,
@@ -40,18 +51,6 @@ from app.api.upload_options import (
     parse_assay_reader,
     upload_layout,
 )
-from app.api.upload_files import (
-    StagedUpload,
-    StreamedUpload,
-    UploadRequest,
-    open_staged_source,
-    promote_upload,
-    upload_checksum,
-    validate_mime_type,
-    validate_zip_upload,
-)
-from app.api import refusals
-from app.api.refusals import TEXT, refusal_responses, validation_responses
 from app.api.upload_sources import get_run_or_404
 from app.core.ambr.refusal import AmbrRefusal
 from app.core.auth import require_auth
@@ -83,17 +82,18 @@ from app.core.source_interpretation import (
 from app.core.timezone import validate_iana_timezone
 from app.db.database import get_db
 from app.kernel.refusals import Refusal, RefusalKind
-from app.kernel.wire import IDEMPOTENCY_KEY_HEADER
 from app.models.domain import Run
 from app.schemas.auth import Principal
-from app.schemas.upload_destination import UploadDestination, UploadDestinationAccepted
 from app.schemas.bioprocess import FileUploadAcceptedResponse, FileUploadResponse
+from app.schemas.upload_destination import UploadDestination, UploadDestinationAccepted
 from app.services.audit import resolve_audit_actor_name
 from app.services.file_kind_inference import infer_file_kind
 from app.services.staged_source_files import StagedBytes, staged_bytes
 from app.services.upload_destination import check_destination_visibility
 from app.services.upload_storage import (
     resolve_upload_path as resolve_stored_upload_path,
+)
+from app.services.upload_storage import (
     resolve_upload_storage_dir,
 )
 from app.workers.ingestion import (
@@ -142,9 +142,7 @@ def _resolve_effective_timezone(
         try:
             validate_iana_timezone(requested_timezone)
         except ValueError as exc:
-            raise Refusal(
-                RefusalKind.INVALID, "upload_timezone_invalid", message=str(exc)
-            ) from exc
+            raise Refusal(RefusalKind.INVALID, "upload_timezone_invalid", message=str(exc)) from exc
     return requested_timezone
 
 
@@ -253,12 +251,10 @@ def _upload_source(
     status_code=status.HTTP_202_ACCEPTED,
     responses={
         **refusal_responses(404, "Not in this workspace", refusals.coded_refusal("not_found")),
-        **refusal_responses(
-            409,
-            "Conflicts with a stored upload, a receipt or a promoted staged source file",
-            {"type": "string"},
-            {"type": "object", "required": ["code"], "properties": {"code": {"type": "string"}}},
-        ),
+        409: {
+            "description": "Conflicts with a stored upload, a receipt or a promoted staged "
+            "source file, or the command was busy"
+        },
         **validation_responses(
             refusals.coded_refusal("upload_source_invalid"),
             refusals.coded_refusal(LAYOUT_CONFLICT),
@@ -292,11 +288,11 @@ def upload_file(
     layout: UploadLayout = Depends(upload_layout),
     assay_reader: str | None = Form(None),
     destination: UploadDestination | None = Depends(_parse_upload_destination),
-    idempotency_key: str | None = Header(None, alias=IDEMPOTENCY_KEY_HEADER),
+    key: str = Depends(require_idempotency_key),
     if_match: str | None = Header(None, alias="If-Match"),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-):
+) -> UploadDestinationAccepted | PlainUploadResponse:
     """Upload a source file, deduplicate existing run attachments, and start ingestion.
 
     ``timezone`` (IANA) applies to naive source timestamps, which are rejected when it is
@@ -319,7 +315,6 @@ def upload_file(
     source_kind = "timeseries" if is_ambr else file_kind
     if destination is not None and (run_id is not None or force_reprocess):
         raise Refusal(RefusalKind.INVALID, "upload_destination_requires_new_run")
-    key = require_idempotency_key(idempotency_key)
     if file.filename is None:
         raise HTTPException(400, "Filename is required")
     safe_name = Path(file.filename).name
@@ -442,7 +437,9 @@ def upload_file(
     # functions to the command modules keeps them out of that import cycle.
     enqueue = enqueue_assay_ingestion_job if source_kind == "assay" else enqueue_ingestion_job
 
-    def queue(streamed: StreamedUpload):
+    def queue(
+        streamed: StreamedUpload,
+    ) -> tuple[UploadDestinationAccepted | PlainUploadResponse, Path | None]:
         staged = StagedUpload(
             file_id=file_id,
             safe_name=safe_name,

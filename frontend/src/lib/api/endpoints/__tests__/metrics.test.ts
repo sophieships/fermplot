@@ -1,6 +1,6 @@
-import { jsonResponse } from '@/__tests__/json-response';
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { jsonResponse } from '@/__tests__/json-response';
 import { metricsAPI } from '../metrics';
 
 global.fetch = vi.fn();
@@ -28,7 +28,6 @@ const metricListItem = {
 const metricDetail = {
   ...metricListItem,
   description: null,
-  molar_mass: null,
   alternative_names: [],
   sub_metrics: [],
   validation_min: 0,
@@ -58,16 +57,14 @@ describe('metricsAPI', () => {
       url: 'http://localhost:3100/api/metrics/glucose_conc',
       expected: { display_name: 'Glucose Concentration', validation_min: 0 },
     },
-  ])('validates $shape responses with display_name fields', async ({
-    body,
-    request,
-    url,
-    expected,
-  }) => {
-    mockFetch.mockResolvedValueOnce(jsonResponse(body));
+  ])(
+    'validates $shape responses with display_name fields',
+    async ({ body, request, url, expected }) => {
+      mockFetch.mockResolvedValueOnce(jsonResponse(body));
 
-    await expect(request()).resolves.toMatchObject(expected);
+      await expect(request()).resolves.toMatchObject(expected);
 
-    expect(mockFetch).toHaveBeenCalledWith(url, expect.objectContaining({ method: 'GET' }));
-  });
+      expect(mockFetch).toHaveBeenCalledWith(url, expect.objectContaining({ method: 'GET' }));
+    }
+  );
 });

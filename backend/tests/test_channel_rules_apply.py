@@ -22,31 +22,36 @@ from app.models.domain import (
 )
 from tests.channel_rules_fixtures import (
     GLUCOSE,
-    SETPOINT,
-    LAYOUT,
     IGNORE,
+    LAYOUT,
     NOT_FOUND,
+    SETPOINT,
+    _counted,
     apply,
     glucose_rules,
     ingested_under_rules,
     pins,
     source_state,
-    _counted,
 )
-from tests.delegated_fixtures import _bearer, _mint, delegated as delegated
+from tests.delegated_fixtures import _bearer, _mint
+from tests.delegated_fixtures import delegated as delegated
 from tests.layout_profile_fixtures import HOURS, document, value
 from tests.unit_resolution_support import keyed
 from tests.upload_fixtures import (
+    OTHER_KEY,
     _approved_revision,
     _ingest,
     _plain_upload,
     _profile,
     _propose,
     _staged,
-    OTHER_KEY,
     metric_rule,
     other_workspace,
+)
+from tests.upload_fixtures import (
     previewing as previewing,
+)
+from tests.upload_fixtures import (
     profiling as profiling,
 )
 
@@ -375,7 +380,6 @@ def test_the_database_never_moves_a_rules_pin_to_a_retired_profiles_revision(pro
             .where(DataSource.id == source_id)
             .values(channel_rules_revision_id=UUID(second))
         )
-        db.flush()
 
     assert refused.value.orig.diag.constraint_name == "data_source_channel_rules_revision"
     assert pins(source_id) == (first, first, 1)

@@ -131,8 +131,13 @@ class AdapterSettings:
             else api_origin
         )
         timeout_seconds = env_float(
-            TIMEOUT_SECONDS, default=DEFAULT_TIMEOUT_SECONDS, minimum=0, blank="default",
-            environ=environ, error=AdapterConfigurationError, below_minimum="must be positive",
+            TIMEOUT_SECONDS,
+            default=DEFAULT_TIMEOUT_SECONDS,
+            minimum=0,
+            blank="default",
+            environ=environ,
+            error=AdapterConfigurationError,
+            below_minimum="must be positive",
         )
         return cls(
             api_origin=api_origin,
@@ -144,6 +149,10 @@ class AdapterSettings:
     def board_link(self, board_id: UUID) -> str:
         """Return the human deep link to one draft board on the configured app origin."""
         return f"{self.app_origin}/boards/{board_id}"
+
+    def study_link(self, experiment_id: UUID) -> str:
+        """Return the human deep link to one study on the configured app origin."""
+        return f"{self.app_origin}/experiments/{experiment_id}"
 
     def compare_link(self, run_ids: Sequence[UUID], metric_codes: Sequence[str]) -> str:
         """Return the human Compare link for a run cohort and, optionally, its metrics."""

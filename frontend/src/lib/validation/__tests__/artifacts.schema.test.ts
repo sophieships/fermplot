@@ -11,7 +11,7 @@ import {
   KpiPayloadSchema,
   SeriesPayloadSchema,
 } from '../artifacts.schema';
-import { TableQuerySchema, SeriesQuerySchema } from '../scientific-queries.schema';
+import { SeriesQuerySchema, TableQuerySchema } from '../scientific-queries.schema';
 
 describe('shared payload fixtures', () => {
   it('classifies every fixture the backend publishes', () => {
@@ -46,6 +46,20 @@ describe('shared payload fixtures', () => {
         series.retained_point_count + series.excluded_point_count
       );
     }
+  });
+
+  it('refuses a saved phase that starts without an offset', () => {
+    const document = artifactFixture('timeseries-v1') as { runs: { run_id: string }[] };
+    const runId = document.runs[0].run_id;
+    const phase = { id: 'phase-1', run_id: runId, phase_type: 'batch' };
+    const withStart = (start_ts_utc: string) =>
+      SeriesPayloadSchema.safeParse({
+        ...document,
+        phases: { [runId]: [{ ...phase, start_ts_utc }] },
+      }).success;
+
+    expect(withStart('2025-02-19T20:00:00Z')).toBe(true);
+    expect(withStart('2025-02-19T20:00:00')).toBe(false);
   });
 
   it('pins every contributor a KPI counted as eligible', () => {

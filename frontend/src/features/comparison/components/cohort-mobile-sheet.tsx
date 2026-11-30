@@ -1,6 +1,7 @@
 'use client';
 
 import { IconPlus, IconX } from '@tabler/icons-react';
+import { LineSample } from '@/components/charts/line-sample';
 import { Button } from '@/components/ui/button';
 import {
   Sheet,
@@ -11,7 +12,6 @@ import {
   SheetTitle,
   SheetTrigger,
 } from '@/components/ui/sheet';
-import { LineSample } from '@/components/charts/line-sample';
 import { type CohortRun, cohortConditionGroups } from './cohort-strip';
 
 interface CohortMobileSheetProps {
@@ -84,31 +84,31 @@ export function CohortMobileSheet({
                     </h3>,
                   ]),
               ...group.runs.map((run) => (
-              <div
-                key={run.id}
-                className="flex min-h-[50px] items-center gap-2.5 border-b border-border/70 py-1.5"
-              >
-                <button
-                  type="button"
-                  aria-pressed={pinnedRunId === run.id}
-                  aria-label={`Highlight ${run.name} in every chart`}
-                  onClick={() => onTogglePin(run.id)}
-                  className={`flex min-h-[38px] min-w-0 flex-1 items-center gap-2.5 rounded-sm px-1 text-left text-sm font-medium focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none ${
-                    pinnedRunId === run.id ? 'bg-accent' : ''
-                  }`}
+                <div
+                  key={run.id}
+                  className="flex min-h-[50px] items-center gap-2.5 border-b border-border/70 py-1.5"
                 >
-                  <LineSample color={slotColor(run.slot)} dash={run.dash} />
-                  <span className="truncate">{run.name}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onRemove(run.id)}
-                  aria-label={`Remove ${run.name} from the cohort`}
-                  className="inline-flex size-[18px] shrink-0 items-center justify-center rounded-[3px] text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
-                >
-                  <IconX aria-hidden="true" className="size-3.5" />
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    aria-pressed={pinnedRunId === run.id}
+                    aria-label={`Highlight ${run.name} in every chart`}
+                    onClick={() => onTogglePin(run.id)}
+                    className={`flex min-h-[38px] min-w-0 flex-1 items-center gap-2.5 rounded-sm px-1 text-left text-sm font-medium focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none ${
+                      pinnedRunId === run.id ? 'bg-accent' : ''
+                    }`}
+                  >
+                    <LineSample color={slotColor(run.slot)} dash={run.dash} />
+                    <span className="truncate">{run.name}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onRemove(run.id)}
+                    aria-label={`Remove ${run.name} from the cohort`}
+                    className="inline-flex size-[18px] shrink-0 items-center justify-center rounded-[3px] text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+                  >
+                    <IconX aria-hidden="true" className="size-3.5" />
+                  </button>
+                </div>
               )),
             ])}
           </div>

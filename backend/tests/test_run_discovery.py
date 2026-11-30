@@ -18,21 +18,21 @@ from app.api.endpoints.runs import (
     list_run_facets,
     list_runs,
 )
+from app.api.run_discovery import run_discovery_filters
+from app.core.elapsed import InvalidRunFilter
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import (
     COMPANY_HISTORY_ID,
     DEVELOPMENT_SANDBOX_ID,
 )
+from app.kernel.refusals import Refusal
 from app.main import app
 from app.models.domain import Run, Workspace
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.schemas.runs import RunSortField
-from app.api.run_discovery import run_discovery_filters
-from app.kernel.refusals import Refusal
-from app.core.elapsed import InvalidRunFilter
 from app.services.run_discovery import RunDiscoveryFilters, apply_run_discovery_filters
-from tests.factories.run_discovery import create_run_discovery_fixture
 from tests.database_synchronization import _count_statements
+from tests.factories.run_discovery import create_run_discovery_fixture
 
 
 def _filters(**overrides) -> RunDiscoveryFilters:
@@ -275,9 +275,7 @@ def test_discovery_is_workspace_local_for_every_role(
             seed_development(db)
             company = db.get(Workspace, COMPANY_HISTORY_ID)
             sandbox = db.get(Workspace, DEVELOPMENT_SANDBOX_ID)
-            quarantine = db.scalar(
-                select(Workspace).where(Workspace.status == "quarantined")
-            )
+            quarantine = db.scalar(select(Workspace).where(Workspace.status == "quarantined"))
             assert company is not None
             assert sandbox is not None
             assert quarantine is not None
@@ -337,13 +335,8 @@ def test_discovery_is_workspace_local_for_every_role(
                     assert len(first_page.runs) == 50
                     assert len(second_page.runs) == 1
                     assert len({run.id for run in visible_runs}) == 51
-                    assert all(
-                        run.name.startswith(visible_prefix) for run in visible_runs
-                    )
-                    assert all(
-                        not run.name.startswith("Quarantine")
-                        for run in visible_runs
-                    )
+                    assert all(run.name.startswith(visible_prefix) for run in visible_runs)
+                    assert all(not run.name.startswith("Quarantine") for run in visible_runs)
                     assert facets.facets.program.missing_count == 3
                     assert facets.facets.site.missing_count == 3
                     assert facets.facets.tags.missing_count == 0
@@ -356,9 +349,7 @@ def test_discovery_is_workspace_local_for_every_role(
                     )
                     assert company_history.count == 51
                     assert len(facets.facets.seed.buckets) == 50
-                    assert all(
-                        bucket.count == 1 for bucket in facets.facets.seed.buckets
-                    )
+                    assert all(bucket.count == 1 for bucket in facets.facets.seed.buckets)
     finally:
         engine.dispose()
 
@@ -425,6 +416,12 @@ def test_discovery_contract_is_workspace_local_and_bounded(
             empty_metadata = dict(company_runs[-4].run_metadata)
             empty_metadata["tags"] = [""]
             company_runs[-4].run_metadata = empty_metadata
+            stale_organism = company_runs[-6]
+            stale_organism.run_metadata = {
+                **stale_organism.run_metadata,
+                "organism": "Escherichia coli",
+            }
+            stale_organism.organism_code = None
             create_run_discovery_fixture(db, sandbox.id, name_prefix="Sandbox")
             create_run_discovery_fixture(db, quarantine.id, name_prefix="Quarantine")
             db.flush()
@@ -531,7 +528,7 @@ def test_discovery_contract_is_workspace_local_and_bounded(
             scalar_filters = {
                 "statuses": ("running",),
                 "site": "Durham GMP",
-                "organism": "CHO-K1",
+                "organism": "Cricetulus griseus",
                 "product": "Product 3",
                 "model_key": "ecoli_recombinant",
                 "operation_mode": "fed_batch",
@@ -552,7 +549,11 @@ def test_discovery_contract_is_workspace_local_and_bounded(
                     run
                     for run in company_runs
                     if (
-                        (run.status,) if field == "statuses" else run.run_metadata[field]
+                        (run.status,)
+                        if field == "statuses"
+                        else getattr(run.organism, "scientific_name", None)
+                        if field == "organism"
+                        else run.run_metadata[field]
                     )
                     == value
                 ]
@@ -561,6 +562,17 @@ def test_discovery_contract_is_workspace_local_and_bounded(
                     ((run.status,) if field == "statuses" else getattr(run, field)) == value
                     for run in response.runs
                 ), field
+
+            e_coli = list_runs(
+                request=request,
+                filters=_filters(organism="Escherichia coli"),
+                limit=200,
+                offset=0,
+                actor=actor,
+                db=db,
+            )
+            assert e_coli.total == 26
+            assert str(stale_organism.id) not in {run.id for run in e_coli.runs}
 
             bounded_scale = list_runs(
                 request=request,
@@ -633,6 +645,11 @@ def test_discovery_contract_is_workspace_local_and_bounded(
             assert facets.facets.tags.missing_count == 2
             assert facets.facets.seed.missing_count == 2
             assert facets.facets.scale_l.missing_count == 2
+            assert [(bucket.value, bucket.count) for bucket in facets.facets.organism.buckets] == [
+                ("Cricetulus griseus", 28),
+                ("Escherichia coli", 26),
+            ]
+            assert facets.facets.organism.missing_count == 1
             assert facets.facets.tags.buckets[0].value == "company_history"
             assert facets.facets.tags.buckets[0].count == 53
             scale_two = [bucket for bucket in facets.facets.scale_l.buckets if bucket.value == 2.0]

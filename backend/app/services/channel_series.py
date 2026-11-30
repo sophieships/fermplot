@@ -28,7 +28,6 @@ from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.stored_channel_eligibility import stored_channel_ineligibility
 
 
-
 @dataclass(frozen=True)
 class ChannelSeriesIdentity:
     """One native series; catalogue and view identity are supplied by its read snapshot."""
@@ -232,7 +231,7 @@ class _Gathered:
     plottable_count: int = 0
 
 
-def _nulls_last(value) -> tuple:
+def _nulls_last[T: (UUID, int, str)](value: T | None) -> tuple[bool, T | None]:
     return (value is None, value)
 
 
@@ -459,9 +458,7 @@ def read_channel_series(
             if item.selected_count
         ),
         quality_exclusions=tuple(
-            ChannelQualityExclusion(
-                identity=identities[group[:-1]], quality=group[-1], count=count
-            )
+            ChannelQualityExclusion(identity=identities[group[:-1]], quality=group[-1], count=count)
             for group, count in sorted(
                 excluded.items(),
                 key=lambda item: (

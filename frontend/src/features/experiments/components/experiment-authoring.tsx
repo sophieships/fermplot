@@ -1,9 +1,8 @@
 'use client';
 
-import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -15,17 +14,18 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
-import { problemCode, SHARED_REFUSALS } from '@/lib/api/problem';
 import { newIdempotencyKey } from '@/lib/api/idempotency';
-import {
-  ExperimentCreateSchema,
-  ExperimentTypeSchema,
-  type ExperimentCreate,
-  type ExperimentDetail,
-} from '@/lib/validation/experiments.schema';
+import { problemCode, SHARED_REFUSALS } from '@/lib/api/problem';
 import { humanizeCode } from '@/lib/status';
+import {
+  type ExperimentCreate,
+  ExperimentCreateSchema,
+  type ExperimentDetail,
+  ExperimentTypeSchema,
+} from '@/lib/validation/experiments.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { ExperimentReferencePicker } from './experiment-reference-picker';
 

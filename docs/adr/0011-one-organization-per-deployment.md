@@ -7,14 +7,15 @@ the company or lab whose people sign in to it.
 
 fermPlot separates private data by workspace:
 
-- Each table that a workspace owns directly has a workspace column. The database checks
+- Directly owned product rows name their workspace. The database checks
   that linked rows are in one workspace.
-- A workspace or object that the principal cannot see answers "not found".
+- A scoped lookup for a workspace or object that the principal cannot see answers
+  "not found".
 - The runner reads the membership again inside the transaction of each change
   (ADR-0002).
 
-Metrics, units, roles, settings and user accounts are platform data. All workspaces of
-a deployment share them.
+Catalogs, roles, settings and user accounts are platform data. All workspaces of a
+deployment share them.
 
 No document said whether these protections must hold between teams of one organization
 or between organizations that share one database. The second case needs more:

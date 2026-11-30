@@ -11,14 +11,21 @@ import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { type RunsListParams, runsAPI } from '@/lib/api/endpoints/runs';
+import {
+  type RunFacets,
+  type RunSummary,
+  type RunsListParams,
+  runsAPI,
+} from '@/lib/api/endpoints/runs';
 import { newIdempotencyKey } from '@/lib/api/idempotency';
+import { countLabel } from '@/lib/count-label';
 import { switchableDemoWorkspace } from '@/lib/demo-workspace';
 import { getApiErrorMessage, getErrorMessage, logError } from '@/lib/error-utils';
 import { formatCount } from '@/lib/format-number';
 import { readStored, writeStored } from '@/lib/storage';
-import { MAX_COMPARISON_RUNS, type RunFacets, type RunSummary } from '@/lib/validation/runs.schema';
+import { MAX_COMPARISON_RUNS, MAX_SUMMARY_COLUMNS } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
+import { AddColumnPicker } from './components/add-column-picker';
 import { ARCHIVE_NAMES_SHOWN, ArchiveRunsDialog } from './components/archive-runs-dialog';
 import { FilterChipBar } from './components/filter-chip-bar';
 import { RunsNoMatches } from './components/runs-empty-state';
@@ -27,22 +34,19 @@ import { RunsSkeleton, RunsTableSkeleton } from './components/runs-skeleton';
 import { RunsTableFooter } from './components/runs-table-footer';
 import { RunsToolbar } from './components/runs-toolbar';
 import { SelectionToolbar } from './components/selection-toolbar';
-import { AddColumnPicker } from './components/add-column-picker';
 import { useDockedSelectionBar } from './hooks/use-docked-selection-bar';
 import { useExperimentNames } from './hooks/use-experiment-names';
 import { useFontGeneration } from './hooks/use-font-generation';
-import { useRunsSummary } from './hooks/use-runs-summary';
-import { useUnitSymbols } from './hooks/use-unit-symbols';
 import { useRunsFilters } from './hooks/use-runs-filters';
 import { useRunsSelection } from './hooks/use-runs-selection';
+import { useRunsSummary } from './hooks/use-runs-summary';
+import { useUnitSymbols } from './hooks/use-unit-symbols';
 import { exportRuns } from './lib/export';
+import { type MetricColumn, metricColumnKey } from './lib/metric-columns';
 import { FOOTER_CONTROLS_WIDTH } from './lib/narrow-container';
 import { DEFAULT_RUNS_SORT } from './lib/run-sort';
-import { MAX_SUMMARY_COLUMNS } from '@/lib/validation/runs.schema';
-import { countLabel } from '@/lib/count-label';
-import { type MetricColumn, metricColumnKey } from './lib/metric-columns';
-import { buildSummaryColumns } from './lib/summary-columns';
 import { ARCHIVE_DENIED, runWriteErrorMessage } from './lib/run-write';
+import { buildSummaryColumns } from './lib/summary-columns';
 import { permitsWorkspaceWrite } from './lib/workspace-role';
 import type { GroupingOption, RunsDensity, RunView } from './types';
 
@@ -239,10 +243,14 @@ function RunsViewContent() {
     }
   }, [correctPage, discoveryParams, matchesNothing, offset]);
 
-  useEffect(() => {
-    void loadData();
-    return () => requestControllerRef.current?.abort();
+  const reload = useCallback(() => {
+    loadData().catch((failure: unknown) => setError(getApiErrorMessage(failure)));
   }, [loadData]);
+
+  useEffect(() => {
+    reload();
+    return () => requestControllerRef.current?.abort();
+  }, [reload]);
 
   useEffect(() => () => exportControllerRef.current?.abort(), []);
 
@@ -283,7 +291,7 @@ function RunsViewContent() {
     [openCompare, selectedRunIds]
   );
 
-  const handleExport = async () => {
+  const exportRunsCsv = async () => {
     if (selectionCount > 0) {
       try {
         await exportRuns(selectedRuns, { format: 'csv' });
@@ -327,6 +335,12 @@ function RunsViewContent() {
     }
   };
 
+  const handleExport = () => {
+    exportRunsCsv().catch((failure: unknown) =>
+      toast.error(`Could not export runs: ${getErrorMessage(failure)}`)
+    );
+  };
+
   const { isSwitching, principal, selectWorkspace } = useCurrentUser();
   // Advisory only: a 403 the gate misses still reaches the summary toast.
   const canArchive = permitsWorkspaceWrite(principal?.active_workspace?.role, 'admin');
@@ -364,7 +378,9 @@ function RunsViewContent() {
         const clauses = [...byReason].map(
           ([failureReason, names]) => `${failureReason} (${nameList(names)})`
         );
-        toast.error(`Archived ${archived} of ${countLabel(selectedRuns.length, 'run')}. ${clauses.join(' ')}`);
+        toast.error(
+          `Archived ${archived} of ${countLabel(selectedRuns.length, 'run')}. ${clauses.join(' ')}`
+        );
       } else {
         toast.success(`Archived ${countLabel(archived, 'run')}.`);
       }
@@ -506,10 +522,8 @@ function RunsViewContent() {
                     ·
                   </span>
                   <span>
-                    <span className="font-mono tabular-nums">
-                      {formatCount(total)}
-                    </span>{' '}
-                    match these filters
+                    <span className="font-mono tabular-nums">{formatCount(total)}</span> match these
+                    filters
                   </span>
                 </>
               ) : null}
@@ -525,7 +539,7 @@ function RunsViewContent() {
           <AlertDescription className="flex-1">
             {hasLoaded ? `Could not refresh the list: ${error}` : `Could not load runs: ${error}`}
           </AlertDescription>
-          <Button variant="outline" size="sm" onClick={loadData}>
+          <Button variant="outline" size="sm" onClick={reload}>
             Retry
           </Button>
         </Alert>
@@ -536,7 +550,7 @@ function RunsViewContent() {
           <AlertDescription className="flex-1">
             {`Could not load filters: ${facetsError}`}
           </AlertDescription>
-          <Button variant="outline" size="sm" onClick={loadData}>
+          <Button variant="outline" size="sm" onClick={reload}>
             Retry
           </Button>
         </Alert>
@@ -589,7 +603,12 @@ function RunsViewContent() {
             onOpenChange={setArchiveOpen}
             runs={selectedRuns}
             archiving={archiving}
-            onConfirm={archiveSelected}
+            onConfirm={(reason) => {
+              archiveSelected(reason).catch((failure: unknown) => {
+                setArchiving(false);
+                toast.error(getApiErrorMessage(failure));
+              });
+            }}
           />
 
           {/* min-h-0: without it the flex item's automatic minimum is its content height and the

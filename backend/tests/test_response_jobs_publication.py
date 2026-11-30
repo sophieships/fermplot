@@ -94,8 +94,7 @@ def test_real_retained_execution_publishes_job_pointer_and_history_atomically(
             execution.input_manifest_id,
         )
         assert (
-            pointer.plan_registration_id == study.registration_id
-            and pointer.run_data_revision == 0
+            pointer.plan_registration_id == study.registration_id and pointer.run_data_revision == 0
         )
         assert before <= pointer.published_at <= job.finished_at <= after
         audits = (
@@ -171,8 +170,13 @@ def test_a_deadline_that_passes_after_the_fence_publishes_nothing(retained_study
 def _lose_lease(study, backdate_row, *, superseded):
     """Let the claim's lease lapse and the reaper requeue the job; a successor may claim it."""
     backdate_row(
-        "jobs", study.job_id, timedelta(seconds=121),
-        "claimed_at", "lease_expires_at", "sql_deadline_at", "wall_deadline_at",
+        "jobs",
+        study.job_id,
+        timedelta(seconds=121),
+        "claimed_at",
+        "lease_expires_at",
+        "sql_deadline_at",
+        "wall_deadline_at",
     )
     assert transact(study.engine, job_queue.reap) == 1
     return claim_response(study.engine, owner="successor") if superseded else None
@@ -219,8 +223,9 @@ def test_a_claim_that_lost_its_lease_publishes_nothing(
     execution_id = published.job["result"]["analysis_run_id"]
     assert published.job["state"] == "succeeded" and published.job["attempt_count"] == 2
     assert published.executions == [execution_id]
-    assert [(entry["analysis_run_id"], entry["publication"])
-            for entry in published.history["entries"]] == [(execution_id, {"freshness_reasons": []})]
+    assert [
+        (entry["analysis_run_id"], entry["publication"]) for entry in published.history["entries"]
+    ] == [(execution_id, {"freshness_reasons": []})]
     assert published.cell["analysis_run_id"] == execution_id
 
 

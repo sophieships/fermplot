@@ -7,8 +7,8 @@ import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
 import { formatDate } from '@/lib/format-timestamp';
 import type { MeasurementCategory, Metric } from '@/lib/validation/metrics.schema';
-import { QUANTITY_KIND_LABELS } from '../lib/quantity-kinds';
 import { useMetricDetail } from '../hooks/use-metric-detail';
+import { QUANTITY_KIND_LABELS } from '../lib/quantity-kinds';
 
 interface MetricDetailPanelProps {
   metricCode: string;
@@ -150,10 +150,10 @@ export function MetricDetailPanel({
               <dd className="font-mono font-medium">{metric.species}</dd>
             </div>
           )}
-          {metric.molar_mass != null && (
+          {metric.reported_as && (
             <div>
-              <dt className="text-muted-foreground">Molar mass</dt>
-              <dd className="font-medium">{metric.molar_mass} g/mol</dd>
+              <dt className="text-muted-foreground">Reported as</dt>
+              <dd className="font-mono font-medium">{metric.reported_as}</dd>
             </div>
           )}
           {(metric.validation_min != null || metric.validation_max != null) && (

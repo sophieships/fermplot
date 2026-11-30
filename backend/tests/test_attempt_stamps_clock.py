@@ -23,6 +23,7 @@ from tests.response_fixtures import responses as responses
 
 pytestmark = [pytest.mark.core, pytest.mark.integration]
 
+
 def _queued_request(study) -> UUID:
     artifact_id = _created_artifact(study, _timeseries_spec(study))
     accepted = _async_refresh(study, artifact_id)

@@ -4,13 +4,12 @@ from __future__ import annotations
 
 import pytest
 
-from tests.synth_runtime_budget import within_runtime_budget
-
 from scripts.synth_data.models import RunRecipe
 from scripts.synth_data.organisms.pichia_methanol import (
     DEFAULTS,
     simulate_clean,
 )
+from tests.synth_runtime_budget import within_runtime_budget
 
 pytestmark = pytest.mark.synth
 

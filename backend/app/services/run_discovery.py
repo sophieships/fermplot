@@ -4,12 +4,19 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal
 from uuid import UUID
 
+from pydantic import JsonValue
 from sqlalchemy import (
+    CTE,
     BigInteger,
+    ColumnElement,
     Float,
     Numeric,
+    Row,
+    Select,
+    SQLColumnExpression,
     String,
     and_,
     case,
@@ -24,14 +31,16 @@ from sqlalchemy import (
     type_coerce,
 )
 from sqlalchemy.dialects.postgresql import JSON, JSONB, JSONPATH
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Query, Session
+from sqlalchemy.sql.elements import Case, TypeCoerce
+from sqlalchemy.types import TypeEngine
 
 from app.core.authorization import scope_workspace_query
 from app.core.duplicate_timestamps import DUPLICATE_TIME_DETAIL_LIMIT
 from app.core.elapsed import InvalidRunFilter, parse_day_bound
 from app.core.listing import escape_like
 from app.core.run_status import ARCHIVED_RUN_STATUS, RunStatus
-from app.models.domain import DataSource, Experiment, IngestionJob, Run
+from app.models.domain import DataSource, Experiment, IngestionJob, Organism, Run
 from app.schemas.auth import Principal
 from app.schemas.runs import (
     MAX_SEED,
@@ -47,7 +56,6 @@ from app.services.flagged_channel_points import holds_flagged_point
 DISCOVERY_STRING_FIELDS = (
     "program",
     "site",
-    "organism",
     "product",
     "model_key",
     "operation_mode",
@@ -57,6 +65,7 @@ DISCOVERY_STRING_FIELDS = (
 DISCOVERY_FACET_FIELDS = (
     *DISCOVERY_STRING_FIELDS[:2],
     "scale_l",
+    "organism",
     *DISCOVERY_STRING_FIELDS[2:],
     "seed",
     "tags",
@@ -164,13 +173,19 @@ def validate_run_discovery_filters(
     )
 
 
-def _metadata_value(metadata, field: str):
+def _metadata_value(
+    metadata: SQLColumnExpression[JsonValue],
+    field: str,
+) -> TypeCoerce[JsonValue]:
     # Read as JSON so the key renders as `->`: the runs metadata indexes are built on the
     # arrow form, and the planner does not match the JSONB subscript form to them.
     return type_coerce(type_coerce(metadata, JSON)[field], JSONB)
 
 
-def _metadata_text_expression(metadata, field: str):
+def _metadata_text_expression(
+    metadata: SQLColumnExpression[JsonValue],
+    field: str,
+) -> Case[str | None]:
     text_value = metadata[field].astext
     return case(
         (
@@ -184,11 +199,15 @@ def _metadata_text_expression(metadata, field: str):
     )
 
 
-def _metadata_text(field: str):
+def _metadata_text(field: str) -> Case[str | None]:
     return _metadata_text_expression(Run.run_metadata, field)
 
 
-def _metadata_number_expression(metadata, field: str, numeric_type):
+def _metadata_number_expression[Number: int | float | Decimal](
+    metadata: SQLColumnExpression[JsonValue],
+    field: str,
+    numeric_type: type[TypeEngine[Number]],
+) -> Case[Number | None]:
     text_value = metadata[field].astext
     valid = func.jsonb_typeof(_metadata_value(metadata, field)) == "number"
     if field == "scale_l":
@@ -213,11 +232,14 @@ def _metadata_number_expression(metadata, field: str, numeric_type):
     )
 
 
-def _metadata_number(field: str, numeric_type):
+def _metadata_number[Number: int | float | Decimal](
+    field: str,
+    numeric_type: type[TypeEngine[Number]],
+) -> Case[Number | None]:
     return _metadata_number_expression(Run.run_metadata, field, numeric_type)
 
 
-def _valid_string_array(value):
+def _valid_string_array(value: SQLColumnExpression[JsonValue]) -> ColumnElement[bool]:
     return and_(
         func.jsonb_typeof(value) == "array",
         not_(
@@ -232,7 +254,7 @@ def _valid_string_array(value):
     )
 
 
-def _metadata_tags_expression(metadata):
+def _metadata_tags_expression(metadata: SQLColumnExpression[JsonValue]) -> Case[list[str] | None]:
     tags = metadata["tags"]
     return case(
         (_valid_string_array(tags), tags),
@@ -240,11 +262,14 @@ def _metadata_tags_expression(metadata):
     )
 
 
-def _metadata_tags():
+def _metadata_tags() -> Case[list[str] | None]:
     return _metadata_tags_expression(Run.run_metadata)
 
 
-def apply_run_discovery_filters(query, filters: RunDiscoveryFilters):
+def apply_run_discovery_filters[Statement: Query[object] | Select[tuple[object, ...]]](
+    query: Statement,
+    filters: RunDiscoveryFilters,
+) -> Statement:
     """Narrow a run query to the runs the filters select."""
     if filters.ids:
         query = query.filter(Run.id.in_(filters.ids))
@@ -271,6 +296,13 @@ def apply_run_discovery_filters(query, filters: RunDiscoveryFilters):
         value = getattr(filters, field)
         if value is not None:
             query = query.filter(_metadata_text(field) == value)
+    if filters.organism is not None:
+        query = query.filter(
+            Run.organism_code
+            == select(Organism.code)
+            .where(Organism.scientific_name == filters.organism)
+            .scalar_subquery()
+        )
     if filters.seed is not None:
         query = query.filter(_metadata_number("seed", BigInteger) == filters.seed)
     if filters.scale_l_min is not None:
@@ -318,38 +350,50 @@ def run_sort_criteria(sort: RunSortField, order: RunSortOrder) -> list:
     return [nullslast(directed), Run.id.desc()]
 
 
-def run_summary_query(db: Session):
+def run_summary_query(db: Session) -> Query[Row[tuple[object, ...]]]:
     """Run-list rows with validated JSONB metadata fields and the experiment's name."""
-    return db.query(
-        Run.id.label("id"),
-        Run.name.label("name"),
-        Run.status.label("status"),
-        Run.data_revision.label("data_revision"),
-        Run.timezone.label("timezone"),
-        Run.origin_ts_utc.label("origin_ts_utc"),
-        Run.origin_kind.label("origin_kind"),
-        Run.run_start_ts_utc.label("run_start_ts_utc"),
-        Run.run_end_ts_utc.label("run_end_ts_utc"),
-        Run.duration_hours.label("duration_hours"),
-        Run.created_at.label("created_at"),
-        Run.experiment_id.label("experiment_id"),
-        *(_metadata_text(field).label(field) for field in DISCOVERY_STRING_FIELDS),
-        _metadata_number("scale_l", Float).label("scale_l"),
-        _metadata_number("seed", BigInteger).label("seed"),
-        _metadata_tags().label("tags"),
-        Experiment.name.label("experiment_name"),
-    ).outerjoin(Experiment, Experiment.id == Run.experiment_id)
+    return (
+        db.query(
+            Run.id.label("id"),
+            Run.name.label("name"),
+            Run.status.label("status"),
+            Run.data_revision.label("data_revision"),
+            Run.timezone.label("timezone"),
+            Run.origin_ts_utc.label("origin_ts_utc"),
+            Run.origin_kind.label("origin_kind"),
+            Run.run_start_ts_utc.label("run_start_ts_utc"),
+            Run.run_end_ts_utc.label("run_end_ts_utc"),
+            Run.duration_hours.label("duration_hours"),
+            Run.created_at.label("created_at"),
+            Run.experiment_id.label("experiment_id"),
+            *(_metadata_text(field).label(field) for field in DISCOVERY_STRING_FIELDS),
+            Organism.scientific_name.label("organism"),
+            _metadata_number("scale_l", Float).label("scale_l"),
+            _metadata_number("seed", BigInteger).label("seed"),
+            _metadata_tags().label("tags"),
+            Experiment.name.label("experiment_name"),
+        )
+        .outerjoin(Experiment, Experiment.id == Run.experiment_id)
+        .outerjoin(Organism, Organism.code == Run.organism_code)
+    )
 
 
-def facet_statements(filtered_runs):
+type _FacetStatement = (
+    Select[tuple[str, str, int, bool]] | Select[tuple[str, str | None, int, bool]]
+)
+
+
+def facet_statements(filtered_runs: CTE) -> list[_FacetStatement]:
     """One grouped count and one missing count per facet field over the filtered runs."""
     statements = []
     metadata = filtered_runs.c.metadata
-    for field in (*DISCOVERY_STRING_FIELDS[:2], "scale_l", *DISCOVERY_STRING_FIELDS[2:], "seed"):
+    for field in DISCOVERY_FACET_FIELDS[:-1]:
         if field == "scale_l":
             grouped_value = _metadata_number_expression(metadata, field, Numeric)
         elif field == "seed":
             grouped_value = _metadata_number_expression(metadata, field, BigInteger)
+        elif field == "organism":
+            grouped_value = filtered_runs.c.organism
         else:
             grouped_value = _metadata_text_expression(metadata, field)
         value = cast(grouped_value, String)

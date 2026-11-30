@@ -6,7 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from app.core.study_limits import PLANNING_LIMITS
-from app.schemas.common import CommandReceiptRead, Revision
+from app.schemas.common import CommandReceiptRead, ResponseModel, Revision
 from app.schemas.experiment_lifecycle import Reason
 from app.schemas.experiment_membership import ExecutionBinding
 
@@ -38,7 +38,7 @@ class MoveExperimentReference(BaseModel):
     context_revision: Revision
 
 
-class MoveResultRead(BaseModel):
+class MoveResultRead(ResponseModel):
     """Stable multi-parent result references in deterministic UUID order."""
 
     kind: Literal["experiment_move"] = "experiment_move"
