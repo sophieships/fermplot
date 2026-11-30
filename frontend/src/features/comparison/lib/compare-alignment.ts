@@ -1,7 +1,5 @@
 import { clockLabel } from '@/components/charts/metric-panel-option';
-import { frameAxisName } from '@/lib/series-identity';
 import type { RunComparisonRequest } from '@/lib/validation/runs.schema';
-import type { CohortPanel } from './compare-cohort';
 
 export type CompareAlignment = 'inoculation' | 'induction' | 'clock';
 
@@ -55,10 +53,4 @@ export function alignmentWindowLabel(
     return `${clockLabel(xDomain[0], 0)} – ${clockLabel(xDomain[1], 0)}`;
   }
   return `${Math.round(xDomain[0])}–${Math.round(xDomain[1])} h`;
-}
-
-/** The x-axis title for a panel: the frame its series came back in. */
-export function cohortPanelXAxisName(panel: CohortPanel | undefined): string | undefined {
-  const view = panel?.series[0]?.descriptor.view;
-  return view ? frameAxisName(view.frame, view.anchor_event_type) : undefined;
 }

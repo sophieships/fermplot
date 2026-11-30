@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useSelectedMetrics } from '@/hooks/use-metric-search';
+import { METHOD_LABELS } from '@/lib/response-method-labels';
 import type { DesignCatalogUnit } from '@/lib/validation/experiment-design.schema';
 import {
   type EventSelection,
@@ -17,7 +18,6 @@ import {
 import { designSelectClass } from '../lib/design-utils';
 import {
   EVENT_SELECTION_LABELS,
-  METHOD_LABELS,
   type MetricChoice,
   rateChoiceMatches,
   SOURCE_LABELS,

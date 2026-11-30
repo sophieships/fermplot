@@ -381,8 +381,8 @@ A reprocess whose new generation holds no curated reading replaces nothing and r
 nothing. It stops before the replay lock with a coded permanent input error, and the whole
 attempt rolls back (`_require_curated_generation`, `services/ingestion_pipeline.py`). The
 prior generation, its curations and their targets stay as they were. Replay neither
-replays nor orphans them. `docs/contracts/ingestion-worker.md`, "Empty replacement
-amendment (2026-09-04)", gives the codes and the state after the rollback.
+replays nor orphans them. [Empty generation](ingestion-worker.md#empty-generation) gives
+the codes and the state after the rollback.
 
 ### Crash boundary
 

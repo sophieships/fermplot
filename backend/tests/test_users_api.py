@@ -120,6 +120,19 @@ def test_assign_membership_rejects_a_role_outside_the_ladder(users_client: TestC
     assert response.status_code == 422
 
 
+@pytest.mark.parametrize("flag", [0, 1, "false", "true"])
+def test_an_account_flag_that_is_not_a_boolean_changes_nothing(
+    users_client: TestClient, flag: object
+):
+    user = make_user()
+    _as_admin(FakeIdentityDB(users=[user]))
+
+    response = users_client.patch(f"/api/users/{user.id}", json={"is_active": flag})
+
+    assert response.status_code == 422
+    assert user.is_active is True
+
+
 @pytest.mark.parametrize(
     "request_kwargs",
     [

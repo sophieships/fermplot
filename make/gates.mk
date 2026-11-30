@@ -23,6 +23,22 @@ ifndef GITHUB_ACTIONS
 ci-pr: gates
 endif
 
+CI_UNIT_FALLBACK_WORKERS ?= 3
+unexport CI_UNIT_FALLBACK
+ifeq ($(CI_UNIT_FALLBACK),1)
+test-unit:
+	$(MAKE) ci-backend-unit CI_UNIT_FALLBACK=0 CI_UNIT_WORKERS="$(CI_UNIT_FALLBACK_WORKERS)" CORE_ONLY_TEST_PATHS=
+ifneq ($(filter tests/test_synth_%,$(TEST_PATHS)),)
+	$(MAKE) test-unit CI_UNIT_FALLBACK=0 CI_UNIT_WORKERS="$(CI_UNIT_FALLBACK_WORKERS)" TEST_PATHS="$(filter tests/test_synth_%,$(TEST_PATHS))"
+endif
+else
+# pytest exits 5 when the selected files contain only deselected cases.
+test-unit:
+	@test -n "$(TEST_PATHS)" || { echo "test-unit requires TEST_PATHS" >&2; exit 1; }
+	$(BACKEND_SYNC)
+	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 RATE_LIMIT_DATA=2/minute uv run pytest $(UNIT_PYTEST_ARGS) $(TEST_PATHS) -m "not integration and not performance" || [ $$? -eq 5 ]
+endif
+
 # knip counts an import of the gitignored generated API types as unresolved until they exist.
 metrics-ratchet:
 	cd frontend && bun run generate:api-types
@@ -30,6 +46,7 @@ metrics-ratchet:
 
 metrics-baseline:
 	cd frontend && bun run generate:api-types
+	cd frontend && bun run lint:feature-imports --prune
 	$(REPO_GATES) metrics tighten
 
 golden-openapi:

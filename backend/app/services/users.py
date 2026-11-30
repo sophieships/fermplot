@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import text, update
+from sqlalchemy import select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -135,9 +135,10 @@ def _profiles(db: Session, users: list[User]) -> list[UserProfile]:
 
     memberships: dict[UUID, list[MembershipProfile]] = {user.id: [] for user in users}
     for membership in db.query(WorkspaceMembership).all():
-        if membership.user_id not in wanted:
+        user_id = membership.user_id
+        if user_id is None or user_id not in wanted:
             continue
-        memberships[membership.user_id].append(
+        memberships[user_id].append(
             MembershipProfile(
                 workspace=workspaces[membership.workspace_id],
                 role_name=role_names[membership.role_id],
@@ -305,16 +306,17 @@ def update_user(
     """
     # Global-role lock precedes User, then UserSession: concurrent deactivations must
     # count administrators only after the preceding deactivation commits.
+    admin_role_id = None
     if is_active is False:
-        admin_role = (
-            db.query(Role).filter(Role.name == "admin").populate_existing().with_for_update().one()
-        )
+        admin_role_id = db.execute(
+            select(Role.id).where(Role.name == "admin").with_for_update()
+        ).scalar_one()
     user = lock_existing_user(db, user_id)
     before = user_snapshot(user)
-    if is_active is False and user.is_active and user.password_hash is not None:
+    if admin_role_id is not None and user.is_active and user.password_hash is not None:
         admin_ids = {
             assignment.user_id
-            for assignment in db.query(UserRole).filter(UserRole.role_id == admin_role.id).all()
+            for assignment in db.query(UserRole).filter(UserRole.role_id == admin_role_id).all()
         }
         if user.id in admin_ids:
             other_admin = (

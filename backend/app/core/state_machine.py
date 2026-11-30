@@ -60,7 +60,7 @@ class StateMachine:
             if source not in self.states or target not in self.states or source == target:
                 raise ValueError(f"{self.name} declares an invalid move {source} -> {target}")
 
-    def move(self, source: str, target: str) -> Move | None:
+    def move(self, source: object, target: object) -> Move | None:
         """Return the declared move from ``source`` to ``target``, or None."""
         return next(
             (move for move in self.moves if (move.source, move.target) == (source, target)),
@@ -71,7 +71,7 @@ class StateMachine:
 class MoveRefused(Refusal):
     """A move the declaration does not list, or one its actor may not make."""
 
-    def __init__(self, machine: StateMachine, source: str, target: str) -> None:
+    def __init__(self, machine: StateMachine, source: object, target: object) -> None:
         super().__init__(
             RefusalKind.CONFLICT,
             f"{machine.name}_move_refused",
@@ -121,7 +121,7 @@ def transition(
         ValueError: ``values`` lacks a column the move's caller chooses.
     """
     move = _declared_move(machine, source, target, actor, values)
-    entity = column.class_
+    entity = column.parent.mapper.class_
     companions = {name: compute(entity) for name, compute in move.sets.items()}
     written = (*companions, *sorted(move.chosen))
     statement = (
@@ -157,7 +157,7 @@ def move_locked(
     """
     source = getattr(row, column.key)
     move = _declared_move(machine, source, target, actor, values)
-    entity = column.class_
+    entity = column.parent.mapper.class_
     for name, value in {
         **values,
         column.key: target,

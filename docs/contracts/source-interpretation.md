@@ -143,8 +143,8 @@ fails the job under the rule's code, naming the row, column and cell text
 - Each other column belongs to the nearest time column on its left. A column holding
   any non-blank cell with no time column on its left is `csv_column_before_time`; an
   entirely blank column is ignored.
-- A value cell reads under the numeric cell rule (`ingestion-worker.md`, #1344). A
-  missing cell carries no reading; a cell that is not a number is
+- A value cell reads under the numeric cell rule (`ingestion-worker.md`,
+  "Numeric cells"). A missing cell carries no reading; a cell that is not a number is
   `value_not_numeric`, and a non-finite one `non_finite_value`.
 - A `Time (h)` cell is a plain decimal number of hours. A cell that is not one,
   including `HH:MM:SS` and a units row's `h`, is `time_not_numeric`. A `Timestamp`
@@ -361,19 +361,15 @@ upload requests an anchor, so both read `frame: run_relative` with no
 `anchor_event_type`; every observed value, count, unit and flag the oracle pinned
 before is unchanged.
 
-## Unit resolution amendment (2026-09-04)
+## Channel units
 
-A column header's parenthetical unit text is interpreted by one service, not by
-the parser: `docs/contracts/metric-identity.md`, "Unit resolution delivery
-amendment (2026-09-04)". A symbol that matches no unit and no alias is an
-`explicit_unresolved` column, and a symbol that resolves to a unit on another
-dimension than the metric's canonical unit is an `incompatible` one. Ingestion stages
-and normalizes both kinds of column without converting their values. The normalized
-metadata stores the reported token for an unresolved unit and the resolved source
-unit's symbol for an incompatible unit. The [`unit_unresolved` warning](run-data.md#warnings)
-reports the token from the header and the reason in both cases. Ingestion leaves
-these readings out of curated data until a technician names the unit through the
-metric-mapping API.
+[Unit resolution](metric-identity.md#unit-resolution) defines how ingestion resolves
+the file's unit text. When normalization uses a
+[profile metric rule](metric-identity.md#channel-rules), a conflicting unit refuses
+the file with `layout_unit_conflict`. When ingestion accepts a file, unresolved or
+incompatible units can produce a
+[`unit_unresolved` warning](run-data.md#warnings).
+The affected readings stay out of curated data.
 
 ## Acquisition identity
 

@@ -2,14 +2,11 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef } from 'react';
-import { apiTokensAPI } from '@/lib/api/endpoints/api-tokens';
+import { apiTokensAPI, type DelegatedCredentialCreated } from '@/lib/api/endpoints/api-tokens';
 import { isAPIError, isValidationError } from '@/lib/api/errors';
 import { newIdempotencyKey } from '@/lib/api/idempotency';
 import { SHARED_REFUSALS } from '@/lib/api/problem';
-import type {
-  DelegatedCredentialCreate,
-  DelegatedCredentialCreated,
-} from '@/lib/validation/delegated-credentials.schema';
+import type { DelegatedCredentialCreate } from '@/lib/validation/delegated-credentials.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 export const AGENT_CREDENTIALS_KEY = 'agent-credentials';

@@ -1,4 +1,4 @@
-import type { Principal, WorkspaceAccess } from '@/lib/validation/auth.schema';
+import type { Principal, WorkspaceAccess } from '@/lib/api/endpoints/auth';
 
 /** Null when the principal holds no membership in the example workspace, and when it is already active. */
 export function switchableDemoWorkspace(principal: Principal | null): WorkspaceAccess | null {

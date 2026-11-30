@@ -32,6 +32,7 @@ from sqlalchemy.sql.functions import Function
 
 from app.core.authorization import workspace_not_found
 from app.core.elapsed import elapsed_hours
+from app.core.record_producers import OriginKind
 from app.models.domain import (
     Acquisition,
     AssayResult,
@@ -305,7 +306,7 @@ def select_acquisition(
 
 def resolve_window(
     db: Session,
-    run: Row[tuple[UUID, int, datetime | None, str | None]],
+    run: Row[tuple[UUID, int, datetime | None, OriginKind | None]],
     acquisition: AcquisitionRead | None,
     spec: ScientificSpecV1,
 ) -> RetainedWindow:

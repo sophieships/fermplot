@@ -264,12 +264,15 @@ warning returns an empty list.
   covers a unit of another dimension than the metric (`incompatible`).
 - Ingestion never curates the readings of such a column, so the plot cannot show them.
   The warning tells the scientist that they exist.
+- [Unit resolution](metric-identity.md#unit-resolution) gives the rules that apply
+  before curation.
 - The first two codes come from the step summaries of the newest completed ingestion
   job of each source. A reading without such a job adds nothing.
 - Their query does not scan measurement points. The request filters and reduction
   do not change these warnings.
 - `unit_mismatch` depends on the request. The response returns each stored unit as its
   own series and converts no value.
+- `unit_mismatch` lists a series with no unit as `null` in `units`.
 
 ## Acquisition series
 
@@ -636,6 +639,16 @@ Chips, panels, the panel export and the overlay take their colors from one assig
 `seriesColorSlots`. Each plotted series takes its position in the panel order of the
 run. A chip takes the color of the first series of its metric. The overlay legend lists
 each plotted series or marker group.
+
+## Run charts
+
+The Data tab of a run groups series by coordinate view in both Panels and Overlay.
+
+- Panels shows each selected series or manual assay marker group in its own panel.
+- Within each coordinate view, Overlay uses the first two unit groups in its series
+  order, with one y-axis for each group. The unit ID and symbol in the series
+  descriptor identify the group.
+- Overlay names the remaining series. Panels shows them.
 
 ## Analysis runs
 
