@@ -2,9 +2,9 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
-import { boundedStatusRetry, TERMINAL_JOB_STATUSES } from '@/features/upload/ingestion-polling';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { isAccessRefusal } from '@/lib/api/errors';
+import { boundedStatusRetry, TERMINAL_JOB_STATUSES } from '@/lib/ingestion-polling';
 import type { RunIngestionHistoryResponse } from '@/lib/validation/ingestion.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { runKeys } from '../lib/query-keys';

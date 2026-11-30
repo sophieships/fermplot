@@ -1,6 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { accessRequestsAPI } from '@/lib/api/endpoints/access-requests';
-import type { AccessRequestStatus } from '@/lib/validation/access-request.schema';
+import { type AccessRequestStatus, accessRequestsAPI } from '@/lib/api/endpoints/access-requests';
 
 export const accessRequestKeys = {
   all: () => ['access-requests'] as const,

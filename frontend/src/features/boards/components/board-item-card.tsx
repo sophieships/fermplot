@@ -4,13 +4,13 @@ import { OptionSelect } from '@/components/option-select';
 import { Badge, StatusMetaBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { freshnessBadges, KIND_LABELS } from '@/features/artifacts/lib/artifact-display';
-import { designTextareaClass } from '@/features/experiments/lib/design-utils';
 import { Link } from '@/lib/navigation';
 import {
   DEFAULT_RENDER_TIME_ZONE,
   EVIDENCE_CHART_HEIGHT_PX,
   type EvidenceRenderOptions,
 } from '@/lib/render/artifact-rendering';
+import { textareaClass } from '@/lib/textarea-class';
 import { cn } from '@/lib/utils';
 import {
   type ArtifactMaterializationRead,
@@ -148,7 +148,7 @@ function CaptionField({
     <label className={cn('block text-sm', className)}>
       <span className="text-muted-foreground mb-1 block text-xs">Caption</span>
       <textarea
-        className={designTextareaClass}
+        className={textareaClass}
         rows={2}
         disabled={disabled}
         value={item.caption}

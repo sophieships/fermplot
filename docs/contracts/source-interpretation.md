@@ -82,13 +82,14 @@ Decided 2026-08-30, adopting the 2026-08-29 external audit recommendation.
 
 ## Value-fidelity oracle
 
-Decided 2026-09-02.
-
-`docs/contracts/fixtures/value-fidelity/` is the value-fidelity oracle for
-timestamp interpretation and the `time_hours` origin. Regenerating
-`expected.json` is a deliberate contract change and the commit message must cite
-a dated amendment to this contract, `docs/contracts/run-data.md`, or
-`docs/contracts/measurement-rw.md` that authorizes the changed expectation.
+The [value-fidelity oracle](fixtures/value-fidelity/README.md) covers timestamp
+interpretation and the `time_hours` origin. For every change to the expectations,
+regenerate `expected.json` with the checked-in generator. It runs both CSVs through
+the upload endpoint and ingestion worker. Set `TEST_DATABASE_URL` and
+`TEST_MIGRATION_DATABASE_URL` explicitly to the same disposable test database.
+When a commit changes `expected.json`, its commit message names the contract section
+that requires the new expectations. That section belongs to this contract,
+[Run data](run-data.md), or [Measurement read/write](measurement-rw.md).
 
 ## Raw value text amendment (2026-09-02)
 
@@ -142,8 +143,8 @@ fails the job under the rule's code, naming the row, column and cell text
 - Each other column belongs to the nearest time column on its left. A column holding
   any non-blank cell with no time column on its left is `csv_column_before_time`; an
   entirely blank column is ignored.
-- A value cell reads under the numeric cell rule (`ingestion-worker.md`, #1344). A
-  missing cell carries no reading; a cell that is not a number is
+- A value cell reads under the numeric cell rule (`ingestion-worker.md`,
+  "Numeric cells"). A missing cell carries no reading; a cell that is not a number is
   `value_not_numeric`, and a non-finite one `non_finite_value`.
 - A `Time (h)` cell is a plain decimal number of hours. A cell that is not one,
   including `HH:MM:SS` and a units row's `h`, is `time_not_numeric`. A `Timestamp`
@@ -360,19 +361,15 @@ upload requests an anchor, so both read `frame: run_relative` with no
 `anchor_event_type`; every observed value, count, unit and flag the oracle pinned
 before is unchanged.
 
-## Unit resolution amendment (2026-09-04)
+## Channel units
 
-A column header's parenthetical unit text is interpreted by one service, not by
-the parser: `docs/contracts/metric-identity.md`, "Unit resolution delivery
-amendment (2026-09-04)". A symbol that matches no unit and no alias is an
-`explicit_unresolved` column, and a symbol that resolves to a unit on another
-dimension than the metric's canonical unit is an `incompatible` one. The rows of
-both are staged and normalized with the reported symbol intact, are never curated,
-and are reported as the `unit_unresolved` warning defined in
-`docs/contracts/run-data.md`, each with its reason. Unlike the duplicate-timestamp
-rejections above this is not a parse-time refusal of the file: the reading is real
-and only its unit is wrong, so the file is ingested and the column waits for a
-technician to name the unit through the metric-mapping API.
+[Unit resolution](metric-identity.md#unit-resolution) defines how ingestion resolves
+the file's unit text. When normalization uses a
+[profile metric rule](metric-identity.md#channel-rules), a conflicting unit refuses
+the file with `layout_unit_conflict`. When ingestion accepts a file, unresolved or
+incompatible units can produce a
+[`unit_unresolved` warning](run-data.md#unresolved-unit-warning-amendment-2026-09-04).
+The affected readings stay out of curated data.
 
 ## Acquisition identity
 

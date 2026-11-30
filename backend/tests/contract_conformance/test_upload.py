@@ -1,10 +1,12 @@
 """Golden-contract coverage for file uploads."""
 
+import json
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
 from hypothesis import given
+from schemathesis.specs.openapi import checks as openapi_checks
 
 from app.api.endpoints import upload as upload_endpoint
 from app.schemas.source_files import PREVIEW_BODY_BYTES
@@ -111,19 +113,12 @@ def test_upload(operation, series_study, upload_environment, ids, request):
         detail = response.json().get("detail")
         if not isinstance(detail, dict):
             return False
-        codes = (
-            {"invalid_upload_destination", "ambr_options_invalid", "ambr_timezone_required"}
-            if operation.path == "/api/upload"
-            else set()
+        return (
+            operation.path == "/api/upload"
+            and detail.get("code") == "invalid_upload_destination"
+            and isinstance(case.body, dict)
+            and "destination" in case.body
         )
-        if detail.get("code") not in codes or not isinstance(case.body, dict):
-            return False
-        code = detail["code"]
-        if code == "invalid_upload_destination":
-            return "destination" in case.body
-        if code == "ambr_timezone_required":
-            return case.body.get("file_kind") == "ambr250_station" and not case.body.get("timezone")
-        return "ambr_options" in case.body
 
     known = (("body-schema", known_extension), ("body-schema", known_body))
 
@@ -178,6 +173,30 @@ def test_pin_upload_refusals(upload_environment, body):
     check_case(
         operation.Case(body=body, media_type="multipart/form-data", headers=keyed({})),
         upload_environment,
+    )
+
+
+def test_pin_upload_station_channel_refusal(upload_environment, ambr_station_zip):
+    operation = next(op for op in OPERATIONS if op.path == "/api/upload")
+    form = {
+        "file_kind": "ambr250_station",
+        "timezone": "UTC",
+        "ambr_options": json.dumps({"channels": ["Temperature_SP (°C)"]}),
+    }
+    case = operation.Case(body=form, media_type="multipart/form-data", headers=keyed({}))
+    archive = ambr_station_zip().read_bytes()
+
+    response = upload_environment.post(
+        "/api/upload",
+        headers=case.headers,
+        files={"file": ("station.zip", archive, "application/zip")},
+        data=form,
+    )
+
+    case.validate_response(response, checks=[openapi_checks.response_schema_conformance])
+    assert (response.status_code, response.json()["detail"]["code"]) == (
+        422,
+        "ambr_channel_setpoint",
     )
 
 

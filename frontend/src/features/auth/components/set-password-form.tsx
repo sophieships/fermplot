@@ -12,9 +12,10 @@ import {
 } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import type { Principal } from '@/lib/api/endpoints/auth';
 import { isAPIError } from '@/lib/api/errors';
 import { Link, useRouter, useSearchParams } from '@/lib/navigation';
-import { MIN_PASSWORD_LENGTH, type Principal } from '@/lib/validation/auth.schema';
+import { MIN_PASSWORD_LENGTH } from '@/lib/validation/auth.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 export interface TokenPreview {

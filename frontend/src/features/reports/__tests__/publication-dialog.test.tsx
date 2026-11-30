@@ -9,13 +9,13 @@ import {
   narrativeMaterialization,
   versionedBoard,
 } from '@/features/boards/__tests__/board-test-fixtures';
+import { PublicationDialog } from '@/features/boards/components/publication-dialog';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { boardsAPI } from '@/lib/api/endpoints/boards';
 import { reportsAPI } from '@/lib/api/endpoints/reports';
 import { APIError, NetworkError } from '@/lib/api/errors';
 import { ArtifactDependencyReadSchema } from '@/lib/validation/artifacts.schema';
-import { PublicationDialog } from '../components/publication-dialog';
 import { publishReceipt } from './report-test-fixtures';
 
 vi.mock(

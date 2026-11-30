@@ -8,9 +8,8 @@ import { createTestQueryClient } from '@/__tests__/query-client';
 import { withTabStorage } from '@/__tests__/session-storage';
 import { toast } from '@/__tests__/toast-mock';
 import { apiClient } from '@/lib/api/client';
-import { authAPI } from '@/lib/api/endpoints/auth';
+import { authAPI, type Principal } from '@/lib/api/endpoints/auth';
 import { APIError } from '@/lib/api/errors';
-import type { Principal } from '@/lib/validation/auth.schema';
 import { AuthProvider, useCurrentUser } from '../auth-provider';
 
 vi.mock(

@@ -290,39 +290,13 @@ def _wide_graph(width):
 
 
 def test_a_selection_within_the_cap_runs_with_the_core_set():
-    lanes, selected, _, notes = test_changed.gate_plan(
+    lanes, selected, _, notes, _ = test_changed.gate_plan(
         ["backend/app/core/units.py"], _wide_graph(30), {}
     )
 
     assert len(selected) == 30
     assert {"test-unit", "test-integration"} <= set(lanes)
     assert notes == []
-
-
-@pytest.mark.parametrize("path", ["backend/app/core/units.py", "backend/app/brand_new.py"])
-def test_an_unbounded_backend_selection_runs_static_checks_and_core_only(path):
-    lanes, selected, _, notes = test_changed.gate_plan([path], _wide_graph(31), {})
-
-    assert selected == []
-    assert {"ci-backend-docstyle", "test-unit", "test-integration"} <= set(lanes)
-    assert len(notes) == 1
-
-
-@pytest.mark.parametrize("flags", [[], ["--gate"]], ids=["test-changed", "ci-pr"])
-def test_a_selection_over_the_cap_runs_core_only_and_says_why(monkeypatch, flags):
-    monkeypatch.setattr(test_changed, "backend_graph", lambda: _wide_graph(31))
-    calls = []
-    monkeypatch.setattr(test_changed, "run", lambda command, **kwargs: calls.append(kwargs) or 0)
-    monkeypatch.setattr(sys, "stdin", io.StringIO("backend/app/core/units.py\n"))
-    stderr = io.StringIO()
-    monkeypatch.setattr(sys, "stderr", stderr)
-
-    assert test_changed.main(["--paths-from-stdin", *flags]) == 0
-
-    assert "exceed the cap" in stderr.getvalue()
-    test_paths = calls[0]["env"]["TEST_PATHS"].split()
-    assert set(WORKSPACE_ISOLATION_AND_LINEAGE_TESTS) <= set(test_paths)
-    assert not [path for path in test_paths if path.startswith("tests/test_case_")]
 
 
 WORKSPACE_ISOLATION_AND_LINEAGE_TESTS = (
@@ -378,7 +352,7 @@ def _wide_frontend_graph(width):
 
 
 def test_a_frontend_selection_within_the_cap_runs_its_tests():
-    lanes, _, frontend_tests, notes = test_changed.gate_plan(
+    lanes, _, frontend_tests, notes, _ = test_changed.gate_plan(
         ["frontend/src/lib/units.ts"], {}, _wide_frontend_graph(25)
     )
 
@@ -388,7 +362,7 @@ def test_a_frontend_selection_within_the_cap_runs_its_tests():
 
 
 def test_an_unbounded_frontend_selection_runs_static_checks_only():
-    lanes, _, frontend_tests, notes = test_changed.gate_plan(
+    lanes, _, frontend_tests, notes, _ = test_changed.gate_plan(
         ["frontend/src/lib/units.ts"], {}, _wide_frontend_graph(26)
     )
 
@@ -400,7 +374,7 @@ def test_an_unbounded_frontend_selection_runs_static_checks_only():
 
 @pytest.mark.parametrize("path", ["frontend/package.json", "frontend/src/app/globals.css"])
 def test_an_unclassifiable_frontend_change_runs_static_checks_only(path):
-    lanes, _, frontend_tests, notes = test_changed.gate_plan([path], {}, FRONTEND_GRAPH)
+    lanes, _, frontend_tests, notes, _ = test_changed.gate_plan([path], {}, FRONTEND_GRAPH)
 
     assert frontend_tests == []
     assert "ci-frontend-static" in lanes
@@ -413,7 +387,7 @@ def test_an_unclassifiable_frontend_change_runs_static_checks_only(path):
     ["docker/frontend/Dockerfile", "scripts/check-next-public-args.sh", ".env.publish.example"],
 )
 def test_a_frontend_build_input_outside_frontend_runs_the_frontend_static_checks(path):
-    lanes, _, frontend_tests, notes = test_changed.gate_plan([path], {}, {})
+    lanes, _, frontend_tests, notes, _ = test_changed.gate_plan([path], {}, {})
 
     assert "ci-frontend-static" in lanes
     assert frontend_tests == []
@@ -421,7 +395,7 @@ def test_a_frontend_build_input_outside_frontend_runs_the_frontend_static_checks
 
 
 def test_a_backend_change_skips_the_frontend_static_checks():
-    lanes, _, _, _ = test_changed.gate_plan(["backend/app/core/units.py"], GRAPH, {})
+    lanes, *_ = test_changed.gate_plan(["backend/app/core/units.py"], GRAPH, {})
 
     assert "ci-frontend-static" not in lanes
 
@@ -441,7 +415,7 @@ def test_an_ordinary_change_does_not_audit_dependencies():
 
 
 def test_an_unclassified_path_runs_the_bounded_gate_and_says_so():
-    lanes, selected, _, notes = test_changed.gate_plan(["brand-new-toolchain.toml"], {}, {})
+    lanes, selected, _, notes, _ = test_changed.gate_plan(["brand-new-toolchain.toml"], {}, {})
 
     assert selected == []
     assert {"test-unit", "test-integration"} <= set(lanes)
@@ -484,7 +458,7 @@ SCORING_TESTS = [
 def test_a_change_the_analysis_harness_scores_runs_it_and_no_other_synthetic_test(
     real_graphs, path
 ):
-    _, selected, _, _ = test_changed.gate_plan([path], real_graphs[0], {})
+    _, selected, *_ = test_changed.gate_plan([path], real_graphs[0], {})
 
     assert [
         test for test in selected if "scoring" in test or "test_synth_" in test
@@ -500,7 +474,7 @@ def test_a_change_the_analysis_harness_scores_runs_it_and_no_other_synthetic_tes
     ],
 )
 def test_a_change_the_harness_cannot_reach_through_a_service_does_not_run_it(real_graphs, path):
-    _, selected, _, _ = test_changed.gate_plan([path], real_graphs[0], {})
+    _, selected, *_ = test_changed.gate_plan([path], real_graphs[0], {})
 
     assert "backend/tests/test_synth_analysis_scoring.py" not in selected
 

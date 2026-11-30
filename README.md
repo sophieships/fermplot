@@ -44,4 +44,4 @@ To run one service natively instead, see `backend/README.md` or `frontend/README
 
 ## License
 
-MIT, see `LICENSE`. Issues and questions go to the GitHub issue tracker.
+Apache-2.0, see `LICENSE` and `NOTICE`. Issues and questions go to the GitHub issue tracker.
