@@ -11,6 +11,7 @@ import {
 } from '@/lib/api/endpoints/experiment-responses';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { countLabel } from '@/lib/count-label';
+import { METHOD_LABELS } from '@/lib/response-method-labels';
 import type { DesignCatalogUnit } from '@/lib/validation/experiment-design.schema';
 import {
   AnalysisScaleSchema,
@@ -25,7 +26,6 @@ import { useResponseDefinitions } from '../hooks/use-response-definitions';
 import { useStudyCommand } from '../hooks/use-study-command';
 import { designReadOnlyReason } from '../lib/design-utils';
 import {
-  METHOD_LABELS,
   type MetricChoice,
   OBJECTIVE_LABELS,
   prepareResponses,

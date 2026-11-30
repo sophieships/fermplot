@@ -2,13 +2,10 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { responseDefinition, selectedMetricFixture } from '@/__tests__/fixtures/response';
 import { runAcquisitionPageFixture, runListItemFixture } from '@/__tests__/fixtures/run';
 import { navigation } from '@/__tests__/navigation-mock';
 import { chooseOption } from '@/__tests__/select-option';
-import {
-  responseDefinition,
-  selectedMetricFixture,
-} from '@/features/experiments/__tests__/response-fixtures';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { templatesAPI } from '@/lib/api/endpoints/boards';
 import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';

@@ -3,6 +3,7 @@ import { act, renderHook } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
+import { responseSaveReceipt as receipt, responseDefinition } from '@/__tests__/fixtures/response';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import type {
   experimentResponsesAPI,
@@ -11,7 +12,6 @@ import type {
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import type { ResponseBatch } from '@/lib/validation/experiment-responses.schema';
 import { useStudyCommand } from '../hooks/use-study-command';
-import { responseSaveReceipt as receipt, responseDefinition } from './response-fixtures';
 import { ids } from './study-results-fixtures';
 
 vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));

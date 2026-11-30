@@ -471,7 +471,7 @@ class IngestionPipeline:
             job.status = "failed"
             job.error_message = message
             job.error_detail = detail
-            demote_empty_ingestion_artifacts(self._db, job, message, ctx)
+            demote_empty_ingestion_artifacts(self._db, job, message, ctx, error_code=detail["code"])
         self._db.flush()
         log_event(
             self._db,
@@ -1423,8 +1423,7 @@ class IngestionPipeline:
         file_id = data_source.uploaded_file_id if data_source else None
 
         # A unit that did not resolve, and a unit on another dimension, never enter a
-        # canonical plot row (docs/contracts/metric-identity.md, "Unit resolution
-        # amendment (2026-08-30)").
+        # canonical plot row (docs/contracts/metric-identity.md, "Unit resolution").
         norm_rows: list[MeasurementNormalized] = (
             self._db.query(MeasurementNormalized)
             .filter(

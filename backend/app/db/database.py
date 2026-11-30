@@ -1,7 +1,7 @@
 """Database engine and session configuration."""
 
 import os
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
 from contextlib import contextmanager, nullcontext
 
 from psycopg.errors import LockNotAvailable, QueryCanceled
@@ -64,7 +64,7 @@ def get_db() -> Iterator[Session]:
 
 
 @contextmanager
-def scientific_read_session(bind: Engine | Connection) -> Iterator[Session]:
+def scientific_read_session(bind: Engine | Connection) -> Generator[Session]:
     """Build a complete scientific response in one short, read-only snapshot."""
     try:
         connection_context = bind.connect() if isinstance(bind, Engine) else nullcontext(bind)

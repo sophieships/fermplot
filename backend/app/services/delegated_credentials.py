@@ -26,6 +26,7 @@ from app.models.domain import (
     DelegatedCredentialRun,
     DelegatedCredentialScope,
     DelegatedCredentialUsage,
+    DelegatedResourceMode,
     Run,
     TargetType,
 )
@@ -33,6 +34,7 @@ from app.schemas.auth import Principal
 from app.schemas.delegated_credentials import (
     DelegatedCredentialCreate,
     DelegatedCredentialSummary,
+    DelegatedStatus,
 )
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
@@ -48,7 +50,7 @@ class DelegatedCredentialLimitReached(Refusal):
         super().__init__(RefusalKind.CONFLICT, "delegated_credential_limit_reached")
 
 
-def _status(db: Session, credential: DelegatedCredential) -> str:
+def _status(db: Session, credential: DelegatedCredential) -> DelegatedStatus:
     if delegated_credential_is_live(db, credential.id):
         return "active"
     return "revoked" if credential.revoked_at is not None else "expired"
@@ -82,7 +84,7 @@ def summarize(db: Session, credential: DelegatedCredential) -> DelegatedCredenti
         fingerprint=credential.fingerprint,
         workspace_id=credential.workspace_id,
         role_ceiling=credential.role_ceiling,
-        resource_mode=credential.resource_mode,
+        resource_mode=DelegatedResourceMode(credential.resource_mode).value,
         scopes=scopes,
         run_ids=run_ids,
         includes_future_study_runs=credential.resource_mode == "workspace",

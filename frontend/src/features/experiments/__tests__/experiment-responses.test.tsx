@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
+import { responseSaveReceipt as receipt } from '@/__tests__/fixtures/response';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
 import {
@@ -15,7 +16,6 @@ import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
 import { APIError, NetworkError } from '@/lib/api/errors';
 import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
 import { ExperimentResponses } from '../components/experiment-responses';
-import { responseSaveReceipt as receipt } from './response-fixtures';
 
 const access = vi.hoisted(() => ({ write: true }));
 vi.mock(

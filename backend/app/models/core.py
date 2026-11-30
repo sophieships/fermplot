@@ -123,7 +123,7 @@ class UnitResolutionState(StrEnum):
     ingestion policy's records of what was done with a resolution: a metric default was
     adopted because the source supplied no unit, and a resolved unit shares no base-unit
     root with the metric's canonical unit (``docs/contracts/metric-identity.md``, "Unit
-    resolution amendment (2026-08-30)" and its 2026-09-04 delivery amendment).
+    resolution").
     """
 
     ABSENT = "absent"
@@ -377,7 +377,7 @@ class UnitAlias(Base):
 
     The resolution service matches a supplied symbol against ``Unit.symbol`` and these
     aliases case-sensitively, so an alias is how a second spelling of a unit is admitted
-    (``docs/contracts/metric-identity.md``, "Unit resolution amendment (2026-08-30)").
+    (``docs/contracts/metric-identity.md``, "Unit resolution").
 
     Attributes:
         id: Primary key UUID, auto-generated.
@@ -686,6 +686,9 @@ class WorkspaceMembership(Base):
     )
 
 
+AccessRequestStatus = Literal["pending", "approved", "declined"]
+
+
 class AccessRequest(Base):
     """A sign-up request and its decision; decided rows are kept so a person may apply again.
 
@@ -732,7 +735,9 @@ class AccessRequest(Base):
     display_name: Mapped[str] = mapped_column(String(255), nullable=False)
     organization: Mapped[str | None] = mapped_column(String(255), nullable=True)
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
-    status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="pending")
+    status: Mapped[AccessRequestStatus] = mapped_column(
+        String(20), nullable=False, server_default="pending"
+    )
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),
         nullable=False,

@@ -1,6 +1,6 @@
+import { ids, spec } from '@/features/experiments/__tests__/study-results-fixtures';
 import type { ResponseDefinition } from '@/lib/api/endpoints/experiment-responses';
 import type { components } from '@/lib/api/generated/openapi';
-import { ids, spec } from './study-results-fixtures';
 
 const definition: ResponseDefinition = {
   id: ids.response,

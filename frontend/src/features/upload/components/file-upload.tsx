@@ -4,8 +4,6 @@ import type React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { StageFiles } from '@/features/upload-batch/components/stage-files';
-import { useStageFiles } from '@/features/upload-batch/hooks/use-stage-files';
 import { apiClient } from '@/lib/api';
 import { uploadAPI } from '@/lib/api/endpoints/upload';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
@@ -17,6 +15,7 @@ import {
   useDestinationUploadSection,
 } from '../hooks/use-destination-upload-section';
 import { usePlainUpload } from '../hooks/use-plain-upload';
+import { useStageFiles } from '../hooks/use-stage-files';
 import { type QueuedUpload, useUploadIngestion } from '../hooks/use-upload-ingestion';
 import { fileIdentity } from '../lib/upload-destination';
 import { DestinationBoundAlert } from './destination-outcome';
@@ -27,6 +26,7 @@ import {
   ResolutionStatusDisplay,
   UploadCompleteAlert,
 } from './plain-upload-outcome';
+import { StageFiles } from './stage-files';
 import { StatusUnavailable } from './status-unavailable';
 import type { DestinationSelection } from './upload-destination-picker';
 import {

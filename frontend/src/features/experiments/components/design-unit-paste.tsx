@@ -5,8 +5,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { humanizeCode } from '@/lib/status';
+import { textareaClass } from '@/lib/textarea-class';
 import { prepareUnits, type UnitDraft, unitDraft } from '../lib/design-drafts';
-import { designTextareaClass } from '../lib/design-utils';
 
 export function DesignUnitPaste({
   firstPosition,
@@ -90,7 +90,7 @@ export function DesignUnitPaste({
         </div>
         <textarea
           aria-label="Tab-separated planned units"
-          className={`${designTextareaClass} font-mono text-xs`}
+          className={`${textareaClass} font-mono text-xs`}
           maxLength={4 * 1024 * 1024}
           disabled={disabled}
           value={text}

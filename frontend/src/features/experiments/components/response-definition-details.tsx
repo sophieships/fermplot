@@ -2,10 +2,10 @@
 
 import { useState } from 'react';
 import type { ResponseDefinition } from '@/lib/api/endpoints/experiment-responses';
+import { METHOD_LABELS } from '@/lib/response-method-labels';
 import type { DesignCatalogUnit } from '@/lib/validation/experiment-design.schema';
 import {
   EVENT_SELECTION_LABELS,
-  METHOD_LABELS,
   rateFitLabel,
   SOURCE_LABELS,
   specDraft,

@@ -3,12 +3,12 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { selectedMetricFixture } from '@/__tests__/fixtures/response';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
 import { ResponseSpecFields } from '../components/response-spec-fields';
 import { type SpecDraft, specDraft } from '../lib/response-drafts';
-import { selectedMetricFixture } from './response-fixtures';
 import { ids } from './study-results-fixtures';
 
 vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
