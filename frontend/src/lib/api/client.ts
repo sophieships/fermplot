@@ -4,7 +4,7 @@ import { APIError, NetworkError, TimeoutError, ValidationError } from './errors'
 import { interceptors } from './interceptors';
 import type { RequestConfig } from './types';
 
-function combineSignals(
+export function combineSignals(
   ...signals: Array<AbortSignal | null | undefined>
 ): AbortSignal | undefined {
   const availableSignals = signals.filter(
@@ -15,12 +15,41 @@ function combineSignals(
   return AbortSignal.any(availableSignals);
 }
 
+export function appendQueryParams(
+  params: Record<string, unknown>,
+  searchParams = new URLSearchParams()
+): URLSearchParams {
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null) {
+      const values = Array.isArray(value) ? value : [value];
+      for (const item of values) {
+        searchParams.append(key, String(item));
+      }
+    }
+  }
+  return searchParams;
+}
+
+async function readResponseBody(response: Response): Promise<unknown> {
+  const contentType = response.headers.get('content-type');
+  return contentType?.includes('application/json') ? response.json() : response.text();
+}
+
+async function parseResponse<T>(response: Response, schema: RequestConfig['schema']): Promise<T> {
+  const data = await readResponseBody(response);
+  try {
+    return (schema ? schema.parse(data) : data) as T;
+  } catch (error) {
+    throw new ValidationError('Response validation failed', error);
+  }
+}
+
 export interface BlobDownload {
   blob: Blob;
   filename: string | null;
 }
 
-type ConditionalGetResult<T> =
+export type ConditionalGetResult<T> =
   | { notModified: true; etag: string | null }
   | { notModified: false; data: T; etag: string | null };
 
@@ -113,7 +142,7 @@ class APIClient {
     };
   }
 
-  private buildURL(
+  url(
     endpoint: string,
     params?: Record<
       string,
@@ -131,16 +160,7 @@ class APIClient {
 
     const url = new URL(`${baseUrl}${endpoint}`);
 
-    if (params) {
-      for (const [key, value] of Object.entries(params)) {
-        if (value !== undefined && value !== null) {
-          const values = Array.isArray(value) ? value : [value];
-          for (const item of values) {
-            url.searchParams.append(key, String(item));
-          }
-        }
-      }
-    }
+    if (params) appendQueryParams(params, url.searchParams);
 
     return url.toString();
   }
@@ -205,12 +225,11 @@ class APIClient {
       );
 
       if (!interceptedResponse.ok && interceptedResponse.status !== 304) {
-        const contentType = interceptedResponse.headers.get('content-type');
-        const body = contentType?.includes('application/json')
-          ? await interceptedResponse.json()
-          : await interceptedResponse.text();
-
-        throw new APIError(interceptedResponse.status, interceptedResponse.statusText, body);
+        throw new APIError(
+          interceptedResponse.status,
+          interceptedResponse.statusText,
+          await readResponseBody(interceptedResponse)
+        );
       }
 
       return interceptedResponse;
@@ -267,7 +286,7 @@ class APIClient {
       workspaceId,
       ...fetchConfig
     } = config;
-    const url = this.buildURL(endpoint, params);
+    const url = this.url(endpoint, params);
     const capturedWorkspaceId = workspaceId === undefined ? this.activeWorkspaceId : workspaceId;
     const requestHeaders = new Headers(fetchConfig.headers);
     if (capturedWorkspaceId) {
@@ -343,20 +362,7 @@ class APIClient {
         return null as T;
       }
 
-      const contentType = response.headers.get('content-type');
-      const data: unknown = contentType?.includes('application/json')
-        ? await response.json()
-        : await response.text();
-
-      if (schema) {
-        try {
-          return schema.parse(data) as T;
-        } catch (error) {
-          throw new ValidationError('Response validation failed', error);
-        }
-      }
-
-      return data as T;
+      return parseResponse<T>(response, schema);
     });
   }
 
@@ -390,18 +396,7 @@ class APIClient {
       async (response) => {
         const etag = strongEntityTag(response.headers.get('etag'));
         if (response.status === 304) return { notModified: true, etag };
-        const contentType = response.headers.get('content-type');
-        const data: unknown = contentType?.includes('application/json')
-          ? await response.json()
-          : await response.text();
-        if (schema) {
-          try {
-            return { notModified: false, data: schema.parse(data) as T, etag };
-          } catch (error) {
-            throw new ValidationError('Response validation failed', error);
-          }
-        }
-        return { notModified: false, data: data as T, etag };
+        return { notModified: false, data: await parseResponse<T>(response, schema), etag };
       }
     );
   }

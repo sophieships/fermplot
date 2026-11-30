@@ -4,6 +4,12 @@ import userEvent from '@testing-library/user-event';
 import { ThemeProvider } from 'next-themes';
 import type { ReactElement, ReactNode } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  comparisonRequestFixture,
+  emptyRunFacets,
+  runDetailFixture,
+  runListItemFixture,
+} from '@/__tests__/fixtures/run';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import {
   FIXTURE_ACQUISITION_ID,
@@ -76,7 +82,12 @@ vi.mock('echarts-for-react/lib/core', async () => {
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
-import { runsAPI } from '@/lib/api/endpoints/runs';
+import {
+  type RunComparisonResponse,
+  type RunComparisonSeries,
+  type RunListItem,
+  runsAPI,
+} from '@/lib/api/endpoints/runs';
 import CompareView from '../compare-view';
 import { rememberCohort } from '../lib/recent-cohorts';
 
@@ -84,8 +95,8 @@ const RUN_A = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const RUN_B = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
 const RUN_C = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
 
-function runSummary(id: string, name: string) {
-  return {
+function runSummary(id: string, name: string): RunListItem {
+  return runListItemFixture({
     id,
     name,
     status: 'completed',
@@ -94,10 +105,10 @@ function runSummary(id: string, name: string) {
     duration_hours: 48,
     program: 'FP-MAB-411',
     site: 'Singapore MSAT',
-  };
+  });
 }
 
-function series(runId: string, overrides: Record<string, unknown> = {}) {
+function series(runId: string, overrides: Partial<RunComparisonSeries> = {}): RunComparisonSeries {
   return {
     acquisition_id: FIXTURE_ACQUISITION_ID,
     descriptor: fixtureDescriptor(runId, { unit_symbol: 'g/L' }),
@@ -115,18 +126,29 @@ function series(runId: string, overrides: Record<string, unknown> = {}) {
     downsampled: false,
     median_interval_hours: 24,
     gap_after: [false, false],
+    frame: 'run_relative',
+    anchor_event_type: null,
     ...overrides,
   };
 }
 
-function comparison(entries: ReturnType<typeof series>[], runIds: string[] = [RUN_A, RUN_B]) {
+function comparison(
+  entries: RunComparisonSeries[],
+  runIds: string[] = [RUN_A, RUN_B]
+): RunComparisonResponse {
   return {
     eligibility_exclusions: [],
     series_representation: 'acquisition-v1' as const,
     input_revisions: runIds.map((runId) => ({ run_id: runId, data_revision: '0' })),
     catalog_fingerprint: 'a'.repeat(64),
     fingerprint: 'b'.repeat(64),
-    request: { run_ids: runIds, alignment: 'relative', max_points_per_series: 2000 },
+    request: comparisonRequestFixture({
+      run_ids: runIds,
+      alignment: 'relative',
+      max_points_per_series: 2000,
+    }),
+    events: {},
+    quality_filter: ['good', 'suspect'],
     alignment: { mode: 'relative', x_field: 'times', sparse: true, interpolation: 'none' },
     runs: runIds.map((id) => runSummary(id, `run_${id[0]}`)),
     metrics: [
@@ -134,6 +156,7 @@ function comparison(entries: ReturnType<typeof series>[], runIds: string[] = [RU
         variable_name: 'product_concentration',
         variable_display_name: 'Product Concentration (g/L)',
         units: ['g/L'],
+        measurement_category: 'process_variable',
         run_ids: runIds,
       },
     ],
@@ -187,9 +210,8 @@ afterEach(() => {
 beforeEach(() => {
   vi.clearAllMocks();
   session.role = undefined;
-  vi.mocked(runsAPI.get).mockImplementation(
-    async (runId) =>
-      ({ id: runId, data_revision: '0', catalog_fingerprint: 'a'.repeat(64) }) as never
+  vi.mocked(runsAPI.get).mockImplementation(async (runId) =>
+    runDetailFixture({ id: runId, data_revision: '0', catalog_fingerprint: 'a'.repeat(64) })
   );
   window.localStorage.clear();
   navigation.pathname = '/analytics/compare';
@@ -201,21 +223,22 @@ beforeEach(() => {
       total: ids.length,
       limit: 50,
       offset: 0,
-    } as never;
+    };
   });
   vi.mocked(runsAPI.facets).mockResolvedValue({
     total: 2,
     facets: {
+      ...emptyRunFacets,
       program: { buckets: [{ value: 'FP-MAB-411', count: 2 }], missing_count: 0 },
       site: { buckets: [{ value: 'Singapore MSAT', count: 2 }], missing_count: 0 },
     },
-  } as never);
-  vi.mocked(runsAPI.getEvents).mockResolvedValue({ run_id: RUN_A, events: [], total: 0 } as never);
+  });
+  vi.mocked(runsAPI.getEvents).mockResolvedValue({ run_id: RUN_A, events: [], total: 0 });
   vi.mocked(metricsAPI.list).mockResolvedValue({
     metrics: [{ code: 'product_concentration', measurement_category: 'process_variable' }],
     total: 1,
   } as never);
-  vi.mocked(runsAPI.compare).mockResolvedValue(comparison([series(RUN_A), series(RUN_B)]) as never);
+  vi.mocked(runsAPI.compare).mockResolvedValue(comparison([series(RUN_A), series(RUN_B)]));
 });
 
 describe('CompareView', () => {
@@ -259,7 +282,7 @@ describe('CompareView', () => {
           count: 12,
         },
       ],
-    } as never);
+    });
     const view = renderView(<CompareView />);
     await screen.findByText('12 rows excluded by quality');
     expect(
@@ -277,10 +300,11 @@ describe('CompareView', () => {
   });
 
   it('reserves the panels the catalog resolved to, not a fixed four', async () => {
-    vi.mocked(runsAPI.compare).mockImplementation(((body: { max_points_per_series?: number }) =>
+    vi.mocked(runsAPI.compare).mockImplementation((body: { max_points_per_series?: number }) =>
       body.max_points_per_series === 10
         ? Promise.resolve(comparison([series(RUN_A), series(RUN_B)]))
-        : new Promise(() => undefined)) as never);
+        : new Promise(() => undefined)
+    );
     renderView(<CompareView />);
 
     await screen.findByTestId('compare-skeleton');
@@ -374,10 +398,11 @@ describe('CompareView', () => {
   it('keeps the chart and offers a retry when refreshing the metric list fails', async () => {
     renderView(<CompareView />);
     await screen.findByTestId('cohort-panel-grid');
-    vi.mocked(runsAPI.compare).mockImplementation(((body: { max_points_per_series?: number }) =>
+    vi.mocked(runsAPI.compare).mockImplementation((body: { max_points_per_series?: number }) =>
       body.max_points_per_series === 10
         ? Promise.reject(new Error('metrics unavailable'))
-        : Promise.resolve(comparison([series(RUN_A), series(RUN_B)]))) as never);
+        : Promise.resolve(comparison([series(RUN_A), series(RUN_B)]))
+    );
 
     try {
       await act(async () => focusManager.setFocused(true));
@@ -409,11 +434,12 @@ describe('CompareView', () => {
       navigation.replace.mockImplementation((href: string) => {
         navigation.search = href.split('?')[1] ?? '';
       });
-      vi.mocked(runsAPI.compare).mockImplementation((async (body: { run_ids: string[] }) =>
+      vi.mocked(runsAPI.compare).mockImplementation(async (body: { run_ids: string[] }) =>
         comparison(
           body.run_ids.map((id) => series(id)),
           body.run_ids
-        )) as never);
+        )
+      );
       const plottedRequests = () =>
         vi
           .mocked(runsAPI.compare)
@@ -455,19 +481,18 @@ describe('CompareView', () => {
 
   it('requests and displays the selected alignment, omitting the default from the URL', async () => {
     const user = fakeTimerUser();
-    vi.mocked(runsAPI.compare).mockImplementation(
-      async (body) =>
-        comparison(
-          [RUN_A, RUN_B].map((runId) =>
-            series(runId, {
-              frame: 'anchor_relative',
-              anchor_event_type: body.event_anchor,
-              times: series(runId).times.map(
-                (hours) => hours - (body.event_anchor === 'induction' ? 6 : 0)
-              ),
-            })
-          )
-        ) as never
+    vi.mocked(runsAPI.compare).mockImplementation(async (body) =>
+      comparison(
+        [RUN_A, RUN_B].map((runId) =>
+          series(runId, {
+            frame: 'anchor_relative',
+            anchor_event_type: body.event_anchor,
+            times: series(runId).times.map(
+              (hours) => hours - (body.event_anchor === 'induction' ? 6 : 0)
+            ),
+          })
+        )
+      )
     );
     const view = renderView(<CompareView />);
     await screen.findByTestId('cohort-panel-grid');
@@ -495,7 +520,7 @@ describe('CompareView', () => {
   it('sorts on a numeric header, and says which way in aria-sort', async () => {
     const user = userEvent.setup();
     vi.mocked(runsAPI.compare).mockResolvedValue(
-      comparison([series(RUN_A), series(RUN_B, { values: [1, 9] })]) as never
+      comparison([series(RUN_A), series(RUN_B, { values: [1, 9] })])
     );
     renderView(<CompareView />);
     const table = await screen.findByTestId('cohort-summary-table');
@@ -526,7 +551,7 @@ describe('CompareView', () => {
       comparison([
         series(RUN_A, { original_point_count: 5214, downsampled: true }),
         series(RUN_B, { original_point_count: 5180, downsampled: true }),
-      ]) as never
+      ])
     );
     renderView(<CompareView />);
     const table = await screen.findByTestId('cohort-summary-table');
@@ -539,7 +564,7 @@ describe('CompareView', () => {
   });
 
   it('prints a summary column at one precision and drops the columns every run shares', async () => {
-    const lastAt = (value: number) => ({
+    const lastAt = (value: number): Partial<RunComparisonSeries> => ({
       observation_origins: [fixtureOrigin()],
       times: [48],
       timestamps: ['2026-08-20T00:00:00Z'],
@@ -551,7 +576,7 @@ describe('CompareView', () => {
     vi.mocked(runsAPI.compare).mockResolvedValue({
       ...base,
       runs: [runSummary(RUN_A, 'run_a'), { ...runSummary(RUN_B, 'run_b'), duration_hours: 36.4 }],
-    } as never);
+    });
     renderView(<CompareView />);
     const table = await screen.findByTestId('cohort-summary-table');
     const rows = () =>
@@ -612,7 +637,7 @@ describe('CompareView', () => {
     async ({ failed }) => {
       const runIds = [RUN_A, ...failed];
       navigation.search = `runs=${runIds.join(',')}`;
-      vi.mocked(runsAPI.compare).mockResolvedValue(comparison([series(RUN_A)], runIds) as never);
+      vi.mocked(runsAPI.compare).mockResolvedValue(comparison([series(RUN_A)], runIds));
       renderView(<CompareView />);
 
       const banner = await screen.findByTestId('failed-run-banner');
@@ -656,7 +681,7 @@ describe('CompareView', () => {
           detail: { run_id: RUN_B, event_anchor: 'inoculation' },
         },
       ],
-    } as never);
+    });
     renderView(<CompareView />);
 
     const note = await screen.findByTestId('compare-exclusion-missing_anchor');
@@ -674,7 +699,7 @@ describe('CompareView', () => {
           detail: { run_id: RUN_A, variable_name: 'product_concentration' },
         },
       ],
-    } as never);
+    });
     renderView(<CompareView />);
 
     expect(
@@ -786,7 +811,7 @@ describe('CompareView', () => {
 
   it('excludes a run whose stored unit is not the panel’s, and names it', async () => {
     vi.mocked(runsAPI.compare).mockResolvedValue(
-      comparison([series(RUN_A), series(RUN_B, { unit: 'mg/L' })]) as never
+      comparison([series(RUN_A), series(RUN_B, { unit: 'mg/L' })])
     );
     renderView(<CompareView />);
 
@@ -804,7 +829,7 @@ describe('CompareView', () => {
           unit: 'mg/L',
           descriptor: fixtureDescriptor(RUN_B, { unit_symbol: 'mg/L' }),
         }),
-      ]) as never
+      ])
     );
     const view = renderView(<CompareView />);
     await screen.findByTestId('metric-panel');
@@ -830,10 +855,11 @@ describe('CompareView', () => {
           variable_name: 'glucose',
           variable_display_name: 'Glucose (g/L)',
           units: ['g/L'],
+          measurement_category: 'process_variable',
           run_ids: [RUN_A, RUN_B],
         },
       ],
-    } as never);
+    });
     const view = renderView(<CompareView />);
     await screen.findByTestId('cohort-panel-grid');
     const presetNames = () =>
@@ -886,7 +912,7 @@ describe('CompareView', () => {
   });
 
   it('counts a panel’s runs only when it plots fewer than the cohort', async () => {
-    vi.mocked(runsAPI.compare).mockResolvedValue(comparison([series(RUN_A)]) as never);
+    vi.mocked(runsAPI.compare).mockResolvedValue(comparison([series(RUN_A)]));
     renderView(<CompareView />);
 
     await screen.findByTestId('cohort-panel-grid');

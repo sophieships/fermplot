@@ -3,9 +3,9 @@ import { act, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { pollingFailureDelay } from '@/features/upload/ingestion-polling';
+import { useIngestionJobs } from '@/features/upload/hooks/use-ingestion-jobs';
 import { APIError } from '@/lib/api/errors';
-import { useIngestionJobs } from '../hooks/use-ingestion-jobs';
+import { pollingFailureDelay } from '@/lib/ingestion-polling';
 
 const mocks = vi.hoisted(() => ({ list: vi.fn(), scopeKey: 'user:workspace-a' }));
 vi.mock(

@@ -5,6 +5,7 @@ import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { sessionStore } from '@/__tests__/session-storage';
+import type { runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError, NetworkError } from '@/lib/api/errors';
 import BatchView from '../batch-view';
 import {
@@ -31,7 +32,7 @@ const files = vi.hoisted(() => ({
   readBatch: vi.fn(),
 }));
 const profiles = vi.hoisted(() => ({ get: vi.fn(), revision: vi.fn() }));
-const runs = vi.hoisted(() => ({ list: vi.fn() }));
+const runs = vi.hoisted(() => ({ list: vi.fn<typeof runsAPI.list>() }));
 vi.mock(
   '@/lib/api/endpoints/source-files',
   () =>
@@ -80,7 +81,7 @@ beforeEach(() => {
   sessionStore();
   profiles.get.mockResolvedValue(profileRead());
   profiles.revision.mockResolvedValue(approvedRevision(ELAPSED));
-  runs.list.mockResolvedValue({ runs: [run(RUN, 'F1')], total: 1 });
+  runs.list.mockResolvedValue({ runs: [run(RUN, 'F1')], total: 1, limit: 200, offset: 0 });
   files.ingestBatch.mockResolvedValue(batchRead());
   files.readBatch.mockResolvedValue(batchRead());
 });

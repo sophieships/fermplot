@@ -1,5 +1,5 @@
 import { QueryCache, QueryClient } from '@tanstack/react-query';
-import { isAccessRefusal } from '@/lib/api/errors';
+import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
 import { logError } from '@/lib/error-utils';
 
 function isCancellation(error: unknown): boolean {
@@ -13,6 +13,7 @@ export function makeQueryClient() {
     queryCache: new QueryCache({
       onError: (error, query) => {
         if (isCancellation(error)) return;
+        if (isAPIError(error) && error.status === query.meta?.handledErrorStatus) return;
         logError(error, { queryKey: query.queryKey });
       },
     }),

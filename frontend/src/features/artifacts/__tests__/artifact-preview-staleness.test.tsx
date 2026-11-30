@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { artifactFixture } from '@/__tests__/artifact-fixtures';
+import { runAcquisitionPageFixture, runListItemFixture } from '@/__tests__/fixtures/run';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
@@ -70,13 +71,17 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(artifactsAPI.kinds).mockResolvedValue(kindsRead());
   vi.mocked(runsAPI.list).mockResolvedValue({
-    runs: [{ id: ids.run, name: RUN_NAME }],
+    limit: 50,
+    offset: 0,
+    runs: [runListItemFixture({ id: ids.run, name: RUN_NAME })],
     total: 1,
-  } as never);
-  vi.mocked(runsAPI.acquisitions).mockResolvedValue({
-    run_id: ids.run,
-    acquisitions: [],
-  } as never);
+  });
+  vi.mocked(runsAPI.acquisitions).mockResolvedValue(
+    runAcquisitionPageFixture({
+      run_id: ids.run,
+      acquisitions: [],
+    })
+  );
   vi.mocked(responseInputAPI.metrics).mockResolvedValue({ metrics: [] } as never);
   vi.mocked(metricsAPI.list).mockResolvedValue({ metrics: [] } as never);
 });

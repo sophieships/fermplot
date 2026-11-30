@@ -207,6 +207,14 @@
         "lineCount": 1
       }
     ],
+    "app/core/clock.py": [
+      {
+        "rule": "invalid-return-type",
+        "startColumn": 11,
+        "endColumn": 42,
+        "lineCount": 1
+      }
+    ],
     "app/db/adopt_canonical_units.py": [
       {
         "rule": "invalid-argument-type",
@@ -218,6 +226,20 @@
         "rule": "invalid-argument-type",
         "startColumn": 21,
         "endColumn": 28,
+        "lineCount": 1
+      }
+    ],
+    "app/db/bulk.py": [
+      {
+        "rule": "missing-union-attribute",
+        "startColumn": 13,
+        "endColumn": 30,
+        "lineCount": 1
+      },
+      {
+        "rule": "invalid-context-manager",
+        "startColumn": 13,
+        "endColumn": 32,
         "lineCount": 1
       }
     ],

@@ -1423,8 +1423,7 @@ class IngestionPipeline:
         file_id = data_source.uploaded_file_id if data_source else None
 
         # A unit that did not resolve, and a unit on another dimension, never enter a
-        # canonical plot row (docs/contracts/metric-identity.md, "Unit resolution
-        # amendment (2026-08-30)").
+        # canonical plot row (docs/contracts/metric-identity.md, "Unit resolution").
         norm_rows: list[MeasurementNormalized] = (
             self._db.query(MeasurementNormalized)
             .filter(

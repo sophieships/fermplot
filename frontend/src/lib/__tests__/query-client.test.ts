@@ -22,6 +22,31 @@ describe('query retries', () => {
 });
 
 describe('query failure records', () => {
+  it('leaves an explicitly handled refusal unlogged and records other failures', async () => {
+    const client = makeQueryClient();
+    const recorded = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      for (const status of [404, 500]) {
+        await expect(
+          client.fetchQuery({
+            queryKey: ['run-detail'],
+            queryFn: () => Promise.reject(new APIError(status, 'Refused')),
+            retry: false,
+            meta: { handledErrorStatus: 404 },
+          })
+        ).rejects.toThrow(`API Error: ${status} Refused`);
+      }
+      expect(recorded).toHaveBeenCalledTimes(1);
+      expect(recorded).toHaveBeenCalledWith(
+        'Error occurred: APIError: API Error: 500 Refused',
+        expect.any(Object)
+      );
+    } finally {
+      recorded.mockRestore();
+    }
+  });
+
   it('writes one record per failed query, and none for a cancelled one', async () => {
     const client = makeQueryClient();
     const recorded = vi.spyOn(console, 'error').mockImplementation(() => {});

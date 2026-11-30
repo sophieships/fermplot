@@ -8,16 +8,12 @@ import {
   eventLabelOption,
   type PlotInsets,
   placeEventLabels,
+  type RunEventMarker,
 } from './event-label-placement';
 
 // Run events as chart annotations: markers on the elapsed-hours axis and the series they ride.
 
 const MS_PER_HOUR = 3_600_000;
-
-export interface RunEventMarker {
-  hours: number;
-  label: string;
-}
 
 export function plottedTimeExtent(data: RunDataResponse): [number, number] | null {
   const times =

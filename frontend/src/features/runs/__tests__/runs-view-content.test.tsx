@@ -2,10 +2,11 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { emptyRunFacets, runListItemFixture } from '@/__tests__/fixtures/run';
 import { navigation } from '@/__tests__/navigation-mock';
 import { preloadRunsTable } from '@/__tests__/runs-table-preload';
 import { toast } from '@/__tests__/toast-mock';
-import { runsAPI } from '@/lib/api/endpoints/runs';
+import { type RunListResponse, runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
 import { RunStatus } from '@/lib/run-status';
 import { groupByExperiment } from '../lib/grouping';
@@ -82,23 +83,7 @@ const archiveReceipt = {
   result: { kind: 'run' as const, id: '22222222-2222-4222-8222-222222222222', data_revision: '0' },
 };
 const EMPTY_SUMMARY_RESPONSE = { sparkline_metric: null, columns: [], runs: [] };
-const EMPTY_FACET_FIELD = { buckets: [], missing_count: 0 };
-const EMPTY_FACETS_RESPONSE = {
-  facets: {
-    program: EMPTY_FACET_FIELD,
-    site: EMPTY_FACET_FIELD,
-    scale_l: EMPTY_FACET_FIELD,
-    organism: EMPTY_FACET_FIELD,
-    product: EMPTY_FACET_FIELD,
-    model_key: EMPTY_FACET_FIELD,
-    operation_mode: EMPTY_FACET_FIELD,
-    anomaly_profile: EMPTY_FACET_FIELD,
-    campaign: EMPTY_FACET_FIELD,
-    seed: EMPTY_FACET_FIELD,
-    tags: EMPTY_FACET_FIELD,
-  },
-  total: 0,
-};
+const EMPTY_FACETS_RESPONSE = { facets: emptyRunFacets, total: 0 };
 
 describe('RunsViewContent', () => {
   beforeEach(() => {
@@ -131,14 +116,14 @@ describe('RunsViewContent', () => {
       ...EMPTY_LIST_RESPONSE,
       total: 1,
       runs: [
-        {
+        runListItemFixture({
           id: 'loaded-run',
           name: 'Loaded run',
           status: 'completed',
           created_at: '2026-01-01T00:00:00Z',
-        },
+        }),
       ],
-    } as never);
+    });
     renderWithProviders(<RunsView />);
     expect(await screen.findByRole('link', { name: 'Loaded run' })).toHaveAttribute(
       'href',
@@ -158,17 +143,17 @@ describe('RunsViewContent', () => {
   it('shows the failure when the run summaries cannot be read', async () => {
     vi.mocked(runsAPI.list).mockResolvedValue({
       runs: [
-        {
+        runListItemFixture({
           id: 'run-1',
           name: 'Run 1',
           status: RunStatus.COMPLETED,
           created_at: '2026-01-01T00:00:00Z',
-        },
+        }),
       ],
       total: 1,
       limit: 50,
       offset: 0,
-    } as never);
+    });
     vi.mocked(runsAPI.summary).mockRejectedValue(new Error('summary unavailable'));
 
     renderWithProviders(<RunsView />);
@@ -201,22 +186,22 @@ describe('RunsViewContent', () => {
     vi.mocked(runsAPI.list).mockImplementation(async (params) => ({
       runs:
         params?.offset === 50
-          ? ([
-              {
+          ? [
+              runListItemFixture({
                 id: 'page-two',
                 name: 'Page Two Run',
                 status: RunStatus.COMPLETED,
                 created_at: '2026-01-02T00:00:00Z',
-              },
-            ] as never)
-          : ([
-              {
+              }),
+            ]
+          : [
+              runListItemFixture({
                 id: 'page-one',
                 name: 'Page One Run',
                 status: RunStatus.COMPLETED,
                 created_at: '2026-01-01T00:00:00Z',
-              },
-            ] as never),
+              }),
+            ],
       total: 51,
       limit: 50,
       offset: params?.offset ?? 0,
@@ -252,16 +237,18 @@ describe('RunsViewContent filtered export', () => {
   const SCREEN_ROWS = 3;
 
   function filteredRuns(count: number) {
-    return Array.from({ length: count }, (_, index) => ({
-      id: `filtered-${index}`,
-      name: `Filtered Run ${index}`,
-      status: RunStatus.COMPLETED,
-      created_at: '2026-01-01T00:00:00Z',
-    }));
+    return Array.from({ length: count }, (_, index) =>
+      runListItemFixture({
+        id: `filtered-${index}`,
+        name: `Filtered Run ${index}`,
+        status: RunStatus.COMPLETED,
+        created_at: '2026-01-01T00:00:00Z',
+      })
+    );
   }
 
   function pageOf(runs: ReturnType<typeof filteredRuns>, limit: number, offset: number) {
-    return { runs: runs.slice(offset, offset + limit), total: runs.length, limit, offset } as never;
+    return { runs: runs.slice(offset, offset + limit), total: runs.length, limit, offset };
   }
 
   function captureExportedBlob() {
@@ -297,8 +284,8 @@ describe('RunsViewContent filtered export', () => {
   it('writes every row of a three-page filter to one CSV', async () => {
     const user = userEvent.setup();
     const matching = filteredRuns(401);
-    let releaseLastPage: ((response: never) => void) | undefined;
-    const lastPage = new Promise<never>((resolve) => {
+    let releaseLastPage: ((response: RunListResponse) => void) | undefined;
+    const lastPage = new Promise<RunListResponse>((resolve) => {
       releaseLastPage = resolve;
     });
 
@@ -393,16 +380,18 @@ describe('RunsViewContent filtered export', () => {
 describe('RunsViewContent bulk archive', () => {
   function listOf(names: string[]) {
     return {
-      runs: names.map((name, index) => ({
-        id: `run-${index}`,
-        name,
-        status: RunStatus.COMPLETED,
-        created_at: '2026-01-01T00:00:00Z',
-      })),
+      runs: names.map((name, index) =>
+        runListItemFixture({
+          id: `run-${index}`,
+          name,
+          status: RunStatus.COMPLETED,
+          created_at: '2026-01-01T00:00:00Z',
+        })
+      ),
       total: names.length,
       limit: 50,
       offset: 0,
-    } as never;
+    };
   }
 
   async function selectAllAndOpenDialog(names: string[]) {
@@ -710,13 +699,13 @@ describe('RunsView empty and failed states', () => {
     const user = userEvent.setup();
     vi.mocked(runsAPI.list).mockResolvedValueOnce({
       runs: [
-        {
+        runListItemFixture({
           id: 'kept',
           name: 'Kept Run',
           status: RunStatus.COMPLETED,
           created_at: '2026-01-01T00:00:00Z',
-        },
-      ] as never,
+        }),
+      ],
       total: 120,
       limit: 50,
       offset: 0,
@@ -737,15 +726,15 @@ describe('RunsView empty and failed states', () => {
     const user = userEvent.setup();
     vi.mocked(runsAPI.list).mockResolvedValue({
       runs: [
-        {
+        runListItemFixture({
           id: 'dense',
           name: 'Dense Run',
           status: RunStatus.COMPLETED,
           created_at: '2026-01-01T00:00:00Z',
           program: 'FP-MAB-411',
           site: 'Basel pilot',
-        },
-      ] as never,
+        }),
+      ],
       total: 1,
       limit: 50,
       offset: 0,
@@ -774,13 +763,13 @@ describe('RunsView empty and failed states', () => {
     );
     vi.mocked(runsAPI.list).mockResolvedValue({
       runs: [
-        {
+        runListItemFixture({
           id: 'focused',
           name: 'Focused Run',
           status: RunStatus.COMPLETED,
           created_at: '2026-01-01T00:00:00Z',
-        },
-      ] as never,
+        }),
+      ],
       total: 1,
       limit: 50,
       offset: 0,

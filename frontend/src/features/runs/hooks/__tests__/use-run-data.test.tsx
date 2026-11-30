@@ -3,6 +3,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { makeAssay, makeSample, runPhaseFixture } from '@/__tests__/fixtures/run';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { fourUnitRun } from '@/components/charts/__tests__/fixtures/synthetic-runs';
 import { type RunDataResponse, runsAPI } from '@/lib/api/endpoints/runs';
@@ -23,14 +24,24 @@ function dataset(revision: string): RunDataResponse {
   return {
     ...fourUnitRun,
     data_revision: revision,
-    samples: [{ id: revision, sample_code: revision }] as never,
-    assay_results: [{ id: revision }] as never,
+    samples: [makeSample({ id: revision, sample_code: revision })],
+    assay_results: [makeAssay({ id: revision })],
     sample_total: 1,
     assay_result_total: 1,
-    assay_censored_results: [{ id: `${revision}-censored` }] as never,
+    assay_censored_results: [makeAssay({ id: `${revision}-censored` })],
     assay_censored_total: 1,
-    events: [{ id: revision }] as never,
-    phases: [{ id: revision }] as never,
+    events: [
+      {
+        id: revision,
+        event_type: 'inoculation',
+        event_ts_utc: null,
+        time_source: 'manual',
+        description: null,
+        created_at: '2026-08-01T00:00:00Z',
+        created_by: null,
+      },
+    ],
+    phases: [runPhaseFixture({ id: revision })],
   };
 }
 
@@ -62,8 +73,10 @@ describe('atomic scientific datasets', () => {
     const { result } = renderHook(() => useRunData(full.run_id, '0', { metrics: ['glucose'] }), {
       wrapper,
     });
-    await waitFor(() => expect(result.current.data).toBe(selected));
-    expect(result.current.availableExclusions).toEqual(full.eligibility_exclusions);
+    await waitFor(() => expect(result.current.data?.eligibility_exclusions).toHaveLength(0));
+    expect(result.current.availableExclusions).toMatchObject([
+      { ineligibility_reason: 'reported_unit_missing', count: 193 },
+    ]);
   });
 
   it.each(['older-first', 'newer-first'])(
@@ -87,23 +100,23 @@ describe('atomic scientific datasets', () => {
           wrapper,
         }
       );
-      await waitFor(() => expect(result.current.data).toBe(old));
+      await waitFor(() => expect(result.current.data?.data_revision).toBe('0'));
       rerender('1');
       await waitFor(() => expect(pending.has('1')).toBe(true));
       rerender('2');
       await waitFor(() => expect(pending.has('2')).toBe(true));
-      expect(result.current.data).toBe(old);
-      expect(result.current.overlay.samples).toBe(old.samples);
+      expect(result.current.data?.data_revision).toBe('0');
+      expect(result.current.overlay.samples.map((sample) => sample.sample_code)).toEqual(['0']);
       expect(result.current.overlay.results.map((assay) => assay.id)).toEqual(['0', '0-censored']);
       const current = dataset('2');
       if (order === 'older-first') {
         await act(async () => pending.get('1')?.(dataset('1')));
-        expect(result.current.data).toBe(old);
+        expect(result.current.data?.data_revision).toBe('0');
       }
       await act(async () => pending.get('2')?.(current));
       await waitFor(() => expect(result.current.data?.data_revision).toBe('2'));
       if (order === 'newer-first') await act(async () => pending.get('1')?.(dataset('1')));
-      expect(result.current.overlay.samples).toBe(result.current.data?.samples);
+      expect(result.current.overlay.samples.map((sample) => sample.sample_code)).toEqual(['2']);
       expect(result.current.overlay.results.map((assay) => assay.id)).toEqual(['2', '2-censored']);
       expect(result.current.data?.events[0].id).toBe('2');
       expect(result.current.data?.phases[0].id).toBe('2');

@@ -1,10 +1,10 @@
-.PHONY: test-contract-conformance ci-performance test-synth analysis-scoring intake-public-set proposer-score test-integration test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide layout-skeleton ci ci-serial ci-changed test-changed ci-fast ci-scale ci-scientific ci-scientific-case ci-scientific-unit ci-scientific-versions ci-scientific-candidate-verify ci-fault-injection backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle format-backend format-frontend ci-backend-types types-baseline ci-backend-docs-validate ci-compose ci-conflict-markers ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune audit-contention-benchmark preview-cost-benchmark publish-images ci-retained-restore
+.PHONY: test-contract-conformance ci-performance test-synth analysis-scoring intake-public-set proposer-score test-integration test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide layout-skeleton ci ci-serial ci-changed test-changed ci-fast ci-scale ci-fault-injection backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle format-backend format-frontend ci-backend-types types-baseline ci-backend-docs-validate ci-compose ci-conflict-markers ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage audit-contention-benchmark preview-cost-benchmark publish-images ci-retained-restore
 
 help:
 	@echo "Local CI targets:"
 	@echo "  make ci-retained-restore   Explicit Linux DB/file restore + scalar replay (separate release lane)"
 	@echo "  make retained-linux       Run Linux backup/restore with host-owned PostgreSQL 16 clients"
-	@echo "  make ci                    Run the whole local gate (= the GitHub CI workflow) as a"
+	@echo "  make ci                    Run the local gate as a"
 	@echo "                             parallel lane graph (scripts/ci_gate.py): backend unit+style+docs,"
 	@echo "                             frontend static/test/build, Sphinx, integration, security"
 	@echo "  make ci-serial             The same lanes one after another (diagnosis, small machines)"
@@ -30,7 +30,9 @@ help:
 	@echo "  make ci-frontend-static    Just the build-arg guard, lint, format check and typecheck"
 	@echo "  make ci-frontend-test      Just Vitest (CI_VITEST_WORKERS=4)"
 	@echo "  make ci-frontend-build     Just the production build"
+	@echo "  make ci-browser-journey    Chromium journey on the JWT production build and compose test database"
 	@echo "  make ci-conflict-markers   Refuse committed merge-conflict markers"
+	@echo "  make ci-doc-style          Check plain-language documentation"
 	@echo "  make ci-docs               Build Sphinx docs"
 	@echo "  make ci-integration        Run Postgres-backed backend checks (needs the compose db on 5532;"
 	@echo "                             TEST_DATABASE_URL / TEST_MIGRATION_DATABASE_URL default to a checkout-owned database)"
@@ -197,12 +199,6 @@ ci-performance:
 	$(BACKEND_SYNC)
 	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 uv run pytest -n 0 --durations=0 tests -m performance
 
-# pytest exits 5 when the selected files contain only deselected cases.
-test-unit:
-	@test -n "$(TEST_PATHS)" || { echo "test-unit requires TEST_PATHS" >&2; exit 1; }
-	$(BACKEND_SYNC)
-	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 RATE_LIMIT_DATA=2/minute uv run pytest $(UNIT_PYTEST_ARGS) $(TEST_PATHS) -m "not integration and not performance" || [ $$? -eq 5 ]
-
 # Use the locked Ruff to prevent version drift.
 RUFF_CHECK := cd backend && UV_NO_SYNC=1 uv run ruff check
 RUFF_FORMAT := cd backend && UV_NO_SYNC=1 uv run ruff format
@@ -311,32 +307,6 @@ test-integration: test-db-check
 	cd backend && UV_NO_SYNC=1 uv run python -m tests.scientific_regression.report prepare
 	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run --reset -- uv run pytest $(INTEGRATION_PYTEST_ARGS) $(TEST_PATHS) -m "$(INTEGRATION_MARKERS)"
 
-SCIENTIFIC_REGRESSION_OUTPUT ?= $(CURDIR)/.scientific-regression
-export SCIENTIFIC_REGRESSION_OUTPUT
-ifeq ($(origin SCIENTIFIC_REGRESSION_INVOCATION), undefined)
-SCIENTIFIC_REGRESSION_INVOCATION := $(shell python3 -c 'import uuid; print(uuid.uuid4().hex)')
-endif
-export SCIENTIFIC_REGRESSION_INVOCATION
-SCIENTIFIC_PYTEST_ARGS ?=
-
-ci-scientific-unit:
-	$(BACKEND_SYNC)
-	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 uv run pytest $(UNIT_PYTEST_ARGS) @tests/scientific-unit.args
-
-ci-scientific-versions:
-	python3 scripts/check_scientific_versions.py --base-ref "$(BASE_REF)"
-
-ci-scientific-candidate-verify:
-	$(BACKEND_SYNC)
-	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 uv run python -m tests.scientific_regression.report verify-candidate
-
-ci-scientific: ci-scientific-case
-	cd backend && UV_NO_SYNC=1 uv run python -m tests.scientific_regression.report verify
-
-ci-scientific-case: ci-scientific-unit test-db-check
-	cd backend && UV_NO_SYNC=1 uv run python -m tests.scientific_regression.report prepare
-	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run --reset -- uv run pytest $(INTEGRATION_PYTEST_ARGS) tests/test_scientific_regression.py -m integration $(SCIENTIFIC_PYTEST_ARGS)
-
 ci-fault-injection: test-db-check
 	$(BACKEND_SYNC)
 	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run --reset -- uv run pytest -n 1 --durations=0 tests/test_ingestion_worker_fault_injection.py -m "integration and fault_injection"
@@ -352,25 +322,6 @@ coverage: test-db-check
 	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 RATE_LIMIT_DATA=2/minute uv run pytest --cov=app --cov-report= tests -m "not integration and not performance"
 	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run --reset -- uv run pytest $(INTEGRATION_PYTEST_ARGS) --cov=app --cov-append --cov-report=term-missing --cov-report=html tests -m "$(INTEGRATION_MARKERS)"
 	cd backend && UV_NO_SYNC=1 uv run python -m tests.scientific_regression.report verify
-
-# UV_NO_SYNC: a plain `uv run` re-syncs the default dev groups, undoing the lane's sync.
-test-db-check:
-	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database check
-
-test-db-create:
-	cd backend && uv run python -m app.db.test_database create
-
-test-db-reset:
-	cd backend && uv run python -m app.db.test_database reset
-
-test-db-migrate:
-	cd backend && uv run python -m app.db.test_database run -- uv run alembic upgrade head
-
-# PRUNE_ARGS='--all-test-databases --yes' sweeps every disposable test database
-# on the server, including bases other worktrees are still using.
-PRUNE_ARGS ?=
-test-db-prune:
-	cd backend && uv run python -m app.db.test_database prune $(PRUNE_ARGS)
 
 AUDIT_BENCHMARK_ARGS ?=
 audit-contention-benchmark: test-db-check

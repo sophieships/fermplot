@@ -8,9 +8,9 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import type { RunFacets } from '@/lib/api/endpoints/runs';
-import type { RunStatus } from '@/lib/run-status';
 import { runStatusMeta } from '@/lib/status';
 import { cn } from '@/lib/utils';
+import { RunStatusSchema } from '@/lib/validation/runs.schema';
 import { useWorkspaceExperiments } from '../hooks/use-workspace-experiments';
 import {
   FILTER_ATTRIBUTES,
@@ -100,7 +100,9 @@ export function FilterChipBar({
 
   const chooseValue = (attribute: FilterAttribute, operator: string, value: string) => {
     if (attribute.kind === 'status') {
-      const status = value as RunStatus;
+      const parsed = RunStatusSchema.safeParse(value);
+      if (!parsed.success) return;
+      const status = parsed.data;
       if (operator === 'is') {
         apply({ status: [status], undeclaredStatus: [] });
         return;

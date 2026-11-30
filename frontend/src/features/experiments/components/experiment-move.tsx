@@ -14,13 +14,14 @@ import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { countLabel } from '@/lib/count-label';
+import { textareaClass } from '@/lib/textarea-class';
 import type { ExecutionMoveBatch } from '@/lib/validation/experiment-actions.schema';
 import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useExperimentAction } from '../hooks/use-experiment-action';
 import { useMoveReview } from '../hooks/use-move-review';
 import { bindingDraft, runBindingLabel } from '../lib/binding-drafts';
-import { designReadOnlyReason, designTextareaClass, plannedUnitLabel } from '../lib/design-utils';
+import { designReadOnlyReason, plannedUnitLabel } from '../lib/design-utils';
 import { type MoveDraft, moveParentIds, prepareMoves } from '../lib/move-drafts';
 import { BindingNewUnitFields } from './binding-new-unit-fields';
 import { BindingUnitSelection } from './binding-selection';
@@ -362,7 +363,7 @@ function MoveSession({ experiment }: { experiment: ExperimentDetail }) {
                 <Label htmlFor="study-move-reason">Reason for these moves</Label>
                 <textarea
                   id="study-move-reason"
-                  className={designTextareaClass}
+                  className={textareaClass}
                   required
                   maxLength={2000}
                   value={reason}
