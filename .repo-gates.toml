@@ -175,6 +175,12 @@ target = 0
 due = 2026-12-13
 pace_start = { date = 2026-11-29, value = 135 }
 
+[metrics.metric."frontend.cross_feature_imports"]
+tool = "pattern"
+paths = ["frontend/scripts/fixtures/dependency-cruiser-known-violations.json"]
+pattern = '^\s*"from":'
+target = 0
+
 [metrics.metric."repo.over_cap_files"]
 tool = "over_cap"
 target = 0
@@ -208,6 +214,11 @@ removals_tighten = true
 kind = "pattern"
 file = "frontend/.dependency-cruiser.cjs"
 pattern = "pathNot"
+
+[metrics.ignore_list.cross_feature_import_edges]
+kind = "lines"
+file = "frontend/scripts/fixtures/dependency-cruiser-known-edges.txt"
+removals_tighten = true
 
 [ci_budget.jobs."ci.yml"]
 "Backend (unit, integration, security, docs)" = 1686
