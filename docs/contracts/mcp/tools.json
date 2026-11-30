@@ -4584,8 +4584,8 @@
               },
               "replicate_kind": {
                 "enum": [
-                  "biological",
-                  "technical",
+                  "independent",
+                  "grouped",
                   "unspecified"
                 ],
                 "title": "Replicate Kind",

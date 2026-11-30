@@ -283,6 +283,41 @@ def test_parse_to_raw_preserves_source_timestamp_text(write_csv):
     assert [record["time_hours"] for record in result["raw_records"]] == [0.0, 1.0]
 
 
+def test_parse_to_raw_preserves_readings_across_omitted_trailing_cells(write_csv):
+    path = write_csv(
+        "\ufeff\r\n,Time (h),OD 600 (AU),Unused\r\n"
+        ',  +0.00  ," +001.20 ",\u00a0\r\n'
+        ",1\r\n"
+        ",2,NA,\r\n"
+        ",3,1e-3\r\n"
+    )
+
+    result = CSVProcessor(require_db=False).parse_to_raw(path)
+
+    assert result["success"] is True
+    assert result["metadata"]["total_rows"] == 4
+    assert result["metadata"]["variables"] == [
+        {"column_name": "OD 600 (AU)", "unit": "AU", "point_count": 2, "time_range": [0.0, 3.0]},
+    ]
+    assert [
+        (row["row_index"], row["time_raw"], row["value_raw"], row["value_numeric"])
+        for row in result["raw_records"]
+    ] == [(0, "  +0.00  ", " +001.20 ", 1.2), (3, "3", "1e-3", 0.001)]
+
+
+def test_parse_to_raw_numbers_rows_by_line_in_a_bare_cr_file(write_csv):
+    # pandas 2 read these 22 bytes as 262,145 rows and put the second reading at row 262,144.
+    path = write_csv("Time (h),OD\r0,1\r\r 1,2\r")
+
+    result = CSVProcessor(require_db=False).parse_to_raw(path)
+
+    assert result["success"] is True
+    assert result["metadata"]["total_rows"] == 2
+    assert [
+        (row["row_index"], row["time_raw"], row["value_raw"]) for row in result["raw_records"]
+    ] == [(0, "0", "1"), (1, " 1", "2")]
+
+
 @pytest.mark.parametrize("bad_value", NON_FINITE_CELLS)
 def test_parse_to_raw_rejects_non_finite_value(write_csv, bad_value):
     path = write_csv(f"Time (h),OD 600\n0.0,0.1\n1.0,{bad_value}\n")

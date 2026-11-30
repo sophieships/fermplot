@@ -978,8 +978,9 @@ def _source_status(uploaded: UploadedFile | None) -> tuple[Path | None, str | No
 def _unique_member(used: set[str], filename: str) -> str:
     """Build one safe, unique archive member name for an upload.
 
-    Backslashes are replaced as well as ``/``: some extractors read a backslash
-    as a path separator and would write outside the extraction directory.
+    Directories before a ``/`` are dropped and backslashes are replaced: some
+    extractors read a backslash as a path separator and would write outside the
+    extraction directory.
     """
     base = _CONTROL_OR_SEPARATOR.sub("_", Path(filename).name) or "source"
     candidate = base

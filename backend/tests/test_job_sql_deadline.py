@@ -98,26 +98,21 @@ def _sleeping_backend(engine, job_id: UUID) -> None:
     wait_until(sleeping)
 
 
-def _first_beat(engine, claim: JobClaim) -> None:
-    """Wait until the claim's watch has renewed its lease once.
-
-    The watch beats as the claim starts and holds the job row while it does, and a reap
-    pass skips a held row. The next beat is a whole heartbeat interval away.
-    """
-    claimed_lease = claim.claimed_at + timedelta(seconds=claim.lease_seconds)
-    wait_until(lambda: _job(engine, claim.job_id).lease_expires_at > claimed_lease)
-
-
 def _reap_while_running(loop: KindLoop, engine, claim: JobClaim, overdue_by) -> None:
-    """Run ``claim`` on ``loop``; backdate and reap it once its read sleeps and it has beaten."""
+    """Run ``claim`` on ``loop``, then backdate and reap it once its read sleeps."""
+
+    def reap_claim(db: Session) -> int:
+        # The reaper skips job rows locked by the watch's heartbeat.
+        db.get_one(Job, claim.job_id, with_for_update=True)
+        return job_queue.reap(db, running={claim.token})
+
     worker = started_thread(loop.run_claim, claim)
     try:
         _sleeping_backend(engine, claim.job_id)
-        _first_beat(engine, claim)
         # Backdated only now: the time a loaded runner takes to reach the read would
         # otherwise add to the overdue time and turn a cancel into a termination.
         overdue_by()
-        assert transact(engine, partial(job_queue.reap, running={claim.token})) == 0
+        assert transact(engine, reap_claim) == 0
     finally:
         worker.join(30)
     assert not worker.is_alive()

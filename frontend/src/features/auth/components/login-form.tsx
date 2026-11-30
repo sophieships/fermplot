@@ -61,19 +61,18 @@ export function LoginForm(): React.ReactElement {
     };
   }, []);
 
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setSubmitting(true);
     setError(null);
-    try {
+    (async () => {
       const principal = await authAPI.login({ email, password });
       signIn(principal);
       router.replace(next);
-    } catch (loginError) {
-      // Field values stay in place: a wrong password should not cost the email address too.
+    })().catch((loginError: unknown) => {
       setError(messageForError(loginError));
       setSubmitting(false);
-    }
+    });
   };
 
   return (

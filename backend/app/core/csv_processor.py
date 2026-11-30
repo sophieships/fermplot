@@ -265,7 +265,6 @@ class CSVProcessor:
             return unsupported_interpretation_result(self.interpretation)
         try:
             data, _ = read_source_bytes(file_path, expected_checksum)
-            # pandas ends a cell at a NUL byte and reads the cell's remainder as absent.
             if b"\x00" in data:
                 raise CsvRefusal(
                     "The file holds a NUL byte",
