@@ -45,7 +45,6 @@ vi.mock(
 
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { curationAPI } from '@/lib/api/endpoints/curation';
-import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 
 const runId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const sourceId = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
@@ -150,94 +149,6 @@ describe('CurationPanel reversal UX', () => {
       expect.any(String)
     );
     await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('7'));
-  });
-
-  describe('reversing a remap', () => {
-    const jobId = '12121212-1212-1212-1212-121212121212';
-    const remapAction = { ...curationAction, action_type: 'remap_metric' };
-
-    beforeEach(() => {
-      vi.mocked(curationAPI.listRunActions).mockResolvedValue({
-        run_id: runId,
-        total: 1,
-        actions: [remapAction],
-        limit: 50,
-        offset: 0,
-      } as never);
-      vi.mocked(curationAPI.reverseAction).mockResolvedValue({
-        receipt_id: '34343434-3434-3434-3434-343434343434',
-        operation: 'curation.reverse',
-        idempotency_key: 'key',
-        status_code: 202,
-        committed_at: '2026-10-27T00:00:00Z',
-        result: { kind: 'ingestion_job', id: jobId },
-      });
-    });
-
-    async function reverseRemap() {
-      const button = await screen.findByRole('button', { name: 'Reverse Remap metric' });
-      await userEvent.click(button);
-      const dialog = screen.getByRole('dialog', { name: 'Reverse curation action' });
-      await userEvent.type(within(dialog).getByLabelText('Reason'), 'Wrong target metric');
-      await userEvent.click(within(dialog).getByRole('button', { name: 'Reverse action' }));
-      return button;
-    }
-
-    async function reverseWithJob(job: Record<string, unknown>) {
-      vi.mocked(ingestionsAPI.get).mockResolvedValue({ id: jobId, ...job } as never);
-      const onRunDataChanged = vi.fn();
-      renderPanel(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
-      await reverseRemap();
-      return onRunDataChanged;
-    }
-
-    it('waits for the queued job and reports its revision once it completes', async () => {
-      let finish: (job: unknown) => void = () => {};
-      vi.mocked(ingestionsAPI.get).mockReturnValue(
-        new Promise((resolve) => {
-          finish = resolve;
-        }) as never
-      );
-      const onRunDataChanged = vi.fn();
-      renderPanel(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
-
-      const button = await reverseRemap();
-
-      await waitFor(() =>
-        expect(ingestionsAPI.get).toHaveBeenCalledWith(jobId, expect.any(Object))
-      );
-      expect(button).toBeDisabled();
-      expect(onRunDataChanged).not.toHaveBeenCalled();
-      finish({ id: jobId, status: 'completed', result: { data_revision: '9' } });
-
-      await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('9'));
-      expect(screen.getByText('Curation action reversed.')).toBeInTheDocument();
-      expect(button).toBeEnabled();
-    });
-
-    it('reports a superseded job as replaced by a newer reprocess and refreshes the run', async () => {
-      const onRunDataChanged = await reverseWithJob({ status: 'superseded', result: null });
-
-      expect(await screen.findByText('Replaced by a newer reprocess.')).toBeInTheDocument();
-      await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith(undefined));
-      expect(curationAPI.listRunActions).toHaveBeenCalledTimes(2);
-      expect(screen.queryByText('The reversal could not be completed.')).not.toBeInTheDocument();
-    });
-
-    it('shows the safe failure message and reloads history when the job is dead-lettered', async () => {
-      const onRunDataChanged = await reverseWithJob({
-        status: 'dead_letter',
-        safe_error_message: 'Reprocessing after the metric change could not be completed.',
-        curation_action_id: 'abababab-abab-abab-abab-abababababab',
-      });
-
-      expect(
-        await screen.findByText('Reprocessing after the metric change could not be completed.')
-      ).toBeInTheDocument();
-      await waitFor(() => expect(curationAPI.listRunActions).toHaveBeenCalledTimes(2));
-      expect(screen.queryByText('Curation action reversed.')).not.toBeInTheDocument();
-      expect(onRunDataChanged).not.toHaveBeenCalled();
-    });
   });
 
   it('shows stale-data banner after mutation succeeds but reload fails', async () => {

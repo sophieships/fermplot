@@ -3,18 +3,16 @@
 import { useRef, useState } from 'react';
 import { commandSignature } from '@/hooks/use-command-replay';
 import { useReceiptCommand } from '@/hooks/use-receipt-command';
+import type { SourceProfileMatch } from '@/lib/api/endpoints/source-files';
 import {
   type SourceProfileProposal,
+  type SourceProfileReceipt,
   sourceProfileEtag,
   sourceProfilesAPI,
 } from '@/lib/api/endpoints/source-profiles';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import type { FileKind } from '@/lib/validation/file-upload.schema';
 import type { LayoutFields } from '@/lib/validation/source-files.schema';
-import type {
-  SourceProfileMatch,
-  SourceProfileReceipt,
-} from '@/lib/validation/source-profiles.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { uploadRefusal } from './use-plain-upload';
 

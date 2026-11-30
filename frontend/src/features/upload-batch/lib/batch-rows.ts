@@ -5,10 +5,10 @@ import {
   type SplitPlace,
 } from '@/features/upload/lib/layout-split';
 import { runsAPI } from '@/lib/api/endpoints/runs';
+import type { StagedSourceFile } from '@/lib/api/endpoints/source-files';
 import type {
   BatchRowBody,
   SourceFileBatchBody,
-  StagedSourceFile,
 } from '@/lib/validation/source-file-batches.schema';
 import type { LayoutFields } from '@/lib/validation/source-files.schema';
 

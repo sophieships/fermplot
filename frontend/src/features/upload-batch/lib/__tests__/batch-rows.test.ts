@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { SplitPlace } from '@/features/upload/lib/layout-split';
-import type { StagedSourceFile } from '@/lib/validation/source-file-batches.schema';
+import type { StagedSourceFile } from '@/lib/api/endpoints/source-files';
 import type { LayoutFields } from '@/lib/validation/source-files.schema';
+import { stagedFile } from '../../__tests__/batch-fixtures';
 import {
   asksTimezone,
   type BatchRow,
@@ -29,7 +30,7 @@ function row(
 ) {
   const id = `11111111-1111-4111-8111-${String(index).padStart(12, '0')}`;
   return {
-    file: { id, original_name: `f${index}.csv`, duplicate },
+    file: stagedFile(id, `f${index}.csv`, duplicate),
     place,
     zone,
   } satisfies BatchRow;

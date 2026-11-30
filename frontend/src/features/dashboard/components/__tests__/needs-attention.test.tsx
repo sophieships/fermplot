@@ -1,13 +1,14 @@
 import { render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { IngestionJobListItem } from '@/lib/validation/ingestion.schema';
+import { ingestionListItem } from '@/lib/api/endpoints/__tests__/ingestion-fixtures';
+import type { IngestionJobListItem } from '@/lib/api/endpoints/ingestions';
 import { NeedsAttention } from '../needs-attention';
 
 function failedJob(
   id: string,
   overrides: Partial<IngestionJobListItem> = {}
 ): IngestionJobListItem {
-  return {
+  return ingestionListItem({
     id,
     data_source_id: `ds-${id}`,
     status: 'failed',
@@ -16,7 +17,7 @@ function failedJob(
     run_name: `Run ${id}`,
     filename: `${id}.csv`,
     ...overrides,
-  };
+  });
 }
 
 interface FlaggedRun {

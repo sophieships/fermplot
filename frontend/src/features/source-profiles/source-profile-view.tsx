@@ -29,12 +29,23 @@ import {
 } from '@/components/ui/table';
 import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
 import { batchHref } from '@/features/upload-batch/lib/batch-rows';
+import type { SourceProfile } from '@/lib/api/endpoints/source-profiles';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
 import { humanizeCode } from '@/lib/status';
-import type { SourceProfile } from '@/lib/validation/source-profiles.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useRetireProfile, useSourceProfile } from './hooks/use-source-profiles';
+
+function revisionStateLabel(state: SourceProfile['revisions'][number]['state']): string {
+  switch (state) {
+    case 'proposed':
+    case 'approved':
+    case 'rejected':
+      return humanizeCode(state);
+    default:
+      return 'Unknown revision state';
+  }
+}
 
 function Moment({ by, at }: { by: string | null; at: string | null }) {
   return (
@@ -132,7 +143,7 @@ export default function SourceProfileView({ profileId }: { profileId: string }) 
             {profile.revisions.map((revision) => (
               <TableRow key={revision.id}>
                 <TableCell className="font-mono tabular-nums">{revision.revision_number}</TableCell>
-                <TableCell>{humanizeCode(revision.state)}</TableCell>
+                <TableCell>{revisionStateLabel(revision.state)}</TableCell>
                 <TableCell className="text-right font-mono tabular-nums">
                   {revision.source_count}
                 </TableCell>

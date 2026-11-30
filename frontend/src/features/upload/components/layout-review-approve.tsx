@@ -2,12 +2,10 @@
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import type { SourceFileRefusal } from '@/lib/api/endpoints/source-files';
 import { isAPIError } from '@/lib/api/errors';
 import { getApiErrorMessage } from '@/lib/error-utils';
-import {
-  PreviewBoundRefusalSchema,
-  type SourceFileRefusal,
-} from '@/lib/validation/source-files.schema';
+import { PreviewBoundRefusalSchema } from '@/lib/validation/source-files.schema';
 import type { RulePreview } from '../hooks/use-rule-preview';
 
 const REASON_ID = 'layout-review-reason';

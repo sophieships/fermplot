@@ -16,12 +16,12 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import type { RunDataSource } from '@/lib/api/endpoints/data-sources';
 import { dataSourcesAPI } from '@/lib/api/endpoints/data-sources';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
 import { humanizeCode } from '@/lib/status';
 import type { DataRevision } from '@/lib/validation/common.schema';
-import type { RunDataSource } from '@/lib/validation/data-sources.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useClockAlignmentCommand } from '../hooks/use-clock-alignment-command';
 import { runKeys } from '../lib/query-keys';
@@ -54,6 +54,9 @@ function ClockAlignmentControl({
 }) {
   const id = `clock-alignment-${source.id}`;
   const alignment = source.clock_alignment;
+  if (alignment && alignment.kind !== 'run_zero') {
+    return <span className="text-muted-foreground">Unknown clock alignment</span>;
+  }
   return (
     <div className="flex items-start gap-2">
       <Checkbox

@@ -2,15 +2,15 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
-import { sourceProfilesAPI } from '@/lib/api/endpoints/source-profiles';
-import { APIError } from '@/lib/api/errors';
 import {
   PROFILE_ID,
   profileReceipt,
   REVISION_ID,
   sourceProfile,
-} from '@/lib/validation/__tests__/source-profile-fixtures';
-import type { SourceProfile } from '@/lib/validation/source-profiles.schema';
+} from '@/lib/api/endpoints/__tests__/source-profile-fixtures';
+import type { SourceProfile } from '@/lib/api/endpoints/source-profiles';
+import { sourceProfilesAPI } from '@/lib/api/endpoints/source-profiles';
+import { APIError } from '@/lib/api/errors';
 import SourceProfileView from '../source-profile-view';
 import SourceProfilesView from '../source-profiles-view';
 
@@ -51,6 +51,7 @@ function withRevisions(): SourceProfile {
     latest_approved_revision_id: REVISION_ID,
     revisions: [
       {
+        ...sourceProfile().revisions[0],
         id: '99999999-9999-4999-8999-999999999990',
         revision_number: 2,
         state: 'proposed',
@@ -62,6 +63,7 @@ function withRevisions(): SourceProfile {
         source_count: 0,
       },
       {
+        ...sourceProfile().revisions[0],
         id: REVISION_ID,
         revision_number: 1,
         state: 'approved',
@@ -197,4 +199,15 @@ describe('source profile detail', () => {
     expect(screen.queryByRole('button', { name: 'Retire' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Batch ingest' })).not.toBeInTheDocument();
   });
+});
+
+it('shows an unrecognized revision state without offering batch ingestion', async () => {
+  const profile = sourceProfile();
+  Reflect.set(profile.revisions[0], 'state', 'superseded');
+  vi.mocked(sourceProfilesAPI.get).mockResolvedValue(profile);
+
+  renderWithProviders(<SourceProfileView profileId={PROFILE_ID} />);
+
+  expect(await screen.findByText('Unknown revision state')).toBeVisible();
+  expect(screen.queryByRole('link', { name: 'Batch ingest' })).toBeNull();
 });

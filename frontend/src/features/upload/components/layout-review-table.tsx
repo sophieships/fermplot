@@ -6,16 +6,16 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import type {
+  SourceFileInspection,
+  SourceFileRefusal,
+  WorkbookSheet,
+  WorkbookTable,
+} from '@/lib/api/endpoints/source-files';
 import { isAPIError } from '@/lib/api/errors';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { cn } from '@/lib/utils';
-import {
-  InspectionChoiceRefusalSchema,
-  type SourceFileInspection,
-  type SourceFileRefusal,
-  type WorkbookSheet,
-  type WorkbookTable,
-} from '@/lib/validation/source-files.schema';
+import { InspectionChoiceRefusalSchema } from '@/lib/validation/source-files.schema';
 import type { useLayoutReview } from '../hooks/use-layout-review';
 import { LayoutRefusalAlert } from './layout-review-preview';
 
@@ -44,14 +44,19 @@ function choiceRefusal(error: Error | null): { title: string; refusal: SourceFil
 function unchoosable(sheet: WorkbookSheet): string | null {
   if (sheet.kind === 'chart') return 'A chart sheet holds no cells.';
   if (sheet.kind === 'other') return 'This sheet holds no cells.';
-  return sheet.refusal?.message ?? null;
+  if (sheet.kind === 'worksheet') return sheet.refusal?.message ?? null;
+  return 'This sheet type cannot be selected.';
 }
 
 function sheetMarks(sheet: WorkbookSheet, group: number | undefined): string[] {
   return [
     sheet.hidden ? 'Hidden' : null,
     sheet.kind === 'chart' ? 'Chart' : null,
-    sheet.unlikely ? UNLIKELY[sheet.unlikely] : null,
+    sheet.unlikely
+      ? Object.hasOwn(UNLIKELY, sheet.unlikely)
+        ? UNLIKELY[sheet.unlikely]
+        : 'Unknown sheet status'
+      : null,
     group === undefined ? null : `Layout ${group + 1}`,
   ].filter((mark) => mark !== null);
 }

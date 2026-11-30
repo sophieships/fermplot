@@ -6,7 +6,9 @@ import { uploadRefusal } from '@/features/upload/hooks/use-plain-upload';
 import type { SplitPlace } from '@/features/upload/lib/layout-split';
 import { useDurableCommand } from '@/hooks/use-durable-command';
 import type { CommandRefusal } from '@/hooks/use-receipt-command';
+import type { SourceFileBatchReceipt, StagedSourceFile } from '@/lib/api/endpoints/source-files';
 import { sourceFilesAPI } from '@/lib/api/endpoints/source-files';
+import type { SourceProfileRevision } from '@/lib/api/endpoints/source-profiles';
 import { isAPIError } from '@/lib/api/errors';
 import { problemDetail } from '@/lib/api/problem';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
@@ -16,10 +18,7 @@ import {
   BatchRowsRefusalSchema,
   type SourceFileBatchBody,
   SourceFileBatchBodySchema,
-  type SourceFileBatchReceipt,
-  type StagedSourceFile,
 } from '@/lib/validation/source-file-batches.schema';
-import type { SourceProfileRevision } from '@/lib/validation/source-profiles.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { csvPlaces, fillRows } from '../lib/batch-fill';
 import {

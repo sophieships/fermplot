@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
+import { previewOf } from '@/lib/api/endpoints/__tests__/source-file-fixtures';
 import type { LayoutFields } from '@/lib/validation/source-files.schema';
 import { useRulePreview } from '../use-rule-preview';
 
@@ -45,29 +46,30 @@ beforeEach(() => {
   units.list.mockResolvedValue([
     { ...CELSIUS, name: 'degree Celsius', unit_type: 'temperature', base_unit_id: null },
   ]);
-  api.preview.mockResolvedValue({
-    schema_version: 1,
-    preview_digest: 'a'.repeat(64),
-    series: [
-      {
-        channel: CHANNEL,
-        column_position: 1,
-        unit_symbol: null,
-        record_count: 2,
-        first: { row: 2, time_hours: 0, ts_utc: null, value_raw: '1.2' },
-        last: { row: 3, time_hours: 1, ts_utc: null, value_raw: '1.6' },
-        binding: null,
-        withheld: null,
-        ignore_reason: null,
+  api.preview.mockResolvedValue(
+    previewOf({
+      preview_digest: 'a'.repeat(64),
+      series: [
+        {
+          channel: CHANNEL,
+          column_position: 1,
+          unit_symbol: null,
+          record_count: 2,
+          first: { row: 2, time_hours: 0, ts_utc: null, value_raw: '1.2', value: 1.2 },
+          last: { row: 3, time_hours: 1, ts_utc: null, value_raw: '1.6', value: 1.6 },
+          binding: null,
+          withheld: null,
+          ignore_reason: null,
+        },
+      ],
+      accounting: null,
+      refusal: {
+        code: 'no_columns_matched_metric_catalog',
+        message: 'No column matched.',
+        context: {},
       },
-    ],
-    accounting: null,
-    refusal: {
-      code: 'no_columns_matched_metric_catalog',
-      message: 'No column matched.',
-      context: {},
-    },
-  });
+    })
+  );
 });
 
 const sentChannels = () => api.preview.mock.calls.at(-1)?.[1].channels;

@@ -20,9 +20,9 @@ import {
   SplitPlaceDialog,
 } from '@/features/upload/components/layout-review-split-place';
 import type { SplitPlace } from '@/features/upload/lib/layout-split';
+import type { StagedSourceFile } from '@/lib/api/endpoints/source-files';
+import type { SourceProfileRevision } from '@/lib/api/endpoints/source-profiles';
 import { getApiErrorMessage } from '@/lib/error-utils';
-import type { StagedSourceFile } from '@/lib/validation/source-file-batches.schema';
-import type { SourceProfileRevision } from '@/lib/validation/source-profiles.schema';
 import { BATCH_ROWS_MAX, useBatchPlan } from '../hooks/use-batch-plan';
 import { BATCH_ROW_MESSAGES, fileStem } from '../lib/batch-rows';
 import { BatchControls, ZoneOptions } from './batch-controls';
@@ -64,7 +64,7 @@ const FileRow = memo(function FileRow({
       <TableRow>
         {nameCell}
         <TableCell colSpan={asked ? 3 : 2} className="text-muted-foreground">
-          Skipped: {BATCH_ROW_MESSAGES[`duplicate_${file.duplicate}`]}
+          Skipped: {BATCH_ROW_MESSAGES[`duplicate_${file.duplicate}`] ?? 'Unknown duplicate status'}
         </TableCell>
       </TableRow>
     );

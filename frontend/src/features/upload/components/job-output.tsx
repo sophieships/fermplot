@@ -1,6 +1,6 @@
 import Link from 'next/link';
+import type { IngestionJobListItem } from '@/lib/api/endpoints/ingestions';
 import { formatCount } from '@/lib/format-number';
-import type { IngestionJobListItem } from '@/lib/validation/ingestion.schema';
 
 /** Job-owned outcomes remain meaningful after a newer generation supersedes them. */
 export function JobOutput({ job }: { job: IngestionJobListItem }): React.ReactElement {

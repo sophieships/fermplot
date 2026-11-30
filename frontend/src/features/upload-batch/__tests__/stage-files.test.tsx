@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { stagedReceipt } from '@/lib/api/endpoints/__tests__/source-file-fixtures';
 import { APIError } from '@/lib/api/errors';
 import { StageFiles } from '../components/stage-files';
 import { useStageFiles } from '../hooks/use-stage-files';
@@ -14,14 +15,7 @@ vi.mock(
     >
 );
 
-const RECEIPT = {
-  receipt_id: '11111111-1111-4111-8111-111111111111',
-  operation: 'source_files.stage',
-  idempotency_key: 'k',
-  status_code: 201,
-  committed_at: '2026-11-14T09:00:00Z',
-  result: { kind: 'staged_source_file', id: '22222222-2222-4222-8222-222222222222' },
-};
+const RECEIPT = stagedReceipt('22222222-2222-4222-8222-222222222222');
 
 function Staging({ files: selected }: { files: readonly File[] }) {
   return <StageFiles files={selected} staging={useStageFiles()} />;

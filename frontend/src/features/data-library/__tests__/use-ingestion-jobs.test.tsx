@@ -4,6 +4,8 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { pollingFailureDelay } from '@/features/upload/ingestion-polling';
+import { ingestionListItem } from '@/lib/api/endpoints/__tests__/ingestion-fixtures';
+import type { IngestionJobListResponse } from '@/lib/api/endpoints/ingestions';
 import { APIError } from '@/lib/api/errors';
 import { useIngestionJobs } from '../hooks/use-ingestion-jobs';
 
@@ -19,9 +21,11 @@ vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: mocks.scopeKey }),
 }));
 
-function listing(statuses: string[]) {
+function listing(
+  statuses: IngestionJobListResponse['jobs'][number]['status'][]
+): IngestionJobListResponse {
   return {
-    jobs: statuses.map((status, i) => ({ id: `job-${i}`, status })),
+    jobs: statuses.map((status, i) => ingestionListItem({ id: `job-${i}`, status })),
     total: statuses.length,
     limit: 25,
     offset: 0,

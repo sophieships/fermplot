@@ -4,12 +4,19 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import {
+  inspectionOf,
+  previewAccounting,
+  previewOf,
+  stagedReceipt,
+} from '@/lib/api/endpoints/__tests__/source-file-fixtures';
+import {
   answerProfileCommands,
   PREVIEW_DIGEST,
   PROFILE_ID,
   profileMatch,
   REVISION_ID,
-} from '@/lib/validation/__tests__/source-profile-fixtures';
+} from '@/lib/api/endpoints/__tests__/source-profile-fixtures';
+import type { SourceFileInspection } from '@/lib/api/endpoints/source-files';
 import { plainUploadAccepted as accepted } from '../../__tests__/upload-fixtures';
 import FileUpload from '../file-upload';
 
@@ -71,20 +78,19 @@ vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'user:workspace', principal: null }),
 }));
 
-function inspection(overrides: object) {
-  return {
-    schema_version: 1,
+function inspection(overrides: Partial<SourceFileInspection>) {
+  return inspectionOf({
     container: { kind: 'delimited', encoding: 'utf-8', delimiter: 'tab' },
     header_row: 1,
     sheets: [],
     groups: [],
     sample: [{ row: 1, cells: ['Time (min)'] }],
-    proposal: { fields: {}, questions: [] },
+    proposal: { evidence: {}, fields: {}, questions: [] },
     channels: [],
     refusal: null,
     matches: [],
     ...overrides,
-  };
+  });
 }
 
 async function reviewLayout() {
@@ -121,7 +127,7 @@ beforeEach(() => {
     created_at: '2026-11-19T12:00:00Z',
     updated_at: '2026-11-19T12:00:00Z',
   });
-  sourceFiles.stage.mockResolvedValue({ result: { kind: 'staged_source_file', id: STAGED } });
+  sourceFiles.stage.mockResolvedValue(stagedReceipt(STAGED));
   sourceFiles.count.mockResolvedValue({ count: 2 });
 });
 
@@ -162,6 +168,7 @@ it('says how many staged files a profile approved here reads and links their bat
         { row: 2, cells: ['01.11.2026 13:00:00', '7,01'] },
       ],
       proposal: {
+        evidence: {},
         fields: {
           grammar_version: 1,
           'container.kind': 'delimited',
@@ -175,13 +182,9 @@ it('says how many staged files a profile approved here reads and links their bat
       },
     })
   );
-  sourceFiles.preview.mockResolvedValue({
-    schema_version: 1,
-    series: [],
-    accounting: { rows_read: 1, rows_excluded: 0, blank_rows: 0 },
-    refusal: null,
-    preview_digest: PREVIEW_DIGEST,
-  });
+  sourceFiles.preview.mockResolvedValue(
+    previewOf({ accounting: previewAccounting({ rows_read: 1 }), preview_digest: PREVIEW_DIGEST })
+  );
   answerProfileCommands(profiles);
   const approved = {
     id: PROFILE_ID,

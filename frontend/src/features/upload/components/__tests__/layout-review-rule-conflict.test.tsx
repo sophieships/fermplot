@@ -5,12 +5,19 @@ import { beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import {
+  inspectionOf,
+  previewOf,
+  stagedReceipt,
+} from '@/lib/api/endpoints/__tests__/source-file-fixtures';
+import {
   answerProfileCommands,
   NEXT_REVISION_ID,
   PREVIEW_DIGEST,
   PROFILE_ID,
   profileMatch,
-} from '@/lib/validation/__tests__/source-profile-fixtures';
+} from '@/lib/api/endpoints/__tests__/source-profile-fixtures';
+import type { SourceProfileMatch } from '@/lib/api/endpoints/source-files';
+import type { components } from '@/lib/api/generated/openapi';
 import { LayoutReview } from '../layout-review';
 
 const api = vi.hoisted(() => ({ stage: vi.fn(), inspect: vi.fn(), preview: vi.fn() }));
@@ -61,12 +68,20 @@ const UNITS = [
 ];
 const HEADER = ['Time (h)', 'Glucose', 'Feed glucose', 'DO'];
 const LAYOUT = { target: 'timeseries', header: { find: HEADER } };
-const KEPT = { action: 'metric', metric_id: GLUCOSE.id, unit_id: GRAMS.id };
+const KEPT: components['schemas']['MetricRule-Input'] = {
+  action: 'metric',
+  metric_id: GLUCOSE.id,
+  unit_id: GRAMS.id,
+};
 const REFUSED = 'The file is refused under these answers.';
 const UNMATCHED = 'No column matched a metric in the catalogue.';
 
 type Unit = typeof GRAMS;
-type Rule = { action: string; unit_id?: string; reason?: string };
+type Rule = {
+  action: string;
+  unit_id?: string;
+  reason?: components['schemas']['IgnoreRule']['reason'];
+};
 type Body = { channels: Record<string, Rule> };
 
 function series(channel: string, column: number, stated: string, bound: Unit | null) {
@@ -75,9 +90,16 @@ function series(channel: string, column: number, stated: string, bound: Unit | n
     column_position: column,
     unit_symbol: stated,
     record_count: 2,
-    first: { row: 2, time_hours: 0, ts_utc: null, value_raw: '4.1' },
-    last: { row: 3, time_hours: 1, ts_utc: null, value_raw: '3.9' },
-    binding: bound && { metric: GLUCOSE, unit: bound },
+    first: { row: 2, time_hours: 0, ts_utc: null, value_raw: '4.1', value: 4.1 },
+    last: { row: 3, time_hours: 1, ts_utc: null, value_raw: '3.9', value: 3.9 },
+    binding: bound && {
+      metric: GLUCOSE,
+      unit: bound,
+      candidates: null,
+      confidence: 1,
+      method: 'exact',
+      unit_resolution: 'resolved',
+    },
     withheld: null,
     ignore_reason: null,
   };
@@ -88,7 +110,7 @@ function series(channel: string, column: number, stated: string, bound: Unit | n
  * rule declaring g/L withholds its channel and refuses, naming the first such channel; a
  * file with no channel bound to a metric refuses too. Every channel stays listed.
  */
-function answer(analytes: string[], others: object[] = []) {
+function answer(analytes: string[], others: components['schemas']['SeriesRead'][] = []) {
   api.preview.mockImplementation((_id: string, { channels }: Body) => {
     const read = analytes.map((channel, index) => {
       const rule = channels[channel];
@@ -102,21 +124,27 @@ function answer(analytes: string[], others: object[] = []) {
     });
     const [conflict] = read.filter((row) => row.withheld === 'layout_unit_conflict');
     const unmatched = read.every((row) => row.binding === null);
-    return Promise.resolve({
-      schema_version: 1,
-      preview_digest: PREVIEW_DIGEST,
-      series: [...read, ...others],
-      accounting: null,
-      refusal: conflict
-        ? {
-            code: 'layout_unit_conflict',
-            message: `Column '${conflict.channel}': unit 'mg/L' differs from 'g/L'.`,
-            context: { column: conflict.channel, field: 'unit', value: 'mg/L', metric: 'glucose' },
-          }
-        : unmatched
-          ? { code: 'no_columns_matched_metric_catalog', message: UNMATCHED, context: {} }
-          : null,
-    });
+    return Promise.resolve(
+      previewOf({
+        preview_digest: PREVIEW_DIGEST,
+        series: [...read, ...others],
+        accounting: null,
+        refusal: conflict
+          ? {
+              code: 'layout_unit_conflict',
+              message: `Column '${conflict.channel}': unit 'mg/L' differs from 'g/L'.`,
+              context: {
+                column: conflict.channel,
+                field: 'unit',
+                value: 'mg/L',
+                metric: 'glucose',
+              },
+            }
+          : unmatched
+            ? { code: 'no_columns_matched_metric_catalog', message: UNMATCHED, context: {} }
+            : null,
+      })
+    );
   });
 }
 
@@ -132,7 +160,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  api.stage.mockResolvedValue({ result: { kind: 'staged_source_file', id: STAGED } });
+  api.stage.mockResolvedValue(stagedReceipt(STAGED));
   answerProfileCommands(profiles);
   catalogue.metrics.mockResolvedValue({ metrics: [], total: 0 });
   catalogue.metric.mockResolvedValue({
@@ -144,19 +172,16 @@ beforeEach(() => {
   catalogue.units.mockResolvedValue(UNITS);
 });
 
-async function openReview(matches: object[]) {
-  api.inspect.mockResolvedValue({
-    schema_version: 1,
-    container: { kind: 'delimited', encoding: 'utf-8', delimiter: 'comma' },
-    header_row: 1,
-    sheets: [],
-    groups: [],
-    sample: [{ row: 1, cells: HEADER }],
-    proposal: { fields: { 'header.find': HEADER }, questions: [] },
-    channels: [],
-    refusal: null,
-    matches,
-  });
+async function openReview(matches: SourceProfileMatch[]) {
+  api.inspect.mockResolvedValue(
+    inspectionOf({
+      sample: [{ row: 1, cells: HEADER }],
+      proposal: { evidence: {}, fields: { 'header.find': HEADER }, questions: [] },
+      channels: [],
+      refusal: null,
+      matches,
+    })
+  );
   const user = userEvent.setup();
   render(
     <QueryClientProvider client={createTestQueryClient()}>

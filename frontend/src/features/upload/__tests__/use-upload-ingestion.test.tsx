@@ -2,6 +2,7 @@ import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { testQueryWrapper } from '@/__tests__/query-client';
+import { ingestionJob } from '@/lib/api/endpoints/__tests__/ingestion-fixtures';
 import { useUploadIngestion } from '../hooks/use-upload-ingestion';
 import { plainUploadAccepted as run } from './upload-fixtures';
 
@@ -23,17 +24,19 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it.each(['completed', 'superseded'])(
+it.each(['completed', 'superseded'] as const)(
   'leaves the processing view when a plain upload job ends %s without a result',
   async (status) => {
-    get.mockResolvedValue({
-      id: run.job_id,
-      data_source_id: run.data_source_id,
-      run_id: run.run_id,
-      status,
-      current_step: 'deduplicated',
-      result: null,
-    });
+    get.mockResolvedValue(
+      ingestionJob({
+        id: run.job_id,
+        data_source_id: run.data_source_id,
+        run_id: run.run_id,
+        status,
+        current_step: 'deduplicated',
+        result: null,
+      })
+    );
     const onUploadComplete = vi.fn();
     const { result } = renderHook(
       () =>

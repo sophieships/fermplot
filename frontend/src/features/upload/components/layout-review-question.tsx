@@ -1,6 +1,6 @@
 'use client';
 
-import type { LayoutQuestion } from '@/lib/validation/source-files.schema';
+import type { LayoutQuestion } from '@/lib/api/endpoints/source-files';
 import {
   answerKey,
   answerSlots,
@@ -71,7 +71,7 @@ export function LayoutReviewQuestion({
     return (
       <fieldset key={key} className="space-y-1.5">
         <legend className="text-sm font-medium">
-          {HEADINGS[question.kind]}
+          {Object.hasOwn(HEADINGS, question.kind) ? HEADINGS[question.kind] : 'Layout question'}
           {column !== null && `: ${header[column] ?? column}`}
         </legend>
         {question.kind !== 'date_order' && evidence.length > 0 && (

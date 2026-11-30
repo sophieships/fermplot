@@ -2,8 +2,8 @@
 
 import { commandSignature } from '@/hooks/use-command-replay';
 import { useReceiptCommand } from '@/hooks/use-receipt-command';
+import type { DataSourceReceipt } from '@/lib/api/endpoints/data-sources';
 import { dataSourcesAPI } from '@/lib/api/endpoints/data-sources';
-import type { DataSourceReceipt } from '@/lib/validation/data-sources.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { runKeys } from '../lib/query-keys';
 import { ALIGNMENT_DENIED, commandRefusal } from '../lib/run-write';

@@ -5,9 +5,15 @@ import { beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import {
+  inspectionOf,
+  previewOf,
+  stagedReceipt,
+} from '@/lib/api/endpoints/__tests__/source-file-fixtures';
+import {
   answerProfileCommands,
   PREVIEW_DIGEST,
-} from '@/lib/validation/__tests__/source-profile-fixtures';
+} from '@/lib/api/endpoints/__tests__/source-profile-fixtures';
+import type { components } from '@/lib/api/generated/openapi';
 import { LayoutReview } from '../layout-review';
 
 const api = vi.hoisted(() => ({ stage: vi.fn(), inspect: vi.fn(), preview: vi.fn() }));
@@ -54,18 +60,13 @@ const GRAMS = '22222222-2222-4222-8222-222222222222';
 const MILLIGRAMS = '33333333-3333-4333-8333-333333333333';
 const PERCENT = '44444444-4444-4444-8444-444444444444';
 
-const inspection = {
-  schema_version: 1,
-  container: { kind: 'delimited', encoding: 'utf-8', delimiter: 'comma' },
-  header_row: 1,
-  sheets: [],
-  groups: [],
+const inspection = inspectionOf({
   sample: [
     { row: 1, cells: ['Time (h)', 'GLC'] },
     { row: 2, cells: ['0', '4.1'] },
     { row: 3, cells: ['1', '3.9'] },
   ],
-  proposal: { fields: { 'header.find': ['Time (h)', 'GLC'] }, questions: [] },
+  proposal: { evidence: {}, fields: { 'header.find': ['Time (h)', 'GLC'] }, questions: [] },
   channels: [
     {
       channel: 'GLC',
@@ -75,11 +76,10 @@ const inspection = {
   ],
   refusal: null,
   matches: [],
-};
+});
 
-function readings(ignored: string | null = null) {
-  return {
-    schema_version: 1,
+function readings(ignored: components['schemas']['SeriesRead']['ignore_reason'] = null) {
+  return previewOf({
     preview_digest: PREVIEW_DIGEST,
     series: [
       {
@@ -87,8 +87,8 @@ function readings(ignored: string | null = null) {
         column_position: 1,
         unit_symbol: null,
         record_count: 2,
-        first: { row: 2, time_hours: 0, ts_utc: null, value_raw: '4.1' },
-        last: { row: 3, time_hours: 1, ts_utc: null, value_raw: '3.9' },
+        first: { row: 2, time_hours: 0, ts_utc: null, value_raw: '4.1', value: 4.1 },
+        last: { row: 3, time_hours: 1, ts_utc: null, value_raw: '3.9', value: 3.9 },
         binding: null,
         withheld: null,
         ignore_reason: ignored,
@@ -96,7 +96,7 @@ function readings(ignored: string | null = null) {
     ],
     accounting: null,
     refusal: null,
-  };
+  });
 }
 
 const onUpload = vi.fn();
@@ -112,11 +112,13 @@ beforeAll(() => {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  api.stage.mockResolvedValue({ result: { kind: 'staged_source_file', id: STAGED } });
+  api.stage.mockResolvedValue(stagedReceipt(STAGED));
   api.inspect.mockResolvedValue(inspection);
   api.preview.mockImplementation(
-    (_id: string, body: { channels: Record<string, { reason?: string }> }) =>
-      Promise.resolve(readings(body.channels.GLC?.reason ?? null))
+    (
+      _id: string,
+      body: { channels: Record<string, { reason?: components['schemas']['IgnoreRule']['reason'] }> }
+    ) => Promise.resolve(readings(body.channels.GLC?.reason ?? null))
   );
   answerProfileCommands(profiles);
   catalogue.metrics.mockResolvedValue({ metrics: [], total: 0 });

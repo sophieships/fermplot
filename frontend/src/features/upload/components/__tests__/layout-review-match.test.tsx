@@ -3,7 +3,11 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
-import { APIError, NetworkError } from '@/lib/api/errors';
+import {
+  inspectionOf,
+  previewOf,
+  stagedReceipt,
+} from '@/lib/api/endpoints/__tests__/source-file-fixtures';
 import {
   answerProfileCommands,
   NEXT_REVISION_ID,
@@ -12,7 +16,10 @@ import {
   profileMatch,
   REVISION_ID,
   sourceProfile,
-} from '@/lib/validation/__tests__/source-profile-fixtures';
+} from '@/lib/api/endpoints/__tests__/source-profile-fixtures';
+import type { SourceProfileMatch } from '@/lib/api/endpoints/source-files';
+import { APIError, NetworkError } from '@/lib/api/errors';
+import type { components } from '@/lib/api/generated/openapi';
 import { LayoutReview } from '../layout-review';
 
 const api = vi.hoisted(() => ({ stage: vi.fn(), inspect: vi.fn(), preview: vi.fn() }));
@@ -42,23 +49,18 @@ const STAGED = '11111111-1111-4111-8111-111111111111';
 const OTHER_PROFILE = '12121212-1212-4121-8121-121212121212';
 const OTHER_REVISION = '99999999-9999-4999-8999-999999999999';
 const LAYOUT = { target: 'timeseries', header: { find: ['Timestamp', 'pH', 'DO'] } };
-const PH_RULE = {
+const PH_RULE: components['schemas']['MetricRule-Input'] = {
   action: 'metric',
   metric_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
   unit_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
 };
 
-const inspection = {
-  schema_version: 1,
-  container: { kind: 'delimited', encoding: 'utf-8', delimiter: 'comma' },
-  header_row: 1,
-  sheets: [],
-  groups: [],
+const inspection = inspectionOf({
   sample: [{ row: 1, cells: ['Timestamp', 'pH', 'DO'] }],
-  proposal: { fields: { 'header.find': ['Timestamp', 'pH', 'DO'] }, questions: [] },
+  proposal: { evidence: {}, fields: { 'header.find': ['Timestamp', 'pH', 'DO'] }, questions: [] },
   channels: [],
   refusal: null,
-};
+});
 
 function series(channel: string, column: number, first: string, last: string) {
   return {
@@ -66,21 +68,32 @@ function series(channel: string, column: number, first: string, last: string) {
     column_position: column,
     unit_symbol: null,
     record_count: 2,
-    first: { row: 2, time_hours: 0, ts_utc: '2026-11-01T13:00:00Z', value_raw: first },
-    last: { row: 3, time_hours: 1, ts_utc: '2026-11-01T14:00:00Z', value_raw: last },
+    first: {
+      row: 2,
+      time_hours: 0,
+      ts_utc: '2026-11-01T13:00:00Z',
+      value_raw: first,
+      value: Number(first),
+    },
+    last: {
+      row: 3,
+      time_hours: 1,
+      ts_utc: '2026-11-01T14:00:00Z',
+      value_raw: last,
+      value: Number(last),
+    },
     binding: null,
     withheld: null,
     ignore_reason: null,
   };
 }
 
-const readings = {
-  schema_version: 1,
+const readings = previewOf({
   preview_digest: PREVIEW_DIGEST,
   series: [series('pH', 1, '7.01', '7.05'), series('DO', 2, '41.5', '40.2')],
   accounting: null,
   refusal: null,
-};
+});
 
 const onUpload = vi.fn();
 
@@ -101,7 +114,7 @@ function review(blockedReason: string | null) {
   );
 }
 
-function openReview(matches: object[]) {
+function openReview(matches: SourceProfileMatch[]) {
   api.inspect.mockResolvedValue({ ...inspection, matches });
   client = createTestQueryClient();
   const view = render(review(null));
@@ -111,7 +124,7 @@ function openReview(matches: object[]) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  api.stage.mockResolvedValue({ result: { kind: 'staged_source_file', id: STAGED } });
+  api.stage.mockResolvedValue(stagedReceipt(STAGED));
   api.preview.mockResolvedValue(readings);
   answerProfileCommands(profiles, { target: 'samples' });
 });
@@ -297,4 +310,14 @@ it('approves the first revision of the profile it created when reading it back f
   await waitFor(() => expect(onUpload).toHaveBeenCalledWith(STAGED, REVISION_ID, 'timeseries'));
   expect(profiles.create).toHaveBeenCalledTimes(1);
   expect(profiles.propose).not.toHaveBeenCalled();
+});
+
+it('opens layout review when the backend supplies an unrecognized match kind', async () => {
+  const match = profileMatch('exact');
+  Reflect.set(match, 'kind', 'similar');
+
+  openReview([match]);
+
+  expect(await screen.findByRole('heading', { name: 'Review the layout' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: /^Upload$/ })).toBeNull();
 });

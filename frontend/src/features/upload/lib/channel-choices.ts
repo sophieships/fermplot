@@ -1,4 +1,4 @@
-import type { ChannelCandidates, PreviewSeries } from '@/lib/validation/source-files.schema';
+import type { ChannelCandidates, PreviewSeries } from '@/lib/api/endpoints/source-files';
 import type { ChannelRules, IgnoreReason } from '@/lib/validation/source-profiles.schema';
 
 interface ChosenMetric {

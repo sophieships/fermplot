@@ -24,10 +24,10 @@ import { JobOutput } from '@/features/upload/components/job-output';
 import { StatusUnavailable } from '@/features/upload/components/status-unavailable';
 import { useQueryWriter } from '@/hooks/use-query-writer';
 import { type HistoryMode, pageFromQuery } from '@/hooks/use-url-query-state';
+import type { IngestionJobListItem } from '@/lib/api/endpoints/ingestions';
 import { pluralize } from '@/lib/count-label';
 import { formatCount, formatFileSize } from '@/lib/format-number';
 import { formatTimestamp } from '@/lib/format-timestamp';
-import type { IngestionJobListItem } from '@/lib/validation/ingestion.schema';
 import { INGESTION_PAGE_SIZE, useIngestionJobs } from './hooks/use-ingestion-jobs';
 
 function SourcesTable({ jobs }: { jobs: IngestionJobListItem[] }): React.ReactElement {

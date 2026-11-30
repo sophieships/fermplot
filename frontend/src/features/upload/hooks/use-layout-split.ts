@@ -4,6 +4,7 @@ import { skipToken, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useDurableCommand } from '@/hooks/use-durable-command';
 import type { CommandRefusal } from '@/hooks/use-receipt-command';
+import type { SourceFileSplitReceipt } from '@/lib/api/endpoints/source-files';
 import { sourceFilesAPI } from '@/lib/api/endpoints/source-files';
 import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
 import { problemDetail } from '@/lib/api/problem';
@@ -11,7 +12,6 @@ import { humanizeCode } from '@/lib/status';
 import {
   type SourceFileSplitBody,
   SourceFileSplitBodySchema,
-  type SourceFileSplitReceipt,
   SplitRowsRefusalSchema,
 } from '@/lib/validation/source-file-splits.schema';
 import type { LayoutFields } from '@/lib/validation/source-files.schema';

@@ -2,14 +2,14 @@ import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { render, screen, within } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import { createTestQueryClient } from '@/__tests__/query-client';
-import { PLATE, splitOutcome } from '@/lib/validation/__tests__/source-file-fixtures';
-import { SourceFileSplitSchema } from '@/lib/validation/source-file-splits.schema';
+import { PLATE, splitOutcome } from '@/lib/api/endpoints/__tests__/source-file-fixtures';
+import type { SourceFileSplit } from '@/lib/api/endpoints/source-files';
 import { SplitOutcome } from '../layout-review-split-outcome';
 
-function Outcome({ read }: { read: unknown }) {
+function Outcome({ read }: { read: SourceFileSplit }) {
   const outcome = useQuery({
     queryKey: ['source-file-split'],
-    queryFn: () => SourceFileSplitSchema.parse(read),
+    queryFn: async () => read,
   });
   return <SplitOutcome outcome={outcome} />;
 }

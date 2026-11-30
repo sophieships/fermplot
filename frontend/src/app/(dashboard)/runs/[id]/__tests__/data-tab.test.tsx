@@ -1017,6 +1017,8 @@ describe('DataTab empty states', () => {
           id: 'job-1',
           data_source_id: 'ds-1',
           status,
+          current_step: null,
+          completed_at: null,
           created_at: '2026-10-09T12:00:00Z',
         },
       ],

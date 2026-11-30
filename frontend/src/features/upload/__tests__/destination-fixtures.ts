@@ -1,5 +1,8 @@
 import { act, fireEvent, screen } from '@testing-library/react';
 import type { Mock } from 'vitest';
+import { ingestionJob, ingestionResult } from '@/lib/api/endpoints/__tests__/ingestion-fixtures';
+import type { IngestionJobDetail } from '@/lib/api/endpoints/ingestions';
+import type { components } from '@/lib/api/generated/openapi';
 import type { PlannedUnit } from '@/lib/validation/experiment-design.schema';
 import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
 import type { DestinationAccess } from '../components/file-upload';
@@ -64,10 +67,10 @@ export function unit(id: string, overrides: Partial<PlannedUnit> = {}): PlannedU
   };
 }
 
-export function receipt(revision = '3') {
+export function receipt(revision = '3'): components['schemas']['UploadDestinationAccepted'] {
   return {
     receipt_id: 'aaaaaaaa-1111-4222-8333-444444444444',
-    result_kind: 'ingestion_job' as const,
+    result_kind: 'ingestion_job',
     job_id: jobId,
     destination: { experiment_id: experimentId, unit_id: unitId },
     expected_record_revision: revision,
@@ -75,8 +78,11 @@ export function receipt(revision = '3') {
   };
 }
 
-export function job(status: string, overrides: Record<string, unknown> = {}) {
-  return {
+export function job(
+  status: IngestionJobDetail['status'],
+  overrides: Partial<IngestionJobDetail> = {}
+): IngestionJobDetail {
+  return ingestionJob({
     id: jobId,
     data_source_id: '99999999-1111-4222-8333-444444444444',
     run_id: runId,
@@ -84,21 +90,12 @@ export function job(status: string, overrides: Record<string, unknown> = {}) {
     status,
     actor: 'tester',
     current_step: status === 'pending' ? 'queued' : 'curate',
-    step_details: {},
-    failure_kind: null,
-    error_code: null,
-    safe_error_message: null,
-    retry_allowed: false,
     result:
       status === 'completed'
-        ? {
-            file_id: null,
+        ? ingestionResult({
             run_id: runId,
-            data_revision: '1',
-            filename: 'data.csv',
             rows_processed: 3,
             columns_detected: ['Time (h)', 'OD 600'],
-            time_ranges: {},
             resolution_status: {
               resolved: ['OD 600'],
               auto_created: [],
@@ -106,8 +103,6 @@ export function job(status: string, overrides: Record<string, unknown> = {}) {
               fallback: [],
               unresolved: [],
             },
-            skipped_measurements: [],
-            warnings: [],
             destination: {
               experiment_id: experimentId,
               unit_id: unitId,
@@ -116,16 +111,12 @@ export function job(status: string, overrides: Record<string, unknown> = {}) {
               record_revision: '4',
               context_revision: '4',
             },
-          }
+          })
         : null,
-    job_attempt: 1,
-    last_error_at: null,
-    started_at: null,
-    completed_at: null,
     created_at: '2026-09-05T12:00:00Z',
     updated_at: '2026-09-05T12:00:00Z',
     ...overrides,
-  };
+  });
 }
 
 export const access: DestinationAccess = { retained: true, verified: true, reason: null };

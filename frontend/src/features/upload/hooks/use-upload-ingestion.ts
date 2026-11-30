@@ -2,17 +2,15 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useIngestionCommand } from '@/hooks/use-ingestion-command';
+import type { IngestionJobDetail } from '@/lib/api/endpoints/ingestions';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
-import { isAccessRefusal } from '@/lib/api/errors';
-import type {
-  FileUploadAcceptedResponse,
-  FileUploadResponse,
-} from '@/lib/validation/file-upload.schema';
-import type { IngestionJobDetail } from '@/lib/validation/ingestion.schema';
 import type {
   BoundUploadDestination,
+  FileUploadAcceptedResponse,
+  FileUploadResponse,
   UploadDestinationAccepted,
-} from '@/lib/validation/upload-destination.schema';
+} from '@/lib/api/endpoints/upload';
+import { isAccessRefusal } from '@/lib/api/errors';
 import {
   MAX_FAILED_STATUS_READS,
   pollingFailureDelay,

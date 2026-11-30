@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
-import type { SourceProfileMatch } from '@/lib/validation/source-profiles.schema';
+import type { SourceProfileMatch } from '@/lib/api/endpoints/source-files';
 import { CommandError, ReasonedButton } from './layout-review-approve';
 
 function matchLabel(match: SourceProfileMatch): string {

@@ -7,12 +7,12 @@ import { createTestQueryClient } from '@/__tests__/query-client';
 import { sessionStore } from '@/__tests__/session-storage';
 import type { runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError, NetworkError } from '@/lib/api/errors';
-import type { BatchFile } from '@/lib/validation/source-file-batches.schema';
 import type { LayoutFields } from '@/lib/validation/source-files.schema';
 import BatchView from '../batch-view';
 import {
   approvedRevision,
   BATCH,
+  batchFile,
   batchRead,
   ELAPSED,
   fileId,
@@ -86,9 +86,12 @@ const CLOCK: LayoutFields = {
   columns: [{ role: 'time', time: { kind: 'timestamp', format: 'iso8601' } }],
 };
 
-function open(names: string[], { layout = ELAPSED, batchId = null as string | null } = {}) {
+function open(
+  names: string[],
+  { layout = ELAPSED, batchId = null as string | null, page = staged(names, ['done.csv']) } = {}
+) {
   profiles.revision.mockResolvedValue(approvedRevision(layout));
-  files.list.mockResolvedValue(staged(names, ['done.csv']));
+  files.list.mockResolvedValue(page);
   render(
     <QueryClientProvider client={createTestQueryClient()}>
       <BatchView profileId={PROFILE} revisionId={REVISION} batchId={batchId} />
@@ -344,14 +347,15 @@ describe('BatchView ingest', () => {
   });
 
   it('lists several hundred failures as one line per reason, most frequent first', async () => {
-    const failed = (position: number, code: string): BatchFile => ({
-      position,
-      source_file_id: fileId(position),
-      filename: `run-${position}.csv`,
-      status: 'failed',
-      run: null,
-      reason: { code, message: null, row: 4, column: 'B', cell: 'n/a' },
-    });
+    const failed = (position: number, code: string) =>
+      batchFile(position, {
+        position,
+        source_file_id: fileId(position),
+        filename: `run-${position}.csv`,
+        status: 'failed',
+        run: null,
+        reason: { code, message: null, row: 4, column: 'B', cell: 'n/a' },
+      });
     const rows = [
       ...Array.from({ length: 120 }, (_, index) => failed(index, 'layout_not_matched')),
       ...Array.from({ length: 280 }, (_, index) => failed(120 + index, 'value_not_numeric')),
@@ -391,4 +395,16 @@ describe('BatchView ingest', () => {
     expect(records[0]).toBe('file,status,code,message,row,column,cell');
     expect(records[1]).toBe('run-0.csv,failed,layout_not_matched,,4,B,n/a');
   });
+});
+
+it('skips a file with an unrecognized duplicate status and shows why', async () => {
+  const page = staged(['future.csv', 'new.csv']);
+  Reflect.set(page.items[0], 'duplicate', 'reserved');
+
+  open([], { page });
+
+  expect(await screen.findByText('Skipped: Unknown duplicate status')).toBeVisible();
+  const row = screen.getByRole('row', { name: /future\.csv/ });
+  expect(within(row).queryByRole('combobox')).toBeNull();
+  expect(screen.getByRole('combobox', { name: 'Destination of new.csv' })).toBeVisible();
 });

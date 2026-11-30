@@ -1,4 +1,4 @@
-import type { SourceProfileMatch } from '@/lib/validation/source-profiles.schema';
+import type { SourceProfileMatch } from '@/lib/api/endpoints/source-files';
 
 type NextRevision = NonNullable<SourceProfileMatch['next_revision']>;
 

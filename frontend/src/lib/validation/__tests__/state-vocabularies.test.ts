@@ -28,15 +28,6 @@ import {
   ExperimentStatusFilterSchema,
   LegacyTargetStatusSchema,
 } from '../experiments.schema';
-import { FileUploadOutcomeSchema } from '../file-upload.schema';
-import {
-  IngestionAcceptedResponseSchema,
-  IngestionJobDetailSchema,
-  IngestionJobKindSchema,
-  IngestionJobListResponseSchema,
-  IngestionJobOriginSchema,
-  RunIngestionHistoryResponseSchema,
-} from '../ingestion.schema';
 import {
   IngestionJobStatusSchema,
   OpenIngestionJobStatusSchema,
@@ -51,7 +42,6 @@ import {
 import { ReportPublicationDetailSchema } from '../reports.schema';
 import { ResponseInputRunPageSchema } from '../response-input-discovery.schema';
 import { RunSortFieldSchema, RunStatusSchema, RunUpdateSchema } from '../runs.schema';
-import { SourceFileBatchSchema, StagedSourceFilePageSchema } from '../source-file-batches.schema';
 import { expectSnapshotVocabulary, fieldSchema, type SnapshotLocation } from './openapi-snapshot';
 
 const field = (schema: string, property: string): SnapshotLocation => ({ schema, property });
@@ -122,21 +112,6 @@ const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
     field('PublicationSourceStatus', 'evidence_state'),
   ],
   ['board state', fieldSchema(BoardReadSchema, 'state'), field('BoardRead', 'state')],
-  [
-    'batch file status',
-    fieldSchema(SourceFileBatchSchema, 'files', 'status'),
-    field('BatchFileRead', 'status'),
-  ],
-  [
-    'batch reason status',
-    fieldSchema(SourceFileBatchSchema, 'reasons', 'status'),
-    field('BatchReasonRead', 'status'),
-  ],
-  [
-    'staged source file duplicate',
-    fieldSchema(StagedSourceFilePageSchema, 'items', 'duplicate'),
-    field('SourceFileRead', 'duplicate'),
-  ],
   [
     'board citation state',
     fieldSchema(BoardDetailSchema, 'items', 'citations', 'state'),
@@ -255,16 +230,6 @@ const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
     field('ArtifactFreshness', 'render_state'),
   ],
   [
-    'ingestion job kind',
-    IngestionJobKindSchema,
-    { path: '/api/runs/{run_id}/ingestions', method: 'get', parameter: 'kind' },
-  ],
-  [
-    'ingestion list origin filter',
-    IngestionJobOriginSchema,
-    { path: '/api/ingestions', method: 'get', parameter: 'origin' },
-  ],
-  [
     'ingestion list status filter',
     IngestionJobStatusSchema,
     { path: '/api/ingestions', method: 'get', parameter: 'status' },
@@ -273,36 +238,6 @@ const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
     'run ingestion history status filter',
     IngestionJobStatusSchema,
     { path: '/api/runs/{run_id}/ingestions', method: 'get', parameter: 'status' },
-  ],
-  [
-    'ingestion job status',
-    fieldSchema(IngestionJobDetailSchema, 'status'),
-    field('IngestionJobDetail', 'status'),
-  ],
-  [
-    'ingestion job list status',
-    fieldSchema(IngestionJobListResponseSchema, 'jobs', 'status'),
-    field('IngestionJobListItem', 'status'),
-  ],
-  [
-    'run ingestion history status',
-    fieldSchema(RunIngestionHistoryResponseSchema, 'jobs', 'status'),
-    field('IngestionJobSummary', 'status'),
-  ],
-  [
-    'accepted ingestion status',
-    fieldSchema(IngestionAcceptedResponseSchema, 'status'),
-    field('IngestionAcceptedResponse', 'status'),
-  ],
-  [
-    'accepted upload job status',
-    fieldSchema(FileUploadOutcomeSchema.options[1], 'status'),
-    field('FileUploadAcceptedResponse', 'status'),
-  ],
-  [
-    'upload status',
-    fieldSchema(FileUploadOutcomeSchema.options[0], 'status'),
-    field('FileUploadResponse', 'status'),
   ],
 ];
 

@@ -3,6 +3,11 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
+import {
+  ingestionJob,
+  ingestionListItem,
+  ingestionResult,
+} from '@/lib/api/endpoints/__tests__/ingestion-fixtures';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { UploadQueuedAlert } from '../components/upload-ingestion-outcome';
 import UploadView from '../upload-view';
@@ -119,37 +124,31 @@ it('finds an upload still in flight after a reload and follows it to its result'
     created_at: '2026-10-22T00:00:00Z',
   };
   vi.mocked(ingestionsAPI.list).mockResolvedValueOnce({
-    jobs: [{ ...job, status: 'running', run_name: 'Run 1', filename: 'data.csv' }],
+    jobs: [
+      ingestionListItem({ ...job, status: 'running', run_name: 'Run 1', filename: 'data.csv' }),
+    ],
     total: 1,
     limit: 200,
     offset: 0,
     has_more: false,
   });
-  vi.mocked(ingestionsAPI.get).mockResolvedValue({
-    ...job,
-    status: 'completed',
-    step_details: {},
-    retry_allowed: false,
-    job_attempt: 1,
-    updated_at: '2026-10-22T00:01:00Z',
-    result: {
-      run_id: 'run-1',
-      data_revision: '2',
-      filename: 'data.csv',
-      rows_processed: 42,
-      columns_detected: ['od600'],
-      time_ranges: {},
-      resolution_status: {
-        resolved: [],
-        auto_created: [],
-        ambiguous: {},
-        fallback: [],
-        unresolved: [],
-      },
-      skipped_measurements: [],
-      warnings: [],
-    },
-  });
+  vi.mocked(ingestionsAPI.get).mockResolvedValue(
+    ingestionJob({
+      ...job,
+      status: 'completed',
+      step_details: {},
+      retry_allowed: false,
+      job_attempt: 1,
+      updated_at: '2026-10-22T00:01:00Z',
+      result: ingestionResult({
+        run_id: 'run-1',
+        data_revision: '2',
+        filename: 'data.csv',
+        rows_processed: 42,
+        columns_detected: ['od600'],
+      }),
+    })
+  );
   renderView();
 
   expect(await screen.findByText(/data\.csv is safely stored/)).toBeInTheDocument();
@@ -174,7 +173,7 @@ it('labels the current ingestion step in words', () => {
         destination: null,
         place: null,
       }}
-      jobDetail={{
+      jobDetail={ingestionJob({
         id: 'job-1',
         data_source_id: 'source-1',
         run_id: 'run-1',
@@ -185,7 +184,7 @@ it('labels the current ingestion step in words', () => {
         job_attempt: 1,
         created_at: '2026-10-22T00:00:00Z',
         updated_at: '2026-10-22T00:00:00Z',
-      }}
+      })}
     />
   );
   expect(screen.getByText('Operator retry')).toBeInTheDocument();

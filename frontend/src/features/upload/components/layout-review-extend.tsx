@@ -1,8 +1,8 @@
 'use client';
 
 import { Button } from '@/components/ui/button';
+import type { ChannelCandidates } from '@/lib/api/endpoints/source-files';
 import type { FileKind } from '@/lib/validation/file-upload.schema';
-import type { ChannelCandidates } from '@/lib/validation/source-files.schema';
 import { fileKindOf, type ProfileApproval } from '../hooks/use-profile-approval';
 import { useRulePreview } from '../hooks/use-rule-preview';
 import type { Extension } from '../lib/profile-matches';

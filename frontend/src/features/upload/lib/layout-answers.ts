@@ -1,11 +1,11 @@
-import { formatMeasurementValue } from '@/lib/format-measurement';
 import type {
-  LayoutFields,
   LayoutProposal,
   LayoutQuestion,
   PreviewSeries,
   SourceFileInspection,
-} from '@/lib/validation/source-files.schema';
+} from '@/lib/api/endpoints/source-files';
+import { formatMeasurementValue } from '@/lib/format-measurement';
+import type { LayoutFields } from '@/lib/validation/source-files.schema';
 
 export type LayoutAnswers = Readonly<Record<string, string>>;
 type FieldValue = LayoutFields[string];

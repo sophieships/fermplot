@@ -1,58 +1,81 @@
-import {
-  type IngestionAcceptedResponse,
-  IngestionAcceptedResponseSchema,
-  type IngestionJobDetail,
-  IngestionJobDetailSchema,
-  type IngestionJobKind,
-  type IngestionJobListResponse,
-  IngestionJobListResponseSchema,
-  type IngestionJobOrigin,
-  type RunIngestionHistoryResponse,
-  RunIngestionHistoryResponseSchema,
-} from '@/lib/validation/ingestion.schema';
-import type { IngestionJobStatus } from '@/lib/validation/ingestion-status.schema';
-import { apiClient } from '../client';
+import type { components, paths } from '../generated/openapi';
+import { openapiRequest } from '../openapi-client';
 import type { RequestConfig } from '../types';
 
-interface IngestionsListParams {
-  since?: string;
-  status?: readonly IngestionJobStatus[];
-  origin?: IngestionJobOrigin;
-  started_by_me?: boolean;
-  limit?: number;
-  offset?: number;
+type Schemas = components['schemas'];
+type ListQuery = NonNullable<paths['/api/ingestions']['get']['parameters']['query']>;
+type RunQuery = NonNullable<paths['/api/runs/{run_id}/ingestions']['get']['parameters']['query']>;
+
+export type IngestionJobDetail = Schemas['IngestionJobDetail'];
+export type IngestionJobListItem = Schemas['IngestionJobListItem'];
+export type IngestionJobListResponse = Schemas['IngestionJobListResponse'];
+export type RunIngestionHistoryResponse = Schemas['RunIngestionHistoryResponse'];
+export type IngestionAcceptedResponse = Schemas['IngestionAcceptedResponse'];
+
+type IngestionsListParams = Omit<ListQuery, 'status'> & {
+  status?: readonly Schemas['IngestionJobStatus'][];
+};
+
+type RunIngestionParams = Omit<RunQuery, 'status'> & Pick<IngestionsListParams, 'status'>;
+
+export function resolutionWithDefaults(
+  status: Schemas['ResolutionStatus']
+): Schemas['ResolutionStatus'] {
+  const { unresolved = [] } = status;
+  return { ...status, unresolved };
 }
 
 export const ingestionsAPI = {
   list: (params?: IngestionsListParams, config: RequestConfig = {}) =>
-    apiClient.get<IngestionJobListResponse>('/ingestions', {
-      ...config,
-      params: params ? { ...params } : undefined,
-      schema: IngestionJobListResponseSchema,
-    }),
-  listForRun: (
-    runId: string,
-    params: { status?: readonly IngestionJobStatus[]; kind?: IngestionJobKind } = {},
-    config: RequestConfig = {}
-  ) =>
-    apiClient.get<RunIngestionHistoryResponse>(`/runs/${runId}/ingestions`, {
-      ...config,
-      params,
-      schema: RunIngestionHistoryResponseSchema,
-    }),
-  get: (jobId: string, config: RequestConfig = {}) =>
-    apiClient.get<IngestionJobDetail>(`/ingestions/${jobId}`, {
-      ...config,
-      schema: IngestionJobDetailSchema,
-    }),
+    openapiRequest(
+      'get',
+      '/api/ingestions',
+      { params: { query: params && { ...params, status: params.status?.slice() } } },
+      { ...config, params: undefined }
+    ),
+
+  listForRun: (runId: string, params: RunIngestionParams = {}, config: RequestConfig = {}) =>
+    openapiRequest(
+      'get',
+      '/api/runs/{run_id}/ingestions',
+      {
+        params: { path: { run_id: runId }, query: { ...params, status: params.status?.slice() } },
+      },
+      { ...config, params: undefined }
+    ),
+
+  get: async (jobId: string, config: RequestConfig = {}) => {
+    const job = await openapiRequest(
+      'get',
+      '/api/ingestions/{job_id}',
+      { params: { path: { job_id: jobId } } },
+      config
+    );
+    if (!job) return job;
+    const { step_details = {}, retry_allowed = false, result } = job;
+    if (!result) return { ...job, step_details, retry_allowed };
+
+    const { skipped_measurements = [], warnings = [], resolution_status } = result;
+    return {
+      ...job,
+      step_details,
+      retry_allowed,
+      result: {
+        ...result,
+        skipped_measurements,
+        warnings,
+        resolution_status: resolutionWithDefaults(resolution_status),
+      },
+    };
+  },
+
   retry: (jobId: string, key: string) =>
-    apiClient.post<IngestionAcceptedResponse>(`/ingestions/${jobId}/retry`, null, {
-      headers: { 'Idempotency-Key': key },
-      schema: IngestionAcceptedResponseSchema,
+    openapiRequest('post', '/api/ingestions/{job_id}/retry', {
+      params: { path: { job_id: jobId }, header: { 'Idempotency-Key': key } },
     }),
+
   reprocess: (dataSourceId: string, key: string) =>
-    apiClient.post<IngestionAcceptedResponse>(`/ingestions/${dataSourceId}/reprocess`, null, {
-      headers: { 'Idempotency-Key': key },
-      schema: IngestionAcceptedResponseSchema,
+    openapiRequest('post', '/api/ingestions/{data_source_id}/reprocess', {
+      params: { path: { data_source_id: dataSourceId }, header: { 'Idempotency-Key': key } },
     }),
 };

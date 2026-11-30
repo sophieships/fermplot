@@ -7,11 +7,14 @@ import { Button } from '@/components/ui/button';
 import { StageFiles } from '@/features/upload-batch/components/stage-files';
 import { useStageFiles } from '@/features/upload-batch/hooks/use-stage-files';
 import { apiClient } from '@/lib/api';
+import type {
+  BoundUploadDestination,
+  FileUploadOutcome,
+  FileUploadResponse,
+} from '@/lib/api/endpoints/upload';
 import { uploadAPI } from '@/lib/api/endpoints/upload';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import { formatFileSize } from '@/lib/format-number';
-import type { FileUploadOutcome, FileUploadResponse } from '@/lib/validation/file-upload.schema';
-import type { BoundUploadDestination } from '@/lib/validation/upload-destination.schema';
 import {
   type DestinationAccess,
   useDestinationUploadSection,
