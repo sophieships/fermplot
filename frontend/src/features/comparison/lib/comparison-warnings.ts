@@ -5,7 +5,6 @@ import type {
 } from '@/lib/api/endpoints/runs';
 import { countLabel } from '@/lib/count-label';
 import { formatCount } from '@/lib/format-number';
-import { comparisonWarningLabel } from './comparison-empty-state';
 
 const UUID_PATTERN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 
@@ -19,6 +18,26 @@ export function withRunNames(text: string, runNames?: ReadonlyMap<string, string
     const name = runNames?.get(runId) ?? runNames?.get(runId.toLowerCase());
     return name ?? shortRunId(runId);
   });
+}
+
+export const COMPARISON_WARNING_LABELS: Record<RunComparisonWarningCode, string> = {
+  unit_mismatch: 'Mixed units',
+  basis_mismatch: 'Mixed measurement basis',
+  method_mismatch: 'Mixed measurement method',
+  missing_anchor: 'Event anchor not found',
+  missing_phase: 'Phase not found',
+  unsafe_conversion: 'Unit conversion refused',
+  legacy_metric_identity: 'Legacy metric identity',
+  series_downsampled: 'Series downsampled',
+  missing_absolute_timestamps: 'No absolute timestamps',
+  metadata_incomplete: 'Incomplete measurement metadata',
+  missing_relative_time: 'No relative time',
+  non_numeric_skipped: 'Non-numeric values skipped',
+  no_curated_measurements: 'Run has no measurements',
+};
+
+export function comparisonWarningLabel(code: string): string {
+  return COMPARISON_WARNING_LABELS[code as RunComparisonWarningCode] ?? code;
 }
 
 /** Every warning under one code as one card: a 3-run × 23-metric comparison returns ~69 downsampling warnings (#536). */
