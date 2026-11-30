@@ -1,14 +1,21 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Metric } from '@/lib/validation/metrics.schema';
 import { MetricsPage } from '../components/metrics-page';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { toast } from '@/__tests__/toast-mock';
 
-const mocks = vi.hoisted(() => ({ list: vi.fn(), isAdmin: false }));
+const mocks = vi.hoisted(() => ({ list: vi.fn(), create: vi.fn(), isAdmin: false }));
 
-vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { list: mocks.list } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
+vi.mock(
+  '@/lib/api/endpoints/metrics',
+  () =>
+    ({ metricsAPI: { list: mocks.list, create: mocks.create } }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/metrics')
+    >
+);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
     scopeKey: 'user:workspace-a',
@@ -16,13 +23,7 @@ vi.mock('@/providers/auth-provider', () => ({
     isLoading: false,
   }),
 }));
-vi.mock('../hooks/use-metric-mutations', () => ({
-  useMetricMutations: () => ({
-    delete: { mutate: vi.fn() },
-    review: { mutate: vi.fn(), isPending: false },
-  }),
-}));
-vi.mock('../components/metric-form', () => ({ MetricForm: () => null }));
+vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
 function metric(code: string, displayName: string, isReviewed = true): Metric {
   return {
@@ -46,11 +47,7 @@ function listing(metrics: Metric[]) {
 }
 
 function deferred<T>() {
-  let resolve: (value: T) => void = () => {};
-  const promise = new Promise<T>((r) => {
-    resolve = r;
-  });
-  return { promise, resolve };
+  return Promise.withResolvers<T>();
 }
 
 function renderPage() {
@@ -64,7 +61,43 @@ function renderPage() {
 
 beforeEach(() => {
   mocks.list.mockReset();
+  mocks.create.mockReset();
   mocks.isAdmin = false;
+});
+
+it('keeps the Create metric dialog closed after a save succeeds during a list error', async () => {
+  const user = userEvent.setup();
+  const search = deferred<ReturnType<typeof listing>>();
+  const save = deferred<Metric>();
+  const titer = metric('titer', 'Titer');
+  mocks.isAdmin = true;
+  mocks.list
+    .mockResolvedValueOnce(listing([metric('ph', 'pH')]))
+    .mockReturnValueOnce(search.promise)
+    .mockResolvedValueOnce(listing([titer]));
+  mocks.create.mockReturnValueOnce(save.promise);
+  renderPage();
+
+  await user.type(await screen.findByPlaceholderText('Search metrics...'), 'titer');
+  await waitFor(() =>
+    expect(mocks.list).toHaveBeenLastCalledWith(expect.objectContaining({ search: 'titer' }))
+  );
+  await user.click(screen.getByRole('button', { name: 'New' }));
+  const dialog = screen.getByRole('dialog', { name: 'Create metric' });
+  await user.type(within(dialog).getByLabelText('Display name'), 'Titer');
+  await user.click(within(dialog).getByRole('button', { name: 'Create metric' }));
+  expect(await within(dialog).findByRole('button', { name: 'Saving...' })).toBeDisabled();
+
+  search.reject(new Error('Metric list unavailable'));
+  expect(await screen.findByRole('heading', { name: 'Failed to load metrics' })).toBeVisible();
+  expect(dialog).not.toBeInTheDocument();
+
+  save.resolve(titer);
+  await waitFor(() =>
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith('Metric created successfully')
+  );
+  expect(await screen.findByText('Titer')).toBeVisible();
+  expect(screen.queryByRole('dialog', { name: 'Create metric' })).not.toBeInTheDocument();
 });
 
 describe('metrics search', () => {

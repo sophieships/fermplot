@@ -34,30 +34,32 @@ function getErrorMessage(error: unknown, action: string): string {
   return `Failed to ${action} metric.`;
 }
 
-export function useMetricMutations() {
+export function useMetricMutations(onSaved?: () => void) {
   const queryClient = useQueryClient();
 
   const invalidateMetrics = () => {
-    queryClient.invalidateQueries({ queryKey: ['metrics'] });
-    queryClient.invalidateQueries({ queryKey: ['metric'] });
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['metrics'] }),
+      queryClient.invalidateQueries({ queryKey: ['metric'] }),
+    ]).catch((failure: unknown) => toast.error(getApiErrorMessage(failure)));
+  };
+
+  const completeSave = (message: string) => {
+    invalidateMetrics();
+    toast.success(message);
+    onSaved?.();
   };
 
   const createMutation = useMutation({
     mutationFn: (data: MetricCreateDTO) => metricsAPI.create(data),
-    onSuccess: () => {
-      invalidateMetrics();
-      toast.success('Metric created successfully');
-    },
+    onSuccess: () => completeSave('Metric created successfully'),
     onError: (error: Error) => toast.error(getErrorMessage(error, 'create')),
   });
 
   const updateMutation = useMutation({
     mutationFn: ({ code, data }: { code: string; data: MetricUpdateDTO }) =>
       metricsAPI.update(code, data),
-    onSuccess: () => {
-      invalidateMetrics();
-      toast.success('Metric updated successfully');
-    },
+    onSuccess: () => completeSave('Metric updated successfully'),
     onError: (error: Error) => toast.error(getErrorMessage(error, 'update')),
   });
 

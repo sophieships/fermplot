@@ -8,7 +8,7 @@ import { StageFiles } from '@/features/upload-batch/components/stage-files';
 import { useStageFiles } from '@/features/upload-batch/hooks/use-stage-files';
 import { apiClient } from '@/lib/api';
 import { uploadAPI } from '@/lib/api/endpoints/upload';
-import { logError } from '@/lib/error-utils';
+import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import { formatFileSize } from '@/lib/format-number';
 import type { FileUploadOutcome, FileUploadResponse } from '@/lib/validation/file-upload.schema';
 import type { BoundUploadDestination } from '@/lib/validation/upload-destination.schema';
@@ -138,23 +138,22 @@ export default function FileUpload({
   useEffect(() => {
     let cancelled = false;
 
-    async function fetchDefaultTimezone() {
-      try {
-        const data = await apiClient.get<{ timezone: string }>('/settings/timezone/default');
+    apiClient
+      .get<{ timezone: string }>('/settings/timezone/default')
+      .then((data) => {
         const timezone = data.timezone?.trim();
         if (!timezone) throw new Error('Default timezone response was empty');
         if (cancelled) return;
         setSelectedTimezone(timezone);
         setTimezoneStatus('ready');
-      } catch (error: unknown) {
+      })
+      .catch((error: unknown) => {
         logError(error, { operation: 'fetchDefaultTimezone' });
         if (cancelled) return;
         // UTC is not a safe implicit fallback: clearing the field makes the user choose before upload.
         setSelectedTimezone('');
         setTimezoneStatus('error');
-      }
-    }
-    fetchDefaultTimezone();
+      });
 
     return () => {
       cancelled = true;
@@ -234,7 +233,10 @@ export default function FileUpload({
     }
     setSelectedFiles([]);
     if ('data_revision' in data) {
-      setPlainUploads((prev) => [...prev, { key: data.data_source_id, scope: scopeKey, response: data }]);
+      setPlainUploads((prev) => [
+        ...prev,
+        { key: data.data_source_id, scope: scopeKey, response: data },
+      ]);
       onUploadCompleteRef.current?.(true, data.filename);
     } else {
       const upload: QueuedUpload = {
@@ -382,7 +384,12 @@ export default function FileUpload({
               <Button
                 type="button"
                 size="lg"
-                onClick={handleUpload}
+                onClick={() => {
+                  handleUpload().catch((failure: unknown) => {
+                    setIsUploading(false);
+                    setUploadMessage(getApiErrorMessage(failure));
+                  });
+                }}
                 disabled={
                   isUploading ||
                   destinationUpload.busy ||
