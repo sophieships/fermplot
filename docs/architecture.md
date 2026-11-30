@@ -27,18 +27,15 @@ The terms below describe the architecture and appear in the ADRs.
   roles, settings and user accounts. Platform data is global to the deployment.
 - **Deployment.** One running copy of fermPlot with its own database. A deployment serves
   one organization, and its workspaces are that organization's teams.
-- **Layers.** fermPlot stores each observation three times. The **raw** row holds what
-  the file said. The **normalized** row holds the resolved metric and unit, and why. The
-  **curated** row holds what the scientist reads; curated rows live in the `measurements`
-  table.
+- **Layers.** Time-series ingestion writes raw and normalized rows. A reading with an
+  incompatible unit has no curated row. The glossary distinguishes
+  [readings from assay results](../GLOSSARY.md#what-is-measured).
 - **Segment.** The part of one source that feeds one acquisition, such as one parser
   column of a time-series file.
 - **Idempotency key.** A random string the client makes once per intended change and sends
   again, unchanged, on every retry of that change.
 - **Command.** One requested change to data. Its **operation** is the name of its kind,
   such as `run.archive`.
-- **Idempotency key.** A random string that the client makes one time for each intended
-  change. The client sends the same string on each retry of that change.
 - **Receipt.** The stored record of one accepted workspace command. It names the result
   and, where one applies, the data revision that the command left.
 - **Handler.** The function that does the domain work of one command.
@@ -138,9 +135,8 @@ sequenceDiagram
   commits no change.
 - The server compares the path, precondition and validated body. Reusing a scoped
   key for a different canonical request returns `409 idempotency_key_mismatch`.
-- The server requires a client key when a retry could apply a change twice.
-  A required key that is absent gives `422 idempotency_key_required`. When the key
-  is optional and the client sends none, the runner supplies one.
+- The command conventions say
+  [when the client must supply a key](contracts/conventions.md#idempotency-keys-2026-11-22).
 - A refusal leaves no committed receipt or domain change from the command transaction.
 
 Rule: `docs/agents/write-path.md`. Reason: ADR-0001 and ADR-0002.
@@ -208,7 +204,8 @@ See [platform and credential writes](agents/write-path.md#platform-and-credentia
 
 ```mermaid
 flowchart LR
-  file[time-series file] --> raw[raw] --> norm[normalized] --> cur[curated]
+  file[time-series file] --> raw[raw] --> norm[normalized]
+  norm -->|if eligible| cur[curated]
   cur --> chunks[channel rows]
   chunks --> reads["time-series plots, exports and response inputs"]
 ```
@@ -260,7 +257,7 @@ stateDiagram-v2
   running --> archived: DELETE /api/runs/id
   completed --> archived: DELETE /api/runs/id
   archived --> draft: PATCH status
-  archived --> completed: PATCH status, with a curated generation
+  archived --> completed: PATCH status, with a channel or assay result
 ```
 
 The diagram shows all the moves. The request `DELETE /api/runs/{id}` archives the run

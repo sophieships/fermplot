@@ -137,10 +137,10 @@ transaction under the same command budget it:
 - re-checks live platform-admin authority (`assert_live_platform_admin`): it share-locks
   the caller's live credential and then the `admin` grant, and never locks the `roles`
   row;
-- runs the handler, which stages the change and one global audit row with `strict=True`,
+- runs the handler, which stages its changes and any global audit rows with `strict=True`,
   then flushes, checks the credential is still current and commits once.
 
-It writes no receipt, so its audit row carries the caller's `principal_id` and a null
+It writes no receipt, so each audit row carries the caller's `principal_id` and a null
 `receipt_id`. A delegated, revoked, expired or deactivated credential answers
 `401 credential_revoked`, a missing grant `403 platform_admin_required`, and contention
 `409 command_busy` with `Retry-After: 1`. The runner's own refusals are never a `404`; a

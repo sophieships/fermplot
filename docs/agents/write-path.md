@@ -48,9 +48,10 @@ only shrinks.
 - **Replay.** A committed receipt for the key answers the stored result with
   `Command-Replayed: true`, after the live checks pass again. The same key with a
   different canonical path, precondition or validated body is `409 idempotency_key_mismatch`.
-- **Authority.** The runner checks membership and role again inside the lock. A
-  revocation during the request makes the runner refuse it. A capability gate applies
-  unless the operation is in `UNGATED_OPERATIONS`.
+- **Authority.** The runner checks membership and role again inside the lock. It refuses
+  the request if a revocation takes effect before that check. Once the runner holds its
+  membership share-lock, a revocation waits for the transaction to end. A capability
+  gate applies unless the operation is in `UNGATED_OPERATIONS`.
 - **Receipt.** The database allows one receipt per workspace, principal, operation and
   key. It requires a `2xx` receipt status. The runner commits the receipt and the handler's
   rows in one transaction. The receipt names the result's kind, ID and revision, if one
@@ -66,8 +67,9 @@ defines command, receipt and data revision.
 
 Platform writes (metrics, units, roles, settings) use `run_platform_command` in
 `api/command_routes.py`. Platform data has no workspace to lock or to own a receipt.
-The runner checks live platform admin authority, runs the handler, and commits the
-change and audit row the handler stages.
+The runner checks live platform admin authority and runs the handler. It commits the
+change and any audit entries the handler stages. See the inventory's
+[no-op rule](../contracts/workspace-writer-inventory.md#audit-trail).
 
 Credential writes, such as sign-in and password reset, use a third runner with the
 same bounded transaction and no authority check, receipt or idempotency key.

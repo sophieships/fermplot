@@ -30,8 +30,10 @@ channels. No plot, export or calculation selects readings by their value.
   change make no override.
 - Plots, exports and response jobs take time-series values from channel rows and point
   overrides. The server filters readings for plots and thins long series on request.
-- Ingestion also writes one row for each reading in each layer.
-- Assay results stay one row each. A run export can read them with their samples.
+- Time-series ingestion also writes raw and normalized rows. A reading with an
+  incompatible unit has no curated row.
+- [Assay results](../../GLOSSARY.md#what-is-measured) stay one row each. A run export
+  can read them with their samples.
 
 Rule: `docs/contracts/measurement-rw.md`, "Channel rows".
 
