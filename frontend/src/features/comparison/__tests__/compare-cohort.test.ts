@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import {
   comparisonRequestFixture,
   comparisonResponseFixture,
