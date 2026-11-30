@@ -47,8 +47,8 @@ VAGUE_PHRASES = r"which is its own|in its own right|as such|in terms of|with res
 FUTURE = r"will|shall|going to"
 
 _PARTICIPLES = (
-    r"\w+ed|built|chosen|done|drawn|found|given|held|kept|known|left|lost|made|meant|"
-    r"paid|read|run|seen|sent|set|shown|taken|told|written"
+    r"\w{2,}ed|built|chosen|done|drawn|fed|found|given|held|kept|known|led|left|lost|made|meant|"
+    r"paid|read|run|seen|sent|set|shown|taken|told|wed|written"
 )
 PASSIVE = re.compile(
     rf"\b(?:is|are|was|were|be|been|being)\s+(?:not\s+|then\s+|\w+ly\s+)?(?:{_PARTICIPLES})\b",

@@ -69,6 +69,7 @@ def test_a_document_in_plain_sentences_passes(tmp_path: Path) -> None:
             "docs/adr/0042-one-vessel.md:5: 30 words in one sentence",
         ),
         ("The reading is deleted after one day.", 'passive, name the actor: "is deleted"'),
+        ("The vessel is fed continuously.", 'passive, name the actor: "is fed"'),
         ("The audit ledger holds each change.", 'working word: "ledger"'),
         ("One organisation owns the run.", 'replaced term or spelling: "organisation"'),
         ("fermPlot will delete the reading.", 'future tense: "will"'),
@@ -85,6 +86,14 @@ def test_a_code_name_and_an_avoid_line_are_not_prose(tmp_path: Path) -> None:
     text = ADR.replace("Two vessels shared one run.", "The column `audit_ledger_is_stamped` holds it.\n_Avoid_: ledger")
 
     assert _check(tmp_path, "0042-one-vessel.md", text).returncode == 0
+
+
+def test_a_color_description_is_not_passive_voice(tmp_path: Path) -> None:
+    text = ADR.replace("Two vessels shared one run.", "The pressure alarm is red.")
+
+    result = _check(tmp_path, "0042-one-vessel.md", text)
+
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_an_adr_without_a_required_section_fails(tmp_path: Path) -> None:
