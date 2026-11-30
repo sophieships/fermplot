@@ -44,8 +44,13 @@ from app.api.upload_options import (
     LAYOUT_CONFLICT,
     LAYOUT_FIELD_REFUSALS,
     LAYOUT_PROFILE_MAX_BYTES,
+    STATION_REFUSALS,
+    AmbrOptionsField,
+    AssayReaderField,
+    AssayReaderFormat,
     UploadLayout,
     ambr_interpretation,
+    assay_reader_formats,
     coded_refusal,
     parse_ambr_options,
     parse_assay_reader,
@@ -116,6 +121,7 @@ except OSError as exc:
 MAX_FILE_SIZE = 50 * 1024 * 1024
 ALLOWED_MIME_TYPES = {"text/csv", "text/plain", "application/csv"}
 AMBR_FILE_KIND = "ambr250_station"
+STATION_EXTENSIONS = (".zip",)
 LAYOUT_PROFILE_EXTENSIONS = DELIMITED_EXTENSIONS + WORKBOOK_EXTENSIONS
 LAYOUT_PROFILE_MIME_TYPES = ALLOWED_MIME_TYPES | {"text/tab-separated-values"}
 _PROFILE_FILE_KINDS = {"timeseries": "timeseries", "samples": "assay"}
@@ -159,6 +165,8 @@ class UploadLimits(BaseModel):
     layout_profile_extensions: list[str]
     layout_profile_media_types: list[str]
     layout_profile_max_bytes: int = Field(..., ge=1)
+    station_extensions: list[str]
+    assay_readers: list[AssayReaderFormat]
 
 
 @router.get("/upload/limits", response_model=UploadLimits)
@@ -175,6 +183,8 @@ def get_upload_limits(
         layout_profile_extensions=list(LAYOUT_PROFILE_EXTENSIONS),
         layout_profile_media_types=sorted(LAYOUT_PROFILE_MIME_TYPES),
         layout_profile_max_bytes=LAYOUT_PROFILE_MAX_BYTES,
+        station_extensions=list(STATION_EXTENSIONS),
+        assay_readers=assay_reader_formats(),
     )
 
 
@@ -268,6 +278,7 @@ def _upload_source(
             ),
             refusals.coded_refusal(LAYOUT_WORKBOOK_PROFILE_REQUIRED, message=TEXT),
             *ASSAY_READER_REFUSALS,
+            *STATION_REFUSALS,
         ),
     },
     dependencies=[
@@ -284,9 +295,9 @@ def upload_file(
     force_reprocess: bool = Form(False),
     timezone: str | None = Form(None),
     file_kind: UploadFileKind = Form("timeseries"),
-    ambr_options: str | None = Form(None),
+    ambr_options: AmbrOptionsField = Form(None),
     layout: UploadLayout = Depends(upload_layout),
-    assay_reader: str | None = Form(None),
+    assay_reader: AssayReaderField = Form(None),
     destination: UploadDestination | None = Depends(_parse_upload_destination),
     key: str = Depends(require_idempotency_key),
     if_match: str | None = Header(None, alias="If-Match"),
@@ -346,7 +357,7 @@ def upload_file(
                     "An ambr250 station import needs a declared timezone",
                 )
             )
-        if not file.filename.lower().endswith(".zip"):
+        if not file.filename.lower().endswith(STATION_EXTENSIONS):
             raise HTTPException(400, "Only ZIP files are supported for an ambr250 station")
     elif ambr_options is not None:
         raise coded_refusal(
