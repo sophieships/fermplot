@@ -1,5 +1,6 @@
 """Freeze complete prepared response evidence under ordered publication locks."""
 
+from collections.abc import Mapping, Sequence
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -15,6 +16,7 @@ from app.models.domain import (
     ExperimentResponseResult,
 )
 from app.schemas.experiment_lifecycle import (
+    CompletionIncompleteReason,
     CompletionPreparedManifest,
     CompletionUnavailableManifest,
 )
@@ -24,9 +26,9 @@ from app.services.prepared_study import current_value, prepare_study
 from app.services.scientific_catalog import CatalogueEpochChanged, fence_catalog_epoch
 
 
-def completion_incomplete_reasons(matrix: PreparedStudy) -> list[str]:
+def completion_incomplete_reasons(matrix: PreparedStudy) -> list[CompletionIncompleteReason]:
     """Classify incomplete frozen evidence independently of live summary eligibility."""
-    reasons = set()
+    reasons: set[CompletionIncompleteReason] = set()
     if not matrix.responses:
         reasons.add("no_response_definitions")
     if matrix.totals.unexecuted_units:
@@ -45,7 +47,7 @@ def completion_incomplete_reasons(matrix: PreparedStudy) -> list[str]:
 
 
 def freeze_completion_responses(
-    db: Session, experiment: Experiment, frozen_context: dict, body: dict
+    db: Session, experiment: Experiment, frozen_context: dict, body: Mapping[str, object]
 ) -> CompletionPreparedManifest | CompletionUnavailableManifest:
     """Capture every active response and retained cell before the final catalogue fence."""
     epoch = int(frozen_context["catalogue_epoch"])
@@ -98,14 +100,14 @@ def freeze_completion_responses(
     _require_acknowledgment(body, reasons)
     manifest = CompletionPreparedManifest(
         matrix=matrix,
-        acknowledge_incomplete=body["acknowledge_incomplete"],
+        acknowledge_incomplete=body["acknowledge_incomplete"] is True,
         incomplete_reasons=reasons,
     )
     fence_catalog_epoch(db, epoch)
     return manifest
 
 
-def _require_acknowledgment(body: dict, reasons: list[str]) -> None:
+def _require_acknowledgment(body: Mapping[str, object], reasons: Sequence[str]) -> None:
     if reasons and (body.get("acknowledge_incomplete") is not True or not body.get("reason")):
         raise HTTPException(
             409,

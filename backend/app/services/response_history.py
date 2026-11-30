@@ -282,6 +282,7 @@ def _entry(
     try:
         context = RetainedManifestContext.model_validate_json(json.dumps(row.context))
         scalar = RetainedScalarResult.model_validate_json(json.dumps(row.scalar_outputs))
+        metric_name = context.metric.get("name")
         if (
             context.workspace_id != workspace_id
             or context.run_id != run_id
@@ -291,6 +292,7 @@ def _entry(
             or scalar.method != row.method
             or context.plan.plan_digest != row.plan_digest
             or context.spec.model_dump(mode="json") != row.spec
+            or not isinstance(metric_name, str)
         ):
             raise ValueError("Retained history correspondence is invalid")
     except (ValidationError, ValueError, TypeError) as exc:
@@ -338,7 +340,7 @@ def _entry(
                 None,
             ),
             metric_id=context.spec.input.metric_id,
-            metric_name=context.metric["name"],
+            metric_name=metric_name,
             acquisition=context.acquisition,
             acquisition_reason=context.acquisition_reason,
             eligible_acquisition_count=context.eligible_acquisition_count,

@@ -259,6 +259,27 @@ def test_a_manifest_retained_under_the_earlier_plan_identity_still_reads(
 
 
 @pytest.mark.integration
+def test_history_refuses_a_manifest_with_a_nontext_metric_name(history_fixture, monkeypatch):
+    fixture = history_fixture
+    _admit(fixture)
+    assert _execute(fixture)[0] is None
+    bounded = response_history._bounded_rows
+
+    def malformed_metric(db, statement):
+        rows = []
+        for row in bounded(db, statement):
+            context = json.loads(json.dumps(row.context))
+            context["metric"]["name"] = None
+            rows.append(SimpleNamespace(**{**row._asdict(), "context": context}))
+        return rows
+
+    monkeypatch.setattr(response_history, "_bounded_rows", malformed_metric)
+    response = _history(fixture)
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"]["code"] == "response_history_unavailable"
+
+
+@pytest.mark.integration
 def test_resolver_only_refresh_preserves_science_and_history_is_bounded_and_readonly(
     history_fixture,
     monkeypatch,
