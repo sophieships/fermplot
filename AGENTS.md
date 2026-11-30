@@ -24,8 +24,10 @@ needs fixing.
   the selected contract-conformance pins, scientific regression tests and analysis scoring
   tests, and the test files the diff adds or edits. Every test file the diff adds or edits
   runs outside the caps; a conftest or helper module is not a test file. A
-  backend dependency file adds the backend dependency audit. Only a `SENSITIVE` prefix
-  in `scripts/ci_changed.py` (migrations and the gate definition) runs the full lanes.
+  backend dependency file adds the backend dependency audit. Migration diffs
+  (`SENSITIVE` in `scripts/ci_changed.py`) run their full lanes on the pull request.
+  Gate-definition diffs (`GATE_DEFINITION`) run the bounded gate plus the gate's own
+  test files outside the cap. The merge train runs every lane for those diffs.
   Main keeps one active run and the newest pending snapshot; every main run runs every
   lane. `make publish-images` requires a green CI run on main for the exact commit, or
   the merge train's status on it.
