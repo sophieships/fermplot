@@ -5,27 +5,7 @@ import type {
 } from '@/lib/api/endpoints/runs';
 import type { RunComparisonAlignmentMode } from '@/lib/validation/runs.schema';
 import { comparisonPlottedPointCount } from './comparison-chart-options';
-import { withRunNames } from './comparison-warnings';
-
-export const COMPARISON_WARNING_LABELS: Record<RunComparisonWarningCode, string> = {
-  unit_mismatch: 'Mixed units',
-  basis_mismatch: 'Mixed measurement basis',
-  method_mismatch: 'Mixed measurement method',
-  missing_anchor: 'Event anchor not found',
-  missing_phase: 'Phase not found',
-  unsafe_conversion: 'Unit conversion refused',
-  legacy_metric_identity: 'Legacy metric identity',
-  series_downsampled: 'Series downsampled',
-  missing_absolute_timestamps: 'No absolute timestamps',
-  metadata_incomplete: 'Incomplete measurement metadata',
-  missing_relative_time: 'No relative time',
-  non_numeric_skipped: 'Non-numeric values skipped',
-  no_curated_measurements: 'Run has no measurements',
-};
-
-export function comparisonWarningLabel(code: string): string {
-  return COMPARISON_WARNING_LABELS[code as RunComparisonWarningCode] ?? code;
-}
+import { comparisonWarningLabel, withRunNames } from './comparison-warnings';
 
 /** Warning codes that mean points were dropped, mapped to the hint shown for each. */
 const FILTER_HINTS: Partial<Record<RunComparisonWarningCode, string>> = {

@@ -1,17 +1,13 @@
+import type {
+  DesignCatalogUnit,
+  Factor,
+  FactorVersion,
+  PlannedUnit,
+} from '@/lib/api/endpoints/experiment-design';
+import type { Experiment } from '@/lib/api/endpoints/experiments';
 import { humanizeCode } from '@/lib/status';
-import {
-  type DesignCatalogUnit,
-  type Factor,
-  FactorKindSchema,
-  type FactorVersion,
-  type PlannedUnit,
-  SampleRoleSchema,
-} from '@/lib/validation/experiment-design.schema';
-import {
-  type Experiment,
-  isExperimentEditable,
-  isKnownExperimentStatus,
-} from '@/lib/validation/experiments.schema';
+import { FactorKindSchema, SampleRoleSchema } from '@/lib/validation/experiment-design.schema';
+import { isExperimentEditable, isKnownExperimentStatus } from '@/lib/validation/experiments.schema';
 
 export const DESIGN_PAGE_SIZE = 20;
 export const FACTOR_CAPACITY = 20;

@@ -10,16 +10,18 @@ from dataclasses import dataclass
 from datetime import datetime
 from time import monotonic
 from typing import Any
+from uuid import UUID
 
 from fastapi import HTTPException
 from pydantic import TypeAdapter
 from sqlalchemy.orm import Session
 
+from app.core.artifact_vocabulary import ArtifactKindName
 from app.core.board_limits import BOARD_ITEM_LIMIT
 from app.core.clock import utc_now
 from app.db.database import SCIENTIFIC_READ_TIMEOUT_MS, engine, scientific_read_session
 from app.kernel.wire import NO_STORE
-from app.models.domain import ARTIFACT_PAYLOAD_BYTES, Artifact
+from app.models.domain import ARTIFACT_PAYLOAD_BYTES
 from app.schemas.artifact_templates import TemplateBindings
 from app.schemas.artifacts import ArtifactSpec, KpiSpec, TimeseriesSpec
 from app.schemas.auth import Principal
@@ -141,20 +143,20 @@ class PlacedItem:
     column_span: int = 12
 
     @property
-    def kind(self) -> str:
+    def kind(self) -> ArtifactKindName:
         """Return the artifact kind of the template item this one came from."""
         return self.source.kind
 
 
 def narrative_spec(
-    item: PlacedItem, values: dict[str, Any], cited: dict[str, Artifact]
+    item: PlacedItem, values: dict[str, Any], cited: dict[str, UUID]
 ) -> ArtifactSpec:
     """Bind the narrative and append one citation per sibling item it cites."""
     bound = _substitute(item.source.spec, values, values["title"])
     bound["blocks"][0]["content"].extend(
         {
             "type": "citation",
-            "materialization_id": str(cited[key].head_materialization_id),
+            "materialization_id": str(cited[key]),
             "label": key,
         }
         for key in item.cites

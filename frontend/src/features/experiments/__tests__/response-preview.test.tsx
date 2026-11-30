@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import type { DesignCatalogUnit } from '@/lib/api/endpoints/experiment-design';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import {
   type ResponseInputRun,
@@ -12,7 +13,6 @@ import {
 import { type ResponsePreview, responsePreviewAPI } from '@/lib/api/endpoints/response-preview';
 import { APIError } from '@/lib/api/errors';
 import { RunStatus } from '@/lib/run-status';
-import type { DesignCatalogUnit } from '@/lib/validation/experiment-design.schema';
 import type { Outcome, ReasonCode } from '@/lib/validation/prepared-study.schema';
 import { PREVIEW_TOTAL_SECONDS } from '@/lib/validation/response-preview.schema';
 import { ResponseEditor } from '../components/response-editor';

@@ -14,13 +14,13 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { downloadBlob } from '@/features/runs/lib/export';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
+import type { CompletionSnapshotDetail } from '@/lib/api/endpoints/experiment-actions';
 import {
   type ExperimentExportParams,
   experimentActionsAPI,
 } from '@/lib/api/endpoints/experiment-actions';
 import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
 import { countLabel } from '@/lib/count-label';
-import type { CompletionSnapshotDetail } from '@/lib/validation/experiment-actions.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { designSelectClass, plannedUnitLabel } from '../lib/design-utils';
 import { DesignPageNav, DesignUnavailable } from './design-controls';

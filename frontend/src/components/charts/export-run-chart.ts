@@ -49,8 +49,8 @@ function triggerDownload(href: string, filename: string): void {
   }
 }
 
-export const PANEL_EXPORT_WIDTH_PX = 900;
-export const PANEL_EXPORT_HEIGHT_PX = 420;
+const PANEL_EXPORT_WIDTH_PX = 900;
+const PANEL_EXPORT_HEIGHT_PX = 420;
 
 export interface ExportMetricPanelInput {
   // `MetricPanelInput` requires `flaggedPoints` on the curve and on every series: an export

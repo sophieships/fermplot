@@ -7,11 +7,11 @@ import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { navigation } from '@/__tests__/navigation-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
+import type { ExperimentDetail } from '@/lib/api/endpoints/experiments';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { type RunListItem, type RunsListParams, runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
 import { RunStatus } from '@/lib/run-status';
-import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
 import ExperimentDetailView from '../experiment-detail-view';
 
 const auth = vi.hoisted(() => ({

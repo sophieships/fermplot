@@ -1,10 +1,10 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
+import type { Condition, FactorPage } from '@/lib/api/endpoints/experiment-design';
 import { experimentDesignAPI, type VersionedDesign } from '@/lib/api/endpoints/experiment-design';
 import { ValidationError } from '@/lib/api/errors';
 import { retryUnlessRefused } from '@/lib/query-client';
-import type { Condition, FactorPage } from '@/lib/validation/experiment-design.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { DESIGN_PAGE_SIZE } from '../lib/design-utils';
 

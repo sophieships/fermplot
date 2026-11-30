@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import type { components } from '@/lib/api/generated/openapi';
 import { CountSchema, UuidSchema } from './common.schema';
 import {
   ConditionDecimalSchema,
@@ -225,24 +224,8 @@ export const ExecutionMoveBatchSchema = z
 export type ExperimentTransition = z.infer<typeof ExperimentTransitionSchema>;
 export type TransitionAction = ExperimentTransition['action'];
 export type ReferenceRunAdd = z.infer<typeof ReferenceRunAddSchema>;
-type Schemas = components['schemas'];
-type CompletionDocuments = Pick<
-  z.output<typeof CompletionDocumentsSchema>,
-  'context' | 'response_manifest'
->;
-export type ReferenceRun = Schemas['ReferenceRunRead'];
-export type CompletionSnapshotDetail = Omit<
-  Schemas['CompletionSnapshotDetail'],
-  keyof CompletionDocuments
-> &
-  CompletionDocuments;
 export type CompletionAcknowledgmentReason = z.infer<
   typeof CompletionAcknowledgmentDetailSchema
 >['reasons'][number];
-export type CompletionScalarPin = Schemas['CompletionScalarPinRead'];
-export type CompletionScalarPinPage = Schemas['CompletionScalarPinPage'];
 export type ExperimentDuplicate = z.infer<typeof ExperimentDuplicateSchema>;
 export type ExecutionMoveBatch = z.infer<typeof ExecutionMoveBatchSchema>;
-export type ExperimentActionReceipt =
-  | Schemas['CommandReceiptRead']
-  | Schemas['MoveCommandReceiptRead'];

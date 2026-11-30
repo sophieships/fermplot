@@ -32,7 +32,7 @@ from tests.channel_rules_fixtures import (
     uploaded,
 )
 from tests.layout_profile_fixtures import HOURS, document, value
-from tests.unit_resolution_support import keyed, run_data_admission
+from tests.unit_resolution_support import keyed, mapping_for, normalized_rows, run_data_admission
 from tests.upload_fixtures import (
     _approved_revision,
     _decide,
@@ -124,6 +124,12 @@ def test_a_file_under_approved_rules_binds_every_channel_by_its_rule_and_ignores
         "curated": Counter({GLUCOSE: 2}),
     }
     assert source["evidence"] == {("profile", revision_id)}
+    assert mapping_for(source["run_id"], GLUCOSE).unit_origin == "profile"
+    assert mapping_for(source["run_id"], SETPOINT).unit_origin is None
+    assert [
+        row.norm_metadata["scientific_unit_evidence"]["unit_origin"]
+        for row in normalized_rows(source["run_id"], GLUCOSE)
+    ] == ["profile", "profile"]
     normalize = source["normalize"]
     assert (normalize["unresolved_columns"], normalize["ignored_columns"]) == (
         [],

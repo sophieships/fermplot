@@ -7,9 +7,9 @@ import { navigation } from '@/__tests__/navigation-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { downloadBlob } from '@/features/runs/lib/export';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
+import type { PlannedUnit } from '@/lib/api/endpoints/experiment-design';
 import { ValidationError } from '@/lib/api/errors';
 import type { components } from '@/lib/api/generated/openapi';
-import type { PlannedUnit } from '@/lib/validation/experiment-design.schema';
 import { ExperimentDesignExport } from '../components/experiment-design-export';
 import { ExperimentDuplicate } from '../components/experiment-duplicate';
 

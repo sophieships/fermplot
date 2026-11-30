@@ -10,9 +10,9 @@ import {
   seriesListing,
   splitReceipt,
 } from '@/lib/api/endpoints/__tests__/source-file-fixtures';
+import type { ExperimentDetail } from '@/lib/api/endpoints/experiments';
 import type { runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
-import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
 import type { LayoutFields } from '@/lib/validation/source-files.schema';
 import { unit as unitFixture } from '../../__tests__/destination-fixtures';
 import { LayoutReviewSplit } from '../layout-review-split';

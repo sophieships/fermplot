@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Experiment } from '@/lib/validation/experiments.schema';
+import type { Experiment } from '@/lib/api/endpoints/experiments';
 import { ExperimentsOverview } from '../experiments-overview';
 
 function experiment(id: string, overrides: Partial<Experiment> = {}): Experiment {
