@@ -83,7 +83,9 @@ def test_handler_log_uses_the_response_request_id(request_logs: BufferingHandler
     assert response.status_code == 200
     request_id = response.headers["X-Request-ID"]
     assert request_id
-    record = next(record for record in request_logs.buffer if record.getMessage() == "Handling whoami")
+    record = next(
+        record for record in request_logs.buffer if record.getMessage() == "Handling whoami"
+    )
     assert record.request_id == request_id
 
 
@@ -142,12 +144,14 @@ async def test_detached_task_and_thread_lose_the_request_id(request_logs: Buffer
         await asyncio.wait_for(task, timeout=5)
 
     assert [(record.getMessage(), record.request_id) for record in request_logs.buffer] == [
-        ("Detached task", ""), ("Detached thread", ""),
+        ("Detached task", ""),
+        ("Detached thread", ""),
     ]
 
 
 def test_unhandled_error_response_uses_the_handler_request_id(
-    monkeypatch, request_logs: BufferingHandler,
+    monkeypatch,
+    request_logs: BufferingHandler,
 ):
     from app.main import app
 
@@ -180,7 +184,8 @@ def test_unhandled_error_response_uses_the_handler_request_id(
 def test_documented_reload_command_logs_an_empty_request_id(tmp_path: Path):
     backend = Path(__file__).resolve().parents[1]
     launch = next(
-        line for line in (backend / "README.md").read_text(encoding="utf-8").splitlines()
+        line
+        for line in (backend / "README.md").read_text(encoding="utf-8").splitlines()
         if line.startswith("uv run uvicorn ")
     )
     args = shlex.split(launch)[2:]

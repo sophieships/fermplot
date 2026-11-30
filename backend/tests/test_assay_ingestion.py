@@ -90,8 +90,6 @@ def test_worker_routes_assay_job_to_run_assay():
     assert _RecordingAssayPipeline.calls[0]["job"] is job
 
 
-
-
 def _fake_creators(monkeypatch):
     created_samples: list = []
     created_results: list = []
@@ -105,13 +103,15 @@ def _fake_creators(monkeypatch):
         return SimpleNamespace(id=uuid4())
 
     monkeypatch.setattr(
-        ingestion_pipeline, "unit_evidence_fingerprints",
+        ingestion_pipeline,
+        "unit_evidence_fingerprints",
         lambda _db: defaultdict(lambda: "0" * 64),
     )
     monkeypatch.setattr(ingestion_pipeline, "create_sample", fake_create_sample)
     monkeypatch.setattr(ingestion_pipeline, "create_assay_result", fake_create_assay_result)
     monkeypatch.setattr(
-        ingestion_pipeline, "ensure_source_segment",
+        ingestion_pipeline,
+        "ensure_source_segment",
         lambda *_args, **_kwargs: SimpleNamespace(id=uuid4(), acquisition_id=uuid4()),
     )
     return created_samples, created_results
@@ -157,7 +157,9 @@ def test_step_assay_ingest_groups_samples_and_creates_results(monkeypatch, write
     assert first_kwargs["preparation"] == "filtered"
     assert first_kwargs["dilution_factor"] == 5.0
     assert first_kwargs["result_metadata"] == {
-        "deviation_note": "late draw", "source_row_number": 2, "source_field": "value",
+        "deviation_note": "late draw",
+        "source_row_number": 2,
+        "source_field": "value",
     }
 
 
@@ -171,9 +173,7 @@ def test_step_assay_ingest_coalesces_compatible_sample_metadata(monkeypatch, wri
     )
     unit = SimpleNamespace(id=uuid4(), symbol="g/L")
     metrics = {
-        code: SimpleNamespace(
-            id=uuid4(), code=code, current_version=1, default_unit_id=unit.id
-        )
+        code: SimpleNamespace(id=uuid4(), code=code, current_version=1, default_unit_id=unit.id)
         for code in ("glucose", "lactate", "ethanol")
     }
     pipeline = IngestionPipeline(MagicMock())
@@ -271,9 +271,7 @@ def test_step_assay_ingest_hours_anchor_omits_timezone(monkeypatch, write_csv):
 
 
 def test_step_assay_ingest_unknown_analyte_fails_job(monkeypatch, write_csv):
-    path = write_csv(
-        "sample_code,sample_time_hours,analyte,value,unit\nS-1,8,mystery,4.2,g/L\n"
-    )
+    path = write_csv("sample_code,sample_time_hours,analyte,value,unit\nS-1,8,mystery,4.2,g/L\n")
     unit = SimpleNamespace(id=uuid4(), symbol="g/L")
     pipeline = IngestionPipeline(MagicMock())
     pipeline._db.query.return_value.filter.return_value.one_or_none.return_value = None
@@ -294,9 +292,7 @@ def test_step_assay_ingest_unknown_unit_fails_job(monkeypatch, write_csv):
     path = write_csv(
         "sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,4.2,furlongs\n"
     )
-    glucose = SimpleNamespace(
-        id=uuid4(), code="glucose", current_version=1, default_unit_id=None
-    )
+    glucose = SimpleNamespace(id=uuid4(), code="glucose", current_version=1, default_unit_id=None)
     pipeline = IngestionPipeline(MagicMock())
     pipeline._db.query.return_value.filter.return_value.one_or_none.return_value = None
     monkeypatch.setattr(
@@ -413,8 +409,6 @@ def test_replaced_assay_source_fails_with_stable_checksum_code(monkeypatch, writ
     assert job.error_detail["data_source_id"] == source_id
     assert job.error_detail["expected_checksum"] == expected_checksum
     assert job.error_detail["actual_checksum"] != expected_checksum
-
-
 
 
 def _set_api_key(monkeypatch, api_key: str) -> None:
@@ -540,9 +534,7 @@ def test_assay_upload_creates_linked_samples_and_results(
 
 
 @pytest.mark.integration
-def test_assay_upload_partial_failure_is_atomic(
-    requires_postgres, client, monkeypatch, tmp_path
-):
+def test_assay_upload_partial_failure_is_atomic(requires_postgres, client, monkeypatch, tmp_path):
     from app.api.endpoints import upload as upload_endpoint
     from app.db.database import SessionLocal
     from app.models.domain import (
@@ -588,11 +580,7 @@ def test_assay_upload_partial_failure_is_atomic(
         assert db.query(AssayResult).filter(AssayResult.run_id == run_id).count() == 0
         data_source = db.query(DataSource).filter(DataSource.run_id == run_id).first()
         assert data_source is not None
-        job = (
-            db.query(IngestionJob)
-            .filter(IngestionJob.data_source_id == data_source.id)
-            .first()
-        )
+        job = db.query(IngestionJob).filter(IngestionJob.data_source_id == data_source.id).first()
         assert job is not None
         assert job.status == "dead_letter"
         assert job.failure_kind == "permanent"
@@ -621,12 +609,9 @@ def test_unknown_unit_dead_letters_and_a_catalog_alias_makes_the_retry_succeed(
 
     run_id = create_run("assay-catalog-retry-run")
     csv_content = (
-        "sample_code,sample_time_hours,analyte,value,unit\n"
-        "S-1,8,glucose,4.2,gramsPerLitre\n"
+        "sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,4.2,gramsPerLitre\n"
     )
-    response = _post_assay_upload(
-        client, api_key, "assay-catalog-retry.csv", csv_content, run_id
-    )
+    response = _post_assay_upload(client, api_key, "assay-catalog-retry.csv", csv_content, run_id)
     assert response.status_code == 202, response.text
     job_id = response.json()["job_id"]
 
@@ -646,9 +631,7 @@ def test_unknown_unit_dead_letters_and_a_catalog_alias_makes_the_retry_succeed(
         db.add(UnitAlias(unit_id=gram_per_litre.id, alias="gramsPerLitre"))
         db.commit()
 
-    accepted = client.post(
-        f"/api/ingestions/{job_id}/retry", headers=keyed({"X-Api-Key": api_key})
-    )
+    accepted = client.post(f"/api/ingestions/{job_id}/retry", headers=keyed({"X-Api-Key": api_key}))
     assert accepted.status_code == 202, accepted.text
     assert accepted.json()["status"] == "pending"
 
@@ -682,7 +665,9 @@ def test_timestamp_only_csv_projects_new_and_reconciled_samples(
         db.add(Sample(run_id=run.id, sample_code="existing"))
         db.commit()
     response = _post_assay_upload(
-        client, api_key, "timestamp-only.csv",
+        client,
+        api_key,
+        "timestamp-only.csv",
         "sample_code,sample_timestamp,analyte,value,unit\n"
         "existing,2025-01-01T02:00:00Z,glucose,7,g/L\n"
         "new,2025-01-01T03:00:00Z,glucose,8,g/L\n",
@@ -695,7 +680,8 @@ def test_timestamp_only_csv_projects_new_and_reconciled_samples(
     with SessionLocal() as db:
         samples = db.query(Sample).filter(Sample.run_id == run_id).all()
         assert {sample.sample_code: sample.sample_time_hours for sample in samples} == {
-            "existing": 2.0, "new": 3.0,
+            "existing": 2.0,
+            "new": 3.0,
         }
         assert db.get(Run, run_id).data_revision == 1
         existing = next(sample for sample in samples if sample.sample_code == "existing")
@@ -707,7 +693,8 @@ def test_timestamp_only_csv_projects_new_and_reconciled_samples(
         )
     assert (filled.action, filled.target_type) == ("update", "sample")
     assert (filled.before_json["sample_time_hours"], filled.after_json["sample_time_hours"]) == (
-        None, 2.0,
+        None,
+        2.0,
     )
     assert generation.after_json["samples_created"] == 1
     assert generation.after_json["assay_results_created"] == 2
@@ -728,7 +715,9 @@ def test_a_rejected_generation_audit_row_fails_the_generation_and_commits_nothin
     monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
     run_id = create_run("assay generation audit refused")
     response = _post_assay_upload(
-        client, api_key, "audit-refused.csv",
+        client,
+        api_key,
+        "audit-refused.csv",
         "sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,4.2,g/L\n",
         run_id,
     )

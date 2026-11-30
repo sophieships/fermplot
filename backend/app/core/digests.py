@@ -99,7 +99,10 @@ class Profile:
 
 
 ARTIFACT_V1 = Profile(
-    "artifact-canonical-json-1", ensure_ascii=False, separators=_COMPACT, allow_nan=False,
+    "artifact-canonical-json-1",
+    ensure_ascii=False,
+    separators=_COMPACT,
+    allow_nan=False,
     normalize=_artifact_value,
 )
 ASCII_COMPACT = Profile("ascii-compact", ensure_ascii=True, separators=_COMPACT, allow_nan=True)
@@ -110,7 +113,10 @@ ASCII_COMPACT_FINITE = Profile(
     "ascii-compact-finite", ensure_ascii=True, separators=_COMPACT, allow_nan=False
 )
 ASCII_COMPACT_FINITE_STR = Profile(
-    "ascii-compact-finite-str", ensure_ascii=True, separators=_COMPACT, allow_nan=False,
+    "ascii-compact-finite-str",
+    ensure_ascii=True,
+    separators=_COMPACT,
+    allow_nan=False,
     fallback=str,
 )
 ASCII_SPACED = Profile("ascii-spaced", ensure_ascii=True, separators=_SPACED, allow_nan=True)
@@ -118,7 +124,10 @@ UTF8_COMPACT = Profile("utf8-compact", ensure_ascii=False, separators=_COMPACT, 
 
 
 READINESS_EVIDENCE = Profile(
-    "readiness-evidence", ensure_ascii=True, separators=_COMPACT, allow_nan=False,
+    "readiness-evidence",
+    ensure_ascii=True,
+    separators=_COMPACT,
+    allow_nan=False,
     normalize=_readiness_evidence_value,
 )
 

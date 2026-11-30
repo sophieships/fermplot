@@ -197,7 +197,9 @@ class _Probe:
         move = self.machine.move(source, target) or next(
             (move for move in self.machine.moves if move.target == target), None
         )
-        computed = {name: compute(self.model) for name, compute in move.sets.items()} if move else {}
+        computed = (
+            {name: compute(self.model) for name, compute in move.sets.items()} if move else {}
+        )
         computed |= {name: CHOSEN[name] for name in move.chosen} if move else {}
         return computed
 
@@ -250,18 +252,14 @@ def test_an_update_that_keeps_the_status_passes_the_guard(probe, guarded):
     row_id = probed.insert(source)
     with engine.begin() as connection:
         connection.execute(
-            update(probed.model)
-            .where(probed.model.id == row_id)
-            .values({probed.column: source})
+            update(probed.model).where(probed.model.id == row_id).values({probed.column: source})
         )
 
     assert probed.stored(row_id) == source
 
 
 @pytest.mark.parametrize(("guarded", "source", "target"), CASES)
-def test_an_orm_write_of_an_unlisted_move_is_refused_before_flush(
-    probe, guarded, source, target
-):
+def test_an_orm_write_of_an_unlisted_move_is_refused_before_flush(probe, guarded, source, target):
     probed = probe(guarded)
     row_id = probed.insert(source)
 

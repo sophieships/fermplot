@@ -95,6 +95,4 @@ def post_artifact_request_cancel(
         capability="artifacts",
         minimum_role="technician",
     )
-    return versioned_command_response(
-        response, outcome, ArtifactReceiptRead, ArtifactResultRead
-    )
+    return versioned_command_response(response, outcome, ArtifactReceiptRead, ArtifactResultRead)

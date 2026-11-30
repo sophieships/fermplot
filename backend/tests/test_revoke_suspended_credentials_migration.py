@@ -77,7 +77,9 @@ def _workspace(connection, name: str, status: str):
     if status == "quarantined":
         return QUARANTINE
     return connection.execute(
-        text("INSERT INTO workspaces (slug, name, status) VALUES (:slug, :slug, :status) RETURNING id"),
+        text(
+            "INSERT INTO workspaces (slug, name, status) VALUES (:slug, :slug, :status) RETURNING id"
+        ),
         {"slug": f"revoke-{name.replace('_', '-')}", "status": status},
     ).scalar_one()
 
@@ -85,7 +87,9 @@ def _workspace(connection, name: str, status: str):
 def _seed(engine) -> dict[str, object]:
     ids = {}
     with engine.begin() as connection:
-        role_id = connection.execute(text("SELECT id FROM roles WHERE name = 'viewer'")).scalar_one()
+        role_id = connection.execute(
+            text("SELECT id FROM roles WHERE name = 'viewer'")
+        ).scalar_one()
         for name, (status, user_active, member_active) in HOLDERS.items():
             workspace_id = _workspace(connection, name, status)
             user_id = connection.execute(
@@ -110,14 +114,18 @@ def _seed(engine) -> dict[str, object]:
                 )
             ids[name] = _credential(connection, workspace_id, user_id)
             if name == "removed_member":
-                ids["already_revoked"] = _credential(connection, workspace_id, user_id, revoked=True)
+                ids["already_revoked"] = _credential(
+                    connection, workspace_id, user_id, revoked=True
+                )
     return ids
 
 
 def _reasons(engine, ids) -> dict[str, str | None]:
     with engine.connect() as connection:
         rows = dict(
-            connection.execute(text("SELECT id, revoked_reason FROM delegated_credentials")).tuples().all()
+            connection.execute(text("SELECT id, revoked_reason FROM delegated_credentials"))
+            .tuples()
+            .all()
         )
     return {name: rows[credential_id] for name, credential_id in ids.items()}
 

@@ -12,8 +12,12 @@ from tests.artifact_fixtures import (
     _counts,
     _preview,
     _timeseries_spec,
-    series_study as series_study,
+)
+from tests.artifact_fixtures import (
     artifact_study as artifact_study,
+)
+from tests.artifact_fixtures import (
+    series_study as series_study,
 )
 
 pytestmark = pytest.mark.integration
@@ -25,7 +29,10 @@ DOCUMENT = "study-review-document:v1"
 def test_one_aggregate_budget_covers_every_item_and_refuses_the_whole_preview(
     artifact_study, monkeypatch
 ):
-    bindings = {**_comparison_bindings(artifact_study), "experiment_id": str(artifact_study.experiment_id)}
+    bindings = {
+        **_comparison_bindings(artifact_study),
+        "experiment_id": str(artifact_study.experiment_id),
+    }
     admitted = _preview(artifact_study, DOCUMENT, bindings)
     assert admitted.status_code == 200, admitted.text
     items = admitted.json()["items"]
@@ -119,7 +126,10 @@ def test_the_shared_deadline_refuses_the_whole_template(artifact_study, monkeypa
     refused = _preview(
         artifact_study,
         DOCUMENT,
-        {**_comparison_bindings(artifact_study), "experiment_id": str(artifact_study.experiment_id)},
+        {
+            **_comparison_bindings(artifact_study),
+            "experiment_id": str(artifact_study.experiment_id),
+        },
     )
     assert refused.status_code == 503, refused.text
     assert refused.json()["detail"] == {"code": "template_deadline_exceeded"}
@@ -129,13 +139,13 @@ def test_the_shared_deadline_refuses_the_whole_template(artifact_study, monkeypa
     assert _counts(artifact_study.engine) == before
 
 
-def test_a_refused_bounded_read_answers_the_refusal_not_an_internal_error(series_study, monkeypatch):
+def test_a_refused_bounded_read_answers_the_refusal_not_an_internal_error(
+    series_study, monkeypatch
+):
     """A template prepares through the bounded services and refuses the way they do."""
 
     def refuse(*_args, **_kwargs):
-        raise QueryRefused(
-            [QueryRefusal(limit="series_retained_points", requested=9, allowed=1)]
-        )
+        raise QueryRefused([QueryRefusal(limit="series_retained_points", requested=9, allowed=1)])
 
     monkeypatch.setattr(templates, "estimate_series", refuse)
     preview = _preview(series_study, COMPARISON, _comparison_bindings(series_study))
@@ -146,4 +156,3 @@ def test_a_refused_bounded_read_answers_the_refusal_not_an_internal_error(series
         {"limit": "series_retained_points", "requested": 9, "allowed": 1}
     ]
     assert preview.headers["Cache-Control"] == "private, no-store"
-

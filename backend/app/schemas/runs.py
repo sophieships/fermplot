@@ -18,6 +18,7 @@ from pydantic import (
 from pydantic.experimental.missing_sentinel import MISSING
 
 from app.core.listing import OffsetPage
+from app.core.measurement_category import MeasurementCategoryType
 from app.core.metric_filter import normalize_metric_filter
 from app.core.quality import MeasurementQuality
 from app.core.run_event_limits import (
@@ -36,10 +37,9 @@ from app.schemas.common import (
     StrictNumber,
     TimestampText,
 )
-from app.core.measurement_category import MeasurementCategoryType
+from app.schemas.data_revision import DataRevision, RunDataRevision, parse_data_revision_wire
 from app.schemas.organisms import OrganismCode
 from app.schemas.samples import AssayResultRead, SampleRead
-from app.schemas.data_revision import DataRevision, RunDataRevision, parse_data_revision_wire
 from app.schemas.series import ObservationOrigin, SeriesDescriptor, SeriesRepresentation
 
 RunComparisonAlignmentMode = Literal["relative", "absolute"]

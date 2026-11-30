@@ -61,8 +61,13 @@ def get_response_history(
     """Read exact retained outcomes without touching input files or current scientific data."""
     response.headers.update(NO_STORE)
     return read_response_history(
-        db, active_workspace(actor).id, experiment_id, response_id, run_id,
-        limit=limit, offset=offset,
+        db,
+        active_workspace(actor).id,
+        experiment_id,
+        response_id,
+        run_id,
+        limit=limit,
+        offset=offset,
     )
 
 
@@ -88,8 +93,13 @@ def get_response_diff(
     response.headers.update(NO_STORE)
     try:
         return read_response_diff(
-            db, active_workspace(actor).id, experiment_id, response_id, run_id,
-            from_execution_id=from_execution_id, to_execution_id=to_execution_id,
+            db,
+            active_workspace(actor).id,
+            experiment_id,
+            response_id,
+            run_id,
+            from_execution_id=from_execution_id,
+            to_execution_id=to_execution_id,
         )
     except HTTPException as exc:
         exc.headers = {**(exc.headers or {}), **NO_STORE}

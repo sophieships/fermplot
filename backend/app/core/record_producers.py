@@ -89,9 +89,7 @@ class RecordProducer(Protocol):
         """Build a producer for one stored source interpretation and run origin."""
         ...
 
-    def parse_to_raw(
-        self, file_path: str, *, expected_checksum: str | None = None
-    ) -> ParseResult:
+    def parse_to_raw(self, file_path: str, *, expected_checksum: str | None = None) -> ParseResult:
         """Parse the stored source file into raw records without metric resolution.
 
         A file whose SHA-256 is not ``expected_checksum`` is refused before it is parsed.

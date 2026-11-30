@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -24,8 +24,11 @@ STUBS = {
 
 
 def _report(**counts: int) -> str:
-    rows = [{"machine": machine, "stuck": "owner_absent"}
-            for machine, count in counts.items() for _ in range(count)]
+    rows = [
+        {"machine": machine, "stuck": "owner_absent"}
+        for machine, count in counts.items()
+        for _ in range(count)
+    ]
     return json.dumps({"counts": counts, "rows": rows})
 
 
@@ -50,7 +53,11 @@ def _publish(tmp_path: Path, report: str, status: int = 0) -> tuple[int, list[ob
         check=False,
     )
     published = tmp_path / "published"
-    batches = [json.loads(line) for line in published.read_text().splitlines()] if published.exists() else []
+    batches = (
+        [json.loads(line) for line in published.read_text().splitlines()]
+        if published.exists()
+        else []
+    )
     return completed.returncode, batches, log.read_text()
 
 
@@ -69,13 +76,15 @@ def test_a_report_publishes_each_machine_the_total_and_a_heartbeat(tmp_path: Pat
     )
 
     assert returncode == 0, log
-    assert [_values(batch) for batch in batches] == [{
-        ("stuck_rows", "corpus_load"): 0,
-        ("stuck_rows", "ingestion_job"): 1,
-        ("stuck_rows", "response_job"): 2,
-        ("stuck_rows", ""): 3,
-        ("stuck_states_reported", ""): 1,
-    }]
+    assert [_values(batch) for batch in batches] == [
+        {
+            ("stuck_rows", "corpus_load"): 0,
+            ("stuck_rows", "ingestion_job"): 1,
+            ("stuck_rows", "response_job"): 2,
+            ("stuck_rows", ""): 3,
+            ("stuck_states_reported", ""): 1,
+        }
+    ]
 
 
 def test_an_all_clear_report_still_publishes_the_heartbeat(tmp_path: Path):

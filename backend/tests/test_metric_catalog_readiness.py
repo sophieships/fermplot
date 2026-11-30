@@ -30,9 +30,7 @@ def test_empty_catalog_is_fatal(catalog_connection):
 
 
 def test_seeded_catalog_reports_its_size(catalog_connection):
-    catalog_connection.execute(
-        text("INSERT INTO measurement_types (code) VALUES ('ph'), ('do')")
-    )
+    catalog_connection.execute(text("INSERT INTO measurement_types (code) VALUES ('ph'), ('do')"))
 
     assert metric_catalog_size(catalog_connection) == 2
     assert assert_metric_catalog_seeded(catalog_connection) == 2

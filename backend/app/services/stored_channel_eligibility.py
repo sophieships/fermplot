@@ -53,10 +53,7 @@ def _stored_channel_reason(
     if (
         evidence is not None
         and method != "exact"
-        and (
-            method != PROFILE_METHOD
-            or _astext(evidence, "source_profile_revision_id") is None
-        )
+        and (method != PROFILE_METHOD or _astext(evidence, "source_profile_revision_id") is None)
         and evidence.get("mapping_confirmed") is not True
     ):
         return MAPPING_UNCONFIRMED, False
@@ -121,9 +118,7 @@ def stored_channel_ineligibility(
     version = channel.measurement_type_version
     fingerprint = unit_fingerprints.get(metric_id)
     adopting = (
-        unit_fingerprints.adopt_canonical
-        if isinstance(unit_fingerprints, UnitFingerprints)
-        else {}
+        unit_fingerprints.adopt_canonical if isinstance(unit_fingerprints, UnitFingerprints) else {}
     )
     constant, reviewable = _stored_channel_reason(channel, fingerprint, adopting.get(metric_id))
     version_text = None if version is None else str(version)

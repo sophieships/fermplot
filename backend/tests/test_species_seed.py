@@ -35,9 +35,7 @@ def _formula(code: str) -> Formula:
 def test_a_compound_weighs_what_its_structure_record_prints(code, printed):
     printed_unit = 10 ** -len(printed.partition(".")[2])
 
-    assert molar_mass(_formula(code)) == pytest.approx(
-        float(printed), abs=0.05 + printed_unit / 2
-    )
+    assert molar_mass(_formula(code)) == pytest.approx(float(printed), abs=0.05 + printed_unit / 2)
 
 
 @pytest.mark.parametrize("row", WITH_PARTS, ids=_code)

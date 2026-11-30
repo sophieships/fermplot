@@ -26,8 +26,8 @@ from scripts.synth_data.organisms.core import (
     ReactorConfig,
     State,
     biomass_yields,
-    fit_exponential_phase,
     clean_trajectory_carbon_audit,
+    fit_exponential_phase,
     label_modifier,
     reporting_grid_rows,
     resolve_planned,
@@ -307,9 +307,11 @@ class ChoFamily:
             self.feed_start_volume_l = state.v
             self.next_bolus_h = self.feed_start_h
             self.next_glucose_h = self.feed_start_h
-        if state.time_h < self.next_bolus_h - 1e-9 or self.next_bolus_h > _last_bolus_h(
-            ctx.recipe.duration_h, self.bolus_interval_h
-        ) + 1e-9:
+        if (
+            state.time_h < self.next_bolus_h - 1e-9
+            or self.next_bolus_h
+            > _last_bolus_h(ctx.recipe.duration_h, self.bolus_interval_h) + 1e-9
+        ):
             # Glucose is trimmed three times a day even though nutrients go in once.
             if state.time_h >= self.next_glucose_h - 1e-9:
                 self.next_glucose_h += GLUCOSE_TRIM_INTERVAL_H

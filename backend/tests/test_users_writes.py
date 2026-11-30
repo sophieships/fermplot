@@ -8,7 +8,11 @@ from app.db.database import SessionLocal
 from app.models.domain import Role, User, UserRole
 from tests.factories.access_requests import (
     admin as admin,
+)
+from tests.factories.access_requests import (
     admin_client as admin_client,
+)
+from tests.factories.access_requests import (
     commit_workspace,
 )
 from tests.factories.platform_admins import create_platform_admin
@@ -23,9 +27,11 @@ from tests.factories.users import (
     new_account,
     session_reasons,
     set_password,
-    two_accounts as two_accounts,
     user_audit_rows,
     user_path,
+)
+from tests.factories.users import (
+    two_accounts as two_accounts,
 )
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("jwt_session_mode")]
@@ -149,7 +155,9 @@ def test_patch_rejects_an_update_it_cannot_apply(admin_client, body):
 def test_patch_reports_an_unknown_user(admin_client):
     before = identity_state()
 
-    response = admin_client.patch(user_path("00000000-0000-0000-0000-000000000000"), json={"is_active": False})
+    response = admin_client.patch(
+        user_path("00000000-0000-0000-0000-000000000000"), json={"is_active": False}
+    )
 
     assert response.status_code == 404
     assert response.json()["detail"] == {"code": "user_not_found"}
@@ -249,7 +257,9 @@ def _actor_with_a_password(api_client, other_admin: str):
     return actor, api_client(principal=actor)
 
 
-@pytest.mark.parametrize("other_admin", ["absent", "passwordless", "inactive", "workspace_only", "ready"])
+@pytest.mark.parametrize(
+    "other_admin", ["absent", "passwordless", "inactive", "workspace_only", "ready"]
+)
 def test_deactivation_preserves_an_administrator_who_can_sign_in(
     requires_postgres, api_client, other_admin
 ):

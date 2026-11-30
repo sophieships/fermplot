@@ -21,10 +21,10 @@ from app.db.database import SessionLocal, engine
 from app.db.seeds.runner import seed_metrics
 from app.models.domain import (
     IngestionJob,
-    MeasurementType,
     Measurement,
     MeasurementNormalized,
     MeasurementRaw,
+    MeasurementType,
     Run,
 )
 from app.services.ingestion_pipeline import CodedIngestionInputError

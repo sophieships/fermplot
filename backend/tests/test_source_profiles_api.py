@@ -12,7 +12,8 @@ from app.core.layout_profile.grammar import canonical_json, parse_profile
 from app.db.database import engine
 from app.kernel.wire import REPLAYED_HEADER
 from app.models.domain import AuditLog
-from tests.delegated_fixtures import _bearer, _mint, delegated as delegated
+from tests.delegated_fixtures import _bearer, _mint
+from tests.delegated_fixtures import delegated as delegated
 from tests.layout_profile_fixtures import HOURS, SAMPLE_CODE, analyte, document, value
 from tests.unit_resolution_support import INGEST_WORKSPACE_ID, keyed
 from tests.upload_fixtures import (
@@ -26,7 +27,11 @@ from tests.upload_fixtures import (
     _propose,
     _staged,
     catalogue_admin,
+)
+from tests.upload_fixtures import (
     previewing as previewing,
+)
+from tests.upload_fixtures import (
     profiling as profiling,
 )
 
@@ -61,7 +66,9 @@ def test_a_profile_is_proposed_on_its_example_approved_once_and_read_back(profil
     )
     assert approved.status_code == 200, approved.text
     assert approved.json()["result"] == {
-        "kind": "source_profile_revision", "id": revision["id"], "record_revision": "2"
+        "kind": "source_profile_revision",
+        "id": revision["id"],
+        "record_revision": "2",
     }
     assert approved.headers["ETag"] == f'"source_profile:{profile_id}:2"'
     decided = _profile(client, headers, profile_id)
@@ -88,12 +95,15 @@ def test_a_profile_is_proposed_on_its_example_approved_once_and_read_back(profil
         "preview_digest": seen,
     }
 
-    for verdict, body in (("approve", {"preview_digest": seen, "source_file_id": staged_id}),
-                          ("reject", {})):
+    for verdict, body in (
+        ("approve", {"preview_digest": seen, "source_file_id": staged_id}),
+        ("reject", {}),
+    ):
         again = _decide(client, headers, profile_id, revision["id"], verdict, **body)
         assert again.status_code == 409, again.text
         assert again.json()["detail"] == {
-            "code": "source_profile_revision_decided", "state": "approved"
+            "code": "source_profile_revision_decided",
+            "state": "approved",
         }
     read = client.get(
         f"/api/source-profiles/{profile_id}/revisions/{revision['id']}", headers=headers
@@ -125,20 +135,29 @@ def test_an_approval_is_refused_once_a_bound_metric_changes_until_its_new_previe
 
     headers = profiling.session()
     stale = _decide(
-        client, headers, profile_id, revision["id"],
-        preview_digest=revision["preview_digest"], source_file_id=staged_id,
+        client,
+        headers,
+        profile_id,
+        revision["id"],
+        preview_digest=revision["preview_digest"],
+        source_file_id=staged_id,
     )
     assert (stale.status_code, _code(stale)) == (409, "preview_digest_mismatch")
     current = _previewed(client, headers, staged_id, PROFILE_LAYOUT, "UTC")["preview_digest"]
     assert current != revision["preview_digest"]
     approved = _decide(
-        client, headers, profile_id, revision["id"], preview_digest=current,
+        client,
+        headers,
+        profile_id,
+        revision["id"],
+        preview_digest=current,
         source_file_id=staged_id,
     )
     assert approved.status_code == 200, approved.text
     stored = _profile(client, headers, profile_id)["revisions"][0]
     assert (stored["preview_digest"], stored["approved_preview_digest"]) == (
-        revision["preview_digest"], current
+        revision["preview_digest"],
+        current,
     )
 
 
@@ -148,22 +167,32 @@ def test_the_example_staged_again_approves_and_other_bytes_do_not(profiling, cli
     profile_id = _propose(client, headers, staged_id).json()["result"]["id"]
     revision = _profile(client, headers, profile_id)["revisions"][0]
     assert client.delete(f"/api/source-files/{staged_id}", headers=keyed(headers)).status_code in {
-        200, 204
+        200,
+        204,
     }
 
     other = _staged(client, headers, "other.csv", PLAIN_CSV.replace(b"0.2", b"0.3"))
     refused = _decide(
-        client, headers, profile_id, revision["id"],
-        preview_digest=revision["preview_digest"], source_file_id=other,
+        client,
+        headers,
+        profile_id,
+        revision["id"],
+        preview_digest=revision["preview_digest"],
+        source_file_id=other,
     )
     assert refused.status_code == 409, refused.text
     assert refused.json()["detail"] == {
-        "code": "source_profile_example_mismatch", "example_sha256": sha256_hex(PLAIN_CSV)
+        "code": "source_profile_example_mismatch",
+        "example_sha256": sha256_hex(PLAIN_CSV),
     }
     again = _staged(client, headers, "renamed.csv", PLAIN_CSV)
     approved = _decide(
-        client, headers, profile_id, revision["id"],
-        preview_digest=revision["preview_digest"], source_file_id=again,
+        client,
+        headers,
+        profile_id,
+        revision["id"],
+        preview_digest=revision["preview_digest"],
+        source_file_id=again,
     )
     assert approved.status_code == 200, approved.text
 
@@ -208,8 +237,12 @@ def test_a_layout_the_preview_refuses_is_proposed_but_never_approved(profiling, 
     revision = _profile(client, headers, profile_id)["revisions"][0]
 
     refused = _decide(
-        client, headers, profile_id, revision["id"],
-        preview_digest=revision["preview_digest"] or "0" * 64, source_file_id=staged_id,
+        client,
+        headers,
+        profile_id,
+        revision["id"],
+        preview_digest=revision["preview_digest"] or "0" * 64,
+        source_file_id=staged_id,
     )
     assert (refused.status_code, _code(refused)) == (409, "source_profile_preview_refused")
     assert refused.json()["detail"]["refusal"]["code"]
@@ -229,7 +262,8 @@ def test_a_revision_names_the_record_revision_it_follows_and_a_retired_profile_t
 
     missing = client.post(revisions, json=body, headers=keyed(headers))
     stale = client.post(
-        revisions, json=body,
+        revisions,
+        json=body,
         headers=keyed({**headers, "If-Match": f'"source_profile:{profile_id}:1"'}),
     )
     assert (missing.status_code, stale.status_code) == (428, 412)
@@ -250,8 +284,14 @@ def test_a_revision_names_the_record_revision_it_follows_and_a_retired_profile_t
         client.post(
             revisions, json={**body, "source_file_id": str(uuid4())}, headers=keyed(current)
         ),
-        _decide(client, headers, profile_id, second, preview_digest=read["revisions"][0][
-            "preview_digest"], source_file_id=staged_id),
+        _decide(
+            client,
+            headers,
+            profile_id,
+            second,
+            preview_digest=read["revisions"][0]["preview_digest"],
+            source_file_id=staged_id,
+        ),
         _decide(client, headers, profile_id, second, "reject"),
         client.post(f"/api/source-profiles/{profile_id}/retire", headers=keyed(headers)),
     ]
@@ -281,9 +321,7 @@ def test_a_retried_proposal_replays_though_the_revision_it_named_is_now_stale(pr
     ] == [2, 1]
 
 
-def test_a_viewer_reads_profiles_and_a_principal_off_a_session_never_approves(
-    profiling, client
-):
+def test_a_viewer_reads_profiles_and_a_principal_off_a_session_never_approves(profiling, client):
     headers = profiling.api_key()
     staged_id = _staged(client, headers, "reader.csv", PLAIN_CSV)
     profile_id = _propose(client, headers, staged_id).json()["result"]["id"]

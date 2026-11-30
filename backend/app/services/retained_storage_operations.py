@@ -143,20 +143,24 @@ def _reservation_totals(db: Session, workspace_id: UUID | None) -> ReservationTo
 
 
 def _count_and_sum(
-    db: Session, model: type[ScientificBlob | UploadedFile | ArtifactMaterialization],
-    column: SQLColumnExpression[int | None], workspace_id: UUID | None,
+    db: Session,
+    model: type[ScientificBlob | UploadedFile | ArtifactMaterialization],
+    column: SQLColumnExpression[int | None],
+    workspace_id: UUID | None,
 ) -> tuple[int, int]:
     scope = [] if workspace_id is None else [model.workspace_id == workspace_id]
-    row = db.execute(
-        select(func.count(), func.coalesce(func.sum(column), 0)).where(*scope)
-    ).one()
+    row = db.execute(select(func.count(), func.coalesce(func.sum(column), 0)).where(*scope)).one()
     return row[0], int(row[1])
 
 
 def _count(
     db: Session,
-    model: type[ScientificInputManifest | ScientificManifestChunk | ScientificManifestSource
-                | ScientificStorageBudget],
+    model: type[
+        ScientificInputManifest
+        | ScientificManifestChunk
+        | ScientificManifestSource
+        | ScientificStorageBudget
+    ],
     workspace_id: UUID | None = None,
 ) -> int:
     scope = [] if workspace_id is None else [model.workspace_id == workspace_id]
@@ -613,7 +617,10 @@ def default_workspace_allowance_bytes() -> int | None:
             whole number of bytes.
     """
     return env_int(
-        DEFAULT_ALLOWANCE_ENV, default=None, minimum=0, blank="default",
+        DEFAULT_ALLOWANCE_ENV,
+        default=None,
+        minimum=0,
+        blank="default",
         invalid="must be a whole number of bytes",
         below_minimum="must be a positive number of bytes",
     )

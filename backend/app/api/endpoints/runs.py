@@ -14,23 +14,6 @@ from sqlalchemy.orm import Session
 from starlette.types import Receive, Scope, Send
 
 from app.api.admission import demo_preparation
-from app.api.run_discovery import run_discovery_filters
-from app.kernel.refusals import Refusal, RefusalKind
-from app.kernel.wire import NO_STORE
-from app.services.scientific_catalog import (
-    read_catalog_epoch,
-    scientific_catalog_fingerprint,
-    scientific_metric_definitions,
-)
-from app.core.authorization import (
-    parse_id_or_not_found,
-    require_workspace_admin,
-    require_workspace_scientist,
-    require_workspace_technician,
-    require_workspace_viewer,
-    scope_workspace_query,
-    workspace_not_found,
-)
 from app.api.command_routes import run_command
 from app.api.endpoints.samples import HOURS_DISAGREE
 from app.api.refusals import (
@@ -40,27 +23,39 @@ from app.api.refusals import (
     refusal_responses,
     validation_responses,
 )
+from app.api.run_discovery import run_discovery_filters
+from app.core.authorization import (
+    parse_id_or_not_found,
+    require_workspace_admin,
+    require_workspace_scientist,
+    require_workspace_technician,
+    require_workspace_viewer,
+    scope_workspace_query,
+    workspace_not_found,
+)
 from app.core.commands import optional_idempotency_key, require_idempotency_key
 from app.core.digests import ASCII_COMPACT, canonical_digest, sha256_hex
 from app.core.elapsed import INVALID_RUN_FILTER, validate_hour_window
+from app.core.listing import Offset
 from app.core.metric_filter import normalize_metric_filter
 from app.core.performance import performance_phase
-from app.core.release import running_release
 from app.core.quality import (
     DEFAULT_QUALITY_FILTER,
     MeasurementQuality,
     normalize_quality_filter,
     requested_quality_filter,
 )
-from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
+from app.core.release import running_release
 from app.core.run_status import RunStatusValue
 from app.db.database import (
+    ScientificReadUnavailable,
     get_db,
     get_scientific_db,
     scientific_read_session,
-    ScientificReadUnavailable,
 )
+from app.kernel.refusals import Refusal, RefusalKind
+from app.kernel.wire import NO_STORE
 from app.models.domain import (
     Organism,
     ProcessPhase,
@@ -70,14 +65,15 @@ from app.models.domain import (
 from app.schemas.auth import Principal
 from app.schemas.common import DIGEST_PATTERN
 from app.schemas.data_revision import parse_data_revision_wire
-from app.schemas.series import (
-    SERIES_REPRESENTATION,
-    SeriesRepresentation,
-)
+from app.schemas.run_summaries import MAX_SUMMARY_RUNS, RunSummaryResponse
 from app.schemas.runs import (
     MAX_SEED,
     MIN_SEED,
     RUN_DETAIL_REPRESENTATION,
+    ProcessPhaseCreate,
+    ProcessPhaseListResponse,
+    ProcessPhaseUpdate,
+    RunCommandReceiptRead,
     RunComparisonAlignment,
     RunComparisonMetric,
     RunComparisonMissingSeries,
@@ -90,7 +86,6 @@ from app.schemas.runs import (
     RunDataWarning,
     RunDetail,
     RunEventCreate,
-    RunCommandReceiptRead,
     RunEventsResponse,
     RunFacetBucket,
     RunFacetField,
@@ -103,45 +98,36 @@ from app.schemas.runs import (
     RunSortOrder,
     RunSummary,
     RunUpdate,
-    ProcessPhaseCreate,
-    ProcessPhaseListResponse,
-    ProcessPhaseUpdate,
 )
-from app.schemas.run_summaries import MAX_SUMMARY_RUNS, RunSummaryResponse
+from app.schemas.series import (
+    SERIES_REPRESENTATION,
+    SeriesRepresentation,
+)
 from app.services.audit_snapshots import (
     AnalysisWarningCode,
 )
 from app.services.command_receipts import command_body
-from app.services.run_companions import read_run_companions
-from app.services.series_queries import (
-    SeriesScope,
-    SeriesSelection,
-    no_curated_measurement_diagnostics,
-    prepare_series,
-    process_phase_read,
-    read_cohort_events,
-    resolve_series_scope,
-    run_event_summary,
-)
-from app.services.run_detail import run_detail_read
 from app.services.run_commands import (
     INVALID_PROCESS_PHASE,
-    archive_run as archive_run_command,
-    create_run_event as create_run_event_command,
-    create_run_phase as create_run_phase_command,
-    update_run as update_run_command,
-    update_run_phase as update_run_phase_command,
     visible_run,
 )
-from app.services.run_export import (
-    BUNDLE_COMPONENTS,
-    DEFAULT_COMPONENTS,
-    bundle_filename,
-    prepare_run_bundle,
-    BundleTooLarge,
-    SourceChecksumMismatch,
-    parse_bundle_components,
+from app.services.run_commands import (
+    archive_run as archive_run_command,
 )
+from app.services.run_commands import (
+    create_run_event as create_run_event_command,
+)
+from app.services.run_commands import (
+    create_run_phase as create_run_phase_command,
+)
+from app.services.run_commands import (
+    update_run as update_run_command,
+)
+from app.services.run_commands import (
+    update_run_phase as update_run_phase_command,
+)
+from app.services.run_companions import read_run_companions
+from app.services.run_detail import run_detail_read
 from app.services.run_discovery import (
     DEFAULT_RUN_SORT,
     DEFAULT_RUN_SORT_ORDER,
@@ -156,10 +142,34 @@ from app.services.run_discovery import (
     run_sort_criteria,
     run_summary_query,
 )
+from app.services.run_export import (
+    BUNDLE_COMPONENTS,
+    DEFAULT_COMPONENTS,
+    BundleTooLarge,
+    SourceChecksumMismatch,
+    bundle_filename,
+    parse_bundle_components,
+    prepare_run_bundle,
+)
 from app.services.run_summaries import (
     parse_summary_columns,
     summarize_runs,
     summary_request_refusal,
+)
+from app.services.scientific_catalog import (
+    read_catalog_epoch,
+    scientific_catalog_fingerprint,
+    scientific_metric_definitions,
+)
+from app.services.series_queries import (
+    SeriesScope,
+    SeriesSelection,
+    no_curated_measurement_diagnostics,
+    prepare_series,
+    process_phase_read,
+    read_cohort_events,
+    resolve_series_scope,
+    run_event_summary,
 )
 
 logger = logging.getLogger(__name__)
@@ -554,7 +564,8 @@ def compare_runs(
         ]
         if strict_warnings:
             raise Refusal(
-                RefusalKind.INVALID, "comparison_incompatible",
+                RefusalKind.INVALID,
+                "comparison_incompatible",
                 message="Comparison compatibility check failed",
                 warnings=[warning.model_dump(mode="json") for warning in strict_warnings],
             )
@@ -703,7 +714,11 @@ def update_run(
     Archiving stays on the admin-gated DELETE, so no status here can archive.
     """
     return run_command(
-        request, response, db, actor, key,
+        request,
+        response,
+        db,
+        actor,
+        key,
         operation="run.update",
         target=("run_id", run_id),
         minimum_role="scientist",
@@ -738,7 +753,11 @@ def archive_run(
     the field can still archive.
     """
     return run_command(
-        request, response, db, actor, key,
+        request,
+        response,
+        db,
+        actor,
+        key,
         operation="run.archive",
         target=("run_id", run_id),
         minimum_role="admin",
@@ -802,7 +821,9 @@ def get_run_data(
             requested_revision = parse_data_revision_wire(rev)
         except ValueError as exc:
             raise Refusal(
-                RefusalKind.INVALID, "invalid_data_revision", message=str(exc),
+                RefusalKind.INVALID,
+                "invalid_data_revision",
+                message=str(exc),
                 headers={
                     **NO_STORE,
                     "Vary": RUN_DATA_PRIVATE_VARY,
@@ -987,9 +1008,7 @@ def export_run_bundle(
     try:
         components = parse_bundle_components(include)
     except ValueError as exc:
-        raise Refusal(
-            RefusalKind.INVALID, "invalid_export_components", message=str(exc)
-        ) from exc
+        raise Refusal(RefusalKind.INVALID, "invalid_export_components", message=str(exc)) from exc
     path = None
     try:
         with scientific_read_session(db.get_bind()) as snapshot:
@@ -1073,7 +1092,11 @@ def create_run_event(
 ) -> RunCommandReceiptRead:
     """Create a new event for a run (requires authentication)."""
     return run_command(
-        request, response, db, actor, key,
+        request,
+        response,
+        db,
+        actor,
+        key,
         operation="run.event.create",
         target=("run_id", run_id),
         minimum_role="technician",
@@ -1133,7 +1156,11 @@ def create_run_phase(
 ) -> RunCommandReceiptRead:
     """Create a process phase for a run."""
     return run_command(
-        request, response, db, actor, key,
+        request,
+        response,
+        db,
+        actor,
+        key,
         operation="run.phase.create",
         target=("run_id", run_id),
         minimum_role="technician",
@@ -1162,7 +1189,11 @@ def update_run_phase(
 ) -> RunCommandReceiptRead:
     """Update a process phase for a run."""
     return run_command(
-        request, response, db, actor, key,
+        request,
+        response,
+        db,
+        actor,
+        key,
         operation="run.phase.update",
         target=("run_id", run_id),
         minimum_role="technician",

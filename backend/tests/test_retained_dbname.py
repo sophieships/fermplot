@@ -10,8 +10,9 @@ from app.db.client_dsn import OperatorDatabaseError
 from app.services.retained_backup import dump_command
 from app.services.retained_restore import restore_command
 
-
-SECRET_URL = "postgresql+psycopg://app:pw@db:5432/fermplot_test_dsn?sslpassword=secret&sslmode=require"
+SECRET_URL = (
+    "postgresql+psycopg://app:pw@db:5432/fermplot_test_dsn?sslpassword=secret&sslmode=require"
+)
 
 
 def _dump(url):

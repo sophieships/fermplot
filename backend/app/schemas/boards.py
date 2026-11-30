@@ -8,12 +8,11 @@ from pydantic import Field, model_validator
 
 from app.core.board_limits import BOARD_ITEM_LIMIT
 from app.schemas.artifacts import (
+    TITLE_MAX,
     ArtifactAttribution,
     ArtifactFreshness,
     ArtifactKindName,
-    TITLE_MAX,
 )
-
 from app.schemas.common import Closed, CommandReceiptRead, Digest, ResponseModel, Revision
 
 BoardMode = Literal["grid", "document"]

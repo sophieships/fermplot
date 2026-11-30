@@ -12,8 +12,14 @@ from app.core.layout_profile.executor import execute
 from app.services import profile_library
 
 FIELDS = (
-    "row_index", "time_raw", "time_hours", "ts_utc",
-    "value_raw", "value_numeric", "value_condition", "unit_raw",
+    "row_index",
+    "time_raw",
+    "time_hours",
+    "ts_utc",
+    "value_raw",
+    "value_numeric",
+    "value_condition",
+    "unit_raw",
 )
 UPDATE = "test-unit TEST_PATHS=tests/test_profile_library.py GOLDEN_UPDATE=1"
 OUTCOMES = ("rows_excluded", "rows_unread", "blank_rows")

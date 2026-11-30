@@ -12,13 +12,12 @@ import pytest
 from mcp.client._memory import InMemoryTransport
 from mcp.client.session import ClientSession
 
-from app.mcp import ADAPTER_NAME, ADAPTER_VERSION
 from app.kernel.wire import RECEIPT_ID_HEADER
+from app.mcp import ADAPTER_NAME, ADAPTER_VERSION
 from app.mcp.guide import GUIDE_FILE, TOOLS_FILE, render_guide, render_manifest, tool_manifest
 from app.mcp.schemas import TEMPLATE_KEY_MAX, TEMPLATE_KEY_PATTERN
 from app.mcp.tools import SDK_PROTOCOL_VERSION, SDK_VERSION, TOOL_NAMES, TOOL_ROUTES, build_server
 from app.services.starter_templates import TEMPLATES
-
 from tests.mcp_adapter_fixtures import (
     ARTIFACT,
     ARTIFACT_ID,
@@ -40,7 +39,6 @@ from tests.mcp_adapter_fixtures import (
     _call,
     _refusal,
 )
-
 
 FIXTURES = BACKEND.parent / "docs" / "contracts" / "mcp"
 
@@ -298,7 +296,13 @@ def test_query_science_forwards_the_validated_query_and_returns_the_api_body():
         _call,
         server,
         "query_science",
-        {"query": {"kind": "series", "series_representation": "acquisition-v1", "run_ids": [run_id]}},
+        {
+            "query": {
+                "kind": "series",
+                "series_representation": "acquisition-v1",
+                "run_ids": [run_id],
+            }
+        },
     )
 
     assert result.is_error is False

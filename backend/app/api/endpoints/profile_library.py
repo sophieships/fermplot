@@ -37,9 +37,11 @@ from app.services.staged_source_files import visible_staged_file
 
 IMPORT_OPERATION = "source_profiles.import_library_entry"
 
-router = APIRouter(route_class=no_store_route(
-    "invalid_source_profile_request", max_body=BodyLimit(PREVIEW_BODY_BYTES, TOO_LARGE_CODE)
-))
+router = APIRouter(
+    route_class=no_store_route(
+        "invalid_source_profile_request", max_body=BodyLimit(PREVIEW_BODY_BYTES, TOO_LARGE_CODE)
+    )
+)
 
 _UNRESOLVED = coded_refusal(
     library.RULES_UNRESOLVED,

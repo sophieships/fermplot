@@ -118,9 +118,7 @@ def get_database_schema(
         return schema_info
 
     except OperationalError as exc:
-        raise HTTPException(
-            status_code=503, detail="Database temporarily unavailable"
-        ) from exc
+        raise HTTPException(status_code=503, detail="Database temporarily unavailable") from exc
 
 
 @router.get(
@@ -157,6 +155,4 @@ def get_table_summary(
         return {"tables": tables}
 
     except OperationalError as exc:
-        raise HTTPException(
-            status_code=503, detail="Database temporarily unavailable"
-        ) from exc
+        raise HTTPException(status_code=503, detail="Database temporarily unavailable") from exc

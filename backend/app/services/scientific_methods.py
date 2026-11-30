@@ -54,6 +54,7 @@ def version_digest(component: str, version: int) -> str:
 
 IMPLEMENTATION_DIGEST = version_digest("evaluator", EVALUATOR_VERSION)
 
+
 def _require_number(value: object, field: str) -> None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError(f"{field} must be a number, not {type(value).__name__}")
@@ -474,7 +475,8 @@ class RateFit:
         a = int((n * self.sxx - self.sx * self.sx) * p * p)
         b = int((n * self.sxy - self.sx * self.sy) * p * q)
         order = (
-            range(n) if self.time_ordered
+            range(n)
+            if self.time_ordered
             else np.lexsort((np.frombuffer(self.values), np.frombuffer(self.times)))
         )
         lagged = squares = previous = 0
@@ -494,15 +496,17 @@ class RateFit:
         xy = self.sxy - self.sx * self.sy / n
         yy = self.syy - self.sy * self.sy / n
         if xx == 0:
-            return _Reduced(Outcome.INCOMPATIBLE, reason=ReasonCode.DEGENERATE_RATE_TIME,
-                            fit=self.unavailable())
+            return _Reduced(
+                Outcome.INCOMPATIBLE, reason=ReasonCode.DEGENERATE_RATE_TIME, fit=self.unavailable()
+            )
         residual_squares = yy - xy * xy / xx
         try:
             slope = float(xy / xx)
             standard_error = _sqrt(residual_squares / (n - 2) / xx)
         except OverflowError:
-            return _Reduced(Outcome.INCOMPATIBLE, reason=ReasonCode.NON_FINITE_VALUE,
-                            fit=self.unavailable())
+            return _Reduced(
+                Outcome.INCOMPATIBLE, reason=ReasonCode.NON_FINITE_VALUE, fit=self.unavailable()
+            )
         autocorrelation = self._residual_autocorrelation() if residual_squares else None
         withheld = (
             autocorrelation is not None
@@ -510,15 +514,23 @@ class RateFit:
             and n * autocorrelation * autocorrelation > 4
         )
         r_squared = float(xy * xy / (xx * yy)) if yy else None
-        return _Reduced(Outcome.VALUE, value=slope, fit=RateFitEvidence(
-            n=n, r_squared=r_squared,
-            r_squared_reason=None if yy else "constant_response",
-            actual_start_hours=self.start, actual_end_hours=self.end,
-            standard_error=None if withheld else standard_error,
-            degrees_of_freedom=n - 2,
-            residual_autocorrelation=None if autocorrelation is None else float(autocorrelation),
-            standard_error_reason="autocorrelated_residuals" if withheld else None,
-        ))
+        return _Reduced(
+            Outcome.VALUE,
+            value=slope,
+            fit=RateFitEvidence(
+                n=n,
+                r_squared=r_squared,
+                r_squared_reason=None if yy else "constant_response",
+                actual_start_hours=self.start,
+                actual_end_hours=self.end,
+                standard_error=None if withheld else standard_error,
+                degrees_of_freedom=n - 2,
+                residual_autocorrelation=None
+                if autocorrelation is None
+                else float(autocorrelation),
+                standard_error_reason="autocorrelated_residuals" if withheld else None,
+            ),
+        )
 
 
 class _Last:
@@ -622,10 +634,13 @@ def _event_reducer(spec: ScientificSpecV1, event: ResolvedEventInstant | None) -
 
 METHOD_REGISTRY: Mapping[MethodName, MethodDefinition] = {
     "rate:v1": MethodDefinition(
-        name="rate:v1", version=1, requires_native_time=True,
+        name="rate:v1",
+        version=1,
+        requires_native_time=True,
         empty_reason=ReasonCode.INSUFFICIENT_RATE_OBSERVATIONS,
         reducer=_rate_reducer,
-        parameter_schema=RateParameters, minimum_observations=3,
+        parameter_schema=RateParameters,
+        minimum_observations=3,
         fixture_nodes=("tests/test_scientific_methods.py::test_rate_independent_goldens",),
     ),
     "min:v1": MethodDefinition(
@@ -801,8 +816,12 @@ def evaluate(spec: ScientificSpecV1, run_input: RunEvaluationInput) -> ScalarRes
     is_rate = spec.calculation.method == "rate:v1"
     reason = _context_reason(spec, run_input, definition)
     if reason is not None:
-        return _non_value(spec, run_input, reason,
-                          RateObservationAccounting() if is_rate else ObservationAccounting())
+        return _non_value(
+            spec,
+            run_input,
+            reason,
+            RateObservationAccounting() if is_rate else ObservationAccounting(),
+        )
 
     acquisition_id = run_input.acquisition.acquisition_id
     instance = run_input.window_instance

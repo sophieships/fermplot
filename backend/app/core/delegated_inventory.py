@@ -21,21 +21,15 @@ ALLOWED_OPERATIONS: dict[str, DelegatedAllowance] = {
     "GET /api/metrics": DelegatedAllowance(frozenset({"data:read"}), EITHER_MODE),
     "GET /api/metrics/{code}": DelegatedAllowance(frozenset({"data:read"}), EITHER_MODE),
     "GET /api/organisms": DelegatedAllowance(frozenset({"data:read"}), EITHER_MODE),
-    "GET /api/organisms/{organism_code}": DelegatedAllowance(
-        frozenset({"data:read"}), EITHER_MODE
-    ),
+    "GET /api/organisms/{organism_code}": DelegatedAllowance(frozenset({"data:read"}), EITHER_MODE),
     "GET /api/runs": DelegatedAllowance(frozenset({"data:read"}), EITHER_MODE),
     "GET /api/runs/{run_id}": DelegatedAllowance(frozenset({"data:read"}), EITHER_MODE),
     "GET /api/species": DelegatedAllowance(frozenset({"data:read"}), EITHER_MODE),
-    "POST /api/scientific-queries": DelegatedAllowance(
-        frozenset({"data:read"}), EITHER_MODE
-    ),
+    "POST /api/scientific-queries": DelegatedAllowance(frozenset({"data:read"}), EITHER_MODE),
     "POST /api/scientific-queries/estimate": DelegatedAllowance(
         frozenset({"data:read"}), EITHER_MODE
     ),
-    "GET /api/experiments": DelegatedAllowance(
-        frozenset({"experiments:read"}), WORKSPACE_MODE
-    ),
+    "GET /api/experiments": DelegatedAllowance(frozenset({"experiments:read"}), WORKSPACE_MODE),
     "GET /api/experiments/{experiment_id}": DelegatedAllowance(
         frozenset({"experiments:read"}), WORKSPACE_MODE
     ),
@@ -100,9 +94,7 @@ ALLOWED_OPERATIONS: dict[str, DelegatedAllowance] = {
         frozenset({"artifacts:draft"}), WORKSPACE_MODE
     ),
     "GET /api/boards": DelegatedAllowance(frozenset({"artifacts:read"}), WORKSPACE_MODE),
-    "GET /api/boards/{board_id}": DelegatedAllowance(
-        frozenset({"artifacts:read"}), WORKSPACE_MODE
-    ),
+    "GET /api/boards/{board_id}": DelegatedAllowance(frozenset({"artifacts:read"}), WORKSPACE_MODE),
     "POST /api/boards": DelegatedAllowance(frozenset({"artifacts:draft"}), WORKSPACE_MODE),
     "PUT /api/boards/{board_id}": DelegatedAllowance(
         frozenset({"artifacts:draft"}), WORKSPACE_MODE

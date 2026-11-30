@@ -8,7 +8,8 @@ from sqlalchemy.exc import DBAPIError
 
 from app.db.database import SessionLocal
 from app.models.domain import AuditLog, Run, Workspace
-from tests.delegated_fixtures import HUMAN, _bearer, _mint, delegated as delegated
+from tests.delegated_fixtures import HUMAN, _bearer, _mint
+from tests.delegated_fixtures import delegated as delegated
 from tests.factories.platform_admins import commit_platform_admin, commit_service_memberships
 
 pytestmark = pytest.mark.integration
@@ -91,26 +92,63 @@ def test_one_organism_reads_by_code_also_when_inactive_and_an_unknown_code_is_40
 
     assert inactive.status_code == 200, inactive.text
     assert {key: inactive.json()[key] for key in ("code", "ncbi_taxonomy_id", "is_active")} == {
-        "code": "vibrio_natriegens", "ncbi_taxonomy_id": 691, "is_active": False
+        "code": "vibrio_natriegens",
+        "ncbi_taxonomy_id": 691,
+        "is_active": False,
     }
-    assert (unknown.status_code, unknown.json()) == (404, {"detail": {"code": "organism_not_found"}})
+    assert (unknown.status_code, unknown.json()) == (
+        404,
+        {"detail": {"code": "organism_not_found"}},
+    )
 
 
 def test_each_catalogue_change_writes_one_audit_row(client):
-    snapshot = {"code": "probe_organism", "scientific_name": "Probe organism",
-                "ncbi_taxonomy_id": FAKE_TAXON}
+    snapshot = {
+        "code": "probe_organism",
+        "scientific_name": "Probe organism",
+        "ncbi_taxonomy_id": FAKE_TAXON,
+    }
     steps = [
-        ("post", "/api/organisms", {**snapshot, "scientific_name": "  Probe organism  "},
-         201, None, {**snapshot, "is_active": True}),
-        ("patch", "/api/organisms/probe_organism", {"scientific_name": "Probe renamed"},
-         200, {**snapshot, "is_active": True},
-         {**snapshot, "scientific_name": "Probe renamed", "is_active": True}),
-        ("patch", "/api/organisms/probe_organism", {"ncbi_taxonomy_id": FAKE_TAXON + 1},
-         200, None, {"ncbi_taxonomy_id": FAKE_TAXON + 1}),
-        ("patch", "/api/organisms/probe_organism", {"is_active": False},
-         200, None, {"is_active": False}),
-        ("patch", "/api/organisms/probe_organism", {"is_active": True},
-         200, None, {"is_active": True}),
+        (
+            "post",
+            "/api/organisms",
+            {**snapshot, "scientific_name": "  Probe organism  "},
+            201,
+            None,
+            {**snapshot, "is_active": True},
+        ),
+        (
+            "patch",
+            "/api/organisms/probe_organism",
+            {"scientific_name": "Probe renamed"},
+            200,
+            {**snapshot, "is_active": True},
+            {**snapshot, "scientific_name": "Probe renamed", "is_active": True},
+        ),
+        (
+            "patch",
+            "/api/organisms/probe_organism",
+            {"ncbi_taxonomy_id": FAKE_TAXON + 1},
+            200,
+            None,
+            {"ncbi_taxonomy_id": FAKE_TAXON + 1},
+        ),
+        (
+            "patch",
+            "/api/organisms/probe_organism",
+            {"is_active": False},
+            200,
+            None,
+            {"is_active": False},
+        ),
+        (
+            "patch",
+            "/api/organisms/probe_organism",
+            {"is_active": True},
+            200,
+            None,
+            {"is_active": True},
+        ),
     ]
     for count, (method, path, body, status, before, after) in enumerate(steps, start=1):
         response = client.request(method.upper(), path, json=body)
@@ -120,7 +158,9 @@ def test_each_catalogue_change_writes_one_audit_row(client):
         assert len(rows) == count, path
         row = rows[-1]
         assert (row.action, row.target_id, row.workspace_id) == (
-            "create" if method == "post" else "update", "probe_organism", None
+            "create" if method == "post" else "update",
+            "probe_organism",
+            None,
         )
         if before is not None:
             assert row.before_json == before
@@ -153,7 +193,8 @@ def test_a_workspace_admin_who_is_not_a_platform_admin_is_refused(
 
     for response in (created, renamed):
         assert (response.status_code, response.json()) == (
-            403, {"detail": {"code": "platform_admin_required"}}
+            403,
+            {"detail": {"code": "platform_admin_required"}},
         )
     assert _audit() == []
 
@@ -161,20 +202,44 @@ def test_a_workspace_admin_who_is_not_a_platform_admin_is_refused(
 @pytest.mark.parametrize(
     ("method", "path", "body", "detail"),
     [
-        ("post", "/api/organisms",
-         {"code": "escherichia_coli", "scientific_name": "Probe", "ncbi_taxonomy_id": FAKE_TAXON},
-         {"code": "organism_code_taken", "organism_code": "escherichia_coli"}),
-        ("post", "/api/organisms",
-         {"code": "probe_organism", "scientific_name": "ESCHERICHIA coli",
-          "ncbi_taxonomy_id": FAKE_TAXON},
-         {"code": "organism_name_taken", "scientific_name": "ESCHERICHIA coli"}),
-        ("post", "/api/organisms",
-         {"code": "probe_organism", "scientific_name": "Probe", "ncbi_taxonomy_id": 562},
-         {"code": "organism_taxonomy_id_taken", "ncbi_taxonomy_id": 562}),
-        ("patch", "/api/organisms/bacillus_subtilis", {"scientific_name": "Escherichia coli"},
-         {"code": "organism_name_taken", "scientific_name": "Escherichia coli"}),
-        ("patch", "/api/organisms/bacillus_subtilis", {"ncbi_taxonomy_id": 562},
-         {"code": "organism_taxonomy_id_taken", "ncbi_taxonomy_id": 562}),
+        (
+            "post",
+            "/api/organisms",
+            {
+                "code": "escherichia_coli",
+                "scientific_name": "Probe",
+                "ncbi_taxonomy_id": FAKE_TAXON,
+            },
+            {"code": "organism_code_taken", "organism_code": "escherichia_coli"},
+        ),
+        (
+            "post",
+            "/api/organisms",
+            {
+                "code": "probe_organism",
+                "scientific_name": "ESCHERICHIA coli",
+                "ncbi_taxonomy_id": FAKE_TAXON,
+            },
+            {"code": "organism_name_taken", "scientific_name": "ESCHERICHIA coli"},
+        ),
+        (
+            "post",
+            "/api/organisms",
+            {"code": "probe_organism", "scientific_name": "Probe", "ncbi_taxonomy_id": 562},
+            {"code": "organism_taxonomy_id_taken", "ncbi_taxonomy_id": 562},
+        ),
+        (
+            "patch",
+            "/api/organisms/bacillus_subtilis",
+            {"scientific_name": "Escherichia coli"},
+            {"code": "organism_name_taken", "scientific_name": "Escherichia coli"},
+        ),
+        (
+            "patch",
+            "/api/organisms/bacillus_subtilis",
+            {"ncbi_taxonomy_id": 562},
+            {"code": "organism_taxonomy_id_taken", "ncbi_taxonomy_id": 562},
+        ),
     ],
     ids=["code", "name", "taxonomy_id", "rename", "re_identify"],
 )
@@ -218,8 +283,11 @@ def test_a_catalogue_change_changes_no_run_and_the_detail_shows_the_new_name(cli
     first = client.get(f"/api/runs/{run.id}", headers=workspace)
     assert first.status_code == 200, first.text
     assert (first.json()["organism"], first.json()["strain"]) == (
-        {"code": "escherichia_coli", "scientific_name": "Escherichia coli",
-         "ncbi_taxonomy_id": 562},
+        {
+            "code": "escherichia_coli",
+            "scientific_name": "Escherichia coli",
+            "ncbi_taxonomy_id": 562,
+        },
         "K-12",
     )
 
@@ -259,14 +327,19 @@ def test_a_data_read_credential_reads_the_catalogue_and_cannot_write_it(delegate
 @pytest.mark.parametrize(
     ("statement", "refusal"),
     [
-        ("UPDATE runs SET organism_code = 'escherichia_coli', strain = ' K-12'",
-         "chk_runs_strain_trimmed"),
-        ("UPDATE runs SET organism_code = 'escherichia_coli', strain = ''",
-         "chk_runs_strain_trimmed"),
-        ("UPDATE runs SET organism_code = 'escherichia_coli', strain = repeat('k', 201)",
-         "value too long"),
-        ("UPDATE runs SET organism_code = NULL, strain = 'K-12'",
-         "chk_runs_strain_needs_organism"),
+        (
+            "UPDATE runs SET organism_code = 'escherichia_coli', strain = ' K-12'",
+            "chk_runs_strain_trimmed",
+        ),
+        (
+            "UPDATE runs SET organism_code = 'escherichia_coli', strain = ''",
+            "chk_runs_strain_trimmed",
+        ),
+        (
+            "UPDATE runs SET organism_code = 'escherichia_coli', strain = repeat('k', 201)",
+            "value too long",
+        ),
+        ("UPDATE runs SET organism_code = NULL, strain = 'K-12'", "chk_runs_strain_needs_organism"),
         ("UPDATE runs SET organism_code = 'no_such_organism'", "runs_organism_code_fkey"),
         ("DELETE FROM organisms WHERE code = 'cricetulus_griseus'", "runs_organism_code_fkey"),
     ],

@@ -12,7 +12,12 @@ from app.main import app
 pytestmark = pytest.mark.core
 
 SNAPSHOT = (
-    Path(__file__).resolve().parents[2] / "docs" / "contracts" / "fixtures" / "golden" / "openapi.json"
+    Path(__file__).resolve().parents[2]
+    / "docs"
+    / "contracts"
+    / "fixtures"
+    / "golden"
+    / "openapi.json"
 )
 
 

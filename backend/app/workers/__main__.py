@@ -42,15 +42,22 @@ def main() -> int:
     signal.signal(signal.SIGINT, request_stop)
 
     poll_seconds = env_float(
-        "INGESTION_WORKER_POLL_SECONDS", default=5.0, minimum=0, blank="parse",
+        "INGESTION_WORKER_POLL_SECONDS",
+        default=5.0,
+        minimum=0,
+        blank="parse",
     )
     lease_seconds = env_int(
-        "INGESTION_WORKER_LEASE_SECONDS", default=FAMILY_POLICIES["ingestion"].lease_seconds,
-        minimum=0, blank="parse",
+        "INGESTION_WORKER_LEASE_SECONDS",
+        default=FAMILY_POLICIES["ingestion"].lease_seconds,
+        minimum=0,
+        blank="parse",
     )
     purge_seconds = env_float(
-        "SESSION_PURGE_INTERVAL_SECONDS", default=DEFAULT_SESSION_PURGE_SECONDS,
-        minimum=0, blank="parse",
+        "SESSION_PURGE_INTERVAL_SECONDS",
+        default=DEFAULT_SESSION_PURGE_SECONDS,
+        minimum=0,
+        blank="parse",
     )
     engine = create_worker_engine()
     session_factory = sessionmaker(autocommit=False, autoflush=False, bind=engine)

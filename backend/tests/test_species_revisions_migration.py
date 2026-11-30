@@ -50,9 +50,12 @@ def test_upgrade_admits_species_revisions_and_audit_rows_and_downgrade_removes_t
         assert downgrade.returncode == 0, downgrade.stderr
 
         with Session(engine) as db:
-            assert db.execute(
-                text("SELECT count(*) FROM audit_logs WHERE target_type = 'species'")
-            ).scalar_one() == 0
+            assert (
+                db.execute(
+                    text("SELECT count(*) FROM audit_logs WHERE target_type = 'species'")
+                ).scalar_one()
+                == 0
+            )
         tables = inspect(engine).get_table_names()
         assert "species_revisions" not in tables
         assert "species" in tables

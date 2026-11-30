@@ -1,6 +1,5 @@
 """A setting update re-checks live platform authority and holds it until commit (#1355)."""
 
-
 import pytest
 from sqlalchemy import select
 
@@ -47,7 +46,9 @@ def test_setting_update_is_refused_when_platform_authority_is_removed_before_com
     requires_postgres, api_client, human, kind, expected
 ):
     admin = commit_platform_admin("Platform Admin", human=human)
-    client = api_client(principal=admin, overrides={require_platform_admin: admit_then_revoke(kind)})
+    client = api_client(
+        principal=admin, overrides={require_platform_admin: admit_then_revoke(kind)}
+    )
 
     response = client.put(_TIMEZONE, json={"value": "Europe/Berlin"})
 
@@ -56,7 +57,9 @@ def test_setting_update_is_refused_when_platform_authority_is_removed_before_com
 
 
 @pytest.mark.parametrize(
-    "kind", ["deactivated", "session_revoked", "grant_removed"], ids=["identity", "session", "grant"]
+    "kind",
+    ["deactivated", "session_revoked", "grant_removed"],
+    ids=["identity", "session", "grant"],
 )
 def test_setting_update_holds_platform_authority_until_commit(
     requires_postgres, api_client, monkeypatch, kind

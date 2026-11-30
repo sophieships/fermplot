@@ -13,7 +13,8 @@ from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.sample_writes import create_assay_result, create_sample
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.unit_resolution import load_unit_resolver
-from tests.retained_execution_fixtures import prepare, scalar_fixture as scalar_fixture
+from tests.retained_execution_fixtures import prepare
+from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 
 pytestmark = pytest.mark.integration
 

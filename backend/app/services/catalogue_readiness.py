@@ -1,21 +1,20 @@
 """Pilot catalogue validation without changing definitions or historical observations."""
 
 import math
-from dataclasses import dataclass
-from fractions import Fraction
 from collections import defaultdict
 from collections.abc import Sequence
+from dataclasses import dataclass
+from fractions import Fraction
 from uuid import UUID
 
 from sqlalchemy import String, cast, func, select
 from sqlalchemy.orm import Session
 
+from app.core.digests import ASCII_COMPACT_FINITE_STR, canonical_digest
 from app.models.domain import MeasurementType, ScientificRateUnit, Unit, UnitAlias
 from app.schemas.catalogue_readiness import PilotCataloguePlan, RateUnitPin
-from app.core.digests import ASCII_COMPACT_FINITE_STR, canonical_digest
 from app.services.unit_conversion import normalize_value
 from app.services.unit_resolution import symbol_lookup_key
-
 
 MAX_CATALOGUE_BYTES = 5 * 1024**2
 
@@ -246,17 +245,29 @@ def validate_pilot_catalogue(
         validate_rate_units(rate_units, by_unit)
         actual = {row.output_unit_id: row.numerator_unit_id for row in rate_units}
         for pin in plan.rate_units or ():
-            if (pin.output_unit_id not in actual
-                    or actual[pin.output_unit_id] != pin.numerator_unit_id):
-                issues.append(CatalogueIssue("rate_unit_changed", str(pin.output_unit_id),
-                                             "The reviewed rate relationship differs"))
+            if (
+                pin.output_unit_id not in actual
+                or actual[pin.output_unit_id] != pin.numerator_unit_id
+            ):
+                issues.append(
+                    CatalogueIssue(
+                        "rate_unit_changed",
+                        str(pin.output_unit_id),
+                        "The reviewed rate relationship differs",
+                    )
+                )
         pins = {pin.output_unit_id: pin for pin in plan.rate_units or ()}
         for approved in plan.metrics:
             for rate in approved.rate_approvals or ():
                 error = rate_approval_error(rate, approved, pins[rate.output_unit_id], by_unit)
                 if error:
-                    issues.append(CatalogueIssue(error, str(approved.metric_id),
-                                                 "The reviewed rate tuple is incompatible"))
+                    issues.append(
+                        CatalogueIssue(
+                            error,
+                            str(approved.metric_id),
+                            "The reviewed rate tuple is incompatible",
+                        )
+                    )
     except _InvalidChain as exc:
         issues.append(exc.issue)
     except ValueError as exc:

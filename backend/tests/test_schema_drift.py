@@ -1,9 +1,9 @@
 """The models and the migrated schema describe the same database."""
 
 import pytest
-from alembic import command
 from sqlalchemy import create_engine
 
+from alembic import command
 from app.db.workspace_readiness import assert_workspace_schema_ready
 from tests.migration_fixtures import alembic_config
 

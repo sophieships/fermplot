@@ -306,8 +306,7 @@ def _treatment_label(matrix: dict, group: dict, symbols: dict[str, str]) -> str:
     row = next(row for row in matrix["rows"] if row["id"] == group["run_ids"][0])
     kind = matrix["selection"]["condition_kind"]
     order = {
-        column["factor_version_id"]: index
-        for index, column in enumerate(matrix["factor_columns"])
+        column["factor_version_id"]: index for index, column in enumerate(matrix["factor_columns"])
     }
     conditions = sorted(
         (item for item in row["unit"]["conditions"] if item["kind"] == kind),

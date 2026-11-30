@@ -14,13 +14,13 @@ from app.services.attempt_lease import AttemptLease, LeaseLostError
 from app.services.audit_context import AuditContext
 from app.services.curation_errors import CurationValidationError
 from app.workers import ingestion as ingestion_module
-from tests.db_doubles import OwnedSourceLeaseDB
 from app.workers.ingestion import (
     WORKER_FATAL_EXIT_CODE,
     IngestionWorker,
     enqueue_ingestion_job,
     enqueue_reprocess_job,
 )
+from tests.db_doubles import OwnedSourceLeaseDB
 
 
 class _RecordingPipeline:
@@ -478,7 +478,11 @@ def test_empty_claim_ends_the_control_transaction():
 
 
 def test_worker_rollback_failure_stops_process():
-    child = subprocess.run([sys.executable, "-c", """
+    child = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """
 from unittest.mock import Mock
 from sqlalchemy.exc import SQLAlchemyError
 from tests.db_doubles import FakeLeaseDB
@@ -495,6 +499,12 @@ def fail():
 worker.reap_expired_leases = fail
 stops = iter([False, False, True])
 worker.run_until_stopped(lambda: next(stops), poll_seconds=0)
-"""], capture_output=True, check=False, text=True, timeout=30)
+""",
+        ],
+        capture_output=True,
+        check=False,
+        text=True,
+        timeout=30,
+    )
     assert child.returncode == WORKER_FATAL_EXIT_CODE, child.stderr
     assert child.stdout.splitlines() == ["iteration"]

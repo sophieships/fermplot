@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 from starlette.requests import Request
 
 from app.core.auth import require_auth, resolve_workspace_context
+from app.core.digests import payload_digest, sha256_hex
 from app.core.tokens import issue_access_token
 from app.db import retained_backup, retained_storage
 from app.db.retained_linux import ROOT, run_linux, translated_url
@@ -43,11 +44,11 @@ from app.models.domain import (
     ArtifactMaterialization,
     Board,
     DataSource,
-    ReportPublication,
-    ReportPublicationItem,
     IngestionJob,
     Measurement,
     MeasurementType,
+    ReportPublication,
+    ReportPublicationItem,
     Run,
     ScientificInputManifest,
     ScientificStorageReservation,
@@ -65,15 +66,13 @@ from app.schemas.report_publication import parse_manifest
 from app.schemas.retained_storage_configuration import RestoreBindingPlan, RetainedStoragePlan
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.catalogue_readiness import catalogue_snapshot
+from app.services.initiating_authority import initiating_authority_fields
 from app.services.retained_backup import (
     MANIFEST_NAME,
     RetainedBackupError,
     iterate_inventory,
     read_bundle_manifest,
 )
-from tests.retained_replay import replay_retained_scalar
-from app.core.digests import payload_digest, sha256_hex
-from app.services.initiating_authority import initiating_authority_fields
 from app.services.retained_restore import restore_files
 from app.services.retained_storage import (
     RetainedStorageError,
@@ -86,6 +85,7 @@ from app.services.retained_storage_operations import document_digest
 from app.services.sessions import start_session
 from app.workers.ingestion import IngestionWorker, enqueue_ingestion_job, enqueue_reprocess_job
 from tests.retained_execution_fixtures import prepare, publish
+from tests.retained_replay import replay_retained_scalar
 
 EVIDENCE = Path("/evidence")
 WORKSPACE = DEVELOPMENT_SANDBOX_ID
@@ -120,9 +120,7 @@ def authenticated_actor(engine, token, workspace=WORKSPACE):
 def lock_identity(root: Path) -> dict:
     """Capture lock-file identities while holding whole-volume exclusion."""
     with retained_file_exclusion(root, whole_volume=True):
-        directory = root.parent / (
-            ".fermplot-evidence-locks-" + sha256_hex(str(root).encode())
-        )
+        directory = root.parent / (".fermplot-evidence-locks-" + sha256_hex(str(root).encode()))
         locks = [
             {"path": str(path), "device": path.stat().st_dev, "inode": path.stat().st_ino}
             for path in directory.iterdir()
@@ -150,15 +148,22 @@ def publish_release_evidence(engine, token, run_id, metric_id, unit_id):
     for capability in ("planning", "artifacts", "reports"):
         os.environ[f"FEATURE_{capability.upper()}_ENABLED"] = "true"
     catalogue = {"metric_id": metric_id, "unit_id": unit_id}
-    with TestClient(app, headers={
-        "Authorization": f"Bearer {token}", "X-Workspace-ID": str(WORKSPACE)
-    }) as client:
+    with TestClient(
+        app, headers={"Authorization": f"Bearer {token}", "X-Workspace-ID": str(WORKSPACE)}
+    ) as client:
         with Session(engine) as db:
-            db.add(Board(
-                id=BOARD, workspace_id=WORKSPACE, title="Synthetic restore edition",
-                mode="document", state="active", record_revision=1, item_count=0,
-                **initiating_authority_fields(authenticated_actor(engine, token)),
-            ))
+            db.add(
+                Board(
+                    id=BOARD,
+                    workspace_id=WORKSPACE,
+                    title="Synthetic restore edition",
+                    mode="document",
+                    state="active",
+                    record_revision=1,
+                    item_count=0,
+                    **initiating_authority_fields(authenticated_actor(engine, token)),
+                )
+            )
             db.commit()
         study = SimpleNamespace(client=client, run_ids=[run_id], catalogue=catalogue)
         artifact, head = _artifact(study, _timeseries_spec(study))
@@ -180,9 +185,13 @@ def release_evidence(engine, publication_id):
         assert publication.workspace_id == WORKSPACE
         manifest = parse_manifest(publication.manifest)
         assert manifest.workspace_id == WORKSPACE
-        pins = list(db.scalars(select(ReportPublicationItem).where(
-            ReportPublicationItem.publication_id == publication_id
-        ).order_by(ReportPublicationItem.ordinal)))
+        pins = list(
+            db.scalars(
+                select(ReportPublicationItem)
+                .where(ReportPublicationItem.publication_id == publication_id)
+                .order_by(ReportPublicationItem.ordinal)
+            )
+        )
         assert len(pins) == len(manifest.items) == 1
         for pin, item in zip(pins, manifest.items, strict=True):
             materialization = db.get_one(ArtifactMaterialization, pin.materialization_id)
@@ -196,8 +205,13 @@ def release_evidence(engine, publication_id):
         evidence = {
             "publication_id": publication_id,
             "manifest": manifest.model_dump(mode="json"),
-            "pins": [{column.name: getattr(pin, column.name)
-                      for column in ReportPublicationItem.__table__.columns} for pin in pins],
+            "pins": [
+                {
+                    column.name: getattr(pin, column.name)
+                    for column in ReportPublicationItem.__table__.columns
+                }
+                for pin in pins
+            ],
         }
         return json.loads(json.dumps(evidence, default=str))
 
@@ -519,9 +533,8 @@ def restore_phase(window: int) -> None:
         client_directory=EVIDENCE / "restore-client",
     )
     assert report["capacity_binding"]["devices_differ"]
-    assert (
-        report["restore_toc_digest"]
-        == sha256_hex((EVIDENCE / "restore-client" / "restore.list").read_bytes())
+    assert report["restore_toc_digest"] == sha256_hex(
+        (EVIDENCE / "restore-client" / "restore.list").read_bytes()
     )
     engine = create_engine(config.migration_database_url)
     try:

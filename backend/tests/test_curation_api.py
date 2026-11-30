@@ -19,13 +19,13 @@ from app.models.domain import (
     Run,
 )
 from app.schemas.curation import EditValueRequest, PointAddress
+from app.schemas.data_revision import RunDataRevision
 from app.services.curation_errors import (
     CurationConflictError,
     CurationNotFoundError,
     CurationValidationError,
 )
 from app.services.curation_target_identity import SourceCell, cell_target_identities
-from app.schemas.data_revision import RunDataRevision
 from tests.db_doubles import FakeQuery
 from tests.identity_doubles import FakeQuery as FilteringQuery
 from tests.unit_resolution_support import (
@@ -210,16 +210,26 @@ def test_edit_value_endpoint_requires_a_numeric_value(curation_client):
     assert FakeCorrectionService.instances == []
 
 
-@pytest.mark.parametrize("error,status,detail", [
-    (CurationNotFoundError("CurationAction", "a-1"), 404, {"code": "not_found"}),
-    (CurationConflictError("already reversed", "curation_action_not_applied"), 409,
-     {"code": "curation_action_not_applied", "message": "already reversed"}),
-    (CurationValidationError("nothing to reverse"), 422,
-     {"code": "invalid_curation_request", "message": "nothing to reverse"}),
-])
+@pytest.mark.parametrize(
+    "error,status,detail",
+    [
+        (CurationNotFoundError("CurationAction", "a-1"), 404, {"code": "not_found"}),
+        (
+            CurationConflictError("already reversed", "curation_action_not_applied"),
+            409,
+            {"code": "curation_action_not_applied", "message": "already reversed"},
+        ),
+        (
+            CurationValidationError("nothing to reverse"),
+            422,
+            {"code": "invalid_curation_request", "message": "nothing to reverse"},
+        ),
+    ],
+)
 @pytest.mark.integration
-def test_reverse_endpoint_answers_each_curation_refusal(scoped_curation_client, monkeypatch,
-                                                        error, status, detail):
+def test_reverse_endpoint_answers_each_curation_refusal(
+    scoped_curation_client, monkeypatch, error, status, detail
+):
     client, headers, _, _ = scoped_curation_client
 
     def fail_reverse(self, action_id, **kwargs):
@@ -236,16 +246,17 @@ def test_reverse_endpoint_answers_each_curation_refusal(scoped_curation_client, 
         assert db.query(CommandReceipt).count() == 0
 
 
-@pytest.mark.parametrize("path", [
-    "/api/curation/actions/00000000-0000-0000-0000-00000000000c/reverse",
-    "/api/curation/metric-mappings/00000000-0000-0000-0000-00000000000d/remap",
-])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/curation/actions/00000000-0000-0000-0000-00000000000c/reverse",
+        "/api/curation/metric-mappings/00000000-0000-0000-0000-00000000000d/remap",
+    ],
+)
 def test_remap_and_reverse_require_an_idempotency_key(curation_client, path):
     client, db = curation_client
 
-    response = client.post(
-        path, json={"reason": "Undo", "measurement_type_code": "glucose"}
-    )
+    response = client.post(path, json={"reason": "Undo", "measurement_type_code": "glucose"})
 
     assert response.status_code == 422, response.text
     assert response.json()["detail"] == {"code": "idempotency_key_required"}
@@ -257,9 +268,7 @@ def test_curation_routes_require_auth(client):
     response = client.post(
         "/api/curation/measurements/mark-suspect",
         json={
-            "points": [
-                {"data_source_id": str(uuid4()), "column_name": "OD 600", "row_index": 0}
-            ],
+            "points": [{"data_source_id": str(uuid4()), "column_name": "OD 600", "row_index": 0}],
             "reason": "Review",
         },
     )
@@ -336,9 +345,7 @@ def test_a_curation_write_replays_its_key_and_refuses_a_missing_or_reused_one(
     api_key = prepare_ingest_env(monkeypatch, tmp_path)
     headers = {"X-Api-Key": api_key}
     run_id = create_run("Curation idempotency")
-    ingest(
-        client, api_key, "curation-idempotency.csv", "Time (h),Glucose (g/L)\n0,13.0\n", run_id
-    )
+    ingest(client, api_key, "curation-idempotency.csv", "Time (h),Glucose (g/L)\n0,13.0\n", run_id)
     listing = client.get("/api/data/normalized", params={"run_id": run_id}, headers=headers)
     stored = listing.json()["measurements"][0]
     point = {key: stored[key] for key in ("data_source_id", "column_name", "row_index")}

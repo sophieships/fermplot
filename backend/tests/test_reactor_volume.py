@@ -59,8 +59,14 @@ def test_a_volume_declares_its_source_and_every_source_gives_the_same_terms():
     ):
         balance = _value(_balance(ReactorRecord(volume=volume, **run), "s", gap=5), SpeciesBalance)
         assert balance.volume_source is source
-        terms.add((balance.start_amount_g, balance.end_amount_g, balance.delivered_g,
-                   balance.net_formation_g))
+        terms.add(
+            (
+                balance.start_amount_g,
+                balance.end_amount_g,
+                balance.delivered_g,
+                balance.net_formation_g,
+            )
+        )
     assert terms == {(20, 12, 10, 12 - 20 - 10)}
     with pytest.raises(ValueError, match="working volume.*source"):
         ReactorRecord(volume=litres, **run)
@@ -68,14 +74,17 @@ def test_a_volume_declares_its_source_and_every_source_gives_the_same_terms():
 
 def test_a_tared_broth_mass_over_its_density_is_the_working_volume():
     def balance(density):
-        record = ReactorRecord(volume=WeightOverDensity(BROTH_MASS, density),
-                               concentrations_g_per_l=FLAT)
+        record = ReactorRecord(
+            volume=WeightOverDensity(BROTH_MASS, density), concentrations_g_per_l=FLAT
+        )
         return _value(_balance(record), SpeciesBalance)
 
     declared = balance(DensityConstant(1070.0, "pycnometer, broth at 30 h"))
     water = balance(DensityConstant(1000.0, "water"))
     assert declared.volume_source is VolumeSource.WEIGHT_OVER_DENSITY
-    assert (declared.start_amount_g, declared.end_amount_g) == pytest.approx((3.00, 3.00), rel=1e-12)
+    assert (declared.start_amount_g, declared.end_amount_g) == pytest.approx(
+        (3.00, 3.00), rel=1e-12
+    )
     assert water.end_amount_g == pytest.approx(3.21, rel=1e-12)
     assert water.end_amount_g / declared.end_amount_g == pytest.approx(1.07, rel=1e-12)
 
@@ -92,8 +101,10 @@ def test_a_density_value_refuses_a_volume_read_outside_its_range():
 
 
 def test_a_declared_density_is_above_zero_and_states_its_source():
-    record = ReactorRecord(volume=WeightOverDensity(BROTH_MASS, DensityConstant(0.0, "entry error")),
-                           concentrations_g_per_l=FLAT)
+    record = ReactorRecord(
+        volume=WeightOverDensity(BROTH_MASS, DensityConstant(0.0, "entry error")),
+        concentrations_g_per_l=FLAT,
+    )
     assert _balance(record) == Refusal(RefusalReason.OUT_OF_RANGE, Channel.DENSITY, None, 0)
     for source in ("", "   "):
         with pytest.raises(ValueError, match="density.*source"):
@@ -135,17 +146,21 @@ def test_the_growth_correction_bends_at_every_reading_of_the_scale_and_the_densi
 @pytest.mark.core
 def test_a_gassed_level_is_refused_and_the_same_series_as_ungassed_volume_is_read():
     litres = Series([0, 10], [2.0, 2.0])
-    gassed = ReactorRecord(volume=MeasuredVolume(litres, VolumeReading.GASSED_LEVEL),
-                           concentrations_g_per_l=FLAT)
+    gassed = ReactorRecord(
+        volume=MeasuredVolume(litres, VolumeReading.GASSED_LEVEL), concentrations_g_per_l=FLAT
+    )
     assert _balance(gassed) == Refusal(RefusalReason.GASSED_LEVEL, Channel.VOLUME)
     ungassed = ReactorRecord(volume=MeasuredVolume(litres, UNGASSED), concentrations_g_per_l=FLAT)
     assert _value(_balance(ungassed), SpeciesBalance).start_amount_g == 2
 
 
-@pytest.mark.parametrize("sampling", [
-    {"withdrawals": [(5, 0.1)]},
-    {"sampled_volume_l": Series([0, 4, 6, 10], [0.0, 0.0, 0.1, 0.1])},
-])
+@pytest.mark.parametrize(
+    "sampling",
+    [
+        {"withdrawals": [(5, 0.1)]},
+        {"sampled_volume_l": Series([0, 4, 6, 10], [0.0, 0.0, 0.1, 0.1])},
+    ],
+)
 def test_a_liquid_fraction_scales_the_amounts_and_not_the_masses(sampling):
     def balance(**fields):
         record = ReactorRecord(
@@ -166,7 +181,9 @@ def test_a_liquid_fraction_scales_the_amounts_and_not_the_masses(sampling):
     assert (liquid.start_amount_g, liquid.end_amount_g, liquid.withdrawn_g) == pytest.approx(
         (6.8, 17, 0.595), rel=1e-12
     )
-    assert (liquid.delivered_g, liquid.removed_g) == (broth.delivered_g, broth.removed_g) == (1.5, 0.4)
+    assert (
+        (liquid.delivered_g, liquid.removed_g) == (broth.delivered_g, broth.removed_g) == (1.5, 0.4)
+    )
 
 
 def test_supernatant_glycerol_read_per_litre_of_broth_overstates_its_formation():
@@ -181,17 +198,31 @@ def test_supernatant_glycerol_read_per_litre_of_broth_overstates_its_formation()
 
     liquid = formed(liquid_fractions={"glycerol": Series([0, 10], [0.99384, 0.81520])})
     broth = formed()
-    assert liquid == pytest.approx(24 * 3 * 0.81520 + 12 * (0.99384 + 0.81520) / 2 * 0.05, rel=1e-12)
+    assert liquid == pytest.approx(
+        24 * 3 * 0.81520 + 12 * (0.99384 + 0.81520) / 2 * 0.05, rel=1e-12
+    )
     assert round(liquid, 2) == 59.24
     assert broth == pytest.approx(72.60, rel=1e-12)
     assert broth / liquid - 1 == pytest.approx(0.226, abs=5e-4)
 
 
-@pytest.mark.parametrize(("fraction", "refusal"), [
-    (Series([0, 10], [0.0, 0.9]), Refusal(RefusalReason.OUT_OF_RANGE, Channel.LIQUID_FRACTION, "p", 0)),
-    (Series([0, 10], [0.9, 1.02]), Refusal(RefusalReason.OUT_OF_RANGE, Channel.LIQUID_FRACTION, "p", 10)),
-    (Series([0, 8], [0.9, 0.9]), Refusal(RefusalReason.NO_OFFLINE_BRACKET, Channel.LIQUID_FRACTION, "p", 10)),
-])
+@pytest.mark.parametrize(
+    ("fraction", "refusal"),
+    [
+        (
+            Series([0, 10], [0.0, 0.9]),
+            Refusal(RefusalReason.OUT_OF_RANGE, Channel.LIQUID_FRACTION, "p", 0),
+        ),
+        (
+            Series([0, 10], [0.9, 1.02]),
+            Refusal(RefusalReason.OUT_OF_RANGE, Channel.LIQUID_FRACTION, "p", 10),
+        ),
+        (
+            Series([0, 8], [0.9, 0.9]),
+            Refusal(RefusalReason.NO_OFFLINE_BRACKET, Channel.LIQUID_FRACTION, "p", 10),
+        ),
+    ],
+)
 def test_a_liquid_fraction_outside_its_bounds_or_its_readings_is_refused(fraction, refusal):
     record = ReactorRecord(
         volume=MeasuredVolume(Series([0, 10], [2.0, 2.0]), UNGASSED),
@@ -217,11 +248,15 @@ def test_in_growth_a_liquid_fraction_multiplies_the_amount_only():
         "concentrations_g_per_l": {"x": Series([0, 1, 2, 3], [1.0, 2.0, 4.0, 8.0])},
         "sampled_volume_l": Series([0, 1, 2, 3], [0.0, 0.1, 0.2, 0.3]),
     }
-    broth = _value(corrected_log_amounts(ReactorRecord(**run), "x", 0, 3, max_bracket_gap_hours=1),
-                   Series)
+    broth = _value(
+        corrected_log_amounts(ReactorRecord(**run), "x", 0, 3, max_bracket_gap_hours=1), Series
+    )
     liquid_run = ReactorRecord(**run, liquid_fractions={"x": Series([0, 3], [0.85, 0.85])})
     liquid = _value(corrected_log_amounts(liquid_run, "x", 0, 3, max_bracket_gap_hours=1), Series)
-    shift = [on_liquid - on_broth for on_liquid, on_broth in zip(liquid.values, broth.values, strict=True)]
+    shift = [
+        on_liquid - on_broth
+        for on_liquid, on_broth in zip(liquid.values, broth.values, strict=True)
+    ]
     assert shift == pytest.approx([math.log(0.85)] * 4, rel=1e-12)
 
 

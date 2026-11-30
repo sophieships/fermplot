@@ -51,7 +51,10 @@ def _seed_workspace_read_rows(database_url: str) -> dict[str, str]:
             assert quarantine is not None
 
             metric = MeasurementType(
-                id=uuid4(), code="workspace_read_test", name="Workspace Read Test", current_version=1,
+                id=uuid4(),
+                code="workspace_read_test",
+                name="Workspace Read Test",
+                current_version=1,
             )
             db.add(metric)
             bundles: dict[str, dict[str, object]] = {}
@@ -62,14 +65,21 @@ def _seed_workspace_read_rows(database_url: str) -> dict[str, str]:
             ):
                 run = Run(id=uuid4(), workspace_id=workspace_id, name=run_name, status="completed")
                 uploaded_file = UploadedFile(
-                    id=uuid4(), workspace_id=workspace_id, filename=f"{label}.csv",
-                    file_size=0, status="completed",
+                    id=uuid4(),
+                    workspace_id=workspace_id,
+                    filename=f"{label}.csv",
+                    file_size=0,
+                    status="completed",
                 )
                 db.add_all([run, uploaded_file])
                 db.flush()
                 source = DataSource(
-                    id=uuid4(), workspace_id=workspace_id, run_id=run.id,
-                    uploaded_file_id=uploaded_file.id, source_type="csv_upload", source_name=f"{label}.csv",
+                    id=uuid4(),
+                    workspace_id=workspace_id,
+                    run_id=run.id,
+                    uploaded_file_id=uploaded_file.id,
+                    source_type="csv_upload",
+                    source_name=f"{label}.csv",
                 )
                 db.add(source)
                 db.flush()
@@ -201,7 +211,9 @@ def _seed_workspace_read_rows(database_url: str) -> dict[str, str]:
                 measurement.normalized_measurement_id = normalized.id
                 write_generation_channels(db, job.id, [measurement], [normalized])
                 bundles[label] = {
-                    "run": run, "file": uploaded_file, "source": source,
+                    "run": run,
+                    "file": uploaded_file,
+                    "source": source,
                     "job": job,
                     "mapping": mapping,
                     "sample": sample,
@@ -299,16 +311,29 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
             "/api/runs/{run}/curation-actions": ("total", 1),
             "/api/runs/{run}/curation-metrics": ("metrics", 1),
         }
-        for label, headers in (("sandbox", {}), ("company", {"X-Dev-Persona": "company-scientist"})):
-            selected = {name: ids[f"{label}_{name}"] for name in ("run", "file", "source", "sample")}
+        for label, headers in (
+            ("sandbox", {}),
+            ("company", {"X-Dev-Persona": "company-scientist"}),
+        ):
+            selected = {
+                name: ids[f"{label}_{name}"] for name in ("run", "file", "source", "sample")
+            }
             for template, (field, expected_size) in visible_requests.items():
                 path = template.format(**selected)
                 response = client.get(path, headers=headers)
                 assert response.status_code == 200, (path, response.text)
                 value = response.json()[field]
-                assert (len(value) if isinstance(value, (dict, list)) else value) == expected_size, (path, response.text)
-            for template in ("/api/ingestions/{job}", "/api/samples/{sample}", "/api/analysis-runs/{analysis}"):
-                path = template.format(**{name: ids[f"{label}_{name}"] for name in ("job", "sample", "analysis")})
+                assert (
+                    len(value) if isinstance(value, (dict, list)) else value
+                ) == expected_size, (path, response.text)
+            for template in (
+                "/api/ingestions/{job}",
+                "/api/samples/{sample}",
+                "/api/analysis-runs/{analysis}",
+            ):
+                path = template.format(
+                    **{name: ids[f"{label}_{name}"] for name in ("job", "sample", "analysis")}
+                )
                 response = client.get(path, headers=headers)
                 assert response.status_code == 200, (path, response.text)
 
@@ -332,8 +357,7 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
         activity = client.get("/api/activity")
         assert activity.status_code == 200, activity.text
         assert sorted(
-            (event["kind"], event["count"], event["label"])
-            for event in activity.json()["events"]
+            (event["kind"], event["count"], event["label"]) for event in activity.json()["events"]
         ) == [("analyses", 1, "summary"), ("runs", 1, "Sandbox Visible Run")]
 
         scoped_run_data = client.get(

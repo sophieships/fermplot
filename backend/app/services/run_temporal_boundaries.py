@@ -7,10 +7,22 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Row, SQLColumnExpression, Text, Update
-from sqlalchemy import and_, bindparam, case, func, or_, select, text, update
-from sqlalchemy.dialects.postgresql import ARRAY
-from sqlalchemy.dialects.postgresql import TIMESTAMP
+from sqlalchemy import (
+    ColumnElement,
+    Row,
+    SQLColumnExpression,
+    Text,
+    Update,
+    and_,
+    bindparam,
+    case,
+    func,
+    or_,
+    select,
+    text,
+    update,
+)
+from sqlalchemy.dialects.postgresql import ARRAY, TIMESTAMP
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import Case
@@ -220,19 +232,13 @@ class _RunSources:
 def _run_sources(session: Session, run_id: UUID) -> _RunSources:
     """Read one run's source identifiers, split by origin provenance."""
     rows = session.execute(
-        select(DataSource.id, DataSource.origin_provenance).where(
-            DataSource.run_id == run_id
-        )
+        select(DataSource.id, DataSource.origin_provenance).where(DataSource.run_id == run_id)
     ).all()
     relative = [
-        row.id
-        for row in rows
-        if row.origin_provenance == DataSourceOriginProvenance.RELATIVE_FRAME
+        row.id for row in rows if row.origin_provenance == DataSourceOriginProvenance.RELATIVE_FRAME
     ]
     absolute = [
-        row.id
-        for row in rows
-        if row.origin_provenance != DataSourceOriginProvenance.RELATIVE_FRAME
+        row.id for row in rows if row.origin_provenance != DataSourceOriginProvenance.RELATIVE_FRAME
     ]
     return _RunSources(absolute=absolute, relative=relative)
 
@@ -338,9 +344,7 @@ def _latest_default_quality_hours(session: Session, run: Run) -> float | None:
             continue
         if best is not None and end.last_time_hours <= best:
             break
-        found = session.execute(
-            _LATEST_DEFAULT_QUALITY_HOURS, {"channel_id": end.id}
-        ).scalar_one()
+        found = session.execute(_LATEST_DEFAULT_QUALITY_HOURS, {"channel_id": end.id}).scalar_one()
         if found is not None and (best is None or found > best):
             best = found
     return best
@@ -434,9 +438,7 @@ def synchronize_derived_run_origin(
 
     previous = _as_utc(run.origin_ts_utc)
     advanced = (
-        previous is not None
-        and run.origin_kind == RunOriginKind.DERIVED
-        and candidate < previous
+        previous is not None and run.origin_kind == RunOriginKind.DERIVED and candidate < previous
     )
     if previous is None or advanced:
         run.origin_ts_utc = candidate
@@ -447,15 +449,17 @@ def synchronize_derived_run_origin(
         raise ValueError(f"Run {run.id} has no origin after timestamp synchronization")
     rows_rebased = rebase_timestamp_measurements(session, run, origin) if advanced else 0
     if previous is None:
-        rows_rebased += affected_rows(session.execute(
-            update(Sample)
-            .where(
-                Sample.run_id == run.id,
-                Sample.sample_ts_utc.is_not(None),
-                Sample.sample_time_hours.is_(None),
+        rows_rebased += affected_rows(
+            session.execute(
+                update(Sample)
+                .where(
+                    Sample.run_id == run.id,
+                    Sample.sample_ts_utc.is_not(None),
+                    Sample.sample_time_hours.is_(None),
+                )
+                .values(sample_time_hours=elapsed_hours_sql(Sample.sample_ts_utc, origin))
             )
-            .values(sample_time_hours=elapsed_hours_sql(Sample.sample_ts_utc, origin))
-        ))
+        )
     return RunOriginResult(origin, previous != origin, rows_rebased)
 
 

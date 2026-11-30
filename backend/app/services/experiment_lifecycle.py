@@ -131,9 +131,9 @@ def _record_completion(
         )
     )
     db.flush()
-    db.add_all(completion_scalar_pins(
-        prepared_manifest, snapshot_id, experiment.id, context.workspace_id
-    ))
+    db.add_all(
+        completion_scalar_pins(prepared_manifest, snapshot_id, experiment.id, context.workspace_id)
+    )
     return {"completion_snapshot_id": str(snapshot_id), "completion_digest": digest}
 
 

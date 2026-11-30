@@ -64,9 +64,7 @@ _POINTER = text(
     WHERE r.id = :job
     """
 )
-_REPOINT = text(
-    "UPDATE public.experiment_response_results SET job_id = :job WHERE run_id = :run"
-)
+_REPOINT = text("UPDATE public.experiment_response_results SET job_id = :job WHERE run_id = :run")
 _PUBLISH = text(
     "UPDATE response_jobs SET analysis_run_id = :execution, analysis_result_id = :result"
     " WHERE id = :job"
@@ -80,11 +78,17 @@ _STORED = {
     "running_cancelled": {"state": "running", "attempts": 1, "revision": 2, "cancelled": True},
     "running_at_limit": {"state": "running", "attempts": 3, "revision": 5},
     "supervisor_lost": {
-        "state": "failed", "attempts": 2, "revision": 4, "failure": "supervisor_lost",
+        "state": "failed",
+        "attempts": 2,
+        "revision": 4,
+        "failure": "supervisor_lost",
         "detail": {"attempt": 2},
     },
     "child_start_failed": {
-        "state": "failed", "attempts": 1, "revision": 2, "failure": "child_start_failed",
+        "state": "failed",
+        "attempts": 1,
+        "revision": 2,
+        "failure": "child_start_failed",
     },
     "cancelled": {"state": "cancelled", "revision": 1, "cancelled": True},
     "older": {"state": "succeeded", "attempts": 1, "revision": 2},
@@ -106,14 +110,22 @@ _MOVED = {
     "succeeded": ("succeeded", 1, None, 0, "kept"),
 }
 _CARRIED = (
-    "principal_id", "principal_type", "actor_name", "credential_kind", "session_id",
-    "credential_expires_at", "api_key_fingerprint", "cancel_requested_at", "created_at",
+    "principal_id",
+    "principal_type",
+    "actor_name",
+    "credential_kind",
+    "session_id",
+    "credential_expires_at",
+    "api_key_fingerprint",
+    "cancel_requested_at",
+    "created_at",
 )
 
 
 def _study(fixture, client) -> tuple[UUID, UUID]:
     created = client.post(
-        "/api/experiments", headers={"Idempotency-Key": str(uuid4())},
+        "/api/experiments",
+        headers={"Idempotency-Key": str(uuid4())},
         json={"name": "Job kind migration", "experiment_type": "optimization"},
     )
     assert created.status_code == 201, created.text
@@ -124,9 +136,15 @@ def _study(fixture, client) -> tuple[UUID, UUID]:
         db.commit()
     spec = fixture.spec.model_dump(mode="json")
     spec["calculation"]["method"] = "max:v1"
-    written = _put_responses(client, experiment_id, {"responses": [
-        {"label": "Peak", "position": 1, "is_primary": True, "spec": spec},
-    ]})
+    written = _put_responses(
+        client,
+        experiment_id,
+        {
+            "responses": [
+                {"label": "Peak", "position": 1, "is_primary": True, "spec": spec},
+            ]
+        },
+    )
     assert written.status_code == 200, written.text
     return experiment_id, UUID(_versions(client, experiment_id)["Peak"]["active_spec"]["id"])
 
@@ -137,9 +155,13 @@ def _seed(engine, version_id, run_id, published) -> tuple[dict, dict]:
         seeded = {}
         for order, (name, stored) in enumerate(_STORED.items(), start=_FIRST_ORDER):
             seeded[name] = stored_response_job(
-                connection, version_id=version_id, run_id=run_id, admission_order=order,
+                connection,
+                version_id=version_id,
+                run_id=run_id,
+                admission_order=order,
                 result=result if name in _PUBLISHED else None,
-                dependency=_PUBLISHED_DEPENDENCY if name in _PUBLISHED else None, **stored,
+                dependency=_PUBLISHED_DEPENDENCY if name in _PUBLISHED else None,
+                **stored,
             )
             if name in _HELD:
                 connection.execute(_HELD_ATTEMPT, {"job": seeded[name]})
@@ -221,15 +243,22 @@ def test_each_stored_job_moves_onto_the_job_its_state_maps_to(
         for job, subject in subjects.items()
     } == subjects
 
-    assert _refusal(
-        migrated_engine, "UPDATE response_jobs SET request_hash = :digest WHERE id = :job",
-        {"job": seeded["queued"], "digest": "c" * 64},
-    ) == "response job identity is immutable"
-    assert _refusal(
-        migrated_engine,
-        "UPDATE response_jobs SET analysis_run_id = NULL, analysis_result_id = NULL WHERE id = :job",
-        {"job": seeded["succeeded"]},
-    ) == f"response job {seeded['succeeded']} is published"
+    assert (
+        _refusal(
+            migrated_engine,
+            "UPDATE response_jobs SET request_hash = :digest WHERE id = :job",
+            {"job": seeded["queued"], "digest": "c" * 64},
+        )
+        == "response job identity is immutable"
+    )
+    assert (
+        _refusal(
+            migrated_engine,
+            "UPDATE response_jobs SET analysis_run_id = NULL, analysis_result_id = NULL WHERE id = :job",
+            {"job": seeded["succeeded"]},
+        )
+        == f"response job {seeded['succeeded']} is published"
+    )
     with migrated_engine.connect() as connection:
         # A temporary `jobs` shadows public.jobs, so the refusal proves the trigger reads
         # public.jobs by its qualified name.
@@ -239,15 +268,24 @@ def test_each_stored_job_moves_onto_the_job_its_state_maps_to(
             connection.execute(_REPOINT, {"job": seeded["older"], "run": scalar_fixture.run_id})
         connection.rollback()
 
-    admitted = _recompute(client, experiment_id, {
-        "run_ids": [str(scalar_fixture.run_id)], "spec_version_ids": [str(version_id)],
-    })
+    admitted = _recompute(
+        client,
+        experiment_id,
+        {
+            "run_ids": [str(scalar_fixture.run_id)],
+            "spec_version_ids": [str(version_id)],
+        },
+    )
     assert admitted.status_code == 202, admitted.text
     with migrated_engine.connect() as connection:
-        orders = connection.execute(
-            text("SELECT enqueue_order FROM jobs WHERE NOT (id = ANY(:seeded))"),
-            {"seeded": list(seeded.values())},
-        ).scalars().all()
+        orders = (
+            connection.execute(
+                text("SELECT enqueue_order FROM jobs WHERE NOT (id = ANY(:seeded))"),
+                {"seeded": list(seeded.values())},
+            )
+            .scalars()
+            .all()
+        )
     assert len(orders) == 1
     assert orders[0] > max(row["admission_order"] for row in before.values())
 

@@ -10,9 +10,9 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.env import env_int
+from app.db.transaction_budget import TransactionBudgetExceeded, transaction_budget
 from app.kernel.refusals import Refusal, RefusalKind
 from app.kernel.wire import NO_STORE
-from app.db.transaction_budget import TransactionBudgetExceeded, transaction_budget
 
 SCIENTIFIC_READ_TIMEOUT_MS = 10_000
 SCIENTIFIC_STATEMENT_TIMEOUT_MS = 5_000

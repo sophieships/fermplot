@@ -7,11 +7,13 @@ from sqlalchemy import text
 
 from tests.artifact_graph_fixtures import Graph, Placement, _place, _seed_domain, _write_graph
 from tests.migration_fixtures import (
-    _audit_rows,
-    migration_database as migration_database,
     OTHER_DIGEST,
-    _refused,
     _alembic,
+    _audit_rows,
+    _refused,
+)
+from tests.migration_fixtures import (
+    migration_database as migration_database,
 )
 
 pytestmark = pytest.mark.integration
@@ -42,10 +44,13 @@ def test_board_upgrade_preserves_prior_rows_and_admits_its_audit_target(migratio
 
     assert _audit_rows(engine) == original
     with engine.connect() as connection:
-        assert connection.execute(
-            text("SELECT count(*) FROM artifact_materializations WHERE id = :id"),
-            {"id": graph.materialization_id},
-        ).scalar_one() == 1
+        assert (
+            connection.execute(
+                text("SELECT count(*) FROM artifact_materializations WHERE id = :id"),
+                {"id": graph.materialization_id},
+            ).scalar_one()
+            == 1
+        )
     with engine.begin() as connection:
         connection.execute(
             text(
@@ -80,9 +85,9 @@ def test_downgrading_a_populated_board_graph_is_refused_upfront(migration_databa
     assert audited.returncode != 0
     assert "restore a verified backup" in audited.stderr, audited.stderr
     with engine.connect() as connection:
-        assert connection.execute(
-            text("SELECT to_regclass('public.boards')")
-        ).scalar_one() is not None
+        assert (
+            connection.execute(text("SELECT to_regclass('public.boards')")).scalar_one() is not None
+        )
 
     with engine.begin() as connection:
         connection.execute(text("DELETE FROM audit_logs WHERE target_type = 'board'"))
@@ -96,10 +101,13 @@ def test_downgrading_a_populated_board_graph_is_refused_upfront(migration_databa
     assert populated.returncode != 0
     assert "restore a verified backup" in populated.stderr, populated.stderr
     with engine.connect() as connection:
-        assert connection.execute(
-            text("SELECT count(*) FROM board_items WHERE board_id = :id"),
-            {"id": placement.board_id},
-        ).scalar_one() == 2
+        assert (
+            connection.execute(
+                text("SELECT count(*) FROM board_items WHERE board_id = :id"),
+                {"id": placement.board_id},
+            ).scalar_one()
+            == 2
+        )
 
 
 def test_downgrading_an_unused_board_graph_removes_every_object(migration_database):
@@ -110,14 +118,19 @@ def test_downgrading_an_unused_board_graph_removes_every_object(migration_databa
     assert cleared.returncode == 0, cleared.stderr
     with engine.connect() as connection:
         for table in ("boards", "board_items", "board_citations"):
-            assert connection.execute(
-                text("SELECT to_regclass(:name)"), {"name": f"public.{table}"}
-            ).scalar_one() is None
-        assert connection.execute(
-            text(
-                "SELECT count(*) FROM pg_proc"
-                " WHERE proname = 'fermplot_guard_board_item_count'"
+            assert (
+                connection.execute(
+                    text("SELECT to_regclass(:name)"), {"name": f"public.{table}"}
+                ).scalar_one()
+                is None
             )
-        ).scalar_one() == 0
+        assert (
+            connection.execute(
+                text(
+                    "SELECT count(*) FROM pg_proc WHERE proname = 'fermplot_guard_board_item_count'"
+                )
+            ).scalar_one()
+            == 0
+        )
     restored = _alembic(target, "upgrade", "head")
     assert restored.returncode == 0, restored.stderr

@@ -212,7 +212,10 @@ def test_unknown_revision_is_refused_with_the_history_rule(guarded_database):
 
 
 INFINITY_CONSTRAINED_TABLES = (
-    "measurement_channels", "measurements", "measurements_normalized", "measurements_raw",
+    "measurement_channels",
+    "measurements",
+    "measurements_normalized",
+    "measurements_raw",
 )
 
 

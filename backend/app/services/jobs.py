@@ -89,7 +89,7 @@ def _stage(
         staged.update(
             db.execute(
                 insert(Job)
-                .values(rows[start:start + _ROWS_PER_INSERT])
+                .values(rows[start : start + _ROWS_PER_INSERT])
                 .on_conflict_do_nothing(
                     index_elements=[Job.workspace_id, Job.kind, Job.dedupe_key],
                     index_where=text("state IN ('queued','running')"),

@@ -39,8 +39,9 @@ def _value(result, kind):
 
 
 def _balance(record, species, start=0, end=10, gap=10):
-    return _value(species_balance(record, species, start, end, max_bracket_gap_hours=gap),
-                  SpeciesBalance)
+    return _value(
+        species_balance(record, species, start, end, max_bracket_gap_hours=gap), SpeciesBalance
+    )
 
 
 TWO_LITRES = _measured([0, 5, 10], [2.0, 2.0, 2.0])
@@ -78,7 +79,10 @@ def test_a_conserved_tracer_sampled_as_a_list_forms_nothing():
 def test_the_balance_says_how_sampling_was_counted():
     fields = {"volume": TWO_LITRES, "concentrations_g_per_l": {"x": FLAT}}
     for source, record in (
-        (WithdrawalSource.CHANNEL, ReactorRecord(**fields, sampled_volume_l=Series([0, 10], [0.0, 0.0]))),
+        (
+            WithdrawalSource.CHANNEL,
+            ReactorRecord(**fields, sampled_volume_l=Series([0, 10], [0.0, 0.0])),
+        ),
         (WithdrawalSource.SAMPLES, ReactorRecord(**fields, withdrawals=[])),
         (WithdrawalSource.NOT_SUPPLIED, ReactorRecord(**fields)),
     ):
@@ -98,14 +102,19 @@ def test_a_stripped_product_forms_what_the_vessel_holds_plus_what_left_in_the_ga
 
 
 def test_species_share_the_times_inside_the_request_at_which_all_were_observed():
-    record = ReactorRecord(volume=TWO_LITRES, concentrations_g_per_l={
-        "x": Series([0, 2, 4, 6, 8], [1.0, 3.0, 5.0, 7.0, 9.0]),
-        "s": Series([1, 2, 5, 8, 10], [20.0, 19.0, 16.0, 13.0, 11.0]),
-        "p": Series([2, 3, 6, 8, 9], [0.0, 0.5, 2.0, 3.0, 3.5]),
-    })
+    record = ReactorRecord(
+        volume=TWO_LITRES,
+        concentrations_g_per_l={
+            "x": Series([0, 2, 4, 6, 8], [1.0, 3.0, 5.0, 7.0, 9.0]),
+            "s": Series([1, 2, 5, 8, 10], [20.0, 19.0, 16.0, 13.0, 11.0]),
+            "p": Series([2, 3, 6, 8, 9], [0.0, 0.5, 2.0, 3.0, 3.5]),
+        },
+    )
     balances = species_balances(record, ["x", "s", "p"], 0, 10, max_bracket_gap_hours=10)
     assert {name: (b.start_hours, b.end_hours) for name, b in balances.items()} == {
-        "x": (2, 8), "s": (2, 8), "p": (2, 8),
+        "x": (2, 8),
+        "s": (2, 8),
+        "p": (2, 8),
     }
     assert balances["s"].net_formation_g == pytest.approx((13 - 19) * 2, rel=1e-12)
     late = species_balances(record, ["x", "s", "p"], 3, 10, max_bracket_gap_hours=10)
@@ -143,9 +152,17 @@ def test_an_unassayed_species_starts_with_what_was_delivered_before_the_interval
     extract = balances["extract"]
     assert (extract.start_hours, extract.end_hours) == (1, 6)
     assert (extract.start_amount_g, extract.delivered_g) == (10, 2)
-    assert (extract.end_amount_g, extract.withdrawn_g, extract.net_formation_g) == (None, None, None)
+    assert (extract.end_amount_g, extract.withdrawn_g, extract.net_formation_g) == (
+        None,
+        None,
+        None,
+    )
     assert species_yield(
-        record, formed="x", consumed="extract", start_hours=0, end_hours=10,
+        record,
+        formed="x",
+        consumed="extract",
+        start_hours=0,
+        end_hours=10,
         max_bracket_gap_hours=10,
     ) == Refusal(RefusalReason.INSUFFICIENT_OBSERVATIONS, species="extract")
 
@@ -193,11 +210,13 @@ def test_a_flow_only_species_reads_its_net_exchange_as_it_falls():
 
 def test_a_removed_series_falls_freely_and_a_delivered_one_with_a_concentration_does_not():
     concentrations = {"x": Series([5, 10], [1.0, 2.0])}
-    stripped = ReactorRecord(volume=TWO_LITRES, concentrations_g_per_l=concentrations,
-                             removed_g={"x": NET_UPTAKE})
+    stripped = ReactorRecord(
+        volume=TWO_LITRES, concentrations_g_per_l=concentrations, removed_g={"x": NET_UPTAKE}
+    )
     assert _balance(stripped, "x", gap=5).removed_g == -16
-    bottle = ReactorRecord(volume=TWO_LITRES, concentrations_g_per_l=concentrations,
-                           delivered_g={"x": NET_UPTAKE})
+    bottle = ReactorRecord(
+        volume=TWO_LITRES, concentrations_g_per_l=concentrations, delivered_g={"x": NET_UPTAKE}
+    )
     assert species_balance(bottle, "x", 0, 10, max_bracket_gap_hours=5) == Refusal(
         RefusalReason.DECREASING_COUNTER, Channel.DELIVERED, "x", 5
     )
@@ -213,21 +232,30 @@ def test_a_listed_amount_below_zero_falls_unless_the_species_is_flow_only():
     assert species_balance(negative, "x", 0, 10, max_bracket_gap_hours=10) == Refusal(
         RefusalReason.DECREASING_COUNTER, Channel.SAMPLED_VOLUME, None, 5
     )
-    vented = ReactorRecord(**fields, delivered_g={"oxygen": [(4, 3.0), (6, -1.0)]},
-                           sorts={"oxygen": SpeciesSort.FLOW_ONLY})
+    vented = ReactorRecord(
+        **fields,
+        delivered_g={"oxygen": [(4, 3.0), (6, -1.0)]},
+        sorts={"oxygen": SpeciesSort.FLOW_ONLY},
+    )
     balances = species_balances(vented, ["x", "oxygen"], 0, 10, max_bracket_gap_hours=10)
     assert balances["oxygen"].delivered_g == 2
 
 
 def test_growth_adds_each_listed_sample_over_the_working_volume_at_its_time():
     concentrations = {"x": Series([0, 1, 2, 3], [1.0, 2.0, 4.0, 8.0])}
-    record = ReactorRecord(volume=_measured([0, 1, 2, 3], [2.0] * 4),
-                           concentrations_g_per_l=concentrations, withdrawals=[(1.5, 0.2)])
+    record = ReactorRecord(
+        volume=_measured([0, 1, 2, 3], [2.0] * 4),
+        concentrations_g_per_l=concentrations,
+        withdrawals=[(1.5, 0.2)],
+    )
     corrected = _value(corrected_log_amounts(record, "x", 0, 3, max_bracket_gap_hours=1), Series)
     expected = [math.log(2 * c) + d for c, d in ((1, 0), (2, 0), (4, 0.1), (8, 0.1))]
     assert corrected.values == pytest.approx(expected, rel=1e-12)
-    sparse = ReactorRecord(volume=_measured([0, 3], [2.0, 2.0]),
-                           concentrations_g_per_l=concentrations, withdrawals=[(1.5, 0.2)])
+    sparse = ReactorRecord(
+        volume=_measured([0, 3], [2.0, 2.0]),
+        concentrations_g_per_l=concentrations,
+        withdrawals=[(1.5, 0.2)],
+    )
     assert corrected_log_amounts(sparse, "x", 0, 3, max_bracket_gap_hours=1) == Refusal(
         RefusalReason.BRACKET_TOO_WIDE, Channel.VOLUME, segment_start_hours=0, segment_end_hours=3
     )
@@ -252,8 +280,11 @@ def test_an_online_series_is_read_under_the_gap_cap_with_the_channel_given():
     assert online_value(series, 1, max_bracket_gap_hours=2, **read) == pytest.approx(2)
     assert online_value(series, 3, max_bracket_gap_hours=0, **read) == 3
     assert online_value(series, 1, max_bracket_gap_hours=1, **read) == Refusal(
-        RefusalReason.BRACKET_TOO_WIDE, Channel.REMOVED, "co2",
-        segment_start_hours=0, segment_end_hours=2,
+        RefusalReason.BRACKET_TOO_WIDE,
+        Channel.REMOVED,
+        "co2",
+        segment_start_hours=0,
+        segment_end_hours=2,
     )
     assert online_value(series, 4, max_bracket_gap_hours=2, **read) == Refusal(
         RefusalReason.NO_ONLINE_BRACKET, Channel.REMOVED, "co2", 4
@@ -273,8 +304,11 @@ def test_a_rate_is_summed_into_a_cumulative_series_on_its_own_times():
     assert cumulative.times_hours == (0, 1, 3)
     assert cumulative.values == pytest.approx([0, (2 + 4) / 2, 3 + 4 * 2], rel=1e-12)
     assert cumulative_from_rate(rate, max_bracket_gap_hours=1, **read) == Refusal(
-        RefusalReason.BRACKET_TOO_WIDE, Channel.DELIVERED, "oxygen",
-        segment_start_hours=1, segment_end_hours=3,
+        RefusalReason.BRACKET_TOO_WIDE,
+        Channel.DELIVERED,
+        "oxygen",
+        segment_start_hours=1,
+        segment_end_hours=3,
     )
     repeated = Series([0, 1, 1], [2.0, 4.0, 4.0])
     assert cumulative_from_rate(repeated, max_bracket_gap_hours=2, **read) == Refusal(

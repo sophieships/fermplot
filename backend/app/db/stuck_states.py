@@ -26,7 +26,6 @@ from app.models.domain import IngestionJob
 from app.services.reservation_sweep import reservation_deadline
 from app.services.scientific_admission import EXPIRY_SWEEP_AGE
 
-
 _INGESTION = FAMILY_POLICIES["ingestion"]
 
 CLAIM_DEADLINE = max(
@@ -39,9 +38,7 @@ type Finder = Callable[[psycopg.Cursor], list[dict[str, object]]]
 
 
 def _compiled(clause: ColumnElement[bool]) -> str:
-    return str(
-        clause.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True})
-    )
+    return str(clause.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}))
 
 
 def _plain(value: object) -> object:
@@ -89,8 +86,14 @@ def _storage_reservations(cursor: psycopg.Cursor) -> list[dict[str, object]]:
             "created_at": created_at.isoformat(),
         }
         for (
-            reservation_id, purpose, workspace_id, request_id, attempt_id, ceiling,
-            remaining, created_at,
+            reservation_id,
+            purpose,
+            workspace_id,
+            request_id,
+            attempt_id,
+            ceiling,
+            remaining,
+            created_at,
         ) in cursor.fetchall()
     ]
 
@@ -251,9 +254,7 @@ MACHINES: tuple[tuple[str, Finder], ...] = (
 
 def stuck_states(database_url: str) -> dict[str, object]:
     """List every declared machine's stuck rows in one read-only transaction."""
-    dsn = make_url(database_url).set(drivername="postgresql").render_as_string(
-        hide_password=False
-    )
+    dsn = make_url(database_url).set(drivername="postgresql").render_as_string(hide_password=False)
     rows: list[dict[str, object]] = []
     counts: dict[str, int] = {}
     with bounded_read_cursor(dsn) as cursor:

@@ -48,7 +48,6 @@ from app.services.experiment_design import (
     edit_units,
 )
 
-
 router = APIRouter(route_class=batch_validation_route())
 
 

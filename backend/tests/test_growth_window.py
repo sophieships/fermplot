@@ -54,9 +54,7 @@ def _contract_window(time, biomass):
 
 
 def test_growth_window_is_the_shortest_span_in_which_the_fit_doubles():
-    window = growth_window(
-        [0, 1, 2, 3, 4, 5, 6], [1, 2, 4, 8, 16, 16, 16]
-    )
+    window = growth_window([0, 1, 2, 3, 4, 5, 6], [1, 2, 4, 8, 16, 16, 16])
 
     assert (window.start_hours, window.end_hours) == (0.0, 4.0)
     assert window.nonpositive_excluded == 0
@@ -176,9 +174,7 @@ def test_growth_window_does_not_depend_on_input_order():
 
 def test_growth_window_of_a_batch_curve_ends_before_the_plateau():
     time_hours = [float(hour) for hour in range(0, 68, 4)]
-    od_600 = [0.13, 0.45, 1.54, 5.29, 15.9, 47.6, 95.2] + [
-        99.2 + 4.0 * step for step in range(10)
-    ]
+    od_600 = [0.13, 0.45, 1.54, 5.29, 15.9, 47.6, 95.2] + [99.2 + 4.0 * step for step in range(10)]
 
     window = growth_window(time_hours, od_600)
 

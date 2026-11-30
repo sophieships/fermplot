@@ -5,9 +5,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import UUID, uuid5
 
-from app.schemas.report_publication import PublicationManifest, chart_panels, parse_manifest
-from app.schemas.artifacts import SeriesPayload
 from app.core.digests import ARTIFACT_V1, canonical_bytes, canonical_digest, payload_digest
+from app.schemas.artifacts import SeriesPayload
+from app.schemas.report_publication import PublicationManifest, chart_panels, parse_manifest
 
 FIXTURES = Path(__file__).resolve().parents[2] / "docs/contracts/fixtures/artifact-payloads"
 NAMESPACE = UUID("3b1f6c1e-2d8e-4a6f-9c3a-0f5d8e7b6a51")
@@ -97,7 +97,9 @@ def counts_for(items: list[dict], warnings: list[dict]) -> dict:
         "items": len(items),
         "chart_panels": sum(chart_panels(payload) for payload in series),
         "retained_points": sum(payload.retained_point_count for payload in series),
-        "payload_bytes": sum(len(canonical_bytes(entry["payload"], ARTIFACT_V1)) for entry in items),
+        "payload_bytes": sum(
+            len(canonical_bytes(entry["payload"], ARTIFACT_V1)) for entry in items
+        ),
         "warnings": len(warnings) + sum(len(entry["warnings"]) for entry in items),
     }
 

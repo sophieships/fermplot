@@ -2,8 +2,8 @@
 
 import ast
 import inspect
-import threading
 import textwrap
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import MagicMock
 from uuid import uuid4
@@ -38,8 +38,7 @@ def test_no_route_is_a_coroutine_without_an_await():
             continue
         tree = ast.parse(inspect.getsource(route.endpoint))
         if any(
-            isinstance(node, (ast.Await, ast.AsyncFor, ast.AsyncWith))
-            for node in ast.walk(tree)
+            isinstance(node, (ast.Await, ast.AsyncFor, ast.AsyncWith)) for node in ast.walk(tree)
         ):
             continue
         violators.extend(f"{method} {route.path}" for method in sorted(route.methods or []))
@@ -49,8 +48,7 @@ def test_no_route_is_a_coroutine_without_an_await():
             continue
         tree = ast.parse(textwrap.dedent(inspect.getsource(dependency)))
         if any(
-            isinstance(node, (ast.Await, ast.AsyncFor, ast.AsyncWith))
-            for node in ast.walk(tree)
+            isinstance(node, (ast.Await, ast.AsyncFor, ast.AsyncWith)) for node in ast.walk(tree)
         ):
             continue
         violators.append(f"dependency {dependency.__module__}.{dependency.__qualname__}")

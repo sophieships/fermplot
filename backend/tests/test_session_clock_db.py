@@ -23,13 +23,18 @@ from tests.factories.credentials import (
     account,
     assert_session_cookies,
     coded,
-    credential_client as credential_client,
-    demo_account as demo_account,
     families,
     refresh_with,
     sign_in,
 )
-from tests.factories.users import commit_session, login_mode as login_mode, session_reasons
+from tests.factories.credentials import (
+    credential_client as credential_client,
+)
+from tests.factories.credentials import (
+    demo_account as demo_account,
+)
+from tests.factories.users import commit_session, session_reasons
+from tests.factories.users import login_mode as login_mode
 
 pytestmark = [pytest.mark.core, pytest.mark.integration]
 
@@ -55,7 +60,10 @@ def test_a_deactivation_after_a_sign_out_keeps_the_sign_out_reason(requires_post
 
     assert _revoke_all(user_id, SessionRevocationReason.DEACTIVATED) == 1
 
-    assert session_reasons(user_id) == {signed_out: SessionRevocationReason.LOGOUT, live: SessionRevocationReason.DEACTIVATED}
+    assert session_reasons(user_id) == {
+        signed_out: SessionRevocationReason.LOGOUT,
+        live: SessionRevocationReason.DEACTIVATED,
+    }
 
 
 def test_a_deactivation_racing_a_sign_out_keeps_the_sign_out_reason(requires_postgres):
@@ -63,7 +71,9 @@ def test_a_deactivation_racing_a_sign_out_keeps_the_sign_out_reason(requires_pos
     family_id = commit_session(user_id)
 
     with SessionLocal() as signing_out, ThreadPoolExecutor(max_workers=1) as pool:
-        assert revoke_session(signing_out, family_id, user_id=user_id, reason=SessionRevocationReason.LOGOUT)
+        assert revoke_session(
+            signing_out, family_id, user_id=user_id, reason=SessionRevocationReason.LOGOUT
+        )
         deactivating = pool.submit(_revoke_all, user_id, SessionRevocationReason.DEACTIVATED)
         wait_for_blocked_session(signing_out)
         signing_out.commit()
@@ -102,10 +112,14 @@ def test_a_replay_inside_the_grace_on_the_database_clock_answers_the_current_tok
     user_id = account()
     first, current, family_id = _rotated_once(credential_client, user_id)
     with SessionLocal() as db:
-        _set_on_database_clock(db, family_id, "last_rotated_at", ROTATION_GRACE - timedelta(seconds=5))
+        _set_on_database_clock(
+            db, family_id, "last_rotated_at", ROTATION_GRACE - timedelta(seconds=5)
+        )
         db.commit()
 
-    answered = decode_token(assert_session_cookies(refresh_with(credential_client, first)), TokenType.REFRESH)
+    answered = decode_token(
+        assert_session_cookies(refresh_with(credential_client, first)), TokenType.REFRESH
+    )
 
     assert answered.token_id == decode_token(current, TokenType.REFRESH).token_id
     assert session_reasons(user_id) == {family_id: None}

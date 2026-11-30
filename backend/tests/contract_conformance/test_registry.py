@@ -48,17 +48,22 @@ def test_every_operation_has_a_collected_case():
         f"Both registered and pending: {sorted(duplicate)}\n"
         f"Unknown operations: {sorted(extra)}"
     )
-    print(f"Conformance registry: {len(registered)}/{len(expected)} collected lane operations; "
-          f"{len(pending)} pending")
+    print(
+        f"Conformance registry: {len(registered)}/{len(expected)} collected lane operations; "
+        f"{len(pending)} pending"
+    )
 
 
 def test_no_operation_is_pending():
     assert not PENDING, f"{len(PENDING)} operations pending lane coverage"
 
 
-@pytest.mark.parametrize("key,lane", [
-    pytest.param(key, lane, id=key, marks=pytest.mark.skip(reason=f"pending lane {lane}"))
-    for key, lane in sorted(PENDING.items())
-])
+@pytest.mark.parametrize(
+    "key,lane",
+    [
+        pytest.param(key, lane, id=key, marks=pytest.mark.skip(reason=f"pending lane {lane}"))
+        for key, lane in sorted(PENDING.items())
+    ],
+)
 def test_pending_operation(key, lane):
     pytest.skip(f"pending lane {lane}")
