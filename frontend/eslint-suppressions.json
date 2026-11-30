@@ -9,11 +9,6 @@
       "count": 1
     }
   },
-  "src/features/artifacts/hooks/use-reviewed-revision.ts": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
   "src/features/auth/components/set-password-form.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 1
