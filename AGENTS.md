@@ -57,7 +57,8 @@ needs fixing.
   comments with the reason when the pull request conflicts with main or fails the full
   run alone; fix it, push, and add the label again. Leave the label off while the PR's
   review is unfinished, its parent PR is unmerged or a decision of Sophie's is open, and
-  remove it before pushing a change that needs another review.
+  remove it before pushing a change that needs another review. `queue-priority` in place
+  of `queue` puts a pull request at the front of the train; a suspect still rides first.
   `gh pr merge --auto --merge` skips the train: main runs every lane after the merge.
   Use it only for a pull request that repairs the train or CI.
   Resolve overlapping edits against current main and rerun affected tests; keep

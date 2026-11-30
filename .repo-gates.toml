@@ -1,4 +1,4 @@
-version = "ddbed23c0a30c7b0a88c504a7823e570f443b4b1"
+version = "54cac5050f00a8a2bae07c2655c6a42b97e36362"
 
 [file_size.allowances]
 ".github/workflows/ci.yml" = 37000
