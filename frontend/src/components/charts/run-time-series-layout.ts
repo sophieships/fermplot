@@ -2,7 +2,7 @@ import type { ChartTheme } from '@/lib/chart-theme';
 import { formatMetricLabel } from '@/lib/units';
 import type { AxisId, PlotLayout, PlotLayoutAxis } from '@/lib/validation/plot-layout.schema';
 
-// Multi-axis layout ported from the legacy Dash app (`archive/fermplot/app/src/update_graph/`):
+// Multi-axis layout ported from the legacy Dash app (`sophieships/fermplot-legacy`, `app/src/update_graph/`):
 // Plotly figure fractions, translated to ECharts pixel margins in `axisLayout`.
 
 interface Breakpoint {
@@ -12,7 +12,7 @@ interface Breakpoint {
   position: number;
 }
 
-/** Verbatim copy of the legacy `WIDTH_BREAKPOINTS` (`update_graph/constants.py:8-30`). */
+/** Verbatim copy of the legacy `WIDTH_BREAKPOINTS` (`app/src/update_graph/constants.py:8-30`). */
 export const WIDTH_BREAKPOINTS: readonly Breakpoint[] = [
   { width: 100, domains: [0.79, 0.58], position: 0.79 },
   { width: 200, domains: [0.8, 0.6], position: 0.8 },
