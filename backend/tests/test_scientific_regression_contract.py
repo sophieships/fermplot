@@ -71,6 +71,7 @@ def test_exact_values_preserve_zero_missing_and_outcome():
 )
 def test_detector_names_scientific_drift_even_when_scalar_is_unchanged(field, replacement):
     from copy import deepcopy
+
     from tests.scientific_regression.report import differences
 
     expected = {
@@ -124,6 +125,7 @@ def test_report_numeric_delta_explains_zero_baseline():
 
 def test_overlapping_invocations_cannot_mix_results(monkeypatch, tmp_path):
     import json
+
     from tests.scientific_regression import report
 
     monkeypatch.delenv("SCIENTIFIC_REGRESSION_CANDIDATE", raising=False)
@@ -144,6 +146,7 @@ def test_overlapping_invocations_cannot_mix_results(monkeypatch, tmp_path):
 
 def test_failed_sentinel_keeps_actual_inputs_and_failed_metadata(monkeypatch, tmp_path):
     import json
+
     from tests.scientific_regression import report
     from tests.scientific_regression.profile import FIXTURES
 
@@ -166,6 +169,7 @@ def test_failed_sentinel_keeps_actual_inputs_and_failed_metadata(monkeypatch, tm
 
 def test_candidate_generation_is_separate_and_requires_complete_inventory(monkeypatch, tmp_path):
     import json
+
     from tests.scientific_regression import report
     from tests.scientific_regression.profile import FIXTURES
 
@@ -195,6 +199,7 @@ def test_candidate_generation_is_separate_and_requires_complete_inventory(monkey
 
 def test_complete_drift_candidates_require_matching_detected_pipeline_proof(monkeypatch, tmp_path):
     import json
+
     from tests.scientific_regression import coverage, report
     from tests.scientific_regression.profile import FIXTURES
 
@@ -242,6 +247,7 @@ def test_complete_drift_candidates_require_matching_detected_pipeline_proof(monk
 
 def test_completion_error_marks_an_already_compared_case_failed(monkeypatch, tmp_path):
     import json
+
     from tests.scientific_regression import report
     from tests.scientific_regression.profile import FIXTURES
 
@@ -265,6 +271,7 @@ def test_completion_error_marks_an_already_compared_case_failed(monkeypatch, tmp
 def test_optional_rate_science_stays_absent_only_for_legacy_records():
     from app.schemas.retained_inputs import RetainedManifestContext, RetainedScalarResult
     from tests.scientific_regression.records import science_fields
+
     for model, extension in [(RetainedManifestContext, "rate"), (RetainedScalarResult, "fit")]:
         legacy = {key: None for key in CLASSIFICATION[model]["science"].split() if key != extension}
         assert science_fields(model, legacy) == legacy
@@ -279,6 +286,7 @@ def test_optional_rate_science_stays_absent_only_for_legacy_records():
 def test_rate_sentinels_have_independent_three_point_arithmetic():
     from decimal import Decimal, localcontext
     from fractions import Fraction
+
     # The supplied binary64 logarithms are rounded from independently computed decimals.
     with localcontext() as context:
         context.prec = 150
@@ -288,12 +296,14 @@ def test_rate_sentinels_have_independent_three_point_arithmetic():
     assert log_eight.hex() == "0x1.0a2b23f3bab73p+1"
     a, b = Fraction(log_two), Fraction(log_eight)
     assert float((5 * b - a) / 14).hex() == "0x1.62e42fefa39efp-1"
-    assert float((5 * b - a) ** 2 / (28 * (a*a + b*b - a*b))).hex() == "0x1.0000000000000p+0"
+    assert float((5 * b - a) ** 2 / (28 * (a * a + b * b - a * b))).hex() == "0x1.0000000000000p+0"
     assert Fraction(4, 3) / Fraction(14, 3) == Fraction(2, 7)
     assert Fraction(4, 3) ** 2 / (Fraction(14, 3) * Fraction(2, 3)) == Fraction(4, 7)
     # Three points leave one degree of freedom: variance = RSS / Sxx, RSS = Syy - Sxy^2 / Sxx.
     # Linear: (2/3 - 8/21) / (14/3) = 3/49. Log: RSS = (3a - b)^2 / 14, variance 3(3a - b)^2 / 196.
-    assert (Fraction(2, 3) - Fraction(4, 3) ** 2 / Fraction(14, 3)) / Fraction(14, 3) == Fraction(3, 49)
+    assert (Fraction(2, 3) - Fraction(4, 3) ** 2 / Fraction(14, 3)) / Fraction(14, 3) == Fraction(
+        3, 49
+    )
     gap = abs(3 * a - b)
     with localcontext() as context:
         context.prec = 150
@@ -304,7 +314,9 @@ def test_rate_sentinels_have_independent_three_point_arithmetic():
     # Residuals at times 0, 1, 3 are proportional to (2, -3, 1): (-6 - 3) / (4 + 9 + 1).
     for fit, values in (("linear", (1, 2, 2)), ("log_linear", (1, 2, 8))):
         evidence = _evaluated_rate(fit, values)
-        assert evidence.standard_error.hex() == {"linear": LINEAR_ERROR, "log_linear": LOG_ERROR}[fit]
+        assert (
+            evidence.standard_error.hex() == {"linear": LINEAR_ERROR, "log_linear": LOG_ERROR}[fit]
+        )
         assert evidence.residual_autocorrelation == -9 / 14
         assert evidence.degrees_of_freedom == 1 and evidence.standard_error_reason is None
 
@@ -312,4 +324,5 @@ def test_rate_sentinels_have_independent_three_point_arithmetic():
 def _evaluated_rate(fit, values):
     from app.services.scientific_methods import evaluate
     from tests.test_scientific_methods import _input, _rate_spec, _timed
+
     return evaluate(_rate_spec(fit), _input(_timed(zip((0, 1, 3), values, strict=True)))).fit

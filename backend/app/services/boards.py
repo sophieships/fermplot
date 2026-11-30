@@ -19,8 +19,9 @@ from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.clock import utc_now
 from app.core.authorization import active_workspace, workspace_not_found
+from app.core.clock import utc_now
+from app.core.digests import ARTIFACT_V1, canonical_bytes
 from app.core.listing import keyset_page
 from app.kernel.wire import NO_STORE
 from app.models.domain import (
@@ -37,15 +38,14 @@ from app.schemas.auth import Principal
 from app.schemas.boards import (
     BoardCitationRead,
     BoardDetail,
+    BoardDocument,
     BoardItemLayout,
     BoardItemRead,
     BoardItemWrite,
     BoardPage,
     BoardRead,
     BoardTemplateProvenance,
-    BoardDocument,
 )
-from app.core.digests import ARTIFACT_V1, canonical_bytes
 from app.services.artifacts import freshness_of_many
 from app.services.attribution import artifact_attribution
 from app.services.audit import log_event
@@ -143,9 +143,7 @@ def _board_read(board: Board) -> BoardRead:
 def _read_items(db: Session, board_id: UUID) -> list[BoardItem]:
     return list(
         db.scalars(
-            select(BoardItem)
-            .where(BoardItem.board_id == board_id)
-            .order_by(BoardItem.position)
+            select(BoardItem).where(BoardItem.board_id == board_id).order_by(BoardItem.position)
         ).all()
     )
 
@@ -312,9 +310,7 @@ def _narrative_pins(
         payload = _MARKDOWN.validate_json(canonical_bytes(materialization.payload, ARTIFACT_V1))
     except (ValidationError, ValueError) as exc:
         raise BoardRefused("board_narrative_unsupported") from exc
-    return tuple(
-        (citation.label, citation.materialization_id) for citation in payload.citations
-    )
+    return tuple((citation.label, citation.materialization_id) for citation in payload.citations)
 
 
 def _resolve_citations(
@@ -454,12 +450,8 @@ def _new_item(
         artifact_id=item.artifact.id,
         kind=item.artifact.kind,
         binding=write.binding,
-        pinned_version_id=(
-            item.materialization.version_id if write.binding == "pinned" else None
-        ),
-        pinned_materialization_id=(
-            item.materialization.id if write.binding == "pinned" else None
-        ),
+        pinned_version_id=(item.materialization.version_id if write.binding == "pinned" else None),
+        pinned_materialization_id=(item.materialization.id if write.binding == "pinned" else None),
         caption=write.caption,
         layout=write.layout.model_dump(mode="json"),
         origin="manual" if template is None else "template",
@@ -610,9 +602,7 @@ def update_board(
     """
     resolved = resolve_document(db, context.workspace_id, document)
     stored = {item.item_key: item for item in _read_items(db, board.id)}
-    _refuse_archived_placements(
-        resolved, {key: row.artifact_id for key, row in stored.items()}
-    )
+    _refuse_archived_placements(resolved, {key: row.artifact_id for key, row in stored.items()})
     submitted = {item.write.item_key: item for item in resolved}
     retained = {
         key: row

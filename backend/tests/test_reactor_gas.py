@@ -29,14 +29,34 @@ def flat(value, times=(0, 10)):
     return Series(times, [value] * len(times))
 
 
-def line(flow=1.0, oxygen=0.2095, carbon_dioxide=0.0004, *, name="air", inert=None, water=None,
-         flow_basis=DRY, fraction_basis=DRY, source=FlowSource.MEASURED):
-    return InletLine(name, flat(flow), source, flow_basis, fraction_basis, oxygen,
-                     carbon_dioxide, inert, water)
+def line(
+    flow=1.0,
+    oxygen=0.2095,
+    carbon_dioxide=0.0004,
+    *,
+    name="air",
+    inert=None,
+    water=None,
+    flow_basis=DRY,
+    fraction_basis=DRY,
+    source=FlowSource.MEASURED,
+):
+    return InletLine(
+        name, flat(flow), source, flow_basis, fraction_basis, oxygen, carbon_dioxide, inert, water
+    )
 
 
-def outlet(basis, oxygen, carbon_dioxide, *, flow=None, flow_basis=None, inert_gas=None,
-           inert=None, water=None):
+def outlet(
+    basis,
+    oxygen,
+    carbon_dioxide,
+    *,
+    flow=None,
+    flow_basis=None,
+    inert_gas=None,
+    inert=None,
+    water=None,
+):
     return Outlet(basis, oxygen, carbon_dioxide, flow, flow_basis, inert_gas, inert, water)
 
 
@@ -53,32 +73,43 @@ def totals(inlets, out, gap=10):
 def per_hour(result):
     uptake, release = result.net_oxygen_uptake_g, result.net_carbon_dioxide_release_g
     hours = uptake.times_hours[-1] - uptake.times_hours[0]
-    return (uptake.values[-1] / OXYGEN_G_PER_MOL / hours,
-            release.values[-1] / CARBON_DIOXIDE_G_PER_MOL / hours)
+    return (
+        uptake.values[-1] / OXYGEN_G_PER_MOL / hours,
+        release.values[-1] / CARBON_DIOXIDE_G_PER_MOL / hours,
+    )
 
 
 @pytest.mark.core
 def test_a_wet_outlet_gives_one_exchange_by_remainder_inert_ratio_or_measured_flow():
     remainder = totals([line()], wet_outlet(water=flat(0.03)))
-    assert (remainder.form, remainder.outlet_flow_method) == (GasForm.COMPOSITION,
-                                                               OutletFlowMethod.REMAINDER)
+    assert (remainder.form, remainder.outlet_flow_method) == (
+        GasForm.COMPOSITION,
+        OutletFlowMethod.REMAINDER,
+    )
     rates = per_hour(remainder)
     assert rates == pytest.approx((0.0147219, 0.0135841), abs=5e-8)
     rq = respiratory_quotient(remainder, 0, 10, max_bracket_gap_hours=10)
     assert rq == pytest.approx(0.922714, abs=5e-7)
 
-    nitrogen = totals([line(inert=0.7808)],
-                      wet_outlet(inert_gas=InertGas.NITROGEN, inert=flat(WET_NITROGEN)))
-    argon = totals([line(inert=0.0093)],
-                   wet_outlet(inert_gas=InertGas.ARGON, inert=flat(WET_ARGON)))
+    nitrogen = totals(
+        [line(inert=0.7808)], wet_outlet(inert_gas=InertGas.NITROGEN, inert=flat(WET_NITROGEN))
+    )
+    argon = totals(
+        [line(inert=0.0093)], wet_outlet(inert_gas=InertGas.ARGON, inert=flat(WET_ARGON))
+    )
     for ratio, gas in ((nitrogen, InertGas.NITROGEN), (argon, InertGas.ARGON)):
         assert (ratio.outlet_flow_method, ratio.inert_gas) == (OutletFlowMethod.INERT_RATIO, gas)
         assert per_hour(ratio) == pytest.approx(rates, abs=1e-9)
 
-    measured = totals([line(inert=0.7808)], wet_outlet(
-        flow=flat(0.7901 / 0.76727), flow_basis=WET,
-        inert_gas=InertGas.NITROGEN, inert=flat(WET_NITROGEN),
-    ))
+    measured = totals(
+        [line(inert=0.7808)],
+        wet_outlet(
+            flow=flat(0.7901 / 0.76727),
+            flow_basis=WET,
+            inert_gas=InertGas.NITROGEN,
+            inert=flat(WET_NITROGEN),
+        ),
+    )
     assert (measured.outlet_flow_method, measured.inert_gas) == (OutletFlowMethod.MEASURED, None)
     assert per_hour(measured) == pytest.approx(rates, abs=1e-9)
 
@@ -97,17 +128,17 @@ def test_a_flow_and_fractions_on_different_bases_need_the_stream_water_fraction(
     out = wet_outlet(water=flat(0.03))
     dry_line = per_hour(totals([line()], out))
     wet_fractions = {"oxygen": 0.20531, "carbon_dioxide": 0.000392, "fraction_basis": WET}
-    unconverted = gas_totals_from_composition([line(**wet_fractions)], out,
-                                              max_bracket_gap_hours=10)
+    unconverted = gas_totals_from_composition(
+        [line(**wet_fractions)], out, max_bracket_gap_hours=10
+    )
     assert unconverted == Refusal(RefusalReason.GAS_BASIS_UNRESOLVED)
     converted = totals([line(**wet_fractions, water=flat(0.02))], out)
     assert per_hour(converted) == pytest.approx(dry_line, abs=1e-9)
 
     dry_flow = {"flow": flat(0.7901 / 0.7910), "flow_basis": DRY}
-    assert gas_totals_from_composition([line()], wet_outlet(**dry_flow),
-                                       max_bracket_gap_hours=10) == Refusal(
-        RefusalReason.GAS_BASIS_UNRESOLVED
-    )
+    assert gas_totals_from_composition(
+        [line()], wet_outlet(**dry_flow), max_bracket_gap_hours=10
+    ) == Refusal(RefusalReason.GAS_BASIS_UNRESOLVED)
     measured = totals([line()], wet_outlet(**dry_flow, water=flat(0.03)))
     assert measured.outlet_flow_method is OutletFlowMethod.MEASURED
     assert per_hour(measured) == pytest.approx(dry_line, abs=1e-9)
@@ -169,10 +200,25 @@ def test_an_outlet_with_no_conserved_gas_left_is_refused_at_that_time():
     carbon_dioxide = flat(0.25, times)
     for out, time in (
         (outlet(DRY, Series(times, [0.2, 0.75, 0.2]), carbon_dioxide), 1),
-        (outlet(WET, Series(times, [0.2, 0.5, 0.2]), carbon_dioxide,
-                water=Series(times, [0.03, 0.25, 0.03])), 1),
-        (outlet(DRY, flat(0.19, times), flat(0.01, times), inert_gas=InertGas.NITROGEN,
-                inert=Series(times, [0.78, 0.78, 0.0])), 2),
+        (
+            outlet(
+                WET,
+                Series(times, [0.2, 0.5, 0.2]),
+                carbon_dioxide,
+                water=Series(times, [0.03, 0.25, 0.03]),
+            ),
+            1,
+        ),
+        (
+            outlet(
+                DRY,
+                flat(0.19, times),
+                flat(0.01, times),
+                inert_gas=InertGas.NITROGEN,
+                inert=Series(times, [0.78, 0.78, 0.0]),
+            ),
+            2,
+        ),
     ):
         assert gas_totals_from_composition(inlets, out, max_bracket_gap_hours=10) == Refusal(
             RefusalReason.NON_POSITIVE_OUTLET_INERT, time_hours=time
@@ -180,22 +226,40 @@ def test_an_outlet_with_no_conserved_gas_left_is_refused_at_that_time():
 
 
 def test_the_totals_run_over_the_readings_every_series_covers_and_cap_only_those_segments():
-    inlets = [InletLine("air", Series([0, 4, 8], [1.0, 1.0, 1.0]), FlowSource.MEASURED, DRY,
-                        DRY, 0.2095, 0.0004, None, None)]
+    inlets = [
+        InletLine(
+            "air",
+            Series([0, 4, 8], [1.0, 1.0, 1.0]),
+            FlowSource.MEASURED,
+            DRY,
+            DRY,
+            0.2095,
+            0.0004,
+            None,
+            None,
+        )
+    ]
     oxygen = Series([2, 3, 8, 12], [0.19] * 4)
     carbon_dioxide = Series([-10, 1, 9, 20], [0.015] * 4)
     result = totals(inlets, outlet(DRY, oxygen, carbon_dioxide), gap=8)
     assert result.net_oxygen_uptake_g.times_hours == (2, 3, 4, 8)
     assert gas_totals_from_composition(
         inlets, outlet(DRY, oxygen, carbon_dioxide), max_bracket_gap_hours=7
-    ) == Refusal(RefusalReason.BRACKET_TOO_WIDE, Channel.REMOVED, "carbon_dioxide",
-                 segment_start_hours=1, segment_end_hours=9)
+    ) == Refusal(
+        RefusalReason.BRACKET_TOO_WIDE,
+        Channel.REMOVED,
+        "carbon_dioxide",
+        segment_start_hours=1,
+        segment_end_hours=9,
+    )
     assert gas_totals_from_composition(
-        inlets, outlet(DRY, Series([0, 5, 5, 10], [0.19] * 4), flat(0.015)),
+        inlets,
+        outlet(DRY, Series([0, 5, 5, 10], [0.19] * 4), flat(0.015)),
         max_bracket_gap_hours=10,
     ) == Refusal(RefusalReason.REPEATED_TIME, Channel.DELIVERED, "oxygen", 5)
     assert gas_totals_from_composition(
-        inlets, outlet(DRY, Series([11, 12], [0.19] * 2), flat(0.015, (11, 12))),
+        inlets,
+        outlet(DRY, Series([11, 12], [0.19] * 2), flat(0.015, (11, 12))),
         max_bracket_gap_hours=10,
     ) == Refusal(RefusalReason.NO_SHARED_INTERVAL)
 
@@ -209,12 +273,20 @@ def test_malformed_gas_inputs_are_the_callers_defect():
         (lambda: outlet("moist", flat(0.2), flat(0.01)), "moist.*GasBasis"),
         (lambda: line(oxygen=float("nan")), "oxygen.*NaN"),
         (lambda: line(name=" "), "inlet line.*name"),
-        (lambda: gas_totals_from_composition([], dry_outlet, max_bracket_gap_hours=10),
-         "one or more inlet"),
-        (lambda: gas_totals_from_composition([air, other_air], dry_outlet, max_bracket_gap_hours=10),
-         "own name"),
-        (lambda: gas_totals_from_composition([air], dry_outlet, max_bracket_gap_hours=-1),
-         "max_bracket_gap_hours.*negative"),
+        (
+            lambda: gas_totals_from_composition([], dry_outlet, max_bracket_gap_hours=10),
+            "one or more inlet",
+        ),
+        (
+            lambda: gas_totals_from_composition(
+                [air, other_air], dry_outlet, max_bracket_gap_hours=10
+            ),
+            "own name",
+        ),
+        (
+            lambda: gas_totals_from_composition([air], dry_outlet, max_bracket_gap_hours=-1),
+            "max_bracket_gap_hours.*negative",
+        ),
     ):
         with pytest.raises(ValueError, match=reason):
             build()

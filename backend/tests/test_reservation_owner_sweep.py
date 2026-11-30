@@ -10,7 +10,7 @@ from app.services import reservation_sweep
 from app.services.retained_storage import RetainedStorageError
 from app.workers import response_control
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
-from tests.test_response_history import _execute, _admit
+from tests.test_response_history import _admit, _execute
 from tests.test_response_history import history_fixture as history_fixture
 from tests.test_scalar_reservation_release import (
     _fail_publication,
@@ -46,8 +46,11 @@ def test_the_next_sweep_settles_a_reservation_left_active_by_a_failed_release(
     caplog.set_level(logging.INFO, logger=reservation_sweep.__name__)
 
     reservation_sweep.run_until_stopped(
-        fixture.engine, _OnePass(), storage_root=fixture.root,
-        interval_seconds=3600, older_than=timedelta(0),
+        fixture.engine,
+        _OnePass(),
+        storage_root=fixture.root,
+        interval_seconds=3600,
+        older_than=timedelta(0),
     )
 
     assert _reservation(fixture, claim)[1] == "abandoned"
@@ -64,8 +67,11 @@ def test_the_sweep_leaves_a_reservation_younger_than_its_age_alone(history_fixtu
     leaked = _ledger(fixture)
 
     reservation_sweep.run_until_stopped(
-        fixture.engine, _OnePass(), storage_root=fixture.root,
-        interval_seconds=3600, older_than=timedelta(hours=1),
+        fixture.engine,
+        _OnePass(),
+        storage_root=fixture.root,
+        interval_seconds=3600,
+        older_than=timedelta(hours=1),
     )
 
     assert _reservation(fixture, claim)[1] == "active"

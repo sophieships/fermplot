@@ -8,8 +8,8 @@ import os
 import re
 import select
 import signal
-import sys
 import subprocess
+import sys
 from pathlib import Path
 from time import monotonic
 from types import FrameType
@@ -91,7 +91,9 @@ def client_command(request: dict, *, evidence: Path, url: str) -> list[str]:
 
 
 def _wait(
-    process: subprocess.Popen[bytes], *, deadline: float,
+    process: subprocess.Popen[bytes],
+    *,
+    deadline: float,
     coordinator: subprocess.Popen[bytes] | None = None,
 ) -> None:
     if monotonic() >= deadline:

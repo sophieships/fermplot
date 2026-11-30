@@ -131,8 +131,13 @@ class AdapterSettings:
             else api_origin
         )
         timeout_seconds = env_float(
-            TIMEOUT_SECONDS, default=DEFAULT_TIMEOUT_SECONDS, minimum=0, blank="default",
-            environ=environ, error=AdapterConfigurationError, below_minimum="must be positive",
+            TIMEOUT_SECONDS,
+            default=DEFAULT_TIMEOUT_SECONDS,
+            minimum=0,
+            blank="default",
+            environ=environ,
+            error=AdapterConfigurationError,
+            below_minimum="must be positive",
         )
         return cls(
             api_origin=api_origin,

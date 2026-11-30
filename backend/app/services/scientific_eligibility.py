@@ -34,7 +34,8 @@ class UnitFingerprints(dict[str, str]):
     """
 
     def __init__(
-        self, fingerprints: Mapping[str, str] | Iterable[tuple[str, str]] = (),
+        self,
+        fingerprints: Mapping[str, str] | Iterable[tuple[str, str]] = (),
         adopt_canonical: dict[str, str] | None = None,
     ) -> None:
         super().__init__(fingerprints)
@@ -62,8 +63,12 @@ def record_assay_unit_evidence(
         "source_unit_id": str(result.unit_id) if result.unit_id is not None else None,
         "canonical_unit_id": str(canonical_unit.id) if canonical_unit is not None else None,
         "unit_resolution": (
-            "absent" if source_unit is None else "canonical_missing" if canonical_unit is None
-            else "resolved" if units_share_dimension(source_unit, canonical_unit)
+            "absent"
+            if source_unit is None
+            else "canonical_missing"
+            if canonical_unit is None
+            else "resolved"
+            if units_share_dimension(source_unit, canonical_unit)
             else "incompatible"
         ),
     }
@@ -71,7 +76,9 @@ def record_assay_unit_evidence(
 
 
 def assay_ineligibility_reason(
-    result: type[AssayResult], *, unit_fingerprints: dict[str, str],
+    result: type[AssayResult],
+    *,
+    unit_fingerprints: dict[str, str],
 ) -> Case[str | None]:
     """Return SQL unit exclusion independently of assay numeric availability or quality."""
     evidence = result.result_metadata[EVIDENCE_KEY]
@@ -121,7 +128,10 @@ def assay_ineligibility_reason(
 
 
 def run_assay_ineligibility_reason(
-    result: type[AssayResult], metric: type[MeasurementType], *, unit_fingerprints: dict[str, str],
+    result: type[AssayResult],
+    metric: type[MeasurementType],
+    *,
+    unit_fingerprints: dict[str, str],
 ) -> Case[str | None]:
     """Return the assay exclusion run reads report, naming a metric with no canonical unit.
 

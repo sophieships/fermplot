@@ -38,11 +38,14 @@ def superseded(requires_postgres, monkeypatch, tmp_path, client):
         db.query(MeasurementType).filter_by(code="glucose").one().is_reviewed = True
         db.commit()
     run_id = UUID(create_run("superseded-evidence"))
-    ingest(client, api_key, "superseded.csv", "Time (h),Glucose (mg/L)\n0,1000\n1,2000\n", str(run_id))
+    ingest(
+        client, api_key, "superseded.csv", "Time (h),Glucose (mg/L)\n0,1000\n1,2000\n", str(run_id)
+    )
     with SessionLocal() as db:
         channel = _channel(db, run_id)
         channel.unit_evidence = {
-            **channel.unit_evidence, "catalogue_fingerprint": SUPERSEDED_GLOBAL_DIGEST,
+            **channel.unit_evidence,
+            "catalogue_fingerprint": SUPERSEDED_GLOBAL_DIGEST,
         }
         db.commit()
         return run_id, db.get(Run, run_id).workspace_id
@@ -57,7 +60,9 @@ def _restamp(workspace_id, plan, *, apply):
     from app.db.scientific_readiness import restamp_workspace
 
     return restamp_workspace(
-        engine, workspace_id, plan,
+        engine,
+        workspace_id,
+        plan,
         ctx=AuditContext(actor_name="Restamp test", source="test") if apply else None,
         reason="Superseded global digest" if apply else None,
     )
@@ -81,9 +86,10 @@ def test_superseded_evidence_that_still_holds_is_restamped_after_a_dry_run(super
         assert db.get(Run, run_id).data_revision == before + 1
         assert workspace_has_stale_catalogue(db, workspace_id) is False
         channel = _channel(db, run_id)
-        assert _fingerprint(db, run_id) == unit_evidence_fingerprints(db)[
-            str(channel.measurement_type_id)
-        ]
+        assert (
+            _fingerprint(db, run_id)
+            == unit_evidence_fingerprints(db)[str(channel.measurement_type_id)]
+        )
         assert channel.value == [1.0, 2.0]
     assert run_data_admission(client, API_KEY, str(run_id)) == ({"glucose": [1.0, 2.0]}, [])
     assert _restamp(workspace_id, plan, apply=True)["examined"] == 0
@@ -95,16 +101,22 @@ def test_catalogue_status_reports_only_the_selected_workspace(superseded, client
     _, workspace_id = superseded
     other_id = uuid4()
     with SessionLocal() as db:
-        member = db.scalars(select(WorkspaceMembership.service_principal_id).where(
-            WorkspaceMembership.workspace_id == workspace_id,
-            WorkspaceMembership.service_principal_id.is_not(None),
-        )).one()
+        member = db.scalars(
+            select(WorkspaceMembership.service_principal_id).where(
+                WorkspaceMembership.workspace_id == workspace_id,
+                WorkspaceMembership.service_principal_id.is_not(None),
+            )
+        ).one()
         db.add(Workspace(id=other_id, slug="catalogue-status-other", name="Other lab"))
         db.flush()
-        db.add(WorkspaceMembership(
-            id=uuid4(), workspace_id=other_id, service_principal_id=member,
-            role_id=db.scalar(select(Role.id).where(Role.name == "viewer")),
-        ))
+        db.add(
+            WorkspaceMembership(
+                id=uuid4(),
+                workspace_id=other_id,
+                service_principal_id=member,
+                role_id=db.scalar(select(Role.id).where(Role.name == "viewer")),
+            )
+        )
         db.commit()
     key = {"X-Api-Key": API_KEY}
 
@@ -170,32 +182,42 @@ def test_unitless_rows_are_restamped_when_their_canonical_target_changes(superse
 
     _, workspace_id = superseded
     run_id = UUID(create_run("unitless-target-change"))
-    ingest(client, API_KEY, "unitless.csv",
-           "Time (h),OD 600,pH\n0,0.4,7.0\n1,0.8,6.9\n", str(run_id))
+    ingest(
+        client, API_KEY, "unitless.csv", "Time (h),OD 600,pH\n0,0.4,7.0\n1,0.8,6.9\n", str(run_id)
+    )
     with SessionLocal() as db:
         for code in ("od_600", "ph"):
             db.query(MeasurementType).filter_by(code=code).one().is_reviewed = True
         db.commit()
         canonical = {"od_600": "AU", "ph": "pH"}
-        adopt_canonical_units(db, CanonicalUnitPlan(workspace_scope="all", units=canonical),
-                              actor="Restamp test", apply=True)
+        adopt_canonical_units(
+            db,
+            CanonicalUnitPlan(workspace_scope="all", units=canonical),
+            actor="Restamp test",
+            apply=True,
+        )
         db.commit()
         payload = glucose_plan(db).model_dump(mode="json")
         for code, symbol in canonical.items():
             unit = db.query(Unit).filter_by(symbol=symbol).one()
-            payload["metrics"].append({
-                "metric_id": str(db.query(MeasurementType).filter_by(code=code).one().id),
-                "canonical_unit_id": str(unit.id), "absent_unit": "withhold",
-                "source_unit_ids": [str(unit.id)], "rationale": f"Synthetic unit {symbol}",
-                "conversions": [],
-            })
+            payload["metrics"].append(
+                {
+                    "metric_id": str(db.query(MeasurementType).filter_by(code=code).one().id),
+                    "canonical_unit_id": str(unit.id),
+                    "absent_unit": "withhold",
+                    "source_unit_ids": [str(unit.id)],
+                    "rationale": f"Synthetic unit {symbol}",
+                    "conversions": [],
+                }
+            )
         plan = PilotCataloguePlan.model_validate_json(json.dumps(payload))
     report = _restamp(workspace_id, plan, apply=True)
     assert (report["restamped"], report["still_stale"]) == (6, {})
     with SessionLocal() as db:
         assert workspace_has_stale_catalogue(db, workspace_id) is False
     assert sorted(run_data_admission(client, API_KEY, str(run_id))[1]) == [
-        ("od_600", "reported_unit_missing", 2), ("ph", "reported_unit_missing", 2),
+        ("od_600", "reported_unit_missing", 2),
+        ("ph", "reported_unit_missing", 2),
     ]
 
 
@@ -254,7 +276,8 @@ def chunked(requires_postgres, monkeypatch, tmp_path, client):
         assert [row.point_count for row in channels] == [2, 2, 1] * 3
         for row in channels:
             row.unit_evidence = {
-                **row.unit_evidence, "catalogue_fingerprint": SUPERSEDED_GLOBAL_DIGEST,
+                **row.unit_evidence,
+                "catalogue_fingerprint": SUPERSEDED_GLOBAL_DIGEST,
             }
         db.commit()
         return run_id, db.get(Run, run_id).workspace_id, glucose_plan(db)
@@ -282,8 +305,12 @@ def _stale_points(db, run_id) -> list[int]:
 
 @pytest.mark.parametrize(
     ("cap", "limit", "pages"),
-    [("RESTAMP_ROWS", 4, 3), ("RESTAMP_ROWS", 6, 2), ("RESTAMP_POINTS", 10, 2),
-     ("RESTAMP_POINTS", 1, 3)],
+    [
+        ("RESTAMP_ROWS", 4, 3),
+        ("RESTAMP_ROWS", 6, 2),
+        ("RESTAMP_POINTS", 10, 2),
+        ("RESTAMP_POINTS", 1, 3),
+    ],
 )
 def test_restamp_pages_take_whole_channels_within_the_caps(chunked, monkeypatch, cap, limit, pages):
     run_id, workspace_id, plan = chunked

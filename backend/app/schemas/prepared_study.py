@@ -16,8 +16,8 @@ from pydantic import (
 )
 
 from app.core.response_job_status import ResponseFailureCode
-from app.core.study_limits import PLANNING_LIMITS, RESPONSE_DEFINITIONS
 from app.core.response_objective import ResponseObjective
+from app.core.study_limits import PLANNING_LIMITS, RESPONSE_DEFINITIONS
 from app.schemas.common import (
     Closed,
     ClosedStrict,
@@ -31,17 +31,21 @@ from app.schemas.experiment_design import ConditionKindInput, DesignRoleInput, R
 from app.schemas.rate_interval import RateInterval
 from app.schemas.retained_inputs import (
     ResolverReason,
+    RetainedRateContext,
     RetainedScalarResult,
     RetainedUnit,
-    RetainedRateContext,
     RetainedWindow,
 )
 from app.schemas.scientific_specs import MethodName, ScientificSpecV1, SpecOutput
 
 SampleRole = Literal["treatment", "control", "blank", "unclassified"]
 FreshnessReason = Literal[
-    "spec_changed", "method_changed", "resolver_changed", "run_changed",
-    "catalogue_changed", "plan_changed"
+    "spec_changed",
+    "method_changed",
+    "resolver_changed",
+    "run_changed",
+    "catalogue_changed",
+    "plan_changed",
 ]
 
 
@@ -78,7 +82,9 @@ class MatrixNumericPredicate(Closed):
 
     operator: Literal["lt", "lte", "eq", "gte", "gt"]
     value: str = Field(
-        min_length=1, max_length=128, strict=True,
+        min_length=1,
+        max_length=128,
+        strict=True,
         pattern=r"^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$",
     )
 
@@ -113,7 +119,11 @@ MatrixValueFilter = Annotated[
     MatrixFactorPredicate | MatrixResponsePredicate, Field(discriminator="kind")
 ]
 MATRIX_CONTROL_FIELDS = (
-    "factor_version_ids", "condition_kind", "sort", "group_by", "value_filter",
+    "factor_version_ids",
+    "condition_kind",
+    "sort",
+    "group_by",
+    "value_filter",
 )
 
 
@@ -137,7 +147,8 @@ class MatrixControls(Closed):
             if len(self.factor_version_ids) != len(set(self.factor_version_ids)):
                 raise ValueError("Factor version identities must be unique")
         uses_factor = (
-            self.factor_version_ids is not None or self.group_by is not None
+            self.factor_version_ids is not None
+            or self.group_by is not None
             or isinstance(self.sort, MatrixFactorSort)
             or isinstance(self.value_filter, MatrixFactorPredicate)
         )
@@ -163,18 +174,28 @@ class MatrixControls(Closed):
 
 
 def matrix_query_controls(
-    *, factor_version_ids: str | None, condition_kind: ConditionKindInput | None,
-    sort: str | None, group_by: Literal["treatment"] | None, value_filter: str | None,
+    *,
+    factor_version_ids: str | None,
+    condition_kind: ConditionKindInput | None,
+    sort: str | None,
+    group_by: Literal["treatment"] | None,
+    value_filter: str | None,
 ) -> dict:
     """Decode bounded JSON GET controls into the same types used by native queries."""
     return {
-        "factor_version_ids": (TypeAdapter(list[UUID]).validate_json(factor_version_ids)
-                               if factor_version_ids is not None else None),
+        "factor_version_ids": (
+            TypeAdapter(list[UUID]).validate_json(factor_version_ids)
+            if factor_version_ids is not None
+            else None
+        ),
         "condition_kind": condition_kind,
         "sort": TypeAdapter(MatrixSort).validate_json(sort) if sort is not None else None,
         "group_by": group_by,
-        "value_filter": (TypeAdapter(MatrixValueFilter).validate_json(value_filter)
-                         if value_filter is not None else None),
+        "value_filter": (
+            TypeAdapter(MatrixValueFilter).validate_json(value_filter)
+            if value_filter is not None
+            else None
+        ),
     }
 
 
@@ -189,9 +210,7 @@ class PreparedSelection(MatrixControls, ClosedStrict, ResponseModel):
     reference_run_ids: list[UUID] = Field(
         default_factory=list, max_length=PLANNING_LIMITS["reference_runs"]
     )
-    response_ids: list[UUID] | None = Field(
-        None, min_length=1, max_length=RESPONSE_DEFINITIONS
-    )
+    response_ids: list[UUID] | None = Field(None, min_length=1, max_length=RESPONSE_DEFINITIONS)
     limit: int = Field(50, ge=1, le=200)
     offset: int = Field(0, ge=0)
     sort_response_id: UUID | None = None
@@ -343,7 +362,6 @@ class PreparedCell(ClosedStrict, ResponseModel):
     rate_interval: RateInterval | None = Field(default=None, exclude_if=lambda v: v is None)
     evidence: PreparedEvidence | None = None
     latest_job: PreparedJob | None = None
-
 
     @model_serializer(mode="wrap")
     def preserve_retained_field_presence(

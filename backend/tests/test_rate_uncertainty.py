@@ -24,10 +24,7 @@ def _autocorrelation(points):
     slope = sum((Fraction(x) - mean_x) * (Fraction(y) - mean_y) for x, y in points) / sum(
         (Fraction(x) - mean_x) ** 2 for x, _ in points
     )
-    residuals = [
-        Fraction(y) - mean_y - slope * (Fraction(x) - mean_x)
-        for x, y in sorted(points)
-    ]
+    residuals = [Fraction(y) - mean_y - slope * (Fraction(x) - mean_x) for x, y in sorted(points)]
     return float(
         sum(a * b for a, b in zip(residuals, residuals[1:], strict=False))
         / sum(e * e for e in residuals)
@@ -56,19 +53,25 @@ def test_a_log_fit_measures_scatter_in_log_space():
 def test_two_observations_have_no_slope_and_no_standard_error():
     result = _rate([(0, 1), (1, 2)])
     assert (result.outcome, result.reason) == (
-        Outcome.MISSING, ReasonCode.INSUFFICIENT_RATE_OBSERVATIONS,
+        Outcome.MISSING,
+        ReasonCode.INSUFFICIENT_RATE_OBSERVATIONS,
     )
     fit = result.fit
     assert (fit.standard_error, fit.degrees_of_freedom, fit.residual_autocorrelation) == (
-        None, None, None,
+        None,
+        None,
+        None,
     )
     assert fit.standard_error_reason == "fit_unavailable"
 
 
-@pytest.mark.parametrize("points", [
-    [(0, 1), (1, 3), (2, 5), (3, 7)],
-    [(0, 5), (1, 5), (3, 5)],
-])
+@pytest.mark.parametrize(
+    "points",
+    [
+        [(0, 1), (1, 3), (2, 5), (3, 7)],
+        [(0, 5), (1, 5), (3, 5)],
+    ],
+)
 def test_an_exact_line_has_a_zero_standard_error_and_no_autocorrelation(points):
     fit = _rate(points).fit
     assert fit.standard_error == 0
@@ -120,9 +123,7 @@ def test_the_interval_covers_the_true_slope_at_its_nominal_rate():
     generator = random.Random(20661109)
     true_slope, covered = 0.35, 0
     for _ in range(400):
-        points = [
-            (t, math.exp(-1 + true_slope * t + generator.gauss(0, 0.1))) for t in range(6)
-        ]
+        points = [(t, math.exp(-1 + true_slope * t + generator.gauss(0, 0.1))) for t in range(6)]
         scalar = RetainedScalarResult.from_result(_rate(points, "log_linear"))
         interval = rate_interval(scalar)
         covered += interval.interval_low <= true_slope <= interval.interval_high

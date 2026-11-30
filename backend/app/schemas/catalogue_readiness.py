@@ -130,14 +130,22 @@ class PilotCataloguePlan(BaseModel):
         """Require one approval per metric and an unambiguous review instant."""
         if len({metric.metric_id for metric in self.metrics}) != len(self.metrics):
             raise ValueError("Metric identities must be unique")
-        outputs = {rate.output_unit_id for metric in self.metrics
-                   for rate in metric.rate_approvals or ()}
+        outputs = {
+            rate.output_unit_id for metric in self.metrics for rate in metric.rate_approvals or ()
+        }
         pins = [pin.output_unit_id for pin in self.rate_units or ()]
         if len(pins) != len(set(pins)) or set(pins) != outputs:
             raise ValueError("Rate unit pins must exactly cover distinct approved outputs")
         for metric in self.metrics:
-            identities = [(rate.fit, rate.input_basis.unit_id, rate.input_basis.dimensionless,
-                           rate.output_unit_id) for rate in metric.rate_approvals or ()]
+            identities = [
+                (
+                    rate.fit,
+                    rate.input_basis.unit_id,
+                    rate.input_basis.dimensionless,
+                    rate.output_unit_id,
+                )
+                for rate in metric.rate_approvals or ()
+            ]
             if len(identities) != len(set(identities)):
                 raise ValueError("Rate approval tuples must be unique")
         if self.reviewed_at.utcoffset() is None:

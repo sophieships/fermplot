@@ -8,9 +8,7 @@ from pathlib import Path
 from app.main import app
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-CONTRACT_PATH = (
-    REPO_ROOT / "docs" / "contracts" / "workspace-route-permissions.json"
-)
+CONTRACT_PATH = REPO_ROOT / "docs" / "contracts" / "workspace-route-permissions.json"
 READ_SCOPE_PATH = REPO_ROOT / "docs" / "contracts" / "workspace-read-scopes.json"
 HTTP_METHODS = {"get", "post", "put", "patch", "delete"}
 PERMISSIONS = {
@@ -121,9 +119,7 @@ def test_every_read_operation_has_one_scope_classification():
 
         hidden_behavior = entry["hidden_behavior"]
         if entry["scope"] != "workspace":
-            assert hidden_behavior == {
-                "semantics": HIDDEN_SEMANTICS_BY_SCOPE[entry["scope"]]
-            }
+            assert hidden_behavior == {"semantics": HIDDEN_SEMANTICS_BY_SCOPE[entry["scope"]]}
             continue
 
         if hidden_behavior.get("semantics") == "foreign_rows_excluded":

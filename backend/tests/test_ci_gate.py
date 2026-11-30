@@ -25,18 +25,35 @@ ci_changed = importlib.util.module_from_spec(CHANGED_SPEC)
 sys.modules[CHANGED_SPEC.name] = ci_changed
 CHANGED_SPEC.loader.exec_module(ci_changed)
 
+
 def test_the_full_gate_runs_every_lane_main_validates_after_its_environment():
     order = ci_gate.resolve(["ci"])
 
     assert set(order) == {
-        "backend-env", "frontend-env", "ci-compose", "ci-conflict-markers", "ci-security",
-        "ci-backend-docstyle", "ci-backend-docs-validate", "ci-backend-unit", "ci-integration",
-        "ci-docs", "ci-frontend-static",
-        "ci-frontend-test", "ci-frontend-build", "lint-imports", "lint-session-commits",
-        "lint-string-refusals", "ci-scientific-versions",
+        "backend-env",
+        "frontend-env",
+        "ci-compose",
+        "ci-conflict-markers",
+        "ci-security",
+        "ci-backend-docstyle",
+        "ci-backend-docs-validate",
+        "ci-backend-unit",
+        "ci-integration",
+        "ci-docs",
+        "ci-frontend-static",
+        "ci-frontend-test",
+        "ci-frontend-build",
+        "lint-imports",
+        "lint-session-commits",
+        "lint-string-refusals",
+        "ci-scientific-versions",
     }
     assert order.index("backend-env") < order.index("ci-backend-docstyle")
-    assert order.index("frontend-env") < order.index("ci-frontend-static") < order.index("ci-frontend-build")
+    assert (
+        order.index("frontend-env")
+        < order.index("ci-frontend-static")
+        < order.index("ci-frontend-build")
+    )
 
 
 def test_changed_lane_targets_resolve_in_the_gate():
@@ -104,10 +121,17 @@ def test_scientific_invocation_is_stable_and_inherited_by_child_make(tmp_path, s
         assert tokens[0] == supplied
 
 
-@pytest.mark.parametrize("failed", ["test-integration", "ci-integration", "backend-env", "ci-frontend-static"])
+@pytest.mark.parametrize(
+    "failed", ["test-integration", "ci-integration", "backend-env", "ci-frontend-static"]
+)
 def test_independent_lanes_complete_after_failure_and_required_preparation_blocks(tmp_path, failed):
-    names = ["test-integration", "ci-integration", "ci-compose",
-             "ci-frontend-build", "ci-frontend-test"]
+    names = [
+        "test-integration",
+        "ci-integration",
+        "ci-compose",
+        "ci-frontend-build",
+        "ci-frontend-test",
+    ]
     all_names = [*names, "backend-env", "frontend-env", "ci-frontend-static"]
     (tmp_path / "Makefile").write_text(
         " ".join(all_names) + ":\n"
@@ -127,12 +151,17 @@ raise SystemExit(gate.run_all())
     result = subprocess.run(
         [sys.executable, "-c", code, str(tmp_path), *reversed(names)],
         cwd=REPO_ROOT,
-        capture_output=True, check=False, text=True, timeout=10,
+        capture_output=True,
+        check=False,
+        text=True,
+        timeout=10,
     )
     assert result.returncode == 1, result.stderr
     executed = (tmp_path / "executed").read_text().splitlines()
-    blocked = set(names[:2]) if failed == "backend-env" else (
-        {"ci-frontend-build"} if failed == "ci-frontend-static" else set()
+    blocked = (
+        set(names[:2])
+        if failed == "backend-env"
+        else ({"ci-frontend-build"} if failed == "ci-frontend-static" else set())
     )
     assert set(executed) == set(all_names) - blocked
     if failed != "backend-env":
@@ -160,7 +189,11 @@ raise SystemExit(gate.run_all())
 """
     result = subprocess.run(
         [sys.executable, "-c", code, str(tmp_path), "ci-compose", *together, "test-frontend"],
-        cwd=REPO_ROOT, capture_output=True, check=False, text=True, timeout=60,
+        cwd=REPO_ROOT,
+        capture_output=True,
+        check=False,
+        text=True,
+        timeout=60,
     )
 
     assert result.returncode == 0, result.stderr
@@ -168,38 +201,55 @@ raise SystemExit(gate.run_all())
 
 def test_make_routes_preserve_scientific_evidence_and_isolate_performance(tmp_path):
     probe = tmp_path / "uv"
-    probe.write_text(f"#!{sys.executable}\n" + """
+    probe.write_text(
+        f"#!{sys.executable}\n"
+        + """
 import json, os, sys
 with open(os.environ['CAPTURE'], 'a') as output:
     output.write(json.dumps({'args': sys.argv[1:], 'database': os.getenv('TEST_DATABASE_URL')}) + '\\n')
-""")
+"""
+    )
     probe.chmod(0o755)
     for target in ("test-unit", "ci-backend-unit", "ci-performance", "coverage", "ci-scientific"):
         output = tmp_path / target
         result = subprocess.run(
             ["make", "--no-print-directory", target, "CI_ENV_READY=1", "TEST_PATHS=tests/probe.py"],
-            cwd=REPO_ROOT, env=dict(os.environ, PATH=f"{tmp_path}:{os.environ['PATH']}", CAPTURE=str(output)),
-            capture_output=True, check=False, text=True, timeout=10,
+            cwd=REPO_ROOT,
+            env=dict(os.environ, PATH=f"{tmp_path}:{os.environ['PATH']}", CAPTURE=str(output)),
+            capture_output=True,
+            check=False,
+            text=True,
+            timeout=10,
         )
         assert result.returncode == 0, result.stderr
         commands = [json.loads(line) for line in output.read_text().splitlines()]
-        unit = next(c for c in commands if c['args'][:2] == ['run', 'pytest'])
+        unit = next(c for c in commands if c["args"][:2] == ["run", "pytest"])
         args = [
-            expanded for arg in unit['args'] for expanded in (
-                (REPO_ROOT / "backend" / arg[1:]).read_text().splitlines() if arg.startswith("@") else [arg]
+            expanded
+            for arg in unit["args"]
+            for expanded in (
+                (REPO_ROOT / "backend" / arg[1:]).read_text().splitlines()
+                if arg.startswith("@")
+                else [arg]
             )
         ]
-        assert unit['database'] is None
+        assert unit["database"] is None
         assert args[args.index("-m") + 1] == (
-            "performance" if target == "ci-performance"
-            else "not integration and not performance and not synth" if target == "ci-backend-unit"
+            "performance"
+            if target == "ci-performance"
+            else "not integration and not performance and not synth"
+            if target == "ci-backend-unit"
             else "not integration and not performance"
         )
         if target in {"coverage", "ci-scientific"}:
-            steps = [c['args'] for c in commands]
-            prepare = steps.index(['run', 'python', '-m', 'tests.scientific_regression.report', 'prepare'])
-            verify = steps.index(['run', 'python', '-m', 'tests.scientific_regression.report', 'verify'])
-            integration = next(i for i, args in enumerate(steps) if '--reset' in args)
+            steps = [c["args"] for c in commands]
+            prepare = steps.index(
+                ["run", "python", "-m", "tests.scientific_regression.report", "prepare"]
+            )
+            verify = steps.index(
+                ["run", "python", "-m", "tests.scientific_regression.report", "verify"]
+            )
+            integration = next(i for i, args in enumerate(steps) if "--reset" in args)
             assert prepare < integration < verify
 
 

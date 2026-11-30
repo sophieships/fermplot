@@ -4,8 +4,8 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy.engine import Row
-from sqlalchemy.orm import Session
 from sqlalchemy.orm import Query as OrmQuery
+from sqlalchemy.orm import Session
 
 from app.api.command_routes import run_command
 from app.api.refusals import TEXT, coded_refusal, validation_responses
@@ -17,8 +17,8 @@ from app.core.authorization import (
     workspace_not_found,
 )
 from app.core.commands import require_idempotency_key
-from app.core.quality import requested_quality_filter
 from app.core.listing import Offset
+from app.core.quality import requested_quality_filter
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.kernel.refusals import Refusal, RefusalKind
@@ -38,7 +38,11 @@ from app.services.run_commands import visible_run
 from app.services.run_frame_hours import ELAPSED_HOURS_DISAGREE
 from app.services.sample_commands import (
     create_assay_result as create_assay_result_command,
+)
+from app.services.sample_commands import (
     create_sample as create_sample_command,
+)
+from app.services.sample_commands import (
     visible_sample,
 )
 from app.services.unit_resolution import AssayUnitIncompatibleError
@@ -56,7 +60,8 @@ HOURS_DISAGREE = coded_refusal(
 
 def _after_id_without_cursor() -> Refusal:
     return Refusal(
-        RefusalKind.INVALID, "after_id_requires_cursor",
+        RefusalKind.INVALID,
+        "after_id_requires_cursor",
         message="after_id requires cursor pagination",
     )
 

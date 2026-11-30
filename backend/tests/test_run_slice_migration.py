@@ -54,8 +54,13 @@ def _seed(connection, *, run_status: str = "completed"):
                 "VALUES (:job_id, :source_id, :row_index, 'OD 600', :row_index, :value, :condition) "
                 "RETURNING id"
             ),
-            {"job_id": job_id, "source_id": source_id, "row_index": row_index,
-             "value": value, "condition": condition},
+            {
+                "job_id": job_id,
+                "source_id": source_id,
+                "row_index": row_index,
+                "value": value,
+                "condition": condition,
+            },
         ).scalar_one()
         normalized[row_index] = connection.execute(
             text(
@@ -64,8 +69,15 @@ def _seed(connection, *, run_status: str = "completed"):
                 "VALUES (:raw_id, :job_id, :source_id, :metric_id, :row_index, :value, :condition) "
                 "RETURNING id"
             ),
-            {"raw_id": raw_id, "job_id": job_id, "source_id": source_id, "metric_id": metric_id,
-             "row_index": row_index, "value": value, "condition": condition},
+            {
+                "raw_id": raw_id,
+                "job_id": job_id,
+                "source_id": source_id,
+                "metric_id": metric_id,
+                "row_index": row_index,
+                "value": value,
+                "condition": condition,
+            },
         ).scalar_one()
     # time_hours: (curated value, lineage)
     curated = {
@@ -83,8 +95,15 @@ def _seed(connection, *, run_status: str = "completed"):
                 "VALUES (:id, :workspace_id, :run_id, :metric_id, 1, :hours, :value, 'good', "
                 ":lineage)"
             ),
-            {"id": uuid4(), "workspace_id": workspace_id, "run_id": run_id,
-             "metric_id": metric_id, "hours": hours, "value": value, "lineage": lineage},
+            {
+                "id": uuid4(),
+                "workspace_id": workspace_id,
+                "run_id": run_id,
+                "metric_id": metric_id,
+                "hours": hours,
+                "value": value,
+                "lineage": lineage,
+            },
         )
     return run_id
 

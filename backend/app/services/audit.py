@@ -18,6 +18,8 @@ from app.models.domain import AuditAction, AuditIdempotencyKey, AuditLog, Target
 from app.services.audit_context import (
     AuditContext,
     is_audit_strict,
+)
+from app.services.audit_context import (
     resolve_audit_actor_name as resolve_audit_actor_name,
 )
 
@@ -119,9 +121,7 @@ def _add_audit_log_row(db: Session, values: dict[str, Any]) -> Any:
             reservation = (
                 postgresql_insert(AuditIdempotencyKey)
                 .values(idempotency_key=idempotency_key)
-                .on_conflict_do_nothing(
-                    index_elements=[AuditIdempotencyKey.idempotency_key]
-                )
+                .on_conflict_do_nothing(index_elements=[AuditIdempotencyKey.idempotency_key])
                 .returning(AuditIdempotencyKey.idempotency_key)
             )
             result = execute(reservation)

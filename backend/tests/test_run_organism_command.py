@@ -47,9 +47,7 @@ def _deactivate(code: str) -> None:
 def _declare(run_id, organism_code: str | None, strain: str | None) -> None:
     with SessionLocal() as db:
         db.execute(
-            update(Run)
-            .where(Run.id == run_id)
-            .values(organism_code=organism_code, strain=strain)
+            update(Run).where(Run.id == run_id).values(organism_code=organism_code, strain=strain)
         )
         db.commit()
 

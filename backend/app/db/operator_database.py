@@ -59,10 +59,7 @@ def inventory(database_url: str) -> dict[str, object]:
             ORDER BY relname
             """
         )
-        tables = {
-            table_name: estimated_rows
-            for table_name, estimated_rows in cursor.fetchall()
-        }
+        tables = {table_name: estimated_rows for table_name, estimated_rows in cursor.fetchall()}
     return {
         "database": database,
         "role": role,
@@ -73,7 +70,9 @@ def inventory(database_url: str) -> dict[str, object]:
 
 
 def worker_diagnostics(
-    database_url: str, *, warning_seconds: float = 1800,
+    database_url: str,
+    *,
+    warning_seconds: float = 1800,
 ) -> dict[str, object]:
     """Report expired leases, old worker transactions and blocked audit inserts."""
     if not math.isfinite(warning_seconds) or warning_seconds <= 0:
@@ -214,9 +213,8 @@ def _connection_inventory(
     )
     total, active, idle, idle_in_transaction = cast(tuple[int, int, int, int], cursor.fetchone())
     per_process_ceiling = pool_size + pool_max_overflow
-    projected_app_ceiling = (
-        api_processes * per_process_ceiling
-        + worker_processes * (per_process_ceiling + WORKER_LISTENER_CONNECTIONS)
+    projected_app_ceiling = api_processes * per_process_ceiling + worker_processes * (
+        per_process_ceiling + WORKER_LISTENER_CONNECTIONS
     )
     return {
         "observed": {
@@ -234,9 +232,7 @@ def _connection_inventory(
             "listener_connections_per_worker": WORKER_LISTENER_CONNECTIONS,
             "projected_app_connection_ceiling": projected_app_ceiling,
             "server_max_connections": server_max_connections,
-            "server_headroom_after_projection": (
-                server_max_connections - projected_app_ceiling
-            ),
+            "server_headroom_after_projection": (server_max_connections - projected_app_ceiling),
         },
     }
 
@@ -299,10 +295,7 @@ def _relation_inventory(cursor: psycopg.Cursor[TupleRow]) -> list[dict[str, obje
 def _add_exact_measurement_counts(
     cursor: psycopg.Cursor[TupleRow], relations: list[dict[str, object]]
 ) -> None:
-    by_name = {
-        (relation["schema"], relation["table"]): relation
-        for relation in relations
-    }
+    by_name = {(relation["schema"], relation["table"]): relation for relation in relations}
     for table_name in MEASUREMENT_LAYER_TABLES:
         relation = by_name.get(("public", table_name))
         if relation is None:
@@ -371,9 +364,7 @@ def _dataset_inventory(
             "rows": row_count,
             "row_count_kind": relation["row_count_kind"],
             "total_bytes": total_bytes,
-            "allocated_bytes_per_row": (
-                round(total_bytes / row_count, 2) if row_count else None
-            ),
+            "allocated_bytes_per_row": (round(total_bytes / row_count, 2) if row_count else None),
         }
     return {
         "workspace_count": workspace_count,
@@ -483,9 +474,7 @@ def backup(
         raise
     if completed.returncode != 0:
         partial.unlink(missing_ok=True)
-        raise OperatorDatabaseError(
-            f"pg_dump failed with exit code {completed.returncode}"
-        )
+        raise OperatorDatabaseError(f"pg_dump failed with exit code {completed.returncode}")
     partial.replace(target)
     return target
 
@@ -565,7 +554,8 @@ def main() -> int:
     baseline_parser.add_argument("--pool-size", type=int, default=10)
     baseline_parser.add_argument("--pool-max-overflow", type=int, default=20)
     worker_parser = subparsers.add_parser(
-        "worker-diagnostics", help="report worker liveness and audit contention without writes",
+        "worker-diagnostics",
+        help="report worker liveness and audit contention without writes",
     )
     worker_parser.add_argument("--warning-seconds", type=float, default=1800)
     backup_parser = subparsers.add_parser("backup", help="write a custom-format pg_dump")
@@ -577,9 +567,16 @@ def main() -> int:
         if args.action == "inventory":
             print(json.dumps(inventory(database_url), indent=2, sort_keys=True))
         elif args.action == "worker-diagnostics":
-            print(json.dumps(worker_diagnostics(
-                database_url, warning_seconds=args.warning_seconds,
-            ), indent=2, sort_keys=True))
+            print(
+                json.dumps(
+                    worker_diagnostics(
+                        database_url,
+                        warning_seconds=args.warning_seconds,
+                    ),
+                    indent=2,
+                    sort_keys=True,
+                )
+            )
         elif args.action == "performance-baseline":
             print(
                 json.dumps(

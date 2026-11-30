@@ -36,7 +36,10 @@ def remap_env(requires_postgres, client, monkeypatch, tmp_path):
     api_key = prepare_ingest_env(monkeypatch, tmp_path)
     run_id = create_run("Queued remap")
     detail = ingest(
-        client, api_key, "queued-remap.csv", "Time (h),Glucose (g/L),pH\n0,13.0,7.0\n2,15.0,6.8\n",
+        client,
+        api_key,
+        "queued-remap.csv",
+        "Time (h),Glucose (g/L),pH\n0,13.0,7.0\n2,15.0,6.8\n",
         run_id,
     )
     source_id = detail["data_source_id"]
@@ -51,9 +54,13 @@ def remap_env(requires_postgres, client, monkeypatch, tmp_path):
 
 def _state(env) -> dict:
     with SessionLocal() as db:
-        mapping = db.query(MetricMapping).filter(
-            MetricMapping.data_source_id == env.source_id, MetricMapping.column_name == "pH"
-        ).one()
+        mapping = (
+            db.query(MetricMapping)
+            .filter(
+                MetricMapping.data_source_id == env.source_id, MetricMapping.column_name == "pH"
+            )
+            .one()
+        )
         return {
             "metric": db.get(MeasurementType, mapping.measurement_type_id).code,
             "confirmed": mapping.is_confirmed,
@@ -62,7 +69,8 @@ def _state(env) -> dict:
             ),
             "revision": db.get(Run, env.run_id).data_revision,
             "rows": sorted(
-                str(row.id) for row in db.query(Measurement).filter(Measurement.run_id == env.run_id)
+                str(row.id)
+                for row in db.query(Measurement).filter(Measurement.run_id == env.run_id)
             ),
         }
 
@@ -134,7 +142,10 @@ def test_a_remap_and_its_reversal_change_nothing_until_the_worker_applies_each_o
     reversed_state = _state(env)
     assert reverse_job["status"] == "completed"
     assert reversed_state["metric"] == "ph"
-    assert reversed_state["actions"] == [("remap_metric", "reversed"), ("reverse_action", "applied")]
+    assert reversed_state["actions"] == [
+        ("remap_metric", "reversed"),
+        ("reverse_action", "applied"),
+    ]
     assert reversed_state["revision"] == applied["revision"] + 1
     assert int(reverse_job["result"]["data_revision"]) == reversed_state["revision"]
     with SessionLocal() as db:
@@ -188,7 +199,9 @@ def test_a_repeated_remap_key_answers_one_receipt_and_one_job(remap_env):
         return env.client.post(env.remap_path, json=body, headers=headers)
 
     with ThreadPoolExecutor(max_workers=2) as pool:
-        first, second = [future.result(timeout=20) for future in (pool.submit(post), pool.submit(post))]
+        first, second = [
+            future.result(timeout=20) for future in (pool.submit(post), pool.submit(post))
+        ]
     _run_worker()
     late = post()
     reused = post({**REMAP, "reason": "Different intent"})
@@ -196,7 +209,9 @@ def test_a_repeated_remap_key_answers_one_receipt_and_one_job(remap_env):
     assert first.json() == second.json() == late.json()
     assert {first.status_code, second.status_code, late.status_code} == {202}
     assert sorted(r.headers.get(REPLAYED_HEADER, "") for r in (first, second, late)) == [
-        "", "true", "true"
+        "",
+        "true",
+        "true",
     ]
     assert reused.status_code == 409, reused.text
     assert reused.json()["detail"]["code"] == "idempotency_key_mismatch"
@@ -228,7 +243,8 @@ def test_a_remap_or_reversal_is_refused_while_the_source_has_active_work(remap_e
         assert response.status_code == 409, response.text
         detail = response.json()["detail"]
         assert (detail["code"], detail["job_id"]) == (
-            "ingestion_already_active", reprocess.json()["id"]
+            "ingestion_already_active",
+            reprocess.json()["id"],
         )
     assert _counts(env) == counts
 
@@ -251,9 +267,15 @@ def _fault(monkeypatch, failure_point: str, mapping_id: UUID) -> None:
         monkeypatch.setattr(IngestionPipeline, "reprocess", fail_reprocess)
 
 
-@pytest.mark.parametrize("operation,failure_point", [
-    ("remap", "runtime"), ("remap", "handler_sql"), ("remap", "worker_sql"), ("reverse", "runtime"),
-])
+@pytest.mark.parametrize(
+    "operation,failure_point",
+    [
+        ("remap", "runtime"),
+        ("remap", "handler_sql"),
+        ("remap", "worker_sql"),
+        ("reverse", "runtime"),
+    ],
+)
 def test_a_failed_remap_is_dead_lettered_once_and_never_applied(
     remap_env, monkeypatch, operation, failure_point
 ):
@@ -265,9 +287,13 @@ def test_a_failed_remap_is_dead_lettered_once_and_never_applied(
         body, failed_type = {"reason": "Restore the pH mapping"}, "reverse_action"
     before = _state(env)
     with SessionLocal() as db:
-        mapping_id = db.query(MetricMapping.id).filter(
-            MetricMapping.data_source_id == env.source_id, MetricMapping.column_name == "pH"
-        ).scalar()
+        mapping_id = (
+            db.query(MetricMapping.id)
+            .filter(
+                MetricMapping.data_source_id == env.source_id, MetricMapping.column_name == "pH"
+            )
+            .scalar()
+        )
     headers = keyed(env.headers)
     remap = env.client.post(path, json=body, headers=headers)
     job_id = _accepted(remap)
@@ -279,7 +305,8 @@ def test_a_failed_remap_is_dead_lettered_once_and_never_applied(
     with SessionLocal() as db:
         polls = iter([False, False, True])
         IngestionWorker(db, heartbeat_session_factory=None).run_until_stopped(
-            lambda: next(polls), poll_seconds=0.01,
+            lambda: next(polls),
+            poll_seconds=0.01,
         )
 
     job = _job(env, remap)
@@ -296,7 +323,8 @@ def test_a_failed_remap_is_dead_lettered_once_and_never_applied(
     failed = [item for item in actions.json()["actions"] if item["status"] == "failed"]
     assert [item["id"] for item in failed] == [job["curation_action_id"]] * in_savepoint
     assert _state(env) == {
-        **before, "actions": sorted(before["actions"] + [(failed_type, "failed")] * in_savepoint)
+        **before,
+        "actions": sorted(before["actions"] + [(failed_type, "failed")] * in_savepoint),
     }
     assert retry.status_code == 409, retry.text
     assert retry.json()["detail"]["code"] == "ingestion_not_retryable"
@@ -313,9 +341,9 @@ def test_a_failed_remap_is_dead_lettered_once_and_never_applied(
         if in_savepoint:
             action = db.get(CurationAction, UUID(job["curation_action_id"]))
             assert "/srv/fermplot" not in str(action.after_state)
-        failed_audit = db.query(AuditLog).filter(
-            AuditLog.idempotency_key == f"{job_id}:1:failed"
-        ).count()
+        failed_audit = (
+            db.query(AuditLog).filter(AuditLog.idempotency_key == f"{job_id}:1:failed").count()
+        )
         assert failed_audit == (0 if in_savepoint else 1)
 
 
@@ -337,7 +365,9 @@ def test_a_remap_dead_lettered_by_lease_expiry_cannot_be_retried(remap_env):
     retry = env.client.post(f"/api/ingestions/{job_id}/retry", headers=keyed(env.headers))
 
     assert (job["status"], job["error_code"], job["retry_allowed"]) == (
-        "dead_letter", "attempt_lease_expired", False
+        "dead_letter",
+        "attempt_lease_expired",
+        False,
     )
     assert retry.status_code == 409, retry.text
     assert retry.json()["detail"]["code"] == "ingestion_not_retryable"

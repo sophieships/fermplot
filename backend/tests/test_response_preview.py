@@ -38,30 +38,33 @@ from app.workers import job_queue, preview_control
 from app.workers.job_loop import JobReaper
 from app.workers.job_queue import JobRefused, transact
 from app.workers.preview_control import storage_refusal_code
-
 from tests.preview_fixtures import (
-    HOUR,
     _CLAIM_TIMES,
-    _admissions,
-    _fail,
     _STORE_PAYLOAD,
+    HOUR,
+    _admissions,
     _admit,
     _age_admissions,
     _claim_with_backend,
     _consume,
     _consume_on_first_poll,
+    _fail,
     _on_first_poll,
     _only_preview,
     _post,
     _rows,
     claim_preview,
     preview_job,
-    previewable as previewable,
     publish_undecodable,
+)
+from tests.preview_fixtures import (
+    previewable as previewable,
+)
+from tests.preview_fixtures import (
     unanswered_budget as unanswered_budget,
 )
-from tests.response_fixtures import _spec, responses as responses
-
+from tests.response_fixtures import _spec
+from tests.response_fixtures import responses as responses
 
 SPEC = {
     "input": {"metric_id": str(uuid4()), "source_kind": "measurements"},
@@ -79,7 +82,6 @@ DOMAIN_TABLES = (
     ScientificBlob,
     ScientificStorageReservation,
 )
-
 
 
 def test_a_preview_can_never_report_itself_as_committed_or_carry_extra_identities():
@@ -129,8 +131,12 @@ def test_a_preview_can_never_report_itself_as_committed_or_carry_extra_identitie
                 "outcome": Outcome.VALUE,
                 "value": 1.0,
                 "accounting": {
-                    "quality_excluded": 0, "missing_value": 0, "untimed": 0,
-                    "outside_window": 0, "non_finite": 0, "included": 1,
+                    "quality_excluded": 0,
+                    "missing_value": 0,
+                    "untimed": 0,
+                    "outside_window": 0,
+                    "non_finite": 0,
+                    "included": 1,
                 },
                 "origin_ids": (),
                 "evaluator_version": 1,
@@ -256,7 +262,8 @@ def test_a_dimensionless_specification_is_refused_before_admission(previewable):
     refused = _post(previewable, spec=dimensionless)
     assert refused.status_code == 422, refused.text
     assert refused.json()["detail"] == {
-        "code": "dimensionless_unsupported", "pointer": "/spec/output/dimensionless",
+        "code": "dimensionless_unsupported",
+        "pointer": "/spec/output/dimensionless",
     }
     assert refused.headers["Cache-Control"] == "private, no-store"
     assert _rows(previewable.engine, Job) == 0
@@ -287,9 +294,7 @@ def test_an_oversized_request_is_refused_before_it_is_parsed(previewable):
     spec = _spec(previewable.catalogue)
     spec["input"]["acquisition_selection"] = {
         "policy": "explicit_per_run:v1",
-        "bindings": [
-            {"run_id": str(uuid4()), "acquisition_id": str(uuid4())} for _ in range(1000)
-        ],
+        "bindings": [{"run_id": str(uuid4()), "acquisition_id": str(uuid4())} for _ in range(1000)],
     }
     response = _post(previewable, spec=spec)
     assert response.status_code == 413
@@ -317,9 +322,10 @@ def test_a_preview_runs_once_inside_ten_seconds(previewable):
     (admission,) = _admissions(previewable.engine)
     assert preview.deadline_at - admission.admitted_at == timedelta(seconds=10)
     assert claim.wall_deadline_at - claim.claimed_at == timedelta(seconds=10)
-    assert transact(
-        previewable.engine, lambda db: job_queue.release(db, claim, "lease_expired")
-    ) == "failed"
+    assert (
+        transact(previewable.engine, lambda db: job_queue.release(db, claim, "lease_expired"))
+        == "failed"
+    )
     assert claim_preview(previewable.engine) is None
     with Session(previewable.engine) as db:
         assert service.preview_outcome(db, claim.workspace_id, job_id) == (
@@ -346,9 +352,7 @@ def test_a_preview_claimed_after_its_callers_deadline_refuses_at_once(
 
 
 @pytest.mark.integration
-def test_the_sweep_deletes_ended_previews_and_keeps_one_with_a_backend(
-    previewable, backdate_row
-):
+def test_the_sweep_deletes_ended_previews_and_keeps_one_with_a_backend(previewable, backdate_row):
     engine = previewable.engine
     _admit(previewable, 2)
     (held,) = _claim_with_backend(engine, limit=1)

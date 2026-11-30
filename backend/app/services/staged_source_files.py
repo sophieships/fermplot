@@ -109,9 +109,7 @@ def matching_revision(
     )
 
 
-def _listed(
-    db: Session, workspace_id: UUID, revision_id: UUID | None
-) -> list[ColumnElement[bool]]:
+def _listed(db: Session, workspace_id: UUID, revision_id: UUID | None) -> list[ColumnElement[bool]]:
     """Return the filter of the workspace's unexpired staged files, those a revision takes if named.
 
     Raises:

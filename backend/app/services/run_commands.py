@@ -14,8 +14,8 @@ from app.schemas.runs import ProcessPhaseCreate, ProcessPhaseUpdate, RunEventCre
 from app.services.audit import stage_required_audit
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.run_data_revisions import bump_run_data_revisions
-from app.services.run_status_moves import move_run_status
 from app.services.run_frame_hours import hours_on_origin
+from app.services.run_status_moves import move_run_status
 from app.services.run_temporal_boundaries import declare_run_origin
 
 # Fields the server sets in response to a patched one, which the patch schema
@@ -253,9 +253,7 @@ class InvalidProcessPhase(Refusal):
     """A process phase names an event of another run or an interval it cannot have."""
 
     def __init__(self, message: str) -> None:
-        super().__init__(
-            RefusalKind.INVALID, INVALID_PROCESS_PHASE, message=message
-        )
+        super().__init__(RefusalKind.INVALID, INVALID_PROCESS_PHASE, message=message)
 
 
 def process_phase_or_404(db: Session, run_id: UUID, phase_id: UUID) -> ProcessPhase:

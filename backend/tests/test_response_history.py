@@ -41,8 +41,11 @@ def history_fixture(scalar_fixture, guarded_database, monkeypatch, api_client):
     fixture = scalar_fixture
     monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
     client = api_client(principal=fixture.actor)
-    created = client.post("/api/experiments", headers={"Idempotency-Key": str(uuid4())},
-                          json={"name": "Refresh history", "experiment_type": "optimization"})
+    created = client.post(
+        "/api/experiments",
+        headers={"Idempotency-Key": str(uuid4())},
+        json={"name": "Refresh history", "experiment_type": "optimization"},
+    )
     assert created.status_code == 201, created.text
     experiment_id = UUID(created.json()["result"]["id"])
     with Session(fixture.engine) as db:
@@ -51,15 +54,26 @@ def history_fixture(scalar_fixture, guarded_database, monkeypatch, api_client):
         db.commit()
     spec = fixture.spec.model_dump(mode="json")
     spec["calculation"]["method"] = "max:v1"
-    written = _put_responses(client, experiment_id, {"responses": [
-        {"label": "Peak", "position": 1, "is_primary": True, "spec": spec},
-    ]})
+    written = _put_responses(
+        client,
+        experiment_id,
+        {
+            "responses": [
+                {"label": "Peak", "position": 1, "is_primary": True, "spec": spec},
+            ]
+        },
+    )
     assert written.status_code == 200, written.text
     definition = _versions(client, experiment_id)["Peak"]
     yield SimpleNamespace(
-        client=client, engine=fixture.engine, actor=fixture.actor, root=fixture.root,
-        database_url=guarded_database.database_url, experiment_id=experiment_id,
-        run_id=fixture.run_id, response_id=definition["id"],
+        client=client,
+        engine=fixture.engine,
+        actor=fixture.actor,
+        root=fixture.root,
+        database_url=guarded_database.database_url,
+        experiment_id=experiment_id,
+        run_id=fixture.run_id,
+        response_id=definition["id"],
         version_id=definition["active_spec"]["id"],
     )
 
@@ -68,9 +82,15 @@ def _admit(fixture, *, manual=False, retry=False):
     operation = "recompute" if manual else "refresh"
     response = fixture.client.post(
         f"/api/experiments/{fixture.experiment_id}/responses/{operation}",
-        headers={"Idempotency-Key": str(uuid4()), "If-Match": _etag(fixture.client, fixture.experiment_id)},
-        json={"run_ids": [str(fixture.run_id)], "spec_version_ids": [fixture.version_id],
-              **({"retry_failed": retry} if not manual else {})},
+        headers={
+            "Idempotency-Key": str(uuid4()),
+            "If-Match": _etag(fixture.client, fixture.experiment_id),
+        },
+        json={
+            "run_ids": [str(fixture.run_id)],
+            "spec_version_ids": [fixture.version_id],
+            **({"retry_failed": retry} if not manual else {}),
+        },
     )
     assert response.status_code == 202, response.text
     return response
@@ -105,9 +125,12 @@ def test_history_retains_old_results_and_detects_changed_inputs_with_equal_scala
     assert before["science"]["input_evidence"]["observation_count"] == 4
     assert len(before["science"]["units"]) == 1
     with Session(fixture.engine) as db:
-        measurement = db.scalar(select(Measurement).where(
-            Measurement.run_id == fixture.run_id, Measurement.time_hours == 0,
-        ))
+        measurement = db.scalar(
+            select(Measurement).where(
+                Measurement.run_id == fixture.run_id,
+                Measurement.time_hours == 0,
+            )
+        )
         measurement.value_numeric = 2.0
         normalized = db.get(MeasurementNormalized, measurement.normalized_measurement_id)
         normalized.value_numeric = 2.0
@@ -123,15 +146,22 @@ def test_history_retains_old_results_and_detects_changed_inputs_with_equal_scala
     assert after["science"]["scalar"] == before["science"]["scalar"]
     compared = fixture.client.get(
         f"/api/experiments/{fixture.experiment_id}/responses/{fixture.response_id}/diff",
-        params={"run_id": str(fixture.run_id), "from_execution_id": before["analysis_run_id"],
-                "to_execution_id": after["analysis_run_id"]},
+        params={
+            "run_id": str(fixture.run_id),
+            "from_execution_id": before["analysis_run_id"],
+            "to_execution_id": after["analysis_run_id"],
+        },
     )
     assert compared.status_code == 200, compared.text
     assert compared.json()["scientific_changed"]
     assert {item["path"] for item in compared.json()["scientific_changes"]} == {
         "/science/input_evidence/digest",
     }
-    assert compared.headers["cache-control"] == first_read.headers["cache-control"] == "private, no-store"
+    assert (
+        compared.headers["cache-control"]
+        == first_read.headers["cache-control"]
+        == "private, no-store"
+    )
     assert _history(fixture, limit=1, offset=1).json()["entries"] == [page["entries"][1]]
     frozen_pointer = after["analysis_run_id"]
     _admit(fixture, manual=True)
@@ -164,8 +194,11 @@ def test_the_published_entry_is_stale_for_the_reasons_the_matrix_gives(history_f
     assert older["publication"] is None
     compared = fixture.client.get(
         f"/api/experiments/{fixture.experiment_id}/responses/{fixture.response_id}/diff",
-        params={"run_id": str(fixture.run_id), "from_execution_id": older["analysis_run_id"],
-                "to_execution_id": newer["analysis_run_id"]},
+        params={
+            "run_id": str(fixture.run_id),
+            "from_execution_id": older["analysis_run_id"],
+            "to_execution_id": newer["analysis_run_id"],
+        },
     ).json()
     assert compared["before"] == older and compared["after"] == newer
 
@@ -183,8 +216,11 @@ def test_history_names_the_release_that_computed_each_execution(history_fixture,
     assert (newer["metadata"]["release"], older["metadata"]["release"]) == ("sha-test", None)
     compared = fixture.client.get(
         f"/api/experiments/{fixture.experiment_id}/responses/{fixture.response_id}/diff",
-        params={"run_id": str(fixture.run_id), "from_execution_id": older["analysis_run_id"],
-                "to_execution_id": newer["analysis_run_id"]},
+        params={
+            "run_id": str(fixture.run_id),
+            "from_execution_id": older["analysis_run_id"],
+            "to_execution_id": newer["analysis_run_id"],
+        },
     ).json()
     assert not compared["scientific_changed"]
     assert [item["path"] for item in compared["metadata_changes"]] == ["/metadata/release"]
@@ -197,7 +233,8 @@ def test_history_names_the_release_that_computed_each_execution(history_fixture,
 
 @pytest.mark.integration
 def test_a_manifest_retained_under_the_earlier_plan_identity_still_reads(
-    history_fixture, monkeypatch,
+    history_fixture,
+    monkeypatch,
 ):
     fixture = history_fixture
     _admit(fixture)
@@ -223,7 +260,8 @@ def test_a_manifest_retained_under_the_earlier_plan_identity_still_reads(
 
 @pytest.mark.integration
 def test_resolver_only_refresh_preserves_science_and_history_is_bounded_and_readonly(
-    history_fixture, monkeypatch,
+    history_fixture,
+    monkeypatch,
 ):
     fixture = history_fixture
     _admit(fixture)
@@ -240,22 +278,31 @@ def test_resolver_only_refresh_preserves_science_and_history_is_bounded_and_read
 
     def no_input_scans(_connection, _cursor, statement, *_args):
         sql = statement.lower()
-        assert not any(f"from {table}" in sql or f"join {table}" in sql
-                       for table in ("measurements", "measurements_normalized", "measurements_raw"))
+        assert not any(
+            f"from {table}" in sql or f"join {table}" in sql
+            for table in ("measurements", "measurements_normalized", "measurements_raw")
+        )
 
     from app.db import database
+
     event.listen(database.engine, "before_cursor_execute", no_input_scans)
     try:
         assert _history(fixture).status_code == 200
         hidden = fixture.client.get(
             f"/api/experiments/{fixture.experiment_id}/responses/{fixture.response_id}/diff",
-            params={"run_id": str(fixture.run_id), "from_execution_id": before["analysis_run_id"],
-                    "to_execution_id": str(uuid4())},
+            params={
+                "run_id": str(fixture.run_id),
+                "from_execution_id": before["analysis_run_id"],
+                "to_execution_id": str(uuid4()),
+            },
         )
         assert hidden.status_code == 404 and hidden.json()["detail"]["code"] == "not_found"
         monkeypatch.setattr(response_history, "HISTORY_BYTES", 1)
         refused = _history(fixture)
-        assert refused.status_code == 413 and refused.json()["detail"]["code"] == "response_history_too_large"
+        assert (
+            refused.status_code == 413
+            and refused.json()["detail"]["code"] == "response_history_too_large"
+        )
     finally:
         event.remove(database.engine, "before_cursor_execute", no_input_scans)
     with Session(fixture.engine) as db:
@@ -264,9 +311,13 @@ def test_resolver_only_refresh_preserves_science_and_history_is_bounded_and_read
 
 
 @pytest.mark.integration
-def test_newer_success_wins_out_of_order_and_completion_keeps_frozen_pins(history_fixture, monkeypatch):
+def test_newer_success_wins_out_of_order_and_completion_keeps_frozen_pins(
+    history_fixture, monkeypatch
+):
     fixture = history_fixture
-    assert _transition(fixture.client, fixture.experiment_id, {"action": "start"}).status_code == 200
+    assert (
+        _transition(fixture.client, fixture.experiment_id, {"action": "start"}).status_code == 200
+    )
     _admit(fixture)
     older = claim_response(fixture.engine)
     assert older is not None
@@ -283,18 +334,28 @@ def test_newer_success_wins_out_of_order_and_completion_keeps_frozen_pins(histor
     with Session(fixture.engine) as db:
         db.execute(text("CREATE TEMP TABLE jobs (id uuid, enqueue_order bigint)"))
         with pytest.raises(IntegrityError, match="older admission"):
-            db.execute(text("""UPDATE public.experiment_response_results SET
+            db.execute(
+                text("""UPDATE public.experiment_response_results SET
                 job_id=:job, analysis_run_id=:execution, analysis_result_id=:result,
-                input_manifest_id=:manifest WHERE run_id=:run"""), {
-                    "job": older.job_id, "execution": entries[1]["analysis_run_id"],
-                    "result": entries[1]["analysis_result_id"], "manifest": entries[1]["input_manifest_id"],
+                input_manifest_id=:manifest WHERE run_id=:run"""),
+                {
+                    "job": older.job_id,
+                    "execution": entries[1]["analysis_run_id"],
+                    "result": entries[1]["analysis_result_id"],
+                    "manifest": entries[1]["input_manifest_id"],
                     "run": fixture.run_id,
-                })
+                },
+            )
         db.rollback()
     _admit(fixture, manual=True)
-    completed = _transition(fixture.client, fixture.experiment_id, {
-        "action": "complete", "conclusion": "Freeze the reviewed peak.",
-    })
+    completed = _transition(
+        fixture.client,
+        fixture.experiment_id,
+        {
+            "action": "complete",
+            "conclusion": "Freeze the reviewed peak.",
+        },
+    )
     assert completed.status_code == 200, completed.text
     root = f"/api/experiments/{fixture.experiment_id}/completion-snapshots"
     snapshot_id = fixture.client.get(root).json()["snapshots"][0]["id"]
@@ -308,7 +369,10 @@ def test_newer_success_wins_out_of_order_and_completion_keeps_frozen_pins(histor
     assert current == [entries[0]]
     refused = fixture.client.post(
         f"/api/experiments/{fixture.experiment_id}/responses/refresh",
-        headers={"Idempotency-Key": str(uuid4()), "If-Match": _etag(fixture.client, fixture.experiment_id)},
+        headers={
+            "Idempotency-Key": str(uuid4()),
+            "If-Match": _etag(fixture.client, fixture.experiment_id),
+        },
         json={"run_ids": [str(fixture.run_id)], "spec_version_ids": [fixture.version_id]},
     )
     assert refused.status_code == 409

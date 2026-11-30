@@ -13,7 +13,8 @@ from app.db.seeds.runner import seed_development
 from app.main import app
 from app.models.domain import User
 from app.schemas.auth import Principal
-from tests.factories.access_requests import admin as admin, mail as mail
+from tests.factories.access_requests import admin as admin
+from tests.factories.access_requests import mail as mail
 from tests.factories.platform_admins import commit_platform_admin
 from tests.factories.users import (
     EACH_WRITE,
@@ -34,7 +35,11 @@ from tests.platform_route_support import (
     revocation,
 )
 
-pytestmark = [pytest.mark.integration, pytest.mark.core, pytest.mark.usefixtures("jwt_session_mode")]
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.core,
+    pytest.mark.usefixtures("jwt_session_mode"),
+]
 
 
 def _refused_after_losing(api_client, actor: Principal, write: str, kind: str):
@@ -66,7 +71,9 @@ def test_user_admin_write_is_refused_when_platform_authority_is_removed_before_c
 
 
 @EACH_WRITE
-@pytest.mark.parametrize("kind, expected", [("key_rotated", REVOKED), ("grant_removed", ADMIN_REQUIRED)])
+@pytest.mark.parametrize(
+    "kind, expected", [("key_rotated", REVOKED), ("grant_removed", ADMIN_REQUIRED)]
+)
 def test_service_principal_admin_write_is_refused_when_its_key_or_grant_changes(
     requires_postgres, api_client, mail, write, kind, expected
 ):
@@ -77,14 +84,20 @@ def test_service_principal_admin_write_is_refused_when_its_key_or_grant_changes(
 
 
 @EACH_WRITE
-def test_a_service_principal_with_the_admin_grant_can_write(requires_postgres, api_client, mail, write):
-    response = WRITES[write](api_client(principal=commit_platform_admin("Platform Service")), commit_targets())
+def test_a_service_principal_with_the_admin_grant_can_write(
+    requires_postgres, api_client, mail, write
+):
+    response = WRITES[write](
+        api_client(principal=commit_platform_admin("Platform Service")), commit_targets()
+    )
 
     assert response.status_code in (200, 201), response.text
 
 
 @pytest.mark.parametrize(
-    "kind", ["deactivated", "session_revoked", "grant_removed"], ids=["identity", "session", "grant"]
+    "kind",
+    ["deactivated", "session_revoked", "grant_removed"],
+    ids=["identity", "session", "grant"],
 )
 def test_user_admin_write_holds_platform_authority_until_commit(
     api_client, admin, monkeypatch, kind

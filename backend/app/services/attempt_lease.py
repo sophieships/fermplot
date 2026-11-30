@@ -109,20 +109,22 @@ class AttemptProgress:
         db = self._session_factory()
         try:
             bound_lease_session(db)
-            updated = affected_rows(db.execute(
-                update(IngestionJob)
-                .where(
-                    IngestionJob.id == self._lease.job_id,
-                    IngestionJob.status == IngestionJobStatus.RUNNING,
-                    *_lease_fences(self._lease, require_unexpired=False),
+            updated = affected_rows(
+                db.execute(
+                    update(IngestionJob)
+                    .where(
+                        IngestionJob.id == self._lease.job_id,
+                        IngestionJob.status == IngestionJobStatus.RUNNING,
+                        *_lease_fences(self._lease, require_unexpired=False),
+                    )
+                    .values(
+                        current_step=job.current_step,
+                        step_details=job.step_details,
+                        started_at=job.started_at,
+                        updated_at=statement_time(),
+                    )
                 )
-                .values(
-                    current_step=job.current_step,
-                    step_details=job.step_details,
-                    started_at=job.started_at,
-                    updated_at=statement_time(),
-                )
-            ))
+            )
             db.commit()
         finally:
             db.close()

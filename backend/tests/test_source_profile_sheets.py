@@ -10,7 +10,8 @@ from sqlalchemy.orm import Session
 from app.models.domain import Measurement, MeasurementChannel, StagedSourceFileLayout
 from tests.layout_profile_fixtures import HOURS, SERIES_KEY, document, value
 from tests.planning_fixtures import planning as planning
-from tests.source_file_split_fixtures import _drain, _split, splitting as splitting
+from tests.source_file_split_fixtures import _drain, _split
+from tests.source_file_split_fixtures import splitting as splitting
 from tests.unit_resolution_support import keyed
 from tests.upload_fixtures import _approved_revision, _stage
 from tests.workbook_fixtures import Cell, Sheet, workbook

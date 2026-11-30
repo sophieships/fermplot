@@ -54,7 +54,10 @@ def _seed(connection):
 
 def _statuses(engine, table):
     with engine.connect() as connection:
-        return {row.id: row.status for row in connection.execute(text(f"SELECT id, status FROM {table}"))}
+        return {
+            row.id: row.status
+            for row in connection.execute(text(f"SELECT id, status FROM {table}"))
+        }
 
 
 def test_stored_statuses_survive_and_only_the_upgrade_refuses_an_undeclared_move(guarded_database):

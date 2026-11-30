@@ -226,31 +226,49 @@ def _extend(db, job_id: UUID, points: int) -> None:
         "last_time": last_time,
     }
     point = {"time_hours": _TIME, "value_condition": _CONDITION}
-    _replicate(db, MeasurementRaw, raw, parameters, {
-        **point,
-        "id": _point_id("raw"),
-        "row_index": "g.i",
-        "value_numeric": f"CASE WHEN {_GAP} THEN NULL ELSE {_VALUE} END",
-    })
-    _replicate(db, MeasurementNormalized, normalized, parameters, {
-        **point,
-        "id": _point_id("normalized"),
-        "raw_measurement_id": _point_id("raw"),
-        "value_numeric": f"CASE WHEN {_GAP} THEN NULL ELSE {_VALUE} END",
-        "quality": _QUALITY,
-    })
-    _replicate(db, Measurement, curated, parameters, {
-        **point,
-        "id": _point_id("curated"),
-        "normalized_measurement_id": _point_id("normalized"),
-        "observation_origin": "jsonb_set(t.observation_origin, '{row_index}', to_jsonb(g.i))",
-        "metadata": (
-            "jsonb_set(t.metadata, '{scientific_unit_review,normalized_id}', "
-            f"to_jsonb({_point_id('normalized')}::text))"
-        ),
-        "value_numeric": f"CASE WHEN {_GAP} THEN 'NaN'::float8 ELSE {_VALUE} END",
-        "quality": _QUALITY,
-    })
+    _replicate(
+        db,
+        MeasurementRaw,
+        raw,
+        parameters,
+        {
+            **point,
+            "id": _point_id("raw"),
+            "row_index": "g.i",
+            "value_numeric": f"CASE WHEN {_GAP} THEN NULL ELSE {_VALUE} END",
+        },
+    )
+    _replicate(
+        db,
+        MeasurementNormalized,
+        normalized,
+        parameters,
+        {
+            **point,
+            "id": _point_id("normalized"),
+            "raw_measurement_id": _point_id("raw"),
+            "value_numeric": f"CASE WHEN {_GAP} THEN NULL ELSE {_VALUE} END",
+            "quality": _QUALITY,
+        },
+    )
+    _replicate(
+        db,
+        Measurement,
+        curated,
+        parameters,
+        {
+            **point,
+            "id": _point_id("curated"),
+            "normalized_measurement_id": _point_id("normalized"),
+            "observation_origin": "jsonb_set(t.observation_origin, '{row_index}', to_jsonb(g.i))",
+            "metadata": (
+                "jsonb_set(t.metadata, '{scientific_unit_review,normalized_id}', "
+                f"to_jsonb({_point_id('normalized')}::text))"
+            ),
+            "value_numeric": f"CASE WHEN {_GAP} THEN 'NaN'::float8 ELSE {_VALUE} END",
+            "quality": _QUALITY,
+        },
+    )
 
 
 def _columns(model):

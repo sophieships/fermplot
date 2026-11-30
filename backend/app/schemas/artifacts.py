@@ -132,9 +132,7 @@ class ListNode(Closed, ResponseModel):
     items: list[list[NarrativeInline]] = Field(min_length=1, max_length=64)
 
 
-NarrativeBlock = Annotated[
-    HeadingNode | ParagraphNode | ListNode, Field(discriminator="type")
-]
+NarrativeBlock = Annotated[HeadingNode | ParagraphNode | ListNode, Field(discriminator="type")]
 
 
 class TimeseriesSpec(Closed, ResponseModel):

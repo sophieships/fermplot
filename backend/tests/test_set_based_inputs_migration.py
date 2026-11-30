@@ -40,27 +40,57 @@ _INSERT_DERIVED = """
 
 
 def _seed(engine) -> dict[str, object]:
-    ids = {name: uuid4() for name in (
-        "workspace_a", "workspace_b", "run_a", "run_a2", "run_b", "file_a", "file_a2", "file_b",
-        "first", "second", "other_run", "other_file", "other_workspace",
-    )}
+    ids = {
+        name: uuid4()
+        for name in (
+            "workspace_a",
+            "workspace_b",
+            "run_a",
+            "run_a2",
+            "run_b",
+            "file_a",
+            "file_a2",
+            "file_b",
+            "first",
+            "second",
+            "other_run",
+            "other_file",
+            "other_workspace",
+        )
+    }
     with Session(engine) as db:
         metric = uuid4()
         db.execute(insert(MeasurementType).values(id=metric, code="set-inputs-probe", name="Probe"))
         for suffix in ("a", "b"):
-            db.add(Workspace(id=ids[f"workspace_{suffix}"], slug=f"inputs-{suffix}",
-                             name=f"Inputs {suffix.upper()}"))
+            db.add(
+                Workspace(
+                    id=ids[f"workspace_{suffix}"],
+                    slug=f"inputs-{suffix}",
+                    name=f"Inputs {suffix.upper()}",
+                )
+            )
         db.flush()
-        for run, workspace in (("run_a", "workspace_a"), ("run_a2", "workspace_a"),
-                               ("run_b", "workspace_b")):
+        for run, workspace in (
+            ("run_a", "workspace_a"),
+            ("run_a2", "workspace_a"),
+            ("run_b", "workspace_b"),
+        ):
             db.execute(
-                text("INSERT INTO runs (id, workspace_id, name) VALUES (:id, :workspace_id, :name)"),
+                text(
+                    "INSERT INTO runs (id, workspace_id, name) VALUES (:id, :workspace_id, :name)"
+                ),
                 {"id": ids[run], "workspace_id": ids[workspace], "name": run},
             )
-        for file, workspace in (("file_a", "workspace_a"), ("file_a2", "workspace_a"),
-                                ("file_b", "workspace_b")):
-            db.add(UploadedFile(id=ids[file], workspace_id=ids[workspace],
-                                filename=f"{file}.csv", file_size=1))
+        for file, workspace in (
+            ("file_a", "workspace_a"),
+            ("file_a2", "workspace_a"),
+            ("file_b", "workspace_b"),
+        ):
+            db.add(
+                UploadedFile(
+                    id=ids[file], workspace_id=ids[workspace], filename=f"{file}.csv", file_size=1
+                )
+            )
         db.flush()
         for measurement, workspace, run, file in (
             ("first", "workspace_a", "run_a", "file_a"),
@@ -69,9 +99,17 @@ def _seed(engine) -> dict[str, object]:
             ("other_file", "workspace_a", "run_a", "file_a2"),
             ("other_workspace", "workspace_b", "run_b", "file_b"),
         ):
-            db.execute(insert(Measurement).values(
-                id=ids[measurement], workspace_id=ids[workspace], run_id=ids[run],
-                file_id=ids[file], measurement_type_id=metric, time_hours=0, value_numeric=1))
+            db.execute(
+                insert(Measurement).values(
+                    id=ids[measurement],
+                    workspace_id=ids[workspace],
+                    run_id=ids[run],
+                    file_id=ids[file],
+                    measurement_type_id=metric,
+                    time_hours=0,
+                    value_numeric=1,
+                )
+            )
         db.commit()
     return ids
 
@@ -81,9 +119,13 @@ def _inputs(*values) -> str:
 
 
 def _analysis(ids, inputs: str, *, run="run_a", file="file_a") -> dict[str, object]:
-    return {"id": uuid4(), "workspace_id": ids["workspace_a"],
-            "run_id": ids[run] if run else None, "file_id": ids[file] if file else None,
-            "inputs": inputs}
+    return {
+        "id": uuid4(),
+        "workspace_id": ids["workspace_a"],
+        "run_id": ids[run] if run else None,
+        "file_id": ids[file] if file else None,
+        "inputs": inputs,
+    }
 
 
 def _refusal(engine, statement: str, parameters: dict[str, object]) -> tuple[str, str]:
@@ -123,7 +165,8 @@ def test_set_based_checks_keep_every_refusal_and_let_input_rows_be_updated(guard
         assert head.returncode == 0, head.stderr
 
         crosses = (
-            "23514", "analysis input measurement crosses input or workspace",
+            "23514",
+            "analysis input measurement crosses input or workspace",
         )
         for inputs, expected in (
             (_inputs(ids["other_workspace"]), crosses),
@@ -131,10 +174,14 @@ def test_set_based_checks_keep_every_refusal_and_let_input_rows_be_updated(guard
             (_inputs(ids["first"], None), crosses),
             (_inputs(ids["first"], ids["other_run"]), crosses),
             (_inputs(ids["first"], ids["other_file"]), crosses),
-            (json.dumps([str(ids["first"]), "not-a-uuid"]),
-             ("23514", "analysis input measurement is not a UUID")),
-            (json.dumps({"id": str(ids["first"])}),
-             ("23514", "analysis input_measurement_ids must be an array")),
+            (
+                json.dumps([str(ids["first"]), "not-a-uuid"]),
+                ("23514", "analysis input measurement is not a UUID"),
+            ),
+            (
+                json.dumps({"id": str(ids["first"])}),
+                ("23514", "analysis input_measurement_ids must be an array"),
+            ),
         ):
             assert _refusal(engine, _INSERT_ANALYSIS, _analysis(ids, inputs)) == expected
 
@@ -144,37 +191,74 @@ def test_set_based_checks_keep_every_refusal_and_let_input_rows_be_updated(guard
             connection.execute(text(_INSERT_ANALYSIS), file_scoped)
 
         derived_crosses = ("23514", "derived metric input crosses run or workspace")
-        for inputs in (_inputs(ids["other_run"]), _inputs(ids["other_workspace"]),
-                       _inputs(ids["first"], None), _inputs(uuid4())):
-            assert _refusal(engine, _INSERT_DERIVED, {
-                "id": uuid4(), "run_id": ids["run_a"], "analysis_id": None,
-                "lineage_hash": "standalone", "inputs": inputs,
-            }) == derived_crosses
+        for inputs in (
+            _inputs(ids["other_run"]),
+            _inputs(ids["other_workspace"]),
+            _inputs(ids["first"], None),
+            _inputs(uuid4()),
+        ):
+            assert (
+                _refusal(
+                    engine,
+                    _INSERT_DERIVED,
+                    {
+                        "id": uuid4(),
+                        "run_id": ids["run_a"],
+                        "analysis_id": None,
+                        "lineage_hash": "standalone",
+                        "inputs": inputs,
+                    },
+                )
+                == derived_crosses
+            )
 
         valid_inputs = _inputs(ids["first"], ids["second"], ids["first"])
         analysis = _analysis(ids, valid_inputs)
         with engine.connect() as recomputing:
             recomputing.begin()
             recomputing.execute(text(_INSERT_ANALYSIS), analysis)
-            recomputing.execute(text(_INSERT_DERIVED), {
-                "id": uuid4(), "run_id": ids["run_a"], "analysis_id": analysis["id"],
-                "lineage_hash": "derived", "inputs": valid_inputs,
-            })
+            recomputing.execute(
+                text(_INSERT_DERIVED),
+                {
+                    "id": uuid4(),
+                    "run_id": ids["run_a"],
+                    "analysis_id": analysis["id"],
+                    "lineage_hash": "derived",
+                    "inputs": valid_inputs,
+                },
+            )
             assert not _blocked(engine, _CURATE, {"id": ids["first"]})
             assert _blocked(engine, _DELETE, {"id": ids["second"]})
             recomputing.commit()
 
-        assert _refusal(engine, _INSERT_DERIVED, {
-            "id": uuid4(), "run_id": ids["run_a"], "analysis_id": analysis["id"],
-            "lineage_hash": "disagrees", "inputs": _inputs(ids["first"]),
-        }) == ("23514", "derived metric inputs disagree with analysis run")
+        assert _refusal(
+            engine,
+            _INSERT_DERIVED,
+            {
+                "id": uuid4(),
+                "run_id": ids["run_a"],
+                "analysis_id": analysis["id"],
+                "lineage_hash": "disagrees",
+                "inputs": _inputs(ids["first"]),
+            },
+        ) == ("23514", "derived metric inputs disagree with analysis run")
 
         with engine.begin() as connection:
             connection.execute(text(_DELETE), {"id": ids["second"]})
-        assert _refusal(engine, _INSERT_DERIVED, {
-            "id": uuid4(), "run_id": ids["run_a"], "analysis_id": analysis["id"],
-            "lineage_hash": "deleted-input", "inputs": valid_inputs,
-        }) == derived_crosses
+        assert (
+            _refusal(
+                engine,
+                _INSERT_DERIVED,
+                {
+                    "id": uuid4(),
+                    "run_id": ids["run_a"],
+                    "analysis_id": analysis["id"],
+                    "lineage_hash": "deleted-input",
+                    "inputs": valid_inputs,
+                },
+            )
+            == derived_crosses
+        )
 
         with engine.connect() as connection:
             stored = connection.execute(
@@ -190,8 +274,9 @@ def test_set_based_checks_keep_every_refusal_and_let_input_rows_be_updated(guard
             recomputing.execute(text(_INSERT_ANALYSIS), _analysis(ids, _inputs(ids["first"])))
             assert _blocked(engine, _CURATE, {"id": ids["first"]})
             recomputing.rollback()
-        assert _refusal(
-            engine, _INSERT_ANALYSIS, _analysis(ids, _inputs(ids["other_workspace"]))
-        ) == crosses
+        assert (
+            _refusal(engine, _INSERT_ANALYSIS, _analysis(ids, _inputs(ids["other_workspace"])))
+            == crosses
+        )
     finally:
         engine.dispose()

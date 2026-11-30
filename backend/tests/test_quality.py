@@ -19,7 +19,6 @@ from app.core.quality import (
     validate_validation_flags,
 )
 
-
 DEFAULT_READ_TABLE = json.loads(
     (
         Path(__file__).resolve().parents[2] / "docs/contracts/fixtures/quality-default-read.json"
@@ -53,8 +52,6 @@ def _flag(**overrides) -> dict:
     return flag
 
 
-
-
 @pytest.mark.parametrize("value", ["good", "suspect", "bad"])
 def test_validate_quality_value_accepts_vocabulary(value):
     assert validate_quality_value(value) == value
@@ -63,8 +60,6 @@ def test_validate_quality_value_accepts_vocabulary(value):
 def test_validate_quality_value_rejects_none():
     with pytest.raises(ValueError, match="quality must not be None"):
         validate_quality_value(None)
-
-
 
 
 def test_build_validation_flag_returns_contract_shape():
@@ -122,8 +117,6 @@ def test_validate_validation_flag_rejects_non_dict_params():
         validate_validation_flag(_flag(params=["not", "a", "dict"]))
 
 
-
-
 def test_validate_validation_flags_passes_through_none():
     assert validate_validation_flags(None) is None
 
@@ -131,8 +124,6 @@ def test_validate_validation_flags_passes_through_none():
 def test_validate_validation_flags_rejects_string_payload():
     with pytest.raises(ValueError, match="must be a list of"):
         validate_validation_flags("above_range")
-
-
 
 
 def test_parse_quality_filter_passes_through_none():
@@ -162,8 +153,6 @@ def test_parse_quality_filter_rejects_invalid_token():
         parse_quality_filter("good,bogus")
 
 
-
-
 def test_normalize_quality_filter_returns_none_without_default():
     assert normalize_quality_filter(None) is None
 
@@ -184,8 +173,6 @@ def test_normalize_quality_filter_rejects_empty_sequence():
 def test_normalize_quality_filter_rejects_invalid_value():
     with pytest.raises(ValueError, match="quality must be one of"):
         normalize_quality_filter(["good", "bogus"])
-
-
 
 
 def test_quality_matches_filter_allows_all_when_filter_is_none():

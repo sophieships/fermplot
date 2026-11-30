@@ -81,9 +81,14 @@ def test_assay_reprocess_replaces_results_and_preserves_sample_ids(
         db.commit()
     if forced:
         response = client.post(
-            "/api/upload", headers=keyed(headers),
-            data={"timezone": "UTC", "run_id": run_id, "file_kind": "assay",
-                  "force_reprocess": "true"},
+            "/api/upload",
+            headers=keyed(headers),
+            data={
+                "timezone": "UTC",
+                "run_id": run_id,
+                "file_kind": "assay",
+                "force_reprocess": "true",
+            },
             files={"file": ("assay.csv", io.BytesIO(ASSAY_CSV.encode()), "text/csv")},
         )
     else:
@@ -93,9 +98,11 @@ def test_assay_reprocess_replaces_results_and_preserves_sample_ids(
         IngestionWorker(db, heartbeat_session_factory=None).run_once()
     with SessionLocal() as db:
         assert db.get(IngestionJob, first_job).status == "superseded"
-        current_job = db.query(IngestionJob).filter(
-            IngestionJob.data_source_id == source_id, IngestionJob.status == "completed"
-        ).one()
+        current_job = (
+            db.query(IngestionJob)
+            .filter(IngestionJob.data_source_id == source_id, IngestionJob.status == "completed")
+            .one()
+        )
         assert current_job.step_details["assay_ingest"]["samples_created"] == 0
         assert db.get(Run, run_id).data_revision == revision + 1
         assert {sample.id for sample in db.query(Sample).filter(Sample.run_id == run_id)} == samples
@@ -120,12 +127,15 @@ def test_second_source_reuses_physical_sample_or_reports_metadata_conflict(
         client, headers, monkeypatch, tmp_path, "assay-sample-run"
     )
     with SessionLocal() as db:
-        original = db.query(Sample).filter(Sample.run_id == run_id, Sample.sample_code == "S-1").one().id
+        original = (
+            db.query(Sample).filter(Sample.run_id == run_id, Sample.sample_code == "S-1").one().id
+        )
     csv = "sample_code,sample_time_hours,sample_name,analyte,value,unit\n" + (
         f"S-1,{9 if conflict else 8},Reconciled,do,2,%\n"
     )
     response = client.post(
-        "/api/upload", headers=keyed(headers),
+        "/api/upload",
+        headers=keyed(headers),
         data={"timezone": "UTC", "run_id": run_id, "file_kind": "assay"},
         files={"file": ("second.csv", io.BytesIO(csv.encode()), "text/csv")},
     )
@@ -142,7 +152,9 @@ def test_second_source_reuses_physical_sample_or_reports_metadata_conflict(
     with SessionLocal() as db:
         assert db.query(Sample).filter(Sample.run_id == run_id).count() == 2
         assert db.get(Sample, original).sample_name == (None if conflict else "Reconciled")
-        assert db.query(AssayResult).filter(AssayResult.sample_id == original).count() == (1 if conflict else 2)
+        assert db.query(AssayResult).filter(AssayResult.sample_id == original).count() == (
+            1 if conflict else 2
+        )
         job = db.get(IngestionJob, response.json()["job_id"])
         assert job.status == ("dead_letter" if conflict else "completed")
         if conflict:
@@ -199,9 +211,7 @@ def test_operator_sweep_skips_assay_sources(requires_postgres):
             sources[kind] = str(source.id)
         db.commit()
 
-        selected = {
-            str(source.id) for source in find_empty_data_sources(db, LEGACY_QUARANTINE_ID)
-        }
+        selected = {str(source.id) for source in find_empty_data_sources(db, LEGACY_QUARANTINE_ID)}
 
     assert sources["timeseries"] in selected
     assert sources["assay"] not in selected
@@ -213,25 +223,35 @@ def test_source_kind_and_sample_import_lineage_are_database_enforced(
 ):
     from sqlalchemy import text
     from sqlalchemy.exc import IntegrityError
+
     from app.db.database import SessionLocal
     from app.models.domain import SampleImport
 
     headers = _api_key(monkeypatch, "assay-lineage-key")
     _, source_id, _ = _ingest_assay_upload(client, headers, monkeypatch, tmp_path, "lineage")
-    _, other_source, other_job = _ingest_assay_upload(client, headers, monkeypatch, tmp_path, "other")
+    _, other_source, other_job = _ingest_assay_upload(
+        client, headers, monkeypatch, tmp_path, "other"
+    )
     with SessionLocal() as db:
         with pytest.raises(IntegrityError), db.begin_nested():
-            db.execute(text("UPDATE data_sources SET source_kind='timeseries' WHERE id=:id"), {"id": source_id})
+            db.execute(
+                text("UPDATE data_sources SET source_kind='timeseries' WHERE id=:id"),
+                {"id": source_id},
+            )
         imported = db.query(SampleImport).filter(SampleImport.data_source_id == source_id).first()
-        db.add(SampleImport(sample_id=imported.sample_id, data_source_id=other_source, ingestion_job_id=other_job))
+        db.add(
+            SampleImport(
+                sample_id=imported.sample_id,
+                data_source_id=other_source,
+                ingestion_job_id=other_job,
+            )
+        )
         with pytest.raises(IntegrityError):
             db.flush()
 
 
 @pytest.mark.integration
-def test_reprocessing_preserves_manual_results(
-    requires_postgres, client, monkeypatch, tmp_path
-):
+def test_reprocessing_preserves_manual_results(requires_postgres, client, monkeypatch, tmp_path):
     from app.db.database import SessionLocal
     from app.models.domain import AssayResult, Sample
 
@@ -240,10 +260,14 @@ def test_reprocessing_preserves_manual_results(
     with SessionLocal() as db:
         sample = db.query(Sample).filter(Sample.run_id == run_id).first()
         result = db.query(AssayResult).filter(AssayResult.sample_id == sample.id).one()
-        manual = AssayResult(sample_id=sample.id, run_id=sample.run_id,
-                            measurement_type_id=result.measurement_type_id,
-                            measurement_type_version=result.measurement_type_version,
-                            unit_id=result.unit_id, value_numeric=99)
+        manual = AssayResult(
+            sample_id=sample.id,
+            run_id=sample.run_id,
+            measurement_type_id=result.measurement_type_id,
+            measurement_type_version=result.measurement_type_version,
+            unit_id=result.unit_id,
+            value_numeric=99,
+        )
         db.add(manual)
         db.commit()
         manual_id, sample_id = manual.id, sample.id
@@ -273,7 +297,8 @@ def test_rebase_preserves_sample_coordinates_on_reprocess(
         client, headers, monkeypatch, tmp_path, "rebase", csv=original_csv
     )
     response = client.patch(
-        f"/api/runs/{run_id}", headers={**headers, "Idempotency-Key": f"rebase-{run_id}"},
+        f"/api/runs/{run_id}",
+        headers={**headers, "Idempotency-Key": f"rebase-{run_id}"},
         json={"origin_ts_utc": "2024-12-31T23:00:00Z"},
     )
     assert response.status_code == 200, response.text
@@ -287,7 +312,8 @@ def test_rebase_preserves_sample_coordinates_on_reprocess(
     else:
         csv = header + "S-1,9,2025-01-01T09:00:00Z,glucose,4.2,g/L\n"
         response = client.post(
-            "/api/upload", headers=keyed(headers),
+            "/api/upload",
+            headers=keyed(headers),
             data={"timezone": "UTC", "run_id": run_id, "file_kind": "assay"},
             files={"file": ("different-instant.csv", io.BytesIO(csv.encode()), "text/csv")},
         )
@@ -318,10 +344,16 @@ def test_timeseries_reprocess_preserves_legacy_synthetic_assays(
     headers = _api_key(monkeypatch, "legacy-timeseries-assay-key")
     monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
     response = client.post(
-        "/api/upload", headers=keyed(headers), data={"timezone": "UTC"},
-        files={"file": ("historical.csv", io.BytesIO(
-            b"Time (h),Glucose (g/L)\n0,13.0\n2,15.0\n"
-        ), "text/csv")},
+        "/api/upload",
+        headers=keyed(headers),
+        data={"timezone": "UTC"},
+        files={
+            "file": (
+                "historical.csv",
+                io.BytesIO(b"Time (h),Glucose (g/L)\n0,13.0\n2,15.0\n"),
+                "text/csv",
+            )
+        },
     )
     assert response.status_code == 202, response.text
     source_id = response.json()["data_source_id"]
@@ -335,9 +367,13 @@ def test_timeseries_reprocess_preserves_legacy_synthetic_assays(
         db.flush()
         metric = db.query(MeasurementType).filter(MeasurementType.code == "glucose").one()
         result = AssayResult(
-            sample_id=sample.id, run_id=run_id, data_source_id=source.id,
-            measurement_type_id=metric.id, measurement_type_version=metric.current_version,
-            value_numeric=15, result_metadata={"synthetic": True, "column_name": "Glucose (g/L)"},
+            sample_id=sample.id,
+            run_id=run_id,
+            data_source_id=source.id,
+            measurement_type_id=metric.id,
+            measurement_type_version=metric.current_version,
+            value_numeric=15,
+            result_metadata={"synthetic": True, "column_name": "Glucose (g/L)"},
         )
         db.add(result)
         db.commit()
@@ -349,9 +385,12 @@ def test_timeseries_reprocess_preserves_legacy_synthetic_assays(
     with SessionLocal() as db:
         IngestionWorker(db, heartbeat_session_factory=None).run_once()
     with SessionLocal() as db:
-        assert db.query(IngestionJob).filter(
-            IngestionJob.data_source_id == source_id, IngestionJob.status == "completed"
-        ).count() == 1
+        assert (
+            db.query(IngestionJob)
+            .filter(IngestionJob.data_source_id == source_id, IngestionJob.status == "completed")
+            .count()
+            == 1
+        )
         retained = db.get(AssayResult, result_id)
         assert retained is not None
         assert retained.sample_id == sample_id

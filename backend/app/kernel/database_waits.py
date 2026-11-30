@@ -10,4 +10,3 @@ def _sqlstate(exc: BaseException) -> str | None:
 def is_bounded_wait_error(exc: BaseException) -> bool:
     """Return whether a database error is a lock or statement timeout."""
     return _sqlstate(exc) in _TIMEOUT_SQLSTATES
-

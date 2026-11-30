@@ -2,19 +2,20 @@
 
 import base64
 import json
-from email import policy
-from email.parser import BytesParser
-from urllib.parse import parse_qsl
 import os
-from datetime import datetime, timezone
 import re
 from collections import Counter
+from datetime import datetime, timezone
+from email import policy
+from email.parser import BytesParser
 from pathlib import Path
+from urllib.parse import parse_qsl
 from uuid import uuid4
 
 import pytest
 import schemathesis
-from hypothesis import HealthCheck, assume, settings as hypothesis_settings
+from hypothesis import HealthCheck, assume
+from hypothesis import settings as hypothesis_settings
 from hypothesis import strategies as st
 from schemathesis import checks
 from schemathesis.core import NOT_SET
@@ -38,7 +39,9 @@ settings = hypothesis_settings(
 )
 EXECUTED = Counter()
 REPRO_COUNTS = Counter()
-RUN_ID = os.environ.setdefault("CONTRACT_RUN_ID", datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%f"))
+RUN_ID = os.environ.setdefault(
+    "CONTRACT_RUN_ID", datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%f")
+)
 CHECKS = (
     ("server-error", checks.not_a_server_error),
     ("undeclared-status", openapi_checks.status_code_conformance),
@@ -97,7 +100,9 @@ def cases(draw, operation, ids=None, *, missing=False, invalid_body=False, heade
         if ids and parameter.name in ids:
             path_parameters[parameter.name] = ids[parameter.name][int(missing)]
     if missing:
-        unmapped = {parameter.name for parameter in operation.path_parameters} - path_parameters.keys()
+        unmapped = {
+            parameter.name for parameter in operation.path_parameters
+        } - path_parameters.keys()
         assert not unmapped, f"Missing real/missing identifier pairs for: {sorted(unmapped)}"
     positive = draw(operation.as_strategy(path_parameters=path_parameters or None, headers=headers))
     if not invalid_body:
@@ -122,7 +127,9 @@ def body_is_invalid(case, response=None):
         if not isinstance(case.body, dict):
             return True
         sent = case.derive()
-        for part in _multipart_parts(response.request.content, response.request.headers["content-type"]):
+        for part in _multipart_parts(
+            response.request.content, response.request.headers["content-type"]
+        ):
             if part.get_filename() is not None:
                 name = part.get_param("name", header="content-disposition")
                 sent.body[name] = part.get_payload(decode=True).decode("latin1")
@@ -140,14 +147,18 @@ def body_is_invalid(case, response=None):
                 return True
         else:
             value = value.decode("latin1")
-    return any(body.media_type == case.media_type and not body.is_valid(value)
-               for body in case.operation.body)
+    return any(
+        body.media_type == case.media_type and not body.is_valid(value)
+        for body in case.operation.body
+    )
 
 
 def _redact(value):
     if isinstance(value, dict):
-        return {key: "<redacted>" if SECRET.search(str(key)) else _redact(item)
-                for key, item in value.items()}
+        return {
+            key: "<redacted>" if SECRET.search(str(key)) else _redact(item)
+            for key, item in value.items()
+        }
     if isinstance(value, (list, tuple)):
         return [_redact(item) for item in value]
     if isinstance(value, bytes):
@@ -171,20 +182,27 @@ def _body_repro(content, content_type):
         except ValueError:
             return {"encoding": "base64", "data": base64.b64encode(content).decode()}
     if "application/x-www-form-urlencoded" in content_type:
-        return {"encoding": "form-pairs", "pairs": [
-            [name, "<redacted>" if SECRET.search(name) else value]
-            for name, value in parse_qsl(content.decode(), keep_blank_values=True)
-        ]}
+        return {
+            "encoding": "form-pairs",
+            "pairs": [
+                [name, "<redacted>" if SECRET.search(name) else value]
+                for name, value in parse_qsl(content.decode(), keep_blank_values=True)
+            ],
+        }
     if "multipart/" in content_type:
         parts = []
         for part in _multipart_parts(content, content_type):
             name = part.get_param("name", header="content-disposition")
-            parts.append({
-                "name": name, "filename": part.get_filename(),
-                "content_type": part.get_content_type(),
-                "base64": "<redacted>" if SECRET.search(name or "") else
-                base64.b64encode(part.get_payload(decode=True)).decode(),
-            })
+            parts.append(
+                {
+                    "name": name,
+                    "filename": part.get_filename(),
+                    "content_type": part.get_content_type(),
+                    "base64": "<redacted>"
+                    if SECRET.search(name or "")
+                    else base64.b64encode(part.get_payload(decode=True)).decode(),
+                }
+            )
         return {"encoding": "multipart-parts", "parts": parts}
     return {"encoding": "base64", "data": base64.b64encode(content).decode()}
 
@@ -201,8 +219,10 @@ def record_failure(op, request, response, cls):
     payload = {
         "method": request.method,
         "path": request.url.path,
-        "query": [[name, "<redacted>" if SECRET.search(name) else value]
-                  for name, value in request.url.params.multi_items()],
+        "query": [
+            [name, "<redacted>" if SECRET.search(name) else value]
+            for name, value in request.url.params.multi_items()
+        ],
         "headers": dict(request.headers),
         "body": _body_repro(request.content, request.headers.get("content-type", "")),
         "status": response.status_code,
@@ -258,8 +278,11 @@ def check_case(case, client, *, invalid_body=False, known=(), not_found=None, pr
             failures.append((cls, str(error)))
     definition = case.operation.responses.find_by_status_code(response.status_code)
     if definition is not None:
-        missing = [name for name, header in definition.headers.items()
-                   if header.is_required and name not in response.headers]
+        missing = [
+            name
+            for name, header in definition.headers.items()
+            if header.is_required and name not in response.headers
+        ]
         if missing:
             failures.append(("header-schema", f"Missing declared response headers: {missing}"))
     if invalid_body and 200 <= response.status_code < 300 and body_is_invalid(case, response):
@@ -269,9 +292,11 @@ def check_case(case, client, *, invalid_body=False, known=(), not_found=None, pr
             failures = [(cls, message) for cls, message in failures if cls != "undeclared-status"]
         elif not any(cls == "undeclared-status" for cls, _ in failures):
             failures.append(("undeclared-status", "404 for a request that names no missing target"))
-    failures = [(cls, message) for cls, message in failures
-                if not any(expected == cls and predicate(case, response)
-                           for expected, predicate in known)]
+    failures = [
+        (cls, message)
+        for cls, message in failures
+        if not any(expected == cls and predicate(case, response) for expected, predicate in known)
+    ]
     for cls, _ in failures:
         record_failure(case.operation, response.request, response, cls)
     assert not failures, "\n".join(f"{cls}: {message}" for cls, message in failures)

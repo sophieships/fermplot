@@ -29,9 +29,7 @@ class Organism(Base):
             "scientific_name = btrim(scientific_name) AND length(scientific_name) > 0",
             name="chk_organisms_scientific_name_trimmed",
         ),
-        CheckConstraint(
-            "ncbi_taxonomy_id > 0", name="chk_organisms_ncbi_taxonomy_id_positive"
-        ),
+        CheckConstraint("ncbi_taxonomy_id > 0", name="chk_organisms_ncbi_taxonomy_id_positive"),
         UniqueConstraint("ncbi_taxonomy_id", name="uq_organisms_ncbi_taxonomy_id"),
         Index("uq_organisms_scientific_name", text("lower(scientific_name)"), unique=True),
     )

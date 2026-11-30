@@ -17,7 +17,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.core.attempt_policies import TERMINATE_GRACE_SECONDS
-from app.core.clock import statement_time, database_now
+from app.core.clock import database_now, statement_time
 from app.core.job_status import JobState
 from app.core.response_job_status import PREVIEW_JOB_KIND, RESPONSE_JOB_KIND
 from app.db.results import affected_rows
@@ -220,7 +220,9 @@ def admit_job(db: Session, job: Job, *, ttl_seconds: int) -> bool:
     """Charge a claim of ``job`` to its principal's allowance; False when there is no room."""
     try:
         admission = admit_preparation(
-            db, workspace_id=job.workspace_id, principal_id=job.principal_id,
+            db,
+            workspace_id=job.workspace_id,
+            principal_id=job.principal_id,
             ttl_seconds=ttl_seconds,
         )
     except AdmissionRefused:

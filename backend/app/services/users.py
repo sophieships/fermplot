@@ -170,13 +170,7 @@ def lock_user(db: Session, user_id: UUID) -> User | None:
 
     Credential writers lock User before UserSession so a login cannot escape revocation.
     """
-    return (
-        db.query(User)
-        .filter(User.id == user_id)
-        .populate_existing()
-        .with_for_update()
-        .first()
-    )
+    return db.query(User).filter(User.id == user_id).populate_existing().with_for_update().first()
 
 
 def share_lock_user(db: Session, user_id: UUID) -> User | None:
@@ -313,11 +307,7 @@ def update_user(
     # count administrators only after the preceding deactivation commits.
     if is_active is False:
         admin_role = (
-            db.query(Role)
-            .filter(Role.name == "admin")
-            .populate_existing()
-            .with_for_update()
-            .one()
+            db.query(Role).filter(Role.name == "admin").populate_existing().with_for_update().one()
         )
     user = lock_existing_user(db, user_id)
     before = user_snapshot(user)

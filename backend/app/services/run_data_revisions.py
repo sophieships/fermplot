@@ -35,11 +35,8 @@ def bump_run_data_revisions(
         .with_for_update()
         .cte("target_runs")
     )
-    complete_target = (
-        select(func.count())
-        .select_from(target_runs)
-        .scalar_subquery()
-        == len(normalized_ids)
+    complete_target = select(func.count()).select_from(target_runs).scalar_subquery() == len(
+        normalized_ids
     )
     statement = (
         update(Run)
@@ -59,6 +56,5 @@ def bump_run_data_revisions(
         raise RuntimeError("Run data revision bump did not update every requested run")
 
     return tuple(
-        RunDataRevision(run_id=run_id, data_revision=returned[run_id])
-        for run_id in normalized_ids
+        RunDataRevision(run_id=run_id, data_revision=returned[run_id]) for run_id in normalized_ids
     )

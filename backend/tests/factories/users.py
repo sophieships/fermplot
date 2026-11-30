@@ -69,7 +69,9 @@ def commit_user(
         return user.id
 
 
-def commit_membership(user_id: UUID, workspace_id: UUID, role: str, *, is_active: bool = True) -> None:
+def commit_membership(
+    user_id: UUID, workspace_id: UUID, role: str, *, is_active: bool = True
+) -> None:
     """Commit one workspace membership."""
     with SessionLocal() as db:
         db.add(
@@ -202,7 +204,9 @@ def login_mode(monkeypatch):
 def operator(requires_postgres, login_mode) -> BootstrapResult:
     """Bootstrap the first platform administrator and its workspace."""
     with SessionLocal() as db:
-        return bootstrap_admin(db, email=OPERATOR_EMAIL, password_provider=lambda: OPERATOR_PASSWORD)
+        return bootstrap_admin(
+            db, email=OPERATOR_EMAIL, password_provider=lambda: OPERATOR_PASSWORD
+        )
 
 
 @contextmanager

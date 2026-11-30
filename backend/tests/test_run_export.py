@@ -33,15 +33,14 @@ from app.services.run_export import (
     BUNDLE_COMPONENTS,
     CHUNK_SIZE,
     MISSING_SOURCE_FILE,
-    NOT_REQUESTED,
     NO_DURABLE_UPLOAD,
     NO_SOURCE_PATH,
+    NOT_REQUESTED,
     UNSAFE_SOURCE_PATH,
     bundle_filename,
     iter_run_bundle,
     parse_bundle_components,
 )
-
 from tests.run_export_fixtures import FakeExportDB, _channel, use_channel_doubles
 from tests.scientific_query_fixtures import _seed_runs
 from tests.scientific_read_fixtures import establish_scientific_read_fixture
@@ -65,9 +64,7 @@ def _catalog_fingerprint(monkeypatch, request):
     ):
         monkeypatch.setattr(f"{module}.scientific_catalog_fingerprint", lambda db: "a" * 64)
     if request.node.get_closest_marker("integration") is None:
-        monkeypatch.setattr(
-            "app.services.run_export.unit_evidence_fingerprints", lambda db: {}
-        )
+        monkeypatch.setattr("app.services.run_export.unit_evidence_fingerprints", lambda db: {})
     if request.node.get_closest_marker("integration") is None:
         use_channel_doubles(monkeypatch)
 
@@ -304,7 +301,9 @@ def test_keyset_pages_carry_every_row_once_in_identity_order(monkeypatch):
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("member", ["events.csv", "phases.csv", "curation_actions.json", "audit.jsonl"])
+@pytest.mark.parametrize(
+    "member", ["events.csv", "phases.csv", "curation_actions.json", "audit.jsonl"]
+)
 def test_bundle_rows_are_chronological_across_pages(
     member, guarded_database, principal_factory, monkeypatch
 ):
@@ -320,24 +319,35 @@ def test_bundle_rows_are_chronological_across_pages(
             fields = {"id": UUID(int=100 - index), "created_at": moment}
             if member == "events.csv":
                 row = RunEvent(
-                    **fields, run_id=run.id, event_type="feed",
+                    **fields,
+                    run_id=run.id,
+                    event_type="feed",
                     event_ts_utc=None if index < 3 else moment,
                 )
             elif member == "phases.csv":
                 row = ProcessPhase(
-                    **fields, run_id=run.id, phase_type="feed",
-                    start_time_hours=float(index), start_ts_utc=moment,
+                    **fields,
+                    run_id=run.id,
+                    phase_type="feed",
+                    start_time_hours=float(index),
+                    start_ts_utc=moment,
                 )
             elif member == "curation_actions.json":
                 row = CurationAction(
-                    **fields, workspace_id=run.workspace_id,
-                    action_type="mark_invalid", actor="tester", reason="test",
+                    **fields,
+                    workspace_id=run.workspace_id,
+                    action_type="mark_invalid",
+                    actor="tester",
+                    reason="test",
                     audit_target_metadata={"run_ids": [str(run.id)]},
                 )
             else:
                 row = AuditLog(
-                    event_time=NOW - timedelta(hours=index), actor="tester",
-                    action="create", target_type="run", target_id=str(run.id),
+                    event_time=NOW - timedelta(hours=index),
+                    actor="tester",
+                    action="create",
+                    target_type="run",
+                    target_id=str(run.id),
                     workspace_id=run.workspace_id,
                 )
             db.add(row)
@@ -379,29 +389,45 @@ def test_series_members_are_grouped_and_chronological_across_pages(
         for index, (code, hours) in enumerate(series):
             db.add(
                 Measurement(
-                    id=UUID(int=100 - index), workspace_id=run.workspace_id, run_id=run.id,
-                    measurement_type_id=metrics[code].id, measurement_type_version=1,
-                    unit_id=metrics[code].default_unit_id, time_hours=hours,
-                    ts_utc=NOW + timedelta(hours=hours), value_numeric=1.0, quality="good",
+                    id=UUID(int=100 - index),
+                    workspace_id=run.workspace_id,
+                    run_id=run.id,
+                    measurement_type_id=metrics[code].id,
+                    measurement_type_version=1,
+                    unit_id=metrics[code].default_unit_id,
+                    time_hours=hours,
+                    ts_utc=NOW + timedelta(hours=hours),
+                    value_numeric=1.0,
+                    quality="good",
                 )
             )
         db.flush()
         establish_scientific_read_fixture(db, run_ids=[run.id])
-        assays = [("S3", None, "glucose"), ("S1", 1.0, "glucose"), ("S2", 1.0, "glucose"),
-                  ("S2", 1.0, "product"), ("S0", 4.0, "glucose")]
+        assays = [
+            ("S3", None, "glucose"),
+            ("S1", 1.0, "glucose"),
+            ("S2", 1.0, "glucose"),
+            ("S2", 1.0, "product"),
+            ("S0", 4.0, "glucose"),
+        ]
         samples = {}
         for index, (sample_code, hours, code) in enumerate(assays):
             if sample_code not in samples:
                 samples[sample_code] = Sample(
-                    id=UUID(int=200 - index), run_id=run.id,
-                    sample_code=sample_code, sample_time_hours=hours,
+                    id=UUID(int=200 - index),
+                    run_id=run.id,
+                    sample_code=sample_code,
+                    sample_time_hours=hours,
                 )
                 db.add(samples[sample_code])
                 db.flush()
             db.add(
                 AssayResult(
-                    id=UUID(int=300 - index), sample_id=samples[sample_code].id, run_id=run.id,
-                    measurement_type_id=metrics[code].id, measurement_type_version=1,
+                    id=UUID(int=300 - index),
+                    sample_id=samples[sample_code].id,
+                    run_id=run.id,
+                    measurement_type_id=metrics[code].id,
+                    measurement_type_version=1,
                     value_numeric=1.0,
                 )
             )
@@ -412,13 +438,20 @@ def test_series_members_are_grouped_and_chronological_across_pages(
         assay_rows = csv.DictReader(io.StringIO(archive.read("assays.csv").decode()))
 
         assert [(row["variable_code"], row["time_hours"]) for row in timeseries] == [
-            ("do", "0.0"), ("do", "1.0"), ("ph", "0.0"), ("ph", "1.0"), ("ph", "2.0"),
+            ("do", "0.0"),
+            ("do", "1.0"),
+            ("ph", "0.0"),
+            ("ph", "1.0"),
+            ("ph", "2.0"),
         ]
         assert [
             (row["sample_code"], row["sample_time_hours"], row["metric_code"]) for row in assay_rows
         ] == [
-            ("S3", "", "glucose"), ("S1", "1.0", "glucose"), ("S2", "1.0", "glucose"),
-            ("S2", "1.0", "product"), ("S0", "4.0", "glucose"),
+            ("S3", "", "glucose"),
+            ("S1", "1.0", "glucose"),
+            ("S2", "1.0", "glucose"),
+            ("S2", "1.0", "product"),
+            ("S0", "4.0", "glucose"),
         ]
     engine.dispose()
 
@@ -754,7 +787,9 @@ def test_parse_bundle_components_accepts_known_components():
 
 
 @pytest.mark.parametrize("failure", ["size", "deadline", "checksum"])
-def test_prepared_bundle_failure_removes_private_artifact(tmp_path, monkeypatch, failure, principal_factory):
+def test_prepared_bundle_failure_removes_private_artifact(
+    tmp_path, monkeypatch, failure, principal_factory
+):
 
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     data_source_id = str(uuid4())

@@ -8,8 +8,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.schemas.common import ResponseModel
 from app.models.domain import AuditAction, TargetType
+from app.schemas.common import ResponseModel
 
 
 class AuditLogEntry(ResponseModel):
@@ -37,4 +37,3 @@ class AuditLogListResponse(BaseModel):
     total: int = Field(..., ge=0)
     logs: list[AuditLogEntry]
     has_more: bool
-

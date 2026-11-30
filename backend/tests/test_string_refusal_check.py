@@ -23,13 +23,16 @@ def _check(tmp_path: Path, source: str, capsys) -> tuple[int, str]:
     return status, capsys.readouterr().out
 
 
-@pytest.mark.parametrize("source", [
-    'raise HTTPException(422, detail="Name is required")\n',
-    'raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=f"Bad {x}")\n',
-    'raise HTTPException(422, "Bad " + reason)\n',
-    'raise Refusal(RefusalKind.INVALID, text="Name is required")\n',
-    'raise Refusal(RefusalKind.INVALID, None, text="Name is required")\n',
-])
+@pytest.mark.parametrize(
+    "source",
+    [
+        'raise HTTPException(422, detail="Name is required")\n',
+        'raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=f"Bad {x}")\n',
+        'raise HTTPException(422, "Bad " + reason)\n',
+        'raise Refusal(RefusalKind.INVALID, text="Name is required")\n',
+        'raise Refusal(RefusalKind.INVALID, None, text="Name is required")\n',
+    ],
+)
 def test_a_plain_string_422_fails_with_its_line(tmp_path, capsys, source):
     status, out = _check(tmp_path, "def handler():\n    " + source, capsys)
 
@@ -37,13 +40,16 @@ def test_a_plain_string_422_fails_with_its_line(tmp_path, capsys, source):
     assert out.startswith("backend/app/api/endpoints/sample.py:2: ")
 
 
-@pytest.mark.parametrize("source", [
-    'raise HTTPException(422, detail={"code": "name_required"})\n',
-    'raise HTTPException(409, detail="Busy")\n',
-    'raise Refusal(RefusalKind.INVALID, "name_required", message="Name is required")\n',
-    'raise Refusal(RefusalKind.RATE_LIMITED, text="Rate limit exceeded")\n',
-    'raise HTTPException(422, detail=detail)\n',
-])
+@pytest.mark.parametrize(
+    "source",
+    [
+        'raise HTTPException(422, detail={"code": "name_required"})\n',
+        'raise HTTPException(409, detail="Busy")\n',
+        'raise Refusal(RefusalKind.INVALID, "name_required", message="Name is required")\n',
+        'raise Refusal(RefusalKind.RATE_LIMITED, text="Rate limit exceeded")\n',
+        "raise HTTPException(422, detail=detail)\n",
+    ],
+)
 def test_a_coded_422_or_another_status_passes(tmp_path, capsys, source):
     status, out = _check(tmp_path, "def handler():\n    " + source, capsys)
 

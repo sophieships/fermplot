@@ -3,13 +3,12 @@
 from concurrent.futures import ThreadPoolExecutor
 from uuid import UUID
 
-from sqlalchemy.orm import Session
 import pytest
+from sqlalchemy.orm import Session
 
 from app.api.endpoints import upload
 from app.db.seeds.workspaces import COMPANY_HISTORY_ID
 from app.models.domain import AuditAction, DataSource, IngestionJob, Run, TargetType, UploadedFile
-
 from tests.planning_fixtures import planning as planning
 from tests.upload_fixtures import (
     NAIVE_CSV,
@@ -23,6 +22,8 @@ from tests.upload_fixtures import (
     _stored_files,
     _upload_audits,
     _upload_capacity,
+)
+from tests.upload_fixtures import (
     uploads as uploads,
 )
 
@@ -175,7 +176,9 @@ def test_concurrent_identical_attaches_create_one_source(uploads):
     with ThreadPoolExecutor(max_workers=2) as pool:
         responses = list(pool.map(lambda _: _plain_upload(client, run_id=run_id), range(2)))
 
-    answers = sorted((response.status_code, response.json()["is_duplicate"]) for response in responses)
+    answers = sorted(
+        (response.status_code, response.json()["is_duplicate"]) for response in responses
+    )
     assert answers in ([(200, True), (202, False)], [(202, False), (202, True)]), answers
     assert len({response.json()["data_source_id"] for response in responses}) == 1
     with Session(engine) as db:

@@ -61,8 +61,7 @@ def identity_cell(identity: Mapping[str, JsonValue]) -> SourceCell:
         )
     if isinstance(row_index, bool) or not isinstance(row_index, int) or row_index < 0:
         raise CurationValidationError(
-            f"Curation target identity primary.row_index is {row_index!r}, "
-            "which is not a row index"
+            f"Curation target identity primary.row_index is {row_index!r}, which is not a row index"
         )
     if not isinstance(column_name, str):
         raise CurationValidationError(

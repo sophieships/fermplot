@@ -58,8 +58,11 @@ def test_sources_survive_the_upgrade_and_only_an_elapsed_time_source_aligns(guar
         again = _alembic(target, "upgrade", ALIGNMENT_REVISION)
         assert again.returncode == 0, again.stderr
         with engine.connect() as connection:
-            assert connection.execute(
-                text("SELECT count(*) FROM source_clock_alignments")
-            ).scalar_one() == 0
+            assert (
+                connection.execute(
+                    text("SELECT count(*) FROM source_clock_alignments")
+                ).scalar_one()
+                == 0
+            )
     finally:
         engine.dispose()

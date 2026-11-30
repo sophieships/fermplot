@@ -9,7 +9,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.domain import ResponseJob
-from tests.response_fixtures import _spec
 from tests.contract_conformance._harness import (
     assert_nul_refused,
     authorized_headers,
@@ -20,34 +19,44 @@ from tests.contract_conformance._harness import (
     registered,
     settings,
 )
+from tests.response_fixtures import _spec
 
 pytestmark = pytest.mark.integration
 KEYS = {
-    'GET /api/experiments/{experiment_id}/response-input-runs',
-    'GET /api/experiments/{experiment_id}/response-input-runs/{run_id}/acquisitions',
-    'GET /api/experiments/{experiment_id}/response-input-runs/{run_id}/events',
-    'GET /api/experiments/{experiment_id}/response-input-runs/{run_id}/phases',
-    'GET /api/experiments/{experiment_id}/response-jobs',
-    'GET /api/experiments/{experiment_id}/responses',
-    'PUT /api/experiments/{experiment_id}/responses',
-    'POST /api/experiments/{experiment_id}/responses/preview',
-    'POST /api/experiments/{experiment_id}/responses/recompute',
-    'POST /api/experiments/{experiment_id}/responses/refresh',
-    'GET /api/experiments/{experiment_id}/responses/{response_id}/diff',
-    'GET /api/experiments/{experiment_id}/responses/{response_id}/history',
-    'GET /api/response-jobs/{job_id}',
-    'POST /api/response-jobs/{job_id}/cancel',
+    "GET /api/experiments/{experiment_id}/response-input-runs",
+    "GET /api/experiments/{experiment_id}/response-input-runs/{run_id}/acquisitions",
+    "GET /api/experiments/{experiment_id}/response-input-runs/{run_id}/events",
+    "GET /api/experiments/{experiment_id}/response-input-runs/{run_id}/phases",
+    "GET /api/experiments/{experiment_id}/response-jobs",
+    "GET /api/experiments/{experiment_id}/responses",
+    "PUT /api/experiments/{experiment_id}/responses",
+    "POST /api/experiments/{experiment_id}/responses/preview",
+    "POST /api/experiments/{experiment_id}/responses/recompute",
+    "POST /api/experiments/{experiment_id}/responses/refresh",
+    "GET /api/experiments/{experiment_id}/responses/{response_id}/diff",
+    "GET /api/experiments/{experiment_id}/responses/{response_id}/history",
+    "GET /api/response-jobs/{job_id}",
+    "POST /api/response-jobs/{job_id}/cancel",
 }
 OPERATIONS = [operation for operation in operations() if operation_key(operation) in KEYS]
 
 
 DISCOVERY = [op for op in OPERATIONS if "/response-input-runs" in op.path]
 NESTED_DISCOVERY = [op for op in DISCOVERY if "{run_id}" in op.path]
-LISTS = [op for op in OPERATIONS if op.definition.raw["operationId"] in {
-    "list_experiment_responses", "list_experiment_response_jobs",
-    "list_response_input_acquisitions", "list_response_input_events",
-    "list_response_input_phases", "get_experiment_response_history", "list_response_input_runs",
-}]
+LISTS = [
+    op
+    for op in OPERATIONS
+    if op.definition.raw["operationId"]
+    in {
+        "list_experiment_responses",
+        "list_experiment_response_jobs",
+        "list_response_input_acquisitions",
+        "list_response_input_events",
+        "list_response_input_phases",
+        "get_experiment_response_history",
+        "list_response_input_runs",
+    }
+]
 VALIDATION_CODES = {
     **{operation_key(op): "invalid_response_input_selection" for op in DISCOVERY},
     "PUT /api/experiments/{experiment_id}/responses": "response_validation_failed",
@@ -68,7 +77,8 @@ def response_world(artifact_study, authed_client):
         study.spec_version_id = job.spec_version_id
     history = client.get(
         f"/api/experiments/{study.experiment_id}/responses/{study.response_id}/history",
-        params={"run_id": str(study.run_ids[0])}, headers=headers,
+        params={"run_id": str(study.run_ids[0])},
+        headers=headers,
     )
     assert history.status_code == 200, history.text
     study.execution_id = history.json()["entries"][0]["analysis_run_id"]
@@ -89,17 +99,24 @@ def _prepare(case, client, *, study):
         case.query = {**(case.query or {}), "run_id": str(study.run_ids[0])}
         if case.operation.path.endswith("/diff"):
             case.query.update(
-                from_execution_id=study.execution_id, to_execution_id=study.execution_id,
+                from_execution_id=study.execution_id,
+                to_execution_id=study.execution_id,
             )
 
 
 def _not_found(case, response, *, study):
-    if (operation_key(case.operation) not in KEYS or response.status_code != 404
-            or response.json() != {"detail": {"code": "not_found"}}):
+    if (
+        operation_key(case.operation) not in KEYS
+        or response.status_code != 404
+        or response.json() != {"detail": {"code": "not_found"}}
+    ):
         return False
     existing = {
-        str(study.experiment_id), str(study.response_id), str(study.job_id),
-        str(study.spec_version_id), str(study.execution_id),
+        str(study.experiment_id),
+        str(study.response_id),
+        str(study.job_id),
+        str(study.spec_version_id),
+        str(study.execution_id),
         *(str(value) for value in study.run_ids),
         *(str(value) for value in study.catalogue.values()),
     }
@@ -118,33 +135,45 @@ def _not_found(case, response, *, study):
             return any(missing_reference(item) for item in value)
         if isinstance(value, dict):
             return any(
-                missing_reference(item) if isinstance(item, (dict, list)) else
-                missing_uuid(item) if key == "id" or key.endswith("_id") else False
+                missing_reference(item)
+                if isinstance(item, (dict, list))
+                else missing_uuid(item)
+                if key == "id" or key.endswith("_id")
+                else False
                 for key, item in value.items()
             )
         return missing_uuid(value)
 
-    return (any(missing_uuid(value) for value in (case.path_parameters or {}).values())
-            or any(missing_reference(value) for key, value in (case.query or {}).items()
-                   if key == "ids" or key.endswith(("_id", "_ids")))
-            or missing_reference(case.body))
+    return (
+        any(missing_uuid(value) for value in (case.path_parameters or {}).values())
+        or any(
+            missing_reference(value)
+            for key, value in (case.query or {}).items()
+            if key == "ids" or key.endswith(("_id", "_ids"))
+        )
+        or missing_reference(case.body)
+    )
 
 
 def _home_as_reference(case, response, *, study):
-    return (case.operation in NESTED_DISCOVERY
-            and (case.path_parameters or {}).get("experiment_id") == str(study.experiment_id)
-            and (case.path_parameters or {}).get("run_id") in {str(run) for run in study.run_ids}
-            and (case.query or {}).get("as_reference") in (True, "true")
-            and "ids" not in (case.query or {})
-            and response.status_code == 404
-            and response.json() == {"detail": {"code": "not_found"}})
+    return (
+        case.operation in NESTED_DISCOVERY
+        and (case.path_parameters or {}).get("experiment_id") == str(study.experiment_id)
+        and (case.path_parameters or {}).get("run_id") in {str(run) for run in study.run_ids}
+        and (case.query or {}).get("as_reference") in (True, "true")
+        and "ids" not in (case.query or {})
+        and response.status_code == 404
+        and response.json() == {"detail": {"code": "not_found"}}
+    )
 
 
 def _custom_validation(case, response):
-    return (response.status_code == 422
-            and operation_key(case.operation) in VALIDATION_CODES
-            and isinstance(response.json().get("detail"), dict)
-            and response.json()["detail"].get("code") == VALIDATION_CODES[operation_key(case.operation)])
+    return (
+        response.status_code == 422
+        and operation_key(case.operation) in VALIDATION_CODES
+        and isinstance(response.json().get("detail"), dict)
+        and response.json()["detail"].get("code") == VALIDATION_CODES[operation_key(case.operation)]
+    )
 
 
 KNOWN = (("body-schema", _custom_validation),)
@@ -159,7 +188,9 @@ def test_experiments_responses(operation, response_world, ids):
     prepare = partial(_prepare, study=study)
 
     def not_found(case, response):
-        return _not_found(case, response, study=study) or _home_as_reference(case, response, study=study)
+        return _not_found(case, response, study=study) or _home_as_reference(
+            case, response, study=study
+        )
 
     @settings
     @given(case=cases(operation, identifiers, headers=headers))
@@ -174,7 +205,9 @@ def test_experiments_responses(operation, response_world, ids):
     @settings
     @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
     def invalid(case):
-        check_case(case, client, invalid_body=True, prepare=prepare, known=KNOWN, not_found=not_found)
+        check_case(
+            case, client, invalid_body=True, prepare=prepare, known=KNOWN, not_found=not_found
+        )
 
     valid()
     if operation.path_parameters:
@@ -186,7 +219,8 @@ def test_experiments_responses(operation, response_world, ids):
 def _minimal_case(operation, study, *, missing=False):
     parameters = {
         "experiment_id": str(uuid4()) if missing else str(study.experiment_id),
-        "run_id": str(study.run_ids[0]), "response_id": str(study.response_id),
+        "run_id": str(study.run_ids[0]),
+        "response_id": str(study.response_id),
         "job_id": str(uuid4()) if missing else str(study.job_id),
     }
     kwargs = {
@@ -230,10 +264,14 @@ def test_pin_response_discovery_validation(operation, response_world):
     check_case(case, client)
 
 
-@pytest.mark.parametrize("operation", [
-    registered(op) for op in OPERATIONS
-    if operation_key(op) in VALIDATION_CODES and op not in DISCOVERY
-])
+@pytest.mark.parametrize(
+    "operation",
+    [
+        registered(op)
+        for op in OPERATIONS
+        if operation_key(op) in VALIDATION_CODES and op not in DISCOVERY
+    ],
+)
 def test_pin_response_body_validation(operation, response_world):
     study, client = response_world
     case = _minimal_case(operation, study)
@@ -241,10 +279,18 @@ def test_pin_response_body_validation(operation, response_world):
     check_case(case, client, invalid_body=True, prepare=partial(_prepare, study=study))
 
 
-@pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS
-                                       if op.definition.raw["operationId"] in {
-    "list_response_input_runs", "list_response_input_acquisitions",
-}])
+@pytest.mark.parametrize(
+    "operation",
+    [
+        registered(op)
+        for op in OPERATIONS
+        if op.definition.raw["operationId"]
+        in {
+            "list_response_input_runs",
+            "list_response_input_acquisitions",
+        }
+    ],
+)
 def test_pin_response_nul_search(operation, response_world):
     study, client = response_world
     case = _minimal_case(operation, study)
@@ -261,8 +307,14 @@ def test_pin_response_home_as_reference(operation, response_world):
     assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
 
 
-@pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS
-                                       if op.definition.raw["operationId"] == "list_response_input_events"])
+@pytest.mark.parametrize(
+    "operation",
+    [
+        registered(op)
+        for op in OPERATIONS
+        if op.definition.raw["operationId"] == "list_response_input_events"
+    ],
+)
 def test_pin_response_nul_event_type(operation, response_world):
     study, client = response_world
     case = _minimal_case(operation, study)

@@ -37,9 +37,10 @@ def test_concurrent_ingestion_rejects_competing_source_mutation(
 
     def mutate_source() -> str:
         barrier.wait()
-        with engine.connect() as connection, pytest.raises(
-            IntegrityError, match="ingestion job source is immutable"
-        ) as refusal:
+        with (
+            engine.connect() as connection,
+            pytest.raises(IntegrityError, match="ingestion job source is immutable") as refusal,
+        ):
             connection.execute(
                 text(
                     """

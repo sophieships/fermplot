@@ -17,7 +17,9 @@ def test_existing_and_new_accounts_start_at_generation_zero(guarded_database):
     try:
         with engine.begin() as connection:
             existing = connection.execute(
-                text("INSERT INTO users (email, display_name) VALUES ('old@example.com', 'Old') RETURNING id")
+                text(
+                    "INSERT INTO users (email, display_name) VALUES ('old@example.com', 'Old') RETURNING id"
+                )
             ).scalar_one()
 
         upgraded = _alembic(target, "upgrade", REVISION)
@@ -25,9 +27,13 @@ def test_existing_and_new_accounts_start_at_generation_zero(guarded_database):
 
         with engine.begin() as connection:
             created = connection.execute(
-                text("INSERT INTO users (email, display_name) VALUES ('new@example.com', 'New') RETURNING id")
+                text(
+                    "INSERT INTO users (email, display_name) VALUES ('new@example.com', 'New') RETURNING id"
+                )
             ).scalar_one()
-            generations = dict(connection.execute(text("SELECT id, link_generation FROM users")).all())
+            generations = dict(
+                connection.execute(text("SELECT id, link_generation FROM users")).all()
+            )
         assert generations == {existing: 0, created: 0}
 
         downgraded = _alembic(target, "downgrade", PREVIOUS_REVISION)

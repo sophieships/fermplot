@@ -67,10 +67,15 @@ def _review_run(run_id: UUID, rows: set[int] | None = None) -> int:
     with SessionLocal() as db:
         plan = glucose_plan(db)
         workspace_id = db.get(Run, run_id).workspace_id
-        points = db.scalar(
-            select(func.sum(MeasurementChannel.point_count))
-            .where(MeasurementChannel.run_id == run_id)
-        ) if rows is None else len(rows)
+        points = (
+            db.scalar(
+                select(func.sum(MeasurementChannel.point_count)).where(
+                    MeasurementChannel.run_id == run_id
+                )
+            )
+            if rows is None
+            else len(rows)
+        )
     batches = 0
     for start in range(0, points, BATCH_OBSERVATIONS):
         with SessionLocal() as db:
@@ -94,9 +99,13 @@ def _review_run(run_id: UUID, rows: set[int] | None = None) -> int:
                 ],
             )
             apply_readiness_batch(
-                db, batch, plan, expected_digest=readiness_digest(batch.model_dump(mode="json")),
+                db,
+                batch,
+                plan,
+                expected_digest=readiness_digest(batch.model_dump(mode="json")),
                 ctx=AuditContext(actor_name="Review test", source="test"),
-                reason="Reviewed synthetic evidence", enqueue_repair=False,
+                reason="Reviewed synthetic evidence",
+                enqueue_repair=False,
                 deadline=monotonic() + 120,
             )
             db.commit()
@@ -121,9 +130,12 @@ def _unconverted(db, run_id: UUID) -> dict[int, float]:
 
 
 def _channel(db, run_id: UUID, column: str = "Glucose (mg/L)") -> MeasurementChannel:
-    return db.scalars(select(MeasurementChannel).where(
-        MeasurementChannel.run_id == run_id, MeasurementChannel.column_name == column,
-    )).one()
+    return db.scalars(
+        select(MeasurementChannel).where(
+            MeasurementChannel.run_id == run_id,
+            MeasurementChannel.column_name == column,
+        )
+    ).one()
 
 
 def _reasons_by_row(db, run_id: UUID) -> list:
@@ -145,8 +157,9 @@ def test_a_fully_reviewed_long_channel_stores_a_small_unit_review(api_key, clien
     assert _review_run(run_id) == 20
     with SessionLocal() as db:
         size = db.scalar(
-            select(func.octet_length(cast(MeasurementChannel.unit_review, Text)))
-            .where(MeasurementChannel.run_id == run_id)
+            select(func.octet_length(cast(MeasurementChannel.unit_review, Text))).where(
+                MeasurementChannel.run_id == run_id
+            )
         )
         assert size < 4_000, size
         assert set(_reasons_by_row(db, run_id)) == {None}
@@ -155,9 +168,12 @@ def test_a_fully_reviewed_long_channel_stores_a_small_unit_review(api_key, clien
 def test_decisions_of_two_batches_reach_the_channel_points_they_cover(api_key, client):
     run_id = _unreviewed_run(client, api_key, "mixed-decisions", 4)
     neighbour = _unreviewed_run(client, api_key, "unreviewed-neighbour", 1)
-    kept = {"schema_version": 2, "groups": [
-        {"decision": "withheld", "manifest_digests": [], "rows": [[0, 0]]},
-    ]}
+    kept = {
+        "schema_version": 2,
+        "groups": [
+            {"decision": "withheld", "manifest_digests": [], "rows": [[0, 0]]},
+        ],
+    }
     with SessionLocal() as db:
         converted = _unconverted(db, run_id)
         _channel(db, neighbour).unit_review = kept
@@ -178,7 +194,9 @@ def test_decisions_of_two_batches_reach_the_channel_points_they_cover(api_key, c
 
 def test_a_review_of_one_column_leaves_the_other_columns_of_its_rows_unreviewed(api_key, client):
     run_id = _unreviewed_source(
-        client, api_key, "two-columns",
+        client,
+        api_key,
+        "two-columns",
         "Time (h),Glucose (mg/L),OD 600\n0,1000,0.10\n1,1001,0.25\n",
     )
     assert _review_run(run_id) == 1
@@ -190,9 +208,10 @@ def test_a_review_of_one_column_leaves_the_other_columns_of_its_rows_unreviewed(
 
 def test_reviewed_points_either_side_of_rows_the_channel_lacks_share_one_range(api_key, client):
     run_id = _unreviewed_source(
-        client, api_key, "blank-cells",
-        "Time (h),Glucose (mg/L),OD 600\n"
-        "0,1000,0.10\n1,,0.20\n2,1002,0.30\n3,,0.40\n4,1004,0.50\n",
+        client,
+        api_key,
+        "blank-cells",
+        "Time (h),Glucose (mg/L),OD 600\n0,1000,0.10\n1,,0.20\n2,1002,0.30\n3,,0.40\n4,1004,0.50\n",
     )
     _review_run(run_id)
     with SessionLocal() as db:
@@ -232,6 +251,10 @@ def test_a_review_inside_a_reviewed_range_splits_the_range(api_key, client):
     with SessionLocal() as db:
         assert _groups(db, run_id) == {"withheld": [[0, 1], [4, 5]], "safe": [[2, 3]]}
         assert _reasons_by_row(db, run_id) == [
-            "observation_withheld", "observation_withheld", None, None,
-            "observation_withheld", "observation_withheld",
+            "observation_withheld",
+            "observation_withheld",
+            None,
+            None,
+            "observation_withheld",
+            "observation_withheld",
         ]

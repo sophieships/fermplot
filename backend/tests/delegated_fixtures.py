@@ -159,22 +159,26 @@ def seed_credential(engine, expires: str) -> tuple[str, dict]:
         "role_ceiling": "viewer",
     }
     with Session(engine) as db:
-        credential["expires_at"] = db.execute(
-            text(
-                "INSERT INTO delegated_credentials ("
-                " id, workspace_id, user_id, name, secret_hash, fingerprint,"
-                " role_ceiling, resource_mode, issued_at, expires_at)"
-                " VALUES (:id, :workspace, :user, 'clock probe', :digest, :fingerprint,"
-                f" 'viewer', 'workspace', now(), {expires}) RETURNING expires_at"
-            ),
-            {
-                "id": credential["id"],
-                "workspace": DEVELOPMENT_SANDBOX_ID,
-                "user": DEVELOPER_USER_ID,
-                "digest": digest,
-                "fingerprint": credential["fingerprint"],
-            },
-        ).scalar_one().isoformat()
+        credential["expires_at"] = (
+            db.execute(
+                text(
+                    "INSERT INTO delegated_credentials ("
+                    " id, workspace_id, user_id, name, secret_hash, fingerprint,"
+                    " role_ceiling, resource_mode, issued_at, expires_at)"
+                    " VALUES (:id, :workspace, :user, 'clock probe', :digest, :fingerprint,"
+                    f" 'viewer', 'workspace', now(), {expires}) RETURNING expires_at"
+                ),
+                {
+                    "id": credential["id"],
+                    "workspace": DEVELOPMENT_SANDBOX_ID,
+                    "user": DEVELOPER_USER_ID,
+                    "digest": digest,
+                    "fingerprint": credential["fingerprint"],
+                },
+            )
+            .scalar_one()
+            .isoformat()
+        )
         db.execute(
             text(
                 "INSERT INTO delegated_credential_scopes (credential_id, scope)"

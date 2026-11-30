@@ -292,19 +292,25 @@ def _create_body(**overrides) -> dict:
     }
 
 
-@pytest.mark.parametrize("overrides,diagnostic", [
-    ({"run_ids": [UUID(int=1)]}, "run_ids belong only to a fixed-run credential"),
-    ({"resource_mode": "runs", "run_ids": []}, "distinct run_ids"),
-    ({"resource_mode": "runs", "run_ids": [UUID(int=index) for index in range(13)]}, "run_ids"),
-    ({"resource_mode": "runs", "run_ids": [UUID(int=1), UUID(int=1)]}, "distinct run_ids"),
-    ({"scopes": ["data:read", "data:read"]}, "scopes must be unique"),
-    ({"expires_in_days": 0}, "expires_in_days"),
-    ({"expires_in_days": 91}, "expires_in_days"),
-    ({"role_ceiling": "admin"}, "role_ceiling"),
-    ({"scopes": ["data:read", "artifacts:draft"], "role_ceiling": "viewer"}, "draft scope requires"),
-    ({"scopes": ["experiments:draft"], "role_ceiling": "technician"}, "requires a scientist"),
-    ({"scopes": ["experiments:draft"], "role_ceiling": "viewer"}, "requires a scientist"),
-])
+@pytest.mark.parametrize(
+    "overrides,diagnostic",
+    [
+        ({"run_ids": [UUID(int=1)]}, "run_ids belong only to a fixed-run credential"),
+        ({"resource_mode": "runs", "run_ids": []}, "distinct run_ids"),
+        ({"resource_mode": "runs", "run_ids": [UUID(int=index) for index in range(13)]}, "run_ids"),
+        ({"resource_mode": "runs", "run_ids": [UUID(int=1), UUID(int=1)]}, "distinct run_ids"),
+        ({"scopes": ["data:read", "data:read"]}, "scopes must be unique"),
+        ({"expires_in_days": 0}, "expires_in_days"),
+        ({"expires_in_days": 91}, "expires_in_days"),
+        ({"role_ceiling": "admin"}, "role_ceiling"),
+        (
+            {"scopes": ["data:read", "artifacts:draft"], "role_ceiling": "viewer"},
+            "draft scope requires",
+        ),
+        ({"scopes": ["experiments:draft"], "role_ceiling": "technician"}, "requires a scientist"),
+        ({"scopes": ["experiments:draft"], "role_ceiling": "viewer"}, "requires a scientist"),
+    ],
+)
 def test_credential_requests_refuse_grants_outside_the_contract(overrides, diagnostic):
     with pytest.raises(ValidationError, match=diagnostic):
         DelegatedCredentialCreate(**_create_body(**overrides))

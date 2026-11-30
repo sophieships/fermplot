@@ -20,11 +20,13 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from app.db.test_database import (  # noqa: E402
     TestDatabaseConfig as DatabaseConfig,
+)
+from app.db.test_database import (
     apply_test_database_environment,
     copy_test_database,
     derive_worker_database_configs,
-    rebuild_template_database,
     own_test_database,
+    rebuild_template_database,
     validate_test_upload_storage_path,
 )
 
@@ -99,10 +101,7 @@ def migrated_database_template():
             check=False,
         )
         if completed.returncode != 0:
-            pytest.fail(
-                f"Failed to {label} disposable test template "
-                f"(exit {completed.returncode})"
-            )
+            pytest.fail(f"Failed to {label} disposable test template (exit {completed.returncode})")
     engine = create_engine(_INTEGRATION_TEMPLATE_CONFIG.database_url)
     try:
         with engine.connect():
@@ -233,9 +232,7 @@ def reject_postgres_from_non_integration_tests(request, monkeypatch):
         return
 
     def reject_connection(*args, **kwargs):
-        pytest.fail(
-            "PostgreSQL connections require the integration marker and guarded URLs"
-        )
+        pytest.fail("PostgreSQL connections require the integration marker and guarded URLs")
 
     monkeypatch.setattr(psycopg, "connect", reject_connection)
     yield
@@ -441,11 +438,15 @@ def assert_synthetic_baseline():
 
     truths = (
         json.loads((BACKEND / artifact.path).read_text())
-        for case in load_profile().cases if case.kind == "preview"
-        for artifact in case.artifacts if artifact.path.endswith(".truth.json")
+        for case in load_profile().cases
+        if case.kind == "preview"
+        for artifact in case.artifacts
+        if artifact.path.endswith(".truth.json")
     )
     expected = {
-        truth["model_key"]: {metric for group in truth["series_groups"] for metric in group["metrics"]}
+        truth["model_key"]: {
+            metric for group in truth["series_groups"] for metric in group["metrics"]
+        }
         for truth in truths
     }
 

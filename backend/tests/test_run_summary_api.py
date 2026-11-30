@@ -6,14 +6,11 @@ import random
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from tests.scientific_read_fixtures import establish_scientific_read_fixture, unavailable_condition
-
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
-from app.services.run_temporal_boundaries import refresh_run_temporal_boundaries
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import COMPANY_HISTORY_ID, DEVELOPMENT_SANDBOX_ID
 from app.main import app
@@ -27,10 +24,11 @@ from app.models.domain import (
     UploadedFile,
 )
 from app.schemas.run_summaries import SPARKLINE_MAX_POINTS
-from tests.downsample_reference import downsample_series
+from app.services.run_temporal_boundaries import refresh_run_temporal_boundaries
 from tests.database_synchronization import _count_statements
-from tests.test_curation_reprocess import _upload_and_ingest
-from tests.test_curation_reprocess import _point
+from tests.downsample_reference import downsample_series
+from tests.scientific_read_fixtures import establish_scientific_read_fixture, unavailable_condition
+from tests.test_curation_reprocess import _point, _upload_and_ingest
 from tests.test_point_override_writes import GLUCOSE, Curation
 from tests.unit_resolution_support import authorize_ingest_api_key, prepare_catalog
 
@@ -543,9 +541,7 @@ def test_summary_sparkline_uses_hand_computed_buckets(
     run_id, code = _seed_sparkline_rows(guarded_database.database_url, values)
 
     with TestClient(app) as client:
-        response = client.get(
-            "/api/runs/summary", params=[("ids", run_id), ("sparkline", code)]
-        )
+        response = client.get("/api/runs/summary", params=[("ids", run_id), ("sparkline", code)])
 
     assert response.status_code == 200, response.text
     sparkline = response.json()["runs"][0]["sparkline"]
@@ -687,9 +683,7 @@ def test_summary_headline_skips_a_nan_only_candidate(
 ):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    run_id, nan_code, real_code = _seed_nan_headline_rows(
-        guarded_database.database_url
-    )
+    run_id, nan_code, real_code = _seed_nan_headline_rows(guarded_database.database_url)
 
     with TestClient(app) as client:
         response = client.get(

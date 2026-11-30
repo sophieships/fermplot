@@ -21,12 +21,11 @@ from app.models.domain import (
 )
 from app.services import response_preview as service
 from app.services.scientific_admission import expire_preparations, lock_workspace_control
-
 from tests.preview_fixtures import (
     HOLD_JOBS,
     _admit,
-    _assert_busy,
     _age_admissions,
+    _assert_busy,
     _claim_with_backend,
     _consume,
     _consume_on_first_poll,
@@ -38,11 +37,16 @@ from tests.preview_fixtures import (
     _rows,
     claim_preview,
     preview_job,
-    previewable as previewable,
     publish_undecodable,
+)
+from tests.preview_fixtures import (
+    previewable as previewable,
+)
+from tests.preview_fixtures import (
     unanswered_budget as unanswered_budget,
 )
-from tests.response_fixtures import _spec, responses as responses
+from tests.response_fixtures import _spec
+from tests.response_fixtures import responses as responses
 
 pytestmark = pytest.mark.integration
 
@@ -70,9 +74,7 @@ def test_a_disabled_capability_leaves_a_queued_preview_unclaimed(previewable, mo
     assert claimed is not None and claimed.job_id == job_id
 
 
-def test_a_disabled_capability_at_release_withholds_the_payload(
-    previewable, monkeypatch, tmp_path
-):
+def test_a_disabled_capability_at_release_withholds_the_payload(previewable, monkeypatch, tmp_path):
     _consume_on_first_poll(
         monkeypatch, previewable, tmp_path, then=lambda: _disable_responses(monkeypatch)
     )

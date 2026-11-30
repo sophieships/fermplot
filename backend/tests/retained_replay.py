@@ -12,12 +12,12 @@ from uuid import UUID
 from pydantic import ValidationError
 from sqlalchemy import Engine, select
 
-from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes
 from app.core.authorization import (
     active_workspace,
     assert_live_workspace_authority,
     workspace_not_found,
 )
+from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes
 from app.models.domain import (
     AnalysisResult,
     AnalysisRun,

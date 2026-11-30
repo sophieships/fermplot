@@ -43,13 +43,13 @@ from app.services.audit_snapshots import (
     restore_mapping_state,
 )
 from app.services.curation.actions import record_curation_action
-from app.services.curation_target_identity import column_target_identity
 from app.services.curation_errors import (
     CurationConflictError,
     CurationNotFoundError,
     CurationValidationError,
     RemapMetricError,
 )
+from app.services.curation_target_identity import column_target_identity
 from app.services.ingestion_failure_messages import safe_failure_message
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.services.unit_resolution import load_unit_resolver
@@ -335,13 +335,15 @@ class RemapHandler:
             ) from exc
 
     def _load_mapping(self, mapping_id: str | UUID) -> MetricMapping:
-        query = self._db.query(MetricMapping).join(
-            DataSource,
-            MetricMapping.data_source_id == DataSource.id,
-        ).filter(DataSource.workspace_id == self._workspace_id)
-        mapping = query.filter(
-            MetricMapping.id == coerce_uuid(mapping_id)
-        ).first()
+        query = (
+            self._db.query(MetricMapping)
+            .join(
+                DataSource,
+                MetricMapping.data_source_id == DataSource.id,
+            )
+            .filter(DataSource.workspace_id == self._workspace_id)
+        )
+        mapping = query.filter(MetricMapping.id == coerce_uuid(mapping_id)).first()
         if mapping is None:
             raise CurationNotFoundError("MetricMapping", str(mapping_id))
         return mapping

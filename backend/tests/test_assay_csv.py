@@ -1,6 +1,5 @@
 """Unit tests for assay CSV parsing and validation."""
 
-
 from dataclasses import replace
 from pathlib import Path
 
@@ -24,8 +23,7 @@ NUCLEOVIEW = ANALYSERS / "chemometec_nucleoview_example05.csv"
 
 def test_parse_assay_csv_localizes_naive_timestamp_in_declared_zone(write_csv):
     path = write_csv(
-        "sample_code,sample_timestamp,analyte,value,unit\n"
-        "S-1,2025-07-15T08:00:00,glucose,4.2,g/L\n"
+        "sample_code,sample_timestamp,analyte,value,unit\nS-1,2025-07-15T08:00:00,glucose,4.2,g/L\n"
     )
 
     rows = parse_assay_csv(
@@ -97,7 +95,11 @@ def test_parse_assay_csv_supports_timestamp_anchor(write_csv):
     ],
 )
 def test_parse_assay_csv_rejects_conflicting_sample_metadata(
-    field, first_metadata, second_metadata, first_value, second_value,
+    field,
+    first_metadata,
+    second_metadata,
+    first_value,
+    second_value,
     write_csv,
 ):
     path = write_csv(
@@ -167,18 +169,14 @@ def test_parse_assay_csv_empty_data_rows(write_csv):
 
 
 def test_parse_assay_csv_row_missing_sample_code(write_csv):
-    path = write_csv(
-        "sample_code,sample_time_hours,analyte,value,unit\n,8,glucose,4.2,g/L\n"
-    )
+    path = write_csv("sample_code,sample_time_hours,analyte,value,unit\n,8,glucose,4.2,g/L\n")
 
     with pytest.raises(AssayCSVError, match="Row 2: sample_code is required"):
         parse_assay_csv(path)
 
 
 def test_parse_assay_csv_non_numeric_value(write_csv):
-    path = write_csv(
-        "sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,high,g/L\n"
-    )
+    path = write_csv("sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,high,g/L\n")
 
     with pytest.raises(AssayCSVError, match="Row 2: value must be numeric"):
         parse_assay_csv(path)
@@ -186,8 +184,7 @@ def test_parse_assay_csv_non_numeric_value(write_csv):
 
 def test_parse_assay_csv_row_missing_time_anchor_value(write_csv):
     path = write_csv(
-        "sample_code,sample_time_hours,sample_timestamp,analyte,value,unit\n"
-        "S-1,,,glucose,4.2,g/L\n"
+        "sample_code,sample_time_hours,sample_timestamp,analyte,value,unit\nS-1,,,glucose,4.2,g/L\n"
     )
 
     with pytest.raises(AssayCSVError, match="Row 2: provide sample_time_hours"):
@@ -216,8 +213,7 @@ def test_parse_assay_csv_invalid_quality(write_csv):
 
 def test_parse_assay_csv_accepts_valid_quality(write_csv):
     path = write_csv(
-        "sample_code,sample_time_hours,analyte,value,unit,quality\n"
-        "S-1,8,glucose,4.2,g/L,suspect\n"
+        "sample_code,sample_time_hours,analyte,value,unit,quality\nS-1,8,glucose,4.2,g/L,suspect\n"
     )
 
     rows = parse_assay_csv(path)
@@ -227,8 +223,7 @@ def test_parse_assay_csv_accepts_valid_quality(write_csv):
 
 def test_parse_assay_csv_rejects_ragged_row(write_csv):
     path = write_csv(
-        "sample_code,sample_time_hours,analyte,value,unit\n"
-        "S-1,8,glucose,4.2,g/L,EXTRA,MORE\n"
+        "sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,4.2,g/L,EXTRA,MORE\n"
     )
 
     with pytest.raises(AssayCSVError, match="more columns than the header"):
@@ -250,10 +245,7 @@ def test_duplicate_assay_headers_are_coded_before_values_can_collapse(
     write_csv,
 ):
     """Identity-bearing duplicate fields report both one-based positions (#648)."""
-    path = write_csv(
-        "sample_code,sample_timestamp,analyte,value,unit,"
-        f"{normalized_name}\n"
-    )
+    path = write_csv(f"sample_code,sample_timestamp,analyte,value,unit,{normalized_name}\n")
 
     with pytest.raises(AssayCSVError) as caught:
         parse_assay_csv(path)
@@ -269,9 +261,7 @@ def test_duplicate_assay_headers_are_coded_before_values_can_collapse(
 
 @pytest.mark.parametrize("variant", [" VALUE ", "Value", "\ufeffvalue"])
 def test_duplicate_headers_normalize_whitespace_case_and_bom(variant, write_csv):
-    path = write_csv(
-        "sample_code,sample_timestamp,analyte,value,unit," f"{variant}\n"
-    )
+    path = write_csv(f"sample_code,sample_timestamp,analyte,value,unit,{variant}\n")
 
     with pytest.raises(AssayCSVError) as caught:
         parse_assay_csv(path)
@@ -313,8 +303,7 @@ def test_empty_normalized_header_is_coded(write_csv):
 
 def test_assay_headers_match_case_insensitively_and_retain_original_case(write_csv):
     path = write_csv(
-        " Sample_Code , SAMPLE_TIME_HOURS,Analyte,Value,Unit \n"
-        "S-1,8,glucose,4.2,g/L\n"
+        " Sample_Code , SAMPLE_TIME_HOURS,Analyte,Value,Unit \nS-1,8,glucose,4.2,g/L\n"
     )
 
     result = parse_assay_csv(path)
@@ -419,11 +408,7 @@ def test_duplicate_sample_analyte_is_rejected_with_both_rows(method, write_csv):
 
 
 def test_assay_csv_rejects_an_overwide_blank_record(write_csv):
-    path = write_csv(
-        "sample_code,sample_time_hours,analyte,value\n"
-        "S-1,8,glucose,4.2\n"
-        ",,,,\n"
-    )
+    path = write_csv("sample_code,sample_time_hours,analyte,value\nS-1,8,glucose,4.2\n,,,,\n")
     with pytest.raises(AssayCSVError) as refused:
         parse_assay_csv(path)
     assert str(refused.value) == "Row 3: has more columns than the header"

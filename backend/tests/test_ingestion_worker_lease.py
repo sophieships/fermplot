@@ -45,11 +45,7 @@ _UNRENEWED_LEASE_SECONDS = 600
 
 
 def _write_timeseries(path: Path) -> None:
-    path.write_text(
-        "Time (h),Glucose (g/L),OD 600\n"
-        "0,13.0,0.10\n"
-        "2,15.0,0.25\n"
-    )
+    path.write_text("Time (h),Glucose (g/L),OD 600\n0,13.0,0.10\n2,15.0,0.25\n")
 
 
 def _add_timeseries_source(db: Session, file_path: Path, label: str) -> tuple[UUID, UUID]:
@@ -781,10 +777,18 @@ def test_a_claimed_and_an_inline_attempt_record_the_release_that_ran_them(
         def run_inline(label: str) -> IngestionJob:
             with Session(engine) as db:
                 run_id, source_id = _add_timeseries_source(db, inline_path, label)
-                job_id = IngestionPipeline(db).run(
-                    file_path=str(inline_path), data_source_id=str(source_id), run_id=str(run_id),
-                    timezone="UTC", actor="release-test", workspace_id=LEGACY_QUARANTINE_ID,
-                ).id
+                job_id = (
+                    IngestionPipeline(db)
+                    .run(
+                        file_path=str(inline_path),
+                        data_source_id=str(source_id),
+                        run_id=str(run_id),
+                        timezone="UTC",
+                        actor="release-test",
+                        workspace_id=LEGACY_QUARANTINE_ID,
+                    )
+                    .id
+                )
                 db.commit()
             return _job_row(engine, job_id)
 

@@ -257,11 +257,14 @@ def test_destination_binding_needs_its_own_reviewed_measurement_not_the_source_a
     assert digest != manifest["source"]["capacity"]["measurement_digest"]
     assert plan.source_capacity.model_dump(mode="json") == manifest["source"]["capacity"]
     assert plan.required_reserve_bytes == 400 and available > 0
-    assert measure_destination(
-        read_bundle_manifest(_bundle(tmp_path / "no-capacity", [], capacity=False)),
-        destination_root=destination,
-        destination_address=DESTINATION,
-    ) is None
+    assert (
+        measure_destination(
+            read_bundle_manifest(_bundle(tmp_path / "no-capacity", [], capacity=False)),
+            destination_root=destination,
+            destination_address=DESTINATION,
+        )
+        is None
+    )
 
 
 @pytest.mark.parametrize(

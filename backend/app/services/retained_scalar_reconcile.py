@@ -82,11 +82,7 @@ def _plan_scalar_reconciliation(
     reservation is released only after all of them are removed.
     """
     job = db.get(Job, reservation.request_id)
-    if (
-        job is None
-        or job.workspace_id != reservation.workspace_id
-        or job.kind != RESPONSE_JOB_KIND
-    ):
+    if job is None or job.workspace_id != reservation.workspace_id or job.kind != RESPONSE_JOB_KIND:
         return "needs_operator", "attempt_missing"
     if job.lease_token == reservation.attempt_id:
         return "needs_operator", "attempt_unreleased"
@@ -142,7 +138,9 @@ def reconcile_scalar_reservations(
             try:
                 if leftovers:
                     remove_row_less_leftovers(
-                        bind, leftovers, storage_root,
+                        bind,
+                        leftovers,
+                        storage_root,
                         lambda db, leftovers=leftovers: assert_retained_paths_unpinned(
                             db, storage_root=storage_root, paths=leftovers
                         ),

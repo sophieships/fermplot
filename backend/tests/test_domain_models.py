@@ -42,7 +42,9 @@ class TestAssayResultModel:
     @pytest.mark.parametrize(
         ("flag", "reason"),
         [
-            pytest.param({"rule": "below_loq", "severity": "info"}, "missing keys", id="missing-keys"),
+            pytest.param(
+                {"rule": "below_loq", "severity": "info"}, "missing keys", id="missing-keys"
+            ),
             pytest.param(
                 {
                     "rule": "below_loq",
