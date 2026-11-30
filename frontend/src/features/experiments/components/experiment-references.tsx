@@ -1,11 +1,9 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import {
   Dialog,
   DialogContent,
@@ -13,25 +11,27 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
+import type { RunSummary } from '@/lib/api/endpoints/runs';
 import { isAccessRefusal } from '@/lib/api/errors';
+import { formatTimestamp } from '@/lib/format-timestamp';
 import {
-  ReferenceRunAddSchema,
   type ReferenceRun,
   type ReferenceRunAdd,
+  ReferenceRunAddSchema,
 } from '@/lib/validation/experiment-actions.schema';
 import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
-import type { RunSummary } from '@/lib/api/endpoints/runs';
-import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useExperimentAction } from '../hooks/use-experiment-action';
-import { REFERENCE_CAPACITY, designReadOnlyReason } from '../lib/design-utils';
-import { formatTimestamp } from '@/lib/format-timestamp';
+import { designReadOnlyReason, REFERENCE_CAPACITY } from '../lib/design-utils';
+import { DesignPageNav, DesignUnavailable } from './design-controls';
 import {
   ExperimentActionFeedback,
   ExperimentWriteAvailability,
 } from './experiment-action-feedback';
-import { DesignPageNav, DesignUnavailable } from './design-controls';
 import { StudyRunChoice } from './study-run-choice';
 
 function ReferenceEditor({
@@ -176,9 +176,7 @@ function ReferenceEditor({
             <ExperimentActionFeedback
               command={command}
               parentIds={[experiment.id]}
-              canAccept={
-                !reason && Boolean(latest?.editable)
-              }
+              canAccept={!reason && Boolean(latest?.editable)}
             />
             <div className="flex flex-wrap justify-end gap-2 border-t pt-4">
               <Button type="button" variant="outline" onClick={dismiss}>

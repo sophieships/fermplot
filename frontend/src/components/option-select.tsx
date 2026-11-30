@@ -1,7 +1,13 @@
 'use client';
 
 import type * as React from 'react';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 
 export interface SelectOption<T extends string> {
@@ -54,9 +60,7 @@ export function OptionSelect<T extends string>({
       >
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
-      <SelectContent
-        onCloseAutoFocus={returnFocus ? undefined : (event) => event.preventDefault()}
-      >
+      <SelectContent onCloseAutoFocus={returnFocus ? undefined : (event) => event.preventDefault()}>
         {options.map((option) => (
           <SelectItem key={key(option.value)} value={key(option.value)}>
             {option.label}

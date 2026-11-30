@@ -1,5 +1,6 @@
 """Atomic reasoned moves retaining every source plan and binding interval."""
 
+from collections.abc import Mapping, Sequence
 from typing import cast
 from uuid import UUID, uuid4
 
@@ -31,10 +32,10 @@ from app.services.experiment_membership import _binding_conflict, _visible_runs
 from app.services.experiments import assert_experiment_state_editable, record_experiment_change
 
 
-def _parent_ids(body: dict) -> set[str]:
+def _parent_ids(moves: Sequence[Mapping[str, str | None]]) -> set[str]:
     return {
         identifier
-        for item in body["moves"]
+        for item in moves
         for identifier in (item["experiment_id"], item["expected_home_experiment_id"])
         if identifier is not None
     }
@@ -42,7 +43,7 @@ def _parent_ids(body: dict) -> set[str]:
 
 def check_move_visibility(db: Session, workspace_id: UUID, body: dict) -> None:
     """Scope every supplied parent, execution and explicit destination before replay."""
-    parent_ids = _parent_ids(body) | set(body.get("expected_revisions") or {})
+    parent_ids = _parent_ids(body["moves"]) | set(body.get("expected_revisions") or {})
     visible = (
         db.query(func.count(Experiment.id))
         .filter(Experiment.workspace_id == workspace_id, Experiment.id.in_(parent_ids))
@@ -73,7 +74,7 @@ def _lock_parents(db: Session, context: CommandContext) -> dict[str, Experiment]
     expected = body.get("expected_revisions")
     if expected is None:
         raise PreconditionRequiredError()
-    parent_ids = _parent_ids(body)
+    parent_ids = _parent_ids(body["moves"])
     if set(expected) != parent_ids:
         _batch_error("/expected_revisions", "expected_parent_set_mismatch")
     parents = (

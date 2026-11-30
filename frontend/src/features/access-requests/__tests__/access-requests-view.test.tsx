@@ -2,22 +2,29 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { toast } from '@/__tests__/toast-mock';
-import { accessRequestsAPI } from '@/lib/api/endpoints/access-requests';
-import { APIError } from '@/lib/api/errors';
+import { type AccessRequest, accessRequestsAPI } from '@/lib/api/endpoints/access-requests';
 import { usersAPI } from '@/lib/api/endpoints/users';
-import type { AccessRequest } from '@/lib/validation/access-request.schema';
+import { APIError } from '@/lib/api/errors';
 import { useCurrentUser } from '@/providers/auth-provider';
 import AccessRequestsView from '../access-requests-view';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
-vi.mock('@/lib/api/endpoints/access-requests', () => ({
-  accessRequestsAPI: { list: vi.fn(), approve: vi.fn(), decline: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/access-requests')>);
+vi.mock(
+  '@/lib/api/endpoints/access-requests',
+  () =>
+    ({
+      accessRequestsAPI: { list: vi.fn(), approve: vi.fn(), decline: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/access-requests')>
+);
 
-vi.mock('@/lib/api/endpoints/users', () => ({
-  usersAPI: { invite: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/users')>);
+vi.mock(
+  '@/lib/api/endpoints/users',
+  () =>
+    ({
+      usersAPI: { invite: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/users')>
+);
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: vi.fn(),
@@ -86,6 +93,19 @@ describe('AccessRequestsView', () => {
 
     expect(screen.getByText('Platform administrators only')).toBeInTheDocument();
     expect(accessRequestsAPI.list).not.toHaveBeenCalled();
+  });
+
+  it('shows an unknown request status without decision actions', async () => {
+    vi.mocked(accessRequestsAPI.list).mockResolvedValueOnce({
+      requests: [{ ...pending, status: 'under_review' as AccessRequest['status'] }],
+      total: 1,
+    });
+
+    renderView();
+
+    const row = await screen.findByRole('row', { name: /New Person/ });
+    expect(within(row).getByText('Unknown status')).toBeInTheDocument();
+    expect(within(row).queryByRole('button')).toBeNull();
   });
 
   it('lists pending requests and approves one, then shows the invite link', async () => {

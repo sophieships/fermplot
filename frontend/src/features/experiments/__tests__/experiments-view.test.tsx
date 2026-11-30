@@ -2,17 +2,21 @@ import { useQueryClient } from '@tanstack/react-query';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { navigation } from '@/__tests__/navigation-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { type ExperimentsListParams, experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { APIError } from '@/lib/api/errors';
 import type { Experiment } from '@/lib/validation/experiments.schema';
 import ExperimentsView from '../experiments-view';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { navigation } from '@/__tests__/navigation-mock';
 
-vi.mock('@/lib/api/endpoints/experiments', () => ({
-  experimentsAPI: { list: vi.fn(), get: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>);
+vi.mock(
+  '@/lib/api/endpoints/experiments',
+  () =>
+    ({
+      experimentsAPI: { list: vi.fn(), get: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>
+);
 
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
@@ -281,9 +285,7 @@ describe('Experiment library', () => {
 
     renderWithProviders(<ExperimentsView />);
 
-    expect(
-      await screen.findByText('Could not load experiments: connection reset')
-    ).toBeVisible();
+    expect(await screen.findByText('Could not load experiments: connection reset')).toBeVisible();
     serveExperiments([experiment(1)]);
 
     await user.click(screen.getByRole('button', { name: 'Retry' }));

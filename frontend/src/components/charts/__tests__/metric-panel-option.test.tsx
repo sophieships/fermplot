@@ -1,15 +1,15 @@
 import type { LineSeriesOption, ScatterSeriesOption } from 'echarts/charts';
 import * as echarts from 'echarts/core';
 import { SVGRenderer } from 'echarts/renderers';
-import { platformApi } from 'zrender/lib/core/platform.js';
 import { describe, expect, it, vi } from 'vitest';
+import { platformApi } from 'zrender/lib/core/platform.js';
 
 // Mocked: happy-dom cannot paint a canvas. The panel import is only for its echarts.use().
 vi.mock('echarts-for-react/lib/core', () => ({
   default: () => <div data-testid="metric-panel-chart" />,
 }));
 
-import { showPanelCursor } from '../metric-panel';
+import { seriesOf } from '@/__tests__/chart-series';
 import { formatElapsedHours } from '@/lib/format-measurement';
 import {
   eventLabelWidthPx,
@@ -17,6 +17,7 @@ import {
   PANEL_Y_GUTTER_PX,
   placeEventLabels,
 } from '../event-label-placement';
+import { showPanelCursor } from '../metric-panel';
 import {
   buildMetricPanelOption,
   type MetricPanelInput,
@@ -32,7 +33,6 @@ import {
 } from '../metric-panel-option';
 import { RUN_EVENT_SERIES_ID } from '../run-event-markers';
 import { TEST_CHART_THEME, TEST_DARK_CHART_THEME } from './fixtures/chart-theme';
-import { seriesOf } from '@/__tests__/chart-series';
 
 // SVG: happy-dom cannot paint a 2d context. echarts.use() is process-wide, so these
 // assertions only hold while vitest gives this file its own module registry.
@@ -256,9 +256,7 @@ describe('buildMetricPanelOption', () => {
 
   it('names the x axis after what the hours count from, and the y axis after the unit', () => {
     const texts = renderedTexts(
-      renderSvg(
-        buildMetricPanelOption(input({ unit: 'g/L', xAxisName: 'Hours from inoculation' }))
-      )
+      renderSvg(buildMetricPanelOption(input({ unit: 'g/L', xAxisName: 'Hours from inoculation' })))
     );
 
     expect(texts).toContain('Hours from inoculation');
@@ -656,33 +654,34 @@ describe('buildMetricPanelOption', () => {
     expectNoLabelOverlap(geometry);
   });
 
-  it.each([
-    386, 640,
-  ])('writes the four events of a 14-day run on one row in a %ipx panel', (width) => {
-    const geometry = eventGeometry(
-      renderSvg(
-        buildMetricPanelOption(
-          input({
-            xDomain: [0, 336],
-            productionBand: null,
-            plotWidthPx: width,
-            events: [
-              { hours: 0, label: 'Inoculation' },
-              { hours: 72, label: 'Feed start' },
-              { hours: 144, label: 'Temperature shift' },
-              { hours: 336, label: 'Harvest' },
-            ],
-          })
-        ),
-        width
-      )
-    );
+  it.each([386, 640])(
+    'writes the four events of a 14-day run on one row in a %ipx panel',
+    (width) => {
+      const geometry = eventGeometry(
+        renderSvg(
+          buildMetricPanelOption(
+            input({
+              xDomain: [0, 336],
+              productionBand: null,
+              plotWidthPx: width,
+              events: [
+                { hours: 0, label: 'Inoculation' },
+                { hours: 72, label: 'Feed start' },
+                { hours: 144, label: 'Temperature shift' },
+                { hours: 336, label: 'Harvest' },
+              ],
+            })
+          ),
+          width
+        )
+      );
 
-    expect(geometry.labels).toHaveLength(4);
-    expect(new Set(geometry.labels.map((label) => label.baseline)).size).toBe(1);
-    expectInsidePlot(geometry, width);
-    expectNoLabelOverlap(geometry);
-  });
+      expect(geometry.labels).toHaveLength(4);
+      expect(new Set(geometry.labels.map((label) => label.baseline)).size).toBe(1);
+      expectInsidePlot(geometry, width);
+      expectNoLabelOverlap(geometry);
+    }
+  );
 
   it('draws every rule of a crowded run and only the labels that fit', () => {
     const events = [
@@ -715,9 +714,9 @@ describe('buildMetricPanelOption', () => {
 
   it('keeps every tick inside the panel it is drawn in', () => {
     const svg = renderSvg(buildMetricPanelOption(input({ xDomain: [0, 312] })));
-    const xs = [
-      ...svg.matchAll(/\bx="(-?[\d.]+)"(?:[^>]*transform="translate\((-?[\d.]+))?/g),
-    ].map((match) => Number(match[1]) + Number(match[2] ?? 0));
+    const xs = [...svg.matchAll(/\bx="(-?[\d.]+)"(?:[^>]*transform="translate\((-?[\d.]+))?/g)].map(
+      (match) => Number(match[1]) + Number(match[2] ?? 0)
+    );
 
     expect(xs.length).toBeGreaterThan(0);
     for (const x of xs) {

@@ -12,6 +12,7 @@ from app.core.delegated_credentials import (
     DEFAULT_TTL_DAYS,
     MAXIMUM_TTL_DAYS,
 )
+from app.models.delegation import DelegatedRoleCeilingName
 from app.models.domain import (
     DELEGATED_FIXED_RUN_MAX,
     DELEGATED_FIXED_RUN_MIN,
@@ -26,7 +27,6 @@ DelegatedScopeName = Literal[
     "templates:read",
 ]
 DelegatedResourceModeName = Literal["workspace", "runs"]
-DelegatedRoleCeilingName = Literal["viewer", "technician", "scientist"]
 DelegatedStatus = Literal["active", "expired", "revoked"]
 
 

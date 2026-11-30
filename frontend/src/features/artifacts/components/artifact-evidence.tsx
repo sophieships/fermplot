@@ -26,8 +26,8 @@ import type {
   RenderStatus,
   RenderTable,
 } from '@/lib/render/artifact-rendering';
-import type { NarrativeBlock, NarrativeInline } from '@/lib/validation/artifacts.schema';
 import { cn } from '@/lib/utils';
+import type { NarrativeBlock, NarrativeInline } from '@/lib/validation/artifacts.schema';
 
 // ECharts is the largest module on this route and only the timeseries kind draws one.
 const ArtifactChartCanvas = dynamic(() => import('./artifact-chart-canvas'), {

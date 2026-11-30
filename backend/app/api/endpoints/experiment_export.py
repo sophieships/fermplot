@@ -90,7 +90,7 @@ def get_export(
                 selection,
                 completion_snapshot_id,
             )
-            serialize_csv = matrix_csv
+            content = matrix_csv(manifest) if format == "csv" else None
         else:
             if (
                 run_ids is not None
@@ -115,12 +115,10 @@ def get_export(
                 include_retired=include_retired,
                 completion_snapshot_id=completion_snapshot_id,
             )
-            serialize_csv = design_csv
-        if format == "csv":
-            content, media_type = serialize_csv(manifest), "text/csv; charset=utf-8"
-        else:
+            content = design_csv(manifest) if format == "csv" else None
+        if content is None:
             content = json.dumps(manifest.model_dump(mode="json"), sort_keys=True).encode()
-            media_type = "application/json"
+        media_type = "text/csv; charset=utf-8" if format == "csv" else "application/json"
     return Response(
         content=content,
         media_type=media_type,

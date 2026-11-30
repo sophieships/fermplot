@@ -2,6 +2,7 @@
 
 import { useCallback, useMemo, useState } from 'react';
 import type { ChartWindow } from '@/components/charts/chart-window';
+import type { RunEventMarker } from '@/components/charts/event-label-placement';
 import { MetricPanel } from '@/components/charts/metric-panel';
 import type {
   MetricPanelAssayPoint,
@@ -10,7 +11,6 @@ import type {
   RunTimeAxisMode,
   YAxisScale,
 } from '@/components/charts/metric-panel-option';
-import type { RunEventMarker } from '@/components/charts/run-event-markers';
 import {
   type HoverCardAnchor,
   MetricHoverCard,
@@ -22,10 +22,10 @@ import {
   usePanelFailures,
 } from '@/features/runs/components/metric-panel-boundary';
 import type { ChartGapSpan } from '@/lib/chart-rules';
-import { nearestTemporalObservation } from '@/lib/temporal-nearest';
-import type { ObservationOrigin } from '@/lib/validation/series.schema';
-import type { Quality } from '@/lib/validation/common.schema';
 import type { SeriesDescriptor } from '@/lib/series-identity';
+import { nearestTemporalObservation } from '@/lib/temporal-nearest';
+import type { Quality } from '@/lib/validation/common.schema';
+import type { ObservationOrigin } from '@/lib/validation/series.schema';
 
 export interface MetricPanelSpec {
   descriptor: SeriesDescriptor;
@@ -182,7 +182,6 @@ export function MetricPanelGrid({
 
   return (
     <div className="@container">
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: pointer tracking positions a decorative hover card; every chart remains keyboard-readable by name. */}
       <div
         className="relative"
         onMouseMove={trackPointer}
@@ -218,8 +217,7 @@ export function MetricPanelGrid({
                 onExportPng={() => onExportPanel(slot)}
                 onViewAsTable={onViewAsTable && (() => onViewAsTable(slot))}
                 onYScaleChange={
-                  onMetricScaleChange &&
-                  ((scale) => onMetricScaleChange([panel.metricCode], scale))
+                  onMetricScaleChange && ((scale) => onMetricScaleChange([panel.metricCode], scale))
                 }
               />
             </MetricPanelBoundary>

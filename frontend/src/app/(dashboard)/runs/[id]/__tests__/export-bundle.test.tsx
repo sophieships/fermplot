@@ -1,21 +1,20 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ExportBundleDialog } from '@/features/runs/components/export-bundle-dialog';
-import { RunStatus } from '@/lib/run-status';
-import { apiClient } from '@/lib/api/client';
-import { APIError, NetworkError, TimeoutError } from '@/lib/api/errors';
-import type { RequestConfig } from '@/lib/api/types';
-import type { RunDetail } from '@/lib/api/endpoints/runs';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { openRun, renderPage } from '@/__tests__/run-detail-page';
 import { toast } from '@/__tests__/toast-mock';
+import { ExportBundleDialog } from '@/features/runs/components/export-bundle-dialog';
+import { apiClient } from '@/lib/api/client';
+import type { RunDetail, runsAPI } from '@/lib/api/endpoints/runs';
+import { APIError, NetworkError, TimeoutError } from '@/lib/api/errors';
+import { RunStatus } from '@/lib/run-status';
 
 const runId = 'run-a';
 
 const state = vi.hoisted(() => ({
-  get: vi.fn(),
-  getEvents: vi.fn(),
+  get: vi.fn<typeof runsAPI.get>(),
+  getEvents: vi.fn<typeof runsAPI.getEvents>(),
   getBlob: vi.fn(),
   listAnalysisRuns: vi.fn(),
   downloadBlob: vi.fn(),
@@ -24,24 +23,32 @@ const state = vi.hoisted(() => ({
 
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
-vi.mock('@/lib/api/endpoints/runs', () => ({
-  runsAPI: {
-    get: state.get,
-    getConditional: vi.fn(async (id: string, _etag?: string, config?: RequestConfig) => ({
-      notModified: false as const,
-      data: await state.get(id, config),
-      etag: null,
-    })),
-    getEvents: state.getEvents,
-    update: vi.fn(),
-    archive: vi.fn(),
-  },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
-vi.mock('@/lib/api/endpoints/analysis', () => ({
-  analysisAPI: {
-    list: state.listAnalysisRuns,
-  },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/analysis')>);
+vi.mock(
+  '@/lib/api/endpoints/runs',
+  () =>
+    ({
+      runsAPI: {
+        get: state.get,
+        getConditional: vi.fn<typeof runsAPI.getConditional>(async (id, _etag, config) => ({
+          notModified: false,
+          data: await state.get(id, config),
+          etag: null,
+        })),
+        getEvents: state.getEvents,
+        update: vi.fn(),
+        archive: vi.fn(),
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
+);
+vi.mock(
+  '@/lib/api/endpoints/analysis',
+  () =>
+    ({
+      analysisAPI: {
+        list: state.listAnalysisRuns,
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/analysis')>
+);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
     scopeKey: 'principal:workspace',
@@ -221,9 +228,7 @@ describe('export bundle dialog', () => {
     await user.click(await screen.findByRole('button', { name: 'Download' }));
 
     await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith(
-        'Exporting this run needs access to its workspace.'
-      )
+      expect(toast.error).toHaveBeenCalledWith('Exporting this run needs access to its workspace.')
     );
     expect(state.downloadBlob).not.toHaveBeenCalled();
   });

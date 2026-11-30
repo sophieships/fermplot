@@ -2,11 +2,11 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { MetricForm } from '../components/metric-form';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { toast } from '@/__tests__/toast-mock';
 import { APIError } from '@/lib/api/errors';
 import type { Metric } from '@/lib/validation/metrics.schema';
+import { MetricForm } from '../components/metric-form';
 
 const mocks = vi.hoisted(() => ({ create: vi.fn(), update: vi.fn() }));
 vi.mock(
@@ -60,16 +60,19 @@ describe('MetricForm', () => {
       'Glucose',
       'Species must be a lower-case code of letters, digits and underscores, such as glucose',
     ],
-  ])('rejects the species "%s" on an amount kind without sending the metric', async (species, message) => {
-    renderForm(glucose);
+  ])(
+    'rejects the species "%s" on an amount kind without sending the metric',
+    async (species, message) => {
+      renderForm(glucose);
 
-    await userEvent.clear(screen.getByLabelText('Species'));
-    if (species) await userEvent.type(screen.getByLabelText('Species'), species);
-    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+      await userEvent.clear(screen.getByLabelText('Species'));
+      if (species) await userEvent.type(screen.getByLabelText('Species'), species);
+      await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
 
-    expect(screen.getByText(message)).toBeInTheDocument();
-    expect(mocks.update).not.toHaveBeenCalled();
-  });
+      expect(screen.getByText(message)).toBeInTheDocument();
+      expect(mocks.update).not.toHaveBeenCalled();
+    }
+  );
 
   it('sends the edited species with its quantity kind', async () => {
     renderForm(glucose);

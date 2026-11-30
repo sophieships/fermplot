@@ -1,13 +1,10 @@
 'use client';
 
-import { RateEvidence } from './rate-evidence';
-import { previewWindowSummary } from '../lib/preview-display';
-
-import { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { useRef, useState } from 'react';
+import { FieldList } from '@/components/field-list';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { FieldList } from '@/components/field-list';
 import {
   Sheet,
   SheetContent,
@@ -18,14 +15,16 @@ import {
 import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
 import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
 import { formatTimestamp } from '@/lib/format-timestamp';
+import { FRESHNESS_REASON_LABELS, scalarDisplay } from '@/lib/results-display';
+import { humanizeCode } from '@/lib/status';
 import type {
   ResponseFieldChange,
   ResponseHistoryEntry,
 } from '@/lib/validation/response-history.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { humanizeCode } from '@/lib/status';
-import { FRESHNESS_REASON_LABELS, scalarDisplay } from '@/lib/results-display';
 import { designSelectClass } from '../lib/design-utils';
+import { previewWindowSummary } from '../lib/preview-display';
+import { RateEvidence } from './rate-evidence';
 
 export type ResponseHistoryTarget = {
   runId: string;

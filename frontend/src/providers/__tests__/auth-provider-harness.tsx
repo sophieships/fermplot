@@ -1,12 +1,11 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { vi } from 'vitest';
 import { navigation } from '@/__tests__/navigation-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { apiClient } from '@/lib/api/client';
-import { authAPI } from '@/lib/api/endpoints/auth';
-import type { Principal } from '@/lib/validation/auth.schema';
+import { authAPI, type Principal } from '@/lib/api/endpoints/auth';
 import { AuthProvider, useCurrentUser } from '../auth-provider';
 
 export const adminId = '00000000-0000-0000-0000-000000000202';
@@ -102,13 +101,11 @@ function Probe(): React.ReactElement {
   );
 }
 
-export function renderProvider() {
+export function renderProvider(children: ReactNode = <Probe />) {
   const queryClient = createTestQueryClient();
   render(
     <QueryClientProvider client={queryClient}>
-      <AuthProvider>
-        <Probe />
-      </AuthProvider>
+      <AuthProvider>{children}</AuthProvider>
     </QueryClientProvider>
   );
   return { queryClient };
@@ -129,7 +126,7 @@ export function resetAuthHarness(): void {
   navigation.pathname = '/';
   vi.mocked(localStorage.getItem).mockReturnValue(null);
   apiClient.setActiveWorkspace(null);
-  // biome-ignore lint/suspicious/noDocumentCookie: reset the dev-only session selector between tests.
+  // Reset the dev-only session selector between tests.
   document.cookie = 'fermplot_dev_persona=; Max-Age=0; Path=/';
 }
 

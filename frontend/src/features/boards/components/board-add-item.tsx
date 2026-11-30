@@ -16,12 +16,12 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useArtifactPages } from '@/features/artifacts/hooks/use-artifacts';
 import {
   freshnessBadges,
   KIND_LABELS,
   NOT_PREPARED_LABEL,
 } from '@/features/artifacts/lib/artifact-display';
-import { useArtifactPages } from '@/features/artifacts/hooks/use-artifacts';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { formatDate } from '@/lib/format-timestamp';
 import { ArtifactPayloadSchema, type ArtifactRead } from '@/lib/validation/artifacts.schema';
@@ -56,10 +56,7 @@ export function BoardAddItem({
   const [busy, setBusy] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const query = useArtifactPages({ state: 'active' });
-  const loaded = useMemo(
-    () => query.data?.pages.flatMap((page) => page.items) ?? [],
-    [query.data]
-  );
+  const loaded = useMemo(() => query.data?.pages.flatMap((page) => page.items) ?? [], [query.data]);
   const needle = search.trim().toLowerCase();
   const shown = useMemo(
     () =>
@@ -184,8 +181,10 @@ export function BoardAddItem({
                 <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
                   <span className="text-muted-foreground text-xs">
                     {KIND_LABELS[artifact.kind]} ·{' '}
-                    <time dateTime={artifact.created_at}>{formatDate(artifact.created_at, artifact.created_at)}</time> ·{' '}
-                    {artifact.creator.actor_name}
+                    <time dateTime={artifact.created_at}>
+                      {formatDate(artifact.created_at, artifact.created_at)}
+                    </time>{' '}
+                    · {artifact.creator.actor_name}
                   </span>
                   {artifact.freshness
                     ? freshnessBadges(artifact.freshness).map((badge) => (

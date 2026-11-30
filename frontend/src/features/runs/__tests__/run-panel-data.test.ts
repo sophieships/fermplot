@@ -1,24 +1,25 @@
-import {
-  fixtureDescriptor,
-  fixtureAssayReadFields,
-  FIXTURE_ACQUISITION_ID,
-  fixtureOrigin,
-  fixtureRunReadFields,
-} from '@/lib/validation/__tests__/series-fixtures';
 import { describe, expect, it } from 'vitest';
+import { runPhaseFixture as phase } from '@/__tests__/fixtures/run';
 import { metricPanelLogOmissions } from '@/components/charts/metric-panel-option';
-import type { ProcessPhase, RunAssayResult, RunDataResponse, RunDataVariable } from '@/lib/api/endpoints/runs';
-import type { SampleRead } from '@/lib/validation/samples.schema';
+import type { RunAssayResult, RunDataResponse, RunDataVariable } from '@/lib/api/endpoints/runs';
 import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
 import { acquisitionTitleSuffixes, seriesColorSlots } from '@/lib/series-identity';
 import {
+  FIXTURE_ACQUISITION_ID,
+  fixtureAssayReadFields,
+  fixtureDescriptor,
+  fixtureOrigin,
+  fixtureRunReadFields,
+} from '@/lib/validation/__tests__/series-fixtures';
+import type { SampleRead } from '@/lib/validation/samples.schema';
+import {
   buildRunMetricPanels,
-  runPanelGroups,
   formatHourRange,
   overlayAxisGroup,
   panelFootnote,
   plottableMetrics,
   productionBand,
+  runPanelGroups,
   variableChartSeries,
   variableFlaggedPoints,
   variablePoints,
@@ -38,14 +39,25 @@ function variable(overrides: Partial<RunDataVariable> = {}): RunDataVariable {
     qualities: ['good', 'good', 'good'],
     median_interval_hours: 6,
     gap_after: [false, false, false],
+    gap_reasons: [null, null, null],
+    terminal_gap_reason: null,
+    original_point_count: 3,
+    downsampled: false,
     ...overrides,
-  } as RunDataVariable;
+  };
 }
 
 function response(overrides: Partial<RunDataResponse> = {}): RunDataResponse {
   return {
     ...fixtureRunReadFields,
     run_id: 'run-1',
+    catalog_fingerprint: 'a'.repeat(64),
+    data_revision: '0',
+    origin_ts_utc: null,
+    origin_kind: null,
+    quality_exclusions: [],
+    warnings: [],
+    downsampled: false,
     samples: [],
     assay_results: [],
     sample_total: 0,
@@ -59,7 +71,7 @@ function response(overrides: Partial<RunDataResponse> = {}): RunDataResponse {
     variables: [variable()],
     quality_filter: ['good', 'suspect'],
     ...overrides,
-  } as RunDataResponse;
+  };
 }
 
 describe('variableFlaggedPoints', () => {
@@ -78,17 +90,6 @@ describe('variableFlaggedPoints', () => {
     ).toEqual([]);
   });
 });
-
-function phase(overrides: Partial<ProcessPhase> = {}): ProcessPhase {
-  return {
-    id: 'phase-1',
-    run_id: 'run-1',
-    phase_type: 'production',
-    start_time_hours: 12,
-    end_time_hours: 48,
-    ...overrides,
-  } as ProcessPhase;
-}
 
 describe('panelFootnote', () => {
   it('says what was decimated, and that the extrema survived', () => {

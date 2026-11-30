@@ -61,7 +61,7 @@ def reopen_failed_upload(db: Session, job: IngestionJob) -> None:
 
 
 def demote_empty_ingestion_artifacts(
-    db: Session, job: IngestionJob, message: str, ctx: AuditContext
+    db: Session, job: IngestionJob, message: str, ctx: AuditContext, *, error_code: str
 ) -> None:
     """Stop an empty ingestion from presenting as a finished upload and run."""
     data_source, uploaded_file = _source_upload(db, job)
@@ -71,7 +71,7 @@ def demote_empty_ingestion_artifacts(
         uploaded_file.status = UploadedFileStatus.FAILED
         upload_metadata = dict(uploaded_file.upload_metadata or {})
         upload_metadata["ingestion_error"] = message
-        upload_metadata["ingestion_error_code"] = job.error_detail["code"]
+        upload_metadata["ingestion_error_code"] = error_code
         uploaded_file.upload_metadata = upload_metadata
 
     run = db.get(Run, data_source.run_id)

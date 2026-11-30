@@ -14,9 +14,9 @@ import {
   cohortCoordinateDomain,
   cohortHoverRows,
   cohortPanelFootnote,
+  cohortPanelXAxisName,
   cohortUnitNote,
 } from '@/features/comparison/lib/compare-cohort';
-import { cohortPanelXAxisName } from '@/features/comparison/lib/compare-alignment';
 import {
   type HoverCardAnchor,
   MetricHoverCard,
@@ -159,9 +159,7 @@ export function CohortPanelGrid({
         highlightRunId === null
           ? []
           : panels.flatMap((panel) =>
-              panel.series
-                .filter((entry) => entry.runId !== highlightRunId)
-                .map(cohortSeriesKey)
+              panel.series.filter((entry) => entry.runId !== highlightRunId).map(cohortSeriesKey)
             )
       ),
     [panels, highlightRunId]
@@ -200,8 +198,6 @@ export function CohortPanelGrid({
 
   return (
     <div className="@container">
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: the handlers only place the hover
-          card; every control inside is focusable. */}
       <div
         className="relative"
         onMouseMove={trackPointer}

@@ -3,20 +3,21 @@ import type {
   MetricPanelFlaggedPoint,
 } from '@/components/charts/metric-panel-option';
 import type { MetricHoverRow } from '@/features/runs/components/metric-hover-card';
+import type { RunComparisonResponse, RunComparisonSeries } from '@/lib/api/endpoints/runs';
 import { type ChartGapSpan, gapAwareSeries } from '@/lib/chart-rules';
 import { formatCount } from '@/lib/format-number';
 import { numericExtent } from '@/lib/numeric-extent';
 import {
   acquisitionDetailLabel,
+  frameAxisName,
+  type SeriesDescriptor,
   seriesCanUseRunAnnotations,
   seriesCoordinateKey,
   seriesCoordinateLabel,
-  type SeriesDescriptor,
 } from '@/lib/series-identity';
 import { nearestTemporalObservation, temporalToleranceHours } from '@/lib/temporal-nearest';
 import { formatUnitSymbol, metricNameWithoutUnit } from '@/lib/units';
 import type { Quality } from '@/lib/validation/common.schema';
-import type { RunComparisonResponse, RunComparisonSeries } from '@/lib/api/endpoints/runs';
 import type { ObservationOrigin } from '@/lib/validation/series.schema';
 import type { UnitReconciliation } from '../hooks/use-comparison-params';
 import type { RunStyle } from './run-color-slots';
@@ -162,7 +163,9 @@ export function panelSeriesNames(
       names[indexes[0]] = runName;
       continue;
     }
-    const details = indexes.map((index) => acquisitionDetailLabel(members[index].descriptor.acquisition));
+    const details = indexes.map((index) =>
+      acquisitionDetailLabel(members[index].descriptor.acquisition)
+    );
     const distinct =
       details.every((detail) => detail !== null) && new Set(details).size === details.length;
     indexes.forEach((index, position) => {
@@ -297,6 +300,11 @@ export function cohortXDomain(panels: readonly CohortPanel[]): [number, number] 
   return numericExtent(hours);
 }
 
+export function cohortPanelXAxisName(panel: CohortPanel | undefined): string | undefined {
+  const view = panel?.series[0]?.descriptor.view;
+  return view ? frameAxisName(view.frame, view.anchor_event_type) : undefined;
+}
+
 /** How many points the chart kept when the server thinned the panel; null when every point is drawn. */
 export function cohortPanelFootnote(panel: CohortPanel): string | null {
   if (!panel.series.some((entry) => entry.downsampled)) return null;
@@ -355,7 +363,8 @@ export function cohortHoverRows(
 export function sortHoverRows(rows: readonly MetricHoverRow[]): MetricHoverRow[] {
   const shown = (row: MetricHoverRow) => (row.nearby ? row.value : null);
   return [...rows].sort((left, right) => {
-    const group = (left.group === undefined ? 0 : left.slot) - (right.group === undefined ? 0 : right.slot);
+    const group =
+      (left.group === undefined ? 0 : left.slot) - (right.group === undefined ? 0 : right.slot);
     if (group !== 0) return group;
     const a = shown(left);
     const b = shown(right);

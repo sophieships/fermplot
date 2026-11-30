@@ -1,5 +1,6 @@
 """Explicit study transitions with immutable completion context and retained history."""
 
+from collections.abc import Mapping
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
@@ -41,10 +42,9 @@ def _iso(value: object) -> object:
     return value.astimezone(timezone.utc).isoformat() if isinstance(value, datetime) else value
 
 
-def _target(experiment: Experiment, body: dict) -> str:
-    action = body["action"]
+def _target(experiment: Experiment, action: str, body: Mapping[str, object]) -> str:
     if action == "classify_legacy":
-        return body["target_status"]
+        return str(body["target_status"])
     if action != "restore":
         return next(
             move.target for move in EXPERIMENT_ACTIONS[action] if move.source == experiment.status
@@ -56,16 +56,18 @@ def _target(experiment: Experiment, body: dict) -> str:
             raise HTTPException(422, detail={"code": "restore_state_required"})
     elif body.get("restore_as") is not None and body["restore_as"] != target:
         raise HTTPException(422, detail={"code": "restore_state_conflict"})
-    return target
+    return str(target)
 
 
-def apply_transition(db: Session, experiment: Experiment, body: dict) -> tuple[dict, dict]:
+def apply_transition(
+    db: Session, experiment: Experiment, body: Mapping[str, object]
+) -> tuple[dict, dict]:
     """Move a study by one table-listed action and return the fields before and after it."""
-    action = body["action"]
+    action = str(body["action"])
     if not transition_allowed(experiment, action):
         raise HTTPException(409, detail={"code": "experiment_transition_conflict"})
     source = experiment.status
-    target = _target(experiment, body)
+    target = _target(experiment, action, body)
     move = EXPERIMENT_STATUS.move(source, target)
     if move is None:
         raise MoveRefused(EXPERIMENT_STATUS, source, target)
@@ -93,7 +95,11 @@ def apply_transition(db: Session, experiment: Experiment, body: dict) -> tuple[d
 
 
 def _record_completion(
-    db: Session, context: CommandContext, experiment: Experiment, body: dict, change_id: UUID
+    db: Session,
+    context: CommandContext,
+    experiment: Experiment,
+    body: Mapping[str, object],
+    change_id: UUID,
 ) -> dict:
     db.flush()
     frozen_context = capture_experiment_context(db, experiment)

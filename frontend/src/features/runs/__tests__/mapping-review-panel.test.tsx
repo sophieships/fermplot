@@ -1,8 +1,8 @@
 import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MappingReviewPanel } from '../components/mapping-review-panel';
 import { APIError } from '@/lib/api/errors';
+import { MappingReviewPanel } from '../components/mapping-review-panel';
 import { metricMapping as mapping, renderWithProviders as render } from './test-utils';
 
 const auth = vi.hoisted(() => ({ role: 'technician' }));
@@ -14,25 +14,47 @@ vi.mock('@/providers/auth-provider', () => ({
   }),
 }));
 
-vi.mock('@/lib/api/endpoints/metric-mappings', () => ({
-  metricMappingsAPI: {
-    listForRun: vi.fn(),
-    confirm: vi.fn(),
-    update: vi.fn(),
-  },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metric-mappings')>);
+vi.mock(
+  '@/lib/api/endpoints/metric-mappings',
+  () =>
+    ({
+      metricMappingsAPI: {
+        listForRun: vi.fn(),
+        confirm: vi.fn(),
+        update: vi.fn(),
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metric-mappings')>
+);
 
-vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { list: vi.fn(), get: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
+vi.mock(
+  '@/lib/api/endpoints/metrics',
+  () =>
+    ({ metricsAPI: { list: vi.fn(), get: vi.fn() } }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/metrics')
+    >
+);
 
-vi.mock('@/lib/api/endpoints/units', () => ({ unitsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/units')>);
+vi.mock(
+  '@/lib/api/endpoints/units',
+  () =>
+    ({ unitsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/units')
+    >
+);
 
-vi.mock('@/lib/api/endpoints/ingestions', () => ({ ingestionsAPI: { reprocess: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/ingestions')>);
+vi.mock(
+  '@/lib/api/endpoints/ingestions',
+  () =>
+    ({ ingestionsAPI: { reprocess: vi.fn() } }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/ingestions')
+    >
+);
 
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { metricMappingsAPI } from '@/lib/api/endpoints/metric-mappings';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { unitsAPI } from '@/lib/api/endpoints/units';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 function metric(code: string, displayName: string) {
   return {
@@ -61,11 +83,41 @@ const GRAMS_PER_LITRE = '22222222-2222-2222-2222-222222222222';
 const MILLIGRAMS_PER_LITRE = '33333333-3333-3333-3333-333333333333';
 
 const units = [
-  { id: GRAMS_PER_LITRE, symbol: 'g/L', name: 'grams per liter', unit_type: 'concentration', base_unit_id: null },
-  { id: MILLIGRAMS_PER_LITRE, symbol: 'mg/L', name: 'milligrams per liter', unit_type: 'concentration', base_unit_id: GRAMS_PER_LITRE },
-  { id: '44444444-4444-4444-4444-444444444444', symbol: 'mM', name: 'millimolar', unit_type: 'concentration', base_unit_id: null },
-  { id: '55555555-5555-5555-5555-555555555555', symbol: '%', name: 'percent', unit_type: 'dimensionless', base_unit_id: null },
-  { id: '66666666-6666-6666-6666-666666666666', symbol: 'pH', name: 'pH', unit_type: 'acidity', base_unit_id: null },
+  {
+    id: GRAMS_PER_LITRE,
+    symbol: 'g/L',
+    name: 'grams per liter',
+    unit_type: 'concentration',
+    base_unit_id: null,
+  },
+  {
+    id: MILLIGRAMS_PER_LITRE,
+    symbol: 'mg/L',
+    name: 'milligrams per liter',
+    unit_type: 'concentration',
+    base_unit_id: GRAMS_PER_LITRE,
+  },
+  {
+    id: '44444444-4444-4444-4444-444444444444',
+    symbol: 'mM',
+    name: 'millimolar',
+    unit_type: 'concentration',
+    base_unit_id: null,
+  },
+  {
+    id: '55555555-5555-5555-5555-555555555555',
+    symbol: '%',
+    name: 'percent',
+    unit_type: 'dimensionless',
+    base_unit_id: null,
+  },
+  {
+    id: '66666666-6666-6666-6666-666666666666',
+    symbol: 'pH',
+    name: 'pH',
+    unit_type: 'acidity',
+    base_unit_id: null,
+  },
 ];
 
 describe('MappingReviewPanel', () => {
@@ -107,7 +159,9 @@ describe('MappingReviewPanel', () => {
 
     expect(metricMappingsAPI.confirm).toHaveBeenCalledWith(mapping.id, expect.any(String));
     expect(await screen.findByText('Confirmed')).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent('Reprocess the source to update existing data and plots.');
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Reprocess the source to update existing data and plots.'
+    );
     expect(metricMappingsAPI.listForRun).toHaveBeenCalledTimes(1);
   });
 
@@ -122,7 +176,9 @@ describe('MappingReviewPanel', () => {
     render(<MappingReviewPanel runId={runId} />);
 
     await user.click(await screen.findByRole('button', { name: 'Confirm' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('The result could not be confirmed.');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The result could not be confirmed.'
+    );
     await user.click(screen.getByRole('button', { name: 'Confirm' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Assign a metric to this column before confirming it.'
@@ -138,7 +194,9 @@ describe('MappingReviewPanel', () => {
   it('assigns a metric to an unresolved, unstored column', async () => {
     const user = userEvent.setup();
     const unresolved = {
-      ...mapping, current_metric: null, unit: null,
+      ...mapping,
+      current_metric: null,
+      unit: null,
       source_data_context: { ...mapping.source_data_context, raw_count: null },
     };
     vi.mocked(metricMappingsAPI.listForRun).mockResolvedValue({
@@ -431,9 +489,7 @@ describe('MappingReviewPanel', () => {
 
       expect(metricMappingsAPI.update).toHaveBeenCalledTimes(1);
       const calls = vi.mocked(ingestionsAPI.reprocess).mock.calls;
-      expect(calls.map(([sourceId]) => sourceId)).toEqual(
-        Array(3).fill(glucose.data_source_id)
-      );
+      expect(calls.map(([sourceId]) => sourceId)).toEqual(Array(3).fill(glucose.data_source_id));
       const keys = calls.map(([, key]) => key);
       expect(keys[1]).toBe(keys[0]);
       expect(keys[2]).not.toBe(keys[1]);

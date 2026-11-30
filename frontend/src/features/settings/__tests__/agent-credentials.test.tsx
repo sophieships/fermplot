@@ -1,26 +1,35 @@
-import { fixtureRunSummaryFields } from '@/lib/validation/__tests__/series-fixtures';
-import { createTestQueryClient } from '@/__tests__/query-client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
-import { apiTokensAPI } from '@/lib/api/endpoints/api-tokens';
-import { APIError, ValidationError } from '@/lib/api/errors';
-import type { DelegatedCredentialSummary } from '@/lib/validation/delegated-credentials.schema';
-import { runsAPI, type RunListItem } from '@/lib/api/endpoints/runs';
-import AgentCredentialsView from '../agent-credentials-view';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { createTestQueryClient } from '@/__tests__/query-client';
+import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { apiTokensAPI, type DelegatedCredentialSummary } from '@/lib/api/endpoints/api-tokens';
+import { type RunListItem, runsAPI } from '@/lib/api/endpoints/runs';
+import { APIError, ValidationError } from '@/lib/api/errors';
+import { fixtureRunSummaryFields } from '@/lib/validation/__tests__/series-fixtures';
+import AgentCredentialsView from '../agent-credentials-view';
 
 const access = vi.hoisted(() => ({
   role: 'scientist',
   scopeKey: 'person:workspace',
   isSwitching: false,
 }));
-vi.mock('@/lib/api/endpoints/api-tokens', () => ({
-  apiTokensAPI: { list: vi.fn(), create: vi.fn(), revoke: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/api-tokens')>);
-vi.mock('@/lib/api/endpoints/runs', () => ({ runsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
+vi.mock(
+  '@/lib/api/endpoints/api-tokens',
+  () =>
+    ({
+      apiTokensAPI: { list: vi.fn(), create: vi.fn(), revoke: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/api-tokens')>
+);
+vi.mock(
+  '@/lib/api/endpoints/runs',
+  () =>
+    ({ runsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/runs')
+    >
+);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
     scopeKey: access.scopeKey,
@@ -94,6 +103,51 @@ it('lists the fingerprint, reach, scopes, expiry, last use and revoked state', a
   expect(screen.queryByRole('button', { name: 'Revoke Retired scraper' })).toBeNull();
 });
 
+it('labels unknown credential values without offering revocation', async () => {
+  vi.mocked(apiTokensAPI.list).mockResolvedValueOnce({
+    credentials: [
+      {
+        ...live,
+        status: 'suspended' as DelegatedCredentialSummary['status'],
+        resource_mode: 'selected_studies' as DelegatedCredentialSummary['resource_mode'],
+        scopes: ['data:read', 'toString' as DelegatedCredentialSummary['scopes'][number]],
+      },
+    ],
+  });
+
+  renderWithProviders(<AgentCredentialsView />);
+
+  const row = await screen.findByRole('row', { name: /Nightly reporter/ });
+  expect(row).toHaveTextContent('Unknown status');
+  expect(row).toHaveTextContent('Unknown reach');
+  expect(row).toHaveTextContent('Read runs and measurements, Unknown scope');
+  expect(screen.queryByRole('button', { name: 'Revoke Nightly reporter' })).toBeNull();
+});
+
+it('counts a credential of unknown status toward the limit of 20', async () => {
+  const held = Array.from({ length: 19 }, (_, index) => ({
+    ...live,
+    id: `aaaaaaaa-1111-4222-8333-${String(index).padStart(12, '0')}`,
+    name: `Agent ${index}`,
+  }));
+  vi.mocked(apiTokensAPI.list).mockResolvedValueOnce({
+    credentials: [
+      ...held,
+      {
+        ...live,
+        id: 'aaaaaaaa-1111-4222-8333-999999999999',
+        name: 'Suspended agent',
+        status: 'suspended' as DelegatedCredentialSummary['status'],
+      },
+    ],
+  });
+
+  renderWithProviders(<AgentCredentialsView />);
+
+  await screen.findByRole('row', { name: /Suspended agent/ });
+  expect(screen.getByRole('button', { name: 'New credential' })).toBeDisabled();
+});
+
 it('shows a minted secret once, then discards it with no way back', async () => {
   const user = userEvent.setup();
   const secret = `fp_${'a'.repeat(43)}`;
@@ -137,9 +191,14 @@ it('shows a minted secret once, then discards it with no way back', async () => 
   await waitFor(() => expect(screen.queryByLabelText('Secret')).toBeNull());
   expect(screen.queryByText(secret)).toBeNull();
   await waitFor(() => expect(held()).toHaveLength(0));
-  expect(JSON.stringify(client.getQueryCache().getAll().map((query) => query.state.data))).not.toContain(
-    secret
-  );
+  expect(
+    JSON.stringify(
+      client
+        .getQueryCache()
+        .getAll()
+        .map((query) => query.state.data)
+    )
+  ).not.toContain(secret);
 });
 
 it('mints under one idempotency key and says a replay carries no secret', async () => {
@@ -225,7 +284,6 @@ it('names the server message when the workspace is already at its ceiling', asyn
   ).toBeInTheDocument();
 });
 
-
 it('clears the failed attempt when opening a new create dialog', async () => {
   const user = userEvent.setup();
   vi.mocked(apiTokensAPI.create).mockRejectedValue(new APIError(429, 'Too Many Requests'));
@@ -233,7 +291,9 @@ it('clears the failed attempt when opening a new create dialog', async () => {
   await user.click(screen.getByRole('button', { name: 'New credential' }));
   await user.type(screen.getByLabelText('Name'), 'Attempt');
   await user.click(screen.getByRole('button', { name: 'Mint credential' }));
-  expect(await screen.findByText('Too many requests. Wait before trying again.')).toBeInTheDocument();
+  expect(
+    await screen.findByText('Too many requests. Wait before trying again.')
+  ).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'Cancel' }));
   await user.click(screen.getByRole('button', { name: 'New credential' }));
   expect(screen.queryByText('Too many requests. Wait before trying again.')).toBeNull();
@@ -247,7 +307,11 @@ it('tells the holder to inspect the list after an unreadable create response', a
   await user.click(screen.getByRole('button', { name: 'New credential' }));
   await user.type(screen.getByLabelText('Name'), 'Attempt');
   await user.click(screen.getByRole('button', { name: 'Mint credential' }));
-  expect(await screen.findByText('The server’s answer could not be read. Check the credential list before retrying.')).toBeInTheDocument();
+  expect(
+    await screen.findByText(
+      'The server’s answer could not be read. Check the credential list before retrying.'
+    )
+  ).toBeInTheDocument();
   expect(screen.queryByText('The credential was not minted.')).toBeNull();
 });
 
@@ -255,13 +319,19 @@ it('reports clipboard refusal while keeping the secret selectable', async () => 
   const user = userEvent.setup();
   vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('Denied'));
   const secret = `fp_${'a'.repeat(43)}`;
-  vi.mocked(apiTokensAPI.create).mockResolvedValue({ credential: live, secret, secret_available: true });
+  vi.mocked(apiTokensAPI.create).mockResolvedValue({
+    credential: live,
+    secret,
+    secret_available: true,
+  });
   renderWithProviders(<AgentCredentialsView />);
   await user.click(screen.getByRole('button', { name: 'New credential' }));
   await user.type(screen.getByLabelText('Name'), 'Attempt');
   await user.click(screen.getByRole('button', { name: 'Mint credential' }));
   await user.click(await screen.findByRole('button', { name: 'Copy' }));
-  expect(await screen.findByText('Copy failed — select the field and copy it by hand.')).toBeInTheDocument();
+  expect(
+    await screen.findByText('Copy failed — select the field and copy it by hand.')
+  ).toBeInTheDocument();
   expect(screen.getByLabelText('Secret')).toHaveValue(secret);
 });
 
@@ -281,11 +351,19 @@ it('pages fixed runs, names checkboxes, and never reuses another workspace page'
     experiment_name: null,
   };
   const firstPage = Array.from({ length: 50 }, (_, index) => ({
-    ...run, id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`, name: `Run ${index + 1}`,
+    ...run,
+    id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
+    name: `Run ${index + 1}`,
   }));
   vi.mocked(runsAPI.list).mockResolvedValue({ runs: firstPage, total: 51, limit: 50, offset: 0 });
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 300000 } } });
-  const view = render(<QueryClientProvider client={client}><AgentCredentialsView /></QueryClientProvider>);
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: 300000 } },
+  });
+  const view = render(
+    <QueryClientProvider client={client}>
+      <AgentCredentialsView />
+    </QueryClientProvider>
+  );
   await user.click(screen.getByRole('button', { name: 'New credential' }));
   expect(screen.getByRole('checkbox', { name: 'Read runs and measurements' })).toBeChecked();
   await user.selectOptions(screen.getByLabelText('Reach'), 'runs');
@@ -298,12 +376,21 @@ it('pages fixed runs, names checkboxes, and never reuses another workspace page'
   await user.click(screen.getByRole('button', { name: 'Cancel' }));
   access.scopeKey = 'person:second-workspace';
   vi.mocked(runsAPI.list).mockResolvedValue({ runs: [], total: 0, limit: 50, offset: 0 });
-  view.rerender(<QueryClientProvider client={client}><AgentCredentialsView /></QueryClientProvider>);
+  view.rerender(
+    <QueryClientProvider client={client}>
+      <AgentCredentialsView />
+    </QueryClientProvider>
+  );
   await user.click(screen.getByRole('button', { name: 'New credential' }));
   await user.selectOptions(screen.getByLabelText('Reach'), 'runs');
   expect(await screen.findByText('This workspace holds no runs yet.')).toBeInTheDocument();
   expect(screen.queryByRole('checkbox', { name: 'Run 51' })).toBeNull();
-  expect(client.getQueryData(['agent-credential-runs', access.scopeKey, 0])).toEqual({ runs: [], total: 0, limit: 50, offset: 0 });
+  expect(client.getQueryData(['agent-credential-runs', access.scopeKey, 0])).toEqual({
+    runs: [],
+    total: 0,
+    limit: 50,
+    offset: 0,
+  });
 });
 
 it('shows a read failure instead of claiming the workspace has no runs', async () => {

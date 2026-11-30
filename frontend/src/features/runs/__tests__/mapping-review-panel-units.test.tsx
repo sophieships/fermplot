@@ -11,24 +11,46 @@ vi.mock('@/providers/auth-provider', () => ({
   }),
 }));
 
-vi.mock('@/lib/api/endpoints/metric-mappings', () => ({
-  metricMappingsAPI: {
-    listForRun: vi.fn(),
-    confirm: vi.fn(),
-    update: vi.fn(),
-  },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metric-mappings')>);
+vi.mock(
+  '@/lib/api/endpoints/metric-mappings',
+  () =>
+    ({
+      metricMappingsAPI: {
+        listForRun: vi.fn(),
+        confirm: vi.fn(),
+        update: vi.fn(),
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metric-mappings')>
+);
 
-vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { list: vi.fn(), get: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
+vi.mock(
+  '@/lib/api/endpoints/metrics',
+  () =>
+    ({ metricsAPI: { list: vi.fn(), get: vi.fn() } }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/metrics')
+    >
+);
 
-vi.mock('@/lib/api/endpoints/units', () => ({ unitsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/units')>);
+vi.mock(
+  '@/lib/api/endpoints/units',
+  () =>
+    ({ unitsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/units')
+    >
+);
 
-vi.mock('@/lib/api/endpoints/ingestions', () => ({ ingestionsAPI: { reprocess: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/ingestions')>);
+vi.mock(
+  '@/lib/api/endpoints/ingestions',
+  () =>
+    ({ ingestionsAPI: { reprocess: vi.fn() } }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/ingestions')
+    >
+);
 
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { metricMappingsAPI } from '@/lib/api/endpoints/metric-mappings';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { unitsAPI } from '@/lib/api/endpoints/units';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const GRAMS_PER_LITRE = '22222222-2222-2222-2222-222222222222';
 const MILLIGRAMS_PER_LITRE = '33333333-3333-3333-3333-333333333333';
@@ -65,8 +87,20 @@ describe('MappingReviewPanel unit choice', () => {
     } as never);
     vi.mocked(metricsAPI.get).mockImplementation(async (code) => metric(code, code) as never);
     vi.mocked(unitsAPI.list).mockResolvedValue([
-      { id: GRAMS_PER_LITRE, symbol: 'g/L', name: 'grams per liter', unit_type: 'concentration', base_unit_id: null },
-      { id: MILLIGRAMS_PER_LITRE, symbol: 'mg/L', name: 'milligrams per liter', unit_type: 'concentration', base_unit_id: GRAMS_PER_LITRE },
+      {
+        id: GRAMS_PER_LITRE,
+        symbol: 'g/L',
+        name: 'grams per liter',
+        unit_type: 'concentration',
+        base_unit_id: null,
+      },
+      {
+        id: MILLIGRAMS_PER_LITRE,
+        symbol: 'mg/L',
+        name: 'milligrams per liter',
+        unit_type: 'concentration',
+        base_unit_id: GRAMS_PER_LITRE,
+      },
       { id: PERCENT, symbol: '%', name: 'percent', unit_type: 'dimensionless', base_unit_id: null },
     ]);
     vi.mocked(metricMappingsAPI.listForRun).mockResolvedValue({
@@ -82,7 +116,12 @@ describe('MappingReviewPanel unit choice', () => {
     const user = userEvent.setup();
     vi.mocked(metricMappingsAPI.update).mockResolvedValue({
       ...mapping,
-      current_metric: { ...mapping.current_metric, id: 'id-glucose', code: 'glucose', display_name: 'Glucose' },
+      current_metric: {
+        ...mapping.current_metric,
+        id: 'id-glucose',
+        code: 'glucose',
+        display_name: 'Glucose',
+      },
       resolution_method: 'manual',
     } as never);
     render(<MappingReviewPanel runId={mapping.run_id} />);

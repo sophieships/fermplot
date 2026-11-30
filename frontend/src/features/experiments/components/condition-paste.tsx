@@ -2,9 +2,9 @@
 
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { textareaClass } from '@/lib/textarea-class';
 import type { ConditionKind } from '@/lib/validation/experiment-design.schema';
-import { prepareConditions, type ConditionDraft } from '../lib/design-drafts';
-import { designTextareaClass } from '../lib/design-utils';
+import { type ConditionDraft, prepareConditions } from '../lib/design-drafts';
 
 export function ConditionPaste({
   unitId,
@@ -63,7 +63,7 @@ export function ConditionPaste({
         </p>
         <textarea
           aria-label={`Tab-separated ${kind} conditions`}
-          className={designTextareaClass}
+          className={textareaClass}
           value={text}
           disabled={disabled}
           maxLength={4 * 1024 * 1024}

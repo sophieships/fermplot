@@ -1,21 +1,29 @@
 import { screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
-import { reportsAPI } from '@/lib/api/endpoints/reports';
-import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
-import { PublicationManifestSchema } from '@/lib/validation/reports.schema';
-import { ResponseTablePayloadSchema } from '@/lib/validation/artifacts.schema';
-import ReportDetailView, { FrozenEdition } from '../report-detail-view';
-import { SourceStatus } from '../components/source-status';
-import { manifestFixture, versionedReport } from './report-test-fixtures';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
+import { reportsAPI } from '@/lib/api/endpoints/reports';
+import { ResponseTablePayloadSchema } from '@/lib/validation/artifacts.schema';
+import { PublicationManifestSchema } from '@/lib/validation/reports.schema';
+import { SourceStatus } from '../components/source-status';
+import ReportDetailView, { FrozenEdition } from '../report-detail-view';
+import { manifestFixture, versionedReport } from './report-test-fixtures';
 
-vi.mock('@/lib/api/endpoints/reports', () => ({
-  reportsAPI: { get: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/reports')>);
-vi.mock('@/lib/api/endpoints/artifacts', () => ({
-  artifactsAPI: { get: vi.fn(), materialization: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>);
+vi.mock(
+  '@/lib/api/endpoints/reports',
+  () =>
+    ({
+      reportsAPI: { get: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/reports')>
+);
+vi.mock(
+  '@/lib/api/endpoints/artifacts',
+  () =>
+    ({
+      artifactsAPI: { get: vi.fn(), materialization: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>
+);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
     scopeKey: 'person:workspace',
@@ -84,23 +92,24 @@ it.each([
   const matrix = within(evidence.getByRole('table'));
   expect(matrix.getByText('3 g/L-artifact')).toBeInTheDocument();
   expect(matrix.getByText('6 g/L-artifact')).toBeInTheDocument();
-  expect(ResponseTablePayloadSchema.parse(payload).matrix.rows[0].unit?.replicate_kind).toBe(current);
+  expect(ResponseTablePayloadSchema.parse(payload).matrix.rows[0].unit?.replicate_kind).toBe(
+    current
+  );
 });
 
-it.each([
-  'current',
-  'newer',
-  'unavailable',
-] as const)('shows source state %s separately from immutable evidence', (source_state) => {
-  renderWithProviders(
-    <SourceStatus
-      status={{ source_state, definition_state: 'newer', evidence_state: 'newer', reasons: [] }}
-    />
-  );
-  expect(screen.getByText(`Sources ${source_state}`)).toBeInTheDocument();
-  expect(screen.getByText(/Newer definitions available/)).toBeInTheDocument();
-  expect(screen.getByText(/Newer evidence available/)).toBeInTheDocument();
-});
+it.each(['current', 'newer', 'unavailable'] as const)(
+  'shows source state %s separately from immutable evidence',
+  (source_state) => {
+    renderWithProviders(
+      <SourceStatus
+        status={{ source_state, definition_state: 'newer', evidence_state: 'newer', reasons: [] }}
+      />
+    );
+    expect(screen.getByText(`Sources ${source_state}`)).toBeInTheDocument();
+    expect(screen.getByText(/Newer definitions available/)).toBeInTheDocument();
+    expect(screen.getByText(/Newer evidence available/)).toBeInTheDocument();
+  }
+);
 it('lists the reasons sources moved in words', () => {
   renderWithProviders(
     <SourceStatus
@@ -176,13 +185,13 @@ it('accepts the current manifest fields recorded by the backend publication test
   expect(captured.querySelector('time')).toHaveAttribute('datetime', '2026-09-06T11:00:00Z');
 });
 
-it.each([
-  'narrative-only',
-  'repeated-materialization',
-])('loads and renders the shared %s manifest', (name) => {
-  const manifest = manifestFixture(name);
-  renderWithProviders(<FrozenEdition manifest={manifest} />);
-  expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(manifest.items.length);
-  if (name === 'narrative-only') expect(manifest.evidence.runs).toEqual([]);
-  else expect(manifest.items[0].materialization_id).toBe(manifest.items[1].materialization_id);
-});
+it.each(['narrative-only', 'repeated-materialization'])(
+  'loads and renders the shared %s manifest',
+  (name) => {
+    const manifest = manifestFixture(name);
+    renderWithProviders(<FrozenEdition manifest={manifest} />);
+    expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(manifest.items.length);
+    if (name === 'narrative-only') expect(manifest.evidence.runs).toEqual([]);
+    else expect(manifest.items[0].materialization_id).toBe(manifest.items[1].materialization_id);
+  }
+);

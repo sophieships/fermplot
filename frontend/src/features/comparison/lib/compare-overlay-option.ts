@@ -11,8 +11,8 @@ import { EVENT_LABEL_STRIP_PX } from '@/components/charts/event-label-placement'
 import { flaggedPointSeries } from '@/components/charts/flagged-markers';
 import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
 import {
-  assaySeries,
   AXIS_NAME_SIZE_PX,
+  assaySeries,
   dimSeries,
   panelSlotColor,
   panelXAxisLabel,
@@ -30,10 +30,14 @@ import {
 } from '@/lib/chart-rules';
 import { type ChartTheme, withAlpha } from '@/lib/chart-theme';
 import { formatMeasurementValue } from '@/lib/format-measurement';
-import { alignedNiceExtent, type NiceAxisExtent, niceExtent, numericExtent } from '@/lib/numeric-extent';
+import {
+  alignedNiceExtent,
+  type NiceAxisExtent,
+  niceExtent,
+  numericExtent,
+} from '@/lib/numeric-extent';
 import { formatUnitSymbol } from '@/lib/units';
-import { cohortPanelXAxisName } from './compare-alignment';
-import { cohortXDomain, type CohortPanel } from './compare-cohort';
+import { type CohortPanel, cohortPanelXAxisName, cohortXDomain } from './compare-cohort';
 import { bandsNarrowerThanHalf } from './compare-events';
 
 export type CompareOverlayOption = ComposeOption<
@@ -303,32 +307,37 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
       : input.highlightRunId !== null && runId !== input.highlightRunId;
 
   const series: LineSeriesOption[] = axes.flatMap((group, axisIndex) =>
-    group.filter((panel) => !panel.offline).flatMap((panel) =>
-      panel.series.map((entry): LineSeriesOption => {
-        const color = panelSlotColor(entry.slot, theme);
-        const dash = overlayMetricDash(metricOrder.get(panel.code) ?? 0);
-        const width = overlayRunLineWidth(entry.dash);
-        return dimSeries<LineSeriesOption>({
-          ...baseSeries(),
-          name: `${entry.seriesName} — ${panel.name}`,
-          type: 'line',
-          yAxisIndex: axisIndex,
-          data: entry.points.map(([hours, value]) => [hours, value]),
-          // A line needs two points. With symbols off, a run with one reading drew nothing at all
-          // and was missing from the chart while present in the strip and the table.
-          showSymbol: plottablePointCount(entry.points) === 1,
-          symbol: 'circle',
-          symbolSize: 6,
-          lineStyle: dash ? { width, type: dash } : { width },
-          itemStyle: { color },
-          emphasis: {
-            scale: false,
-            itemStyle: { color, borderColor: theme.card, borderWidth: 1.5 },
-          },
-          ...gapMarkArea(entry.gapSpans, color),
-        }, dimmed(entry.runId));
-      })
-    )
+    group
+      .filter((panel) => !panel.offline)
+      .flatMap((panel) =>
+        panel.series.map((entry): LineSeriesOption => {
+          const color = panelSlotColor(entry.slot, theme);
+          const dash = overlayMetricDash(metricOrder.get(panel.code) ?? 0);
+          const width = overlayRunLineWidth(entry.dash);
+          return dimSeries<LineSeriesOption>(
+            {
+              ...baseSeries(),
+              name: `${entry.seriesName} — ${panel.name}`,
+              type: 'line',
+              yAxisIndex: axisIndex,
+              data: entry.points.map(([hours, value]) => [hours, value]),
+              // A line needs two points. With symbols off, a run with one reading drew nothing at all
+              // and was missing from the chart while present in the strip and the table.
+              showSymbol: plottablePointCount(entry.points) === 1,
+              symbol: 'circle',
+              symbolSize: 6,
+              lineStyle: dash ? { width, type: dash } : { width },
+              itemStyle: { color },
+              emphasis: {
+                scale: false,
+                itemStyle: { color, borderColor: theme.card, borderWidth: 1.5 },
+              },
+              ...gapMarkArea(entry.gapSpans, color),
+            },
+            dimmed(entry.runId)
+          );
+        })
+      )
   );
 
   // The overlay cannot mark quality on the curve itself, so without these it draws a

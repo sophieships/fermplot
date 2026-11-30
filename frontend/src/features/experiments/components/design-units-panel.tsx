@@ -1,18 +1,17 @@
 'use client';
 
-import { isAccessRefusal } from '@/lib/api/errors';
-import { humanizeCode } from '@/lib/status';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
+import { isAccessRefusal } from '@/lib/api/errors';
+import { humanizeCode } from '@/lib/status';
 import { type PlannedUnit, type PlannedUnitPage } from '@/lib/validation/experiment-design.schema';
-import { UnitDraftEditor } from './unit-draft-editor';
 import { useDesignBatchEditor } from '../hooks/use-design-batch-editor';
-import { useStudyCommand } from '../hooks/use-study-command';
 import { useDesignUnits } from '../hooks/use-design-pages';
-import { prepareUnits, unitDraft, type UnitDraft } from '../lib/design-drafts';
-import { DESIGN_PAGE_SIZE, UNIT_CAPACITY, plannedUnitLabel } from '../lib/design-utils';
+import { useStudyCommand } from '../hooks/use-study-command';
+import { prepareUnits, type UnitDraft, unitDraft } from '../lib/design-drafts';
+import { DESIGN_PAGE_SIZE, plannedUnitLabel, UNIT_CAPACITY } from '../lib/design-utils';
 import {
   DesignCommandFeedback,
   DesignLoadError,
@@ -21,6 +20,7 @@ import {
   DesignUnavailable,
 } from './design-controls';
 import { DesignUnitPaste } from './design-unit-paste';
+import { UnitDraftEditor } from './unit-draft-editor';
 
 function UnitTable({
   units,
@@ -231,8 +231,8 @@ export function DesignUnitsPanel({
       </div>
       {activeCount !== undefined && activeCount > UNIT_CAPACITY && (
         <p role="status" className="text-warning text-sm">
-          This historical experiment is over capacity. All units remain readable. Edit or retire existing
-          units without increasing the active count.
+          This historical experiment is over capacity. All units remain readable. Edit or retire
+          existing units without increasing the active count.
         </p>
       )}
       {!readOnlyReason && onAssignRuns && (

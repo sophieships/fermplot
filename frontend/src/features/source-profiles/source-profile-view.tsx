@@ -1,9 +1,9 @@
 'use client';
 
+import Link from 'next/link';
 import { usePublishBreadcrumbTitle } from '@/components/breadcrumb-title-provider';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
-import Link from 'next/link';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import {
   AlertDialog,
@@ -28,7 +28,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
-import { batchHref } from '@/features/upload-batch/lib/batch-rows';
+import { batchHref } from '@/lib/batch-href';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
 import { humanizeCode } from '@/lib/status';
@@ -121,7 +121,11 @@ export default function SourceProfileView({ profileId }: { profileId: string }) 
               </TableHead>
               <TableHead scope="col">Proposed</TableHead>
               <TableHead scope="col">Decided</TableHead>
-              {canWrite && <TableHead scope="col" className="sr-only">Actions</TableHead>}
+              {canWrite && (
+                <TableHead scope="col" className="sr-only">
+                  Actions
+                </TableHead>
+              )}
             </TableRow>
           </TableHeader>
           <TableBody>

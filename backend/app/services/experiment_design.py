@@ -182,12 +182,13 @@ def edit_factors(db: Session, context: CommandContext, experiment_id: UUID) -> C
             continue
         if row is not None and row.retired_at is not None:
             _batch_error(f"/factors/{index}/id", "factor_retired", status=409)
-        previous = _latest_version(db, row.id) if row is not None else None
-        content = (
-            {field: _json_value(getattr(previous, field)) for field in VERSION_FIELDS}
-            if previous is not None
-            else {"unit_id": None, "dimensionless": False, "levels": None}
-        )
+        previous = None
+        content = {"unit_id": None, "dimensionless": False, "levels": None}
+        if row is not None:
+            version = _latest_version(db, row.id)
+            old = {field: _json_value(getattr(version, field)) for field in VERSION_FIELDS}
+            previous = (row, version.id, old)
+            content = dict(old)
         content.update({field: item[field] for field in VERSION_FIELDS if field in item})
         if row is not None and content["kind"] != row.kind:
             _batch_error(f"/factors/{index}/kind", "factor_kind_immutable")
@@ -203,7 +204,7 @@ def edit_factors(db: Session, context: CommandContext, experiment_id: UUID) -> C
         elif content["unit_id"] is not None or content["dimensionless"] or not content["levels"]:
             _batch_error(f"/factors/{index}", "categorical_levels_required")
         position = item.get("position", row.position if row is not None else None)
-        if row is None:
+        if previous is None:
             row = FactorDefinition(
                 id=uuid4(),
                 workspace_id=context.workspace_id,
@@ -215,10 +216,10 @@ def edit_factors(db: Session, context: CommandContext, experiment_id: UUID) -> C
             added += 1
             before[str(row.id)] = None
         else:
-            old = {field: _json_value(getattr(previous, field)) for field in VERSION_FIELDS}
+            row, version_id, old = previous
             if old == content and row.position == position:
                 continue
-            before[str(row.id)] = {**old, "position": row.position, "version_id": str(previous.id)}
+            before[str(row.id)] = {**old, "position": row.position, "version_id": str(version_id)}
         changes.append((row, content, position))
     _capacity(db, FactorDefinition, experiment, added, retired, PLANNING_LIMITS["factors"])
     prospective_names = [content["name"] for _, content, _ in changes if content is not None]
@@ -259,8 +260,9 @@ def edit_factors(db: Session, context: CommandContext, experiment_id: UUID) -> C
             if old_version is not None
             else None
         )
-        version = old_version
-        if old_content != content:
+        if old_version is not None and old_content == content:
+            version = old_version
+        else:
             version = FactorDefinitionVersion(
                 id=uuid4(),
                 workspace_id=context.workspace_id,
@@ -468,7 +470,7 @@ def edit_conditions(db: Session, context: CommandContext, experiment_id: UUID) -
         value_categorical = item.get("value_categorical")
         if version.kind == "numeric" and value_numeric is None:
             _batch_error(f"/assignments/{index}/value_numeric", "numeric_value_required")
-        if version.kind == "categorical" and value_categorical not in version.levels:
+        if version.kind == "categorical" and value_categorical not in (version.levels or ()):
             _batch_error(f"/assignments/{index}/value_categorical", "undeclared_level")
         content = dict(
             factor_version_id=version.id,

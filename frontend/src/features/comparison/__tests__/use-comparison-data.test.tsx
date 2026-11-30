@@ -1,16 +1,26 @@
-import {
-  fixtureDescriptor,
-  FIXTURE_ACQUISITION_ID,
-  fixtureOrigin,
-} from '@/lib/validation/__tests__/series-fixtures';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { useState } from 'react';
-import type { CompareAlignment } from '../lib/compare-alignment';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  comparisonRequestFixture,
+  comparisonResponseFixture,
+  runDetailFixture,
+  runListItemFixture,
+} from '@/__tests__/fixtures/run';
+import {
+  FIXTURE_ACQUISITION_ID,
+  fixtureDescriptor,
+  fixtureOrigin,
+} from '@/lib/validation/__tests__/series-fixtures';
+import type { CompareAlignment } from '../lib/compare-alignment';
 
-vi.mock('@/lib/api/endpoints/runs', () => ({
-  runsAPI: { compare: vi.fn(), get: vi.fn(), list: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
+vi.mock(
+  '@/lib/api/endpoints/runs',
+  () =>
+    ({
+      runsAPI: { compare: vi.fn(), get: vi.fn(), list: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
+);
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'workspace-1' }),
@@ -21,49 +31,35 @@ vi.mock('@/lib/error-utils', async (importOriginal) => ({
   logError: vi.fn(),
 }));
 
-import {
-  runsAPI,
-  type RunComparisonResponse,
-  type RunsListParams,
-} from '@/lib/api/endpoints/runs';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { type RunComparisonResponse, type RunsListParams, runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
 import { CLOCK_ALIGNMENT_FALLBACK_NOTICE, useComparisonData } from '../hooks/use-comparison-data';
 import {
   clockSpanFallbackNotice,
   shouldFallbackToRelativeAlignment,
 } from '../lib/comparison-chart-options';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const RUN_A = 'run-a';
 const RUN_B = 'run-b';
 
 function response(overrides: Partial<RunComparisonResponse> = {}): RunComparisonResponse {
-  return {
-    eligibility_exclusions: [],
-    series_representation: 'acquisition-v1' as const,
-    fingerprint: 'b'.repeat(64),
-    catalog_fingerprint: 'a'.repeat(64),
+  return comparisonResponseFixture({
     input_revisions: [{ run_id: RUN_A, data_revision: '0' }],
-    request: { run_ids: [RUN_A], alignment: 'relative', max_points_per_series: 2000 },
-    alignment: { mode: 'relative', x_field: 'times', sparse: true, interpolation: 'none' },
-    runs: [],
-    metrics: [],
-    series: [],
-    missing_series: [],
-    warnings: [],
+    request: comparisonRequestFixture({ run_ids: [RUN_A], max_points_per_series: 2000 }),
     ...overrides,
-  } as RunComparisonResponse;
+  });
 }
 
 function listRevisions(revisionOf: (runId: string) => string) {
   return async (params?: RunsListParams) => {
     const ids = params?.ids ?? [];
     return {
-      runs: ids.map((id) => ({ id, data_revision: revisionOf(id) })),
+      runs: ids.map((id) => runListItemFixture({ id, data_revision: revisionOf(id) })),
       total: ids.length,
       limit: params?.limit ?? 50,
       offset: 0,
-    } as never;
+    };
   };
 }
 
@@ -86,8 +82,12 @@ function unplottableClockResponse(): RunComparisonResponse {
         qualities: ['good'],
         original_point_count: 1,
         downsampled: false,
+        frame: 'absolute',
+        anchor_event_type: null,
+        median_interval_hours: null,
+        gap_after: [],
       },
-    ] as RunComparisonResponse['series'],
+    ],
   });
 }
 
@@ -110,18 +110,21 @@ function clockResponse(pointsByRun: Record<string, readonly string[]>): RunCompa
       qualities: stamps.map(() => 'good'),
       original_point_count: stamps.length,
       downsampled: false,
-    })) as RunComparisonResponse['series'],
+      frame: 'absolute',
+      anchor_event_type: null,
+      median_interval_hours: null,
+      gap_after: [],
+    })),
   });
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(runsAPI.get).mockImplementation(
-    async (runId) =>
-      ({ id: runId, data_revision: '0', catalog_fingerprint: 'a'.repeat(64) }) as never
+  vi.mocked(runsAPI.get).mockImplementation(async (runId) =>
+    runDetailFixture({ id: runId, data_revision: '0', catalog_fingerprint: 'a'.repeat(64) })
   );
   vi.mocked(runsAPI.list).mockImplementation(listRevisions(() => '0'));
-  vi.mocked(runsAPI.compare).mockResolvedValue(response() as never);
+  vi.mocked(runsAPI.compare).mockResolvedValue(response());
 });
 
 afterEach(() => {
@@ -226,15 +229,12 @@ describe('changing the selection', () => {
   });
 
   it('aborts the request in flight when the cohort changes', async () => {
-    const signals: (AbortSignal | undefined)[] = [];
-    vi.mocked(runsAPI.compare).mockImplementation(((
-      _body: unknown,
-      options?: { signal?: AbortSignal }
-    ) => {
+    const signals: (AbortSignal | null | undefined)[] = [];
+    vi.mocked(runsAPI.compare).mockImplementation((_body, options) => {
       signals.push(options?.signal);
       // The first request never settles; otherwise it resolves before the rerender and nothing is left to abort.
       return signals.length === 1 ? new Promise(() => undefined) : Promise.resolve(response());
-    }) as never);
+    });
 
     const { rerender } = renderHook(
       (runIds: string[]) =>
@@ -266,8 +266,8 @@ describe('the clock-time fallback', () => {
   it('retries on elapsed hours, says so, and hands the alignment back to the URL', async () => {
     const onFallback = vi.fn();
     vi.mocked(runsAPI.compare)
-      .mockResolvedValueOnce(unplottableClockResponse() as never)
-      .mockResolvedValueOnce(response() as never);
+      .mockResolvedValueOnce(unplottableClockResponse())
+      .mockResolvedValueOnce(response());
 
     const { result } = renderHook(() =>
       useComparisonData({ runIds: [RUN_A], metrics: ['ph'], alignment: 'clock' }, onFallback)
@@ -291,9 +291,9 @@ describe('the clock-time fallback', () => {
         clockResponse({
           [RUN_A]: ['2026-01-10T00:00:00Z', '2026-01-12T00:00:00Z'],
           [RUN_B]: ['2026-01-28T00:00:00Z', '2026-01-30T00:00:00Z'],
-        }) as never
+        })
       )
-      .mockResolvedValueOnce(response() as never);
+      .mockResolvedValueOnce(response());
 
     const { result } = renderHook(() =>
       useComparisonData({ runIds: [RUN_A, RUN_B], metrics: ['ph'], alignment: 'clock' }, onFallback)
@@ -319,15 +319,18 @@ describe('the clock-time fallback', () => {
         clockResponse({
           [RUN_A]: ['2026-01-10T00:00:00Z', '2026-01-12T00:00:00Z'],
           [RUN_B]: ['2026-01-28T00:00:00Z', '2026-01-30T00:00:00Z'],
-        }) as never
+        })
       )
-      .mockResolvedValue(response() as never);
+      .mockResolvedValue(response());
 
     const { result } = renderHook(() => {
       const [alignment, setAlignment] = useState<CompareAlignment>('clock');
       return {
         alignment,
-        data: useComparisonData({ runIds: [RUN_A, RUN_B], metrics: ['ph'], alignment }, setAlignment),
+        data: useComparisonData(
+          { runIds: [RUN_A, RUN_B], metrics: ['ph'], alignment },
+          setAlignment
+        ),
       };
     });
 
@@ -349,9 +352,9 @@ describe('the clock-time fallback', () => {
         clockResponse({
           [RUN_A]: ['2026-01-10T00:00:00Z', '2026-01-12T00:00:00Z'],
           [RUN_B]: ['2026-01-28T00:00:00Z', '2026-01-30T00:00:00Z'],
-        }) as never
+        })
       )
-      .mockResolvedValue(response() as never);
+      .mockResolvedValue(response());
 
     const { result, rerender } = renderHook(
       ({ runIds, alignment }: { runIds: string[]; alignment: CompareAlignment }) =>
@@ -389,9 +392,13 @@ describe('the clock-time fallback', () => {
             qualities: ['good'],
             original_point_count: 1,
             downsampled: false,
+            frame: 'absolute',
+            anchor_event_type: null,
+            median_interval_hours: null,
+            gap_after: [],
           },
-        ] as RunComparisonResponse['series'],
-      }) as never
+        ],
+      })
     );
 
     const { result } = renderHook(() =>
@@ -433,10 +440,7 @@ describe('clockSpanFallbackNotice', () => {
 
   it('measures a run by its stored duration, not by the requested metric’s points', () => {
     // Two 48 h runs; their assay points are an hour apart and one point each.
-    const runs = [RUN_A, RUN_B].map((id) => ({
-      id,
-      duration_hours: 48,
-    })) as RunComparisonResponse['runs'];
+    const runs = [RUN_A, RUN_B].map((id) => runListItemFixture({ id, duration_hours: 48 }));
     expect(
       clockSpanFallbackNotice({
         ...clockResponse({
@@ -474,7 +478,12 @@ describe('shouldFallbackToRelativeAlignment', () => {
     expect(
       shouldFallbackToRelativeAlignment(
         response({
-          alignment: { mode: 'absolute', x_field: 'timestamps', sparse: true, interpolation: 'none' },
+          alignment: {
+            mode: 'absolute',
+            x_field: 'timestamps',
+            sparse: true,
+            interpolation: 'none',
+          },
           series: [],
         })
       )
@@ -557,7 +566,10 @@ it('discovers and pins fresh inputs on focus and reconnect, and says nothing', a
 it('reads every revision in one list call and the catalog from one run', async () => {
   vi.mocked(runsAPI.list).mockImplementation(listRevisions((id) => (id === RUN_A ? '3' : '5')));
   renderHook(() =>
-    useComparisonData({ runIds: [RUN_A, RUN_B], metrics: ['ph'], alignment: 'inoculation' }, vi.fn())
+    useComparisonData(
+      { runIds: [RUN_A, RUN_B], metrics: ['ph'], alignment: 'inoculation' },
+      vi.fn()
+    )
   );
 
   await waitFor(() => expect(runsAPI.compare).toHaveBeenCalledTimes(1));
@@ -578,13 +590,16 @@ it('reads every revision in one list call and the catalog from one run', async (
 
 it('says a selected run is gone instead of comparing without it', async () => {
   vi.mocked(runsAPI.list).mockResolvedValue({
-    runs: [{ id: RUN_A, data_revision: '0' }],
+    runs: [runListItemFixture({ id: RUN_A, data_revision: '0' })],
     total: 1,
     limit: 2,
     offset: 0,
-  } as never);
+  });
   const { result } = renderHook(() =>
-    useComparisonData({ runIds: [RUN_A, RUN_B], metrics: ['ph'], alignment: 'inoculation' }, vi.fn())
+    useComparisonData(
+      { runIds: [RUN_A, RUN_B], metrics: ['ph'], alignment: 'inoculation' },
+      vi.fn()
+    )
   );
 
   await waitFor(() =>
@@ -597,8 +612,8 @@ it('rediscovers both identities and replots after a comparison revision conflict
   let listedRevision = '0';
   vi.mocked(runsAPI.list).mockImplementation(listRevisions(() => listedRevision));
   vi.mocked(runsAPI.get)
-    .mockResolvedValueOnce({ id: RUN_A, catalog_fingerprint: 'a'.repeat(64) } as never)
-    .mockResolvedValueOnce({ id: RUN_A, catalog_fingerprint: 'c'.repeat(64) } as never);
+    .mockResolvedValueOnce(runDetailFixture({ id: RUN_A, catalog_fingerprint: 'a'.repeat(64) }))
+    .mockResolvedValueOnce(runDetailFixture({ id: RUN_A, catalog_fingerprint: 'c'.repeat(64) }));
   vi.mocked(runsAPI.compare)
     .mockImplementationOnce(async () => {
       listedRevision = '1';

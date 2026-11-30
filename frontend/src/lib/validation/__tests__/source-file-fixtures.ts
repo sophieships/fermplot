@@ -166,7 +166,10 @@ export const workbookInspection = {
         { row: 10, column: 0, text: '1' },
         { row: 11, column: 0, text: '2' },
       ],
-      units: [{ row: 8, column: 0, text: 'Time (h)' }, { row: 8, column: 1, text: 'Temp (°C)' }],
+      units: [
+        { row: 8, column: 0, text: 'Time (h)' },
+        { row: 8, column: 1, text: 'Temp (°C)' },
+      ],
     },
   },
   channels: [],

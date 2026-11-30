@@ -1,3 +1,4 @@
+import { sortedJson } from '@/lib/sorted-json';
 import {
   type AnalysisScale,
   type EventSelection,
@@ -12,7 +13,6 @@ import {
   ScientificSpecV1Schema,
   type SourceKind,
 } from '@/lib/validation/experiment-responses.schema';
-import { sortedJson } from '@/lib/sorted-json';
 import type { PreparedBatch } from './design-drafts';
 
 export type MetricChoice = {
@@ -29,14 +29,6 @@ export const RESPONSE_PAGE_SIZE = 20;
 export const DIMENSIONLESS_UNSUPPORTED =
   'No approved plan covers a dimensionless value. Choose a unit.';
 
-export const METHOD_LABELS: Record<MethodName, string> = {
-  'min:v1': 'Minimum',
-  'max:v1': 'Maximum',
-  'sample_mean:v1': 'Mean of observations',
-  'last:v1': 'Last observation',
-  'event_value:v1': 'Value at an event',
-  'rate:v1': 'Rate',
-};
 export const OBJECTIVE_LABELS: Record<ResponseObjective, string> = {
   descriptive: 'Descriptive',
   maximize: 'Maximize',
@@ -434,8 +426,7 @@ export function prepareResponses(
     if (built.ok && (!draft.original || !sameSpec(built.spec, draft.original.active_spec.spec))) {
       const approvalError = rateAuthoringError(draft.spec, metrics);
       if (approvalError) errors.push(`${label}: ${approvalError}`);
-      if (built.spec.output.dimensionless)
-        errors.push(`${label}: ${DIMENSIONLESS_UNSUPPORTED}`);
+      if (built.spec.output.dimensionless) errors.push(`${label}: ${DIMENSIONLESS_UNSUPPORTED}`);
     }
     const values: Record<string, unknown> = {
       label: draft.label.trim(),

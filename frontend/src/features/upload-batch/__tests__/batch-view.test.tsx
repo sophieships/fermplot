@@ -5,6 +5,7 @@ import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { sessionStore } from '@/__tests__/session-storage';
+import type { runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError, NetworkError } from '@/lib/api/errors';
 import type { BatchFile } from '@/lib/validation/source-file-batches.schema';
 import type { LayoutFields } from '@/lib/validation/source-files.schema';
@@ -33,7 +34,7 @@ const files = vi.hoisted(() => ({
   readBatch: vi.fn(),
 }));
 const profiles = vi.hoisted(() => ({ get: vi.fn(), revision: vi.fn() }));
-const runs = vi.hoisted(() => ({ list: vi.fn() }));
+const runs = vi.hoisted(() => ({ list: vi.fn<typeof runsAPI.list>() }));
 const experiments = vi.hoisted(() => ({ list: vi.fn(), get: vi.fn() }));
 const design = vi.hoisted(() => ({ units: vi.fn() }));
 const download = vi.hoisted(() => vi.fn());
@@ -106,6 +107,8 @@ beforeEach(() => {
   runs.list.mockResolvedValue({
     runs: [run(RUN, 'F1'), run(fileId(90), 'F3'), run(fileId(91), 'F3')],
     total: 3,
+    limit: 200,
+    offset: 0,
   });
   files.ingestBatch.mockResolvedValue(batchRead());
   files.readBatch.mockResolvedValue(batchRead());
@@ -184,9 +187,7 @@ describe('BatchView planning', () => {
     open(['F1_a.csv']);
     const csv = new File(['file name,run\nF1_a.csv,\n'], 'map.csv', { type: 'text/csv' });
     fireEvent.change(await screen.findByLabelText('Fill from CSV'), { target: { files: [csv] } });
-    expect(
-      await screen.findByText('Row 2 of the CSV needs a file name and a run.')
-    ).toBeVisible();
+    expect(await screen.findByText('Row 2 of the CSV needs a file name and a run.')).toBeVisible();
   });
 
   it('says why a template cannot fill', async () => {

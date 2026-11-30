@@ -4,6 +4,11 @@ import { useEffect, useRef, useState } from 'react';
 import { useIngestionCommand } from '@/hooks/use-ingestion-command';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { isAccessRefusal } from '@/lib/api/errors';
+import {
+  MAX_FAILED_STATUS_READS,
+  pollingFailureDelay,
+  TERMINAL_JOB_STATUSES,
+} from '@/lib/ingestion-polling';
 import type {
   FileUploadAcceptedResponse,
   FileUploadResponse,
@@ -13,11 +18,6 @@ import type {
   BoundUploadDestination,
   UploadDestinationAccepted,
 } from '@/lib/validation/upload-destination.schema';
-import {
-  MAX_FAILED_STATUS_READS,
-  pollingFailureDelay,
-  TERMINAL_JOB_STATUSES,
-} from '../ingestion-polling';
 
 export interface DestinationPlace {
   studyName: string;
@@ -26,7 +26,12 @@ export interface DestinationPlace {
 
 export type UploadCompletion = Pick<
   FileUploadResponse,
-  'run_id' | 'is_duplicate' | 'rows_processed' | 'columns_detected' | 'time_ranges' | 'resolution_status'
+  | 'run_id'
+  | 'is_duplicate'
+  | 'rows_processed'
+  | 'columns_detected'
+  | 'time_ranges'
+  | 'resolution_status'
 >;
 
 export interface QueuedUpload {
@@ -126,7 +131,10 @@ export function useUploadIngestion({
           const result =
             job.status === 'completed' || job.status === 'superseded' ? (job.result ?? null) : null;
           if (result && !acceptedUpload.destination) {
-            setBackendResponse({ ...result, is_duplicate: acceptedUpload.run?.is_duplicate ?? false });
+            setBackendResponse({
+              ...result,
+              is_duplicate: acceptedUpload.run?.is_duplicate ?? false,
+            });
             setUploadMessage(null);
             onUploadCompleteRef.current?.(true, result.filename);
           } else if (result && acceptedUpload.destination) {

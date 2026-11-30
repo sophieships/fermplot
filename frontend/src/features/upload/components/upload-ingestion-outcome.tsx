@@ -3,8 +3,8 @@
 import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { batchHref } from '@/features/upload-batch/lib/batch-rows';
 import { sourceFilesAPI } from '@/lib/api/endpoints/source-files';
+import { batchHref } from '@/lib/batch-href';
 import { countLabel, pluralize } from '@/lib/count-label';
 import { retryUnlessRefused } from '@/lib/query-client';
 import { humanizeCode } from '@/lib/status';
@@ -161,8 +161,8 @@ export function DestinationUnconfirmedAlert({
       <AlertTitle className="mb-2">Ingestion finished without a reported binding</AlertTitle>
       <AlertDescription className="block">
         <p>
-          The job reports {jobDetail.status} but no planned-unit binding. Open the experiment to check
-          the unit before uploading again.
+          The job reports {jobDetail.status} but no planned-unit binding. Open the experiment to
+          check the unit before uploading again.
         </p>
         <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1">
           <Link href={`/runs/${jobDetail.run_id}`} className="font-medium underline">
@@ -186,7 +186,10 @@ export function UploadUnreportedAlert({ jobDetail }: { jobDetail: IngestionJobDe
       <AlertTitle className="mb-2">Ingestion finished without a reported result</AlertTitle>
       <AlertDescription className="block">
         <p>The job reports {jobDetail.status}. Check the run before uploading again.</p>
-        <Link href={`/runs/${jobDetail.run_id}`} className="mt-3 inline-block font-medium underline">
+        <Link
+          href={`/runs/${jobDetail.run_id}`}
+          className="mt-3 inline-block font-medium underline"
+        >
           View run
         </Link>
       </AlertDescription>

@@ -28,7 +28,10 @@ function rootUnitId(unit: UnitSummary, byId: ReadonlyMap<string, UnitSummary>): 
 export function useCompatibleUnits(metricCode: string | null): readonly UnitSummary[] {
   const { scopeKey } = useCurrentUser();
   const units = useUnitList();
-  const metric = useQuery({ ...metricQuery(scopeKey, metricCode ?? ''), enabled: metricCode !== null });
+  const metric = useQuery({
+    ...metricQuery(scopeKey, metricCode ?? ''),
+    enabled: metricCode !== null,
+  });
   const canonicalId = metric.data && (metric.data.default_unit_id ?? null);
 
   return useMemo(() => {

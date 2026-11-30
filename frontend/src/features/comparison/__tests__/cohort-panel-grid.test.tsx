@@ -6,8 +6,8 @@ import {
   fixtureDescriptor,
   fixtureOrigin,
 } from '@/lib/validation/__tests__/series-fixtures';
-import { CohortPanelGrid } from '../components/cohort-panel-grid';
 import { CohortMobileSheet } from '../components/cohort-mobile-sheet';
+import { CohortPanelGrid } from '../components/cohort-panel-grid';
 import { CohortTableSheet } from '../components/cohort-table-sheet';
 import type { CohortPanel } from '../lib/compare-cohort';
 

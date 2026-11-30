@@ -4,22 +4,22 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { OptionSelect } from '@/components/option-select';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { designTextareaClass } from '@/features/experiments/lib/design-utils';
 import { NarrativeBlocks } from '@/features/artifacts/components/artifact-evidence';
 import { useArtifactCommand } from '@/features/artifacts/hooks/use-artifact-command';
 import { savedArtifact } from '@/features/artifacts/hooks/use-artifact-save';
 import {
   buildArtifactSpec,
+  type CitedEvidence,
   citedInOrder,
   citeEvidence,
-  type CitedEvidence,
   markdownDraftBlocks,
   narrativeBlocks,
   narrativeTitle,
 } from '@/features/artifacts/lib/artifact-drafts';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
-import { ArtifactPayloadSchema } from '@/lib/validation/artifacts.schema';
+import { textareaClass } from '@/lib/textarea-class';
 import { cn } from '@/lib/utils';
+import { ArtifactPayloadSchema } from '@/lib/validation/artifacts.schema';
 import { BOARD_ITEM_LIMIT, type BoardCitationWrite } from '@/lib/validation/boards.schema';
 import { refusalMessage } from '../lib/board-display';
 import { type DraftItem, NARRATIVE_KIND, rebindCitations } from '../lib/board-document';
@@ -203,7 +203,7 @@ export function BoardTextCell({
       <textarea
         ref={editor}
         aria-label="Text"
-        className={cn(designTextareaClass, 'min-h-40 font-mono')}
+        className={cn(textareaClass, 'min-h-40 font-mono')}
         placeholder="Markdown: # heading, - list, **bold**, *italic*"
         value={source}
         readOnly={saving}

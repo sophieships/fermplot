@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { metricNameWithoutUnit } from '@/lib/units';
-import { filterMetrics, groupMetricsByCategory, type PlottableMetric } from '../lib/plottable-metrics';
+import {
+  filterMetrics,
+  groupMetricsByCategory,
+  type PlottableMetric,
+} from '../lib/plottable-metrics';
 
 function metric(overrides: Partial<PlottableMetric> = {}): PlottableMetric {
   return { code: 'ph', name: 'Acidity', unit: null, category: 'process_variable', ...overrides };

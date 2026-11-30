@@ -59,7 +59,7 @@ def current_interpretation(kind: str, timezone: str | None) -> SourceInterpretat
     """Build the profile applied to a newly uploaded source."""
     if kind not in {"timeseries", "assay"}:
         raise ValueError(f"Unsupported source kind {kind!r}")
-    return SourceInterpretation(kind=cast(SourceKind, kind), timezone=timezone)
+    return SourceInterpretation(kind=kind, timezone=timezone)
 
 
 def stored_interpretation(source: InterpretationSource) -> SourceInterpretation:

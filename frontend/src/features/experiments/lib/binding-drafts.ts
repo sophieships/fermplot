@@ -1,11 +1,11 @@
-import type { PlannedUnit } from '@/lib/validation/experiment-design.schema';
 import type { RunSummary } from '@/lib/api/endpoints/runs';
+import type { PlannedUnit } from '@/lib/validation/experiment-design.schema';
 import {
-  ExecutionBindingBatchSchema,
   BoundUnitCreateSchema,
   type ExecutionBindingBatch,
+  ExecutionBindingBatchSchema,
 } from '@/lib/validation/experiment-membership.schema';
-import { unitDraft, type UnitDraft, type PreparedBatch } from './design-drafts';
+import { type PreparedBatch, type UnitDraft, unitDraft } from './design-drafts';
 import { designFieldLabels, nonblank } from './design-utils';
 
 export const BINDING_LIMIT = 500;

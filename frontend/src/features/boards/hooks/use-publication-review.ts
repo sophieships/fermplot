@@ -1,11 +1,11 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { boardsAPI } from '@/lib/api/endpoints/boards';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
+import { boardsAPI } from '@/lib/api/endpoints/boards';
 import { ValidationError } from '@/lib/api/errors';
+import { reportKeys } from '@/lib/report-query-keys';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { reportKeys } from '../lib/query-keys';
 
 export function usePublicationReview(boardId: string) {
   const { scopeKey, isSwitching } = useCurrentUser();

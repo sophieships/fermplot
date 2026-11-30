@@ -31,6 +31,8 @@ series of the species `carbon_dioxide`. Both are signed net exchange across the 
 from the formula or the element fraction. For electrons it is the degree of reduction per
 gram, which counts against CO2, H2O, NH3, phosphate and sulfate, so these weigh nothing.
 In an electron closure oxygen weighs nothing too, and its uptake is a term of its own.
+An electron closure for a run that uses nitrate as its nitrogen source needs a
+different oxidation reference. This calculation uses `NH3` as its nitrogen reference.
 
 A species with `w` of 0 holds none of the element. A species whose composition does not
 state the element is **not counted**: element fractions without it, and for electrons
