@@ -23,10 +23,11 @@ docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d --buil
 The development backend migrates the database, reconciles identities and the
 metric catalog, fills in the canonical units that alpha's plans
 (`DEV_CANONICAL_UNIT_PLANS`) give and a metric lacks, and defaults to
-`DEV_DATA_PROFILE=minimal`: the eight-run Development Sandbox only. Set
-`DEV_DATA_PROFILE=demo` to add the 12-run Fictional Company History preview, `scale`
-to generate/load the 1,000-run history, or `none` to load no corpus. Existing
-matching loads are preserved and skipped.
+`DEV_DATA_PROFILE=demo`, also when the variable is empty: the eight-run Development
+Sandbox and the 12-run Fictional Company History preview. Set `DEV_DATA_PROFILE=minimal`
+for the sandbox only, `scale` to generate/load the 1,000-run history, or `none` to load
+no corpus. Existing matching loads are preserved and skipped. The stack needs no `.env`
+file; the `Clean clone` workflow starts it from the tracked files alone.
 
 ### Database access (pgAdmin)
 
