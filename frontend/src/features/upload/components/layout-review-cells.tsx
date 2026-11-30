@@ -1,5 +1,5 @@
-import type { SourceFileInspection } from '@/lib/validation/source-files.schema';
 import { cn } from '@/lib/utils';
+import type { SourceFileInspection } from '@/lib/validation/source-files.schema';
 
 function rowLabel(
   row: number,
@@ -74,7 +74,6 @@ export function LayoutReviewCells({
                 </th>
                 {line.cells.map((cell, position) => (
                   <td
-                    // biome-ignore lint/suspicious/noArrayIndexKey: a cell is its column position
                     key={position}
                     className={cn(
                       'whitespace-nowrap px-2 py-1',

@@ -3,6 +3,7 @@
 import uuid
 from datetime import datetime
 from enum import StrEnum
+from typing import Literal
 
 from sqlalchemy import (
     CheckConstraint,
@@ -18,6 +19,8 @@ from sqlalchemy.sql import text
 
 from app.models.base import Base
 from app.models.core import vocabulary_check
+
+DelegatedRoleCeilingName = Literal["viewer", "technician", "scientist"]
 
 
 class DelegatedResourceMode(StrEnum):
@@ -132,7 +135,7 @@ class DelegatedCredential(Base):
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     secret_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
     fingerprint: Mapped[str] = mapped_column(String(16), nullable=False)
-    role_ceiling: Mapped[str] = mapped_column(String(50), nullable=False)
+    role_ceiling: Mapped[DelegatedRoleCeilingName] = mapped_column(String(50), nullable=False)
     resource_mode: Mapped[str] = mapped_column(String(16), nullable=False)
     issued_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),

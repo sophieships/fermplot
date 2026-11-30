@@ -2,8 +2,8 @@
 
 import Link from 'next/link';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { useExperiment } from '@/features/experiments/hooks/use-experiment';
 import { experimentIdLabel } from '@/features/runs/lib/run-utils';
+import { useExperiment } from '@/hooks/use-experiment';
 import { countLabel } from '@/lib/count-label';
 
 export function ExperimentLink({ experimentId }: { experimentId: string }) {
@@ -25,9 +25,7 @@ export function ExperimentLink({ experimentId }: { experimentId: string }) {
       <TooltipTrigger asChild>{link}</TooltipTrigger>
       <TooltipContent data-testid="run-detail-experiment-tooltip">
         {experiment.description && <span className="block max-w-xs">{experiment.description}</span>}
-        <span className="block">
-          {countLabel(experiment.run_count, 'run')}
-        </span>
+        <span className="block">{countLabel(experiment.run_count, 'run')}</span>
       </TooltipContent>
     </Tooltip>
   );

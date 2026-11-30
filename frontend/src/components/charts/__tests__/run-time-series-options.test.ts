@@ -1,16 +1,15 @@
-import {
-  fixtureRunReadFields,
-  fixtureAssayReadFields,
-  fixtureDescriptor,
-  FIXTURE_ACQUISITION_ID,
-  fixtureOrigin,
-} from '@/lib/validation/__tests__/series-fixtures';
 import { describe, expect, it } from 'vitest';
-import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
+import { makeAssay, makeSample } from '@/__tests__/fixtures/run';
 import type { RunAssayResult, RunDataResponse } from '@/lib/api/endpoints/runs';
-import type { SampleRead } from '@/lib/validation/samples.schema';
-import { defaultAxisAssignment } from './fixtures/axis-assignment';
+import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
+import {
+  FIXTURE_ACQUISITION_ID,
+  fixtureDescriptor,
+  fixtureOrigin,
+  fixtureRunReadFields,
+} from '@/lib/validation/__tests__/series-fixtures';
 import type { AxisId } from '@/lib/validation/plot-layout.schema';
+import type { SampleRead } from '@/lib/validation/samples.schema';
 import type { YAxisScale } from '../metric-panel-option';
 import {
   buildRunAssayScatterSeries,
@@ -18,6 +17,7 @@ import {
   buildRunTimeSeriesSeries,
   runTimeSeriesLogOmissions,
 } from '../run-time-series-options';
+import { defaultAxisAssignment } from './fixtures/axis-assignment';
 import { TEST_CHART_THEME } from './fixtures/chart-theme';
 import { fourUnitRun } from './fixtures/synthetic-runs';
 
@@ -67,45 +67,6 @@ const runData: RunDataResponse = {
   quality_exclusions: [],
   warnings: [],
 };
-
-const SAMPLE_ID = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
-
-function makeSample(overrides: Partial<SampleRead> = {}): SampleRead {
-  return {
-    id: SAMPLE_ID,
-    run_id: 'run-1',
-    sample_code: 'S-001',
-    sample_time_hours: 1,
-    time_source: 'manual',
-    created_at: '2026-06-01T00:00:00Z',
-    updated_at: '2026-06-01T00:00:00Z',
-    ...overrides,
-  };
-}
-
-function makeAssay(overrides: Partial<RunAssayResult> = {}): RunAssayResult {
-  return {
-    ...fixtureAssayReadFields,
-    acquisition_id: FIXTURE_ACQUISITION_ID,
-    acquisition_source_segment_id: null,
-    observation_origin: fixtureOrigin(),
-    descriptor: fixtureDescriptor('run-1', { unit_symbol: 'AU' }),
-    id: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
-    sample_id: SAMPLE_ID,
-    run_id: 'run-1',
-    measurement_type_id: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
-    metric_code: 'OD600',
-    metric_display_name: 'OD600',
-    canonical_status: 'converted',
-    value_numeric: 0.5,
-    canonical_value_numeric: 0.5,
-    unit_symbol: 'AU',
-    quality: 'good',
-    created_at: '2026-06-01T00:00:00Z',
-    updated_at: '2026-06-01T00:00:00Z',
-    ...overrides,
-  };
-}
 
 function explicitLayout(results: RunAssayResult[], samples: SampleRead[]) {
   const groups = assaySeriesForSnapshot(results, samples).series;

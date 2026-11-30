@@ -16,20 +16,21 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Label } from '@/components/ui/label';
+import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
+import { textareaClass } from '@/lib/textarea-class';
 import {
   CompletionAcknowledgmentDetailSchema,
-  ExperimentTransitionSchema,
   type CompletionAcknowledgmentReason,
   type ExperimentTransition,
+  ExperimentTransitionSchema,
   type TransitionAction,
 } from '@/lib/validation/experiment-actions.schema';
 import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
-import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useExperimentAction } from '../hooks/use-experiment-action';
 import { INCOMPLETE_REASON_LABELS } from '../lib/completion-display';
-import { designSelectClass, designTextareaClass } from '../lib/design-utils';
+import { designSelectClass } from '../lib/design-utils';
 import { transitionAvailable, transitionLabels, transitionOperations } from '../lib/lifecycle';
 import {
   ExperimentActionFeedback,
@@ -159,7 +160,7 @@ function TransitionDialog({
                     <Label htmlFor="study-conclusion">Conclusion</Label>
                     <textarea
                       id="study-conclusion"
-                      className={designTextareaClass}
+                      className={textareaClass}
                       required
                       maxLength={20000}
                       value={conclusion}
@@ -267,7 +268,7 @@ function TransitionDialog({
                   </Label>
                   <textarea
                     id="study-action-reason"
-                    className={designTextareaClass}
+                    className={textareaClass}
                     required
                     maxLength={2000}
                     value={reason}

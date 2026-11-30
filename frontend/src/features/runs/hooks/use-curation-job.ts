@@ -2,11 +2,11 @@
 
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import { boundedStatusRetry, TERMINAL_JOB_STATUSES } from '@/features/upload/ingestion-polling';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { isAccessRefusal } from '@/lib/api/errors';
-import { OpenIngestionJobStatusSchema } from '@/lib/validation/ingestion-status.schema';
+import { boundedStatusRetry, TERMINAL_JOB_STATUSES } from '@/lib/ingestion-polling';
 import type { IngestionJobDetail } from '@/lib/validation/ingestion.schema';
+import { OpenIngestionJobStatusSchema } from '@/lib/validation/ingestion-status.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { runKeys } from '../lib/query-keys';
 

@@ -1,33 +1,44 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
-import { authAPI } from '@/lib/api/endpoints/auth';
-import { metricsAPI } from '@/lib/api/endpoints/metrics';
-import { APIError } from '@/lib/api/errors';
-import type { Principal } from '@/lib/validation/auth.schema';
-import { DemoEntry } from '../components/demo-entry';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { navigation } from '@/__tests__/navigation-mock';
 import { mockCurrentUser, signIn } from '@/__tests__/auth-form';
 import { principalFixture } from '@/__tests__/fixtures/principal';
+import { navigation } from '@/__tests__/navigation-mock';
 import {
   artifactRead,
   page,
-  versionRead,
   versionedDetail,
+  versionRead,
 } from '@/features/artifacts/__tests__/artifact-test-fixtures';
+import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
+import { authAPI, type Principal } from '@/lib/api/endpoints/auth';
+import { metricsAPI } from '@/lib/api/endpoints/metrics';
+import { APIError } from '@/lib/api/errors';
+import { DemoEntry } from '../components/demo-entry';
 
-vi.mock('@/lib/api/endpoints/auth', () => ({
-  authAPI: { startDemo: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/auth')>);
+vi.mock(
+  '@/lib/api/endpoints/auth',
+  () =>
+    ({
+      authAPI: { startDemo: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/auth')>
+);
 
-vi.mock('@/lib/api/endpoints/artifacts', () => ({
-  artifactsAPI: { list: vi.fn(), get: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>);
+vi.mock(
+  '@/lib/api/endpoints/artifacts',
+  () =>
+    ({
+      artifactsAPI: { list: vi.fn(), get: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>
+);
 
-vi.mock('@/lib/api/endpoints/metrics', () => ({
-  metricsAPI: { list: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
+vi.mock(
+  '@/lib/api/endpoints/metrics',
+  () =>
+    ({
+      metricsAPI: { list: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>
+);
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: vi.fn(),

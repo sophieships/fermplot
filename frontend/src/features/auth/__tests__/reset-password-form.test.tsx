@@ -1,16 +1,20 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { mockCurrentUser, signIn, submitPasswords } from '@/__tests__/auth-form';
+import { principalFixture } from '@/__tests__/fixtures/principal';
+import { navigation } from '@/__tests__/navigation-mock';
 import { authAPI } from '@/lib/api/endpoints/auth';
 import { APIError } from '@/lib/api/errors';
 import { INVALID_RESET_MESSAGE, ResetPasswordForm } from '../components/reset-password-form';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { navigation } from '@/__tests__/navigation-mock';
-import { mockCurrentUser, signIn, submitPasswords } from '@/__tests__/auth-form';
-import { principalFixture } from '@/__tests__/fixtures/principal';
 
-vi.mock('@/lib/api/endpoints/auth', () => ({
-  authAPI: { passwordResetPreview: vi.fn(), resetPassword: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/auth')>);
+vi.mock(
+  '@/lib/api/endpoints/auth',
+  () =>
+    ({
+      authAPI: { passwordResetPreview: vi.fn(), resetPassword: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/auth')>
+);
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: vi.fn(),

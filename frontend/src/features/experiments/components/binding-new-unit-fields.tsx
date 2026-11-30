@@ -1,15 +1,16 @@
 'use client';
 
-import { humanizeCode } from '@/lib/status';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { humanizeCode } from '@/lib/status';
+import { textareaClass } from '@/lib/textarea-class';
 import {
-  SampleRoleSchema,
   DesignRoleSchema,
   ReplicateKindSchema,
+  SampleRoleSchema,
 } from '@/lib/validation/experiment-design.schema';
 import type { UnitDraft } from '../lib/design-drafts';
-import { designSelectClass, designTextareaClass } from '../lib/design-utils';
+import { designSelectClass } from '../lib/design-utils';
 
 export function BindingNewUnitFields({
   draft,
@@ -101,7 +102,7 @@ export function BindingNewUnitFields({
           <Label htmlFor={`bind-unit-note-${draft.key}`}>Note</Label>
           <textarea
             id={`bind-unit-note-${draft.key}`}
-            className={designTextareaClass}
+            className={textareaClass}
             maxLength={10000}
             value={draft.note}
             onChange={(event) => update('note', event.target.value)}

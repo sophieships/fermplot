@@ -1,17 +1,19 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { artifactFixture } from '@/__tests__/artifact-fixtures';
+import { runAcquisitionPageFixture, runListItemFixture } from '@/__tests__/fixtures/run';
+import { navigation } from '@/__tests__/navigation-mock';
+import { chooseOption } from '@/__tests__/select-option';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
-import { runsAPI } from '@/lib/api/endpoints/runs';
+import { type RunAcquisitionPage, runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
-import { navigation } from '@/__tests__/navigation-mock';
-import { chooseOption } from '@/__tests__/select-option';
 import { ArtifactAuthoring, ArtifactEditor } from '../components/artifact-authoring';
 import { emptyDraft } from '../lib/artifact-drafts';
 import {
@@ -22,29 +24,56 @@ import {
   requestRead,
   saveInBackground,
 } from './artifact-test-fixtures';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
-vi.mock('@/lib/api/endpoints/artifacts', () => ({
-  artifactsAPI: {
-    preview: vi.fn(),
-    create: vi.fn(),
-    kinds: vi.fn(),
-    list: vi.fn(),
-    request: vi.fn(),
-  },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>);
+vi.mock(
+  '@/lib/api/endpoints/artifacts',
+  () =>
+    ({
+      artifactsAPI: {
+        preview: vi.fn(),
+        create: vi.fn(),
+        kinds: vi.fn(),
+        list: vi.fn(),
+        request: vi.fn(),
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>
+);
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
-vi.mock('@/lib/api/endpoints/runs', () => ({
-  runsAPI: { list: vi.fn(), acquisitions: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
-vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
-vi.mock('@/lib/api/endpoints/response-input-discovery', () => ({
-  responseInputAPI: { metrics: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/response-input-discovery')>);
-vi.mock('@/lib/api/endpoints/experiments', () => ({ experimentsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>);
-vi.mock('@/lib/api/endpoints/experiment-responses', () => ({
-  experimentResponsesAPI: { list: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-responses')>);
+vi.mock(
+  '@/lib/api/endpoints/runs',
+  () =>
+    ({
+      runsAPI: { list: vi.fn(), acquisitions: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
+);
+vi.mock(
+  '@/lib/api/endpoints/metrics',
+  () =>
+    ({ metricsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/metrics')
+    >
+);
+vi.mock(
+  '@/lib/api/endpoints/response-input-discovery',
+  () =>
+    ({
+      responseInputAPI: { metrics: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/response-input-discovery')>
+);
+vi.mock(
+  '@/lib/api/endpoints/experiments',
+  () =>
+    ({ experimentsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/experiments')
+    >
+);
+vi.mock(
+  '@/lib/api/endpoints/experiment-responses',
+  () =>
+    ({
+      experimentResponsesAPI: { list: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-responses')>
+);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
     scopeKey: 'person:workspace',
@@ -64,7 +93,10 @@ const PROBE_ACQUISITION = '99999999-9999-4999-8999-999999999991';
 const UNLABELED_ACQUISITION = '99999999-9999-4999-8999-999999999992';
 const CITED_MATERIALIZATION = '77777777-7777-4777-8777-777777777777';
 
-function acquisition(id: string, instrumentLabel: string | null) {
+function acquisition(
+  id: string,
+  instrumentLabel: string | null
+): RunAcquisitionPage['acquisitions'][number] {
   return {
     id,
     run_id: ids.run,
@@ -95,16 +127,21 @@ beforeEach(() => {
   vi.clearAllMocks();
   kinds.mockResolvedValue(kindsRead());
   vi.mocked(runsAPI.list).mockResolvedValue({
-    runs: [{ id: ids.run, name: RUN_NAME }],
+    limit: 50,
+    offset: 0,
+    runs: [runListItemFixture({ id: ids.run, name: RUN_NAME })],
     total: 1,
-  } as never);
-  vi.mocked(runsAPI.acquisitions).mockResolvedValue({
-    run_id: ids.run,
-    acquisitions: [
-      acquisition(PROBE_ACQUISITION, 'pH probe'),
-      acquisition(UNLABELED_ACQUISITION, null),
-    ],
-  } as never);
+  });
+  vi.mocked(runsAPI.acquisitions).mockResolvedValue(
+    runAcquisitionPageFixture({
+      run_id: ids.run,
+      total: 2,
+      acquisitions: [
+        acquisition(PROBE_ACQUISITION, 'pH probe'),
+        acquisition(UNLABELED_ACQUISITION, null),
+      ],
+    })
+  );
   vi.mocked(artifactsAPI.list).mockResolvedValue({
     schema_version: 1,
     items: [
@@ -207,9 +244,7 @@ describe('artifact authoring', () => {
     await titleRun(user);
     await user.click(screen.getByRole('button', { name: 'Preview' }));
     expect(
-      await screen.findByText(
-        /runs in a series selection: 40 requested, 12 allowed/
-      )
+      await screen.findByText(/runs in a series selection: 40 requested, 12 allowed/)
     ).toBeInTheDocument();
   });
 
@@ -407,7 +442,7 @@ describe('artifact authoring', () => {
     ).not.toBeChecked();
   });
 
-  it("cites a workspace artifact by title and sends its saved evidence", async () => {
+  it('cites a workspace artifact by title and sends its saved evidence', async () => {
     preview.mockResolvedValue(previewRead(artifactFixture('markdown-v1')));
     const user = userEvent.setup();
     editor('markdown:v1');
@@ -424,8 +459,9 @@ describe('artifact authoring', () => {
     await user.click(screen.getByRole('button', { name: 'Add citation' }));
 
     expect(screen.getByLabelText('Paragraph')).toHaveValue('Titer rose [Fig 1](cite:1)');
-    expect(within(screen.getByRole('region', { name: 'Citations' })).getByRole('listitem'))
-      .toHaveTextContent('[1] Growth curve');
+    expect(
+      within(screen.getByRole('region', { name: 'Citations' })).getByRole('listitem')
+    ).toHaveTextContent('[1] Growth curve');
     await user.click(screen.getByRole('button', { name: 'Preview' }));
     await waitFor(() => expect(preview).toHaveBeenCalled());
     expect(preview.mock.calls[0][0]).toMatchObject({

@@ -1,6 +1,6 @@
-import { jsonResponse } from '@/__tests__/json-response';
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { jsonResponse } from '@/__tests__/json-response';
 import { uploadAPI } from '../upload';
 
 global.fetch = vi.fn();

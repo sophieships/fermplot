@@ -322,9 +322,7 @@ export const ResponseJobSchema = z.object({
   cancel_requested_at: DatetimeSchema.nullable(),
   created_at: DatetimeSchema,
   finished_at: DatetimeSchema.nullable(),
-  result: z
-    .object({ analysis_run_id: UuidSchema, analysis_result_id: UuidSchema })
-    .nullable(),
+  result: z.object({ analysis_run_id: UuidSchema, analysis_result_id: UuidSchema }).nullable(),
 });
 
 export const ResponseJobPageSchema = z.object({
@@ -345,14 +343,13 @@ export const JobCommandReceiptSchema = z.object({
   idempotency_key: z.string(),
   status_code: z.number().int(),
   committed_at: DatetimeSchema,
-  result: z
-    .object({
-      kind: z.enum(['response_job_batch', 'response_job']),
-      id: UuidSchema,
-      record_revision: RevisionSchema.nullable(),
-      context_revision: RevisionSchema.nullable(),
-      control_revision: RevisionSchema.nullable(),
-    }),
+  result: z.object({
+    kind: z.enum(['response_job_batch', 'response_job']),
+    id: UuidSchema,
+    record_revision: RevisionSchema.nullable(),
+    context_revision: RevisionSchema.nullable(),
+    control_revision: RevisionSchema.nullable(),
+  }),
 });
 
 export const RecomputeRequestSchema = z

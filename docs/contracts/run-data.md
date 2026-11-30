@@ -310,11 +310,7 @@ post-commit reread. Multi-run mutation responses expose the returned
 `(run_id, data_revision)` values in canonical UUID order. No response may claim
 a new revision for a no-op or ledger-only action.
 
-This amendment defines freshness identity only. Cache headers, stale-revision
-request validation, frontend query keys, zoom fetches, cross-tab broadcast, and
-cache invalidation behavior remain separate work.
-
-## Revision-addressed cache amendment (2026-08-29)
+## Revision-addressed cache
 
 `GET /api/runs/{run_id}/data` accepts an optional `rev` query value in the same
 canonical decimal wire form as `data_revision`. When it is present, the server
@@ -336,6 +332,21 @@ invalidating older keys. Same-origin tabs broadcast revision advances, and
 focus/reconnect revalidates the small run-detail record so an external writer
 cannot leave a tab permanently stale. Window reads keep the last successful
 chart visible, debounce zoom changes, and abort superseded requests.
+
+`GET /api/runs/{run_id}` answers `private, no-cache` with an opaque ETag for that run.
+A client compares it only for equality. The ETag changes when any of these changes:
+
+- the representation version (`RUN_DETAIL_REPRESENTATION`);
+- the run's `data_revision` or `updated_at`;
+- the scientific catalog fingerprint;
+- the running server release;
+- the `updated_at` of the run's organism.
+
+A request whose `If-None-Match` equals the current ETag answers `304` with no body. The frontend keys
+the run record by principal, workspace and run id only, and sends the cached ETag on
+each read. A record read that returns an older `data_revision` than the cached one does
+not replace it. A detail read can advance the current revision while reading entries remain
+under their own keys. Explicit revision installation removes older reading entries.
 
 ## Quality display defaults amendment (2026-08-30)
 
@@ -385,14 +396,11 @@ Decided 2026-08-30, adopting the 2026-08-29 external audit recommendation.
   revision-addressed response must either be owned by that revision counter or
   be moved out of the immutable body.
 
-## Value-fidelity oracle amendment (2026-09-02)
+## Value-fidelity oracle
 
-[`fixtures/value-fidelity/`](fixtures/value-fidelity/) is the canonical
-value-fidelity oracle from CSV source cells through raw, normalized, and curated
-storage to run-data and comparison responses. Regeneration must run the committed
-script through the real upload and ingestion pipeline against an explicitly
-selected test database. A change to `expected.json` is permitted only when the
-commit message cites the dated contract amendment that requires the new values.
+The [value-fidelity fixture](fixtures/value-fidelity/README.md) checks run-data and
+comparison responses. See the [value-fidelity oracle contract](source-interpretation.md#value-fidelity-oracle)
+for the rule on changing expectations.
 
 ## Retained-selection enforcement amendment (2026-09-02)
 
@@ -626,12 +634,11 @@ cd frontend && bun run typecheck
 ## Unresolved unit warning amendment (2026-09-04)
 
 `RunDataResponse.warnings` carries a second code, `unit_unresolved`, under the
-same one-entry-per-code rule. A column whose header supplied a unit symbol that
-matched no unit, and a column whose unit is on another dimension than the metric,
-are both normalized with the reported symbol intact and never curated
-(`docs/contracts/metric-identity.md`, "Unit resolution delivery amendment
-(2026-09-04)"), so their readings are absent from the response and would otherwise
-be invisible. The entry's `count` is the number of such rows, and its `detail`
+same one-entry-per-code rule. When ingestion accepts a file, normalization keeps
+the reported symbols of its unresolved and incompatible readings. Curation excludes
+those readings from the response. See [unit resolution](metric-identity.md#unit-resolution)
+for the rules that apply before curation. The entry's `count` is the number of such
+rows, and its `detail`
 names each column as `{column_name, unit_symbol, row_count, reason}`, where
 `reason` is `unresolved` or `incompatible`. One code carries both because they are
 one thing to the reader: a column the plot does not show for a unit reason. Like the duplicate
@@ -766,6 +773,10 @@ sole observation identity. `observation_origins` parallels the variable's point
 vectors. Equal timestamps in different acquisitions remain separate series; all
 retention, cadence, gaps, and quality exclusion counts use the full series key.
 
+A metric whose returned series use different units gets a `unit_mismatch` warning.
+The warning lists each affected metric and its units, including null for a series
+with no unit. It counts their original points before reduction.
+
 A channel row always names its acquisition and metric, so run data and
 comparison report no `acquisition_unresolved` or `metric_identity_unresolved`
 exclusion and no `metadata_incomplete`, `legacy_metric_identity` or
@@ -857,6 +868,14 @@ Chips, panels, the panel export and the overlay take colours from one assignment
 `seriesColorSlots`: each plotted series takes its position in the run's panel order, and a
 chip takes the colour of its metric's first series. The overlay lists every plotted series
 or marker group in its legend.
+
+## Run charts
+
+The run's Data tab groups series by coordinate view in both Panels and Overlay.
+Panels shows each selected series or manual assay marker group in its own panel.
+Within each coordinate view, Overlay uses the first two unit groups in its series order,
+one y-axis per group. The unit ID and symbol in the series descriptor identify the
+group. Overlay names the remaining series, which are available in Panels.
 
 ## Unavailable observation amendment (2026-10-15)
 

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { PublicationDialog } from '@/features/reports/components/publication-dialog';
+import { OptionSelect } from '@/components/option-select';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -21,15 +21,17 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
-import { OptionSelect } from '@/components/option-select';
 import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
 import { isAPIError } from '@/lib/api/errors';
-import { useCurrentUser } from '@/providers/auth-provider';
-import { BOARD_ITEM_LIMIT, BoardDocumentSchema } from '@/lib/validation/boards.schema';
 import { cn } from '@/lib/utils';
+import { BOARD_ITEM_LIMIT, BoardDocumentSchema } from '@/lib/validation/boards.schema';
+import { useCurrentUser } from '@/providers/auth-provider';
 import { BoardAddItem } from './components/board-add-item';
 import { BoardItemCard, type MoveDirection } from './components/board-item-card';
 import { BoardTextCell } from './components/board-text-cell';
+import { PublicationDialog } from './components/publication-dialog';
+import { useBoardCommand } from './hooks/use-board-command';
+import { useBoard, useItemMaterializations, useTemplateTitle } from './hooks/use-boards';
 import { authorshipLabel, authorshipNote, MODE_LABELS } from './lib/board-display';
 import {
   type BoardDraft,
@@ -42,8 +44,6 @@ import {
   toDocument,
   withoutItem,
 } from './lib/board-document';
-import { useBoard, useItemMaterializations, useTemplateTitle } from './hooks/use-boards';
-import { useBoardCommand } from './hooks/use-board-command';
 
 export default function BoardEditorView({ boardId }: { boardId: string }) {
   const notesId = useId();

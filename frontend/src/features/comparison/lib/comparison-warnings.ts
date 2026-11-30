@@ -1,10 +1,10 @@
-import { formatCount } from '@/lib/format-number';
 import type {
   RunComparisonResponse,
   RunComparisonWarning,
   RunComparisonWarningCode,
 } from '@/lib/api/endpoints/runs';
 import { countLabel } from '@/lib/count-label';
+import { formatCount } from '@/lib/format-number';
 import { comparisonWarningLabel } from './comparison-empty-state';
 
 const UUID_PATTERN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;

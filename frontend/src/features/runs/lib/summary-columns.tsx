@@ -1,17 +1,21 @@
 import { createColumnHelper, type Row } from '@tanstack/react-table';
+import type { RunSummaryEntry, RunSummaryResponse } from '@/lib/api/endpoints/runs';
 import { formatColumnValue, NO_VALUE } from '@/lib/format-measurement';
+import { RunStatus } from '@/lib/run-status';
 import { humanizeCode } from '@/lib/status';
 import { formatUnitSymbol } from '@/lib/units';
-import type { RunSummaryEntry, RunSummaryResponse } from '@/lib/api/endpoints/runs';
 import { RunQualityCell } from '../components/run-quality-cell';
 import { RunSparkline } from '../components/run-sparkline';
-import { AGGREGATION_LABEL, decimalsForColumn, type MetricColumn } from './metric-columns';
-import { metricColumnKey } from './metric-columns';
-import { metricColumnWidth } from './metric-column-width';
-import { summaryUnavailableLabel } from './summary-availability';
-import { RunStatus } from '@/lib/run-status';
-import type { GroupedRow } from './grouping';
 import type { runsTableFeatures } from '../components/runs-table';
+import type { GroupedRow } from './grouping';
+import { metricColumnWidth } from './metric-column-width';
+import {
+  AGGREGATION_LABEL,
+  decimalsForColumn,
+  type MetricColumn,
+  metricColumnKey,
+} from './metric-columns';
+import { summaryUnavailableLabel } from './summary-availability';
 
 const helper = createColumnHelper<typeof runsTableFeatures, GroupedRow>();
 

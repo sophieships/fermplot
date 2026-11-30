@@ -11,10 +11,7 @@ import type { RenderChart, RenderOptions } from './artifact-rendering';
  * constant; the payload reaches the option only as series data, axis numbers and names,
  * so no stored string is ever evaluated.
  */
-export function artifactChartOption(
-  chart: RenderChart,
-  options: RenderOptions
-): MetricPanelOption {
+export function artifactChartOption(chart: RenderChart, options: RenderOptions): MetricPanelOption {
   const input: MetricPanelInput = {
     metricName: chart.metricName,
     unit: chart.unit,

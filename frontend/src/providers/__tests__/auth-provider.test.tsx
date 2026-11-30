@@ -1,21 +1,24 @@
-import { createTestQueryClient } from '@/__tests__/query-client';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { apiClient } from '@/lib/api/client';
-import { authAPI } from '@/lib/api/endpoints/auth';
-import { APIError } from '@/lib/api/errors';
-import type { Principal } from '@/lib/validation/auth.schema';
-import { AuthProvider, useCurrentUser } from '../auth-provider';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
+import { createTestQueryClient } from '@/__tests__/query-client';
+import { apiClient } from '@/lib/api/client';
+import { authAPI, type Principal } from '@/lib/api/endpoints/auth';
+import { APIError } from '@/lib/api/errors';
+import { AuthProvider, useCurrentUser } from '../auth-provider';
 
-vi.mock('@/lib/api/endpoints/auth', () => ({
-  authAPI: {
-    me: vi.fn(),
-  },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/auth')>);
+vi.mock(
+  '@/lib/api/endpoints/auth',
+  () =>
+    ({
+      authAPI: {
+        me: vi.fn(),
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/auth')>
+);
 
 vi.mock('@/lib/dev-auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/dev-auth')>()),
@@ -191,7 +194,7 @@ describe('AuthProvider workspace resolution', () => {
     personaUnmountTransition = null;
     vi.mocked(localStorage.getItem).mockReturnValue(null);
     apiClient.setActiveWorkspace(null);
-    // biome-ignore lint/suspicious/noDocumentCookie: reset the dev-only session selector between tests.
+    // Reset the dev-only session selector between tests.
     document.cookie = 'fermplot_dev_persona=; Max-Age=0; Path=/';
   });
 
@@ -352,8 +355,7 @@ describe('AuthProvider workspace resolution', () => {
 
   it('clears run discovery filters before switching workspaces', async () => {
     navigation.pathname = '/runs';
-    navigation.search =
-      'program=Legacy+Program&site=Old+Site&model_key=old-model&tag=company-only';
+    navigation.search = 'program=Legacy+Program&site=Old+Site&model_key=old-model&tag=company-only';
     autoCompleteNavigation = false;
     vi.mocked(authAPI.me)
       .mockResolvedValueOnce(adminPrincipal(sandboxId))

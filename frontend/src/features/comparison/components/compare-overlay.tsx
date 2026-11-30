@@ -12,19 +12,23 @@ import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import type { EChartsInstance } from 'echarts-for-react';
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { EChart } from '@/components/charts/echart';
 import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
-import { type CohortPanel, cohortHoverRows } from '@/features/comparison/lib/compare-cohort';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { SEGMENTED_CLASS, SEGMENTED_ITEM_CLASS } from '@/features/comparison/components/compare-controls';
+import {
+  SEGMENTED_CLASS,
+  SEGMENTED_ITEM_CLASS,
+} from '@/features/comparison/components/compare-controls';
+import { type CohortPanel, cohortHoverRows } from '@/features/comparison/lib/compare-cohort';
 import {
   buildCompareOverlayOption,
   MAX_OVERLAY_METRICS,
   OVERLAY_CHART_HEIGHT_PX,
+  type OverlayMetricChoice,
   overlayAxisGroup,
   overlayChoiceLabels,
   overlayChosenPanels,
   overlayLockedReason,
-  type OverlayMetricChoice,
   overlayMetricChoices,
   overlayMetricDash,
   overlayPickerNote,
@@ -35,9 +39,8 @@ import {
   type MetricHoverRow,
 } from '@/features/runs/components/metric-hover-card';
 import { useChartTheme } from '@/lib/chart-theme';
-import { formatUnitSymbol } from '@/lib/units';
 import { countLabel, pluralize } from '@/lib/count-label';
-import { EChart } from '@/components/charts/echart';
+import { formatUnitSymbol } from '@/lib/units';
 
 echarts.use([
   TooltipComponent,
@@ -207,7 +210,11 @@ export function CompareOverlay({
         {axes.map((group, index) => (
           <span key={AXIS_SIDES[index]} className="flex items-center gap-2 text-xs">
             {group.map((panel) => (
-              <span key={panel.code} className="flex items-center gap-1.5" data-testid="overlay-metric-key">
+              <span
+                key={panel.code}
+                className="flex items-center gap-1.5"
+                data-testid="overlay-metric-key"
+              >
                 <MetricLineSample dash={overlayMetricDash(plotted.indexOf(panel))} />
                 {panel.name}
               </span>
@@ -221,9 +228,7 @@ export function CompareOverlay({
           </span>
         ))}
       </header>
-      {panels.length > 1 && (
-        <OverlayMetricPicker choices={choices} onChange={setChosenCodes} />
-      )}
+      {panels.length > 1 && <OverlayMetricPicker choices={choices} onChange={setChosenCodes} />}
       <div
         ref={plotRef}
         className="mt-1"

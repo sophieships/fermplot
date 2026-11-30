@@ -14,8 +14,8 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import type { DelegatedCredentialCreated } from '@/lib/api/endpoints/api-tokens';
 import { logError } from '@/lib/error-utils';
-import type { DelegatedCredentialCreated } from '@/lib/validation/delegated-credentials.schema';
 
 /**
  * The one place a secret is ever visible. It arrives in the create response, lives in this
@@ -58,17 +58,15 @@ export function CredentialSecretDialog({
       <DialogContent onInteractOutside={(event) => event.preventDefault()}>
         <DialogHeader>
           <DialogTitle>{minted?.credential.name} is ready</DialogTitle>
-          <DialogDescription>
-            Fingerprint {minted?.credential.fingerprint}.
-          </DialogDescription>
+          <DialogDescription>Fingerprint {minted?.credential.fingerprint}.</DialogDescription>
         </DialogHeader>
         {secret ? (
           <>
             <Alert variant="warning">
               <AlertTitle>You will not see this again</AlertTitle>
               <AlertDescription>
-                Copy it now. Closing this dialog discards it, and a lost secret can only be
-                replaced by revoking this credential and minting another.
+                Copy it now. Closing this dialog discards it, and a lost secret can only be replaced
+                by revoking this credential and minting another.
               </AlertDescription>
             </Alert>
             <div className="flex flex-col gap-2">

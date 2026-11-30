@@ -1,35 +1,35 @@
-import { experimentFixture } from '@/__tests__/fixtures/experiment';
-import { createTestQueryClient } from '@/__tests__/query-client';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { experimentFixture } from '@/__tests__/fixtures/experiment';
+import { navigation } from '@/__tests__/navigation-mock';
+import { createTestQueryClient } from '@/__tests__/query-client';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
-import { RunStatus } from '@/lib/run-status';
+import { downloadBlob } from '@/features/runs/lib/export';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
-import { runsAPI, type RunListItem } from '@/lib/api/endpoints/runs';
+import { type RunListItem, runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError, NetworkError } from '@/lib/api/errors';
-import type { ExperimentDetail, ExperimentReceipt } from '@/lib/validation/experiments.schema';
-import type { PlannedUnit } from '@/lib/validation/experiment-design.schema';
+import { RunStatus } from '@/lib/run-status';
 import type {
   CompletionSnapshotDetail,
   ExperimentExport,
 } from '@/lib/validation/experiment-actions.schema';
-import { downloadBlob } from '@/features/runs/lib/export';
-import { ExperimentLifecycle } from '../components/experiment-lifecycle';
-import { ExperimentDuplicate } from '../components/experiment-duplicate';
-import { ExperimentReferences } from '../components/experiment-references';
-import { ExperimentDesignExport } from '../components/experiment-design-export';
+import type { PlannedUnit } from '@/lib/validation/experiment-design.schema';
+import type { ExperimentDetail, ExperimentReceipt } from '@/lib/validation/experiments.schema';
 import { CompletionEvidence } from '../components/experiment-completions';
+import { ExperimentDesignExport } from '../components/experiment-design-export';
+import { ExperimentDuplicate } from '../components/experiment-duplicate';
+import { ExperimentLifecycle } from '../components/experiment-lifecycle';
+import { ExperimentReferences } from '../components/experiment-references';
 import { useExperimentAction } from '../hooks/use-experiment-action';
-import { transitionAvailable } from '../lib/lifecycle';
-import { bindingDraft } from '../lib/binding-drafts';
-import { prepareMoves, type MoveDraft } from '../lib/move-drafts';
 import { readStudyUnitSelection } from '../hooks/use-study-unit-selection';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { navigation } from '@/__tests__/navigation-mock';
+import { bindingDraft } from '../lib/binding-drafts';
+import { transitionAvailable } from '../lib/lifecycle';
+import { type MoveDraft, prepareMoves } from '../lib/move-drafts';
 
 const auth = vi.hoisted(() => ({ scopeKey: 'person:workspace', unavailable: false }));
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
@@ -48,24 +48,42 @@ vi.mock('@/hooks/use-session-capabilities', () => ({
     writeUnavailableReason: 'Write availability could not be verified.',
   }),
 }));
-vi.mock('@/lib/api/endpoints/experiment-actions', () => ({
-  experimentActionsAPI: {
-    transition: vi.fn(),
-    duplicate: vi.fn(),
-    references: vi.fn(),
-    addReference: vi.fn(),
-    removeReference: vi.fn(),
-    export: vi.fn(),
-    exportCsv: vi.fn(),
-  },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-actions')>);
-vi.mock('@/lib/api/endpoints/experiment-design', () => ({
-  experimentDesignAPI: { units: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-design')>);
-vi.mock('@/lib/api/endpoints/experiments', () => ({
-  experimentsAPI: { get: vi.fn(), owners: vi.fn(), list: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>);
-vi.mock('@/lib/api/endpoints/runs', () => ({ runsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
+vi.mock(
+  '@/lib/api/endpoints/experiment-actions',
+  () =>
+    ({
+      experimentActionsAPI: {
+        transition: vi.fn(),
+        duplicate: vi.fn(),
+        references: vi.fn(),
+        addReference: vi.fn(),
+        removeReference: vi.fn(),
+        export: vi.fn(),
+        exportCsv: vi.fn(),
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-actions')>
+);
+vi.mock(
+  '@/lib/api/endpoints/experiment-design',
+  () =>
+    ({
+      experimentDesignAPI: { units: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-design')>
+);
+vi.mock(
+  '@/lib/api/endpoints/experiments',
+  () =>
+    ({
+      experimentsAPI: { get: vi.fn(), owners: vi.fn(), list: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>
+);
+vi.mock(
+  '@/lib/api/endpoints/runs',
+  () =>
+    ({ runsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/runs')
+    >
+);
 vi.mock('@/features/runs/lib/export', () => ({ downloadBlob: vi.fn() }));
 const id = 'ffffffff-1111-4222-8333-444444444444';
 const otherId = 'eeeeeeee-1111-4222-8333-444444444444';
@@ -240,10 +258,17 @@ it('offers completion without runs and shows the server refusal', async () => {
   const user = await chooseLifecycle('Complete experiment');
   await user.type(screen.getByLabelText('Conclusion'), 'Nothing ran');
   await user.click(screen.getByRole('button', { name: 'Complete experiment' }));
-  expect(await screen.findByText(/needs at least one run that is not archived/)).toBeInTheDocument();
+  expect(
+    await screen.findByText(/needs at least one run that is not archived/)
+  ).toBeInTheDocument();
 });
 it('classifies a legacy archive with the status it restores to', async () => {
-  const legacy = { ...experiment, status: 'legacy' as const, legacy_status: 'old', editable: false };
+  const legacy = {
+    ...experiment,
+    status: 'legacy' as const,
+    legacy_status: 'old',
+    editable: false,
+  };
   vi.mocked(experimentsAPI.get).mockResolvedValue(legacy);
   renderWithProviders(<ExperimentLifecycle experiment={legacy} />);
   const user = await chooseLifecycle('Classify experiment');
@@ -289,12 +314,18 @@ it('names every refused reason and resubmits only after an explicit acknowledgem
   await user.click(screen.getByRole('button', { name: 'Complete experiment' }));
   await waitFor(() => expect(experimentActionsAPI.transition).toHaveBeenCalledTimes(2));
   const [, , firstKey] = vi.mocked(experimentActionsAPI.transition).mock.calls[0];
-  expect(experimentActionsAPI.transition).toHaveBeenLastCalledWith(id, {
-    action: 'complete',
-    conclusion: 'Recorded conclusions',
-    acknowledge_incomplete: true,
-    reason: 'The campaign slot closes today',
-  }, expect.not.stringMatching(firstKey), '1', expect.any(Object));
+  expect(experimentActionsAPI.transition).toHaveBeenLastCalledWith(
+    id,
+    {
+      action: 'complete',
+      conclusion: 'Recorded conclusions',
+      acknowledge_incomplete: true,
+      reason: 'The campaign slot closes today',
+    },
+    expect.not.stringMatching(firstKey),
+    '1',
+    expect.any(Object)
+  );
 });
 it('replays an uncertain lifecycle command exactly and preserves the draft during unavailable discovery', async () => {
   vi.mocked(experimentActionsAPI.transition).mockRejectedValueOnce(
@@ -315,7 +346,11 @@ it('replays an uncertain lifecycle command exactly and preserves the draft durin
   await user.click(screen.getByRole('button', { name: 'Retry saved request' }));
   await waitFor(() => expect(experimentActionsAPI.transition).toHaveBeenCalledTimes(2));
   expect(experimentActionsAPI.transition).toHaveBeenLastCalledWith(
-    target, body, key, revision, expect.any(Object)
+    target,
+    body,
+    key,
+    revision,
+    expect.any(Object)
   );
 });
 it('requires deliberate revision review after a conflict and clears scope-private action drafts', async () => {
@@ -337,7 +372,10 @@ it('requires deliberate revision review after a conflict and clears scope-privat
   await user.click(screen.getByRole('button', { name: 'Archive experiment' }));
   await waitFor(() => expect(experimentActionsAPI.transition).toHaveBeenCalledTimes(2));
   expect(experimentActionsAPI.transition).toHaveBeenLastCalledWith(
-    id, expect.objectContaining({ reason: 'My retained reason' }), expect.any(String), '2',
+    id,
+    expect.objectContaining({ reason: 'My retained reason' }),
+    expect.any(String),
+    '2',
     expect.any(Object)
   );
   await waitFor(() => expect(screen.queryByLabelText('Reason')).not.toBeInTheDocument());
@@ -356,11 +394,17 @@ it('adds separately labeled references with an explicit display order', async ()
   await user.type(screen.getByLabelText('Order'), '2');
   await user.click(screen.getByRole('button', { name: 'Add reference' }));
   await waitFor(() => expect(experimentActionsAPI.addReference).toHaveBeenCalledTimes(1));
-  expect(experimentActionsAPI.addReference).toHaveBeenLastCalledWith(id, {
-    run_id: runId,
-    label: 'Historical control evidence',
-    position: 2,
-  }, expect.any(String), '1', expect.any(Object));
+  expect(experimentActionsAPI.addReference).toHaveBeenLastCalledWith(
+    id,
+    {
+      run_id: runId,
+      label: 'Historical control evidence',
+      position: 2,
+    },
+    expect.any(String),
+    '1',
+    expect.any(Object)
+  );
 });
 it('says why Add reference run is unavailable at the reference limit', async () => {
   vi.mocked(experimentActionsAPI.references).mockResolvedValue({
@@ -395,14 +439,20 @@ it('duplicates planned units only after explicit legacy role classification and 
   await user.selectOptions(await screen.findByLabelText('Feed slot'), 'control');
   await user.click(screen.getByRole('button', { name: 'Create planned follow-up' }));
   await waitFor(() => expect(experimentActionsAPI.duplicate).toHaveBeenCalledTimes(1));
-  expect(experimentActionsAPI.duplicate).toHaveBeenLastCalledWith(id, {
-    name: 'Next feed study',
-    experiment_type: 'optimization',
-    unit_ids: null,
-    sample_role_overrides: { [id]: 'control' },
-    copy_references: false,
-    owner_membership_id: null,
-  }, expect.any(String), '1', expect.any(Object));
+  expect(experimentActionsAPI.duplicate).toHaveBeenLastCalledWith(
+    id,
+    {
+      name: 'Next feed study',
+      experiment_type: 'optimization',
+      unit_ids: null,
+      sample_role_overrides: { [id]: 'control' },
+      copy_references: false,
+      owner_membership_id: null,
+    },
+    expect.any(String),
+    '1',
+    expect.any(Object)
+  );
   await waitFor(() => expect(navigation.push).toHaveBeenCalledWith(`/experiments/${otherId}`));
 });
 it('requires the complete parent map and explicit reference removal for atomic moves', () => {
@@ -506,12 +556,16 @@ it('exports an explicit historical source and exposes bounded selection metadata
   expect(screen.getByText(/Downloads up to 50 units/)).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'Download JSON' }));
   await waitFor(() => expect(downloadBlob).toHaveBeenCalledTimes(1));
-  expect(experimentActionsAPI.export).toHaveBeenLastCalledWith(id, {
-    completion_snapshot_id: id,
-    include_retired: false,
-    limit: 50,
-    offset: 0,
-  }, expect.any(Object));
+  expect(experimentActionsAPI.export).toHaveBeenLastCalledWith(
+    id,
+    {
+      completion_snapshot_id: id,
+      include_retired: false,
+      limit: 50,
+      offset: 0,
+    },
+    expect.any(Object)
+  );
   expect(await screen.findByText(/Downloaded 50 of 205 units/)).toHaveTextContent(
     'More units remain outside this selection'
   );
@@ -534,9 +588,10 @@ it('shows completion names and exact pinned condition decimals from retained evi
 it('sends one action when the same render submits twice', async () => {
   let resolve!: (value: typeof receipt) => void;
   const write = vi.fn(
-    () => new Promise<typeof receipt>((done) => {
-      resolve = done;
-    })
+    () =>
+      new Promise<typeof receipt>((done) => {
+        resolve = done;
+      })
   );
   const client = createTestQueryClient();
   const { result } = renderHook(

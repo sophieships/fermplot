@@ -1,9 +1,9 @@
 'use client';
 
-import { useRef } from 'react';
-import { isAccessRefusal } from '@/lib/api/errors';
 import { useQuery } from '@tanstack/react-query';
+import { useRef } from 'react';
 import { capabilitiesAPI } from '@/lib/api/endpoints/capabilities';
+import { isAccessRefusal } from '@/lib/api/errors';
 import type { CapabilityName, SessionOperation } from '@/lib/validation/capabilities.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 

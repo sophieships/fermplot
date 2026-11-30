@@ -1,8 +1,9 @@
 name: Merge train
 
-# A pull request with the `queue` label lands through the train: `repo-gates train` merges
-# the queued pull requests whose `CI success` passed into a `train/<main sha>` branch,
-# dispatches CI on it (every lane), and merges them into main when that run is green.
+# A pull request with the `queue` or `queue-priority` label lands through the train:
+# `repo-gates train` merges the queued pull requests whose `CI success` passed into a
+# `train/<main sha>` branch, dispatches CI on it (every lane), and merges them into main
+# when that run is green.
 # Each call takes seconds; no runner waits for the run.
 on:
   # pull_request_target runs this file from main with a write token. The job checks out
@@ -25,7 +26,7 @@ concurrency:
 jobs:
   train:
     name: Merge train
-    if: github.event_name != 'pull_request_target' || github.event.label.name == 'queue'
+    if: github.event_name != 'pull_request_target' || github.event.label.name == 'queue' || github.event.label.name == 'queue-priority'
     runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted"]') }}
     timeout-minutes: 10
     permissions:
@@ -36,7 +37,7 @@ jobs:
       pull-requests: write
       statuses: write
     steps:
-      - uses: sophieships/repo-gates/train@4abf20cf0eae7af2b6e9f179f91ea929fe2601ea
+      - uses: sophieships/repo-gates/train@54cac5050f00a8a2bae07c2655c6a42b97e36362
         with:
           workflow: ci.yml
           hosted-authors: 'dependabot[bot]'

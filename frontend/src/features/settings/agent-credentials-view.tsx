@@ -24,28 +24,27 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import type {
+  DelegatedCredentialCreated,
+  DelegatedCredentialSummary,
+} from '@/lib/api/endpoints/api-tokens';
+import { countLabel } from '@/lib/count-label';
+import { canManageAgentCredentials } from '@/lib/credential-management';
+import { formatTimestamp } from '@/lib/format-timestamp';
 import {
-  RESOURCE_MODE_LABELS,
-  SCOPE_LABELS,
-} from './lib/credential-labels';
-import {
-  MAXIMUM_ACTIVE_CREDENTIALS,
   type DelegatedCredentialCreate,
-  type DelegatedCredentialCreated,
-  type DelegatedCredentialSummary,
+  MAXIMUM_ACTIVE_CREDENTIALS,
 } from '@/lib/validation/delegated-credentials.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { countLabel } from '@/lib/count-label';
 import { CreateCredentialDialog } from './components/create-credential-dialog';
 import { CredentialSecretDialog } from './components/credential-secret-dialog';
 import {
-  MANAGEMENT_ROLE_REQUIRED,
   credentialError,
+  MANAGEMENT_ROLE_REQUIRED,
   useAgentCredentials,
   useCredentialCommands,
 } from './hooks/use-agent-credentials';
-import { canManageAgentCredentials } from '@/lib/credential-management';
-import { formatTimestamp } from '@/lib/format-timestamp';
+import { RESOURCE_MODE_LABELS, SCOPE_LABELS } from './lib/credential-labels';
 
 function when(iso: string | null): string {
   return formatTimestamp(iso, iso ?? 'Never');
@@ -55,7 +54,8 @@ function StatusBadge({ credential }: { credential: DelegatedCredentialSummary })
   if (credential.status === 'revoked')
     return <Badge variant="outline">Revoked {when(credential.revoked_at)}</Badge>;
   if (credential.status === 'expired') return <Badge variant="outline">Expired</Badge>;
-  return <Badge variant="secondary">Active</Badge>;
+  if (credential.status === 'active') return <Badge variant="secondary">Active</Badge>;
+  return <Badge variant="outline">Unknown status</Badge>;
 }
 
 export default function AgentCredentialsView(): React.ReactElement {
@@ -69,7 +69,10 @@ export default function AgentCredentialsView(): React.ReactElement {
   const [revoking, setRevoking] = useState<DelegatedCredentialSummary | null>(null);
 
   const credentials = list.data?.credentials ?? [];
-  const active = credentials.filter((credential) => credential.status === 'active').length;
+  // A status this client does not know may still hold one of the workspace's slots.
+  const active = credentials.filter(
+    (credential) => credential.status !== 'revoked' && credential.status !== 'expired'
+  ).length;
 
   function mint(body: DelegatedCredentialCreate) {
     create.mutate(body, {
@@ -161,7 +164,9 @@ export default function AgentCredentialsView(): React.ReactElement {
                     <TableCell className="font-medium">{credential.name}</TableCell>
                     <TableCell className="font-mono text-xs">{credential.fingerprint}</TableCell>
                     <TableCell>
-                      {RESOURCE_MODE_LABELS[credential.resource_mode]}
+                      {Object.hasOwn(RESOURCE_MODE_LABELS, credential.resource_mode)
+                        ? RESOURCE_MODE_LABELS[credential.resource_mode]
+                        : 'Unknown reach'}
                       {credential.resource_mode === 'runs' && (
                         <span className="text-muted-foreground block text-xs">
                           {countLabel(credential.run_ids.length, 'run')}
@@ -169,7 +174,11 @@ export default function AgentCredentialsView(): React.ReactElement {
                       )}
                     </TableCell>
                     <TableCell className="text-xs">
-                      {credential.scopes.map((scope) => SCOPE_LABELS[scope]).join(', ')}
+                      {credential.scopes
+                        .map((scope) =>
+                          Object.hasOwn(SCOPE_LABELS, scope) ? SCOPE_LABELS[scope] : 'Unknown scope'
+                        )
+                        .join(', ')}
                     </TableCell>
                     <TableCell className="text-xs">{when(credential.expires_at)}</TableCell>
                     <TableCell className="text-xs">{when(credential.last_used_at)}</TableCell>
@@ -202,7 +211,9 @@ export default function AgentCredentialsView(): React.ReactElement {
           key={scopeKey}
           open={creating}
           busy={create.isPending}
-          error={create.error ? credentialError(create.error, 'The credential was not minted.') : null}
+          error={
+            create.error ? credentialError(create.error, 'The credential was not minted.') : null
+          }
           workspaceName={workspace?.name ?? 'this workspace'}
           onOpenChange={setCreating}
           onSubmit={mint}

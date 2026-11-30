@@ -53,7 +53,9 @@ async function stagedFiles(revisionId: string, signal: AbortSignal) {
     cursor = page.next_cursor;
   } while (cursor !== null && files.length < BATCH_ROWS_MAX);
   const shown = files.slice(0, BATCH_ROWS_MAX);
-  shown.sort((a, b) => a.original_name.localeCompare(b.original_name, undefined, { numeric: true }));
+  shown.sort((a, b) =>
+    a.original_name.localeCompare(b.original_name, undefined, { numeric: true })
+  );
   return { files: shown, more: files.length > BATCH_ROWS_MAX || cursor !== null };
 }
 

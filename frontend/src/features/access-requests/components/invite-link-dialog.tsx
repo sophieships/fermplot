@@ -60,7 +60,8 @@ export function InviteLinkDialog({
           <DialogTitle>Invite link for {invite?.email}</DialogTitle>
           <DialogDescription>
             An invite email was sent if mail is configured; forward this link if it doesn&apos;t
-            arrive. It can be used once and expires {invite ? formatTimestamp(invite.expiresAt, invite.expiresAt) : ''}.
+            arrive. It can be used once and expires{' '}
+            {invite ? formatTimestamp(invite.expiresAt, invite.expiresAt) : ''}.
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-2">

@@ -1,8 +1,9 @@
 import { z } from 'zod';
+import { refusalMessage as artifactRefusalMessage } from '@/features/artifacts/lib/artifact-refusals';
 import { isAPIError } from '@/lib/api/errors';
 import { problemDetail, SHARED_REFUSALS } from '@/lib/api/problem';
-import { refusalMessage as artifactRefusalMessage } from '@/features/artifacts/lib/artifact-refusals';
 import { CAUTION, NEUTRAL, type StatusMeta } from '@/lib/status';
+import type { TemplateSlotType } from '@/lib/validation/artifact-templates.schema';
 import type { ArtifactAttribution } from '@/lib/validation/artifacts.schema';
 import type {
   Authorship,
@@ -11,7 +12,6 @@ import type {
   BoardMode,
   CitationState,
 } from '@/lib/validation/boards.schema';
-import type { TemplateSlotType } from '@/lib/validation/artifact-templates.schema';
 
 export const MODE_LABELS: Record<BoardMode, string> = {
   grid: 'Grid',
@@ -92,7 +92,8 @@ const BOARD_REFUSALS: Record<string, string> = {
   board_citations_not_narrative: 'Only a narrative item can hold citations.',
   board_narrative_unsupported:
     'This narrative’s saved payload cannot be read by this build, so its citations cannot be checked.',
-  board_item_not_from_template: 'This item was placed by hand; there is no template to detach it from.',
+  board_item_not_from_template:
+    'This item was placed by hand; there is no template to detach it from.',
   invalid_board_request: 'This board is not one the server accepts.',
   invalid_template_request: 'These bindings are not ones the server accepts.',
   template_deadline_exceeded:

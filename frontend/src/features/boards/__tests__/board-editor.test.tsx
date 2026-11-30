@@ -1,16 +1,19 @@
-import { createTestQueryClient } from '@/__tests__/query-client';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { toast } from 'sonner';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { createTestQueryClient } from '@/__tests__/query-client';
+import { chooseOption } from '@/__tests__/select-option';
+import { freshness } from '@/features/artifacts/__tests__/artifact-test-fixtures';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { boardsAPI, templatesAPI } from '@/lib/api/endpoints/boards';
 import { APIError } from '@/lib/api/errors';
-import { toast } from 'sonner';
 import { BOARD_ITEM_LIMIT, type BoardDocument } from '@/lib/validation/boards.schema';
-import { useBoardCommand } from '../hooks/use-board-command';
 import BoardEditorView from '../board-editor-view';
+import { useBoardCommand } from '../hooks/use-board-command';
 import {
   boardDetail,
   boardIds,
@@ -22,17 +25,28 @@ import {
   runComparisonTemplate,
   versionedBoard,
 } from './board-test-fixtures';
-import { freshness } from '@/features/artifacts/__tests__/artifact-test-fixtures';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { chooseOption } from '@/__tests__/select-option';
 
-vi.mock('@/lib/api/endpoints/boards', () => ({
-  boardsAPI: { list: vi.fn(), get: vi.fn(), create: vi.fn(), update: vi.fn(), archive: vi.fn() },
-  templatesAPI: { list: vi.fn(), preview: vi.fn(), instantiate: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/boards')>);
-vi.mock('@/lib/api/endpoints/artifacts', () => ({
-  artifactsAPI: { materialization: vi.fn(), list: vi.fn(), get: vi.fn(), create: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>);
+vi.mock(
+  '@/lib/api/endpoints/boards',
+  () =>
+    ({
+      boardsAPI: {
+        list: vi.fn(),
+        get: vi.fn(),
+        create: vi.fn(),
+        update: vi.fn(),
+        archive: vi.fn(),
+      },
+      templatesAPI: { list: vi.fn(), preview: vi.fn(), instantiate: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/boards')>
+);
+vi.mock(
+  '@/lib/api/endpoints/artifacts',
+  () =>
+    ({
+      artifactsAPI: { materialization: vi.fn(), list: vi.fn(), get: vi.fn(), create: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>
+);
 const session = vi.hoisted(() => ({ role: 'technician' }));
 
 vi.mock('@/providers/auth-provider', () => ({
@@ -42,7 +56,14 @@ vi.mock('@/providers/auth-provider', () => ({
     isSwitching: false,
   }),
 }));
-vi.mock('@/hooks/use-session-capabilities', () => ({ useSessionCapabilities: () => ({ enabled: () => true, can: () => true, isLoading: false, error: null }) }));
+vi.mock('@/hooks/use-session-capabilities', () => ({
+  useSessionCapabilities: () => ({
+    enabled: () => true,
+    can: () => true,
+    isLoading: false,
+    error: null,
+  }),
+}));
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
@@ -107,23 +128,21 @@ describe('board editor states', () => {
       )
     );
     await open();
-    expect(
-      await screen.findByText('From Run comparison with interpretation')
-    ).toBeInTheDocument();
+    expect(await screen.findByText('From Run comparison with interpretation')).toBeInTheDocument();
     expect(screen.queryByText(/run-comparison/)).not.toBeInTheDocument();
   });
 
   it('reports an empty board rather than an empty arrangement', async () => {
     get.mockResolvedValue(versionedBoard(boardDetail([])));
     renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
-    expect(
-      await screen.findByText(/This board holds nothing yet/)
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/This board holds nothing yet/)).toBeInTheDocument();
   });
 
   it('refuses every edit on an archived board', async () => {
     get.mockResolvedValue(
-      versionedBoard(boardDetail([chartItem()], { state: 'archived', archived_at: '2026-09-06T00:00:00Z' }))
+      versionedBoard(
+        boardDetail([chartItem()], { state: 'archived', archived_at: '2026-09-06T00:00:00Z' })
+      )
     );
     await open();
 
@@ -151,7 +170,9 @@ describe('board editor states', () => {
     await open();
 
     expect(
-      screen.getByTitle('Cannot display; Data changed: a consumed run changed; Shows an older version')
+      screen.getByTitle(
+        'Cannot display; Data changed: a consumed run changed; Shows an older version'
+      )
     ).toHaveTextContent('Cannot display');
   });
 
@@ -160,7 +181,9 @@ describe('board editor states', () => {
     vi.mocked(artifactsAPI.materialization).mockRejectedValue(new APIError(404, 'Not Found'));
     await open();
     expect(
-      await screen.findByText('The evidence this item shows is no longer visible in this workspace.')
+      await screen.findByText(
+        'The evidence this item shows is no longer visible in this workspace.'
+      )
     ).toBeInTheDocument();
   });
 
@@ -170,9 +193,7 @@ describe('board editor states', () => {
       chartMaterialization({ renderer_build: 'artifact-payload-9' })
     );
     await open();
-    expect(
-      await screen.findByText(/saved by another version of fermPlot/)
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/saved by another version of fermPlot/)).toBeInTheDocument();
     expect(screen.getByText(/It is retained exactly as saved\./)).toBeInTheDocument();
   });
 });
@@ -274,7 +295,11 @@ describe('board arrangement', () => {
     get.mockResolvedValue(versionedBoard(boardDetail([chartItem()])));
     await open();
 
-    await chooseOption(screen.getByRole('combobox', { name: /Binding/ }), 'Pinned evidence', userEvent);
+    await chooseOption(
+      screen.getByRole('combobox', { name: /Binding/ }),
+      'Pinned evidence',
+      userEvent
+    );
     await userEvent.click(screen.getByRole('button', { name: 'Save board' }));
     await waitFor(() => expect(update).toHaveBeenCalled());
 
@@ -312,7 +337,12 @@ describe('board arrangement', () => {
         boardDetail([
           chartItem({
             origin: 'detached',
-            template: { key: 'run-comparison:v1', version: 1, hash: 'c'.repeat(64), slot: 'comparison' },
+            template: {
+              key: 'run-comparison:v1',
+              version: 1,
+              hash: 'c'.repeat(64),
+              slot: 'comparison',
+            },
           }),
         ])
       )
@@ -349,9 +379,10 @@ describe('board commands', () => {
     const receipt = boardReceipt();
     let resolve!: (value: typeof receipt) => void;
     update.mockImplementationOnce(
-      () => new Promise((done) => {
-        resolve = done;
-      })
+      () =>
+        new Promise((done) => {
+          resolve = done;
+        })
     );
     const client = createTestQueryClient();
     const { result } = renderHook(() => useBoardCommand(boardIds.board), {
@@ -385,8 +416,10 @@ describe('board commands', () => {
 
     await waitFor(() => expect(update).toHaveBeenCalled());
     expect(update).toHaveBeenLastCalledWith(
-      boardIds.board, expect.objectContaining({ items: expect.any(Array) }),
-      expect.stringMatching(/^ui-/), `"board:${boardIds.board}:4"`
+      boardIds.board,
+      expect.objectContaining({ items: expect.any(Array) }),
+      expect.stringMatching(/^ui-/),
+      `"board:${boardIds.board}:4"`
     );
   });
 
@@ -458,7 +491,10 @@ describe('board commands', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save board' }));
     await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
     expect(update).toHaveBeenLastCalledWith(
-      boardId, expect.any(Object), expect.not.stringMatching(key), etag
+      boardId,
+      expect.any(Object),
+      expect.not.stringMatching(key),
+      etag
     );
   });
 
@@ -480,7 +516,10 @@ describe('board commands', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save board' }));
     await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
     expect(update).toHaveBeenLastCalledWith(
-      boardId, expect.any(Object), expect.not.stringMatching(key), etag
+      boardId,
+      expect.any(Object),
+      expect.not.stringMatching(key),
+      etag
     );
   });
 
@@ -521,7 +560,11 @@ describe('board commands', () => {
   });
 
   it.each([
-    [422, { code: 'board_item_evidence_missing' }, /has no saved evidence yet, so it cannot be shown on a board/],
+    [
+      422,
+      { code: 'board_item_evidence_missing' },
+      /has no saved evidence yet, so it cannot be shown on a board/,
+    ],
     [409, { code: 'artifact_archived', item_key: 'chart' }, /The artifact for chart was archived/],
   ])('names the refusal a rejected arrangement reported (%i)', async (status, detail, message) => {
     update.mockRejectedValue(new APIError(status, 'Refused', { detail }));
@@ -536,9 +579,7 @@ describe('board commands', () => {
   });
 
   it('archives only after the user confirms, under the same revision precondition', async () => {
-    vi.mocked(boardsAPI.archive).mockResolvedValue(
-      boardReceipt({ operation: 'boards.archive' })
-    );
+    vi.mocked(boardsAPI.archive).mockResolvedValue(boardReceipt({ operation: 'boards.archive' }));
     get.mockResolvedValueOnce(versionedBoard());
     get.mockResolvedValue(
       versionedBoard(
@@ -562,7 +603,9 @@ describe('board commands', () => {
     ).toBeInTheDocument();
     expect(boardsAPI.archive).toHaveBeenCalledTimes(1);
     expect(boardsAPI.archive).toHaveBeenLastCalledWith(
-      boardIds.board, expect.any(String), `"board:${boardIds.board}:4"`
+      boardIds.board,
+      expect.any(String),
+      `"board:${boardIds.board}:4"`
     );
     expect(toast.success).toHaveBeenCalledWith('Board archived');
     expect(screen.queryByText(/Nothing was saved/)).not.toBeInTheDocument();
@@ -580,7 +623,7 @@ describe('board commands', () => {
     expect(boardsAPI.archive).not.toHaveBeenCalled();
   });
 
-  it('does not report its own save as someone else\'s change while the board reloads', async () => {
+  it("does not report its own save as someone else's change while the board reloads", async () => {
     update.mockResolvedValue(boardReceipt());
     get.mockResolvedValueOnce(versionedBoard());
     get.mockResolvedValueOnce(
@@ -601,24 +644,38 @@ describe('board commands', () => {
 });
 
 describe('agent drafts', () => {
-  it('says whose credential drafted the board and that moving it on is a person\'s act', async () => {
+  it("says whose credential drafted the board and that moving it on is a person's act", async () => {
     get.mockResolvedValue(
       versionedBoard(
-        boardDetail([chartItem(), narrativeItem({ authorship: 'human', author: { principal_id: '00000000-0000-0000-0000-000000000200', principal_type: 'user', actor_name: 'Developer', credential_kind: 'delegated' } })], {
-          authorship: 'human',
-          creator: {
-            principal_id: '00000000-0000-0000-0000-000000000200',
-            principal_type: 'user',
-            actor_name: 'Developer',
-            credential_kind: 'delegated',
-          },
-        })
+        boardDetail(
+          [
+            chartItem(),
+            narrativeItem({
+              authorship: 'human',
+              author: {
+                principal_id: '00000000-0000-0000-0000-000000000200',
+                principal_type: 'user',
+                actor_name: 'Developer',
+                credential_kind: 'delegated',
+              },
+            }),
+          ],
+          {
+            authorship: 'human',
+            creator: {
+              principal_id: '00000000-0000-0000-0000-000000000200',
+              principal_type: 'user',
+              actor_name: 'Developer',
+              credential_kind: 'delegated',
+            },
+          }
+        )
       )
     );
     await open();
 
     expect(screen.getByTestId('agent-draft')).toHaveTextContent(
-      'Drafted under an agent credential held by Developer. It stays a draft until a person has reviewed it; publishing or archiving it is that person\'s decision, never the agent\'s.'
+      "Drafted under an agent credential held by Developer. It stays a draft until a person has reviewed it; publishing or archiving it is that person's decision, never the agent's."
     );
     expect(screen.getAllByText('Drafted by an agent credential')).toHaveLength(2);
     await userEvent.type(screen.getByRole('textbox', { name: 'Title' }), ' revised');

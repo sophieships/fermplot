@@ -1,6 +1,5 @@
 'use client';
 
-import { humanizeCode } from '@/lib/status';
 import { Fact } from '@/components/fact';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -8,10 +7,8 @@ import { ExperimentStatusBadge } from '@/features/experiments/components/experim
 import { plannedUnitLabel } from '@/features/experiments/lib/design-utils';
 import { experimentDisplayName } from '@/features/experiments/lib/experiment-utils';
 import { getApiErrorMessage } from '@/lib/error-utils';
-import {
-  type UploadDestinationContext,
-  unitEligibility,
-} from '../lib/upload-destination';
+import { humanizeCode } from '@/lib/status';
+import { type UploadDestinationContext, unitEligibility } from '../lib/upload-destination';
 
 /** Why the read context cannot be uploaded into, or null when it can. */
 export function destinationContextBlock(context: UploadDestinationContext): string | null {

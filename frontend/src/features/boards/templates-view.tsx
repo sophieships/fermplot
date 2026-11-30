@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useCallback, useId, useMemo, useState } from 'react';
+import { PANEL_CHART_HEIGHT_PX } from '@/components/charts/metric-panel-option';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -19,11 +20,8 @@ import {
   useExperimentResponses,
 } from '@/features/artifacts/components/artifact-pickers';
 import { KIND_LABELS } from '@/features/artifacts/lib/artifact-display';
-import { designTextareaClass } from '@/features/experiments/lib/design-utils';
 import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
 import { useMatchingPreview } from '@/hooks/use-matching-preview';
-import { useCurrentUser } from '@/providers/auth-provider';
-import { PANEL_CHART_HEIGHT_PX } from '@/components/charts/metric-panel-option';
 import { templatesAPI } from '@/lib/api/endpoints/boards';
 import { useChartTheme } from '@/lib/chart-theme';
 import { getApiErrorMessage } from '@/lib/error-utils';
@@ -32,7 +30,7 @@ import {
   type EvidenceRenderOptions,
 } from '@/lib/render/artifact-rendering';
 import { renderStoredPayload } from '@/lib/render/render-artifact';
-import { RENDERER_PROFILE } from '@/lib/validation/artifacts.schema';
+import { textareaClass } from '@/lib/textarea-class';
 import type {
   TemplateBindings,
   TemplatePreviewRead,
@@ -40,15 +38,12 @@ import type {
   TemplateSlotRead,
   TemplateSlotType,
 } from '@/lib/validation/artifact-templates.schema';
-import { MODE_LABELS, SLOT_LABELS, refusalMessage } from './lib/board-display';
-import {
-  type SlotValues,
-  buildBindings,
-  emptyValues,
-  isListSlot,
-} from './lib/template-bindings';
-import { useTemplates } from './hooks/use-boards';
+import { RENDERER_PROFILE } from '@/lib/validation/artifacts.schema';
+import { useCurrentUser } from '@/providers/auth-provider';
 import { useBoardCommand } from './hooks/use-board-command';
+import { useTemplates } from './hooks/use-boards';
+import { MODE_LABELS, refusalMessage, SLOT_LABELS } from './lib/board-display';
+import { buildBindings, emptyValues, isListSlot, type SlotValues } from './lib/template-bindings';
 
 const PREVIEW_RENDER: EvidenceRenderOptions = {
   width: 640,
@@ -160,7 +155,7 @@ function SlotField({
           />
         ) : slot.slot_type === 'text' ? (
           <textarea
-            className={designTextareaClass}
+            className={textareaClass}
             rows={5}
             value={value}
             onChange={(event) => set(event.target.value)}
@@ -190,7 +185,10 @@ function PreviewItem({
   }, [build, item.payload, item.title, theme]);
 
   return (
-    <section aria-label={`Prepared item: ${item.title}`} className="space-y-2 rounded-md border p-4">
+    <section
+      aria-label={`Prepared item: ${item.title}`}
+      className="space-y-2 rounded-md border p-4"
+    >
       <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <h3 className="font-medium">{item.title}</h3>
         <span className="text-muted-foreground text-xs">{KIND_LABELS[item.kind]}</span>
@@ -413,8 +411,7 @@ export default function TemplatesView() {
         {query.error ? (
           <Alert variant="error" className="flex items-center gap-3">
             <AlertDescription className="flex-1">
-              Could not load the starter templates:{' '}
-              {getApiErrorMessage(query.error)}
+              Could not load the starter templates: {getApiErrorMessage(query.error)}
             </AlertDescription>
             <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
               Retry

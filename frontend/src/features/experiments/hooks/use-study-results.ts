@@ -1,23 +1,23 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
+import { useActivePollInterval } from '@/hooks/use-active-poll-interval';
+import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import {
   type MatrixParams,
   type SummaryParams,
   studyResultsAPI,
 } from '@/lib/api/endpoints/study-results';
-import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import { retryUnlessRefused } from '@/lib/query-client';
 import type { ConditionKind } from '@/lib/validation/experiment-design.schema';
 import type { Experiment } from '@/lib/validation/experiments.schema';
 import {
-  OpenPreparedRefreshStatusSchema,
-  type PreparedStudy,
   type MatrixSort,
   type MatrixValueFilter,
+  OpenPreparedRefreshStatusSchema,
+  type PreparedStudy,
 } from '@/lib/validation/prepared-study.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { useActivePollInterval } from '@/hooks/use-active-poll-interval';
 import { isJobActive } from './use-response-jobs';
 
 export type MatrixSelection = {

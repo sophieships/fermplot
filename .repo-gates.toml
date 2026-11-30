@@ -1,10 +1,10 @@
-version = "4abf20cf0eae7af2b6e9f179f91ea929fe2601ea"
+version = "54cac5050f00a8a2bae07c2655c6a42b97e36362"
 
 [file_size.allowances]
 ".github/workflows/ci.yml" = 37000
 
 [file_size.ceilings]
-"Makefile" = 31672
+"Makefile" = 29872
 "backend/app/api/endpoints/experiment_responses.py" = 23766
 "backend/app/api/endpoints/runs.py" = 43687
 "backend/app/core/csv_processor.py" = 27380
@@ -39,7 +39,7 @@ version = "4abf20cf0eae7af2b6e9f179f91ea929fe2601ea"
 "backend/app/services/scientific_readiness.py" = 34870
 "backend/app/services/series_queries.py" = 30882
 "backend/app/workers/ingestion.py" = 64767
-"backend/docs/API.md" = 36923
+"backend/docs/API.md" = 34029
 "backend/scripts/retained_restore_rehearsal.py" = 39663
 "backend/scripts/synth_data/organisms/bacillus_secreted.py" = 36433
 "backend/scripts/synth_data/organisms/cho_fed_batch.py" = 34431
@@ -102,7 +102,7 @@ version = "4abf20cf0eae7af2b6e9f179f91ea929fe2601ea"
 "docs/performance/same-dataset-baseline.md" = 24001
 "docs/synthetic-corpus-sources.md" = 64174
 "frontend/src/app/(dashboard)/runs/[id]/__tests__/data-tab.test.tsx" = 46582
-"frontend/src/components/charts/__tests__/metric-panel-option.test.tsx" = 36339
+"frontend/src/components/charts/__tests__/metric-panel-option.test.tsx" = 36357
 "frontend/src/components/charts/__tests__/run-time-series-option.test.tsx" = 39764
 "frontend/src/components/charts/metric-panel-option.ts" = 26818
 "frontend/src/components/ui/sidebar.tsx" = 24662
@@ -181,6 +181,12 @@ target = 0
 tool = "recorded"
 target = 0
 
+[metrics.metric."frontend.cross_feature_imports"]
+tool = "pattern"
+paths = ["frontend/scripts/fixtures/dependency-cruiser-known-violations.json"]
+pattern = '^\s*"from":'
+target = 0
+
 [metrics.metric."repo.over_cap_files"]
 tool = "over_cap"
 target = 0
@@ -215,10 +221,19 @@ kind = "pattern"
 file = "frontend/.dependency-cruiser.cjs"
 pattern = "pathNot"
 
+[metrics.ignore_list.cross_feature_import_edges]
+kind = "lines"
+file = "frontend/scripts/fixtures/dependency-cruiser-known-edges.txt"
+removals_tighten = true
+
 [ci_budget.jobs."ci.yml"]
 "Backend (unit, integration, security, docs)" = 1686
+"Browser journey (production build)" = 340
 "CI success" = 7
 "Detect changed areas" = 13
 "Frontend (lint, typecheck, unit tests, build)" = 475
 "Metrics ratchet" = 42
 "Pull-request gate (static, selected tests, core set)" = 380
+
+[ci_budget.slot_wait_p95]
+"ci.yml" = 120

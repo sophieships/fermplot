@@ -25,6 +25,7 @@ from app.services.experiment_membership import _visible_runs
 from app.services.experiments import (
     assert_experiment_revision,
     check_references,
+    experiment_command_result,
     record_experiment_change,
     visible_experiment,
 )
@@ -279,4 +280,4 @@ def duplicate_experiment(db: Session, context: CommandContext, source_id: UUID) 
         ]
     encoded_context(snapshot)
     record_experiment_change(db, context, experiment, None, snapshot, change_id=change_id)
-    return CommandResult(201, "experiment", experiment.id, 1, 1, experiment.id)
+    return experiment_command_result(experiment, status_code=201)

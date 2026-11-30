@@ -6,7 +6,7 @@ import type { ChannelCandidates } from '@/lib/validation/source-files.schema';
 import { fileKindOf, type ProfileApproval } from '../hooks/use-profile-approval';
 import { useRulePreview } from '../hooks/use-rule-preview';
 import type { Extension } from '../lib/profile-matches';
-import { CommandError, ReasonedButton, boundRefusal, previewReason } from './layout-review-approve';
+import { boundRefusal, CommandError, previewReason, ReasonedButton } from './layout-review-approve';
 import { LayoutRefusalAlert, LayoutReviewPreview } from './layout-review-preview';
 import { ruleControls } from './layout-review-rules';
 

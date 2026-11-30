@@ -16,8 +16,8 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
-import { authorshipLabel, authorshipNote } from '@/features/boards/lib/board-display';
 import { BoardItemEvidence } from '@/features/boards/components/board-item-evidence';
+import { authorshipLabel, authorshipNote } from '@/features/boards/lib/board-display';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { reportsAPI } from '@/lib/api/endpoints/reports';
 import { isValidationError } from '@/lib/api/errors';
@@ -30,10 +30,10 @@ import { useReportCommand } from '../hooks/use-report-command';
 import {
   coherenceByItem,
   itemProblems,
+  type PublicationProblem,
   publicationRequest,
   sizeProblem,
   sourceSummary,
-  type PublicationProblem,
 } from '../lib/publication-review';
 
 type PublicationReviewData = NonNullable<ReturnType<typeof usePublicationReview>['data']>;

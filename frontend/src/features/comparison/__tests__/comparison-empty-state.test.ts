@@ -1,41 +1,55 @@
+import { describe, expect, it } from 'vitest';
 import {
-  fixtureDescriptor,
+  comparisonRequestFixture,
+  comparisonResponseFixture,
+  runListItemFixture,
+} from '@/__tests__/fixtures/run';
+import type { RunComparisonResponse, RunComparisonWarning } from '@/lib/api/endpoints/runs';
+import {
   FIXTURE_ACQUISITION_ID,
+  fixtureDescriptor,
   fixtureOrigin,
 } from '@/lib/validation/__tests__/series-fixtures';
-import { describe, expect, it } from 'vitest';
-import type { RunComparisonResponse, RunComparisonWarning } from '@/lib/api/endpoints/runs';
 import { comparisonEmptyState, comparisonWarningLabel } from '../lib/comparison-empty-state';
 
 const runAId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const runBId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
 
 function buildComparison(overrides: Partial<RunComparisonResponse> = {}): RunComparisonResponse {
-  return {
+  return comparisonResponseFixture({
     eligibility_exclusions: [],
-    request: { run_ids: [runAId, runBId], compatibility_mode: 'warn' },
+    request: comparisonRequestFixture({ run_ids: [runAId, runBId] }),
     alignment: { mode: 'relative', x_field: 'times', sparse: true, interpolation: 'none' },
     runs: [
-      { id: runAId, name: 'Run A', status: 'completed', created_at: '2026-01-01T00:00:00Z' },
-      { id: runBId, name: 'Run B', status: 'completed', created_at: '2026-01-01T00:00:00Z' },
+      runListItemFixture({ id: runAId, name: 'Run A' }),
+      runListItemFixture({ id: runBId, name: 'Run B' }),
     ],
     metrics: [],
     series: [],
     missing_series: [],
     warnings: [],
     ...overrides,
-  } as unknown as RunComparisonResponse;
+  });
 }
 
-function warning(code: string, detail: Record<string, unknown>): RunComparisonWarning {
-  return { code, message: `${code} happened`, detail } as unknown as RunComparisonWarning;
+function warning(
+  code: RunComparisonWarning['code'],
+  detail: Record<string, unknown>
+): RunComparisonWarning {
+  return { code, message: `${code} happened`, detail };
 }
 
 describe('comparisonEmptyState', () => {
   it('returns null when there is something to plot', () => {
     const comparison = buildComparison({
       metrics: [
-        { variable_name: 'od_600', variable_display_name: 'OD 600', units: [], run_ids: [runAId] },
+        {
+          variable_name: 'od_600',
+          variable_display_name: 'OD 600',
+          units: [],
+          run_ids: [runAId],
+          measurement_category: null,
+        },
       ],
       series: [
         {
@@ -52,9 +66,14 @@ describe('comparisonEmptyState', () => {
           values: [1],
           qualities: ['good'],
           downsampled: false,
+          original_point_count: 1,
+          median_interval_hours: null,
+          gap_after: [false],
+          frame: 'run_relative',
+          anchor_event_type: null,
         },
       ],
-    } as unknown as Partial<RunComparisonResponse>);
+    });
 
     expect(comparisonEmptyState(comparison)).toBeNull();
   });
@@ -101,7 +120,7 @@ describe('comparisonEmptyState', () => {
         interpolation: 'none',
       },
       warnings: [warning('missing_absolute_timestamps', { run_id: runAId })],
-    } as unknown as Partial<RunComparisonResponse>);
+    });
 
     const state = comparisonEmptyState(comparison);
 
@@ -114,7 +133,7 @@ describe('comparisonEmptyState', () => {
     const comparison = buildComparison({
       alignment: { mode: 'absolute', x_field: 'timestamps', sparse: true, interpolation: 'none' },
       warnings: [warning('missing_anchor', { run_id: runAId, event_anchor: 'inoculation' })],
-    } as unknown as Partial<RunComparisonResponse>);
+    });
 
     const state = comparisonEmptyState(comparison);
 

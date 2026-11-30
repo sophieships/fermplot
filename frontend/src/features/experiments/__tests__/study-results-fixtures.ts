@@ -1,11 +1,11 @@
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
+import type { ResponseJob } from '@/lib/validation/experiment-responses.schema';
 import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
 import type {
   PreparedCell,
   PreparedRun,
   PreparedStudy,
 } from '@/lib/validation/prepared-study.schema';
-import type { ResponseJob } from '@/lib/validation/experiment-responses.schema';
 import type { ResponseHistoryEntry } from '@/lib/validation/response-history.schema';
 import type { PreparedSummary } from '@/lib/validation/study-summary.schema';
 

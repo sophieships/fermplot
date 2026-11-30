@@ -1,46 +1,46 @@
 'use client';
 
 import { useCallback, useMemo, useState } from 'react';
-import { experimentEtag } from '@/lib/api/entity-tag';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { resultsEvidenceDraft } from '@/features/artifacts/lib/save-evidence';
+import { SaveEvidenceDialog } from '@/features/boards/components/save-evidence-dialog';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
+import { experimentEtag } from '@/lib/api/entity-tag';
 import { isAccessRefusal } from '@/lib/api/errors';
+import { countLabel } from '@/lib/count-label';
 import type { ConditionKind } from '@/lib/validation/experiment-design.schema';
 import type { Experiment } from '@/lib/validation/experiments.schema';
 import { MATRIX_PAGE_SIZE, type MatrixSort } from '@/lib/validation/prepared-study.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useDesignCatalog, useDesignFactors } from '../hooks/use-design-pages';
 import { useResponseDefinitions } from '../hooks/use-response-definitions';
-import { useResponseRefresh } from '../hooks/use-response-refresh';
-import { ResponseHistory, type ResponseHistoryTarget } from './response-history';
 import { type JobCommand, useResponseJobCommand } from '../hooks/use-response-jobs';
+import { useResponseRefresh } from '../hooks/use-response-refresh';
 import {
   emptyMatrixSelection,
-  updateMatrixSelection,
   type MatrixSelection,
-  useStudyMatrix,
+  updateMatrixSelection,
   useStudyEffects,
+  useStudyMatrix,
   useStudyReferences,
   useStudySummary,
 } from '../hooks/use-study-results';
-import { SaveEvidenceDialog } from '@/features/artifacts/components/save-evidence-dialog';
-import { resultsEvidenceDraft } from '@/features/artifacts/lib/save-evidence';
 import { DesignUnavailable } from './design-controls';
+import { ResponseHistory, type ResponseHistoryTarget } from './response-history';
 import { ResponseJobsPanel } from './response-jobs';
+import { EffectsView } from './results-effects';
 import { ResultsExport } from './results-export';
 import {
   CohortRefusal,
   MatrixColumnChooser,
+  MatrixControls,
   MatrixPageControls,
   MatrixReferenceChooser,
   MatrixTable,
-  MatrixControls,
 } from './results-matrix';
 import { SummaryFactorControls, SummaryView } from './results-summary';
-import { EffectsView } from './results-effects';
-import { countLabel } from '@/lib/count-label';
 
 function CommandFeedback({ command }: { command: ReturnType<typeof useResponseJobCommand> }) {
   return (

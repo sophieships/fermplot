@@ -2,7 +2,7 @@
 
 import math
 from collections.abc import Mapping, Sequence
-from typing import Any, Literal, TypedDict, get_args
+from typing import Any, Literal, TypedDict, get_args, overload
 
 from app.kernel.refusals import Refusal, RefusalKind
 
@@ -118,7 +118,7 @@ def validate_validation_flags(
     return [validate_validation_flag(flag) for flag in value]
 
 
-def parse_quality_filter(value: str | None) -> tuple[str, ...] | None:
+def parse_quality_filter(value: str | None) -> tuple[MeasurementQuality, ...] | None:
     """Parse a comma-separated quality filter string."""
     if value is None:
         return None
@@ -137,7 +137,7 @@ def parse_quality_filter(value: str | None) -> tuple[str, ...] | None:
     return normalize_quality_filter(qualities)
 
 
-def requested_quality_filter(value: str | None) -> tuple[str, ...] | None:
+def requested_quality_filter(value: str | None) -> tuple[MeasurementQuality, ...] | None:
     """Parse a request's comma-separated ``quality`` filter.
 
     Raises:
@@ -150,11 +150,35 @@ def requested_quality_filter(value: str | None) -> tuple[str, ...] | None:
         raise Refusal(RefusalKind.INVALID, INVALID_QUALITY_FILTER, message=message) from exc
 
 
+@overload
+def normalize_quality_filter(
+    allowed_qualities: Sequence[str],
+    *,
+    default: Sequence[str] | None = None,
+) -> tuple[MeasurementQuality, ...]: ...
+
+
+@overload
+def normalize_quality_filter(
+    allowed_qualities: Sequence[str] | None,
+    *,
+    default: Sequence[str],
+) -> tuple[MeasurementQuality, ...]: ...
+
+
+@overload
 def normalize_quality_filter(
     allowed_qualities: Sequence[str] | None,
     *,
     default: Sequence[str] | None = None,
-) -> tuple[str, ...] | None:
+) -> tuple[MeasurementQuality, ...] | None: ...
+
+
+def normalize_quality_filter(
+    allowed_qualities: Sequence[str] | None,
+    *,
+    default: Sequence[str] | None = None,
+) -> tuple[MeasurementQuality, ...] | None:
     """Return a validated quality filter in canonical vocabulary order."""
     if allowed_qualities is None:
         if default is None:

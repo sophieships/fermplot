@@ -1,32 +1,33 @@
 'use client';
 
-import { isAccessRefusal } from '@/lib/api/errors';
-import { humanizeCode } from '@/lib/status';
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
+import { isAccessRefusal } from '@/lib/api/errors';
+import { countLabel } from '@/lib/count-label';
+import { humanizeCode } from '@/lib/status';
 import type {
   Condition,
   ConditionKind,
   DesignCatalogUnit,
   Factor,
 } from '@/lib/validation/experiment-design.schema';
-import { ConditionEvidence } from './condition-evidence';
-import { ConditionPaste } from './condition-paste';
-import { ConditionDraftEditor } from './condition-draft-editor';
 import { useDesignBatchEditor } from '../hooks/use-design-batch-editor';
-import { useStudyCommand } from '../hooks/use-study-command';
 import {
+  type ConditionMatrix,
   readConditionMatrix,
   useConditionMatrix,
   useDesignCatalog,
   useDesignFactors,
   useDesignUnits,
-  type ConditionMatrix,
 } from '../hooks/use-design-pages';
-import { conditionDraft, prepareConditions, type ConditionDraft } from '../lib/design-drafts';
+import { useStudyCommand } from '../hooks/use-study-command';
+import { type ConditionDraft, conditionDraft, prepareConditions } from '../lib/design-drafts';
 import { DESIGN_PAGE_SIZE, designSelectClass, plannedUnitLabel } from '../lib/design-utils';
+import { ConditionDraftEditor } from './condition-draft-editor';
+import { ConditionEvidence } from './condition-evidence';
+import { ConditionPaste } from './condition-paste';
 import {
   DesignCommandFeedback,
   DesignLoadError,
@@ -34,7 +35,6 @@ import {
   DesignSaveActions,
   DesignUnavailable,
 } from './design-controls';
-import { countLabel } from '@/lib/count-label';
 
 function ConditionTable({
   assignments,
@@ -221,7 +221,9 @@ export function DesignConditionsPanel({
                 </option>
               ))}
             </select>
-            <p className="text-muted-foreground text-xs">{countLabel(units.data.data.total, 'unit')}</p>
+            <p className="text-muted-foreground text-xs">
+              {countLabel(units.data.data.total, 'unit')}
+            </p>
           </div>
           <DesignPageNav
             offset={unitOffset}

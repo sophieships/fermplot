@@ -2,8 +2,8 @@
 
 import { useQuery } from '@tanstack/react-query';
 import type { PlottableMetric } from '@/features/runs/lib/plottable-metrics';
-import { metricNameWithoutUnit } from '@/lib/units';
 import { runsAPI } from '@/lib/api/endpoints/runs';
+import { metricNameWithoutUnit } from '@/lib/units';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 // Only the metric list is needed, so the request asks for the smallest series the endpoint
@@ -23,17 +23,19 @@ export function useCohortMetrics(runIds: readonly string[]): CohortMetrics {
   const { scopeKey } = useCurrentUser();
   const query = useQuery({
     queryKey: ['cohort-metrics', scopeKey, runIds],
-    queryFn: ({ signal }) => runsAPI.compare(
-      { run_ids: [...runIds], max_points_per_series: CATALOG_POINTS_PER_SERIES },
-      { signal }
-    ),
+    queryFn: ({ signal }) =>
+      runsAPI.compare(
+        { run_ids: [...runIds], max_points_per_series: CATALOG_POINTS_PER_SERIES },
+        { signal }
+      ),
     enabled: runIds.length > 0,
-    select: (response) => response.metrics.map((metric) => ({
-      code: metric.variable_name,
-      name: metricNameWithoutUnit(metric.variable_display_name, metric.units[0] ?? null),
-      unit: metric.units[0] ?? null,
-      category: metric.measurement_category ?? null,
-    })),
+    select: (response) =>
+      response.metrics.map((metric) => ({
+        code: metric.variable_name,
+        name: metricNameWithoutUnit(metric.variable_display_name, metric.units[0] ?? null),
+        unit: metric.units[0] ?? null,
+        category: metric.measurement_category ?? null,
+      })),
   });
   const metrics = query.data ?? [];
 

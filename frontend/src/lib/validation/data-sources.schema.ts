@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { commandReceiptSchema, CountSchema, DatetimeSchema, UuidSchema } from './common.schema';
+import { CountSchema, commandReceiptSchema, DatetimeSchema, UuidSchema } from './common.schema';
 import { SourceProfileReferenceSchema } from './source-profiles.schema';
 
 const ClockAlignmentSchema = z.object({

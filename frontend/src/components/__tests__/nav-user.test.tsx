@@ -1,12 +1,12 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { principalFixture } from '@/__tests__/fixtures/principal';
+import { toast } from '@/__tests__/toast-mock';
 import { NavUser } from '@/components/nav-user';
 import { SidebarProvider } from '@/components/ui/sidebar';
-import type { Principal } from '@/lib/validation/auth.schema';
+import type { Principal } from '@/lib/api/endpoints/auth';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { toast } from '@/__tests__/toast-mock';
-import { principalFixture } from '@/__tests__/fixtures/principal';
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: vi.fn(),
