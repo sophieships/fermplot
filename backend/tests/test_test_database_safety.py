@@ -18,6 +18,8 @@ from psycopg import sql
 from app.db import test_database
 from app.db.test_database import (
     TestDatabaseSafetyError as DatabaseSafetyError,
+)
+from app.db.test_database import (
     copy_test_database,
     create_test_database,
     derive_worker_database_configs,
@@ -69,10 +71,7 @@ def _environment(**overrides: str) -> dict[str, str]:
         ),
         (
             "TEST_DATABASE_URL",
-            (
-                "postgresql+psycopg://app:app@localhost:5532/"
-                "fermplot_test?hostaddr=203.0.113.10"
-            ),
+            ("postgresql+psycopg://app:app@localhost:5532/fermplot_test?hostaddr=203.0.113.10"),
         ),
         (
             "TEST_DATABASE_URL",
@@ -89,12 +88,10 @@ def test_accepts_encoded_test_name_and_non_routing_query_parameters():
     config = validate_test_database_environment(
         _environment(
             TEST_DATABASE_URL=(
-                "postgresql+psycopg://app:app@localhost:5532/"
-                "fermplot%5Ftest?sslmode=disable"
+                "postgresql+psycopg://app:app@localhost:5532/fermplot%5Ftest?sslmode=disable"
             ),
             TEST_MIGRATION_DATABASE_URL=(
-                "postgresql+psycopg://owner:owner@localhost:5532/"
-                "fermplot%5Ftest?sslmode=disable"
+                "postgresql+psycopg://owner:owner@localhost:5532/fermplot%5Ftest?sslmode=disable"
             ),
         )
     )
@@ -112,17 +109,13 @@ def test_accepts_encoded_test_name_and_non_routing_query_parameters():
 )
 def test_rejects_mismatched_app_and_migration_targets(migration_url):
     with pytest.raises(DatabaseSafetyError, match="same host, port, and database"):
-        validate_test_database_environment(
-            _environment(TEST_MIGRATION_DATABASE_URL=migration_url)
-        )
+        validate_test_database_environment(_environment(TEST_MIGRATION_DATABASE_URL=migration_url))
 
 
 @pytest.mark.parametrize("configured_name", ["DEVELOPMENT_DATABASE_URL", "DEMO_DATABASE_URL"])
 def test_rejects_a_configured_non_test_target(configured_name):
     with pytest.raises(DatabaseSafetyError, match=configured_name):
-        validate_test_database_environment(
-            _environment(**{configured_name: OWNER_URL})
-        )
+        validate_test_database_environment(_environment(**{configured_name: OWNER_URL}))
 
 
 def test_ci_does_not_bypass_validation():
@@ -179,9 +172,7 @@ def test_child_environment_removes_libpq_routing_aliases():
         ("gw19", "fermplot_test_gw19", "fermplot_test_gw19_template"),
     ],
 )
-def test_derives_worker_private_database_pair(
-    worker_id, working_name, template_name
-):
+def test_derives_worker_private_database_pair(worker_id, working_name, template_name):
     config = validate_test_database_environment(
         _environment(
             TEST_DATABASE_URL=f"{APP_URL}?sslmode=disable",
@@ -501,18 +492,14 @@ def test_prune_never_claims_a_foreign_or_guard_failing_name(database_name):
     assert sibling_database_names(config, [database_name]) == ()
 
 
-def test_all_test_databases_lists_without_dropping_unless_confirmed(
-    monkeypatch, capsys
-):
+def test_all_test_databases_lists_without_dropping_unless_confirmed(monkeypatch, capsys):
     monkeypatch.setenv("TEST_DATABASE_URL", APP_URL)
     monkeypatch.setenv("TEST_MIGRATION_DATABASE_URL", OWNER_URL)
     monkeypatch.delenv("DEVELOPMENT_DATABASE_URL", raising=False)
     monkeypatch.delenv("DEMO_DATABASE_URL", raising=False)
     listed = (("fermplot_test", "7583 kB"), ("fermplot_test_other_gw0", "10 MB"))
     dropped = []
-    monkeypatch.setattr(
-        test_database, "list_disposable_databases", lambda config: listed
-    )
+    monkeypatch.setattr(test_database, "list_disposable_databases", lambda config: listed)
     monkeypatch.setattr(
         test_database,
         "drop_disposable_databases",
@@ -533,9 +520,7 @@ def test_all_test_databases_lists_without_dropping_unless_confirmed(
 
 @pytest.mark.integration
 def test_prune_drops_the_bases_siblings_and_keeps_everything_else(guarded_database):
-    base = guarded_database.for_sibling_database(
-        f"{guarded_database.target.database}_pruned"
-    )
+    base = guarded_database.for_sibling_database(f"{guarded_database.target.database}_pruned")
     siblings = [
         base.for_sibling_database(f"{base.target.database}_gw0"),
         base.for_sibling_database(f"{base.target.database}_gw0_template"),
@@ -546,15 +531,11 @@ def test_prune_drops_the_bases_siblings_and_keeps_everything_else(guarded_databa
     try:
         dropped = prune_sibling_databases(base)
 
-        assert [name for name, _ in dropped] == [
-            config.target.database for config in siblings
-        ]
+        assert [name for name, _ in dropped] == [config.target.database for config in siblings]
         remaining = {name for name, _ in list_disposable_databases(base)}
         assert base.target.database in remaining
         assert guarded_database.target.database in remaining
-        assert remaining.isdisjoint(
-            config.target.database for config in siblings
-        )
+        assert remaining.isdisjoint(config.target.database for config in siblings)
     finally:
         test_database.drop_disposable_databases(
             base, [config.target.database for config in [base, *siblings]]
@@ -575,8 +556,15 @@ def test_ownership_refuses_a_second_run_reset_and_prune_before_mutation(guarded_
             for target in (config, derive_worker_database_configs(config, "gw0")[0]):
                 rejected = target.child_environment(environment)
                 for action in (["reset"], ["prune"], ["run", "--reset", "--", *command]):
-                    result = subprocess.run(cli + action, env=rejected, cwd=BACKEND_ROOT,
-                                        capture_output=True, check=False, text=True, timeout=10)
+                    result = subprocess.run(
+                        cli + action,
+                        env=rejected,
+                        cwd=BACKEND_ROOT,
+                        capture_output=True,
+                        check=False,
+                        text=True,
+                        timeout=10,
+                    )
                     assert result.returncode == 2, result.stderr
                     assert "already has an active run" in result.stderr
                     assert not child_ran.exists()
@@ -589,7 +577,11 @@ def test_ownership_refuses_a_second_run_reset_and_prune_before_mutation(guarded_
             acceptance = subprocess.run(
                 [sys.executable, "-m", "scripts.run_acceptance"],
                 env=dict(environment, PATH=f"{stub_bin}{os.pathsep}{environment.get('PATH', '')}"),
-                cwd=BACKEND_ROOT, capture_output=True, check=False, text=True, timeout=10,
+                cwd=BACKEND_ROOT,
+                capture_output=True,
+                check=False,
+                text=True,
+                timeout=10,
             )
             assert acceptance.returncode == 2, acceptance.stderr
             assert "already has an active run" in acceptance.stderr
@@ -597,16 +589,37 @@ def test_ownership_refuses_a_second_run_reset_and_prune_before_mutation(guarded_
             token = json.loads(expired["FERMPLOT_TEST_DATABASE_OWNER"])
             token[2] = "1970-01-01T00:00:00+00:00"
             forged = dict(expired, FERMPLOT_TEST_DATABASE_OWNER=json.dumps(token))
-            result = subprocess.run(cli + ["run", "--reset", "--", *command], env=forged,
-                                    cwd=BACKEND_ROOT, capture_output=True, check=False, text=True, timeout=10)
+            result = subprocess.run(
+                cli + ["run", "--reset", "--", *command],
+                env=forged,
+                cwd=BACKEND_ROOT,
+                capture_output=True,
+                check=False,
+                text=True,
+                timeout=10,
+            )
             assert result.returncode == 2 and "ownership has expired" in result.stderr
             assert not child_ran.exists()
-        result = subprocess.run(cli + ["run", "--reset", "--", *command], env=expired,
-                                cwd=BACKEND_ROOT, capture_output=True, check=False, text=True, timeout=10)
+        result = subprocess.run(
+            cli + ["run", "--reset", "--", *command],
+            env=expired,
+            cwd=BACKEND_ROOT,
+            capture_output=True,
+            check=False,
+            text=True,
+            timeout=10,
+        )
         assert result.returncode == 2 and "ownership has expired" in result.stderr
         assert not child_ran.exists()
-        result = subprocess.run(cli + ["run", "--", *command], env=environment,
-                                cwd=BACKEND_ROOT, capture_output=True, check=False, text=True, timeout=10)
+        result = subprocess.run(
+            cli + ["run", "--", *command],
+            env=environment,
+            cwd=BACKEND_ROOT,
+            capture_output=True,
+            check=False,
+            text=True,
+            timeout=10,
+        )
         assert result.returncode == 0, result.stderr
         assert child_ran.exists()
     finally:
@@ -634,16 +647,28 @@ with context as ownership:
     cli = [sys.executable, "-m", "app.db.test_database"]
     guard = subprocess.Popen(
         cli + ["run", "--", sys.executable, "-c", child, str(child_owns)],
-        cwd=BACKEND_ROOT, env=environment, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE, text=True, start_new_session=True,
+        cwd=BACKEND_ROOT,
+        env=environment,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
     )
     try:
         assert select.select([guard.stdout], [], [], 10)[0], "child did not start"
         assert guard.stdout.readline().strip() == "ready"
         guard.kill()
         guard.wait(timeout=10)
-        refused = subprocess.run(cli + ["reset"], cwd=BACKEND_ROOT, env=environment,
-                                 capture_output=True, check=False, text=True, timeout=10)
+        refused = subprocess.run(
+            cli + ["reset"],
+            cwd=BACKEND_ROOT,
+            env=environment,
+            capture_output=True,
+            check=False,
+            text=True,
+            timeout=10,
+        )
         assert refused.returncode == 2, refused.stderr
         assert "already has an active run" in refused.stderr
     finally:

@@ -68,8 +68,7 @@ def check_catalog_size(member: str, declared_bytes: int) -> None:
     """
     if declared_bytes > MAX_CATALOG_BYTES:
         raise _refuse(
-            f"Catalog {echo(member)!r} is {declared_bytes} bytes; the limit is "
-            f"{MAX_CATALOG_BYTES}",
+            f"Catalog {echo(member)!r} is {declared_bytes} bytes; the limit is {MAX_CATALOG_BYTES}",
             member=echo(member),
             declared_bytes=declared_bytes,
             limit=MAX_CATALOG_BYTES,

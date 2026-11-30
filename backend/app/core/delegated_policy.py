@@ -28,10 +28,10 @@ from app.core.delegated_credentials import (
     resolve_delegated_grant,
 )
 from app.core.delegated_inventory import CLASSIFIED_OPERATIONS, allowance_for
+from app.db.database import SessionLocal, engine
 from app.kernel.refusals import Refusal, RefusalKind
 from app.kernel.roles import WORKSPACE_ROLES
 from app.kernel.wire import NO_STORE, WORKSPACE_ID_HEADER
-from app.db.database import SessionLocal, engine
 from app.models.domain import Role, Workspace, WorkspaceMembership
 from app.schemas.auth import DelegatedGrant, Principal
 

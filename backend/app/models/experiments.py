@@ -3,9 +3,8 @@
 import uuid
 from datetime import datetime
 from decimal import Decimal
-from typing import Any
-
 from enum import StrEnum
+from typing import Any
 
 from sqlalchemy import (
     BigInteger,
@@ -25,14 +24,13 @@ from sqlalchemy.dialects.postgresql import (
     TIMESTAMP,
     UUID,
 )
-from sqlalchemy.sql import text
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.sql import text
 
-from app.models.base import Base
 from app.core.experiment_status import EXPERIMENT_STATUS, ExperimentStatus
 from app.core.state_machine import guard_state_column
+from app.models.base import Base
 from app.models.core import vocabulary_check
-
 
 _EDITABLE_STATUSES = frozenset({ExperimentStatus.PLANNED, ExperimentStatus.ACTIVE})
 
@@ -436,33 +434,44 @@ class ExperimentCompletionScalarPin(Base):
     __table_args__ = (
         ForeignKeyConstraint(
             ["snapshot_id", "experiment_id", "workspace_id"],
-            ["experiment_completion_snapshots.id", "experiment_completion_snapshots.experiment_id",
-             "experiment_completion_snapshots.workspace_id"],
-            name="completion_scalar_pin_snapshot_fkey", ondelete="CASCADE",
-            deferrable=True, initially="DEFERRED",
+            [
+                "experiment_completion_snapshots.id",
+                "experiment_completion_snapshots.experiment_id",
+                "experiment_completion_snapshots.workspace_id",
+            ],
+            name="completion_scalar_pin_snapshot_fkey",
+            ondelete="CASCADE",
+            deferrable=True,
+            initially="DEFERRED",
         ),
         ForeignKeyConstraint(
             ["spec_version_id", "response_id", "experiment_id", "workspace_id"],
-            ["experiment_response_spec_versions.id",
-             "experiment_response_spec_versions.response_id",
-             "experiment_response_spec_versions.experiment_id",
-             "experiment_response_spec_versions.workspace_id"],
-            name="completion_scalar_pin_spec_fkey", ondelete="RESTRICT",
+            [
+                "experiment_response_spec_versions.id",
+                "experiment_response_spec_versions.response_id",
+                "experiment_response_spec_versions.experiment_id",
+                "experiment_response_spec_versions.workspace_id",
+            ],
+            name="completion_scalar_pin_spec_fkey",
+            ondelete="RESTRICT",
         ),
         ForeignKeyConstraint(
             ["analysis_run_id", "run_id", "workspace_id"],
             ["analysis_runs.id", "analysis_runs.run_id", "analysis_runs.workspace_id"],
-            name="completion_scalar_pin_execution_fkey", ondelete="RESTRICT",
+            name="completion_scalar_pin_execution_fkey",
+            ondelete="RESTRICT",
         ),
         ForeignKeyConstraint(
             ["analysis_result_id", "analysis_run_id"],
             ["analysis_results.id", "analysis_results.analysis_run_id"],
-            name="completion_scalar_pin_result_fkey", ondelete="RESTRICT",
+            name="completion_scalar_pin_result_fkey",
+            ondelete="RESTRICT",
         ),
         ForeignKeyConstraint(
             ["analysis_run_id", "input_manifest_id"],
             ["analysis_runs.id", "analysis_runs.input_manifest_id"],
-            name="completion_scalar_pin_manifest_fkey", ondelete="RESTRICT",
+            name="completion_scalar_pin_manifest_fkey",
+            ondelete="RESTRICT",
         ),
     )
     snapshot_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)

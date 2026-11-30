@@ -13,13 +13,13 @@ from app.db.bootstrap_admin import (
     bootstrap_admin,
 )
 from app.main import app
-from tests.identity_doubles import ADMIN_ROLE_ID, FakeIdentityDB
 from app.models.domain import (
     User,
     UserRole,
     Workspace,
     WorkspaceMembership,
 )
+from tests.identity_doubles import ADMIN_ROLE_ID, FakeIdentityDB
 
 ADMIN_EMAIL = "operator@example.com"
 ADMIN_PASSWORD = "first-administrator-password"

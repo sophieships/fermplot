@@ -31,12 +31,15 @@ from tests.factories.credentials import (
     assert_session_cookies,
     coded,
     cookie_headers,
-    credential_client as credential_client,
     families,
     refresh_with,
     sign_in,
 )
-from tests.factories.users import commit_membership, commit_session, login_mode as login_mode
+from tests.factories.credentials import (
+    credential_client as credential_client,
+)
+from tests.factories.users import commit_membership, commit_session
+from tests.factories.users import login_mode as login_mode
 
 pytestmark = pytest.mark.integration
 

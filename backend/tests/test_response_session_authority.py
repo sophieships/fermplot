@@ -48,7 +48,10 @@ def test_a_job_queued_on_an_expiring_access_token_publishes_after_the_session_re
     fixture = history_fixture
     refresh = _signed_in(fixture, access_seconds=1)
     _admit(fixture)
-    sleep(max(0, (fixture.actor.credential_expires_at - datetime.now(timezone.utc)).total_seconds()) + 0.05)
+    sleep(
+        max(0, (fixture.actor.credential_expires_at - datetime.now(timezone.utc)).total_seconds())
+        + 0.05
+    )
     with Session(fixture.engine) as db:
         rotate_session(db, session_from_refresh_cookie(refresh))
         db.commit()
@@ -64,7 +67,10 @@ def test_a_job_whose_session_signed_out_before_publication_is_refused(history_fi
     _admit(fixture)
     with Session(fixture.engine) as db:
         assert revoke_session(
-            db, fixture.actor.session_id, user_id=fixture.actor.id, reason=SessionRevocationReason.LOGOUT
+            db,
+            fixture.actor.session_id,
+            user_id=fixture.actor.id,
+            reason=SessionRevocationReason.LOGOUT,
         )
         db.commit()
 
@@ -73,7 +79,9 @@ def test_a_job_whose_session_signed_out_before_publication_is_refused(history_fi
     assert refused.code == "authority_revoked"
     subject, job = response_job(fixture.engine)
     assert (job.state, job.error_code, subject.analysis_run_id) == (
-        "failed", "authority_revoked", None
+        "failed",
+        "authority_revoked",
+        None,
     )
 
 

@@ -105,9 +105,7 @@ def _reconcile_persona_memberships(
         for workspace_id, role_name in persona.memberships
     }
     existing_memberships = (
-        db.query(WorkspaceMembership)
-        .filter(WorkspaceMembership.user_id == persona.id)
-        .all()
+        db.query(WorkspaceMembership).filter(WorkspaceMembership.user_id == persona.id).all()
     )
     existing_by_workspace = {
         membership.workspace_id: membership for membership in existing_memberships
@@ -116,9 +114,7 @@ def _reconcile_persona_memberships(
     for workspace_id, (stable_id, role_name) in expected.items():
         membership = existing_by_workspace.get(workspace_id)
         by_stable_id = (
-            db.query(WorkspaceMembership)
-            .filter(WorkspaceMembership.id == stable_id)
-            .first()
+            db.query(WorkspaceMembership).filter(WorkspaceMembership.id == stable_id).first()
         )
         if membership is not None and membership.id != stable_id:
             raise ValueError(
@@ -154,9 +150,7 @@ def _preflight_membership_identities(db: Session) -> None:
         for workspace_id, _ in persona.memberships:
             stable_id = membership_id(persona.id, workspace_id)
             existing = (
-                db.query(WorkspaceMembership)
-                .filter(WorkspaceMembership.id == stable_id)
-                .first()
+                db.query(WorkspaceMembership).filter(WorkspaceMembership.id == stable_id).first()
             )
             if existing is not None and (
                 existing.user_id != persona.id
@@ -192,11 +186,9 @@ def seed_development(db: Session, dry_run: bool = False) -> None:
         raise RuntimeError("Development seeds require ENV=development")
 
     roles = {role.name: role for role in db.query(Role).all()}
-    required_roles = {
-        role_name
-        for persona in PERSONAS
-        for _, role_name in persona.memberships
-    } | {role_name for persona in PERSONAS for role_name in persona.platform_roles}
+    required_roles = {role_name for persona in PERSONAS for _, role_name in persona.memberships} | {
+        role_name for persona in PERSONAS for role_name in persona.platform_roles
+    }
     missing_roles = sorted(required_roles - roles.keys())
     if missing_roles:
         raise ValueError(f"Missing deterministic role rows: {', '.join(missing_roles)}")

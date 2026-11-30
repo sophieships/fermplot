@@ -40,8 +40,7 @@ pytestmark = pytest.mark.integration
 _DEADLINE_SECONDS = 20.0
 
 _LISTENER_PIDS = (
-    "SELECT pid FROM pg_stat_activity"
-    " WHERE datname = current_database() AND application_name = %s"
+    "SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND application_name = %s"
 )
 _WORKER_SESSIONS = (
     "SELECT count(*) FROM pg_stat_activity"
@@ -140,9 +139,7 @@ def test_pooled_connections_never_listen(guarded_database) -> None:
 
         with engine.connect() as first, engine.connect() as second:
             for connection in (first, second):
-                listening = connection.exec_driver_sql(
-                    "SELECT pg_listening_channels()"
-                ).fetchall()
+                listening = connection.exec_driver_sql("SELECT pg_listening_channels()").fetchall()
                 assert listening == []
             _notify(first)
             first.commit()
@@ -179,10 +176,7 @@ def test_listener_recovers_after_its_backend_is_terminated(guarded_database) -> 
 
             _notify(control)
             assert wakeup.wait() is True
-            assert (
-                science.execute(text("SELECT pg_backend_pid()")).scalar_one()
-                == science_pid
-            )
+            assert science.execute(text("SELECT pg_backend_pid()")).scalar_one() == science_pid
     finally:
         wakeup.close()
         admin.dispose()
@@ -259,9 +253,7 @@ def test_control_reads_release_their_snapshot(guarded_database) -> None:
                 assert db.in_transaction() is False
                 state = control.exec_driver_sql(_BACKEND_STATE, (pid,)).scalar_one()
                 assert state == "idle"
-                locks = control.exec_driver_sql(
-                    _BACKEND_TABLE_LOCKS, (pid,)
-                ).fetchall()
+                locks = control.exec_driver_sql(_BACKEND_TABLE_LOCKS, (pid,)).fetchall()
                 assert locks == []
     finally:
         admin.dispose()
@@ -345,9 +337,7 @@ def test_a_heartbeat_commits_beside_an_open_science_transaction(guarded_database
             def renew() -> None:
                 try:
                     with factory() as heartbeat:
-                        heartbeat.query(IngestionJob).filter(
-                            IngestionJob.id == job_id
-                        ).update(
+                        heartbeat.query(IngestionJob).filter(IngestionJob.id == job_id).update(
                             {"heartbeat_at": datetime.now(timezone.utc)},
                             synchronize_session=False,
                         )
@@ -378,9 +368,7 @@ def test_a_heartbeat_commits_beside_an_open_science_transaction(guarded_database
 
 def test_worker_sessions_carry_the_role_timeouts(guarded_database) -> None:
     engine = create_worker_engine(guarded_database.database_url)
-    settings = text(
-        "SELECT name, setting FROM pg_settings WHERE name = ANY(:names) ORDER BY name"
-    )
+    settings = text("SELECT name, setting FROM pg_settings WHERE name = ANY(:names) ORDER BY name")
     names = ["idle_in_transaction_session_timeout", "lock_timeout", "statement_timeout"]
     try:
         with Session(engine) as db:

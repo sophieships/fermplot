@@ -17,8 +17,8 @@ from sqlalchemy.orm import Session
 
 from app.core.board_limits import BOARD_ITEM_LIMIT
 from app.core.clock import utc_now
-from app.kernel.wire import NO_STORE
 from app.db.database import SCIENTIFIC_READ_TIMEOUT_MS, engine, scientific_read_session
+from app.kernel.wire import NO_STORE
 from app.models.domain import ARTIFACT_PAYLOAD_BYTES, Artifact
 from app.schemas.artifact_templates import TemplateBindings
 from app.schemas.artifacts import ArtifactSpec, KpiSpec, TimeseriesSpec
@@ -69,9 +69,7 @@ def _bound_values(template: StarterTemplate, bindings: TemplateBindings) -> dict
             declare was supplied, or a bounded selection is outside its declared size.
     """
     declared = {slot.name: slot for slot in template.slots}
-    supplied = {
-        name: value for name, value in bindings.model_dump().items() if value is not None
-    }
+    supplied = {name: value for name, value in bindings.model_dump().items() if value is not None}
     unknown = sorted(set(supplied) - set(declared))
     if unknown:
         raise TemplateRefused("template_slot_unknown", slots=unknown)
@@ -266,9 +264,7 @@ def _project(
         if estimate is None:
             continue
         projection.spend("discovered_series", estimate.discovered_series, item_key=item_key)
-        projection.spend(
-            "retained_points", estimate.projected_retained_points, item_key=item_key
-        )
+        projection.spend("retained_points", estimate.projected_retained_points, item_key=item_key)
 
 
 def _reported_blocks(snapshot: Session, actor: Principal, spec: KpiSpec) -> list[str | None]:
@@ -319,9 +315,7 @@ def _place(
     placed: list[PlacedItem] = []
     placed_specs: dict[str, ArtifactSpec] = {}
     for item in template.items:
-        cites = tuple(
-            key for cited in item.cites for key, _ in blocks.get(cited, [(cited, None)])
-        )
+        cites = tuple(key for cited in item.cites for key, _ in blocks.get(cited, [(cited, None)]))
         if item.item_key not in blocks:
             placed.append(PlacedItem(item.item_key, item, item.title, cites))
             if item.item_key in specs:
@@ -372,9 +366,7 @@ def prepare_template(
             allowance.assert_time_remains()
             result = prepare_artifact(snapshot, actor, spec)
             allowance.spend("retained_points", result.retained_point_count, item_key=item_key)
-            allowance.spend(
-                "discovered_series", result.discovered_series_count, item_key=item_key
-            )
+            allowance.spend("discovered_series", result.discovered_series_count, item_key=item_key)
             allowance.spend("payload_bytes", result.payload_bytes, item_key=item_key)
             prepared[item_key] = result
     narrative_bytes = len(values["narrative"].encode())

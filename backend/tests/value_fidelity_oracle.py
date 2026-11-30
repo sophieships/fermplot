@@ -354,10 +354,7 @@ def main() -> None:
         limiter.enabled = False
         with TestClient(app) as client:
             expected = {
-                "files": {
-                    filename: observe_file(client, filename)
-                    for filename in FILE_SPECS
-                },
+                "files": {filename: observe_file(client, filename) for filename in FILE_SPECS},
                 "format_version": 1,
             }
 

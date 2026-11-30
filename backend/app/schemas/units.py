@@ -7,8 +7,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator, model_validator
 
-from app.schemas.common import ResponseModel
 from app.core.exact_ratio import parse_ratio, ratio_to_columns
+from app.schemas.common import ResponseModel
 
 
 class UnitResponse(ResponseModel):

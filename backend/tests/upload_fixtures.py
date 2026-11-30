@@ -10,9 +10,9 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
+import pytest
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
-import pytest
 
 from app.api.endpoints import upload
 from app.core.digests import sha256_hex
@@ -20,11 +20,11 @@ from app.core.layout_profile.grammar import LayoutProfile, canonical_json
 from app.db.database import SessionLocal, engine
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.models.domain import (
+    CHANNEL_QUALITY_CODES,
+    CHANNEL_VALUE_CONDITION_CODES,
     AuditLog,
     CommandReceipt,
     DataSource,
-    CHANNEL_QUALITY_CODES,
-    CHANNEL_VALUE_CONDITION_CODES,
     IngestionJob,
     Measurement,
     MeasurementChannel,
@@ -93,7 +93,9 @@ def _upload_capacity(engine, tmp_path, *, minimum_free_bytes=0):
 
 def _new_run(engine, *, workspace_id=DEVELOPMENT_SANDBOX_ID, timezone="UTC"):
     with Session(engine) as db:
-        run = Run(workspace_id=workspace_id, name="Attach target", status="completed", timezone=timezone)
+        run = Run(
+            workspace_id=workspace_id, name="Attach target", status="completed", timezone=timezone
+        )
         db.add(run)
         db.commit()
         return str(run.id)
@@ -171,17 +173,25 @@ def ingested_channel_source(db: Session, workspace_id: UUID) -> SimpleNamespace:
     db.add(run)
     db.flush()
     source = DataSource(
-        id=uuid4(), workspace_id=workspace_id, run_id=run.id,
-        source_kind="timeseries", source_type="csv_upload",
+        id=uuid4(),
+        workspace_id=workspace_id,
+        run_id=run.id,
+        source_kind="timeseries",
+        source_type="csv_upload",
     )
     db.add(source)
     db.flush()
     segment = ensure_source_segment(
-        db, source, channel_key="OD 600", channel_kind="parser_column",
+        db,
+        source,
+        channel_key="OD 600",
+        channel_kind="parser_column",
         coordinate_frame="source_relative",
     )
     job = IngestionJob(
-        id=uuid4(), data_source_id=source.id, status="completed",
+        id=uuid4(),
+        data_source_id=source.id,
+        status="completed",
         completed_at=datetime.now(timezone.utc),
     )
     db.add(job)
@@ -219,8 +229,9 @@ def _comparable(value):
 
 
 def _summary(points: list[tuple]) -> tuple:
-    finite = [(time, row, value) for row, time, value, condition, *_ in points
-              if condition == "finite"]
+    finite = [
+        (time, row, value) for row, time, value, condition, *_ in points if condition == "finite"
+    ]
     return (
         len(points),
         min(point[1] for point in points),
@@ -245,14 +256,17 @@ def channel_parity(db: Session, job_id: UUID) -> tuple[dict, dict]:
     ).all()
     chunk_of = {
         (channel.acquisition_source_segment_id, row): channel.chunk_no
-        for channel in channels for row in channel.row_index
+        for channel in channels
+        for row in channel.row_index
     }
     stored = {}
     for channel in channels:
         n = channel.point_count
         points = [
             (
-                channel.row_index[i], channel.time_hours[i], _comparable(channel.value[i]),
+                channel.row_index[i],
+                channel.time_hours[i],
+                _comparable(channel.value[i]),
                 CHANNEL_VALUE_CONDITION_CODES[(channel.value_condition or [0] * n)[i]],
                 CHANNEL_QUALITY_CODES[(channel.quality or [0] * n)[i]],
                 (channel.flag_detail or {}).get(str(channel.row_index[i])),
@@ -262,36 +276,61 @@ def channel_parity(db: Session, job_id: UUID) -> tuple[dict, dict]:
         ]
         stored[(channel.acquisition_source_segment_id, channel.chunk_no)] = {
             "constants": (
-                channel.measurement_type_id, channel.unit_id, channel.unit_resolution,
-                channel.unit_evidence, channel.time_source, channel.timezone,
+                channel.measurement_type_id,
+                channel.unit_id,
+                channel.unit_resolution,
+                channel.unit_evidence,
+                channel.time_source,
+                channel.timezone,
             ),
             "points": points,
             "summary": (
-                channel.point_count, channel.first_time_hours, channel.last_time_hours,
-                channel.min_value, channel.max_value, channel.last_value,
+                channel.point_count,
+                channel.first_time_hours,
+                channel.last_time_hours,
+                channel.min_value,
+                channel.max_value,
+                channel.last_value,
             ),
         }
     rows: dict = {}
     for point, normalized in db.execute(
         select(Measurement, MeasurementNormalized)
-        .join(MeasurementNormalized, Measurement.normalized_measurement_id == MeasurementNormalized.id)
+        .join(
+            MeasurementNormalized, Measurement.normalized_measurement_id == MeasurementNormalized.id
+        )
         .where(Measurement.ingestion_job_id == job_id)
     ).all():
         row = point.observation_origin["row_index"]
-        key = (point.acquisition_source_segment_id, chunk_of.get((point.acquisition_source_segment_id, row)))
-        entry = rows.setdefault(key, {
-            "constants": (
-                point.measurement_type_id, point.unit_id, normalized.unit_resolution,
-                (normalized.norm_metadata or {}).get(EVIDENCE_KEY), point.time_source,
-                point.timezone,
-            ),
-            "points": [],
-        })
-        entry["points"].append((
-            row, point.time_hours, _comparable(point.value_numeric), point.value_condition,
-            point.quality, normalized.validation_flags,
-            None if point.time_source == "projected" else point.ts_utc,
-        ))
+        key = (
+            point.acquisition_source_segment_id,
+            chunk_of.get((point.acquisition_source_segment_id, row)),
+        )
+        entry = rows.setdefault(
+            key,
+            {
+                "constants": (
+                    point.measurement_type_id,
+                    point.unit_id,
+                    normalized.unit_resolution,
+                    (normalized.norm_metadata or {}).get(EVIDENCE_KEY),
+                    point.time_source,
+                    point.timezone,
+                ),
+                "points": [],
+            },
+        )
+        entry["points"].append(
+            (
+                row,
+                point.time_hours,
+                _comparable(point.value_numeric),
+                point.value_condition,
+                point.quality,
+                normalized.validation_flags,
+                None if point.time_source == "projected" else point.ts_utc,
+            )
+        )
     for entry in rows.values():
         entry["points"].sort()
         entry["summary"] = _summary(entry["points"])
@@ -481,11 +520,13 @@ def _propose(client, headers, staged_id, layout=PROFILE_LAYOUT, *, profile_id=No
     body = {"source_file_id": staged_id, "timezone": "UTC", "layout": layout}
     if profile_id is None:
         return client.post(
-            "/api/source-profiles", json={"name": "Plate reader", **body, **fields},
+            "/api/source-profiles",
+            json={"name": "Plate reader", **body, **fields},
             headers=keyed(headers),
         )
     return client.post(
-        f"/api/source-profiles/{profile_id}/revisions", json={**body, **fields},
+        f"/api/source-profiles/{profile_id}/revisions",
+        json={**body, **fields},
         headers=keyed(headers),
     )
 
@@ -517,8 +558,12 @@ def _approved_revision(
     profile_id = profile_id or created.json()["result"]["id"]
     revision = _profile(client, headers, profile_id)["revisions"][0]
     approved = _decide(
-        client, headers, profile_id, revision["id"],
-        preview_digest=revision["preview_digest"], source_file_id=staged_id,
+        client,
+        headers,
+        profile_id,
+        revision["id"],
+        preview_digest=revision["preview_digest"],
+        source_file_id=staged_id,
     )
     assert approved.status_code == 200, approved.text
     return profile_id, revision["id"]

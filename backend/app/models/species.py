@@ -48,9 +48,7 @@ class Species(Base):
     __tablename__ = "species"
     __table_args__ = (
         CheckConstraint("code ~ '^[a-z][a-z0-9_]*$'", name="chk_species_code_format"),
-        CheckConstraint(
-            "name = btrim(name) AND length(name) > 0", name="chk_species_name_trimmed"
-        ),
+        CheckConstraint("name = btrim(name) AND length(name) > 0", name="chk_species_name_trimmed"),
         CheckConstraint(
             "formula IS NULL OR (formula = btrim(formula) AND length(formula) > 0)",
             name="chk_species_formula_trimmed",

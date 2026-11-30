@@ -251,9 +251,7 @@ class CSVProcessor:
             origin_kind=origin_kind,
         )
 
-    def parse_to_raw(
-        self, file_path: str, *, expected_checksum: str | None = None
-    ) -> ParseResult:
+    def parse_to_raw(self, file_path: str, *, expected_checksum: str | None = None) -> ParseResult:
         """Read a tidy CSV into raw records without metric resolution, or refuse it whole.
 
         Returns:
@@ -496,9 +494,7 @@ class CSVProcessor:
 
         return time_groups
 
-    def _declared_relative_origin(
-        self, time_groups: dict[int, dict[str, Any]]
-    ) -> datetime | None:
+    def _declared_relative_origin(self, time_groups: dict[int, dict[str, Any]]) -> datetime | None:
         """Return the declared anchor only for an entirely relative source."""
         if (
             self.origin_kind == "declared"

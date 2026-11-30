@@ -26,7 +26,9 @@ from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 from app.services.catalogue_readiness import CatalogueTooLarge, _InvalidChain
 from app.services.scientific_rate_units import (
-    lock_rate_catalogue_write, load_rate_units, validate_rate_units,
+    load_rate_units,
+    lock_rate_catalogue_write,
+    validate_rate_units,
 )
 
 logger = logging.getLogger(__name__)

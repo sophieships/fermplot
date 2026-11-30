@@ -6,9 +6,9 @@ import json
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from threading import Event
 from uuid import uuid4
-from pathlib import Path
 
 import psycopg
 import pytest
@@ -27,9 +27,7 @@ from app.db.operator_database import (
 )
 from app.db.operator_read import bounded_read_cursor
 
-DATABASE_URL = (
-    "postgresql+psycopg://fermplot:secret@localhost:5532/fermplot"
-)
+DATABASE_URL = "postgresql+psycopg://fermplot:secret@localhost:5532/fermplot"
 
 
 def test_host_backup_uses_database_target_without_password():
@@ -67,9 +65,7 @@ def test_backup_preserves_socket_and_query_routing_without_password():
 
 
 def test_backup_decodes_authority_password_once(monkeypatch, tmp_path):
-    database_url = (
-        "postgresql+psycopg://fermplot:p%2525word@localhost:5532/fermplot"
-    )
+    database_url = "postgresql+psycopg://fermplot:p%2525word@localhost:5532/fermplot"
     captured = {}
 
     class Result:
@@ -97,9 +93,7 @@ def test_backup_decodes_authority_password_once(monkeypatch, tmp_path):
     ["oauth_client_secret", "password", "sslpassword"],
 )
 def test_backup_rejects_secret_query_parameters(parameter):
-    parsed = _parse_url(
-        f"postgresql://fermplot@localhost/fermplot?{parameter}=secret"
-    )
+    parsed = _parse_url(f"postgresql://fermplot@localhost/fermplot?{parameter}=secret")
 
     with pytest.raises(OperatorDatabaseError, match=parameter):
         _backup_command(parsed)
@@ -119,9 +113,7 @@ def test_backup_removes_partial_output_when_pg_dump_fails(monkeypatch, tmp_path)
     assert not output.exists()
 
 
-def test_backup_removes_partial_output_when_executable_is_missing(
-    monkeypatch, tmp_path
-):
+def test_backup_removes_partial_output_when_executable_is_missing(monkeypatch, tmp_path):
     output = tmp_path / "missing-executable.dump"
 
     def missing_executable(*args, **kwargs):
@@ -262,7 +254,9 @@ def test_worker_diagnostics_requires_a_finite_positive_warning_age(seconds):
 
 
 @pytest.mark.integration
-def test_worker_diagnostics_detects_expired_lease_and_live_short_statement_transaction(guarded_database):
+def test_worker_diagnostics_detects_expired_lease_and_live_short_statement_transaction(
+    guarded_database,
+):
     from sqlalchemy import text
     from sqlalchemy.orm import Session
 
@@ -278,24 +272,35 @@ def test_worker_diagnostics_detects_expired_lease_and_live_short_statement_trans
             run = Run(workspace_id=LEGACY_QUARANTINE_ID, name="Diagnostic run")
             db.add(run)
             db.flush()
-            source = DataSource(workspace_id=LEGACY_QUARANTINE_ID, run_id=run.id,
-                                source_type="csv_upload", source_name="private-source-name")
+            source = DataSource(
+                workspace_id=LEGACY_QUARANTINE_ID,
+                run_id=run.id,
+                source_type="csv_upload",
+                source_name="private-source-name",
+            )
             db.add(source)
             db.flush()
-            job = IngestionJob(data_source_id=source.id, status="running", current_step="curate",
-                               job_attempt=2, started_at=now - timedelta(days=1),
-                               claimed_at=now - timedelta(seconds=1900),
-                               lease_owner="diagnostic-test", lease_token=uuid4(),
-                               heartbeat_at=now - timedelta(seconds=120),
-                               lease_expires_at=now - timedelta(seconds=60))
+            job = IngestionJob(
+                data_source_id=source.id,
+                status="running",
+                current_step="curate",
+                job_attempt=2,
+                started_at=now - timedelta(days=1),
+                claimed_at=now - timedelta(seconds=1900),
+                lease_owner="diagnostic-test",
+                lease_token=uuid4(),
+                heartbeat_at=now - timedelta(seconds=120),
+                lease_expires_at=now - timedelta(seconds=60),
+            )
             db.add(job)
             db.commit()
             job_id = job.id
             before_audit = db.query(AuditLog).count()
         with engine.connect() as worker_connection:
             pid = worker_connection.exec_driver_sql("SELECT pg_backend_pid()").scalar_one()
-            worker_connection.execute(text("SELECT id FROM ingestion_jobs WHERE id = :id FOR KEY SHARE"),
-                                      {"id": job_id})
+            worker_connection.execute(
+                text("SELECT id FROM ingestion_jobs WHERE id = :id FOR KEY SHARE"), {"id": job_id}
+            )
             first = worker_diagnostics(guarded_database.database_url, warning_seconds=0.000001)
             worker_connection.exec_driver_sql("SELECT 1")
             second = worker_diagnostics(guarded_database.database_url, warning_seconds=0.000001)
@@ -341,9 +346,15 @@ def test_worker_diagnostics_names_blocked_audit_append_without_query_payload(gua
             def append():
                 with Session(engine) as waiter:
                     started.set()
-                    log_event(waiter, ctx=AuditContext.system(), action=AuditAction.UPDATE,
-                              target_type=TargetType.RUN, target_id=str(uuid4()),
-                              workspace_id=LEGACY_QUARANTINE_ID, after={"private": "bound-private-value"})
+                    log_event(
+                        waiter,
+                        ctx=AuditContext.system(),
+                        action=AuditAction.UPDATE,
+                        target_type=TargetType.RUN,
+                        target_id=str(uuid4()),
+                        workspace_id=LEGACY_QUARANTINE_ID,
+                        after={"private": "bound-private-value"},
+                    )
                     waiter.commit()
 
             future = executor.submit(append)

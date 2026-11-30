@@ -16,7 +16,9 @@ SPEC.loader.exec_module(check_type_baseline)
 ERROR = {"rule": "invalid-argument-type", "startColumn": 1, "endColumn": 9, "lineCount": 1}
 
 
-def _check(tmp_path: Path, *, errors: dict[str, int], recorded: int, extra: tuple[str, ...] = ()) -> int:
+def _check(
+    tmp_path: Path, *, errors: dict[str, int], recorded: int, extra: tuple[str, ...] = ()
+) -> int:
     baseline = tmp_path / check_type_baseline.BASELINE
     baseline.parent.mkdir(parents=True)
     files = {path: [ERROR] * count for path, count in errors.items()}
@@ -41,5 +43,7 @@ def test_a_baseline_that_grew_past_the_recorded_count_fails(tmp_path, capsys):
 
 
 def test_count_prints_the_number_of_errors_for_recording(tmp_path, capsys):
-    assert _check(tmp_path, errors={"app/a.py": 2, "app/b.py": 2}, recorded=0, extra=("--count",)) == 0
+    assert (
+        _check(tmp_path, errors={"app/a.py": 2, "app/b.py": 2}, recorded=0, extra=("--count",)) == 0
+    )
     assert capsys.readouterr().out.strip() == "4"

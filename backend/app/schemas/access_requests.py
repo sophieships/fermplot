@@ -8,9 +8,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.schemas.common import ResponseModel
 from app.core.emails import normalize_email
 from app.core.passwords import MAX_PASSWORD_LENGTH
+from app.schemas.common import ResponseModel
 from app.schemas.users import UserRead
 
 AccessRequestStatus = Literal["pending", "approved", "declined"]

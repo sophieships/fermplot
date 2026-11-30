@@ -16,8 +16,12 @@ from tests.artifact_fixtures import (
     _instantiate,
     _preview,
     _review_bindings,
-    series_study as series_study,
+)
+from tests.artifact_fixtures import (
     artifact_study as artifact_study,
+)
+from tests.artifact_fixtures import (
+    series_study as series_study,
 )
 
 pytestmark = pytest.mark.integration
@@ -49,7 +53,11 @@ def test_templates_publish_typed_slots_and_carry_no_private_identity(artifact_st
             "text",
         }
         rendered = str(template.definition())
-        for identity in (*artifact_study.run_ids, artifact_study.experiment_id, artifact_study.response_id):
+        for identity in (
+            *artifact_study.run_ids,
+            artifact_study.experiment_id,
+            artifact_study.response_id,
+        ):
             assert str(identity) not in rendered
 
     one = artifact_study.client.get(f"/api/templates/{COMPARISON}")
@@ -65,8 +73,14 @@ def test_templates_publish_typed_slots_and_carry_no_private_identity(artifact_st
 
 def test_a_template_preview_writes_nothing_and_reports_every_item(artifact_study):
     before = _counts(artifact_study.engine)
-    preview = _preview(artifact_study, DOCUMENT, {**_comparison_bindings(artifact_study),
-                                         "experiment_id": str(artifact_study.experiment_id)})
+    preview = _preview(
+        artifact_study,
+        DOCUMENT,
+        {
+            **_comparison_bindings(artifact_study),
+            "experiment_id": str(artifact_study.experiment_id),
+        },
+    )
     assert preview.status_code == 200, preview.text
     assert preview.headers["Cache-Control"] == "private, no-store"
     assert _counts(artifact_study.engine) == before
@@ -92,20 +106,26 @@ def test_a_template_preview_writes_nothing_and_reports_every_item(artifact_study
 def test_incomplete_or_undeclared_bindings_refuse_the_whole_template(artifact_study):
     before = _counts(artifact_study.engine)
     incomplete = _instantiate(
-        artifact_study, COMPARISON, {k: v for k, v in _comparison_bindings(artifact_study).items() if k != "metric_id"}
+        artifact_study,
+        COMPARISON,
+        {k: v for k, v in _comparison_bindings(artifact_study).items() if k != "metric_id"},
     )
     assert incomplete.status_code == 422, incomplete.text
     assert incomplete.json()["detail"]["code"] == "template_binding_incomplete"
     assert incomplete.json()["detail"]["slots"] == ["metric_id"]
 
     undeclared = _instantiate(
-        artifact_study, COMPARISON, {**_comparison_bindings(artifact_study), "response_id": str(artifact_study.response_id)}
+        artifact_study,
+        COMPARISON,
+        {**_comparison_bindings(artifact_study), "response_id": str(artifact_study.response_id)},
     )
     assert undeclared.status_code == 422, undeclared.text
     assert undeclared.json()["detail"]["code"] == "template_slot_unknown"
 
     too_few = _instantiate(
-        artifact_study, COMPARISON, {**_comparison_bindings(artifact_study), "run_ids": [str(artifact_study.run_ids[0])]}
+        artifact_study,
+        COMPARISON,
+        {**_comparison_bindings(artifact_study), "run_ids": [str(artifact_study.run_ids[0])]},
     )
     assert too_few.status_code == 422, too_few.text
     assert too_few.json()["detail"]["code"] == "template_slot_too_small"
@@ -117,7 +137,10 @@ def test_a_foreign_binding_leaves_no_partial_board_or_artifact(artifact_study):
     foreign_run = _instantiate(
         artifact_study,
         COMPARISON,
-        {**_comparison_bindings(artifact_study), "run_ids": [str(artifact_study.run_ids[0]), str(uuid4())]},
+        {
+            **_comparison_bindings(artifact_study),
+            "run_ids": [str(artifact_study.run_ids[0]), str(uuid4())],
+        },
     )
     assert foreign_run.status_code == 404, foreign_run.text
     assert foreign_run.json()["detail"] == {"code": "not_found"}
@@ -176,9 +199,9 @@ def test_instantiate_publishes_the_whole_board_once_per_key(artifact_study):
     ]
     assert all(citation["state"] == "current" for citation in narrative["citations"])
 
-    saved = artifact_study.client.get(
-        f"/api/artifacts/{narrative['artifact_id']}"
-    ).json()["head_materialization"]["payload"]
+    saved = artifact_study.client.get(f"/api/artifacts/{narrative['artifact_id']}").json()[
+        "head_materialization"
+    ]["payload"]
     assert {entry["materialization_id"] for entry in saved["citations"]} == {
         citation["materialization_id"] for citation in narrative["citations"]
     }

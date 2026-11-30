@@ -23,7 +23,6 @@ from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.main import app
 from app.mcp.tools import TOOL_NAMES
-
 from tests.mcp_fixtures import (
     BACKEND,
     adapter_environment,
@@ -38,7 +37,6 @@ from tests.mcp_fixtures import (
     stdio_session,
 )
 from tests.scientific_query_fixtures import _seed_metrics, _seed_runs
-
 
 pytestmark = pytest.mark.integration
 
@@ -306,4 +304,3 @@ def test_make_mcp_serve_speaks_json_rpc_from_the_first_stdout_byte(workbench):
     assert content["adapter"]["workspace_id"] == str(DEVELOPMENT_SANDBOX_ID)
     assert content["capabilities"]["delegated"]["role_ceiling"] == "viewer"
     assert process.returncode == 0, stderr
-

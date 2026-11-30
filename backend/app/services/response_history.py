@@ -7,11 +7,11 @@ from uuid import UUID
 from fastapi import HTTPException
 from pydantic import BaseModel, JsonValue, ValidationError
 from sqlalchemy import Row, Select, Text, and_, cast, func, or_, select
-from sqlalchemy.orm import Session
 from sqlalchemy.dialects.postgresql import aggregate_order_by
+from sqlalchemy.orm import Session
 
-from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes, canonical_digest
 from app.core.authorization import workspace_not_found
+from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes, canonical_digest
 from app.kernel.wire import NO_STORE
 from app.models.domain import (
     AnalysisResult,
@@ -22,23 +22,23 @@ from app.models.domain import (
     Job,
     ResponseJob,
     Run,
-    ScientificInputManifest,
     ScientificBlob,
+    ScientificInputManifest,
     ScientificManifestChunk,
     ScientificManifestSource,
 )
+from app.schemas.rate_interval import rate_interval
 from app.schemas.response_history import (
     ResponseFieldChange,
-    ResponseInputEvidence,
     ResponseHistoryDependencies,
     ResponseHistoryDiff,
     ResponseHistoryEntry,
     ResponseHistoryMetadata,
     ResponseHistoryPage,
     ResponseHistoryScience,
+    ResponseInputEvidence,
     ResponsePublication,
 )
-from app.schemas.rate_interval import rate_interval
 from app.schemas.retained_inputs import RetainedManifestContext, RetainedScalarResult, RetainedUnit
 from app.services.experiment_responses import latest_spec_versions
 from app.services.experiments import visible_experiment
@@ -59,90 +59,189 @@ def check_history_visibility(
 ) -> None:
     """Resolve the complete history scope before role detail or retained evidence reads."""
     visible_experiment(db, workspace_id, experiment_id)
-    definition = db.scalar(select(ExperimentResponseDefinition.id).where(
-        ExperimentResponseDefinition.id == response_id,
-        ExperimentResponseDefinition.workspace_id == workspace_id,
-        ExperimentResponseDefinition.experiment_id == experiment_id,
-    ))
-    historical = select(ResponseJob.id).where(
-        ResponseJob.workspace_id == workspace_id,
-        ResponseJob.experiment_id == experiment_id,
-        ResponseJob.response_id == response_id,
-        ResponseJob.run_id == run_id,
-    ).exists()
-    referenced = select(ExperimentReferenceRun.id).where(
-        ExperimentReferenceRun.workspace_id == workspace_id,
-        ExperimentReferenceRun.experiment_id == experiment_id,
-        ExperimentReferenceRun.run_id == run_id,
-        ExperimentReferenceRun.removed_at.is_(None),
-    ).exists()
-    run = db.scalar(select(Run.id).where(
-        Run.id == run_id, Run.workspace_id == workspace_id,
-        or_(Run.experiment_id == experiment_id, historical, referenced),
-    ))
+    definition = db.scalar(
+        select(ExperimentResponseDefinition.id).where(
+            ExperimentResponseDefinition.id == response_id,
+            ExperimentResponseDefinition.workspace_id == workspace_id,
+            ExperimentResponseDefinition.experiment_id == experiment_id,
+        )
+    )
+    historical = (
+        select(ResponseJob.id)
+        .where(
+            ResponseJob.workspace_id == workspace_id,
+            ResponseJob.experiment_id == experiment_id,
+            ResponseJob.response_id == response_id,
+            ResponseJob.run_id == run_id,
+        )
+        .exists()
+    )
+    referenced = (
+        select(ExperimentReferenceRun.id)
+        .where(
+            ExperimentReferenceRun.workspace_id == workspace_id,
+            ExperimentReferenceRun.experiment_id == experiment_id,
+            ExperimentReferenceRun.run_id == run_id,
+            ExperimentReferenceRun.removed_at.is_(None),
+        )
+        .exists()
+    )
+    run = db.scalar(
+        select(Run.id).where(
+            Run.id == run_id,
+            Run.workspace_id == workspace_id,
+            or_(Run.experiment_id == experiment_id, historical, referenced),
+        )
+    )
     if definition is None or run is None:
         raise workspace_not_found()
 
 
 def _query(
-    workspace_id: UUID, experiment_id: UUID, response_id: UUID, run_id: UUID,
+    workspace_id: UUID,
+    experiment_id: UUID,
+    response_id: UUID,
+    run_id: UUID,
 ) -> Select[tuple[object, ...]]:
     job, execution, result = ResponseJob, AnalysisRun, AnalysisResult
     manifest, version = ScientificInputManifest, ExperimentResponseSpecVersion
     chunk, blob, source = ScientificManifestChunk, ScientificBlob, ScientificManifestSource
-    chunks = select(func.jsonb_agg(aggregate_order_by(func.jsonb_build_object(
-        "ordinal", chunk.ordinal, "kind", chunk.kind, "sha256", blob.sha256,
-        "record_count", chunk.record_count, "byte_length", chunk.byte_length,
-    ), chunk.ordinal))).select_from(chunk).join(blob, and_(
-        blob.id == chunk.blob_id, blob.workspace_id == chunk.workspace_id,
-    )).where(chunk.manifest_id == manifest.id, chunk.workspace_id == workspace_id).correlate(
-        manifest,
-    ).scalar_subquery()
-    sources = select(func.jsonb_agg(aggregate_order_by(func.jsonb_build_object(
-        "data_source_id", source.data_source_id, "uploaded_file_id", source.uploaded_file_id,
-        "role", source.role, "sha256", source.sha256, "byte_length", source.byte_length,
-    ), source.data_source_id, source.role))).where(
-        source.manifest_id == manifest.id, source.workspace_id == workspace_id,
-    ).correlate(manifest).scalar_subquery()
+    chunks = (
+        select(
+            func.jsonb_agg(
+                aggregate_order_by(
+                    func.jsonb_build_object(
+                        "ordinal",
+                        chunk.ordinal,
+                        "kind",
+                        chunk.kind,
+                        "sha256",
+                        blob.sha256,
+                        "record_count",
+                        chunk.record_count,
+                        "byte_length",
+                        chunk.byte_length,
+                    ),
+                    chunk.ordinal,
+                )
+            )
+        )
+        .select_from(chunk)
+        .join(
+            blob,
+            and_(
+                blob.id == chunk.blob_id,
+                blob.workspace_id == chunk.workspace_id,
+            ),
+        )
+        .where(chunk.manifest_id == manifest.id, chunk.workspace_id == workspace_id)
+        .correlate(
+            manifest,
+        )
+        .scalar_subquery()
+    )
+    sources = (
+        select(
+            func.jsonb_agg(
+                aggregate_order_by(
+                    func.jsonb_build_object(
+                        "data_source_id",
+                        source.data_source_id,
+                        "uploaded_file_id",
+                        source.uploaded_file_id,
+                        "role",
+                        source.role,
+                        "sha256",
+                        source.sha256,
+                        "byte_length",
+                        source.byte_length,
+                    ),
+                    source.data_source_id,
+                    source.role,
+                )
+            )
+        )
+        .where(
+            source.manifest_id == manifest.id,
+            source.workspace_id == workspace_id,
+        )
+        .correlate(manifest)
+        .scalar_subquery()
+    )
     return (
         select(
-            job.id.label("job_id"), job.spec_version_id, job.analysis_run_id,
-            job.analysis_result_id, job.plan_registration_id, job.plan_digest,
-            job.implementation_digest, job.method,
-            execution.input_manifest_id, execution.created_at, execution.release,
-            result.scalar_outputs, manifest.context, version.spec,
-            chunks.label("input_chunks"), sources.label("input_sources"),
+            job.id.label("job_id"),
+            job.spec_version_id,
+            job.analysis_run_id,
+            job.analysis_result_id,
+            job.plan_registration_id,
+            job.plan_digest,
+            job.implementation_digest,
+            job.method,
+            execution.input_manifest_id,
+            execution.created_at,
+            execution.release,
+            result.scalar_outputs,
+            manifest.context,
+            version.spec,
+            chunks.label("input_chunks"),
+            sources.label("input_sources"),
         )
         .join(Job, Job.id == job.id)
-        .join(execution, and_(
-            execution.id == job.analysis_run_id, execution.workspace_id == job.workspace_id,
-            execution.run_id == job.run_id,
-        ))
-        .join(result, and_(
-            result.id == job.analysis_result_id, result.analysis_run_id == execution.id,
-        ))
-        .join(manifest, and_(
-            manifest.id == execution.input_manifest_id,
-            manifest.workspace_id == job.workspace_id, manifest.run_id == job.run_id,
-        ))
-        .join(version, and_(
-            version.id == job.spec_version_id, version.response_id == job.response_id,
-            version.experiment_id == job.experiment_id, version.workspace_id == job.workspace_id,
-        ))
+        .join(
+            execution,
+            and_(
+                execution.id == job.analysis_run_id,
+                execution.workspace_id == job.workspace_id,
+                execution.run_id == job.run_id,
+            ),
+        )
+        .join(
+            result,
+            and_(
+                result.id == job.analysis_result_id,
+                result.analysis_run_id == execution.id,
+            ),
+        )
+        .join(
+            manifest,
+            and_(
+                manifest.id == execution.input_manifest_id,
+                manifest.workspace_id == job.workspace_id,
+                manifest.run_id == job.run_id,
+            ),
+        )
+        .join(
+            version,
+            and_(
+                version.id == job.spec_version_id,
+                version.response_id == job.response_id,
+                version.experiment_id == job.experiment_id,
+                version.workspace_id == job.workspace_id,
+            ),
+        )
         .where(
-            job.workspace_id == workspace_id, job.experiment_id == experiment_id,
-            job.response_id == response_id, job.run_id == run_id,
+            job.workspace_id == workspace_id,
+            job.experiment_id == experiment_id,
+            job.response_id == response_id,
+            job.run_id == run_id,
         )
     )
 
 
 def _bounded_rows[Columns: tuple[object, ...]](
-    db: Session, statement: Select[Columns],
+    db: Session,
+    statement: Select[Columns],
 ) -> Sequence[Row[Columns]]:
     selected = statement.subquery()
-    size = db.execute(select(func.coalesce(
-        func.sum(func.octet_length(cast(func.to_jsonb(selected.table_valued()), Text))), 0,
-    )).select_from(selected)).scalar_one()
+    size = db.execute(
+        select(
+            func.coalesce(
+                func.sum(func.octet_length(cast(func.to_jsonb(selected.table_valued()), Text))),
+                0,
+            )
+        ).select_from(selected)
+    ).scalar_one()
     if size > HISTORY_BYTES:
         raise HTTPException(413, detail={"code": "response_history_too_large"}, headers=NO_STORE)
     return db.execute(statement).all()
@@ -159,9 +258,13 @@ def _consumed_units(context: RetainedManifestContext) -> list[RetainedUnit]:
     consumed = set()
     roots = [context.spec.output.unit_id, context.plan.consumed_approval.canonical_unit_id]
     if context.rate is not None:
-        roots.extend([context.rate.approval.input_basis.unit_id,
-                      context.rate.relation.numerator_unit_id,
-                      *context.plan.consumed_approval.source_unit_ids])
+        roots.extend(
+            [
+                context.rate.approval.input_basis.unit_id,
+                context.rate.relation.numerator_unit_id,
+                *context.plan.consumed_approval.source_unit_ids,
+            ]
+        )
     for root in roots:
         while root is not None and root in units and root not in consumed:
             consumed.add(root)
@@ -170,15 +273,20 @@ def _consumed_units(context: RetainedManifestContext) -> list[RetainedUnit]:
 
 
 def _entry(
-    row: Row[tuple[object, ...]], *, workspace_id: UUID, run_id: UUID,
+    row: Row[tuple[object, ...]],
+    *,
+    workspace_id: UUID,
+    run_id: UUID,
     published: dict[UUID, ResponsePublication],
 ) -> ResponseHistoryEntry:
     try:
         context = RetainedManifestContext.model_validate_json(json.dumps(row.context))
         scalar = RetainedScalarResult.model_validate_json(json.dumps(row.scalar_outputs))
         if (
-            context.workspace_id != workspace_id or context.run_id != run_id
-            or scalar.run_id != run_id or scalar != context.result
+            context.workspace_id != workspace_id
+            or context.run_id != run_id
+            or scalar.run_id != run_id
+            or scalar != context.result
             or scalar.implementation_digest != row.implementation_digest
             or scalar.method != row.method
             or context.plan.plan_digest != row.plan_digest
@@ -187,39 +295,65 @@ def _entry(
             raise ValueError("Retained history correspondence is invalid")
     except (ValidationError, ValueError, TypeError) as exc:
         raise HTTPException(
-            409, detail={"code": "response_history_unavailable"}, headers=NO_STORE,
+            409,
+            detail={"code": "response_history_unavailable"},
+            headers=NO_STORE,
         ) from exc
     units = _consumed_units(context)
     return ResponseHistoryEntry(
-        job_id=row.job_id, spec_version_id=row.spec_version_id,
-        analysis_run_id=row.analysis_run_id, analysis_result_id=row.analysis_result_id,
-        input_manifest_id=row.input_manifest_id, created_at=row.created_at,
+        job_id=row.job_id,
+        spec_version_id=row.spec_version_id,
+        analysis_run_id=row.analysis_run_id,
+        analysis_result_id=row.analysis_result_id,
+        input_manifest_id=row.input_manifest_id,
+        created_at=row.created_at,
         publication=published.get(row.analysis_result_id),
         rate_interval=rate_interval(scalar),
         science=ResponseHistoryScience(
-            spec=context.spec, scalar=scalar, units=units, rate=context.rate,
+            spec=context.spec,
+            scalar=scalar,
+            units=units,
+            rate=context.rate,
             input_evidence=ResponseInputEvidence(
-                digest=canonical_digest({
-                    "chunks": row.input_chunks or [], "sources": row.input_sources or [],
-                }, ASCII_COMPACT_FINITE),
-                observation_count=sum(item["record_count"] for item in row.input_chunks or []
-                                      if item["kind"] == "observations"),
-                provenance_count=sum(item["record_count"] for item in row.input_chunks or []
-                                     if item["kind"] == "provenance"),
+                digest=canonical_digest(
+                    {
+                        "chunks": row.input_chunks or [],
+                        "sources": row.input_sources or [],
+                    },
+                    ASCII_COMPACT_FINITE,
+                ),
+                observation_count=sum(
+                    item["record_count"]
+                    for item in row.input_chunks or []
+                    if item["kind"] == "observations"
+                ),
+                provenance_count=sum(
+                    item["record_count"]
+                    for item in row.input_chunks or []
+                    if item["kind"] == "provenance"
+                ),
             ),
             output_unit=next(
-                (unit for unit in units if unit.id == context.spec.output.unit_id), None,
+                (unit for unit in units if unit.id == context.spec.output.unit_id),
+                None,
             ),
-            metric_id=context.spec.input.metric_id, metric_name=context.metric["name"],
-            acquisition=context.acquisition, acquisition_reason=context.acquisition_reason,
+            metric_id=context.spec.input.metric_id,
+            metric_name=context.metric["name"],
+            acquisition=context.acquisition,
+            acquisition_reason=context.acquisition_reason,
             eligible_acquisition_count=context.eligible_acquisition_count,
-            output_unit_reason=context.output_unit_reason, window=context.window,
-            selected_count=context.selected_count, resolver_exclusions=context.resolver_exclusions,
-            run_origin_ts_utc=context.run_origin_ts_utc, run_origin_kind=context.run_origin_kind,
+            output_unit_reason=context.output_unit_reason,
+            window=context.window,
+            selected_count=context.selected_count,
+            resolver_exclusions=context.resolver_exclusions,
+            run_origin_ts_utc=context.run_origin_ts_utc,
+            run_origin_kind=context.run_origin_kind,
         ),
         dependencies=ResponseHistoryDependencies(
-            run_data_revision=context.run_revision, catalogue_epoch=str(context.catalogue_epoch),
-            plan_registration_id=row.plan_registration_id, plan_digest=row.plan_digest,
+            run_data_revision=context.run_revision,
+            catalogue_epoch=str(context.catalogue_epoch),
+            plan_registration_id=row.plan_registration_id,
+            plan_digest=row.plan_digest,
             evaluator_implementation_digest=scalar.implementation_digest,
             resolver_implementation_digest=context.resolver_implementation_digest,
         ),
@@ -232,7 +366,10 @@ def _entry(
 
 
 def _published(
-    db: Session, workspace_id: UUID, response_id: UUID, run_id: UUID,
+    db: Session,
+    workspace_id: UUID,
+    response_id: UUID,
+    run_id: UUID,
 ) -> dict[UUID, ResponsePublication]:
     """Judge the cell's published result exactly as the study matrix judges it."""
     published = published_results(db, workspace_id, [response_id], [run_id]).get(
@@ -240,40 +377,70 @@ def _published(
     )
     if published is None:
         return {}
-    spec = db.scalars(latest_spec_versions([response_id]).where(
-        ExperimentResponseSpecVersion.workspace_id == workspace_id,
-    )).one()
+    spec = db.scalars(
+        latest_spec_versions([response_id]).where(
+            ExperimentResponseSpecVersion.workspace_id == workspace_id,
+        )
+    ).one()
     plan = active_plan(db)
-    reasons = stale_reasons(published.consumed, CurrentCellInputs(
-        spec_version_id=spec.id, spec_version=spec.version, method=spec.method,
-        run_data_revision=db.scalar(select(Run.data_revision).where(
-            Run.id == run_id, Run.workspace_id == workspace_id,
-        )),
-        catalogue_epoch=read_catalog_epoch(db),
-        plan_registration_id=plan.registration.id if plan else None,
-        plan_digest=plan.registration.plan_digest if plan else None,
-    ))
+    reasons = stale_reasons(
+        published.consumed,
+        CurrentCellInputs(
+            spec_version_id=spec.id,
+            spec_version=spec.version,
+            method=spec.method,
+            run_data_revision=db.scalar(
+                select(Run.data_revision).where(
+                    Run.id == run_id,
+                    Run.workspace_id == workspace_id,
+                )
+            ),
+            catalogue_epoch=read_catalog_epoch(db),
+            plan_registration_id=plan.registration.id if plan else None,
+            plan_digest=plan.registration.plan_digest if plan else None,
+        ),
+    )
     return {published.analysis_result_id: ResponsePublication(freshness_reasons=reasons)}
 
 
 def read_response_history(
-    db: Session, workspace_id: UUID, experiment_id: UUID, response_id: UUID, run_id: UUID,
-    *, limit: int = 20, offset: int = 0,
+    db: Session,
+    workspace_id: UUID,
+    experiment_id: UUID,
+    response_id: UUID,
+    run_id: UUID,
+    *,
+    limit: int = 20,
+    offset: int = 0,
 ) -> ResponseHistoryPage:
     """Read a bounded page of immutable outcomes without following retained files."""
     check_history_visibility(db, workspace_id, experiment_id, response_id, run_id)
     query = _query(workspace_id, experiment_id, response_id, run_id)
     total = db.execute(select(func.count()).select_from(query.subquery())).scalar_one()
     published = _published(db, workspace_id, response_id, run_id)
-    rows = _bounded_rows(db, query.order_by(
-        Job.enqueue_order.desc(), ResponseJob.id.desc(),
-    ).offset(offset).limit(limit))
-    return _bounded_response(ResponseHistoryPage(
-        experiment_id=experiment_id, response_id=response_id, run_id=run_id,
-        entries=[_entry(row, workspace_id=workspace_id, run_id=run_id, published=published)
-                 for row in rows],
-        total=total, limit=limit, offset=offset,
-    ))
+    rows = _bounded_rows(
+        db,
+        query.order_by(
+            Job.enqueue_order.desc(),
+            ResponseJob.id.desc(),
+        )
+        .offset(offset)
+        .limit(limit),
+    )
+    return _bounded_response(
+        ResponseHistoryPage(
+            experiment_id=experiment_id,
+            response_id=response_id,
+            run_id=run_id,
+            entries=[
+                _entry(row, workspace_id=workspace_id, run_id=run_id, published=published)
+                for row in rows
+            ],
+            total=total,
+            limit=limit,
+            offset=offset,
+        )
+    )
 
 
 def _changes(before: JsonValue, after: JsonValue, path: str) -> list[ResponseFieldChange]:
@@ -293,31 +460,52 @@ def _changes(before: JsonValue, after: JsonValue, path: str) -> list[ResponseFie
 
 
 def compare_response_history(
-    before: ResponseHistoryEntry, after: ResponseHistoryEntry,
-    *, experiment_id: UUID, response_id: UUID, run_id: UUID,
+    before: ResponseHistoryEntry,
+    after: ResponseHistoryEntry,
+    *,
+    experiment_id: UUID,
+    response_id: UUID,
+    run_id: UUID,
 ) -> ResponseHistoryDiff:
     """Compare exact science, preserving origins while separating execution/build identities."""
     sciences = [entry.science.model_dump(mode="json") for entry in (before, after)]
     for science in sciences:
-        science["scalar"] = {key: value for key, value in science["scalar"].items()
-                             if key not in SCALAR_METADATA_FIELDS}
+        science["scalar"] = {
+            key: value
+            for key, value in science["scalar"].items()
+            if key not in SCALAR_METADATA_FIELDS
+        }
     scientific_changes = _changes(sciences[0], sciences[1], "/science")
-    metadata_changes = (
-        _changes(before.dependencies.model_dump(mode="json"),
-                 after.dependencies.model_dump(mode="json"), "/dependencies")
-        + _changes(before.metadata.model_dump(mode="json"),
-                   after.metadata.model_dump(mode="json"), "/metadata")
+    metadata_changes = _changes(
+        before.dependencies.model_dump(mode="json"),
+        after.dependencies.model_dump(mode="json"),
+        "/dependencies",
+    ) + _changes(
+        before.metadata.model_dump(mode="json"), after.metadata.model_dump(mode="json"), "/metadata"
     )
-    return _bounded_response(ResponseHistoryDiff(
-        experiment_id=experiment_id, response_id=response_id, run_id=run_id,
-        before=before, after=after, scientific_changed=bool(scientific_changes),
-        scientific_changes=scientific_changes, metadata_changes=metadata_changes,
-    ))
+    return _bounded_response(
+        ResponseHistoryDiff(
+            experiment_id=experiment_id,
+            response_id=response_id,
+            run_id=run_id,
+            before=before,
+            after=after,
+            scientific_changed=bool(scientific_changes),
+            scientific_changes=scientific_changes,
+            metadata_changes=metadata_changes,
+        )
+    )
 
 
 def read_response_diff(
-    db: Session, workspace_id: UUID, experiment_id: UUID, response_id: UUID, run_id: UUID,
-    *, from_execution_id: UUID, to_execution_id: UUID,
+    db: Session,
+    workspace_id: UUID,
+    experiment_id: UUID,
+    response_id: UUID,
+    run_id: UUID,
+    *,
+    from_execution_id: UUID,
+    to_execution_id: UUID,
 ) -> ResponseHistoryDiff:
     """Resolve both immutable executions in the exact scoped lineage before comparing them."""
     check_history_visibility(db, workspace_id, experiment_id, response_id, run_id)
@@ -330,11 +518,15 @@ def read_response_diff(
         raise workspace_not_found()
     published = _published(db, workspace_id, response_id, run_id)
     entries = {
-        row.analysis_run_id: _entry(row, workspace_id=workspace_id, run_id=run_id,
-                                   published=published)
+        row.analysis_run_id: _entry(
+            row, workspace_id=workspace_id, run_id=run_id, published=published
+        )
         for row in _bounded_rows(db, query)
     }
     return compare_response_history(
-        entries[from_execution_id], entries[to_execution_id],
-        experiment_id=experiment_id, response_id=response_id, run_id=run_id,
+        entries[from_execution_id],
+        entries[to_execution_id],
+        experiment_id=experiment_id,
+        response_id=response_id,
+        run_id=run_id,
     )

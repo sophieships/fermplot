@@ -12,10 +12,12 @@ from app.schemas.browser_errors import BrowserErrorReport
 logger = logging.getLogger(__name__)
 
 _TOO_LARGE = "browser_error_report_too_large"
-router = APIRouter(route_class=no_store_route(
-    "invalid_browser_error_report",
-    max_body=BodyLimit(4096, _TOO_LARGE),
-))
+router = APIRouter(
+    route_class=no_store_route(
+        "invalid_browser_error_report",
+        max_body=BodyLimit(4096, _TOO_LARGE),
+    )
+)
 
 
 @router.post(
@@ -29,6 +31,9 @@ def report_browser_error(request: Request, report: BrowserErrorReport) -> Respon
     """Record the error kind, page template and available failed-call metadata."""
     logger.warning(
         "Browser error kind=%s route=%s http_status=%s failed_request_id=%s",
-        report.kind, report.route, report.http_status, report.failed_request_id,
+        report.kind,
+        report.route,
+        report.http_status,
+        report.failed_request_id,
     )
     return Response(status_code=status.HTTP_204_NO_CONTENT)

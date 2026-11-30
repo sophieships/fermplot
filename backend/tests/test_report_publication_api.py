@@ -9,6 +9,7 @@ from sqlalchemy import delete, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.digests import payload_digest
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
 from app.models.domain import (
     Board,
@@ -26,11 +27,16 @@ from app.models.domain import (
 )
 from app.schemas.auth import Principal
 from app.schemas.report_publication import PublicationManifest, manifest_digest
-from app.core.digests import payload_digest
 from app.services.run_data_revisions import bump_run_data_revisions
-
-from tests.artifact_fixtures import _archive_artifact, _kpi_spec, _markdown_spec, _table_spec, _timeseries_spec
-from tests.artifact_fixtures import series_study as series_study, artifact_study as artifact_study
+from tests.artifact_fixtures import (
+    _archive_artifact,
+    _kpi_spec,
+    _markdown_spec,
+    _table_spec,
+    _timeseries_spec,
+)
+from tests.artifact_fixtures import artifact_study as artifact_study
+from tests.artifact_fixtures import series_study as series_study
 from tests.report_publication_fixtures import (
     ACKNOWLEDGED,
     BOARD,
@@ -40,6 +46,8 @@ from tests.report_publication_fixtures import (
     _place,
     _publish,
     _published,
+)
+from tests.report_publication_fixtures import (
     study as study,
 )
 
@@ -332,9 +340,7 @@ def test_an_empty_series_item_or_a_kpi_without_a_result_blocks_publication(study
     assert refused.status_code == 409, refused.text
     assert refused.json()["detail"] == {"code": "publication_item_empty", "item_key": "kpi"}
 
-    chart, chart_head = _artifact(
-        study, _timeseries_spec(study, run_ids=[str(study.run_ids[1])])
-    )
+    chart, chart_head = _artifact(study, _timeseries_spec(study, run_ids=[str(study.run_ids[1])]))
     assert chart_head["payload"]["retained_point_count"] == 0
     _place(study, [_pin("chart", chart, chart_head)])
     refused = _publish(study, [_pin("chart", chart, chart_head)])
@@ -387,8 +393,13 @@ def test_a_citation_must_name_the_evidence_the_edition_pins(study):
     narrative, narrative_head = _artifact(study, _markdown_spec(chart_head["id"]))
     cited = {"evidence_item_key": "chart", "materialization_id": chart_head["id"]}
 
-    _place(study, [_pin("chart", chart, chart_head),
-                   _pin("narrative", narrative, narrative_head, citations=[cited])])
+    _place(
+        study,
+        [
+            _pin("chart", chart, chart_head),
+            _pin("narrative", narrative, narrative_head, citations=[cited]),
+        ],
+    )
     unacknowledged = _publish(
         study, [_pin("chart", chart, chart_head), _pin("narrative", narrative, narrative_head)]
     )
@@ -405,8 +416,13 @@ def test_a_citation_must_name_the_evidence_the_edition_pins(study):
     )
     assert versioned.status_code == 200, versioned.text
     newer = study.client.get(f"/api/artifacts/{chart['id']}").json()
-    _place(study, [_pin("chart", chart, newer["head_materialization"]),
-                   _pin("narrative", narrative, narrative_head, citations=[cited])])
+    _place(
+        study,
+        [
+            _pin("chart", chart, newer["head_materialization"]),
+            _pin("narrative", narrative, narrative_head, citations=[cited]),
+        ],
+    )
     moved = _publish(
         study,
         [
@@ -499,7 +515,10 @@ def test_publication_uses_board_order_and_caption_with_exact_current_pins(study)
     manifest = _detail(study, answer.json()["result"]["id"])["manifest"]
     assert manifest["title"] == "Board title"
     assert [item["item_key"] for item in manifest["items"]] == [
-        "chart", "table", "kpi", "narrative",
+        "chart",
+        "table",
+        "kpi",
+        "narrative",
     ]
     assert manifest["items"][0]["caption"] == "Titer over time"
     missing = _publish(study, items[:1])
@@ -508,8 +527,10 @@ def test_publication_uses_board_order_and_caption_with_exact_current_pins(study)
     chart_id = items[0]["artifact_id"]
     changed = study.client.post(
         f"/api/artifacts/{chart_id}/versions",
-        headers={"Idempotency-Key": str(uuid4()),
-                 "If-Match": study.client.get(f"/api/artifacts/{chart_id}").headers["ETag"]},
+        headers={
+            "Idempotency-Key": str(uuid4()),
+            "If-Match": study.client.get(f"/api/artifacts/{chart_id}").headers["ETag"],
+        },
         json={"spec": _timeseries_spec(study, point_budget=4)},
     )
     assert changed.status_code == 200, changed.text
@@ -539,15 +560,24 @@ def test_board_edit_between_visibility_read_and_publish_conflicts(study, monkeyp
     refused = _publish(study, items, if_match=reviewed_etag)
     assert refused.status_code == 412, refused.text
     assert refused.json()["detail"] == {
-        "code": "precondition_failed", "current_record_revision": "4",
+        "code": "precondition_failed",
+        "current_record_revision": "4",
         "etag": f'"board:{BOARD}:4"',
     }
     assert _counts(study.engine) == (0, 0, 0)
     with Session(study.engine) as db:
-        assert db.scalar(text("SELECT count(*) FROM command_receipts "
-                              "WHERE operation = 'reports.publish'")) == 0
-        assert db.scalar(text("SELECT count(*) FROM audit_logs "
-                              "WHERE target_type = 'report_publication'")) == 0
+        assert (
+            db.scalar(
+                text("SELECT count(*) FROM command_receipts WHERE operation = 'reports.publish'")
+            )
+            == 0
+        )
+        assert (
+            db.scalar(
+                text("SELECT count(*) FROM audit_logs WHERE target_type = 'report_publication'")
+            )
+            == 0
+        )
 
 
 @pytest.mark.parametrize("state", ["grid", "archived", "foreign", "absent"])
@@ -564,21 +594,33 @@ def test_publication_requires_a_visible_active_document_board(study, state):
         etag = study.client.get(f"/api/boards/{BOARD}").headers["ETag"]
     elif state == "foreign":
         from app.db.seeds.workspaces import COMPANY_HISTORY_ID
+
         with Session(study.engine) as db:
-            foreign = Board(id=uuid4(), workspace_id=COMPANY_HISTORY_ID,
-                            title="Hidden", mode="document", state="active",
-                            record_revision=1, item_count=0,
-                            principal_id=DEVELOPER_USER_ID, principal_type="user",
-                            actor_name="Developer", credential_kind="development")
+            foreign = Board(
+                id=uuid4(),
+                workspace_id=COMPANY_HISTORY_ID,
+                title="Hidden",
+                mode="document",
+                state="active",
+                record_revision=1,
+                item_count=0,
+                principal_id=DEVELOPER_USER_ID,
+                principal_type="user",
+                actor_name="Developer",
+                credential_kind="development",
+            )
             db.add(foreign)
             db.commit()
             board_id = foreign.id
     elif state == "absent":
         board_id = uuid4()
     refused = _publish(study, items, board=board_id, if_match=etag)
-    expected = {"grid": (409, "publication_board_not_document"),
-                "archived": (409, "board_archived"),
-                "foreign": (404, "not_found"), "absent": (404, "not_found")}
+    expected = {
+        "grid": (409, "publication_board_not_document"),
+        "archived": (409, "board_archived"),
+        "foreign": (404, "not_found"),
+        "absent": (404, "not_found"),
+    }
     status, code = expected[state]
     assert refused.status_code == status, refused.text
     assert refused.json()["detail"] == {"code": code}
@@ -607,10 +649,12 @@ def test_viewer_can_read_but_cannot_publish_an_edition(study):
     identity = _published(study, items).json()["result"]["id"]
     human = study.actor
     with Session(study.engine) as db:
-        membership = db.scalar(select(WorkspaceMembership).where(
-            WorkspaceMembership.user_id == human.id,
-            WorkspaceMembership.workspace_id == DEVELOPMENT_SANDBOX_ID,
-        ))
+        membership = db.scalar(
+            select(WorkspaceMembership).where(
+                WorkspaceMembership.user_id == human.id,
+                WorkspaceMembership.workspace_id == DEVELOPMENT_SANDBOX_ID,
+            )
+        )
         membership.role_id = db.query(Role.id).filter_by(name="viewer").scalar()
         db.commit()
     assert study.client.get("/api/report-publications").status_code == 200
@@ -628,10 +672,12 @@ def test_revoked_membership_after_route_authorization_prevents_publication(study
 
     def revoke_then_execute(*args, **kwargs):
         with Session(study.engine) as db:
-            membership = db.scalar(select(WorkspaceMembership).where(
-                WorkspaceMembership.user_id == DEVELOPER_USER_ID,
-                WorkspaceMembership.workspace_id == DEVELOPMENT_SANDBOX_ID,
-            ))
+            membership = db.scalar(
+                select(WorkspaceMembership).where(
+                    WorkspaceMembership.user_id == DEVELOPER_USER_ID,
+                    WorkspaceMembership.workspace_id == DEVELOPMENT_SANDBOX_ID,
+                )
+            )
             membership.is_active = False
             db.commit()
         return original(*args, **kwargs)

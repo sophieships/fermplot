@@ -6,14 +6,13 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 
-from tests.migration_fixtures import _alembic
+from tests.migration_fixtures import _alembic, legacy_execution, stored_response_job
 from tests.migration_fixtures import migrated_engine as migrated_engine
 from tests.migration_fixtures import version_1_chunks as version_1_chunks
 from tests.response_fixtures import _activate_plan, _titer_selection
 from tests.response_fixtures import responses as responses
 from tests.retained_execution_fixtures import prepare, publish
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
-from tests.migration_fixtures import legacy_execution, stored_response_job
 
 pytestmark = pytest.mark.integration
 
@@ -41,15 +40,21 @@ def _stored(engine):
     with engine.connect() as connection:
         return (
             connection.execute(text("SELECT to_regclass('public.derived_metrics')")).scalar(),
-            connection.execute(text(
-                "SELECT count(*) FROM pg_proc WHERE proname LIKE 'fermplot_check_derived_metric%' "
-                "OR proname = 'fermplot_check_analysis_inputs'"
-            )).scalar_one(),
-            set(connection.execute(text(
-                "SELECT column_name FROM information_schema.columns "
-                "WHERE table_name = 'analysis_runs' AND column_name IN "
-                "('input_measurement_ids', 'uploaded_file_id', 'selected_variables')"
-            )).scalars()),
+            connection.execute(
+                text(
+                    "SELECT count(*) FROM pg_proc WHERE proname LIKE 'fermplot_check_derived_metric%' "
+                    "OR proname = 'fermplot_check_analysis_inputs'"
+                )
+            ).scalar_one(),
+            set(
+                connection.execute(
+                    text(
+                        "SELECT column_name FROM information_schema.columns "
+                        "WHERE table_name = 'analysis_runs' AND column_name IN "
+                        "('input_measurement_ids', 'uploaded_file_id', 'selected_variables')"
+                    )
+                ).scalars()
+            ),
             set(connection.execute(text("SELECT id, analysis_type FROM analysis_runs")).all()),
             set(connection.execute(text("SELECT id, result_type FROM analysis_results")).all()),
             set(connection.execute(text("SELECT target_type FROM audit_logs")).scalars()),
@@ -114,20 +119,30 @@ def test_a_response_job_naming_a_legacy_run_blocks_the_upgrade(
     with migrated_engine.begin() as connection:
         legacy = _legacy_run(connection, run_id)
         job_id = stored_response_job(
-            connection, version_id=selection["spec_version_ids"][0], run_id=run_id,
-            admission_order=1, state="succeeded", attempts=1, revision=2, result=legacy,
+            connection,
+            version_id=selection["spec_version_ids"][0],
+            run_id=run_id,
+            admission_order=1,
+            state="succeeded",
+            attempts=1,
+            revision=2,
+            result=legacy,
         )
 
     blocked = _alembic(guarded_database, "upgrade", "head")
     assert blocked.returncode != 0
     assert "legacy analysis rows are still referenced: response_jobs=1" in blocked.stderr
     with migrated_engine.connect() as connection:
-        assert connection.execute(
-            text("SELECT version_num FROM alembic_version")
-        ).scalar_one() == PREVIOUS_REVISION
-        assert connection.execute(
-            text("SELECT count(*) FROM analysis_runs WHERE id = :id"), {"id": legacy[0]}
-        ).scalar_one() == 1
+        assert (
+            connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
+            == PREVIOUS_REVISION
+        )
+        assert (
+            connection.execute(
+                text("SELECT count(*) FROM analysis_runs WHERE id = :id"), {"id": legacy[0]}
+            ).scalar_one()
+            == 1
+        )
 
     with migrated_engine.begin() as connection:
         connection.execute(text("DELETE FROM response_jobs WHERE id = :id"), {"id": job_id})

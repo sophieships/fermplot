@@ -79,9 +79,9 @@ def test_series_query_returns_the_instants_of_the_curated_rows(client, projected
 
     assert response.status_code == 200, response.text
     [series] = response.json()["series"]
-    assert [
-        stamp.replace("Z", "+00:00") for stamp in series["timestamps"]
-    ] == _curated_instants(projected_run)
+    assert [stamp.replace("Z", "+00:00") for stamp in series["timestamps"]] == _curated_instants(
+        projected_run
+    )
 
 
 @pytest.mark.integration
@@ -111,9 +111,7 @@ def test_event_anchor_aligns_a_projected_series(client, projected_run):
 
     assert body["missing_series"] == []
     [series] = body["series"]
-    assert series["times"] == pytest.approx(
-        [hour - 2.0 for hour in HOURS], abs=1e-9
-    )
+    assert series["times"] == pytest.approx([hour - 2.0 for hour in HOURS], abs=1e-9)
 
 
 @pytest.mark.integration

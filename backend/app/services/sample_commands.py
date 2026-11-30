@@ -14,6 +14,8 @@ from app.services.run_commands import locked_run
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.sample_writes import (
     create_assay_result as write_assay_result,
+)
+from app.services.sample_writes import (
     create_sample as write_sample,
 )
 from app.services.scientific_catalog import (
@@ -113,8 +115,10 @@ def _measurement_type(db: Session, code: str) -> MeasurementType:
     metric = db.query(MeasurementType).filter(MeasurementType.code == code).first()
     if metric is None:
         raise Refusal(
-            RefusalKind.INVALID, "unknown_metric",
-            message=f"Unknown measurement type code: {code}", metric=code,
+            RefusalKind.INVALID,
+            "unknown_metric",
+            message=f"Unknown measurement type code: {code}",
+            metric=code,
         )
     return metric
 
@@ -134,12 +138,14 @@ def _unit(
     if unit is None:
         accepted = resolver.accepted_symbols(metric)
         raise Refusal(
-            RefusalKind.INVALID, "unknown_unit",
+            RefusalKind.INVALID,
+            "unknown_unit",
             message=(
                 f"Unknown unit {supplied!r}. Units accepted for {metric.name}: "
                 f"{', '.join(accepted)}"
             ),
-            unit=supplied, accepted_units=accepted,
+            unit=supplied,
+            accepted_units=accepted,
         )
     return unit
 

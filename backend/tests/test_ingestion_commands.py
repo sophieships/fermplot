@@ -310,9 +310,7 @@ def test_concurrent_duplicate_write_replays_the_original_receipt(
             _await_advisory_waiter()
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(
-        ingestion_queue, "active_ingestion_job", hold_until_the_duplicate_waits
-    )
+    monkeypatch.setattr(ingestion_queue, "active_ingestion_job", hold_until_the_duplicate_waits)
     with ThreadPoolExecutor(max_workers=2) as pool:
         pending_first = pool.submit(_post, client, headers, write, target)
         assert inside.wait(10)

@@ -41,8 +41,12 @@ def test_unpaired_families_are_closed_and_the_pairing_holds(guarded_database):
             ).scalar_one()
             rows = {
                 "live": _insert_session(connection, user_id, revoked_at="NULL", reason=None),
-                "revoked": _insert_session(connection, user_id, revoked_at="now()", reason="logout"),
-                "reason_only": _insert_session(connection, user_id, revoked_at="NULL", reason="logout"),
+                "revoked": _insert_session(
+                    connection, user_id, revoked_at="now()", reason="logout"
+                ),
+                "reason_only": _insert_session(
+                    connection, user_id, revoked_at="NULL", reason="logout"
+                ),
                 "time_only": _insert_session(connection, user_id, revoked_at="now()", reason=None),
             }
 
@@ -53,7 +57,9 @@ def test_unpaired_families_are_closed_and_the_pairing_holds(guarded_database):
             stored = {
                 row.id: (row.revoked, row.revoked_reason)
                 for row in connection.execute(
-                    text("SELECT id, revoked_at IS NOT NULL AS revoked, revoked_reason FROM user_sessions")
+                    text(
+                        "SELECT id, revoked_at IS NOT NULL AS revoked, revoked_reason FROM user_sessions"
+                    )
                 )
             }
         assert {name: stored[session_id] for name, session_id in rows.items()} == {

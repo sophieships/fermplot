@@ -55,9 +55,7 @@ def read_channel_cells(
         metric_code: Code of the metric to read.
         unit_fingerprints: Current catalogue fingerprint of each metric's unit evidence.
     """
-    channels = fetch_stored_channels(
-        db, workspace_id, run_ids=[run_id], metric_codes=[metric_code]
-    )
+    channels = fetch_stored_channels(db, workspace_id, run_ids=[run_id], metric_codes=[metric_code])
     if not channels:
         return NO_CELLS
     columns = db.scalars(

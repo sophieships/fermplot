@@ -5,7 +5,7 @@ from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from pydantic import JsonValue
-from sqlalchemy import func, or_, select, null
+from sqlalchemy import func, null, or_, select
 from sqlalchemy.orm import Query, Session
 
 from app.core.authorization import workspace_not_found

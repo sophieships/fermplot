@@ -74,8 +74,13 @@ def _seed_two_runs(engine, *, minutes: int) -> UUID:
                      generate_series(0, :last_minute) AS minute
                 """
             ),
-            {"workspace_id": workspace_id, "type_id": type_id, "older": older_run_id,
-             "newer": newer_run_id, "last_minute": minutes - 1},
+            {
+                "workspace_id": workspace_id,
+                "type_id": type_id,
+                "older": older_run_id,
+                "newer": newer_run_id,
+                "last_minute": minutes - 1,
+            },
         )
         session.commit()
     return older_run_id

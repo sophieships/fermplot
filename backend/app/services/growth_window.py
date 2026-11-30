@@ -126,9 +126,7 @@ def growth_window(time: list[float], biomass: list[float]) -> GrowthWindow:
     starts, ends = starts[qualifies], ends[qualifies]
     slopes = sxy[qualifies] / sxx[qualifies]
     chosen = np.flatnonzero(slopes >= slopes.max() * (1 - SLOPE_TIE_TOLERANCE))[0]
-    return GrowthWindow(
-        float(distinct[starts[chosen]]), float(distinct[ends[chosen]]), nonpositive
-    )
+    return GrowthWindow(float(distinct[starts[chosen]]), float(distinct[ends[chosen]]), nonpositive)
 
 
 def _shortest_doubling_windows(

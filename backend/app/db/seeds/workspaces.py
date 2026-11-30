@@ -82,17 +82,13 @@ PERSONAS_BY_KEY = {persona.key: persona for persona in PERSONAS}
 def membership_id(user_id: UUID, workspace_id: UUID) -> UUID:
     """Return the stable membership ID for a seeded persona and workspace."""
     membership_ids = {
-        (DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID): UUID(
-            "00000000-0000-0000-0000-000000000300"
-        ),
+        (DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID): UUID("00000000-0000-0000-0000-000000000300"),
         (COMPANY_SCIENTIST_USER_ID, COMPANY_HISTORY_ID): UUID(
             "00000000-0000-0000-0000-000000000301"
         ),
         (WORKSPACE_ADMIN_USER_ID, DEVELOPMENT_SANDBOX_ID): UUID(
             "00000000-0000-0000-0000-000000000302"
         ),
-        (WORKSPACE_ADMIN_USER_ID, COMPANY_HISTORY_ID): UUID(
-            "00000000-0000-0000-0000-000000000303"
-        ),
+        (WORKSPACE_ADMIN_USER_ID, COMPANY_HISTORY_ID): UUID("00000000-0000-0000-0000-000000000303"),
     }
     return membership_ids[(user_id, workspace_id)]

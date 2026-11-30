@@ -38,9 +38,9 @@ from app.kernel.database_waits import is_bounded_wait_error
 from app.models.domain import Experiment, Job, PreviewJob
 from app.schemas.auth import Principal
 from app.schemas.catalogue_readiness import PilotCataloguePlan
-from app.schemas.retained_inputs import ScalarSnapshotContext, ScalarSourceEvidence
 from app.schemas.response_input_discovery import ResponseInputStudy
 from app.schemas.response_preview import ResponsePreview, ResponsePreviewRequest
+from app.schemas.retained_inputs import ScalarSnapshotContext, ScalarSourceEvidence
 from app.services.command_receipts import CommandBusyError
 from app.services.initiating_authority import initiating_actor
 from app.services.pilot_catalogue_plans import active_plan, registered_plan
@@ -101,8 +101,16 @@ def _study(db: Session, preview: PreviewJob) -> ResponseInputStudy:
     )
 
 
-def _resolve(control: Engine, claim: JobClaim) -> tuple[
-    Principal, ResponsePreviewRequest, PilotCataloguePlan, UUID, ResponseInputStudy, str, float,
+def _resolve(
+    control: Engine, claim: JobClaim
+) -> tuple[
+    Principal,
+    ResponsePreviewRequest,
+    PilotCataloguePlan,
+    UUID,
+    ResponseInputStudy,
+    str,
+    float,
 ]:
     """Recheck the lease, the caller's deadline, live authority, capability and plan."""
     with Session(control) as db:

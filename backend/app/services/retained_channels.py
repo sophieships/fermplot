@@ -78,9 +78,7 @@ class ChannelInputs:
     def exceeds(self, limit: int) -> bool:
         """Whether there are more than ``limit`` points, counted before any is read."""
         total = self._db.execute(
-            select(func.coalesce(func.sum(MeasurementChannel.point_count), 0)).where(
-                *self._scope
-            )
+            select(func.coalesce(func.sum(MeasurementChannel.point_count), 0)).where(*self._scope)
         ).scalar_one()
         return total > limit
 
@@ -102,7 +100,9 @@ class ChannelInputs:
         return int(points), int(size)
 
     def exclude(
-        self, approval: PilotMetricApproval, unavailable: set[UUID],
+        self,
+        approval: PilotMetricApproval,
+        unavailable: set[UUID],
         log_incompatible: tuple[UUID, ...] = (),
     ) -> None:
         """Read the points and choose each one's primary resolver exclusion.

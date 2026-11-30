@@ -26,9 +26,7 @@ from app.services.command_receipts import CommandRequest
 from app.services.starter_templates import named_template, template_catalogue
 from app.services.template_instantiation import instantiate_template, preview_template
 
-router = APIRouter(
-    route_class=no_store_route("invalid_template_request")
-)
+router = APIRouter(route_class=no_store_route("invalid_template_request"))
 
 
 @router.get(
@@ -103,7 +101,11 @@ def post_template_instantiate(
         body=body.model_dump(mode="json"),
     )
     outcome = run_prepared_command(
-        request, db, actor, command, slot,
+        request,
+        db,
+        actor,
+        command,
+        slot,
         prepare=lambda: prepare_template(actor, template, body.bindings),
         handler=lambda context, prepared: instantiate_template(
             db, context, prepared, body.bindings
@@ -113,6 +115,9 @@ def post_template_instantiate(
         capability="artifacts",
     )
     return versioned_command_response(
-        response, outcome, BoardReceiptRead, BoardResultRead,
+        response,
+        outcome,
+        BoardReceiptRead,
+        BoardResultRead,
         location=f"/api/boards/{outcome.receipt.result_id}",
     )

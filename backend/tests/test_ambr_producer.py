@@ -204,9 +204,7 @@ def test_non_finite_and_blank_values_are_conditions_without_a_number(ambr_statio
 
 
 @pytest.mark.parametrize("token", ["abc", "inf", "nan", "1e999", " 1.5", "0x10", "٥٠", "1e٣"])
-def test_a_value_that_is_no_number_or_known_condition_refuses_the_import(
-    ambr_station_zip, token
-):
+def test_a_value_that_is_no_number_or_known_condition_refuses_the_import(ambr_station_zip, token):
     result = _do_records(
         ambr_station_zip,
         "2020-02-26T02:18:00.0000000,1",
@@ -308,9 +306,7 @@ def test_only_the_ambr_timestamp_policy_is_current_for_the_ambr_parser(ambr_stat
     interpretation = plan_interpretation(ambr_station_zip(), "UTC", ["pH (pH)"])
     foreign_policy = replace(interpretation, timestamp_policy="strict_iso8601_v1")
 
-    result = record_producer(None, interpretation, None, None).parse_to_raw(
-        str(ambr_station_zip())
-    )
+    result = record_producer(None, interpretation, None, None).parse_to_raw(str(ambr_station_zip()))
 
     assert is_current(interpretation)
     assert not is_current(foreign_policy)

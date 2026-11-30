@@ -89,7 +89,11 @@ def write_inventory(
 
 
 def restamp_workspace(
-    engine: Engine, workspace_id: UUID, plan: PilotCataloguePlan, *, ctx: AuditContext | None,
+    engine: Engine,
+    workspace_id: UUID,
+    plan: PilotCataloguePlan,
+    *,
+    ctx: AuditContext | None,
     reason: str | None,
 ) -> dict:
     """Restamp superseded evidence one committed run page at a time and total the pages."""
@@ -99,15 +103,23 @@ def restamp_workspace(
     while True:
         with engine.connect() as connection:
             connection = connection.execution_options(
-                isolation_level="REPEATABLE READ", postgresql_readonly=ctx is None,
+                isolation_level="REPEATABLE READ",
+                postgresql_readonly=ctx is None,
             )
             with Session(bind=connection, autoflush=False) as db:
                 with transaction_budget(
-                    db.connection(), timeout_ms=10_000, statement_timeout_ms=5000,
+                    db.connection(),
+                    timeout_ms=10_000,
+                    statement_timeout_ms=5000,
                     lock_timeout_ms=250,
                 ):
                     page = restamp_superseded_evidence(
-                        db, workspace_id, plan, after=after, ctx=ctx, reason=reason,
+                        db,
+                        workspace_id,
+                        plan,
+                        after=after,
+                        ctx=ctx,
+                        reason=reason,
                         deadline=monotonic() + 10,
                     )
                     db.commit()
@@ -137,11 +149,13 @@ def main() -> int:
     mode.add_argument("--dry-run", action="store_true", help="Read-only inventory (default)")
     mode.add_argument("--apply", type=Path, help="One reviewed manifest, at most 1000 observations")
     mode.add_argument(
-        "--restamp-dry-run", action="store_true",
+        "--restamp-dry-run",
+        action="store_true",
         help="Count stale unit evidence that still holds under the current catalog",
     )
     mode.add_argument(
-        "--restamp-apply", action="store_true",
+        "--restamp-apply",
+        action="store_true",
         help="Stamp the current per-metric fingerprint on stale evidence that still holds",
     )
     parser.add_argument("--output", type=Path, help="New directory for the read-only inventory")
@@ -169,9 +183,12 @@ def main() -> int:
         engine = create_engine(database_url)
         try:
             report = restamp_workspace(
-                engine, args.workspace, plan,
+                engine,
+                args.workspace,
+                plan,
                 ctx=AuditContext(actor_name=args.actor.strip(), source="system")
-                if args.restamp_apply else None,
+                if args.restamp_apply
+                else None,
                 reason=args.reason,
             )
         finally:

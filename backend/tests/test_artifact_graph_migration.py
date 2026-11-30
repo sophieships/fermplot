@@ -6,21 +6,25 @@ import pytest
 from sqlalchemy import text
 
 from tests.artifact_graph_fixtures import (
-    Graph,
     _INSERT_ARTIFACT,
     _INSERT_MANIFEST,
     _INSERT_VERSION,
+    Graph,
     _seed_domain,
     _write_graph,
 )
 from tests.migration_fixtures import (
-    _audit_rows,
-    migration_database as migration_database,
-    _alembic,
     DIGEST,
     OTHER_DIGEST,
+    _alembic,
+    _audit_rows,
     _refused,
+)
+from tests.migration_fixtures import (
     migrated_engine as migrated_engine,
+)
+from tests.migration_fixtures import (
+    migration_database as migration_database,
 )
 
 pytestmark = pytest.mark.integration
@@ -51,9 +55,12 @@ def test_artifact_upgrade_preserves_prior_rows_and_admits_its_audit_targets(migr
 
     assert _audit_rows(engine) == original
     with engine.connect() as connection:
-        assert connection.execute(
-            text("SELECT count(*) FROM runs WHERE id = :run_id"), {"run_id": graph.run_id}
-        ).scalar_one() == 1
+        assert (
+            connection.execute(
+                text("SELECT count(*) FROM runs WHERE id = :run_id"), {"run_id": graph.run_id}
+            ).scalar_one()
+            == 1
+        )
     with engine.begin() as connection:
         connection.execute(
             text(
@@ -227,9 +234,7 @@ def test_direct_sql_refuses_mutating_or_deleting_frozen_evidence(migrated_engine
                 "principal_id": graph.principal_id,
             },
         )
-    state, _ = _refused(
-        engine, "DELETE FROM artifacts WHERE id = :id", {"id": childless}
-    )
+    state, _ = _refused(engine, "DELETE FROM artifacts WHERE id = :id", {"id": childless})
     assert state == "23514"
 
     for statement, parameters, constraint in (
@@ -263,10 +268,13 @@ def test_direct_sql_refuses_mutating_or_deleting_frozen_evidence(migrated_engine
     )
     assert state == "23514"
     with engine.connect() as connection:
-        assert connection.execute(
-            text("SELECT payload_hash FROM artifact_materializations WHERE id = :id"),
-            {"id": graph.materialization_id},
-        ).scalar_one() == DIGEST
+        assert (
+            connection.execute(
+                text("SELECT payload_hash FROM artifact_materializations WHERE id = :id"),
+                {"id": graph.materialization_id},
+            ).scalar_one()
+            == DIGEST
+        )
 
 
 def test_direct_sql_refuses_truncating_the_immutable_artifact_tables(migrated_engine):
@@ -284,10 +292,13 @@ def test_direct_sql_refuses_truncating_the_immutable_artifact_tables(migrated_en
         assert state == "23514", table
 
     with engine.begin() as connection:
-        assert connection.execute(
-            text("SELECT count(*) FROM artifact_materializations WHERE id = :id"),
-            {"id": graph.materialization_id},
-        ).scalar_one() == 1
+        assert (
+            connection.execute(
+                text("SELECT count(*) FROM artifact_materializations WHERE id = :id"),
+                {"id": graph.materialization_id},
+            ).scalar_one()
+            == 1
+        )
 
 
 def test_direct_sql_refuses_an_edge_a_published_manifest_never_declared(migrated_engine):
@@ -300,8 +311,7 @@ def test_direct_sql_refuses_an_edge_a_published_manifest_never_declared(migrated
     with engine.begin() as connection:
         connection.execute(
             text(
-                "INSERT INTO runs (id, workspace_id, name)"
-                " VALUES (:id, :workspace_id, 'Late run')"
+                "INSERT INTO runs (id, workspace_id, name) VALUES (:id, :workspace_id, 'Late run')"
             ),
             {"id": other_run, "workspace_id": graph.workspace_id},
         )
@@ -320,10 +330,13 @@ def test_direct_sql_refuses_an_edge_a_published_manifest_never_declared(migrated
         )
         assert state == expected_state, ordinal
     with engine.connect() as connection:
-        assert connection.execute(
-            text("SELECT count(*) FROM artifact_dependencies WHERE manifest_id = :id"),
-            {"id": graph.manifest_id},
-        ).scalar_one() == 2
+        assert (
+            connection.execute(
+                text("SELECT count(*) FROM artifact_dependencies WHERE manifest_id = :id"),
+                {"id": graph.manifest_id},
+            ).scalar_one()
+            == 2
+        )
 
 
 def test_direct_sql_refuses_an_edge_carrying_an_identity_its_kind_never_pins(migrated_engine):
@@ -430,9 +443,12 @@ def test_direct_sql_refuses_changing_an_upload_a_saved_artifact_pinned(migrated_
         assert state == "23514", statement
 
     with engine.connect() as connection:
-        assert connection.execute(
-            text("SELECT checksum FROM data_sources WHERE id = :id"), {"id": source_id}
-        ).scalar_one() == DIGEST
+        assert (
+            connection.execute(
+                text("SELECT checksum FROM data_sources WHERE id = :id"), {"id": source_id}
+            ).scalar_one()
+            == DIGEST
+        )
 
 
 def test_downgrading_a_populated_artifact_graph_is_refused_upfront(migration_database):
@@ -453,9 +469,10 @@ def test_downgrading_a_populated_artifact_graph_is_refused_upfront(migration_dat
     assert audited.returncode != 0
     assert "restore a verified backup" in audited.stderr, audited.stderr
     with engine.connect() as connection:
-        assert connection.execute(
-            text("SELECT to_regclass('public.artifacts')")
-        ).scalar_one() is not None
+        assert (
+            connection.execute(text("SELECT to_regclass('public.artifacts')")).scalar_one()
+            is not None
+        )
 
     with engine.begin() as connection:
         connection.execute(
@@ -466,10 +483,13 @@ def test_downgrading_a_populated_artifact_graph_is_refused_upfront(migration_dat
     assert populated.returncode != 0
     assert "restore a verified backup" in populated.stderr, populated.stderr
     with engine.connect() as connection:
-        assert connection.execute(
-            text("SELECT count(*) FROM artifact_materializations WHERE id = :id"),
-            {"id": graph.materialization_id},
-        ).scalar_one() == 1
+        assert (
+            connection.execute(
+                text("SELECT count(*) FROM artifact_materializations WHERE id = :id"),
+                {"id": graph.materialization_id},
+            ).scalar_one()
+            == 1
+        )
 
 
 def test_downgrading_an_unused_artifact_graph_removes_every_object(migration_database):
@@ -480,15 +500,21 @@ def test_downgrading_an_unused_artifact_graph_removes_every_object(migration_dat
     assert cleared.returncode == 0, cleared.stderr
     with engine.connect() as connection:
         for table in ("artifacts", "artifact_versions", "artifact_dependencies"):
-            assert connection.execute(
-                text("SELECT to_regclass(:name)"), {"name": f"public.{table}"}
-            ).scalar_one() is None
-        assert connection.execute(
-            text(
-                "SELECT count(*) FROM pg_trigger"
-                " WHERE tgname IN ('trg_artifact_pinned_source_guard',"
-                " 'trg_artifact_pinned_upload_guard')"
+            assert (
+                connection.execute(
+                    text("SELECT to_regclass(:name)"), {"name": f"public.{table}"}
+                ).scalar_one()
+                is None
             )
-        ).scalar_one() == 0
+        assert (
+            connection.execute(
+                text(
+                    "SELECT count(*) FROM pg_trigger"
+                    " WHERE tgname IN ('trg_artifact_pinned_source_guard',"
+                    " 'trg_artifact_pinned_upload_guard')"
+                )
+            ).scalar_one()
+            == 0
+        )
     restored = _alembic(target, "upgrade", "head")
     assert restored.returncode == 0, restored.stderr

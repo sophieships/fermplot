@@ -9,10 +9,19 @@ from sqlalchemy.exc import DBAPIError
 
 from app.db.database import SessionLocal
 from app.db.scientific_readiness import write_inventory
-from app.models.domain import AuditLog, DataSource, IngestionJob, UploadedFile, MetricMapping, Run, Unit
+from app.models.domain import (
+    AuditLog,
+    DataSource,
+    IngestionJob,
+    MetricMapping,
+    Run,
+    Unit,
+    UploadedFile,
+)
 from app.services.scientific_readiness import ReadinessInventory, readiness_digest
+from tests.scientific_readiness_fixtures import API_KEY, _apply, _batch, _channel, _override
+from tests.scientific_readiness_fixtures import historical as historical
 from tests.unit_resolution_support import glucose_plan, ingest, run_data_admission
-from tests.scientific_readiness_fixtures import API_KEY, _apply, _batch, _channel, _override, historical as historical
 
 pytestmark = pytest.mark.integration
 
@@ -33,7 +42,8 @@ def test_inventory_reconciles_and_contains_without_rewriting_values(historical, 
         before = db.get(Run, run_id).data_revision
         batch = _batch(db, historical)
         assert {row.row_index: (row.status, row.action) for row in batch.observations} == {
-            0: ("safe", "admit"), 1: ("safe", "admit"),
+            0: ("safe", "admit"),
+            1: ("safe", "admit"),
         }
         assert {row.source_state for row in batch.observations} == {"verified"}
         output = tmp_path / "inventory"
@@ -41,7 +51,9 @@ def test_inventory_reconciles_and_contains_without_rewriting_values(historical, 
         assert report["counts"]["measurement.total"] == 2
         assert report["counts"]["measurement.safe"] == 2
         assert db.get(Run, run_id).data_revision == before
-        payload = next(path for path in output.glob("*.json") if path.name != "inventory.json").read_text()
+        payload = next(
+            path for path in output.glob("*.json") if path.name != "inventory.json"
+        ).read_text()
         assert "value" not in payload and "file_path" not in payload
         result = _apply(db, batch, plan)
         db.commit()
@@ -79,7 +91,9 @@ def test_apply_rejects_stale_evidence_atomically(historical, monkeypatch, change
                     writer.commit()
                 fence(session, expected)
 
-            monkeypatch.setattr(scientific_readiness, "fence_catalog_epoch", concurrent_catalogue_write)
+            monkeypatch.setattr(
+                scientific_readiness, "fence_catalog_epoch", concurrent_catalogue_write
+            )
         before_apply = db.get(Run, run_id).data_revision
         with pytest.raises((ValueError, RuntimeError)):
             _apply(db, batch, plan, repair=change == "epoch")
@@ -102,9 +116,12 @@ def test_apply_whose_audit_fails_commits_nothing(historical, rejecting_audit, mo
         db.rollback()
         assert _channel(db, run_id).unit_review is None
         assert db.get(Run, run_id).data_revision == before_apply
-        assert db.scalar(
-            select(func.count()).select_from(AuditLog).where(AuditLog.target_id == str(run_id))
-        ) == 0
+        assert (
+            db.scalar(
+                select(func.count()).select_from(AuditLog).where(AuditLog.target_id == str(run_id))
+            )
+            == 0
+        )
 
 
 def test_an_apply_past_its_deadline_commits_nothing(historical):
@@ -203,7 +220,9 @@ def test_an_unconfirmed_mapping_is_repaired_by_reprocess_not_admitted_by_review(
         db.commit()
         row = next(row for row in _batch(db, historical).observations if row.row_index == 0)
         assert (row.status, row.action, row.reason) == (
-            "repairable", "reprocess", "verified_source_reprocess_required",
+            "repairable",
+            "reprocess",
+            "verified_source_reprocess_required",
         )
 
 
@@ -289,12 +308,24 @@ def test_a_malformed_manifest_is_refused(historical, monkeypatch, tmp_path, chan
     (tmp_path / "plan.json").write_text(plan.model_dump_json())
     (tmp_path / "manifest.json").write_text(json.dumps(manifest))
     monkeypatch.setenv("MIGRATION_DATABASE_URL", engine.url.render_as_string(hide_password=False))
-    monkeypatch.setattr("sys.argv", [
-        "scientific_readiness", "--workspace", str(workspace_id),
-        "--plan", str(tmp_path / "plan.json"), "--apply", str(tmp_path / "manifest.json"),
-        "--expected-digest", readiness_digest(manifest), "--actor", "Readiness test",
-        "--reason", "Reviewed synthetic evidence",
-    ])
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "scientific_readiness",
+            "--workspace",
+            str(workspace_id),
+            "--plan",
+            str(tmp_path / "plan.json"),
+            "--apply",
+            str(tmp_path / "manifest.json"),
+            "--expected-digest",
+            readiness_digest(manifest),
+            "--actor",
+            "Readiness test",
+            "--reason",
+            "Reviewed synthetic evidence",
+        ],
+    )
     with pytest.raises(ValidationError, match=refusal):
         main()
     with SessionLocal() as db:

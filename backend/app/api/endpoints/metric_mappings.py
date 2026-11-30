@@ -180,7 +180,11 @@ def update_metric_mapping(
 ) -> MetricMappingRead:
     """Update a persisted mapping to existing metric/unit identities."""
     return _mapping_command(
-        request, response, db, actor, key,
+        request,
+        response,
+        db,
+        actor,
+        key,
         operation="metric_mapping.update",
         mapping_id=mapping_id,
         body=command_body(payload),
@@ -206,7 +210,11 @@ def confirm_metric_mapping(
     """Confirm a mapping so data-source reprocess preserves it."""
     note = payload.note if payload else None
     return _mapping_command(
-        request, response, db, actor, key,
+        request,
+        response,
+        db,
+        actor,
+        key,
         operation="metric_mapping.confirm",
         mapping_id=mapping_id,
         body={"note": note},

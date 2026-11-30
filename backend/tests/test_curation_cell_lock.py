@@ -85,9 +85,7 @@ def test_an_edit_waits_for_another_correction_of_its_source_and_reads_its_value(
                 second.commit()
                 return action.before_state
 
-            before_state = barrier.step(
-                "second", "edit-after-the-first-commits", edit_and_commit
-            )
+            before_state = barrier.step("second", "edit-after-the-first-commits", edit_and_commit)
 
         assert outcomes == ["LockNotAvailable"]
         assert [snapshot["value_numeric"] for snapshot in before_state["measurements"]] == [14.0]

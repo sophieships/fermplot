@@ -4,9 +4,9 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from time import monotonic
 
+import pytest
 from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import Session
-import pytest
 
 from app.api import upload_commands
 from app.api.endpoints import upload
@@ -15,7 +15,6 @@ from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.kernel.wire import RECEIPT_ID_HEADER
 from app.models.domain import AuditLog, CommandReceipt
 from app.services.command_receipts import advisory_lock_key
-
 from tests.database_synchronization import wait_for_advisory_lock_waiter
 from tests.planning_fixtures import planning as planning
 from tests.unit_resolution_support import keyed
@@ -30,6 +29,8 @@ from tests.upload_fixtures import (
     _row_counts,
     _stored_files,
     _upload_capacity,
+)
+from tests.upload_fixtures import (
     uploads as uploads,
 )
 

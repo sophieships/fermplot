@@ -155,9 +155,9 @@ def test_sql_cannot_discard_charges_or_cross_workspace_blob_references(retained_
             savepoint.rollback()
     with pytest.raises(IntegrityError, match="reservation transition"):
         with db.begin_nested():
-            db.execute(text(
-                "UPDATE scientific_storage_reservations SET remaining_bytes=remaining_bytes+1"
-            ))
+            db.execute(
+                text("UPDATE scientific_storage_reservations SET remaining_bytes=remaining_bytes+1")
+            )
     foreign = Workspace(id=uuid4(), slug=str(uuid4()), name="Foreign retained workspace")
     db.add(foreign)
     db.flush()

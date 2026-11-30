@@ -6,8 +6,8 @@ from pathlib import Path
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
-from app.schemas.artifacts import ArtifactPayload
 from app.core.digests import ARTIFACT_V1, canonical_object, payload_digest
+from app.schemas.artifacts import ArtifactPayload
 
 FIXTURES = (
     Path(__file__).resolve().parents[2] / "docs" / "contracts" / "fixtures" / "artifact-payloads"

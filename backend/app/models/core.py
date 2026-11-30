@@ -1,12 +1,11 @@
 """Catalogue, identity, observation and ingestion models sharing the FermPlot metadata registry."""
 
 import uuid
-from datetime import datetime
-from typing import Any, Literal
-
 from collections.abc import Iterable, Mapping, Sequence
+from datetime import datetime
 from enum import StrEnum
 from fractions import Fraction
+from typing import Any, Literal
 
 from sqlalchemy import (
     BigInteger,
@@ -31,22 +30,22 @@ from sqlalchemy.ext.hybrid import hybrid_method
 from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
 from sqlalchemy.sql import text
 
-from app.models.base import Base
-from app.models.source_profiles import (
-    CHANNEL_IGNORE_REASONS,
-    LAYOUT_FINGERPRINT_CHECK,
-    ChannelIgnoreReason,
-)
-from app.core.exact_ratio import ratio_from_columns, ratio_to_columns
 from app.core.attempt_policies import ingestion_attempt_ceiling
+from app.core.exact_ratio import ratio_from_columns, ratio_to_columns
 from app.core.ingestion_status import INGESTION_JOB, UPLOADED_FILE
-from app.core.state_machine import guard_state_column
 from app.core.quality import ValidationFlag, validate_quality_value, validate_validation_flags
 from app.core.run_event_limits import (
     EVENT_TS_RAW_MAX,
     EVENT_TYPE_MAX,
     TIME_SOURCE_MAX,
     TIMEZONE_MAX,
+)
+from app.core.state_machine import guard_state_column
+from app.models.base import Base
+from app.models.source_profiles import (
+    CHANNEL_IGNORE_REASONS,
+    LAYOUT_FINGERPRINT_CHECK,
+    ChannelIgnoreReason,
 )
 
 

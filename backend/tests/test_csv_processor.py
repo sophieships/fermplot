@@ -379,12 +379,14 @@ def test_relative_projection_requires_a_declared_entirely_relative_source(
     origin = datetime(2025, 1, 1, tzinfo=UTC)
     path = tmp_path / "relative.csv"
     path.write_text(
-        "Time (h),OD 600,Timestamp,Temperature (C)\n"
-        "0.5,0.10,2025-01-01T01:00:00Z,30\n"
-        if mixed else "Time (h),OD 600\n0.5,0.10\n"
+        "Time (h),OD 600,Timestamp,Temperature (C)\n0.5,0.10,2025-01-01T01:00:00Z,30\n"
+        if mixed
+        else "Time (h),OD 600\n0.5,0.10\n"
     )
     processor = CSVProcessor(
-        db=None, require_db=False, origin_ts_utc=origin if origin_kind else None,
+        db=None,
+        require_db=False,
+        origin_ts_utc=origin if origin_kind else None,
         origin_kind=origin_kind,
     )
     result = processor.parse_to_raw(str(path))
@@ -404,7 +406,9 @@ def test_relative_projection_uses_elapsed_utc_across_dst(tmp_path):
     path = tmp_path / "relative-dst.csv"
     path.write_text("Time (h),OD 600\n2,0.10\n")
     processor = CSVProcessor(
-        db=None, require_db=False, origin_kind="declared",
+        db=None,
+        require_db=False,
+        origin_kind="declared",
         origin_ts_utc=datetime(2025, 11, 2, 0, 30, tzinfo=ZoneInfo("America/Los_Angeles")),
     )
     result = processor.parse_to_raw(str(path))

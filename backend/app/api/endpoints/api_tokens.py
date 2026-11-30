@@ -19,9 +19,9 @@ from app.core.commands import (
     apply_receipt_headers,
     require_idempotency_key,
 )
-from app.kernel.wire import NO_STORE
 from app.core.rate_limit import AUTH_LIMIT, DATA_LIMIT, limiter
 from app.db.database import get_db
+from app.kernel.wire import NO_STORE
 from app.models.domain import CredentialRevocationReason, DelegatedCredential
 from app.schemas.auth import Principal
 from app.schemas.capabilities import CapabilityName
@@ -44,9 +44,7 @@ from app.services.delegated_credentials import (
     summarize,
 )
 
-router = APIRouter(
-    route_class=no_store_route("invalid_credential_request")
-)
+router = APIRouter(route_class=no_store_route("invalid_credential_request"))
 
 HUMAN_SESSION_REQUIRED_DETAIL = {"code": "human_session_required"}
 MINTING_ROLE = "scientist"
@@ -112,9 +110,7 @@ def get_api_tokens(
     """List the caller's own credentials in the active workspace, with no secret material."""
     response.headers.update(NO_STORE)
     return DelegatedCredentialList(
-        credentials=list_credentials(
-            db, user_id=actor.id, workspace_id=active_workspace(actor).id
-        )
+        credentials=list_credentials(db, user_id=actor.id, workspace_id=active_workspace(actor).id)
     )
 
 
@@ -172,7 +168,9 @@ def post_api_token(
 
     credential = db.get_one(DelegatedCredential, outcome.receipt.result_id)
     apply_receipt_headers(
-        response, outcome.receipt, replayed=outcome.replayed,
+        response,
+        outcome.receipt,
+        replayed=outcome.replayed,
         location=f"/api/api-tokens/{credential.id}",
     )
     return DelegatedCredentialCreated(

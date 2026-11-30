@@ -13,24 +13,26 @@ from app.schemas.metrics import MetricCreate, MetricUpdate, QualityRuleConfigLis
 from tests.db_doubles import FakeQuery
 from tests.identity_doubles import matches_criterion
 
-
 BOUNDED = {"display_name": "Bounded metric"}
 
 
 @pytest.mark.parametrize("method,path", [("POST", "/api/metrics"), ("PUT", "/api/metrics/glucose")])
-@pytest.mark.parametrize("body,loc", [
-    *(
-        ({**BOUNDED, field: value}, ["body", field])
-        for field in ("validation_min", "validation_max")
-        for value in (-1e10, -1e9, -999999999.9999999, 999999999.9999999, 1e9, 1e10)
-    ),
-    ({"display_name": "m" * 101}, ["body", "display_name"]),
-    ({**BOUNDED, "sub_metrics": [{"code": "m" * 51}]}, ["body", "sub_metrics", 0, "code"]),
-    (
-        {**BOUNDED, "sub_metrics": [{"code": "glucose", "priority": 2147483648}]},
-        ["body", "sub_metrics", 0, "priority"],
-    ),
-])
+@pytest.mark.parametrize(
+    "body,loc",
+    [
+        *(
+            ({**BOUNDED, field: value}, ["body", field])
+            for field in ("validation_min", "validation_max")
+            for value in (-1e10, -1e9, -999999999.9999999, 999999999.9999999, 1e9, 1e10)
+        ),
+        ({"display_name": "m" * 101}, ["body", "display_name"]),
+        ({**BOUNDED, "sub_metrics": [{"code": "m" * 51}]}, ["body", "sub_metrics", 0, "code"]),
+        (
+            {**BOUNDED, "sub_metrics": [{"code": "glucose", "priority": 2147483648}]},
+            ["body", "sub_metrics", 0, "priority"],
+        ),
+    ],
+)
 def test_metric_column_overflow_returns_422(method, path, body, loc, api_client, principal_factory):
     client = api_client(principal=principal_factory(platform_roles=["admin"]), lifespan=False)
     response = client.request(method, path, json=body)
@@ -141,9 +143,7 @@ class TestMetricsEndpointsWithMocks:
         response = client.post("/api/metrics", json=payload)
 
         assert response.status_code == 422, response.text
-        assert response.json() == {
-            "detail": {"code": "metric_code_too_long", "limit": 50}
-        }
+        assert response.json() == {"detail": {"code": "metric_code_too_long", "limit": 50}}
         db.add.assert_not_called()
         db.commit.assert_not_called()
 
@@ -153,7 +153,7 @@ class TestMetricsEndpointsWithMocks:
         response = client.post("/api/metrics", json={"display_name": "X" + " " * 100})
 
         assert response.status_code == 422, response.text
-        error, = response.json()["detail"]
+        (error,) = response.json()["detail"]
         assert error["loc"] == ["body", "display_name"]
         assert error["type"] == "string_too_long"
         assert error["ctx"] == {"max_length": 100}
@@ -335,6 +335,7 @@ class TestMetricsEndpointsWithMocks:
         assert list(result.resolved) == ["pH"]
         assert result.resolved["pH"].code == "ph_online"
         assert result.unresolved == ["unknown_column"]
+
 
 class TestSubMetricSchemas:
     """Unit tests for sub-metric schema validators."""

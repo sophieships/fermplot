@@ -7,8 +7,6 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from tests.scientific_read_fixtures import establish_scientific_read_fixture
-
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event, insert, select
@@ -21,7 +19,7 @@ from app.models.domain import Measurement, MeasurementType, ProcessPhase, Run, U
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.services.channel_decimation import decimate_series
 from app.services.channel_series import read_channel_series
-
+from tests.scientific_read_fixtures import establish_scientific_read_fixture
 
 CONTRACT_FIXTURE = (
     Path(__file__).resolve().parents[2] / "docs/contracts/fixtures/run-data-bounded-selection.json"
@@ -34,9 +32,7 @@ def _fixture_cases() -> list[dict]:
 
 def _storable_cases() -> list[dict]:
     """Leave out the cases whose values storage refuses; ``test_downsample.py`` runs them."""
-    return [
-        case for case in _fixture_cases() if all(row[2] != "Infinity" for row in case["rows"])
-    ]
+    return [case for case in _fixture_cases() if all(row[2] != "Infinity" for row in case["rows"])]
 
 
 def _actor(workspace_id: UUID = DEVELOPMENT_SANDBOX_ID) -> Principal:
@@ -886,9 +882,7 @@ def test_mixed_unit_populations_are_reduced_and_returned_separately(guarded_data
             item for item in detail.json()["warnings"] if item["code"] == "unit_mismatch"
         )
         assert warning["count"] == 90
-        assert warning["detail"] == [
-            {"metric": "mixed_unit_series", "units": ["1", "g/L", "mM"]}
-        ]
+        assert warning["detail"] == [{"metric": "mixed_unit_series", "units": ["1", "g/L", "mM"]}]
     finally:
         engine.dispose()
 

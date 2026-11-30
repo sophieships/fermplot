@@ -18,14 +18,14 @@ from pydantic import JsonValue
 from sqlalchemy import ColumnElement, Connection, Engine, func, null, or_, select, text
 from sqlalchemy.orm import Session, SessionTransaction
 
-from app.core.clock import clock_time
-from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes, canonical_digest
 from app.core.authorization import (
     active_workspace,
     assert_live_workspace_authority,
     workspace_not_found,
 )
 from app.core.capabilities import require_capability_enabled
+from app.core.clock import clock_time
+from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes, canonical_digest
 from app.core.release import running_release
 from app.db.transaction_budget import transaction_budget
 from app.models.domain import (
@@ -55,8 +55,8 @@ from app.schemas.retained_inputs import (
     RetainedManifestContext,
     RetainedObservation,
     RetainedPlanIdentity,
-    RetainedRateContext,
     RetainedProvenance,
+    RetainedRateContext,
     RetainedScalarResult,
     RetainedSourceReference,
     RetainedWindow,
@@ -68,6 +68,8 @@ from app.schemas.series import AcquisitionRead
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 from app.services.audit_snapshots import AnalysisWarning, AnalysisWarningCode
+from app.services.pilot_catalogue_plans import plan_admission_refusal
+from app.services.retained_channels import ChannelInputs
 from app.services.retained_input_files import (
     MAX_CHUNK_BYTES,
     MAX_CHUNKS,
@@ -76,7 +78,6 @@ from app.services.retained_input_files import (
     retained_relative_key,
     verify_retained_file,
 )
-from app.services.retained_channels import ChannelInputs
 from app.services.retained_reservation import ScalarReservation, retained_bytes
 from app.services.retained_snapshot import (
     MAX_CONTEXT_BYTES,
@@ -97,13 +98,13 @@ from app.services.retained_storage import (
     store_scientific_chunk,
 )
 from app.services.scientific_catalog import (
-    fence_catalog_epoch, read_catalog_epoch, unit_evidence_fingerprints,
+    fence_catalog_epoch,
+    read_catalog_epoch,
+    unit_evidence_fingerprints,
 )
-from app.services.pilot_catalogue_plans import plan_admission_refusal
-from app.services.scientific_rate_units import log_chain_compatible, matching_rate_approval
 from app.services.scientific_methods import (
-    ReasonCode,
     Observation,
+    ReasonCode,
     ResolvedAcquisition,
     ResolvedEventInstant,
     ResolvedInterval,
@@ -112,6 +113,7 @@ from app.services.scientific_methods import (
     evaluate,
     version_digest,
 )
+from app.services.scientific_rate_units import log_chain_compatible, matching_rate_approval
 
 
 class PreparationGuard(Protocol):
@@ -216,8 +218,12 @@ class RetainedPublication:
 
 class _ChunkWriter:
     def __init__(
-        self, bind: Engine, actor: Principal, reservation: ScalarReservation,
-        storage_root: Path, checkpoint: Callable[[], None],
+        self,
+        bind: Engine,
+        actor: Principal,
+        reservation: ScalarReservation,
+        storage_root: Path,
+        checkpoint: Callable[[], None],
     ) -> None:
         self.bind, self.actor, self.reservation = bind, actor, reservation
         self.storage_root, self.checkpoint = storage_root, checkpoint
@@ -279,7 +285,8 @@ RESOLVER_IMPLEMENTATION_DIGEST = version_digest("resolver", RESOLVER_VERSION)
 
 
 def _root_digest(
-    context: RetainedManifestContext, chunks: Sequence[RetainedChunkReference],
+    context: RetainedManifestContext,
+    chunks: Sequence[RetainedChunkReference],
     sources: Sequence[RetainedSourceReference],
 ) -> str:
     return canonical_digest(
@@ -294,7 +301,9 @@ def _root_digest(
 
 
 def _bounded_facts(
-    db: Session, model: type[DataSource | UploadedFile], identity: UUID,
+    db: Session,
+    model: type[DataSource | UploadedFile],
+    identity: UUID,
     *scope: ColumnElement[bool],
 ) -> dict[str, JsonValue] | None:
     value, size = bounded_json(func.to_jsonb(model.__table__.table_valued()))
@@ -325,8 +334,13 @@ class _VerifiedSource:
 
 
 def _verified_sources(
-    db: Session, identities: Sequence[UUID], workspace_id: UUID, run_id: UUID,
-    *, storage_root: Path, checkpoint: Callable[[], None],
+    db: Session,
+    identities: Sequence[UUID],
+    workspace_id: UUID,
+    run_id: UUID,
+    *,
+    storage_root: Path,
+    checkpoint: Callable[[], None],
 ) -> Iterator[_VerifiedSource]:
     if len(identities) > 1024:
         raise RetainedStorageError("retained_source_limit")
@@ -350,15 +364,21 @@ def _verified_sources(
             else None
         )
         facts: dict[str, JsonValue] = {
-            "source": source, "uploaded_file": uploaded, "retained_state": "verified",
+            "source": source,
+            "uploaded_file": uploaded,
+            "retained_state": "verified",
         }
         artifacts: list[tuple[_RetainedSourceRole, str, str]] = []
         if not uploaded or not uploaded["file_path"] or not source["checksum"]:
             facts["retained_state"] = "retained_source_unavailable"
         else:
-            artifacts.append((
-                "original_upload", cast(str, uploaded["file_path"]), cast(str, source["checksum"]),
-            ))
+            artifacts.append(
+                (
+                    "original_upload",
+                    cast(str, uploaded["file_path"]),
+                    cast(str, source["checksum"]),
+                )
+            )
             metadata = cast(dict[str, JsonValue], uploaded.get("upload_metadata") or {})
             manifest = cast(dict[str, JsonValue], metadata.get("manifest") or {})
             truth_path = cast(str | None, metadata.get("synthetic_truth_path"))
@@ -401,7 +421,9 @@ type _ProvenanceScope = tuple[
 
 
 def _provenance_scopes(
-    inputs: ChannelInputs | AssayInputs, workspace_id: UUID, run_id: UUID,
+    inputs: ChannelInputs | AssayInputs,
+    workspace_id: UUID,
+    run_id: UUID,
     source_ids: Sequence[UUID],
 ) -> list[_ProvenanceScope]:
     scopes: list[_ProvenanceScope] = [
@@ -442,7 +464,9 @@ def _provenance_scopes(
 
 
 def _provenance(
-    db: Session, scopes: Sequence[_ProvenanceScope], writer: _ChunkWriter | None,
+    db: Session,
+    scopes: Sequence[_ProvenanceScope],
+    writer: _ChunkWriter | None,
     checkpoint: Callable[[], None],
 ) -> None:
     for model, condition, category in scopes:
@@ -485,8 +509,9 @@ def _input(
         values_unit_id=Unresolved(output_unit_reason)
         if output_unit_reason
         else evaluator_input_basis(spec).unit_id,
-        values_dimensionless=(evaluator_input_basis(spec).dimensionless
-                              and output_unit_reason is None),
+        values_dimensionless=(
+            evaluator_input_basis(spec).dimensionless and output_unit_reason is None
+        ),
         observations=observations,
         window_instance=_window_instance(window),
     )
@@ -540,7 +565,9 @@ class _StreamedSnapshot:
 
 @contextmanager
 def _scientific_snapshot(
-    bind: Engine, guard: PreparationGuard, budget: SnapshotBudget,
+    bind: Engine,
+    guard: PreparationGuard,
+    budget: SnapshotBudget,
 ) -> Generator[Session]:
     """Open one read-only repeatable-read snapshot registered to ``guard`` under ``budget``."""
     try:
@@ -592,16 +619,26 @@ def _stream_scalar_snapshot(
     metric, approval, units, report, fingerprint = catalogue(
         db, catalogue_plan, spec.input.metric_id
     )
-    if (spec.calculation.method == "rate:v1"
-            and plan_admission_refusal(catalogue_plan.model_dump(mode="json"), spec=spec)):
+    if spec.calculation.method == "rate:v1" and plan_admission_refusal(
+        catalogue_plan.model_dump(mode="json"), spec=spec
+    ):
         raise RetainedStorageError("retained_metric_unapproved")
-    rate_relation = next((pin for pin in catalogue_plan.rate_units or ()
-                          if pin.output_unit_id == spec.output.unit_id), None)
+    rate_relation = next(
+        (
+            pin
+            for pin in catalogue_plan.rate_units or ()
+            if pin.output_unit_id == spec.output.unit_id
+        ),
+        None,
+    )
     unit_reason = output_reason(spec, approval, units, rate_relation)
     log_incompatible = ()
     if spec.calculation.method == "rate:v1" and spec.calculation.parameters.fit == "log_linear":
-        log_incompatible = tuple(unit_id for unit_id in approval.source_unit_ids
-                                 if not log_chain_compatible(unit_id, units))
+        log_incompatible = tuple(
+            unit_id
+            for unit_id in approval.source_unit_ids
+            if not log_chain_compatible(unit_id, units)
+        )
     fingerprints = unit_evidence_fingerprints(db)
     inputs = (
         ChannelInputs(db, workspace_id, run_id, metric, fingerprints)
@@ -720,7 +757,8 @@ def _stream_scalar_snapshot(
             catalogue_digest=report["catalogue_digest"],
             reviewer=catalogue_plan.reviewer,
             reviewed_at=catalogue_plan.reviewed_at,
-            consumed_approval=approval if spec.calculation.method == "rate:v1"
+            consumed_approval=approval
+            if spec.calculation.method == "rate:v1"
             else approval.model_copy(update={"rate_approvals": None}),
         ),
         spec=spec,
@@ -739,8 +777,10 @@ def _stream_scalar_snapshot(
             relation=rate_relation,
             approval=cast(RateApproval, matching_rate_approval(spec, approval)),
         )
-        if spec.calculation.method == "rate:v1" and rate_relation is not None
-        and matching_rate_approval(spec, approval) is not None else None,
+        if spec.calculation.method == "rate:v1"
+        and rate_relation is not None
+        and matching_rate_approval(spec, approval) is not None
+        else None,
         acquisition=acquisition,
         acquisition_reason=acq_reason,
         eligible_acquisition_count=acq_count,
@@ -860,9 +900,7 @@ def prepare_scalar_preview(
             budget=budget,
             writer=None,
         )
-    context_bytes = canonical_bytes(
-        snapshot.context.model_dump(mode="json"), ASCII_COMPACT_FINITE
-    )
+    context_bytes = canonical_bytes(snapshot.context.model_dump(mode="json"), ASCII_COMPACT_FINITE)
     if len(context_bytes) > MAX_CONTEXT_BYTES:
         raise RetainedStorageError("retained_context_limit")
     return snapshot.context, snapshot.evidence

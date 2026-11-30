@@ -25,10 +25,15 @@ def pilot(prepared_studies):
         runs = [
             prepared_studies.run(
                 {titer.id: unit["titer"], acetate.id: unit["max_acetate"]},
-                {TEMPERATURE.id: unit["induction_temperature"], IPTG.id: unit["iptg"],
-                 **{factor.id: unit["block_label"] for factor in extra}},
-                block_label=unit["block_label"], sample_role=unit["sample_role"],
-                design_role=unit["design_role"], replicate_kind=unit["replicate_kind"],
+                {
+                    TEMPERATURE.id: unit["induction_temperature"],
+                    IPTG.id: unit["iptg"],
+                    **{factor.id: unit["block_label"] for factor in extra},
+                },
+                block_label=unit["block_label"],
+                sample_role=unit["sample_role"],
+                design_role=unit["design_role"],
+                replicate_kind=unit["replicate_kind"],
             )
             for unit in PILOT
         ]
@@ -60,7 +65,9 @@ def test_titer_on_the_raw_scale(pilot):
     assert round(interaction.p_value, 4) == 0.0092
     block = next(effect for effect in titer.fit.effects if effect.factor is None)
     assert [round(value, 3) for value in (block.estimate, block.low, block.high)] == [
-        -0.106, -0.323, 0.110,
+        -0.106,
+        -0.323,
+        0.110,
     ]
     assert round(block.smallest_resolvable, 3) == 0.305 and not block.resolved
 
@@ -77,9 +84,11 @@ def test_max_acetate_on_the_raw_scale(pilot):
 def test_titer_on_the_log_scale_has_a_block_ratio_near_one():
     units = [
         StudyUnit(
-            unit["unit"], unit["block_label"],
+            unit["unit"],
+            unit["block_label"],
             {"Induction temperature": unit["induction_temperature"], "IPTG": unit["iptg"]},
-            [unit["titer"]], unit["replicate_kind"] == "independent",
+            [unit["titer"]],
+            unit["replicate_kind"] == "independent",
         )
         for unit in PILOT
     ]
@@ -88,7 +97,9 @@ def test_titer_on_the_log_scale_has_a_block_ratio_near_one():
 
     block = next(effect for effect in result.effects if effect.factor is None)
     assert [round(value, 3) for value in (block.estimate, block.low, block.high)] == [
-        0.920, 0.804, 1.054,
+        0.920,
+        0.804,
+        1.054,
     ]
 
 
@@ -97,5 +108,7 @@ def test_a_factor_that_copies_the_blocks_refuses_naming_it(pilot):
 
     for entry in pilot(copy):
         assert (entry.outcome, entry.refusal.reason, entry.refusal.factors) == (
-            "refused", "rank_deficient", ["Block"],
+            "refused",
+            "rank_deficient",
+            ["Block"],
         )

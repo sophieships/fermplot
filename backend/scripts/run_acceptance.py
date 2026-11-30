@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import os
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -64,9 +64,7 @@ def _run(
         environ=environment,
     )
     if returncode != 0:
-        raise AcceptanceFailure(
-            f"{phase} failed with exit code {returncode}"
-        )
+        raise AcceptanceFailure(f"{phase} failed with exit code {returncode}")
 
 
 def _validate_backend_profile(environment: dict[str, str]) -> None:
@@ -91,21 +89,16 @@ def _validate_backend_profile(environment: dict[str, str]) -> None:
         print(completed.stdout, end="")
         print(completed.stderr, end="", file=sys.stderr)
         raise AcceptanceFailure(
-            "Backend acceptance collection failed with exit code "
-            f"{completed.returncode}"
+            f"Backend acceptance collection failed with exit code {completed.returncode}"
         )
 
     node_ids = [
-        line
-        for line in completed.stdout.splitlines()
-        if line.startswith("tests/") and "::" in line
+        line for line in completed.stdout.splitlines() if line.startswith("tests/") and "::" in line
     ]
     profile = json.loads(ACCEPTANCE_PROFILE.read_text())
     errors = _acceptance_profile_errors(node_ids, profile)
     if errors:
-        raise AcceptanceFailure(
-            "Backend acceptance coverage contract failed: " + "; ".join(errors)
-        )
+        raise AcceptanceFailure("Backend acceptance coverage contract failed: " + "; ".join(errors))
     print(f"Validated {len(node_ids)} checked-in backend acceptance cases.")
 
 
@@ -165,8 +158,14 @@ def _run_frontend_acceptance(bun: str, environment: dict[str, str]) -> None:
         report_path = Path(directory) / "frontend.json"
         _run(
             [
-                bun, "run", "test:run", "--", *FRONTEND_TESTS,
-                "--reporter=default", "--reporter=json", f"--outputFile={report_path}",
+                bun,
+                "run",
+                "test:run",
+                "--",
+                *FRONTEND_TESTS,
+                "--reporter=default",
+                "--reporter=json",
+                f"--outputFile={report_path}",
             ],
             cwd=FRONTEND_ROOT,
             environment=environment,
@@ -235,10 +234,7 @@ def _database_baseline(database_url: str) -> DatabaseBaseline:
                 (
                     table_name,
                     connection.scalar(
-                        text(
-                            f"SELECT count(*) FROM ONLY "
-                            f"{quote('public')}.{quote(table_name)}"
-                        )
+                        text(f"SELECT count(*) FROM ONLY {quote('public')}.{quote(table_name)}")
                     ),
                 )
                 for table_name in table_names
@@ -257,12 +253,9 @@ def _database_baseline(database_url: str) -> DatabaseBaseline:
             )
         return DatabaseBaseline(
             revision=revision,
-            table_counts=tuple(
-                (name, int(count)) for name, count in table_counts
-            ),
+            table_counts=tuple((name, int(count)) for name, count in table_counts),
             sequence_values=tuple(
-                (name, int(value) if value is not None else None)
-                for name, value in sequence_values
+                (name, int(value) if value is not None else None) for name, value in sequence_values
             ),
         )
     finally:
@@ -281,9 +274,7 @@ def _assert_clean_baseline(
             "its exact migrated baseline"
         )
     if any(upload_path.iterdir()):
-        raise AcceptanceFailure(
-            "Backend acceptance left files in its isolated upload directory"
-        )
+        raise AcceptanceFailure("Backend acceptance left files in its isolated upload directory")
 
 
 def _run_acceptance_pass(
@@ -335,9 +326,7 @@ def _run_owned(config: TestDatabaseConfig, bun: str) -> int:
         flush=True,
     )
     error: Exception | None = None
-    with tempfile.TemporaryDirectory(
-        prefix="fermplot-acceptance-uploads-"
-    ) as temporary_uploads:
+    with tempfile.TemporaryDirectory(prefix="fermplot-acceptance-uploads-") as temporary_uploads:
         upload_path = validate_test_upload_storage_path(temporary_uploads)
         environment = config.child_environment(os.environ)
         environment["FERMPLOT_TEST_UPLOAD_STORAGE_DIR"] = str(upload_path)
@@ -376,8 +365,7 @@ def _run_owned(config: TestDatabaseConfig, bun: str) -> int:
         return 1
 
     print(
-        "\nAcceptance passed twice; disposable database and upload storage "
-        "returned to baseline.",
+        "\nAcceptance passed twice; disposable database and upload storage returned to baseline.",
         flush=True,
     )
     return 0

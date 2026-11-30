@@ -67,7 +67,7 @@ def test_jsonb_values_are_wrapped_for_copy():
 
     insert_models_in_batches(db, [_raw_row(0, raw_metadata={"source_column": "OD 600"})])
 
-    (statement, rows), = copies
+    ((statement, rows),) = copies
     names = statement.split("(", 1)[1].split(")", 1)[0].replace('"', "").split(", ")
     value = rows[0][names.index("raw_metadata")]
     assert isinstance(value, Jsonb)

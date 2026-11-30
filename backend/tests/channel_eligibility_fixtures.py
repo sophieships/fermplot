@@ -7,9 +7,9 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
 from app.models.domain import Measurement, MeasurementChannel, MeasurementNormalized
-from app.services.measurement_channels import write_generation_channels
 from app.schemas.common import DIGEST_PATTERN
 from app.services.column_resolution import PROFILE_METHOD
+from app.services.measurement_channels import write_generation_channels
 from app.services.scientific_eligibility import (
     EVIDENCE_KEY,
     MAPPING_UNCONFIRMED,
@@ -29,9 +29,11 @@ def rewrite_run_channels(db: Session, run_id: UUID) -> None:
     for point in curated:
         by_job.setdefault(point.ingestion_job_id, []).append(point)
     for job_id, points in by_job.items():
-        normalized = db.scalars(select(MeasurementNormalized).where(
-            MeasurementNormalized.id.in_([point.normalized_measurement_id for point in points])
-        )).all()
+        normalized = db.scalars(
+            select(MeasurementNormalized).where(
+                MeasurementNormalized.id.in_([point.normalized_measurement_id for point in points])
+            )
+        ).all()
         write_generation_channels(db, job_id, points, normalized)
     db.flush()
 
@@ -52,9 +54,14 @@ def point_reasons(db: Session, run_id: UUID, unit_fingerprints) -> tuple[dict, d
     rows = {
         (point.acquisition_source_segment_id, point.observation_origin["row_index"]): reason
         for point, reason in db.execute(
-            select(Measurement, measurement_ineligibility_reason(
-                Measurement, MeasurementNormalized, unit_fingerprints=unit_fingerprints,
-            ))
+            select(
+                Measurement,
+                measurement_ineligibility_reason(
+                    Measurement,
+                    MeasurementNormalized,
+                    unit_fingerprints=unit_fingerprints,
+                ),
+            )
             .outerjoin(
                 MeasurementNormalized,
                 MeasurementNormalized.id == Measurement.normalized_measurement_id,
@@ -84,7 +91,8 @@ def measurement_ineligibility_reason(measurement, normalized, *, unit_fingerprin
     review = measurement.measurement_metadata[REVIEW_KEY]
     fingerprints = literal(unit_fingerprints, type_=JSONB)
     adopting = literal(
-        unit_fingerprints.adopt_canonical if isinstance(unit_fingerprints, UnitFingerprints)
+        unit_fingerprints.adopt_canonical
+        if isinstance(unit_fingerprints, UnitFingerprints)
         else {},
         type_=JSONB,
     )

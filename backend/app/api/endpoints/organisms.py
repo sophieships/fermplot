@@ -30,9 +30,7 @@ router = APIRouter()
 
 _CATALOG_LOCK = advisory_lock_key("organism_catalog")
 ORGANISM_NOT_FOUND = "organism_not_found"
-_NOT_FOUND = refusal_responses(
-    404, "No organism has this code", coded_refusal(ORGANISM_NOT_FOUND)
-)
+_NOT_FOUND = refusal_responses(404, "No organism has this code", coded_refusal(ORGANISM_NOT_FOUND))
 _NAME_TAKEN = coded_refusal("organism_name_taken", scientific_name=TEXT)
 _TAXONOMY_ID_TAKEN = coded_refusal("organism_taxonomy_id_taken", ncbi_taxonomy_id=INTEGER)
 
@@ -60,9 +58,7 @@ def _refuse_clashes(
     if scientific_name is not None and db.scalar(
         others.where(func.lower(Organism.scientific_name) == func.lower(scientific_name))
     ):
-        raise Refusal(
-            RefusalKind.CONFLICT, "organism_name_taken", scientific_name=scientific_name
-        )
+        raise Refusal(RefusalKind.CONFLICT, "organism_name_taken", scientific_name=scientific_name)
     if ncbi_taxonomy_id is not None and db.scalar(
         others.where(Organism.ncbi_taxonomy_id == ncbi_taxonomy_id)
     ):
@@ -150,9 +146,7 @@ def create_organism(
 
     def stage() -> OrganismRead:
         if db.get(Organism, organism.code) is not None:
-            raise Refusal(
-                RefusalKind.CONFLICT, "organism_code_taken", organism_code=organism.code
-            )
+            raise Refusal(RefusalKind.CONFLICT, "organism_code_taken", organism_code=organism.code)
         _refuse_clashes(db, organism.code, organism.scientific_name, organism.ncbi_taxonomy_id)
         row = Organism(**organism.model_dump())
         db.add(row)

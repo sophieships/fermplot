@@ -7,9 +7,20 @@ import pytest
 from sqlalchemy import select
 
 from app.db.database import SessionLocal
-from app.models.domain import CurationAction, MeasurementChannel, MeasurementPointOverride, MeasurementType, MetricMapping, Run
+from app.models.domain import (
+    CurationAction,
+    MeasurementChannel,
+    MeasurementPointOverride,
+    MeasurementType,
+    MetricMapping,
+    Run,
+)
 from app.services.audit_context import AuditContext
-from app.services.scientific_readiness import ReadinessInventory, apply_readiness_batch, readiness_digest
+from app.services.scientific_readiness import (
+    ReadinessInventory,
+    apply_readiness_batch,
+    readiness_digest,
+)
 from tests.unit_resolution_support import create_run, glucose_plan, ingest, prepare_ingest_env
 
 API_KEY = "test-unit-resolution-key"
@@ -24,7 +35,9 @@ def historical(requires_postgres, monkeypatch, tmp_path, client):
         metric.is_reviewed = True
         db.commit()
     run_id = UUID(create_run("historical-readiness"))
-    ingest(client, api_key, "historical.csv", "Time (h),Glucose (mg/L)\n0,1000\n1,2000\n", str(run_id))
+    ingest(
+        client, api_key, "historical.csv", "Time (h),Glucose (mg/L)\n0,1000\n1,2000\n", str(run_id)
+    )
     with SessionLocal() as db:
         channel = _channel(db, run_id)
         channel.unit_evidence = None
@@ -36,16 +49,24 @@ def historical(requires_postgres, monkeypatch, tmp_path, client):
 
 def _override(db, channel, row_index, value) -> None:
     action = CurationAction(
-        id=uuid4(), workspace_id=channel.workspace_id, action_type="edit_value",
-        actor="curator", status="applied",
+        id=uuid4(),
+        workspace_id=channel.workspace_id,
+        action_type="edit_value",
+        actor="curator",
+        status="applied",
     )
     db.add(action)
     db.flush()
-    db.add(MeasurementPointOverride(
-        curation_action_id=action.id, workspace_id=channel.workspace_id,
-        data_source_id=channel.data_source_id, column_name=channel.column_name,
-        row_index=row_index, value=value,
-    ))
+    db.add(
+        MeasurementPointOverride(
+            curation_action_id=action.id,
+            workspace_id=channel.workspace_id,
+            data_source_id=channel.data_source_id,
+            column_name=channel.column_name,
+            row_index=row_index,
+            value=value,
+        )
+    )
 
 
 def _channel(db, run_id) -> MeasurementChannel:
@@ -62,8 +83,12 @@ def _batch(db, historical):
 
 def _apply(db, batch, plan, *, repair=False, deadline=None):
     return apply_readiness_batch(
-        db, batch, plan, expected_digest=readiness_digest(batch.model_dump(mode="json")),
-        ctx=AuditContext(actor_name="Readiness test", source="test"), reason="Reviewed synthetic evidence", enqueue_repair=repair,
+        db,
+        batch,
+        plan,
+        expected_digest=readiness_digest(batch.model_dump(mode="json")),
+        ctx=AuditContext(actor_name="Readiness test", source="test"),
+        reason="Reviewed synthetic evidence",
+        enqueue_repair=repair,
         deadline=monotonic() + 10 if deadline is None else deadline,
     )
-

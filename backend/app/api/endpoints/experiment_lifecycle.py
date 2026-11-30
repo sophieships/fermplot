@@ -193,15 +193,22 @@ def get_completion_snapshot(
         snapshot_id=snapshot_id, experiment_id=experiment_id, workspace_id=workspace_id
     )
     pin_total = pins.count()
-    pin_rows = pins.order_by(
-        ExperimentCompletionScalarPin.run_id, ExperimentCompletionScalarPin.response_id
-    ).offset(pin_offset).limit(pin_limit).all()
+    pin_rows = (
+        pins.order_by(
+            ExperimentCompletionScalarPin.run_id, ExperimentCompletionScalarPin.response_id
+        )
+        .offset(pin_offset)
+        .limit(pin_limit)
+        .all()
+    )
     return CompletionSnapshotDetail(
         **_snapshot_read(row).model_dump(),
         context=row.context_snapshot,
         response_manifest=read_completion_manifest(row.response_manifest),
         scalar_pins=CompletionScalarPinPage(
             pins=[CompletionScalarPinRead.model_validate(pin) for pin in pin_rows],
-            total=pin_total, limit=pin_limit, offset=pin_offset,
+            total=pin_total,
+            limit=pin_limit,
+            offset=pin_offset,
         ),
     )

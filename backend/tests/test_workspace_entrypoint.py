@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -224,9 +224,7 @@ def test_entrypoint_rejects_data_profiles_outside_development(
     )
 
     assert completed.returncode == 1
-    assert f"DEV_DATA_PROFILE={profile} requires ENV=development" in (
-        completed.stderr
-    )
+    assert f"DEV_DATA_PROFILE={profile} requires ENV=development" in (completed.stderr)
 
 
 @pytest.mark.parametrize("profile", ["minimal", "demo", "scale"])
@@ -251,9 +249,7 @@ def test_entrypoint_requires_owner_dsn_for_data_profiles(tmp_path: Path, profile
     )
 
     assert completed.returncode == 1
-    assert f"DEV_DATA_PROFILE={profile} requires MIGRATION_DATABASE_URL" in (
-        completed.stderr
-    )
+    assert f"DEV_DATA_PROFILE={profile} requires MIGRATION_DATABASE_URL" in (completed.stderr)
 
 
 @pytest.mark.parametrize("profile", ["", "sandbox", "TRUE", "full", "Demo"])

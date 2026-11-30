@@ -119,9 +119,7 @@ def test_wakeup_reports_a_notification_and_unsubscribes_on_close():
 
 
 def test_wakeup_closes_the_connection_when_unsubscribing_fails():
-    connection = _FakeListenerConnection(
-        unlisten_error=psycopg.OperationalError("connection lost")
-    )
+    connection = _FakeListenerConnection(unlisten_error=psycopg.OperationalError("connection lost"))
     wakeup = IngestionQueueWakeup(
         "postgresql://x",
         poll_seconds=0.0,

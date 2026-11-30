@@ -16,9 +16,9 @@ from app.core.commands import (
     optional_idempotency_key,
     require_idempotency_key,
 )
-from app.kernel.wire import versioned_etag
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
+from app.kernel.wire import versioned_etag
 from app.models.domain import Board
 from app.schemas.auth import Principal
 from app.schemas.boards import (
@@ -31,16 +31,13 @@ from app.schemas.boards import (
     BoardUpdate,
 )
 from app.services import boards as service
-
 from app.services.command_receipts import (
     CommandContext,
     CommandOutcome,
     CommandRequest,
 )
 
-router = APIRouter(
-    route_class=no_store_route("invalid_board_request")
-)
+router = APIRouter(route_class=no_store_route("invalid_board_request"))
 
 
 def _receipt(
@@ -223,9 +220,7 @@ def post_board_archive(
         actor,
         command,
         handler=lambda context: service.archive_board(db, context, archivable(context)),
-        check_visibility=lambda: service.visible_board(
-            db, active_workspace(actor).id, board_id
-        ),
+        check_visibility=lambda: service.visible_board(db, active_workspace(actor).id, board_id),
         capability="artifacts",
         minimum_role="technician",
     )

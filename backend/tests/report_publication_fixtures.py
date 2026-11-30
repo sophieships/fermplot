@@ -24,10 +24,21 @@ BOARD = UUID("7d5b2a1c-4e3f-4a6b-9c8d-1e2f3a4b5c6d")
 def study(artifact_study, monkeypatch):
     monkeypatch.setenv("FEATURE_REPORTS_ENABLED", "true")
     with Session(artifact_study.engine) as db:
-        db.add(Board(id=BOARD, workspace_id=DEVELOPMENT_SANDBOX_ID, title="Titer study",
-                     mode="document", state="active", record_revision=2, item_count=0,
-                     principal_id=DEVELOPER_USER_ID, principal_type="user",
-                     actor_name="Developer", credential_kind="development"))
+        db.add(
+            Board(
+                id=BOARD,
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                title="Titer study",
+                mode="document",
+                state="active",
+                record_revision=2,
+                item_count=0,
+                principal_id=DEVELOPER_USER_ID,
+                principal_type="user",
+                actor_name="Developer",
+                credential_kind="development",
+            )
+        )
         db.commit()
     return artifact_study
 
@@ -78,17 +89,30 @@ ACKNOWLEDGED = {
 
 
 def _place(study, items, *, mode="document", title="Titer study", binding="pinned"):
-    body = {"title": title, "mode": mode, "items": [
-        {"item_key": item["item_key"], "artifact_id": item["artifact_id"],
-         "binding": binding,
-         "pinned_materialization_id": item["materialization_id"] if binding == "pinned" else None,
-         "caption": item.get("caption"), "citations": item.get("citations", [])}
-        for item in items
-    ]}
+    body = {
+        "title": title,
+        "mode": mode,
+        "items": [
+            {
+                "item_key": item["item_key"],
+                "artifact_id": item["artifact_id"],
+                "binding": binding,
+                "pinned_materialization_id": item["materialization_id"]
+                if binding == "pinned"
+                else None,
+                "caption": item.get("caption"),
+                "citations": item.get("citations", []),
+            }
+            for item in items
+        ],
+    }
     response = study.client.put(
-        f"/api/boards/{BOARD}", json=body,
-        headers={"Idempotency-Key": str(uuid4()),
-                 "If-Match": study.client.get(f"/api/boards/{BOARD}").headers["ETag"]},
+        f"/api/boards/{BOARD}",
+        json=body,
+        headers={
+            "Idempotency-Key": str(uuid4()),
+            "If-Match": study.client.get(f"/api/boards/{BOARD}").headers["ETag"],
+        },
     )
     assert response.status_code == 200, response.text
     return study.client.get(f"/api/boards/{BOARD}").headers["ETag"]
@@ -96,8 +120,9 @@ def _place(study, items, *, mode="document", title="Titer study", binding="pinne
 
 def _publish(study, items, *, board=BOARD, key=None, if_match=None, title="Titer study"):
     headers = {"Idempotency-Key": key or str(uuid4())}
-    headers["If-Match"] = (study.client.get(f"/api/boards/{board}").headers["ETag"]
-                           if if_match is None else if_match)
+    headers["If-Match"] = (
+        study.client.get(f"/api/boards/{board}").headers["ETag"] if if_match is None else if_match
+    )
     return study.client.post(
         f"/api/boards/{board}/publish",
         headers=headers,

@@ -22,19 +22,26 @@ JOBS = (
 
 
 def _seed_jobs(db) -> dict[str, str]:
-    run = Run(id=uuid4(), workspace_id=DEVELOPMENT_SANDBOX_ID, name="Filter run", status="completed")
+    run = Run(
+        id=uuid4(), workspace_id=DEVELOPMENT_SANDBOX_ID, name="Filter run", status="completed"
+    )
     db.add(run)
     db.flush()
     ids = {"run": str(run.id)}
     for offset, (label, kind, status) in enumerate(JOBS):
         source = DataSource(
-            id=uuid4(), workspace_id=DEVELOPMENT_SANDBOX_ID, run_id=run.id,
-            source_type="csv_upload", source_name=f"{label}.csv",
+            id=uuid4(),
+            workspace_id=DEVELOPMENT_SANDBOX_ID,
+            run_id=run.id,
+            source_type="csv_upload",
+            source_name=f"{label}.csv",
         )
         db.add(source)
         db.flush()
         job = IngestionJob(
-            id=uuid4(), data_source_id=source.id, status=status,
+            id=uuid4(),
+            data_source_id=source.id,
+            status=status,
             step_details={"worker": {"kind": kind}},
             completed_at=BASE if status == "completed" else None,
             created_at=BASE + timedelta(minutes=offset),
@@ -50,15 +57,23 @@ def test_a_run_lists_only_the_jobs_of_the_asked_status_and_kind(development_db):
     path = f"/api/runs/{ids['run']}/ingestions"
 
     with TestClient(app) as client:
+
         def listed(query: str) -> list[str]:
             response = client.get(f"{path}{query}")
             assert response.status_code == 200, response.text
             return [job["id"] for job in response.json()["jobs"]]
 
-        assert listed("") == [ids["remap"], ids["open_reversal"], ids["old_reversal"], ids["ingest"]]
+        assert listed("") == [
+            ids["remap"],
+            ids["open_reversal"],
+            ids["old_reversal"],
+            ids["ingest"],
+        ]
         assert listed("?kind=reverse_remap&status=pending&status=running") == [ids["open_reversal"]]
         assert listed("?status=pending&status=running") == [
-            ids["remap"], ids["open_reversal"], ids["ingest"]
+            ids["remap"],
+            ids["open_reversal"],
+            ids["ingest"],
         ]
         assert listed("?kind=reverse_remap") == [ids["open_reversal"], ids["old_reversal"]]
         assert client.get(f"{path}?kind=unknown").status_code == 422

@@ -25,17 +25,19 @@ from tests.artifact_fixtures import (
     _kpi_spec,
     _markdown_spec,
     _timeseries_spec,
-    series_study as series_study,
+)
+from tests.artifact_fixtures import (
     artifact_study as artifact_study,
+)
+from tests.artifact_fixtures import (
+    series_study as series_study,
 )
 
 pytestmark = pytest.mark.integration
 
 
 def _create_board(study, **body):
-    return study.client.post(
-        "/api/boards", headers={"Idempotency-Key": str(uuid4())}, json=body
-    )
+    return study.client.post("/api/boards", headers={"Idempotency-Key": str(uuid4())}, json=body)
 
 
 def _board_detail(study, board_id):
@@ -168,9 +170,7 @@ def test_refreshing_a_chart_never_moves_a_citation_until_an_explicit_rebind(seri
                 _item(
                     "narrative",
                     narrative_id,
-                    citations=[
-                        {"evidence_item_key": "chart", "materialization_id": evidence}
-                    ],
+                    citations=[{"evidence_item_key": "chart", "materialization_id": evidence}],
                 ),
                 _item("chart", chart_id),
             ],
@@ -198,9 +198,7 @@ def test_refreshing_a_chart_never_moves_a_citation_until_an_explicit_rebind(seri
                 _item(
                     "narrative",
                     narrative_id,
-                    citations=[
-                        {"evidence_item_key": "chart", "materialization_id": evidence}
-                    ],
+                    citations=[{"evidence_item_key": "chart", "materialization_id": evidence}],
                 ),
                 _item("chart", chart_id),
             ],
@@ -219,9 +217,7 @@ def test_refreshing_a_chart_never_moves_a_citation_until_an_explicit_rebind(seri
                 _item(
                     "narrative",
                     narrative_id,
-                    citations=[
-                        {"evidence_item_key": "chart", "materialization_id": current}
-                    ],
+                    citations=[{"evidence_item_key": "chart", "materialization_id": current}],
                 ),
                 _item("chart", chart_id),
             ],
@@ -240,9 +236,7 @@ def test_a_pinned_item_keeps_its_evidence_when_the_artifact_moves(series_study):
         series_study,
         title="Frozen",
         mode="grid",
-        items=[
-            _item("chart", chart_id, binding="pinned", pinned_materialization_id=pinned)
-        ],
+        items=[_item("chart", chart_id, binding="pinned", pinned_materialization_id=pinned)],
     )
     assert created.status_code == 201, created.text
     board_id = created.json()["result"]["id"]
@@ -307,9 +301,7 @@ def test_a_board_refuses_a_citation_it_cannot_resolve_on_its_own_items(series_st
                 _item(
                     "narrative",
                     narrative_id,
-                    citations=[
-                        {"evidence_item_key": "absent", "materialization_id": evidence}
-                    ],
+                    citations=[{"evidence_item_key": "absent", "materialization_id": evidence}],
                 )
             ],
         },
@@ -334,9 +326,7 @@ def test_a_board_refuses_a_citation_it_cannot_resolve_on_its_own_items(series_st
                 _item(
                     "chart",
                     chart_id,
-                    citations=[
-                        {"evidence_item_key": "chart", "materialization_id": evidence}
-                    ],
+                    citations=[{"evidence_item_key": "chart", "materialization_id": evidence}],
                 )
             ],
         },
@@ -438,7 +428,9 @@ def test_a_strict_audit_failure_rolls_the_whole_board_back(series_study, monkeyp
 
     monkeypatch.setattr(service, "log_event", refuse)
     with pytest.raises(RuntimeError):
-        _create_board(series_study, title="Rolled back", mode="grid", items=[_item("chart", chart_id)])
+        _create_board(
+            series_study, title="Rolled back", mode="grid", items=[_item("chart", chart_id)]
+        )
     monkeypatch.undo()
     with Session(series_study.engine) as db:
         assert db.query(Board).count() == 0
@@ -529,9 +521,7 @@ def _labelled_narrative_spec(materialization_id, label):
 def test_two_items_sharing_one_artifact_are_told_apart_by_the_citation_label(series_study):
     chart_id = _created_artifact(series_study, _timeseries_spec(series_study))
     evidence = _detail(series_study, chart_id)["head_materialization"]["id"]
-    narrative_id = _created_artifact(
-        series_study, _labelled_narrative_spec(evidence, "left")
-    )
+    narrative_id = _created_artifact(series_study, _labelled_narrative_spec(evidence, "left"))
     document = {
         "title": "Two panels",
         "mode": "document",
@@ -541,9 +531,7 @@ def test_two_items_sharing_one_artifact_are_told_apart_by_the_citation_label(ser
             _item(
                 "narrative",
                 narrative_id,
-                citations=[
-                    {"evidence_item_key": "right", "materialization_id": evidence}
-                ],
+                citations=[{"evidence_item_key": "right", "materialization_id": evidence}],
             ),
         ],
     }
@@ -559,9 +547,9 @@ def test_two_items_sharing_one_artifact_are_told_apart_by_the_citation_label(ser
     assert created.status_code == 201, created.text
     detail = _board_detail(series_study, UUID(created.json()["result"]["id"]))
     assert [item["item_key"] for item in detail["items"]] == ["left", "right", "narrative"]
-    assert [
-        citation["evidence_item_key"] for citation in detail["items"][2]["citations"]
-    ] == ["left"]
+    assert [citation["evidence_item_key"] for citation in detail["items"][2]["citations"]] == [
+        "left"
+    ]
 
 
 _INSERT_BARE_BOARD = text(
@@ -702,9 +690,7 @@ def test_one_revision_adds_a_narrative_ahead_of_the_evidence_it_cites(artifact_s
                 _item(
                     "narrative",
                     narrative_id,
-                    citations=[
-                        {"evidence_item_key": "chart", "materialization_id": evidence}
-                    ],
+                    citations=[{"evidence_item_key": "chart", "materialization_id": evidence}],
                 ),
                 _item(
                     "summary",
@@ -760,7 +746,11 @@ def test_a_board_refuses_to_place_an_archived_artifact_and_names_the_item(series
     refused_put = _put(
         series_study,
         board_id,
-        {"title": "Review", "mode": "grid", "items": [_item("kept", kept_id), _item("chart", chart_id)]},
+        {
+            "title": "Review",
+            "mode": "grid",
+            "items": [_item("kept", kept_id), _item("chart", chart_id)],
+        },
     )
 
     for refused in (refused_create, refused_put):

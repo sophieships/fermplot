@@ -14,13 +14,14 @@ from app.models.domain import AuditLog, CurationAction, DataSource, IngestionJob
 from app.services.curation_errors import RemapMetricError
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.workers.ingestion import enqueue_ingestion_job
+from tests.response_fixtures import skewed_application_clock
 from tests.test_ingestion_worker_lease import (
     _enqueue_timeseries_job,
     _seed_source,
     _write_timeseries,
 )
-from tests.test_queued_remap import REMAP, _accepted, _fault, _run_worker, remap_env as remap_env
-from tests.response_fixtures import skewed_application_clock
+from tests.test_queued_remap import REMAP, _accepted, _fault, _run_worker
+from tests.test_queued_remap import remap_env as remap_env
 from tests.unit_resolution_support import keyed
 
 pytestmark = [pytest.mark.core, pytest.mark.integration]
@@ -101,7 +102,11 @@ def test_a_failed_attempt_starts_and_completes_on_the_database_clock(ingestion, 
         before = _now(db)
         with pytest.raises(FileNotFoundError):
             _run(
-                IngestionPipeline(db), entry, csv_path, run_id, source_id,
+                IngestionPipeline(db),
+                entry,
+                csv_path,
+                run_id,
+                source_id,
                 job=db.get_one(IngestionJob, job_id),
             )
         db.commit()
@@ -117,7 +122,11 @@ def test_a_superseded_job_completes_on_the_database_clock(ingestion):
     engine, csv_path, run_id, source_id, job_id = ingestion
     with Session(engine) as db:
         _run(
-            IngestionPipeline(db), "run", csv_path, run_id, source_id,
+            IngestionPipeline(db),
+            "run",
+            csv_path,
+            run_id,
+            source_id,
             job=db.get_one(IngestionJob, job_id),
         )
         db.commit()

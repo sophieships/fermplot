@@ -75,7 +75,10 @@ def github_api():
             def answer(self):
                 length = int(self.headers.get("Content-Length") or 0)
                 body = json.loads(self.rfile.read(length)) if length else None
-                status, payload, *extra = route(self.command, self.path, self.headers, body) or (404, b"")
+                status, payload, *extra = route(self.command, self.path, self.headers, body) or (
+                    404,
+                    b"",
+                )
                 headers = list(extra[0]) if extra else []
                 if not isinstance(payload, bytes):
                     payload = json.dumps(payload).encode()
@@ -90,7 +93,9 @@ def github_api():
             do_GET = do_POST = answer
 
         server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+        thread = threading.Thread(
+            target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
+        )
         thread.start()
         started.append((server, thread))
         return f"http://127.0.0.1:{server.server_port}"
@@ -118,4 +123,3 @@ def golden():
         )
 
     return check
-

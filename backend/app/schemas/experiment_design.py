@@ -1,7 +1,7 @@
 """Bounded factor, planned-unit and typed condition authoring contracts."""
 
-from decimal import Decimal, InvalidOperation
 from datetime import datetime
+from decimal import Decimal, InvalidOperation
 from typing import Annotated, Literal
 from uuid import UUID
 

@@ -11,14 +11,13 @@ from pathlib import Path
 import pytest
 
 from app.core.demo_access import DEMO_WORKSPACE_SLUG
-from app.kernel.wire import IDEMPOTENCY_KEY_PATTERN
 from app.db.seed_demo_corpus import (
     CORPUS_FILES,
+    STATUS_MARKER,
     DemoCorpusError,
     DemoSeedApi,
     RemoteTarget,
     Response,
-    STATUS_MARKER,
     _parse_args,
     _split_poll_output,
     corpus_copy_command,
@@ -37,6 +36,7 @@ from app.db.seed_demo_corpus import (
     seed_uploads,
     select_workspace,
 )
+from app.kernel.wire import IDEMPOTENCY_KEY_PATTERN
 
 WORKSPACE_ID = "7f0f6f1a-6e9c-4d3f-8a6f-2f5a5f6b1c22"
 
@@ -122,7 +122,9 @@ def test_retry_after_reads_only_a_positive_delta(headers, expected):
 
 
 def test_login_sends_no_origin_and_returns_the_workspaces():
-    api, transport = _api([_json_response(200, {"workspaces": [{"id": WORKSPACE_ID, "slug": "x"}]})])
+    api, transport = _api(
+        [_json_response(200, {"workspaces": [{"id": WORKSPACE_ID, "slug": "x"}]})]
+    )
 
     workspaces = api.login("operator@example.com", "hunter2")
 
@@ -302,10 +304,7 @@ SEED_TIME = datetime(2026, 10, 11, 12, 0, tzinfo=UTC)
 def _two_day_run(tmp_path):
     path = tmp_path / "run_1001_clean.csv"
     path.write_text(
-        "Time (h),OD 600,Time (h).1,pH\n"
-        "0.0,0.7,0.0,7.0\n"
-        "24.0,9.5,48.0,6.9\n"
-        "36.0,12.1,,\n"
+        "Time (h),OD 600,Time (h).1,pH\n0.0,0.7,0.0,7.0\n24.0,9.5,48.0,6.9\n36.0,12.1,,\n"
     )
     return [path]
 
@@ -530,9 +529,9 @@ def test_a_failed_remote_step_stops_before_any_upload():
         return subprocess.CompletedProcess(argv, returncode=3)
 
     with pytest.raises(DemoCorpusError, match="exited 3"):
-        ensure_remote_workspace("op@example.com", DEMO_WORKSPACE_SLUG, RemoteTarget(), runner=runner)
-
-
+        ensure_remote_workspace(
+            "op@example.com", DEMO_WORKSPACE_SLUG, RemoteTarget(), runner=runner
+        )
 
 
 class _Runner:

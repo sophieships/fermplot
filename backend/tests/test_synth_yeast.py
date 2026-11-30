@@ -7,8 +7,8 @@ wider than the tuned centre so a reviewer can see which way a regression moved.
 
 from __future__ import annotations
 
-from itertools import pairwise
 import statistics
+from itertools import pairwise
 
 import pytest
 
@@ -49,7 +49,9 @@ def baseline() -> CleanSimulation:
 def test_baseline_is_deterministic_and_physical(baseline, assert_synthetic_baseline):
     assert baseline == run()
     assert_synthetic_baseline(
-        baseline, "yeast_ethanol", minimum=0.0,
+        baseline,
+        "yeast_ethanol",
+        minimum=0.0,
         signed_columns={"Time (h)", "Temperature (C)", "pH"},
     )
     assert baseline.balance["volume_closure_l"] <= 1e-4
@@ -65,10 +67,7 @@ def test_dense_trajectory_covers_the_whole_run(baseline: CleanSimulation) -> Non
     assert baseline.rows[0]["Time (h)"] == 0.0
     assert baseline.rows[-1]["Time (h)"] == pytest.approx(48.0)
     assert len(baseline.rows) >= int(round(48.0 / (0.05 / 4))) + 1
-    assert (
-        max(b["Time (h)"] - a["Time (h)"] for a, b in pairwise(baseline.rows))
-        <= 0.05 / 4 + 1e-9
-    )
+    assert max(b["Time (h)"] - a["Time (h)"] for a, b in pairwise(baseline.rows)) <= 0.05 / 4 + 1e-9
 
 
 def test_planned_conditions_cover_the_contract_fields_and_are_all_recorded(

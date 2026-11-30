@@ -23,8 +23,8 @@ from app.db.seeds.runner import _require_seed_identity, seed_development
 from app.db.seeds.workspaces import (
     COMPANY_HISTORY_ID,
     COMPANY_SCIENTIST_USER_ID,
-    DEVELOPMENT_SANDBOX_ID,
     DEVELOPER_USER_ID,
+    DEVELOPMENT_SANDBOX_ID,
     WORKSPACE_ADMIN_USER_ID,
     membership_id,
 )
@@ -311,7 +311,13 @@ def test_unknown_or_unavailable_workspace_returns_generic_404(principal_factory)
 def test_unregistered_legacy_principal_has_no_workspace_access(principal_factory):
     db = MagicMock()
 
-    context = resolve_workspace_context(db, principal_factory(display_name="Test Principal", principal_type="user", roles=[], registered=False), None)
+    context = resolve_workspace_context(
+        db,
+        principal_factory(
+            display_name="Test Principal", principal_type="user", roles=[], registered=False
+        ),
+        None,
+    )
 
     assert context.workspaces == []
     assert context.active_workspace is None
@@ -339,9 +345,7 @@ def test_development_seeds_are_idempotent_and_role_scoped(
         )
     ).all()
     workspaces = db.scalars(
-        select(Workspace).where(
-            Workspace.id.in_([DEVELOPMENT_SANDBOX_ID, COMPANY_HISTORY_ID])
-        )
+        select(Workspace).where(Workspace.id.in_([DEVELOPMENT_SANDBOX_ID, COMPANY_HISTORY_ID]))
     ).all()
     memberships = db.scalars(
         select(WorkspaceMembership).where(
@@ -382,9 +386,7 @@ def test_real_membership_query_hides_inactive_and_archived_workspaces(
         roles=[],
     )
     membership = db.scalar(
-        select(WorkspaceMembership).where(
-            WorkspaceMembership.user_id == DEVELOPER_USER_ID
-        )
+        select(WorkspaceMembership).where(WorkspaceMembership.user_id == DEVELOPER_USER_ID)
     )
     assert membership is not None
     membership.is_active = False
@@ -478,14 +480,10 @@ def test_development_seed_removes_stale_persona_grants(
     seed_development(db)
 
     memberships = db.scalars(
-        select(WorkspaceMembership).where(
-            WorkspaceMembership.user_id == COMPANY_SCIENTIST_USER_ID
-        )
+        select(WorkspaceMembership).where(WorkspaceMembership.user_id == COMPANY_SCIENTIST_USER_ID)
     ).all()
     platform_roles = db.scalars(
-        select(UserRole).where(
-            UserRole.user_id == COMPANY_SCIENTIST_USER_ID
-        )
+        select(UserRole).where(UserRole.user_id == COMPANY_SCIENTIST_USER_ID)
     ).all()
 
     assert len(memberships) == 1

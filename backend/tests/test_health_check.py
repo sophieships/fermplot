@@ -5,7 +5,6 @@ from unittest.mock import MagicMock
 from sqlalchemy.exc import SQLAlchemyError
 
 
-
 def test_health_check_verifies_database_connectivity(client, api_client):
     mock_db = MagicMock()
     api_client(db=mock_db, client=client)

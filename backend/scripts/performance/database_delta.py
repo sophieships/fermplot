@@ -39,8 +39,7 @@ def _snapshot(config: TestDatabaseConfig) -> DatabaseSnapshot:
             connection.read_only = True
             with connection.cursor() as cursor:
                 cursor.execute(
-                    "SELECT pg_current_wal_lsn()::text, "
-                    "pg_database_size(current_database())"
+                    "SELECT pg_current_wal_lsn()::text, pg_database_size(current_database())"
                 )
                 wal_lsn, database_bytes = cursor.fetchone()
                 cursor.execute(

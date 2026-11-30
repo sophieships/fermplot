@@ -14,9 +14,8 @@ import pytest
 from app.api.endpoints import runs
 from app.api.endpoints.runs import _PreparedBundleResponse
 from app.models.domain import Run
-
-from tests.run_export_fixtures import FakeExportDB, _channel, use_channel_doubles
 from tests.db_doubles import FakeQuery
+from tests.run_export_fixtures import FakeExportDB, _channel, use_channel_doubles
 
 
 @pytest.fixture(autouse=True)
@@ -29,9 +28,7 @@ def _catalog_fingerprint(monkeypatch, request):
     ):
         monkeypatch.setattr(f"{module}.scientific_catalog_fingerprint", lambda db: "a" * 64)
     if request.node.get_closest_marker("integration") is None:
-        monkeypatch.setattr(
-            "app.services.run_export.unit_evidence_fingerprints", lambda db: {}
-        )
+        monkeypatch.setattr("app.services.run_export.unit_evidence_fingerprints", lambda db: {})
     use_channel_doubles(monkeypatch)
     monkeypatch.setattr(
         "app.api.endpoints.runs.scientific_read_session", lambda db: nullcontext(db)
@@ -98,7 +95,9 @@ def test_export_streams_a_zip_bundle_with_attachment_name(principal_factory, api
         metric_versions=[("od600", 1)],
     )
 
-    response = _get(api_client, principal_factory, db, f"/api/runs/{run.id}/export?include=timeseries,metadata")
+    response = _get(
+        api_client, principal_factory, db, f"/api/runs/{run.id}/export?include=timeseries,metadata"
+    )
 
     assert response.status_code == 200
     assert response.headers["content-type"] == "application/zip"
@@ -139,14 +138,30 @@ def test_exported_run_payload_carries_the_origin_the_detail_route_reports(
     assert exported == detail
 
 
-def test_export_omits_audit_for_a_scientist_and_includes_it_for_an_admin(principal_factory, api_client):
+def test_export_omits_audit_for_a_scientist_and_includes_it_for_an_admin(
+    principal_factory, api_client
+):
     run = _run()
     db = FakeExportRequestDB(run, audit_logs=[])
 
     scientist = _archive(
-        _get(api_client, principal_factory, db, f"/api/runs/{run.id}/export?include=audit", principal_factory("scientist"))
+        _get(
+            api_client,
+            principal_factory,
+            db,
+            f"/api/runs/{run.id}/export?include=audit",
+            principal_factory("scientist"),
+        )
     )
-    admin = _archive(_get(api_client, principal_factory, db, f"/api/runs/{run.id}/export?include=audit", principal_factory("admin")))
+    admin = _archive(
+        _get(
+            api_client,
+            principal_factory,
+            db,
+            f"/api/runs/{run.id}/export?include=audit",
+            principal_factory("admin"),
+        )
+    )
 
     assert scientist.namelist() == ["manifest.json"]
     assert set(admin.namelist()) == {"manifest.json", "audit.jsonl"}
@@ -157,7 +172,9 @@ def test_export_rejects_unknown_include_components(include, principal_factory, a
     run = _run()
     db = FakeExportRequestDB(run)
 
-    response = _get(api_client, principal_factory, db, f"/api/runs/{run.id}/export?include={include}")
+    response = _get(
+        api_client, principal_factory, db, f"/api/runs/{run.id}/export?include={include}"
+    )
 
     assert response.status_code == 422
     detail = response.json()["detail"]
@@ -179,7 +196,9 @@ def test_export_default_include_carries_the_documented_members(principal_factory
         data_source_uploads=[],
     )
 
-    response = _get(api_client, principal_factory, db, f"/api/runs/{run.id}/export", principal_factory("admin"))
+    response = _get(
+        api_client, principal_factory, db, f"/api/runs/{run.id}/export", principal_factory("admin")
+    )
 
     assert set(_archive(response).namelist()) == {
         "manifest.json",
@@ -204,7 +223,9 @@ def test_export_answers_the_generic_404_when_the_scoped_lookup_finds_nothing(
     assert response.json()["detail"] == {"code": "not_found"}
 
 
-def test_export_releases_snapshot_before_delivery_and_removes_file(monkeypatch, principal_factory, api_client):
+def test_export_releases_snapshot_before_delivery_and_removes_file(
+    monkeypatch, principal_factory, api_client
+):
 
     state = {"open": False, "path": None}
 
@@ -227,7 +248,12 @@ def test_export_releases_snapshot_before_delivery_and_removes_file(monkeypatch, 
     monkeypatch.setattr(runs, "scientific_read_session", snapshot)
     monkeypatch.setattr(runs._PreparedBundleResponse, "__call__", send_prepared)
     run = _run()
-    response = _get(api_client, principal_factory, FakeExportRequestDB(run), f"/api/runs/{run.id}/export?include=metadata")
+    response = _get(
+        api_client,
+        principal_factory,
+        FakeExportRequestDB(run),
+        f"/api/runs/{run.id}/export?include=metadata",
+    )
     assert response.status_code == 200
     assert state["path"] is not None and not state["path"].exists()
 
