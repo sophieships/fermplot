@@ -1,21 +1,15 @@
 """Contract tests for the impact-selected inner loop (scripts/test_changed.py)."""
 
-import importlib.util
 import io
 import os
-import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-SCRIPT_PATH = REPO_ROOT / "scripts" / "test_changed.py"
-SPEC = importlib.util.spec_from_file_location("test_changed_script", SCRIPT_PATH)
-assert SPEC is not None and SPEC.loader is not None
-test_changed = importlib.util.module_from_spec(SPEC)
-sys.modules[SPEC.name] = test_changed
-SPEC.loader.exec_module(test_changed)
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+import test_changed  # noqa: E402
 
 GRAPH = {
     "app.core.units": set(),
@@ -69,10 +63,10 @@ def test_shared_fixtures_and_non_python_inputs_fail_open():
         assert (tests, fail_open) == ([], True), path
 
 
-def test_real_graph_maps_the_bulk_helper_to_its_direct_test():
-    graph = test_changed.backend_graph()
-
-    tests, fail_open = test_changed.select_backend_tests(["backend/app/db/bulk.py"], graph)
+def test_real_graph_maps_the_bulk_helper_to_its_direct_test(cached_backend_graph):
+    tests, fail_open = test_changed.select_backend_tests(
+        ["backend/app/db/bulk.py"], cached_backend_graph()
+    )
 
     assert fail_open is False
     assert "backend/tests/test_bulk.py" in tests
@@ -201,15 +195,15 @@ def test_each_lane_mints_its_own_scientific_regression_invocation(monkeypatch, t
     assert test_changed.run(probe, cwd=tmp_path, env=dict(os.environ)) == 0
 
 
-def _cli(*flags, paths):
-    return subprocess.run(
-        [sys.executable, str(SCRIPT_PATH), "--paths-from-stdin", *flags],
-        input="\n".join(paths) + "\n",
-        capture_output=True,
-        check=False,
-        text=True,
-        timeout=120,
-    )
+@pytest.fixture
+def _cli(monkeypatch, capsys, use_cached_selection_graphs):
+    def invoke(*flags, paths):
+        monkeypatch.setattr(sys, "stdin", io.StringIO("\n".join(paths) + "\n"))
+        returncode = test_changed.main(["--paths-from-stdin", *flags])
+        stdout, stderr = capsys.readouterr()
+        return SimpleNamespace(returncode=returncode, stdout=stdout, stderr=stderr)
+
+    return invoke
 
 
 @pytest.mark.parametrize(
@@ -225,7 +219,7 @@ def _cli(*flags, paths):
         "scripts/ci_gate.py",
     ],
 )
-def test_a_migration_or_gate_definition_change_runs_its_full_lanes_before_merge(path):
+def test_a_migration_or_gate_definition_change_runs_its_full_lanes_before_merge(_cli, path):
     assert _cli("--mode", paths=[path]).stdout.strip() == "mode=full"
 
 
@@ -243,11 +237,11 @@ def test_a_migration_or_gate_definition_change_runs_its_full_lanes_before_merge(
         "brand-new-toolchain.toml",
     ],
 )
-def test_every_other_change_takes_the_bounded_gate(path):
+def test_every_other_change_takes_the_bounded_gate(_cli, path):
     assert _cli("--mode", paths=[path]).stdout.strip() == "mode=fast"
 
 
-def test_the_inner_loop_runs_the_bounded_gate_for_a_sensitive_diff():
+def test_the_inner_loop_runs_the_bounded_gate_for_a_sensitive_diff(_cli):
     plan = _cli("--dry-run", paths=["Makefile"]).stderr
 
     assert "bounded gate" in plan
@@ -255,7 +249,7 @@ def test_the_inner_loop_runs_the_bounded_gate_for_a_sensitive_diff():
 
 
 @pytest.mark.parametrize("path", ["Makefile", "backend/alembic/README.md"])
-def test_the_pull_request_gate_checks_doc_style_for_a_sensitive_diff(path):
+def test_the_pull_request_gate_checks_doc_style_for_a_sensitive_diff(_cli, path):
     result = _cli("--gate", "--dry-run", paths=[path, "docs/agents/domain.md"])
 
     assert result.returncode == 0
@@ -263,7 +257,7 @@ def test_the_pull_request_gate_checks_doc_style_for_a_sensitive_diff(path):
     assert "ci-doc-style" in result.stderr.split()
 
 
-def test_a_tested_root_script_takes_the_bounded_gate_and_runs_its_own_tests():
+def test_a_tested_root_script_takes_the_bounded_gate_and_runs_its_own_tests(_cli):
     paths = ["scripts/check-worker-compose.py"]
     assert _cli("--mode", paths=paths).stdout.strip() == "mode=fast"
 
@@ -272,7 +266,7 @@ def test_a_tested_root_script_takes_the_bounded_gate_and_runs_its_own_tests():
     assert "ci-integration" not in plan
 
 
-def test_an_ordinary_change_runs_the_bounded_gate_with_the_core_set():
+def test_an_ordinary_change_runs_the_bounded_gate_with_the_core_set(_cli):
     paths = ["backend/app/services/boards.py", "frontend/src/components/ui/button.tsx"]
     assert _cli("--mode", paths=paths).stdout.strip() == "mode=fast"
 
@@ -309,7 +303,7 @@ WORKSPACE_ISOLATION_AND_LINEAGE_TESTS = (
 
 @pytest.mark.parametrize("flags", [[], ["--gate"]], ids=["test-changed", "ci-pr"])
 def test_a_change_the_selection_cannot_classify_still_runs_workspace_isolation_and_lineage(
-    monkeypatch, flags
+    monkeypatch, use_cached_selection_graphs, flags
 ):
     calls = []
     monkeypatch.setattr(test_changed, "run", lambda command, **kwargs: calls.append(kwargs) or 0)
@@ -327,7 +321,7 @@ def test_a_change_the_selection_cannot_classify_still_runs_workspace_isolation_a
     ids=["no-frontend-lane", "frontend-lane"],
 )
 def test_integration_takes_the_frontend_workers_only_when_no_frontend_lane_runs(
-    monkeypatch, path, workers
+    monkeypatch, use_cached_selection_graphs, path, workers
 ):
     monkeypatch.setenv("CI_INTEGRATION_WORKERS", "3")
     monkeypatch.setenv("CI_VITEST_WORKERS", "2")
@@ -422,8 +416,8 @@ def test_an_unclassified_path_runs_the_bounded_gate_and_says_so():
     assert any("brand-new-toolchain.toml" in note for note in notes)
 
 
-def test_synthetic_data_tests_run_only_when_their_generator_or_tests_change(real_graphs):
-    graph = real_graphs[0]
+def test_synthetic_data_tests_run_only_when_their_generator_or_tests_change(cached_backend_graph):
+    graph = cached_backend_graph()
     product = "backend/app/db/corpus/loader.py"
 
     tests, _ = test_changed.select_backend_tests([product], graph)
@@ -456,9 +450,9 @@ SCORING_TESTS = [
     ],
 )
 def test_a_change_the_analysis_harness_scores_runs_it_and_no_other_synthetic_test(
-    real_graphs, path
+    cached_backend_graph, path
 ):
-    _, selected, *_ = test_changed.gate_plan([path], real_graphs[0], {})
+    _, selected, *_ = test_changed.gate_plan([path], cached_backend_graph(), {})
 
     assert [
         test for test in selected if "scoring" in test or "test_synth_" in test
@@ -473,28 +467,25 @@ def test_a_change_the_analysis_harness_scores_runs_it_and_no_other_synthetic_tes
         "backend/app/core/exact_ratio.py",
     ],
 )
-def test_a_change_the_harness_cannot_reach_through_a_service_does_not_run_it(real_graphs, path):
-    _, selected, *_ = test_changed.gate_plan([path], real_graphs[0], {})
+def test_a_change_the_harness_cannot_reach_through_a_service_does_not_run_it(
+    cached_backend_graph, path
+):
+    _, selected, *_ = test_changed.gate_plan([path], cached_backend_graph(), {})
 
     assert "backend/tests/test_synth_analysis_scoring.py" not in selected
 
 
 def test_a_generator_change_selects_the_analysis_scoring_with_the_other_synthetic_tests(
-    real_graphs,
+    cached_backend_graph,
 ):
     tests, _ = test_changed.select_backend_tests(
-        ["backend/scripts/synth_data/simulator.py"], real_graphs[0]
+        ["backend/scripts/synth_data/simulator.py"], cached_backend_graph()
     )
 
     assert {
         "backend/tests/test_synth_data.py",
         "backend/tests/test_synth_analysis_scoring.py",
     } <= set(tests)
-
-
-@pytest.fixture(scope="module")
-def real_graphs():
-    return test_changed.backend_graph(), test_changed.frontend_graph()
 
 
 @pytest.mark.parametrize(
@@ -505,11 +496,10 @@ def real_graphs():
     ],
 )
 def test_focused_chart_change_executes_its_side_effect_importer(
-    monkeypatch, real_graphs, component, guard
+    monkeypatch, use_cached_selection_graphs, component, guard
 ):
     source = f"frontend/src/components/charts/{component}.tsx"
     monkeypatch.setattr(sys, "stdin", io.StringIO(source + "\n"))
-    monkeypatch.setattr(test_changed, "frontend_graph", lambda: real_graphs[1])
     calls = []
     monkeypatch.setattr(
         test_changed, "run", lambda command, **kwargs: calls.append((command, kwargs)) or 0

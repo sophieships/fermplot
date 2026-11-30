@@ -5,6 +5,7 @@ import sys
 import tempfile
 from contextlib import ExitStack
 from datetime import timedelta
+from functools import cache
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -465,3 +466,25 @@ def assert_synthetic_baseline():
         assert audit["input_carbon_mol"] > 0.0
 
     return check
+
+
+@pytest.fixture(scope="session")
+def cached_backend_graph():
+    from test_changed import backend_graph
+
+    return cache(backend_graph)
+
+
+@pytest.fixture(scope="session")
+def cached_frontend_graph():
+    from test_changed import frontend_graph
+
+    return cache(frontend_graph)
+
+
+@pytest.fixture
+def use_cached_selection_graphs(monkeypatch, cached_backend_graph, cached_frontend_graph):
+    import test_changed
+
+    monkeypatch.setattr(test_changed, "backend_graph", cached_backend_graph)
+    monkeypatch.setattr(test_changed, "frontend_graph", cached_frontend_graph)
