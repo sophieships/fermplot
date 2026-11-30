@@ -1790,7 +1790,6 @@
           "Product Concentration",
           "Product Concentration (g/L)"
         ],
-        "molar_mass": null,
         "method": null,
         "basis": null,
         "wavelength": null,
@@ -1967,7 +1966,6 @@
           "Temperature (C)",
           "Temp (C)"
         ],
-        "molar_mass": null,
         "method": null,
         "basis": null,
         "wavelength": null,
@@ -2145,7 +2143,6 @@
           "Temperature (C)",
           "Temp (C)"
         ],
-        "molar_mass": null,
         "method": null,
         "basis": null,
         "wavelength": null,
@@ -2322,7 +2319,6 @@
           "Temperature (C)",
           "Temp (C)"
         ],
-        "molar_mass": null,
         "method": null,
         "basis": null,
         "wavelength": null,
@@ -2493,7 +2489,6 @@
           "Temperature (C)",
           "Temp (C)"
         ],
-        "molar_mass": null,
         "method": null,
         "basis": null,
         "wavelength": null,

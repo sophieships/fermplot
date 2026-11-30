@@ -41,13 +41,17 @@ function locate(location: SnapshotLocation): JsonSchema {
     const property = resolve(document.components.schemas[location.schema]).properties?.[
       location.property
     ];
-    if (!property) throw new Error(`${location.schema}.${location.property} is not in the snapshot`);
+    if (!property)
+      throw new Error(`${location.schema}.${location.property} is not in the snapshot`);
     return property;
   }
   const parameter = document.paths[location.path]?.[location.method]?.parameters?.find(
     (candidate) => candidate.name === location.parameter
   );
-  if (!parameter) throw new Error(`${location.method} ${location.path} ?${location.parameter} is not in the snapshot`);
+  if (!parameter)
+    throw new Error(
+      `${location.method} ${location.path} ?${location.parameter} is not in the snapshot`
+    );
   return parameter.schema;
 }
 
@@ -56,7 +60,9 @@ function values(schema: JsonSchema): unknown[] {
   if (resolved.enum) return resolved.enum;
   if ('const' in resolved) return [resolved.const];
   if (resolved.items) return values(resolved.items);
-  const branches = (resolved.anyOf ?? resolved.oneOf ?? []).filter((branch) => branch.type !== 'null');
+  const branches = (resolved.anyOf ?? resolved.oneOf ?? []).filter(
+    (branch) => branch.type !== 'null'
+  );
   if (branches.length === 0) throw new Error(`no closed vocabulary in ${JSON.stringify(schema)}`);
   return branches.flatMap(values);
 }
@@ -89,7 +95,8 @@ function unwrap(schema: z.ZodType): z.ZodType {
 export function fieldSchema(root: z.ZodType, ...keys: string[]): z.ZodType {
   return keys.reduce<z.ZodType>((schema, key) => {
     const object = unwrap(schema);
-    if (!(object instanceof z.ZodObject)) throw new Error(`cannot read ${key} from a non-object schema`);
+    if (!(object instanceof z.ZodObject))
+      throw new Error(`cannot read ${key} from a non-object schema`);
     const field = object.shape[key];
     if (!field) throw new Error(`no field ${key}`);
     return field as z.ZodType;
@@ -99,8 +106,10 @@ export function fieldSchema(root: z.ZodType, ...keys: string[]): z.ZodType {
 export function expectSnapshotVocabulary(schema: z.ZodType, location: SnapshotLocation): void {
   const allowed = snapshotVocabulary(location);
   const vocabulary = unwrap(schema);
-  for (const value of allowed) expect(vocabulary.safeParse(value).success, String(value)).toBe(true);
+  for (const value of allowed)
+    expect(vocabulary.safeParse(value).success, String(value)).toBe(true);
   expect(vocabulary.safeParse(`${allowed.join('_')}_next`).success).toBe(false);
-  if (!(vocabulary instanceof z.ZodEnum)) throw new Error('the frontend vocabulary is not a closed enum');
+  if (!(vocabulary instanceof z.ZodEnum))
+    throw new Error('the frontend vocabulary is not a closed enum');
   expect([...vocabulary.options].sort()).toEqual([...allowed].sort());
 }

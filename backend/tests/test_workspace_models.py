@@ -19,11 +19,32 @@ def test_membership_requires_exactly_one_principal_and_unique_scope(guarded_data
     """)
     try:
         with engine.begin() as db:
-            db.execute(text("INSERT INTO workspaces (id, slug, name) VALUES (:id, 'membership', 'Membership')"), {"id": workspace})
-            db.execute(text("INSERT INTO users (id, email, display_name) VALUES (:id, 'membership@example.com', 'Member')"), {"id": user})
-            db.execute(text("INSERT INTO service_principals (id, name, api_key_hash) VALUES (:id, 'Member service', :hash)"), {"id": service, "hash": "f" * 64})
+            db.execute(
+                text(
+                    "INSERT INTO workspaces (id, slug, name) VALUES (:id, 'membership', 'Membership')"
+                ),
+                {"id": workspace},
+            )
+            db.execute(
+                text(
+                    "INSERT INTO users (id, email, display_name) VALUES (:id, 'membership@example.com', 'Member')"
+                ),
+                {"id": user},
+            )
+            db.execute(
+                text(
+                    "INSERT INTO service_principals (id, name, api_key_hash) VALUES (:id, 'Member service', :hash)"
+                ),
+                {"id": service, "hash": "f" * 64},
+            )
             role = db.scalar(text("SELECT id FROM roles WHERE name = 'viewer'"))
-            valid = {"workspace": workspace, "role": role, "user": user, "service": None, "active": True}
+            valid = {
+                "workspace": workspace,
+                "role": role,
+                "user": user,
+                "service": None,
+                "active": True,
+            }
             db.execute(insert, valid)
             db.execute(insert, {**valid, "user": None, "service": service})
         for changed, sqlstate in [
@@ -39,6 +60,12 @@ def test_membership_requires_exactly_one_principal_and_unique_scope(guarded_data
                 db.execute(insert, {**valid, **changed})
             assert refused.value.orig.sqlstate == sqlstate, changed
         with engine.connect() as db:
-            assert db.scalar(text("SELECT count(*) FROM workspace_memberships WHERE workspace_id = :id"), {"id": workspace}) == 2
+            assert (
+                db.scalar(
+                    text("SELECT count(*) FROM workspace_memberships WHERE workspace_id = :id"),
+                    {"id": workspace},
+                )
+                == 2
+            )
     finally:
         engine.dispose()

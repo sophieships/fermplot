@@ -12,13 +12,12 @@ import pytest
 from mcp.client._memory import InMemoryTransport
 from mcp.client.session import ClientSession
 
-from app.mcp import ADAPTER_NAME, ADAPTER_VERSION
 from app.kernel.wire import RECEIPT_ID_HEADER
+from app.mcp import ADAPTER_NAME, ADAPTER_VERSION
 from app.mcp.guide import GUIDE_FILE, TOOLS_FILE, render_guide, render_manifest, tool_manifest
 from app.mcp.schemas import TEMPLATE_KEY_MAX, TEMPLATE_KEY_PATTERN
 from app.mcp.tools import SDK_PROTOCOL_VERSION, SDK_VERSION, TOOL_NAMES, TOOL_ROUTES, build_server
 from app.services.starter_templates import TEMPLATES
-
 from tests.mcp_adapter_fixtures import (
     ARTIFACT,
     ARTIFACT_ID,
@@ -33,12 +32,13 @@ from tests.mcp_adapter_fixtures import (
     MATERIALIZATION_ID,
     NARRATIVE,
     RECEIPT,
+    STUDY_ID,
+    STUDY_RECEIPT,
     WORKSPACE,
     _api,
     _call,
     _refusal,
 )
-
 
 FIXTURES = BACKEND.parent / "docs" / "contracts" / "mcp"
 
@@ -84,6 +84,7 @@ def test_the_server_exposes_exactly_its_tools_and_refuses_any_other():
     assert set(TOOL_NAMES) == {
         "get_capabilities",
         "find_experiments",
+        "find_study_design",
         "find_runs",
         "list_templates",
         "query_science",
@@ -94,12 +95,32 @@ def test_the_server_exposes_exactly_its_tools_and_refuses_any_other():
         "create_draft_evidence",
         "create_draft_artifact",
         "create_draft_board",
+        "create_draft_study",
+        "edit_study_factors",
+        "edit_study_design_units",
+        "edit_study_conditions",
+        "edit_study_responses",
         "get_operation",
     }
-    drafting = {"create_draft_evidence", "create_draft_artifact", "create_draft_board"}
+    creating = {
+        "create_draft_evidence",
+        "create_draft_artifact",
+        "create_draft_board",
+        "create_draft_study",
+    }
+    retiring = {
+        "edit_study_factors",
+        "edit_study_design_units",
+        "edit_study_conditions",
+        "edit_study_responses",
+        "get_operation",
+    }
     for tool in tools:
         assert tool.annotations.open_world_hint is False
-        assert tool.annotations.read_only_hint is (tool.name not in drafting | {"get_operation"})
+        assert tool.annotations.read_only_hint is (tool.name not in creating | retiring)
+        assert (tool.annotations.destructive_hint is True) is (tool.name in retiring), tool.name
+        if tool.name in creating | retiring:
+            assert tool.annotations.idempotent_hint is True, tool.name
         assert tool.input_schema["additionalProperties"] is False, tool.name
     for result in refused:
         assert result.is_error
@@ -115,11 +136,28 @@ def test_every_tool_emits_exactly_the_requests_its_route_table_declares():
     board = httpx.Response(200, json=BOARD)
     artifact = httpx.Response(200, json=ARTIFACT)
     lost = httpx.ReadTimeout("no response")
+    study_parts = ("factors", "design-units", "conditions", "responses")
+    study_edits = {
+        "edit_study_factors": {"factors": [{"id": str(uuid4()), "name": "pH"}]},
+        "edit_study_design_units": {"units": [{"position": 1, "sample_role": "control"}]},
+        "edit_study_conditions": {
+            "assignments": [
+                {
+                    "unit_id": str(uuid4()),
+                    "factor_id": str(uuid4()),
+                    "kind": "planned",
+                    "value_numeric": "7",
+                }
+            ]
+        },
+        "edit_study_responses": {"responses": [{"id": str(uuid4()), "label": "Titer"}]},
+    }
     api, recorder, settings = _api(
         ok,  # get_capabilities
         ok,  # find_experiments
         ok,  # find_runs
         ok,  # list_templates
+        *(ok for _ in study_parts),  # find_study_design, each part
         ok,  # query_science, estimate_only
         ok,  # query_science
         ok,  # preview_evidence
@@ -142,6 +180,7 @@ def test_every_tool_emits_exactly_the_requests_its_route_table_declares():
         board,
         receipt(BOARD_RECEIPT),
         board,
+        *(answer for _ in range(5) for answer in (lost, receipt(STUDY_RECEIPT))),
     )
     server = build_server(api, settings)
     query = {"kind": "series", "series_representation": "acquisition-v1", "run_ids": [str(uuid4())]}
@@ -150,6 +189,10 @@ def test_every_tool_emits_exactly_the_requests_its_route_table_declares():
         ("find_experiments", {}),
         ("find_runs", {}),
         ("list_templates", {}),
+        *(
+            ("find_study_design", {"search": {"experiment_id": str(STUDY_ID), "part": part}})
+            for part in study_parts
+        ),
         ("query_science", {"query": query, "estimate_only": True}),
         ("query_science", {"query": query}),
         ("preview_evidence", {"template_key": COMPARISON, "bindings": BINDINGS}),
@@ -173,7 +216,21 @@ def test_every_tool_emits_exactly_the_requests_its_route_table_declares():
         ("create_draft_board", {"board": GRID, "draft_key": "draft-0005"}),
         ("get_operation", {"operation_id": "draft-0005"}),
         ("create_draft_board", {"board": GRID, "draft_key": "draft-0006"}),
+        (
+            "create_draft_study",
+            {"study": {"name": "S", "experiment_type": "other"}, "draft_key": "draft-0007"},
+        ),
+        ("get_operation", {"operation_id": "draft-0007"}),
     ]
+    for index, (tool, batch) in enumerate(study_edits.items(), start=8):
+        key = f"draft-{index:04d}"
+        edit = {
+            "experiment_id": str(STUDY_ID),
+            "record_revision": "1",
+            "batch": batch,
+            "draft_key": key,
+        }
+        calls += [(tool, edit), ("get_operation", {"operation_id": key})]
     emitted: dict[str, set[tuple[str, str]]] = {name: set() for name in TOOL_NAMES}
 
     for name, arguments in calls:
@@ -187,14 +244,16 @@ def test_every_tool_emits_exactly_the_requests_its_route_table_declares():
             "board_id": BOARD_ID,
             "artifact_id": ARTIFACT_ID,
             "materialization_id": MATERIALIZATION_ID,
+            "experiment_id": STUDY_ID,
         }
         declared = {(route.method, route.path.format(**identities)) for route in routes}
         assert emitted[name] == declared, name
     assert all(request.url.host == "api.example.test" for request in recorder.requests)
+    paged = {"/api/artifacts", *(f"/api/experiments/{STUDY_ID}/{part}" for part in study_parts)}
     assert all(
         not request.url.query
         for request in recorder.requests[4:]
-        if request.url.path != "/api/artifacts"
+        if request.method != "GET" or request.url.path not in paged
     )
 
 
@@ -237,7 +296,13 @@ def test_query_science_forwards_the_validated_query_and_returns_the_api_body():
         _call,
         server,
         "query_science",
-        {"query": {"kind": "series", "series_representation": "acquisition-v1", "run_ids": [run_id]}},
+        {
+            "query": {
+                "kind": "series",
+                "series_representation": "acquisition-v1",
+                "run_ids": [run_id],
+            }
+        },
     )
 
     assert result.is_error is False
@@ -353,7 +418,7 @@ def test_a_fixed_run_refusal_of_study_discovery_carries_no_counts():
         "detail": {"code": "delegated_resource_denied"},
         "repair": (
             "The credential is fixed to explicit runs; study-wide discovery, study "
-            "templates and artifacts are not available to it."
+            "templates, study drafting and artifacts are not available to it."
         ),
     }
 

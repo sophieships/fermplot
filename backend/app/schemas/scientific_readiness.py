@@ -1,6 +1,6 @@
 """Content-pinned operator batches for historical scientific unit review."""
 
-from typing import Literal
+from typing import Literal, Self
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -37,7 +37,7 @@ class ObservationReadiness(BaseModel):
         return (self.kind, self.observation_id, self.source_id, self.column_name, self.row_index)
 
     @model_validator(mode="after")
-    def one_identity(self):
+    def one_identity(self) -> Self:
         """Require a stored source cell for a measurement and a result id for an assay."""
         cell = (self.ingestion_job_id, self.column_name, self.row_index)
         if self.kind == "measurement":
@@ -62,14 +62,14 @@ class ReadinessBatch(BaseModel):
 
     @field_validator("schema_version", mode="before")
     @classmethod
-    def strict_version(cls, value):
+    def strict_version(cls, value: object) -> int:
         """Reject boolean and string aliases for the manifest schema version."""
         if type(value) is not int:
             raise ValueError("schema_version must be an integer")
         return value
 
     @model_validator(mode="after")
-    def distinct_observations(self):
+    def distinct_observations(self) -> Self:
         """Reject a batch that names one observation twice."""
         identities = [row.identity for row in self.observations]
         if len(identities) != len(set(identities)):

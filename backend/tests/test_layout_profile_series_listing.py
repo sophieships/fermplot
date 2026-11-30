@@ -5,9 +5,9 @@ import json
 import pytest
 
 from app.core.layout_profile.executor import execute
-from app.core.layout_profile.series_listing import list_series
 from app.core.layout_profile.grammar import parse_profile
 from app.core.layout_profile.refusal import LayoutRefusal
+from app.core.layout_profile.series_listing import list_series
 from tests.layout_profile_fixtures import HOURS, SERIES_KEY, TAG, document, labelled, value
 from tests.workbook_fixtures import Cell, one_sheet, sheet_profile
 

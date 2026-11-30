@@ -1,17 +1,23 @@
-import { createTestQueryClient } from '@/__tests__/query-client';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createTestQueryClient } from '@/__tests__/query-client';
 import { APIError } from '@/lib/api/errors';
 import { EventsTab } from '../events-tab';
 
 vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
-vi.mock('@/lib/api/endpoints/runs', () => ({ runsAPI: { getEvents: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
+vi.mock(
+  '@/lib/api/endpoints/runs',
+  () =>
+    ({ runsAPI: { getEvents: vi.fn() } }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/runs')
+    >
+);
 
-import { runsAPI } from '@/lib/api/endpoints/runs';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { runsAPI } from '@/lib/api/endpoints/runs';
 
 function eventsFor(runId: string, eventType: string) {
   return {

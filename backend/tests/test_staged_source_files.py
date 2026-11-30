@@ -12,6 +12,7 @@ from app.db.database import engine
 from app.models.domain import AuditLog, StagedSourceFile, TargetType
 from app.services.reservation_sweep import sweep_once
 from app.services.retained_backup import copy_required_files, enumerate_required_files
+from tests.unit_resolution_support import keyed, prepare_ingest_env
 from tests.upload_fixtures import (
     PLAIN_CSV,
     _stage,
@@ -19,7 +20,6 @@ from tests.upload_fixtures import (
     _stored_files,
     _upload_capacity,
 )
-from tests.unit_resolution_support import keyed, prepare_ingest_env
 from tests.workbook_fixtures import one_sheet
 
 pytestmark = pytest.mark.integration

@@ -39,9 +39,7 @@ def test_a_preparation_admission_the_sweep_left_past_its_expiry_is_listed(
         stale = admit_preparation(
             db, workspace_id=workspace_id, principal_id=uuid4(), ttl_seconds=10
         ).id
-        admit_preparation(
-            db, workspace_id=workspace_id, principal_id=uuid4(), ttl_seconds=10
-        )
+        admit_preparation(db, workspace_id=workspace_id, principal_id=uuid4(), ttl_seconds=10)
         _backdate_admissions(db, HOUR_AGO, [stale])
         db.commit()
 
@@ -65,14 +63,17 @@ def test_a_job_past_its_lease_and_an_ended_job_with_a_backend_are_listed(
         assert job_queue.transact(
             engine, lambda db: job_queue.register_backend(db, ended, held, "stuck-backend")
         )
-        assert release_materialization(
-            engine, ended, "internal_error", backend_confirmed=False
-        ) == "failed"
+        assert (
+            release_materialization(engine, ended, "internal_error", backend_confirmed=False)
+            == "failed"
+        )
         backdate_row("jobs", ended.job_id, HOUR_AGO, "finished_at")
 
         jobs = _stuck(guarded_database.database_url, "job")
 
-    assert [(row["job_id"], row["state"], row["stuck"], row["backend_registered"]) for row in jobs] == [
+    assert [
+        (row["job_id"], row["state"], row["stuck"], row["backend_registered"]) for row in jobs
+    ] == [
         (str(lapsed.job_id), "running", "past_deadline", False),
         (str(ended.job_id), "failed", "past_deadline", True),
     ]

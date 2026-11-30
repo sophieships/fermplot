@@ -15,7 +15,8 @@ from tests.artifact_fixtures import (
     series_actor,
     series_environment,
 )
-from tests.contract_conformance._harness import EXECUTED, authed_client as build_client, identifier_choices
+from tests.contract_conformance._harness import EXECUTED, identifier_choices
+from tests.contract_conformance._harness import authed_client as build_client
 
 # A study takes seconds to build through the API on a loaded runner, and every case only
 # reads or adds to it, so each worker builds it once and later cases restore a database
@@ -44,7 +45,9 @@ def _built(name, database, tmp_path, tmp_path_factory, engine, build):
 
 
 @pytest.fixture
-def series_study(guarded_database, monkeypatch, tmp_path, tmp_path_factory, api_client, principal_factory):
+def series_study(
+    guarded_database, monkeypatch, tmp_path, tmp_path_factory, api_client, principal_factory
+):
     series_environment(monkeypatch)
     actor = series_actor(principal_factory)
     client = api_client(principal=actor)
@@ -52,7 +55,11 @@ def series_study(guarded_database, monkeypatch, tmp_path, tmp_path_factory, api_
 
     def build():
         study = build_study(client, engine, actor, seed_series_catalogue(engine), tmp_path)
-        return {"catalogue": study.catalogue, "experiment_id": study.experiment_id, "run_ids": study.run_ids}
+        return {
+            "catalogue": study.catalogue,
+            "experiment_id": study.experiment_id,
+            "run_ids": study.run_ids,
+        }
 
     try:
         state = _built("series", guarded_database, tmp_path, tmp_path_factory, engine, build)
@@ -66,7 +73,9 @@ def artifact_study(series_study, guarded_database, tmp_path, tmp_path_factory):
     def build():
         return {"response_id": prepare_artifact_study(series_study, tmp_path).response_id}
 
-    state = _built("artifact", guarded_database, tmp_path, tmp_path_factory, series_study.engine, build)
+    state = _built(
+        "artifact", guarded_database, tmp_path, tmp_path_factory, series_study.engine, build
+    )
     series_study.response_id = state["response_id"]
     return series_study
 
@@ -75,6 +84,7 @@ def artifact_study(series_study, guarded_database, tmp_path, tmp_path_factory):
 def authed_client(api_client):
     def build(study, principal=None):
         return build_client(api_client, study, principal)
+
     return build
 
 

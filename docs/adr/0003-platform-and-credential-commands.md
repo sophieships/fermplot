@@ -2,8 +2,8 @@
 
 ## Problem
 
-Platform data belongs to no workspace: settings, units, metrics, user accounts and
-access requests. An access request is what a person with no account sends to ask for
+Platform data belongs to no workspace. Examples include settings, the shared catalogs,
+user accounts and access requests. An access request is what a person with no account sends to ask for
 one. Each receipt belongs to one workspace. To put these changes on the workspace runner
 (ADR-0002), fermPlot would need a false workspace or a receipt with no workspace. Each
 list of the changes in one workspace would then have to leave out the changes to
@@ -23,13 +23,13 @@ the ADRs cite").
 - The platform runner does its steps in one transaction, with the same time limit as a
   workspace command. It checks that the principal is a platform admin at that moment.
   It runs the handler and commits once.
-- Two changes to the metric list happen one after the other. So do two changes to user
-  accounts. Thus two platform admins cannot change the same list at the same moment.
-- The handler prepares the change and one audit entry, and never commits.
+- HTTP writes to the metric catalog take turns. So do user administration writes.
+- The handler prepares the change and its audit entries. A settings update that
+  changes nothing adds no entry. The runner commits.
 - Sign-in, sign-out, session refresh, demo sign-in, an access request, acceptance of an
   invite and password reset use a third runner, the credential runner. It has the same
   transaction and time limit. It checks no role, and it stores no receipt and no
-  idempotency key. Its handler checks the credential that the person sent, such as a
+  idempotency key of its own. Its handler checks the credential that the person sent, such as a
   password or an invite link.
 
 Rule: `docs/contracts/workspace-writer-inventory.md`, "Platform commands" and

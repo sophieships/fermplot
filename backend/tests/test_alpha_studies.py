@@ -32,10 +32,10 @@ from scripts.synth_data.studies.definitions import (
 from scripts.synth_data.studies.recipes import HISTORY_PROGRAMS, HISTORY_RUNS_PER_PROGRAM
 from scripts.synth_data.studies.sidecar import (
     RecordedConditionsMissing,
+    _campaign_conclusion,
     build_sidecar,
     post_generation,
     write_sidecar,
-    _campaign_conclusion,
 )
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -94,7 +94,7 @@ def test_unit_roles_replicates_blanks_and_references_follow_the_contract():
     ecoli = studies["ecoli-induction-doe"]
     assert {unit.block_label for unit in ecoli.units} == {"1", "2"}
     assert sum(unit.design_role == "center_point" for unit in ecoli.units) == 4
-    assert all(unit.replicate_kind == "biological" for unit in ecoli.units)
+    assert all(unit.replicate_kind == "independent" for unit in ecoli.units)
     corners = [u for u in ecoli.units if u.replicate_group in {"T25-I0.1", "T37-I1"}]
     assert len(corners) == 8
     bacillus = studies["bacillus-medium-ph"]
@@ -481,9 +481,10 @@ def test_campaign_b17_offset_changes_only_observations_from_168_hours():
         for run in campaign.runs
         if run.corpus_run_key.startswith("cho-manufacturing-campaign:")
     }
-    before = [SamplePoint(time_h=t, value=value) for t, value in (
-        (167.75, 7.0), (168.0, 7.0), (200.0, None), (312.0, 7.0), (312.25, 7.0)
-    )]
+    before = [
+        SamplePoint(time_h=t, value=value)
+        for t, value in ((167.75, 7.0), (168.0, 7.0), (200.0, None), (312.0, 7.0), (312.25, 7.0))
+    ]
     recorded = {"pH": [point.model_copy() for point in before]}
     recipe = _recipe(runs["B17"])
     assert len(recipe.pathologies) == 1
@@ -511,13 +512,26 @@ def test_campaign_conclusion_uses_latest_observed_endpoints_and_inclusive_limits
     assert _campaign_conclusion(study, artifacts).startswith("24 of 24 batches")
 
 
-@pytest.mark.parametrize("method", ["min:v1", "max:v1", "sample_mean:v1", "last:v1", "event_value:v1"])
+@pytest.mark.parametrize(
+    "method", ["min:v1", "max:v1", "sample_mean:v1", "last:v1", "event_value:v1"]
+)
 def test_each_supported_sidecar_method_emits_a_valid_scientific_spec(method):
     from uuid import uuid4
+
     from app.schemas.scientific_specs import ScientificSpecV1
+
     payload = {**_study()["responses"][0], "method": method, "window": {"kind": "all"}}
     if method == "event_value:v1":
-        payload["window"] = {"kind": "event", "event_type": "induction",
-                             "selection": "exact", "tolerance_hours": 0}
+        payload["window"] = {
+            "kind": "event",
+            "event_type": "induction",
+            "selection": "exact",
+            "tolerance_hours": 0,
+        }
     response = StudyResponse.model_validate(payload)
-    assert ScientificSpecV1.model_validate(response.spec(str(uuid4()), str(uuid4()))).calculation.method == method
+    assert (
+        ScientificSpecV1.model_validate(
+            response.spec(str(uuid4()), str(uuid4()))
+        ).calculation.method
+        == method
+    )

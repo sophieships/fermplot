@@ -93,7 +93,7 @@ request ends `cancelled`, whatever code its claim ended with.
 | `busy_contention` | yes | A lock or statement wait ran past its bound, or publication ran past its 60 s budget. |
 | `cancelled` | | The job was cancelled before it published. |
 | `capability_disabled` | | The `responses` capability was turned off. |
-| `catalogue_changed` | yes | The catalogue epoch changed while the job read its inputs. |
+| `catalogue_changed` | | The catalogue epoch changed while the job read its inputs. A retry would read the new epoch, which no longer matches the job's admission pin. |
 | `deadline_exceeded` | | The wall deadline ran out, before the lease or at the same instant. |
 | `dependencies_changed` | | The run revision, catalogue epoch or resolver no longer match the job's admission pins. |
 | `fence_missing` | | Publication began without the publication fence holding the job and its subject. |

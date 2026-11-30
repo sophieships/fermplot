@@ -4,11 +4,17 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.authorization import assert_command_credential_current, assert_live_platform_admin
 from app.schemas.auth import Principal
 from app.services.command_receipts import command_budget
+
+
+def lock_catalog(db: Session, key: int) -> None:
+    """Take the transaction lock every write to one global catalogue holds."""
+    db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": key})
 
 
 def execute_bounded_command[ResultT](

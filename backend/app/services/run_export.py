@@ -8,15 +8,17 @@ import logging
 import re
 import tempfile
 import zipfile
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Buffer, Iterable, Iterator, Sequence, Sized
 from dataclasses import dataclass
 from pathlib import Path
 from time import monotonic
-from typing import Any
+from typing import IO, Any, Literal, overload
+from typing import cast as type_cast
 
 import numpy as np
-from sqlalchemy import DateTime, String, and_, cast, false, func, or_, tuple_
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy import ColumnElement, DateTime, String, and_, cast, false, func, or_, tuple_
+from sqlalchemy.orm import InstrumentedAttribute, Query, Session, aliased
+from sqlalchemy.orm.query import RowReturningQuery
 
 from app.core.authorization import active_workspace
 from app.core.clock import utc_now
@@ -51,12 +53,12 @@ from app.services.csv_safety import (
     FORMULA_TRIGGERS,
     SafeCsvWriter,
 )
+from app.services.run_detail import run_detail_read
 from app.services.scientific_catalog import (
     scientific_catalog_fingerprint,
     unit_evidence_fingerprints,
 )
 from app.services.scientific_eligibility import run_assay_ineligibility_reason
-from app.services.series_queries import run_detail_read
 
 logger = logging.getLogger(__name__)
 
@@ -222,15 +224,15 @@ class SourceChecksumMismatch(Exception):
 
 
 class _BudgetedMember(io.RawIOBase):
-    def __init__(self, member, budget: _ChunkedBuffer) -> None:
+    def __init__(self, member: IO[bytes], budget: _ChunkedBuffer) -> None:
         self.member = member
         self.budget = budget
 
     def writable(self) -> bool:
         return True
 
-    def write(self, data) -> int:
-        self.budget.consume_member(len(data))
+    def write(self, data: Buffer) -> int:
+        self.budget.consume_member(len(type_cast(Sized, data)))
         return self.member.write(data)
 
     def close(self) -> None:
@@ -239,13 +241,38 @@ class _BudgetedMember(io.RawIOBase):
 
 
 class _BudgetedArchive(zipfile.ZipFile):
-    def __init__(self, budget, *args, **kwargs):
+    def __init__(
+        self,
+        budget: _ChunkedBuffer,
+        mode: Literal["r", "w", "x", "a"] = "r",
+        compression: int = zipfile.ZIP_STORED,
+        allowZip64: bool = True,
+        compresslevel: int | None = None,
+        *,
+        strict_timestamps: bool = True,
+        metadata_encoding: str | None = None,
+    ) -> None:
         self.budget = budget
-        super().__init__(budget, *args, **kwargs)
+        super().__init__(
+            type_cast(IO[bytes], budget),
+            mode,
+            compression,
+            allowZip64,
+            compresslevel,
+            strict_timestamps=strict_timestamps,
+            metadata_encoding=metadata_encoding,
+        )
 
-    def open(self, name, mode="r", pwd=None, *, force_zip64=False):
+    def open(
+        self,
+        name: str | zipfile.ZipInfo,
+        mode: Literal["r", "w"] = "r",
+        pwd: bytes | None = None,
+        *,
+        force_zip64: bool = False,
+    ) -> IO[bytes]:
         member = super().open(name, mode, pwd, force_zip64=force_zip64)
-        return _BudgetedMember(member, self.budget) if mode == "w" else member
+        return type_cast(IO[bytes], _BudgetedMember(member, self.budget)) if mode == "w" else member
 
 
 def prepare_run_bundle(db: Session, actor: Principal, run: Run, include: frozenset[str]) -> Path:
@@ -492,7 +519,7 @@ def _write_source(
 def _manifest(
     db: Session,
     run: Run,
-    include: set[str],
+    include: frozenset[str],
     *,
     sources: _SourceSelection,
     audit_included: bool,
@@ -686,7 +713,28 @@ def _channel_columns(stored: StoredChannel, catalog: str, view: SeriesView) -> t
     )
 
 
-def _keyset_rows(query, *keys):
+type _KeysetColumn = ColumnElement[object] | InstrumentedAttribute[object]
+
+
+@overload
+def _keyset_rows[Columns: tuple[object, ...]](
+    query: RowReturningQuery[Columns],
+    *keys: _KeysetColumn,
+) -> Iterator[Columns]: ...
+
+
+@overload
+def _keyset_rows[Model: RunEvent | ProcessPhase | CurationAction | AuditLog](
+    query: Query[Model],
+    *keys: _KeysetColumn,
+) -> Iterator[Model]: ...
+
+
+def _keyset_rows(
+    query: Query[RunEvent | ProcessPhase | CurationAction | AuditLog]
+    | RowReturningQuery[tuple[object, ...]],
+    *keys: _KeysetColumn,
+) -> Iterator[RunEvent | ProcessPhase | CurationAction | AuditLog | tuple[object, ...]]:
     single = query.is_single_entity
     # Text transport preserves PostgreSQL timestamp infinities outside Python's datetime range.
     columns = [cast(key, String) if isinstance(key.type, DateTime) else key for key in keys]
@@ -702,12 +750,11 @@ def _keyset_rows(query, *keys):
         if len(rows) < ROW_BATCH:
             return
         cursor = [
-            cast(value, key.type)
-            for key, value in zip(keys, rows[-1][-len(keys):], strict=True)
+            cast(value, key.type) for key, value in zip(keys, rows[-1][-len(keys) :], strict=True)
         ]
 
 
-def _assay_projection():
+def _assay_projection() -> ColumnElement[bool]:
     return or_(
         AssayResult.measurement_id.isnot(None),
         and_(
@@ -789,10 +836,7 @@ def _assay_rows(db: Session, run: Run) -> Iterator[tuple[Any, ...]]:
 
 def _event_rows(db: Session, run: Run) -> Iterator[tuple[Any, ...]]:
     """Stream the run's events in chronological order."""
-    query = (
-        db.query(RunEvent)
-        .filter(RunEvent.run_id == run.id)
-    )
+    query = db.query(RunEvent).filter(RunEvent.run_id == run.id)
     for event in _keyset_rows(
         query,
         func.coalesce(RunEvent.event_ts_utc, cast("-infinity", RunEvent.event_ts_utc.type)),
@@ -814,10 +858,7 @@ def _event_rows(db: Session, run: Run) -> Iterator[tuple[Any, ...]]:
 
 def _phase_rows(db: Session, run: Run) -> Iterator[tuple[Any, ...]]:
     """Stream the run's process phases with their interval anchors."""
-    query = (
-        db.query(ProcessPhase)
-        .filter(ProcessPhase.run_id == run.id)
-    )
+    query = db.query(ProcessPhase).filter(ProcessPhase.run_id == run.id)
     for phase in _keyset_rows(
         query,
         func.coalesce(ProcessPhase.start_time_hours, float("-inf")),
@@ -840,12 +881,9 @@ def _phase_rows(db: Session, run: Run) -> Iterator[tuple[Any, ...]]:
 
 def _curation_actions(db: Session, run: Run) -> Iterator[dict[str, Any]]:
     """Stream the curation ledger entries that touched this run."""
-    query = (
-        db.query(CurationAction)
-        .filter(
-            CurationAction.workspace_id == run.workspace_id,
-            CurationAction.audit_target_metadata.contains({"run_ids": [str(run.id)]}),
-        )
+    query = db.query(CurationAction).filter(
+        CurationAction.workspace_id == run.workspace_id,
+        CurationAction.audit_target_metadata.contains({"run_ids": [str(run.id)]}),
     )
     for action in _keyset_rows(query, CurationAction.created_at, CurationAction.id):
         yield {field: getattr(action, field) for field in CURATION_ACTION_FIELDS}
@@ -854,16 +892,13 @@ def _curation_actions(db: Session, run: Run) -> Iterator[dict[str, Any]]:
 def _audit_rows(db: Session, run: Run) -> Iterator[dict[str, Any]]:
     """Stream workspace audit rows that name this run as target or subject."""
     run_id = str(run.id)
-    query = (
-        db.query(AuditLog)
-        .filter(
-            AuditLog.workspace_id == run.workspace_id,
-            or_(
-                AuditLog.target_id == run_id,
-                AuditLog.before_json["run_id"].astext == run_id,
-                AuditLog.after_json["run_id"].astext == run_id,
-            ),
-        )
+    query = db.query(AuditLog).filter(
+        AuditLog.workspace_id == run.workspace_id,
+        or_(
+            AuditLog.target_id == run_id,
+            AuditLog.before_json["run_id"].astext == run_id,
+            AuditLog.after_json["run_id"].astext == run_id,
+        ),
     )
     for log in _keyset_rows(query, AuditLog.event_time, AuditLog.id):
         payload = audit_log_export_payload(log)
@@ -875,13 +910,13 @@ def _data_source_uploads(
     run: Run,
 ) -> list[tuple[DataSource, UploadedFile | None]]:
     """Load the run's data sources outer-joined to their upload, so sources without one show."""
-    return (
-        db.query(DataSource, UploadedFile)
+    return [
+        (source, upload)
+        for source, upload in db.query(DataSource, UploadedFile)
         .outerjoin(UploadedFile, DataSource.uploaded_file_id == UploadedFile.id)
         .filter(DataSource.run_id == run.id)
         .order_by(DataSource.created_at, DataSource.id)
-        .all()
-    )
+    ]
 
 
 def _resolve_sources(db: Session, run: Run) -> _SourceSelection:
@@ -891,7 +926,7 @@ def _resolve_sources(db: Session, run: Run) -> _SourceSelection:
     used: set[str] = set()
     for data_source, uploaded in _data_source_uploads(db, run):
         path, reason = _source_status(uploaded)
-        if path is None:
+        if uploaded is None or path is None:
             omitted.append(
                 {
                     "filename": uploaded.filename if uploaded is not None else "",
@@ -942,8 +977,9 @@ def _source_status(uploaded: UploadedFile | None) -> tuple[Path | None, str | No
 def _unique_member(used: set[str], filename: str) -> str:
     """Build one safe, unique archive member name for an upload.
 
-    Backslashes are replaced as well as ``/``: some extractors read a backslash
-    as a path separator and would write outside the extraction directory.
+    Directories before a ``/`` are dropped and backslashes are replaced: some
+    extractors read a backslash as a path separator and would write outside the
+    extraction directory.
     """
     base = _CONTROL_OR_SEPARATOR.sub("_", Path(filename).name) or "source"
     candidate = base

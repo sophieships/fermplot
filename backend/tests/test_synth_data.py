@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import hashlib
-from itertools import pairwise
 import json
 import math
 import os
 import time
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -15,10 +15,14 @@ from pydantic import ValidationError
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from app.core.digests import ASCII_COMPACT, canonical_digest
 from app.core.csv_processor import CSVProcessor
+from app.core.digests import ASCII_COMPACT, canonical_digest
+from app.db.corpus.assays import assay_metrics
 from app.db.corpus.fingerprint import entry_fingerprint, manifest_fingerprint_payload
+from app.db.corpus.loader import load_corpus
+from app.db.corpus.loader import read_manifest as _read_corpus_manifest
 from app.db.corpus.manifest import SyntheticRunManifest
+from app.db.corpus.organisms import CORPUS_ORGANISMS
 from app.db.seeds.runner import seed_metrics
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.models.domain import (
@@ -33,9 +37,6 @@ from app.models.domain import (
     UploadedFile,
     Workspace,
 )
-from app.db.corpus.assays import assay_metrics
-from app.db.corpus.loader import load_corpus
-from app.db.corpus.loader import read_manifest as _read_corpus_manifest
 from app.services.metric_resolver import MetricResolver
 from app.services.upload_storage import resolve_upload_path
 from scripts.synth_data.campaign_factory import (
@@ -145,7 +146,9 @@ def test_quality_rule_campaign_declares_expected_pathologies(tmp_path):
 def test_comparison_campaign_low_product_runs_make_less_product(tmp_path):
     campaign = _load_campaign("comparison_25run_screen")
     chosen = {"comparison_run_24", "comparison_low_product_21"}
-    campaign = campaign.model_copy(update={"runs": [run for run in campaign.runs if run.name in chosen]})
+    campaign = campaign.model_copy(
+        update={"runs": [run for run in campaign.runs if run.name in chosen]}
+    )
     artifacts = simulate_campaign(campaign, RunRecipe(), tmp_path)
 
     final_products = {
@@ -259,16 +262,18 @@ def test_read_manifest_rejects_invalid_vocabulary(tmp_path, read_manifest):
 
 @pytest.mark.parametrize("event_type", ["temperature_shift", "production_start"])
 def test_read_manifest_accepts_production_transition_types(tmp_path, event_type):
-    from app.db.corpus.studies import EventWindow
-    from app.db.corpus.manifest import SyntheticRunManifest
     from app.db.corpus.fingerprint import entry_fingerprint, manifest_fingerprint_payload
+    from app.db.corpus.manifest import SyntheticRunManifest
+    from app.db.corpus.studies import EventWindow
 
     entry = _read_corpus_manifest(PREVIEW_DIR / "manifest.jsonl")[0]
     entry["events"][0]["event_type"] = event_type
     entry["expected_run_count"] = 1
     validated = SyntheticRunManifest.model_validate(entry)
     validated.entry_fingerprint = entry_fingerprint(validated)
-    validated.corpus_fingerprint = canonical_digest([manifest_fingerprint_payload(validated)], ASCII_COMPACT)
+    validated.corpus_fingerprint = canonical_digest(
+        [manifest_fingerprint_payload(validated)], ASCII_COMPACT
+    )
     manifest = tmp_path / "manifest.jsonl"
     manifest.write_text(validated.model_dump_json() + "\n")
 
@@ -284,6 +289,7 @@ def test_read_manifest_accepts_production_transition_types(tmp_path, event_type)
         lambda entry: entry["phases"][0].__setitem__("unexpected_key", 1),
         lambda entry: entry["events"][0].__setitem__("time_hours", -1.0),
     ],
+    ids=["unknown-phase-type", "unknown-event-type", "unexpected-phase-key", "negative-event-time"],
 )
 def test_read_manifest_rejects_invalid_phase_or_event(tmp_path, mutate):
     base = _read_corpus_manifest(PREVIEW_DIR / "manifest.jsonl")
@@ -356,7 +362,7 @@ def test_company_history_preview_manifest_covers_all_model_keys(preview_campaign
             row["generator_revision"],
         )
         for row in manifest_rows
-    } == {(2, "company_history_preview", "v4-mechanistic-6")}
+    } == {(2, "company_history_preview", "v4-mechanistic-7")}
     assert all((tmp_path / row["csv_path"]).exists() for row in manifest_rows)
     assert all((tmp_path / row["truth_path"]).exists() for row in manifest_rows)
     assert all(row["expected_measurement_count"] > 0 for row in manifest_rows)
@@ -373,10 +379,13 @@ def _verified_preview_manifest(directory):
         ):
             assert hashlib.sha256((directory / path).read_bytes()).hexdigest() == expected_hash
         assert entry_fingerprint(manifest) == manifest.entry_fingerprint
-    fingerprint = canonical_digest([
-        manifest_fingerprint_payload(manifest)
-        for manifest in sorted(manifests, key=lambda item: item.corpus_run_key)
-    ], ASCII_COMPACT)
+    fingerprint = canonical_digest(
+        [
+            manifest_fingerprint_payload(manifest)
+            for manifest in sorted(manifests, key=lambda item: item.corpus_run_key)
+        ],
+        ASCII_COMPACT,
+    )
     assert all(manifest.corpus_fingerprint == fingerprint for manifest in manifests)
     return rows
 
@@ -384,9 +393,7 @@ def _verified_preview_manifest(directory):
 def _assert_preview_matches_committed(generated_dir):
     committed = sorted(p for p in PREVIEW_DIR.iterdir() if p.is_file())
     assert committed, "no committed preview fixtures found"
-    assert {p.name for p in generated_dir.iterdir() if p.is_file()} == {
-        p.name for p in committed
-    }
+    assert {p.name for p in generated_dir.iterdir() if p.is_file()} == {p.name for p in committed}
 
     committed_rows = _verified_preview_manifest(PREVIEW_DIR)
     generated_rows = _verified_preview_manifest(generated_dir)
@@ -412,7 +419,8 @@ def _assert_preview_matches_committed(generated_dir):
                 assert math.isfinite(reference) and math.isfinite(value)
                 assert (
                     math.nextafter(reference, -math.inf, steps=16)
-                    <= value <= math.nextafter(reference, math.inf, steps=16)
+                    <= value
+                    <= math.nextafter(reference, math.inf, steps=16)
                 ), f"{path.name}: balance.{key} exceeds 16 ULPs"
                 actual["balance"][key] = reference
             assert json.dumps(actual, sort_keys=True) == json.dumps(expected, sort_keys=True), (
@@ -641,7 +649,6 @@ def test_load_corpus_round_trips_preview_run_into_db(requires_postgres):
             "program",
             "site",
             "scale_l",
-            "organism",
             "product",
             "model_key",
             "operation_mode",
@@ -650,6 +657,8 @@ def test_load_corpus_round_trips_preview_run_into_db(requires_postgres):
             "tags",
         ):
             assert run.run_metadata[field] == entry[field]
+        assert (run.organism_code, run.strain) == CORPUS_ORGANISMS[entry["organism"]]
+        assert "organism" not in run.run_metadata
 
         source = (
             db.query(DataSource)
@@ -773,7 +782,8 @@ def test_family_production_events_describe_actual_transitions(model_key, expecte
     recipe = next(program for program in PROGRAMS if program["model_key"] == model_key)
     clean = get_simulator(model_key)(RunRecipe.model_validate(recipe))
     transitions = [
-        event for event in clean.events
+        event
+        for event in clean.events
         if event.event_type not in {"inoculation", "feed_start", "harvest"}
     ]
     assert [event.event_type for event in transitions] == (
@@ -784,8 +794,12 @@ def test_family_production_events_describe_actual_transitions(model_key, expecte
         assert clean.phases[-1].start_time_hours == transitions[0].time_hours
 
 
-@pytest.mark.parametrize("production_start_h,expected_start", [(None, 15.0), (10.0, 10.0), (8.0, 8.0)])
-def test_phase_fallback_applies_only_without_a_production_anchor(production_start_h, expected_start):
+@pytest.mark.parametrize(
+    "production_start_h,expected_start", [(None, 15.0), (10.0, 10.0), (8.0, 8.0)]
+)
+def test_phase_fallback_applies_only_without_a_production_anchor(
+    production_start_h, expected_start
+):
     recipe = RunRecipe(duration_h=100, feed_start_h=10)
     phases = default_phases(recipe, production_start_h=production_start_h, feed_start_h=10)
     assert phases[-1].start_time_hours == expected_start

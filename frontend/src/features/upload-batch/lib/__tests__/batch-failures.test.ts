@@ -18,7 +18,13 @@ describe('failuresCsv', () => {
       file(0, { status: 'ingested' }),
       file(1, {
         filename: 'a, b.csv',
-        reason: { code: 'value_not_numeric', message: 'Say "n/a"', row: 4, column: 'B', cell: '=1+1' },
+        reason: {
+          code: 'value_not_numeric',
+          message: 'Say "n/a"',
+          row: 4,
+          column: 'B',
+          cell: '=1+1',
+        },
       }),
       file(2, {
         status: 'skipped',

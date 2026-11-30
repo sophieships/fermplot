@@ -11,25 +11,25 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.api.session_cookies import JWT_REFRESH_COOKIE
 from app.core.auth import (
     INVALID_SESSION_TOKEN_DETAIL,
     JWT_ACCESS_COOKIE,
     MISSING_SESSION_TOKEN_DETAIL,
     PRINCIPAL_DEACTIVATED_DETAIL,
-    require_auth,
     _resolve_service_principal,
+    require_auth,
 )
 from app.core.tokens import (
     issue_access_token,
     issue_refresh_token,
 )
-from app.api.session_cookies import JWT_REFRESH_COOKIE
-from tests.identity_doubles import FakeIdentityDB, ROLE_IDS
-from tests.password_fixtures import suite_password_hash
 from app.db.database import get_db
 from app.db.seeds.workspaces import PERSONAS_BY_KEY
 from app.main import app
 from app.models.domain import ServicePrincipal, User, UserRole, UserSession
+from tests.identity_doubles import ROLE_IDS, FakeIdentityDB
+from tests.password_fixtures import suite_password_hash
 
 
 def _cookie_header(cookies: dict[str, str] | None) -> list[tuple[bytes, bytes]]:
@@ -55,9 +55,7 @@ def _make_db(
         (role_name,) for role_name in (roles or [])
     ]
     workspace_query = MagicMock()
-    workspace_result = (
-        workspace_query.join.return_value.join.return_value.filter.return_value.order_by.return_value
-    )
+    workspace_result = workspace_query.join.return_value.join.return_value.filter.return_value.order_by.return_value
     workspace_result.all.return_value = []
     db.query.side_effect = [principal_query, role_query, workspace_query]
     return db
@@ -241,6 +239,25 @@ def test_require_auth_rejects_inactive_service_principal(
     assert exc_info.value.detail == "Principal deactivated"
 
 
+@pytest.mark.core
+@pytest.mark.parametrize(
+    ("mode", "env", "expected"),
+    [
+        ("api_key", "production", {"mode": "api_key"}),
+        ("jwt", "production", {"mode": "jwt"}),
+        ("disabled", "development", {"mode": "disabled"}),
+    ],
+)
+def test_get_auth_mode_works_before_sign_in(monkeypatch, api_client, mode, env, expected):
+    monkeypatch.setenv("AUTH_MODE", mode)
+    monkeypatch.setenv("ENV", env)
+
+    response = api_client().get("/api/auth/mode")
+
+    assert response.status_code == 200
+    assert response.json() == expected
+
+
 def test_get_auth_me_returns_resolved_principal(
     auth_client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -353,7 +370,8 @@ def test_require_auth_rejects_a_token_for_an_unknown_user(jwt_mode, http_request
     with pytest.raises(HTTPException) as exc_info:
         require_auth(
             request=http_request(
-                path="/api/auth/me", headers=_cookie_header({JWT_ACCESS_COOKIE: issue_access_token(uuid4())})
+                path="/api/auth/me",
+                headers=_cookie_header({JWT_ACCESS_COOKIE: issue_access_token(uuid4())}),
             ),
             x_api_key=None,
             authorization=None,
@@ -370,7 +388,8 @@ def test_require_auth_rejects_a_deactivated_user(jwt_mode, http_request):
     with pytest.raises(HTTPException) as exc_info:
         require_auth(
             request=http_request(
-                path="/api/auth/me", headers=_cookie_header({JWT_ACCESS_COOKIE: issue_access_token(user.id)})
+                path="/api/auth/me",
+                headers=_cookie_header({JWT_ACCESS_COOKIE: issue_access_token(user.id)}),
             ),
             x_api_key=None,
             authorization=None,
@@ -389,7 +408,8 @@ def test_require_auth_reports_an_unreadable_identity_store(jwt_mode, http_reques
     with pytest.raises(HTTPException) as exc_info:
         require_auth(
             request=http_request(
-                path="/api/auth/me", headers=_cookie_header({JWT_ACCESS_COOKIE: issue_access_token(uuid4())})
+                path="/api/auth/me",
+                headers=_cookie_header({JWT_ACCESS_COOKIE: issue_access_token(uuid4())}),
             ),
             x_api_key=None,
             authorization=None,

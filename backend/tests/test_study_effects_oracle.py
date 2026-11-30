@@ -110,7 +110,11 @@ def test_the_penicillin_experiment_reproduces_its_printed_table():
     assert terms[()].sum_of_squares == pytest.approx(264)
     assert terms[("treatment",)].sum_of_squares == pytest.approx(70)
     assert result.residual_sum_of_squares == pytest.approx(226)
-    assert (terms[()].numerator_df, terms[("treatment",)].numerator_df, result.residual_df) == (4, 3, 12)
+    assert (terms[()].numerator_df, terms[("treatment",)].numerator_df, result.residual_df) == (
+        4,
+        3,
+        12,
+    )
     assert round(terms[("treatment",)].f_statistic, 2) == 1.24
     assert round(terms[()].f_statistic, 2) == 3.50
     assert not terms[("treatment",)].resolved
@@ -121,8 +125,13 @@ def test_the_penicillin_experiment_reproduces_its_printed_table():
 
 def test_the_target_detection_experiment_reproduces_its_printed_table():
     units = [
-        StudyUnit(f"{operator}-{filter_type}-{clutter}", operator,
-                  {"clutter": clutter, "filter": filter_type}, [value], True)
+        StudyUnit(
+            f"{operator}-{filter_type}-{clutter}",
+            operator,
+            {"clutter": clutter, "filter": filter_type},
+            [value],
+            True,
+        )
         for (operator, filter_type), values in TARGET_DETECTION.items()
         for clutter, value in zip(("low", "medium", "high"), values, strict=True)
     ]
@@ -136,7 +145,9 @@ def test_the_target_detection_experiment_reproduces_its_printed_table():
     assert round(terms[("filter",)].sum_of_squares, 2) == 1066.67
     assert round(terms[("clutter", "filter")].sum_of_squares, 2) == 77.08
     assert round(result.residual_sum_of_squares, 2) == 166.33
-    assert [terms[key].numerator_df for key in ((), ("clutter",), ("filter",), ("clutter", "filter"))] == [3, 2, 1, 2]
+    assert [
+        terms[key].numerator_df for key in ((), ("clutter",), ("filter",), ("clutter", "filter"))
+    ] == [3, 2, 1, 2]
     assert result.residual_df == 15
     assert round(terms[("clutter",)].f_statistic, 2) == 15.13
     assert round(terms[("filter",)].f_statistic, 2) == 96.19
@@ -191,7 +202,13 @@ def test_an_unbalanced_blocked_design_matches_an_independent_fit():
 
     def predicted(block_label, a_label, b_label):
         a_row, b_row = coded(a_label, a_levels), coded(b_label, b_levels)
-        row = [1, *coded(block_label, blocks), *a_row, *b_row, *(x * z for x in a_row for z in b_row)]
+        row = [
+            1,
+            *coded(block_label, blocks),
+            *a_row,
+            *b_row,
+            *(x * z for x in a_row for z in b_row),
+        ]
         return float(np.array(row, dtype=float) @ beta)
 
     for cell in result.cells:

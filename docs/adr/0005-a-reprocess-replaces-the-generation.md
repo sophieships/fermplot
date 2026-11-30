@@ -21,21 +21,21 @@ which programs can change a stored generation
 - The tables hold only the current data. Each command that changes data adds entries to
   the audit trail (ADR-0009). A workspace command also stores a receipt.
 - A successful reprocess makes a new generation. In the same transaction, fermPlot
-  deletes the older generations of the source and gives their ingestion jobs the status
-  `superseded`.
+  deletes the older generation data of the source and gives eligible terminal jobs
+  the status `superseded`.
 - A failed reprocess leaves the current generation. Thus a source has one generation,
   and a reader needs no filter to find it.
 - A curation does not change the generation. fermPlot stores a quality mark or a
   changed number as an override for one reading. It applies the override when it reads
   the channel (ADR-0004).
-- An override names no generation, so a reprocess keeps it. After a reprocess, fermPlot
-  applies each curation again and records the outcome for each one.
-- Three programs can change a stored generation, and no other program does:
+- An override names a source cell. A time-series reprocess checks eligible applied
+  corrections against the new generation and records the outcome of each replay.
+- Three programs can change the stored channel rows of a generation:
   1. a change of the time origin calculates the elapsed times again;
   2. an operator command replaces the unit evidence;
   3. a command records the review of the unit of a channel.
-- fermPlot has no "deleted" mark on a row. It deletes a row that is out of use, or the
-  status of the row shows it, as `archived` does for a run.
+- Ingestion deletes replaced generation rows. A run archive keeps the run and changes
+  its status (ADR-0006).
 
 Rule: `docs/contracts/ingestion-worker.md`, "Replay and visibility", and
 `docs/contracts/workspace-writer-inventory.md`, "Measurement writers".

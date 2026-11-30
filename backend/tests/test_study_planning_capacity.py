@@ -5,13 +5,15 @@ from sqlalchemy.orm import Session
 
 from app.models.domain import Run
 from tests.planning_fixtures import (
-    planning as planning,
     _binding_command,
     _create,
     _design_edit,
     _design_seed,
     _execution_rows,
     _move_request,
+)
+from tests.planning_fixtures import (
+    planning as planning,
 )
 
 pytestmark = pytest.mark.integration
@@ -69,10 +71,17 @@ def test_a_move_into_a_full_study_is_refused_and_leaves_the_run_where_it_was(pla
     _execution_rows(engine, statuses=("completed",) * 500, experiment_id=destination)
     (run_id,) = _execution_rows(engine)
 
-    refused, _ = _move_request(client, [{
-        "run_id": run_id, "expected_home_experiment_id": None,
-        "experiment_id": destination, "unit": {"sample_role": "treatment"},
-    }])
+    refused, _ = _move_request(
+        client,
+        [
+            {
+                "run_id": run_id,
+                "expected_home_experiment_id": None,
+                "experiment_id": destination,
+                "unit": {"sample_role": "treatment"},
+            }
+        ],
+    )
 
     assert refused.status_code == 409, refused.text
     assert refused.json()["detail"] == {"code": "experiment_capacity_exceeded", "limit": 500}

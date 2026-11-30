@@ -1,25 +1,39 @@
-import { createTestQueryClient } from '@/__tests__/query-client';
-import {
-  fixtureDescriptor,
-  FIXTURE_ACQUISITION_ID,
-  fixtureOrigin,
-} from '@/lib/validation/__tests__/series-fixtures';
 import { focusManager, QueryClientProvider } from '@tanstack/react-query';
-import { type RenderOptions, act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, type RenderOptions, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ThemeProvider } from 'next-themes';
 import type { ReactElement, ReactNode } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createTestQueryClient } from '@/__tests__/query-client';
+import {
+  FIXTURE_ACQUISITION_ID,
+  fixtureDescriptor,
+  fixtureOrigin,
+} from '@/lib/validation/__tests__/series-fixtures';
 
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
-vi.mock('@/lib/api/endpoints/runs', () => ({
-  runsAPI: { get: vi.fn(), list: vi.fn(), compare: vi.fn(), facets: vi.fn(), getEvents: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
+vi.mock(
+  '@/lib/api/endpoints/runs',
+  () =>
+    ({
+      runsAPI: {
+        get: vi.fn(),
+        list: vi.fn(),
+        compare: vi.fn(),
+        facets: vi.fn(),
+        getEvents: vi.fn(),
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
+);
 
-vi.mock('@/lib/api/endpoints/metrics', () => ({
-  metricsAPI: { list: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
+vi.mock(
+  '@/lib/api/endpoints/metrics',
+  () =>
+    ({
+      metricsAPI: { list: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>
+);
 
 const session = vi.hoisted(() => ({ role: undefined as string | undefined }));
 
@@ -59,12 +73,12 @@ vi.mock('echarts-for-react/lib/core', async () => {
   };
 });
 
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { navigation } from '@/__tests__/navigation-mock';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import CompareView from '../compare-view';
 import { rememberCohort } from '../lib/recent-cohorts';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { navigation } from '@/__tests__/navigation-mock';
 
 const RUN_A = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const RUN_B = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
@@ -226,7 +240,9 @@ describe('CompareView', () => {
     expect(alert).toHaveTextContent('Could not load metrics: metrics unavailable');
     const before = vi.mocked(runsAPI.compare).mock.calls.length;
     await userEvent.setup().click(within(alert).getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(vi.mocked(runsAPI.compare).mock.calls.length).toBeGreaterThan(before));
+    await waitFor(() =>
+      expect(vi.mocked(runsAPI.compare).mock.calls.length).toBeGreaterThan(before)
+    );
   });
 
   it('refetches the diagnostic quality set and explains exclusions', async () => {
@@ -394,7 +410,10 @@ describe('CompareView', () => {
         navigation.search = href.split('?')[1] ?? '';
       });
       vi.mocked(runsAPI.compare).mockImplementation((async (body: { run_ids: string[] }) =>
-        comparison(body.run_ids.map((id) => series(id)), body.run_ids)) as never);
+        comparison(
+          body.run_ids.map((id) => series(id)),
+          body.run_ids
+        )) as never);
       const plottedRequests = () =>
         vi
           .mocked(runsAPI.compare)
@@ -476,10 +495,7 @@ describe('CompareView', () => {
   it('sorts on a numeric header, and says which way in aria-sort', async () => {
     const user = userEvent.setup();
     vi.mocked(runsAPI.compare).mockResolvedValue(
-      comparison([
-        series(RUN_A),
-        series(RUN_B, { values: [1, 9] }),
-      ]) as never
+      comparison([series(RUN_A), series(RUN_B, { values: [1, 9] })]) as never
     );
     renderView(<CompareView />);
     const table = await screen.findByTestId('cohort-summary-table');
@@ -519,9 +535,7 @@ describe('CompareView', () => {
     expect(within(table).getByText('5,180')).toBeInTheDocument();
     expect(within(table).getAllByText('reduced chart · withheld')).toHaveLength(2);
     expect(within(table).queryByText('4')).not.toBeInTheDocument();
-    expect(screen.getByTestId('metric-panel')).toHaveTextContent(
-      '4 of 10,394 points shown'
-    );
+    expect(screen.getByTestId('metric-panel')).toHaveTextContent('4 of 10,394 points shown');
   });
 
   it('prints a summary column at one precision and drops the columns every run shares', async () => {
@@ -536,10 +550,7 @@ describe('CompareView', () => {
     const base = comparison([series(RUN_A, lastAt(28.8)), series(RUN_B, lastAt(29.97))]);
     vi.mocked(runsAPI.compare).mockResolvedValue({
       ...base,
-      runs: [
-        runSummary(RUN_A, 'run_a'),
-        { ...runSummary(RUN_B, 'run_b'), duration_hours: 36.4 },
-      ],
+      runs: [runSummary(RUN_A, 'run_a'), { ...runSummary(RUN_B, 'run_b'), duration_hours: 36.4 }],
     } as never);
     renderView(<CompareView />);
     const table = await screen.findByTestId('cohort-summary-table');
@@ -547,7 +558,11 @@ describe('CompareView', () => {
       within(table)
         .getAllByRole('row')
         .slice(1)
-        .map((row) => within(row).getAllByRole('cell').map((cell) => cell.textContent));
+        .map((row) =>
+          within(row)
+            .getAllByRole('cell')
+            .map((cell) => cell.textContent)
+        );
 
     await waitFor(() =>
       expect(rows()).toEqual([
@@ -592,34 +607,36 @@ describe('CompareView', () => {
     }
   });
 
-  it.each([
-    { failed: [RUN_B] },
-    { failed: [RUN_B, RUN_C] },
-  ])('reports failed runs $failed in the banner, legend and summary', async ({ failed }) => {
-    const runIds = [RUN_A, ...failed];
-    navigation.search = `runs=${runIds.join(',')}`;
-    vi.mocked(runsAPI.compare).mockResolvedValue(comparison([series(RUN_A)], runIds) as never);
-    renderView(<CompareView />);
+  it.each([{ failed: [RUN_B] }, { failed: [RUN_B, RUN_C] }])(
+    'reports failed runs $failed in the banner, legend and summary',
+    async ({ failed }) => {
+      const runIds = [RUN_A, ...failed];
+      navigation.search = `runs=${runIds.join(',')}`;
+      vi.mocked(runsAPI.compare).mockResolvedValue(comparison([series(RUN_A)], runIds) as never);
+      renderView(<CompareView />);
 
-    const banner = await screen.findByTestId('failed-run-banner');
-    expect(banner).toHaveTextContent(
-      `${failed.map((id) => `run_${id[0]}`).join(', ')} did not load.`
-    );
-    expect(banner).toHaveTextContent(`1 of ${runIds.length} runs are plotted`);
-    expect(
-      within(banner).getByRole('button', { name: failed.length === 1 ? 'Retry run' : 'Retry runs' })
-    ).toBeEnabled();
-    const chips = within(screen.getByTestId('cohort-strip')).getAllByTestId('cohort-chip');
-    for (const id of failed) {
-      expect(chips.find((chip) => chip.dataset.runId === id)).toHaveAttribute(
-        'data-failed',
-        'true'
+      const banner = await screen.findByTestId('failed-run-banner');
+      expect(banner).toHaveTextContent(
+        `${failed.map((id) => `run_${id[0]}`).join(', ')} did not load.`
       );
+      expect(banner).toHaveTextContent(`1 of ${runIds.length} runs are plotted`);
+      expect(
+        within(banner).getByRole('button', {
+          name: failed.length === 1 ? 'Retry run' : 'Retry runs',
+        })
+      ).toBeEnabled();
+      const chips = within(screen.getByTestId('cohort-strip')).getAllByTestId('cohort-chip');
+      for (const id of failed) {
+        expect(chips.find((chip) => chip.dataset.runId === id)).toHaveAttribute(
+          'data-failed',
+          'true'
+        );
+      }
+      expect(
+        within(screen.getByTestId('cohort-summary-table')).getAllByText('not loaded')
+      ).toHaveLength(failed.length);
     }
-    expect(
-      within(screen.getByTestId('cohort-summary-table')).getAllByText('not loaded')
-    ).toHaveLength(failed.length);
-  });
+  );
 
   it('explains an excluded run in the axis note instead of calling it failed', async () => {
     vi.mocked(runsAPI.compare).mockResolvedValue({
@@ -694,7 +711,9 @@ describe('CompareView', () => {
     beforeEach(() => {
       const store = new Map<string, string>();
       spies.push(
-        vi.spyOn(window.localStorage, 'getItem').mockImplementation((key) => store.get(key) ?? null),
+        vi
+          .spyOn(window.localStorage, 'getItem')
+          .mockImplementation((key) => store.get(key) ?? null),
         vi.spyOn(window.localStorage, 'setItem').mockImplementation((key, value) => {
           store.set(key, String(value));
         })
@@ -759,7 +778,9 @@ describe('CompareView', () => {
 
     expect(navigation.replace).toHaveBeenCalledTimes(1);
     expect(
-      new URLSearchParams((navigation.replace.mock.lastCall?.[0] as string).split('?')[1]).get('runs')
+      new URLSearchParams((navigation.replace.mock.lastCall?.[0] as string).split('?')[1]).get(
+        'runs'
+      )
     ).toBe(`${RUN_A},${RUN_B}`);
   });
 
@@ -816,7 +837,7 @@ describe('CompareView', () => {
     const view = renderView(<CompareView />);
     await screen.findByTestId('cohort-panel-grid');
     const presetNames = () =>
-      within(screen.getByRole('group', { name: 'Metric preset' }))
+      within(screen.getByRole('radiogroup', { name: 'Metric preset' }))
         .getAllByRole('radio')
         .map((radio) => radio.textContent);
     expect(presetNames()).toEqual(['Growth', 'Metabolites', 'Process', 'Gases']);

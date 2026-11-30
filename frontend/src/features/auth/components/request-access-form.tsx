@@ -33,11 +33,11 @@ export function RequestAccessForm(): React.ReactElement {
   const [submitting, setSubmitting] = useState(false);
   const [received, setReceived] = useState(false);
 
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setSubmitting(true);
     setError(null);
-    try {
+    (async () => {
       await authAPI.requestAccess({
         email,
         display_name: displayName,
@@ -45,11 +45,9 @@ export function RequestAccessForm(): React.ReactElement {
         reason: reason.trim() ? reason : null,
       });
       setReceived(true);
-    } catch (requestError) {
-      setError(messageForError(requestError));
-    } finally {
-      setSubmitting(false);
-    }
+    })()
+      .catch((requestError: unknown) => setError(messageForError(requestError)))
+      .finally(() => setSubmitting(false));
   };
 
   if (received) {

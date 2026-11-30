@@ -30,8 +30,15 @@ def test_a_core_file_the_diff_selects_runs_whole_and_the_others_run_their_core_t
 
 def _collect(path, core_only):
     env = {
-        key: value for key, value in os.environ.items()
-        if key not in {"TEST_DATABASE_URL", "TEST_MIGRATION_DATABASE_URL", "PYTEST_ADDOPTS", "PYTEST_XDIST_WORKER"}
+        key: value
+        for key, value in os.environ.items()
+        if key
+        not in {
+            "TEST_DATABASE_URL",
+            "TEST_MIGRATION_DATABASE_URL",
+            "PYTEST_ADDOPTS",
+            "PYTEST_XDIST_WORKER",
+        }
     }
     result = subprocess.run(
         [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider", path],

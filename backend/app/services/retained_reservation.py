@@ -8,8 +8,9 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Engine, String, cast, func, select
+from sqlalchemy import ColumnElement, Engine, SQLColumnExpression, String, cast, func, select
 from sqlalchemy.orm import Session
+from sqlalchemy.sql.functions import coalesce
 
 from app.models.domain import DataSource, UploadedFile
 from app.schemas.auth import Principal
@@ -30,7 +31,7 @@ ENCODED_BYTES_PER_BYTE = 6
 MARGIN_BYTES = 64 * 1024
 
 
-def text_bytes(expression):
+def text_bytes(expression: SQLColumnExpression[object]) -> coalesce[int]:
     """Return the bytes of an expression's PostgreSQL text, zero for NULL."""
     return func.coalesce(func.octet_length(cast(expression, String)), 0)
 

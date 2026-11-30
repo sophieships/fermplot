@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
+import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import { CompareAxisNote } from '../components/compare-axis-note';
 import { comparisonExclusions, exclusionSentence } from '../lib/comparison-exclusions';
 

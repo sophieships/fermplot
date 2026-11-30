@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.core.listing import OffsetPage
 from app.models.domain import OrphanReason, ReplayOutcome
-from app.schemas.common import CommandReceiptRead, FiniteNumber
+from app.schemas.common import CommandReceiptRead, FiniteNumber, ResponseModel
 from app.schemas.data_revision import RunDataRevision
 
 CurationActionType = Literal[
@@ -116,7 +116,7 @@ class CurationReplayOutcomeRead(BaseModel):
     orphan_reason: OrphanReason | None
 
 
-class CurationActionResponse(BaseModel):
+class CurationActionResponse(ResponseModel):
     """Curation action returned by correction endpoints.
 
     ``replay_outcomes`` holds one outcome per data source reprocessed while the action was

@@ -1,6 +1,7 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { templatesAPI } from '@/lib/api/endpoints/boards';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
@@ -13,19 +14,42 @@ import {
   runComparisonTemplate,
   templatePreview,
 } from './board-test-fixtures';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
-vi.mock('@/lib/api/endpoints/boards', () => ({
-  boardsAPI: { list: vi.fn(), get: vi.fn(), create: vi.fn(), update: vi.fn(), archive: vi.fn() },
-  templatesAPI: { list: vi.fn(), preview: vi.fn(), instantiate: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/boards')>);
-vi.mock('@/lib/api/endpoints/runs', () => ({
-  runsAPI: { list: vi.fn(), acquisitions: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
-vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
-vi.mock('@/lib/api/endpoints/response-input-discovery', () => ({
-  responseInputAPI: { metrics: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/response-input-discovery')>);
+vi.mock(
+  '@/lib/api/endpoints/boards',
+  () =>
+    ({
+      boardsAPI: {
+        list: vi.fn(),
+        get: vi.fn(),
+        create: vi.fn(),
+        update: vi.fn(),
+        archive: vi.fn(),
+      },
+      templatesAPI: { list: vi.fn(), preview: vi.fn(), instantiate: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/boards')>
+);
+vi.mock(
+  '@/lib/api/endpoints/runs',
+  () =>
+    ({
+      runsAPI: { list: vi.fn(), acquisitions: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
+);
+vi.mock(
+  '@/lib/api/endpoints/metrics',
+  () =>
+    ({ metricsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/metrics')
+    >
+);
+vi.mock(
+  '@/lib/api/endpoints/response-input-discovery',
+  () =>
+    ({
+      responseInputAPI: { metrics: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/response-input-discovery')>
+);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
     scopeKey: 'person:workspace',

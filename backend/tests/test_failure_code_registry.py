@@ -54,6 +54,7 @@ _CODE_SOURCES = (
     "core/vi_cell_xr.py",
     "services/acquisitions.py",
     "services/assay_csv.py",
+    "services/assay_samples.py",
     "services/channel_rules.py",
     "services/curation/remap_handler.py",
     "services/curation_errors.py",

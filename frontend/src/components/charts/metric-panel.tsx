@@ -25,10 +25,11 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useChartTheme } from '@/lib/chart-theme';
+import { pluralize } from '@/lib/count-label';
 import { formatCount } from '@/lib/format-number';
 import { formatUnitSymbol } from '@/lib/units';
-import { pluralize } from '@/lib/count-label';
 import { type ChartWindow, type DataZoomEvent, dataZoomWindow } from './chart-window';
+import { EChart } from './echart';
 import { PANEL_RIGHT_PX, PANEL_Y_GUTTER_PX } from './event-label-placement';
 import {
   buildMetricPanelOption,
@@ -40,7 +41,6 @@ import {
   panelSlotColor,
   type YAxisScale,
 } from './metric-panel-option';
-import { EChart } from './echart';
 
 echarts.use([
   TooltipComponent,
@@ -197,7 +197,9 @@ export function MetricPanel({
     }
     return () => {
       if (instance.isDisposed()) return;
-      const zoom = (instance.getOption()?.dataZoom as { start?: number; end?: number }[] | undefined)?.[0];
+      const zoom = (
+        instance.getOption()?.dataZoom as { start?: number; end?: number }[] | undefined
+      )?.[0];
       savedZoomRef.current = zoom
         ? { start: zoom.start ?? 0, end: zoom.end ?? 100, xDomain: chart.xDomain }
         : null;
@@ -376,8 +378,8 @@ export function MetricPanel({
       </div>
       {omissions !== null && omissions.omitted > 0 && (
         <p className="mt-1.5 text-xs text-muted-foreground">
-          {formatCount(omissions.omitted)} nonpositive{' '}
-          {pluralize(omissions.omitted, 'point')} not drawn on the log axis
+          {formatCount(omissions.omitted)} nonpositive {pluralize(omissions.omitted, 'point')} not
+          drawn on the log axis
         </p>
       )}
       {footnote ? <p className="mt-1.5 text-xs text-muted-foreground">{footnote}</p> : null}

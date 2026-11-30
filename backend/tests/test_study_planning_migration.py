@@ -19,8 +19,8 @@ from app.models.domain import (
     Run,
     Workspace,
 )
-from tests.postgres_session_barrier import PostgresSessionBarrier, SessionStep
 from tests.migration_fixtures import _alembic, _refused, prepared_target
+from tests.postgres_session_barrier import PostgresSessionBarrier, SessionStep
 
 pytestmark = pytest.mark.integration
 
@@ -108,13 +108,22 @@ def test_populated_planning_upgrade_preserves_identity_and_unknown_science(guard
             )
         retained_receipt = uuid4()
         with engine.begin() as connection:
-            connection.execute(text("""
+            connection.execute(
+                text("""
                 INSERT INTO command_receipts
                 (id,workspace_id,principal_id,principal_type,operation,idempotency_key,request_hash,
                  status_code,result_kind,result_id,result_record_revision,result_context_revision,experiment_id)
                 VALUES (:id,:workspace,:principal,'user','experiment.update','retained-receipt',:hash,
                  200,'experiment',:experiment,0,0,:experiment)
-            """), {"id": retained_receipt, "workspace": workspace_id, "principal": uuid4(), "hash": "0" * 64, "experiment": experiment_ids[0]})
+            """),
+                {
+                    "id": retained_receipt,
+                    "workspace": workspace_id,
+                    "principal": uuid4(),
+                    "hash": "0" * 64,
+                    "experiment": experiment_ids[0],
+                },
+            )
         head = _alembic(target, "upgrade", "head")
         assert head.returncode == 0, head.stderr
         with engine.connect() as connection:
@@ -125,9 +134,18 @@ def test_populated_planning_upgrade_preserves_identity_and_unknown_science(guard
             ).all()
             assert [row.run_id for row in retained] == runs
             assert all(row.bound_at is row.bound_change_id is None for row in retained)
-            milestones = connection.execute(text("SELECT started_at,completed_at,archived_at,archived_from_status FROM experiments")).all()
+            milestones = connection.execute(
+                text(
+                    "SELECT started_at,completed_at,archived_at,archived_from_status FROM experiments"
+                )
+            ).all()
             assert all(all(value is None for value in row) for row in milestones)
-            association = connection.execute(text("SELECT experiment_id,record_revision,context_revision FROM command_receipt_experiments WHERE receipt_id=:id"), {"id": retained_receipt}).one()
+            association = connection.execute(
+                text(
+                    "SELECT experiment_id,record_revision,context_revision FROM command_receipt_experiments WHERE receipt_id=:id"
+                ),
+                {"id": retained_receipt},
+            ).one()
             assert tuple(association) == (experiment_ids[0], 0, 0)
         checked = _alembic(target, "check")
         assert checked.returncode == 0, checked.stdout + checked.stderr
@@ -234,39 +252,39 @@ def test_lineage_and_authored_history_refuse_direct_rewrites(design):
 def test_design_children_cannot_contradict_their_parents(design, mismatch):
     engine, ids = design
     with Session(engine) as db:
+        if mismatch == "kind":
+            db.add(
+                FactorDefinitionVersion(
+                    workspace_id=ids["workspace"],
+                    experiment_id=ids["experiment"],
+                    factor_id=ids["factor"],
+                    version=2,
+                    name="pH",
+                    kind="categorical",
+                    levels=["A"],
+                )
+            )
+        else:
+            db.add(
+                ConditionAssignment(
+                    workspace_id=ids["foreign_workspace"]
+                    if mismatch == "workspace"
+                    else ids["workspace"],
+                    experiment_id=ids["other_experiment"]
+                    if mismatch == "experiment"
+                    else ids["experiment"],
+                    unit_id=ids["unit"],
+                    factor_id=ids["factor"],
+                    factor_version_id=ids["version"],
+                    kind="planned",
+                    value_numeric=None if mismatch == "typed_value" else 7,
+                    value_categorical="A" if mismatch == "typed_value" else None,
+                    actor_name="Test",
+                    change_id=ids["change"],
+                )
+            )
         with pytest.raises(IntegrityError):
-            if mismatch == "kind":
-                db.add(
-                    FactorDefinitionVersion(
-                        workspace_id=ids["workspace"],
-                        experiment_id=ids["experiment"],
-                        factor_id=ids["factor"],
-                        version=2,
-                        name="pH",
-                        kind="categorical",
-                        levels=["A"],
-                    )
-                )
-            else:
-                db.add(
-                    ConditionAssignment(
-                        workspace_id=ids["foreign_workspace"]
-                        if mismatch == "workspace"
-                        else ids["workspace"],
-                        experiment_id=ids["other_experiment"]
-                        if mismatch == "experiment"
-                        else ids["experiment"],
-                        unit_id=ids["unit"],
-                        factor_id=ids["factor"],
-                        factor_version_id=ids["version"],
-                        kind="planned",
-                        value_numeric=None if mismatch == "typed_value" else 7,
-                        value_categorical="A" if mismatch == "typed_value" else None,
-                        actor_name="Test",
-                        change_id=ids["change"],
-                    )
-                )
-            db.commit()
+            db.flush()
         db.rollback()
 
 
@@ -373,27 +391,21 @@ def test_binding_correspondence_rejects_partial_publication(design, mutation):
         with engine.begin() as connection:
             connection.execute(pointer, ids)
             connection.execute(interval, ids)
-    with pytest.raises(IntegrityError) as caught:
-        with engine.begin() as connection:
-            if mutation == "pointer_only":
-                connection.execute(pointer, ids)
-            elif mutation == "interval_only":
-                connection.execute(interval, ids)
-            elif mutation == "clear_only":
-                connection.execute(
-                    text(
-                        "UPDATE experiment_design_units SET current_run_id = NULL WHERE id = :unit"
-                    ),
-                    ids,
-                )
-            else:
-                connection.execute(
-                    text("""
-                    UPDATE experiment_unit_bindings SET unbound_at = CURRENT_TIMESTAMP,
-                        unbound_change_id = :change WHERE unit_id = :unit
-                """),
-                    ids,
-                )
+    statement = {
+        "pointer_only": pointer,
+        "interval_only": interval,
+        "clear_only": text(
+            "UPDATE experiment_design_units SET current_run_id = NULL WHERE id = :unit"
+        ),
+        "close_only": text("""
+            UPDATE experiment_unit_bindings SET unbound_at = CURRENT_TIMESTAMP,
+                unbound_change_id = :change WHERE unit_id = :unit
+        """),
+    }[mutation]
+    with engine.connect() as connection:
+        connection.execute(statement, ids)
+        with pytest.raises(IntegrityError) as caught:
+            connection.commit()
     assert caught.value.orig.sqlstate == "23514"
 
 
@@ -463,8 +475,8 @@ def test_reference_overlap_is_guarded_from_both_writers_and_removal_is_retained(
         db.execute(text("CREATE TEMP TABLE runs (id uuid,experiment_id uuid) ON COMMIT DROP"))
         db.execute(text("INSERT INTO pg_temp.runs VALUES (:run,NULL)"), ids)
         db.execute(text("SET LOCAL search_path = pg_temp, public"))
+        db.execute(insert, values)
         with pytest.raises(IntegrityError) as caught:
-            db.execute(insert, values)
             db.commit()
         assert caught.value.orig.sqlstate == "23514"
         db.rollback()
@@ -472,48 +484,83 @@ def test_reference_overlap_is_guarded_from_both_writers_and_removal_is_retained(
         db.execute(text("UPDATE runs SET experiment_id=NULL WHERE id=:run"), ids)
         db.execute(insert, values)
         db.commit()
+        db.execute(text("UPDATE runs SET experiment_id=:experiment WHERE id=:run"), values)
+        with pytest.raises(IntegrityError) as caught:
+            db.commit()
+        assert caught.value.orig.sqlstate == "23514"
+        db.rollback()
         for statement in (
-            "UPDATE runs SET experiment_id=:experiment WHERE id=:run",
             "UPDATE experiment_reference_runs SET label='Relabeled' WHERE id=:reference",
             "DELETE FROM experiment_reference_runs WHERE id=:reference",
         ):
             with pytest.raises(IntegrityError) as caught:
                 db.execute(text(statement), values)
-                db.commit()
             assert caught.value.orig.sqlstate == "23514"
             db.rollback()
-        db.execute(text("UPDATE experiment_reference_runs SET removed_at=CURRENT_TIMESTAMP,removed_change_id=:change WHERE id=:reference"), values)
+        db.execute(
+            text(
+                "UPDATE experiment_reference_runs SET removed_at=CURRENT_TIMESTAMP,removed_change_id=:change WHERE id=:reference"
+            ),
+            values,
+        )
         db.execute(text("UPDATE runs SET experiment_id=:experiment WHERE id=:run"), ids)
         db.commit()
         with pytest.raises(IntegrityError):
-            db.execute(text("UPDATE experiment_reference_runs SET removed_at=NULL,removed_change_id=NULL WHERE id=:reference"), values)
+            db.execute(
+                text(
+                    "UPDATE experiment_reference_runs SET removed_at=NULL,removed_change_id=NULL WHERE id=:reference"
+                ),
+                values,
+            )
         db.rollback()
 
 
-@pytest.mark.parametrize("contradiction", ["missing_parent", "foreign_parent", "record_revision", "context_revision"])
-def test_receipt_result_associations_reject_initial_parent_and_revision_contradictions(design, contradiction):
+@pytest.mark.parametrize(
+    "contradiction", ["missing_parent", "foreign_parent", "record_revision", "context_revision"]
+)
+def test_receipt_result_associations_reject_initial_parent_and_revision_contradictions(
+    design, contradiction
+):
     from app.models.domain import CommandReceipt, CommandReceiptExperiment
 
     engine, ids = design
     receipt_id, hidden_parent = uuid4(), uuid4()
     with Session(engine) as db:
         if contradiction == "foreign_parent":
-            db.add(Experiment(id=hidden_parent, workspace_id=ids["foreign_workspace"], name="Foreign study"))
+            db.add(
+                Experiment(
+                    id=hidden_parent, workspace_id=ids["foreign_workspace"], name="Foreign study"
+                )
+            )
             db.commit()
         move = contradiction.endswith("parent")
-        db.add(CommandReceipt(
-            id=receipt_id, workspace_id=ids["workspace"], principal_id=uuid4(), principal_type="user",
-            operation="experiment.runs.move" if move else "experiment.update", idempotency_key="contradiction-test",
-            request_hash="0" * 64, status_code=200, result_kind="experiment_move" if move else "experiment",
-            result_id=receipt_id if move else ids["experiment"], experiment_id=None if move else ids["experiment"],
-            result_record_revision=None if move else 0, result_context_revision=None if move else 0,
-            result_experiment_ids=sorted([ids["experiment"], hidden_parent]) if move else None,
-        ))
-        db.add(CommandReceiptExperiment(
-            receipt_id=receipt_id, experiment_id=ids["experiment"], workspace_id=ids["workspace"],
-            record_revision=1 if contradiction == "record_revision" else 0,
-            context_revision=1 if contradiction == "context_revision" else 0,
-        ))
+        db.add(
+            CommandReceipt(
+                id=receipt_id,
+                workspace_id=ids["workspace"],
+                principal_id=uuid4(),
+                principal_type="user",
+                operation="experiment.runs.move" if move else "experiment.update",
+                idempotency_key="contradiction-test",
+                request_hash="0" * 64,
+                status_code=200,
+                result_kind="experiment_move" if move else "experiment",
+                result_id=receipt_id if move else ids["experiment"],
+                experiment_id=None if move else ids["experiment"],
+                result_record_revision=None if move else 0,
+                result_context_revision=None if move else 0,
+                result_experiment_ids=sorted([ids["experiment"], hidden_parent]) if move else None,
+            )
+        )
+        db.add(
+            CommandReceiptExperiment(
+                receipt_id=receipt_id,
+                experiment_id=ids["experiment"],
+                workspace_id=ids["workspace"],
+                record_revision=1 if contradiction == "record_revision" else 0,
+                context_revision=1 if contradiction == "context_revision" else 0,
+            )
+        )
         with pytest.raises(IntegrityError) as caught:
             db.commit()
         assert caught.value.orig.sqlstate == "23514"

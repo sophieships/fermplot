@@ -11,15 +11,24 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import cast
 from uuid import UUID
 
 from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.clock import utc_now
 from app.core.authorization import active_workspace
+from app.core.clock import utc_now
+from app.core.digests import (
+    ARTIFACT_V1,
+    canonical_bytes,
+    canonical_object,
+    definition_digest,
+    input_vector_digest,
+    payload_digest,
+    presentation_digest,
+)
 from app.kernel.wire import NO_STORE
 from app.models.domain import (
     AcquisitionSourceSegment,
@@ -30,6 +39,9 @@ from app.models.domain import (
     Run,
 )
 from app.schemas.artifacts import (
+    NARRATIVE_BYTES,
+    PAYLOAD_SCHEMA_BUILD,
+    RENDERER_PROFILE,
     ArtifactScope,
     ArtifactSpec,
     KpiContributor,
@@ -37,9 +49,8 @@ from app.schemas.artifacts import (
     KpiSpec,
     MarkdownPayload,
     MarkdownSpec,
-    NARRATIVE_BYTES,
-    PAYLOAD_SCHEMA_BUILD,
-    RENDERER_PROFILE,
+    NarrativeBlock,
+    NarrativeInline,
     ResolvedCitation,
     ResponseTablePayload,
     ResponseTableSpec,
@@ -54,19 +65,11 @@ from app.schemas.prepared_study import (
     PreparedCell,
     PreparedResponse,
     PreparedRun,
+    PreparedSelection,
     PreparedStudy,
 )
-from app.schemas.scientific_queries import PAYLOAD_BYTES
+from app.schemas.scientific_queries import PAYLOAD_BYTES, SeriesQueryResult
 from app.schemas.study_summary import ResponseSummary, SummaryOptions
-from app.core.digests import (
-    ARTIFACT_V1,
-    canonical_bytes,
-    canonical_object,
-    definition_digest,
-    input_vector_digest,
-    payload_digest,
-    presentation_digest,
-)
 from app.services.cohort import resolve_cohort
 from app.services.scientific_queries import (
     build_prepared_study_and_cohort,
@@ -157,7 +160,9 @@ def _presentation(spec: ArtifactSpec) -> dict:
     return {"title": spec.title}
 
 
-def _series_edges(db: Session, workspace_id: UUID, result) -> tuple[list[dict], list[dict]]:
+def _series_edges(
+    db: Session, workspace_id: UUID, result: SeriesQueryResult
+) -> tuple[list[dict], list[dict]]:
     """Pin every consumed run, its acquisitions and the sources those acquisitions parse.
 
     A pinned source always carries its retained checksum: a source-backed series whose
@@ -298,9 +303,12 @@ def _cohort_revisions(db: Session, workspace_id: UUID, study: PreparedStudy) -> 
     """
     if study.selection.value_filter is not None:
         query, _ = resolve_cohort(db, workspace_id, study.experiment_id, study.selection)
-        return {run_id: int(revision) for run_id, revision in db.execute(
-            query.with_only_columns(Run.id, Run.data_revision).order_by(Run.id).limit(512)
-        ).all()}
+        return {
+            run_id: int(revision)
+            for run_id, revision in db.execute(
+                query.with_only_columns(Run.id, Run.data_revision).order_by(Run.id).limit(512)
+            ).all()
+        }
     revisions = {row.id: int(row.data_revision) for row in study.rows}
     missing = [run_id for run_id in study.resolved_run_ids if run_id not in revisions]
     if missing:
@@ -317,13 +325,13 @@ def _cohort_revisions(db: Session, workspace_id: UUID, study: PreparedStudy) -> 
     return revisions
 
 
-def _deciding_responses(selection) -> set[UUID]:
+def _deciding_responses(selection: PreparedSelection) -> set[UUID]:
     """Name the responses whose values decide which runs the page shows."""
     deciding = {selection.sort_response_id}
     for control in (selection.value_filter, selection.sort):
         if control is not None and control.kind == "response":
             deciding.add(control.response_id)
-    return deciding - {None}
+    return cast(set[UUID], deciding - {None})
 
 
 def _pinned_cells(
@@ -460,9 +468,11 @@ def _prepare_response_table(
     workspace_id = active_workspace(actor).id
     study, cohort = build_prepared_study_and_cohort(db, actor, spec.query)
     payload = ResponseTablePayload(kind="response_table:v1", matrix=study)
-    warnings = [
-        {"code": "prepared_cohort_incomplete", "message": "The selected cohort is truncated"}
-    ] if not study.cohort_complete else []
+    warnings = (
+        [{"code": "prepared_cohort_incomplete", "message": "The selected cohort is truncated"}]
+        if not study.cohort_complete
+        else []
+    )
     pinned = _pinned_cells(study, cohort, None)
     cells = _frozen_cells(pinned)
     return (
@@ -538,9 +548,7 @@ def _kpi_value(summary: ResponseSummary, spec: KpiSpec, scope: _KpiScope) -> flo
         return float(scope.candidate_count)
     if spec.statistic == "eligible_count":
         return float(len(scope.entries))
-    block = next(
-        (item for item in summary.blocks if item.block_label == spec.block_label), None
-    )
+    block = next((item for item in summary.blocks if item.block_label == spec.block_label), None)
     if block is None:
         raise ArtifactPreparationError("artifact_kpi_block_not_present")
     if spec.statistic in _RANGE_FIELDS:
@@ -685,7 +693,7 @@ def _prepare_markdown(
     return payload.model_dump(mode="json"), edges, manifest, {"warnings": []}
 
 
-def _inline_nodes(block) -> list[Any]:
+def _inline_nodes(block: NarrativeBlock) -> list[NarrativeInline]:
     if block.type == "list":
         return [node for item in block.items for node in item]
     return list(block.content)

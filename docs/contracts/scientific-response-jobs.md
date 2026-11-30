@@ -29,8 +29,17 @@ and no seed installs one.
 rationale says why the rule holds. The plan schema refuses an approval that carries
 `dimensionless` with `dimensionless_approval_removed`, naming the approval and the value.
 The operator command reports that as an issue and writes nothing. No approval covers a
-dimensionless output or rate basis. A response with one refuses with
-`output_conversion_not_approved` or `rate_input_basis_not_approved`.
+dimensionless output or rate input basis.
+
+Authoring and preview refuse a submitted specification that declares either identity
+before it can enter the job queue. Authoring gives `422 design_validation_failed` with
+item code `dimensionless_unsupported`. Preview gives `422 dimensionless_unsupported`
+before taking a preparation slot. Both point to the dimensionless field. The response
+editor offers no dimensionless output.
+
+A definition that already has a dimensionless specification accepts edits that omit
+the specification. Recompute for that definition refuses with the item code
+`output_conversion_not_approved`.
 
 The pilot plan is the only place that accepts a missing unit. An approval with
 `absent_unit: adopt_canonical` admits observations whose source gave no unit, behind the
@@ -156,7 +165,8 @@ advances by exactly one for each state change and each cancel request; a heartbe
 not change it.
 
 `POST /api/response-jobs/{job_id}/cancel` needs that ETag (`428` without it, `412` when it
-differs) and the shared key. A queued job becomes `cancelled` at once. A running job
+differs). The [shared key](conventions.md#idempotency-keys) is optional. A queued job
+becomes `cancelled` at once. A running job
 records the request, so its next heartbeat and its publishing transaction refuse. A
 terminal job, or one with a cancel request, gives a successful reference-only no-op
 without an audit entry.
@@ -170,7 +180,7 @@ commands are in the same set, and they keep the same checks. A command outside
 job, and queued jobs wait.
 
 A worker claims a job at most three times. A claim fixes an SQL deadline of 300 s and a
-wall deadline of 600 s. Only `lease_expired`, `worker_stopped`, `busy_contention` and `catalogue_changed`
+wall deadline of 600 s. Only `lease_expired`, `worker_stopped` and `busy_contention`
 retry. A workspace runs at most two response jobs at once. A job holds one of these slots
 while it is `running` or while the job row names its backend.
 
@@ -293,8 +303,8 @@ live while all three hold:
 The one session-liveness predicate (`session_live`, `app/core/auth.py`) decides this. The
 access token's own expiry does not decide it. Example: a job queued a minute before its
 access token expires publishes once the browser refreshes. A sign-out, password change,
-reuse detection or deactivation before that refuses the job: `authority_revoked` for
-response jobs, `authorization_revoked` for artifact requests. fermPlot matches an API key
+reuse detection or deactivation before publication refuses both kinds of job with
+`authority_revoked`. fermPlot matches an API key
 against its live hash, and checks a delegated credential against its own expiry.
 
 Refresh, reads, command admission and deferred work all use the same predicate. A family
@@ -678,7 +688,9 @@ subject row fixed.
 ### The route's wait and release
 
 The route admits and commits, then waits for the job until the preview's `deadline_at`.
-At the stop time the wait gives up with `preview_runtime_unavailable`.
+If the job has no terminal outcome at the stop time, the route asks to cancel it.
+It gives `504 preview_deadline_exceeded` if the worker claimed the job. It gives
+`503 preview_runtime_unavailable` if the job is still queued or the sweep removed it.
 
 A job that the queue or the loop ended maps to a preview code:
 
@@ -699,7 +711,9 @@ unproven request never receives private scientific output.
 
 ### Slot occupancy
 
-Admission takes a preparation slot for the preview.
+Admission takes a preparation slot for the preview. fermPlot uses the database clock
+for admission counts and times. For the clock decision, see
+[Declared status moves](../adr/0010-declared-status-moves.md).
 
 `cancel_preview` (`app/services/response_preview.py`) cancels a queued preview job at
 once. It finishes its admission in the same transaction, so a caller who leaves gets the

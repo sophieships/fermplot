@@ -14,17 +14,17 @@ from uuid import UUID
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.digests import short_fingerprint
 from app.core.clock import utc_now
+from app.core.demo_access import demo_workspace_slug
+from app.core.digests import short_fingerprint
 from app.core.tokens import (
+    InvalidToken,
     TokenClaims,
     TokenType,
     decode_token,
-    InvalidToken,
     invite_ttl,
     issue_invite_token,
 )
-from app.core.demo_access import demo_workspace_slug
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (
     AccessRequest,
@@ -188,8 +188,13 @@ def _workspace_name_for(request: AccessRequest, workspace_name: str | None) -> s
     return f"{request.display_name[: MAX_WORKSPACE_NAME_LENGTH - len(suffix)].rstrip()}{suffix}"
 
 
-def _claim_pending(db: Session, request: AccessRequest, *, status: str, decided_by: UUID) -> None:
+def _claim_pending(
+    db: Session, request: AccessRequest, *, status: str, decided_by: UUID
+) -> datetime:
     """Flip ``pending`` to ``status`` atomically, so concurrent decisions cannot both succeed.
+
+    Returns:
+        The decision time written to the request.
 
     Raises:
         AccessRequestNotPendingError: If the row was no longer pending.
@@ -213,6 +218,7 @@ def _claim_pending(db: Session, request: AccessRequest, *, status: str, decided_
     request.status = status
     request.decided_at = decided_at
     request.decided_by_user_id = decided_by
+    return decided_at
 
 
 def approve_access_request(
@@ -240,8 +246,8 @@ def approve_access_request(
     """
     if _user_by_email(db, request.email) is not None:
         raise DuplicateEmailError(request.email)
-    _claim_pending(db, request, status=APPROVED, decided_by=decided_by)
-    request.invite_expires_at = request.decided_at + invite_ttl()
+    decided_at = _claim_pending(db, request, status=APPROVED, decided_by=decided_by)
+    request.invite_expires_at = decided_at + invite_ttl()
     if idempotency_key is not None:
         request.approval_idempotency_key = idempotency_key
         request.approval_request_hash = request_hash
@@ -361,15 +367,22 @@ def approval_invite(request: AccessRequest) -> IssuedInvite:
     password-less account approval created at link generation 0, so it dies once the
     password is set or a later link is issued.
     """
-    token = issue_invite_token(
+    user_id, decided_at, expires_at = (
         request.user_id,
+        request.decided_at,
+        request.invite_expires_at,
+    )
+    if user_id is None or decided_at is None or expires_at is None:
+        raise ValueError(f"Access request {request.id} was not approved with an invite")
+    token = issue_invite_token(
+        user_id,
         password_fingerprint=_credential_fingerprint(None),
         link_generation=0,
-        ttl=request.invite_expires_at - request.decided_at,
-        issued_at=request.decided_at,
+        ttl=expires_at - decided_at,
+        issued_at=decided_at,
         token_id=request.id.hex,
     )
-    return IssuedInvite(token=token, expires_at=request.invite_expires_at)
+    return IssuedInvite(token=token, expires_at=expires_at)
 
 
 def reissue_invite(db: Session, user: User) -> IssuedInvite:

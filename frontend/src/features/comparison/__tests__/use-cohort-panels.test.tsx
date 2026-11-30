@@ -1,10 +1,10 @@
-import {
-  fixtureDescriptor,
-  FIXTURE_ACQUISITION_ID,
-  fixtureOrigin,
-} from '@/lib/validation/__tests__/series-fixtures';
 import { renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import {
+  FIXTURE_ACQUISITION_ID,
+  fixtureDescriptor,
+  fixtureOrigin,
+} from '@/lib/validation/__tests__/series-fixtures';
 
 vi.mock('../hooks/use-cohort-metrics', () => ({
   useCohortMetrics: () => ({
@@ -34,7 +34,7 @@ vi.mock('../hooks/use-comparison-data', () => ({
   }),
 }));
 
-import type { RunComparisonResponse, RunSummary } from '@/lib/validation/runs.schema';
+import type { RunComparisonResponse, RunSummary } from '@/lib/api/endpoints/runs';
 import type { SeriesDescriptor } from '@/lib/validation/series.schema';
 import { useCohortPanels } from '../hooks/use-cohort-panels';
 
@@ -44,7 +44,7 @@ const ORIGIN = '2025-01-01T00:00:00Z';
 const ANCHOR_EVENT_ID = '00000000-0000-4000-8000-0000000000a2';
 
 type Series = RunComparisonResponse['series'][number];
-type RunEvents = RunComparisonResponse['events'][string];
+type RunEvents = NonNullable<RunComparisonResponse['events']>[string];
 
 const COMPARISON = {
   eligibility_exclusions: [],
@@ -110,7 +110,15 @@ function titerSeries(view: SeriesDescriptor['view']): Series {
 }
 
 function event(id: string, eventType: string, at: string | null): RunEvents[number] {
-  return { id, event_type: eventType, event_ts_utc: at, time_source: 'manual', created_at: ORIGIN };
+  return {
+    id,
+    event_type: eventType,
+    event_ts_utc: at,
+    time_source: 'manual',
+    created_at: ORIGIN,
+    description: null,
+    created_by: null,
+  };
 }
 
 // An untimed `inoculation` listed first and the anchor stored as `Inoculation` two hours later.
@@ -128,7 +136,13 @@ interface Response {
   otherRunEvents: Record<string, RunEvents>;
 }
 
-let current: Response = { events: [], series: [], warnings: [], missingSeries: [], otherRunEvents: {} };
+let current: Response = {
+  events: [],
+  series: [],
+  warnings: [],
+  missingSeries: [],
+  otherRunEvents: {},
+};
 
 function panelsFor(response: Partial<Response>, runIds: string[] = [RUN_ID]) {
   current = {

@@ -17,10 +17,10 @@ import type {
   ArtifactSpec,
   PreparationMode,
 } from '@/lib/validation/artifacts.schema';
-import { ArtifactFormBody, PreparationSelect } from './artifact-authoring';
-import { buildArtifactSpec, emptyDraft, specToDraft } from '../lib/artifact-drafts';
 import { useArtifactCommand } from '../hooks/use-artifact-command';
 import { useReviewedRevision } from '../hooks/use-reviewed-revision';
+import { buildArtifactSpec, emptyDraft, specToDraft } from '../lib/artifact-drafts';
+import { ArtifactFormBody, PreparationSelect } from './artifact-authoring';
 
 /** A new definition of an existing artifact; the kind is fixed by the artifact that owns it. */
 export function ArtifactVersionDialog({
@@ -109,8 +109,8 @@ export function ArtifactVersionDialog({
               <AlertDescription className="flex flex-wrap items-center gap-3">
                 <span className="flex-1">
                   This artifact changed since this dialog opened. Your draft is preserved, and
-                  nothing will be saved against the definition you started from. Read the
-                  current definition behind this dialog, then continue.
+                  nothing will be saved against the definition you started from. Read the current
+                  definition behind this dialog, then continue.
                 </span>
                 <Button variant="outline" size="sm" onClick={revision.review}>
                   Review and continue

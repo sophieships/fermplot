@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { artifactFixture } from '@/__tests__/artifact-fixtures';
 import {
   COMPARE_ALIGNMENTS,
@@ -8,11 +9,10 @@ import {
 } from '@/features/comparison/lib/compare-alignment';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
-import { APIError } from '@/lib/api/errors';
 import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
-import { runsAPI } from '@/lib/api/endpoints/runs';
+import { type RunComparisonResponse, runsAPI } from '@/lib/api/endpoints/runs';
+import { APIError } from '@/lib/api/errors';
 import { SeriesPayloadSchema } from '@/lib/validation/artifacts.schema';
-import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
 import { SaveEvidenceDialog } from '../components/save-evidence-dialog';
 import { compareEvidenceDraft } from '../lib/save-evidence';
 import {
@@ -22,23 +22,34 @@ import {
   requestRead,
   saveInBackground,
 } from './artifact-test-fixtures';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
-vi.mock('@/lib/api/endpoints/artifacts', () => ({
-  artifactsAPI: {
-    preview: vi.fn(),
-    create: vi.fn(),
-    kinds: vi.fn(),
-    request: vi.fn(),
-    requests: vi.fn(),
-  },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>);
-vi.mock('@/lib/api/endpoints/runs', () => ({
-  runsAPI: { list: vi.fn(), acquisitions: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
-vi.mock('@/lib/api/endpoints/response-input-discovery', () => ({
-  responseInputAPI: { metrics: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/response-input-discovery')>);
+vi.mock(
+  '@/lib/api/endpoints/artifacts',
+  () =>
+    ({
+      artifactsAPI: {
+        preview: vi.fn(),
+        create: vi.fn(),
+        kinds: vi.fn(),
+        request: vi.fn(),
+        requests: vi.fn(),
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>
+);
+vi.mock(
+  '@/lib/api/endpoints/runs',
+  () =>
+    ({
+      runsAPI: { list: vi.fn(), acquisitions: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
+);
+vi.mock(
+  '@/lib/api/endpoints/response-input-discovery',
+  () =>
+    ({
+      responseInputAPI: { metrics: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/response-input-discovery')>
+);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
     scopeKey: 'person:workspace',
@@ -113,7 +124,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   api.kinds.mockResolvedValue(kindsRead());
   vi.mocked(runsAPI.list).mockResolvedValue({ runs: [], total: 0 } as never);
-  vi.mocked(runsAPI.acquisitions).mockResolvedValue({ run_id: runIds[0], acquisitions: [] } as never);
+  vi.mocked(runsAPI.acquisitions).mockResolvedValue({
+    run_id: runIds[0],
+    acquisitions: [],
+  } as never);
   vi.mocked(responseInputAPI.metrics).mockResolvedValue({ metrics: [] } as never);
 });
 

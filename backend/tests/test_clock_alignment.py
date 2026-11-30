@@ -299,6 +299,21 @@ def test_a_declaration_without_an_idempotency_key_is_refused(client, headers):
     assert _untouched(source_id, DECLARE)
 
 
+def test_a_withdrawal_without_an_idempotency_key_is_refused(client, headers):
+    source_id = _source()
+    assert _declare(client, headers, source_id).status_code == 200
+    declared = _alignment(source_id)
+
+    response = client.delete(f"/api/data-sources/{source_id}/clock-alignment", headers=headers)
+
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"] == {"code": "idempotency_key_required"}
+    assert _alignment(source_id).id == declared.id
+    assert _revision(source_id) == 1
+    assert len(_audits(source_id)) == 1
+    assert _receipts(WITHDRAW) == []
+
+
 def _run_of(source_id: UUID) -> UUID:
     with SessionLocal() as db:
         return db.get(DataSource, source_id).run_id
@@ -506,12 +521,10 @@ def test_the_database_keeps_an_aligned_source_in_its_relative_frame(headers):
     source_id = _source()
     _insert_alignment(source_id)
 
-    with pytest.raises(IntegrityError) as refused:
-        with SessionLocal() as db:
-            db.execute(
-                text("UPDATE data_sources SET origin_provenance = NULL WHERE id = :id"),
-                {"id": source_id},
-            )
-            db.commit()
+    with SessionLocal() as db, pytest.raises(IntegrityError) as refused:
+        db.execute(
+            text("UPDATE data_sources SET origin_provenance = NULL WHERE id = :id"),
+            {"id": source_id},
+        )
 
     assert refused.value.orig.sqlstate == "23514"

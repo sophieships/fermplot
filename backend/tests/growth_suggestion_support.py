@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import math
+from fractions import Fraction
+from uuid import uuid4
 
 from app.db.database import SessionLocal
-from app.models.domain import DataSource, MeasurementType
+from app.models.domain import DataSource, MeasurementType, Unit
 from tests.unit_resolution_support import (
     adopt_default_units,
     create_run,
@@ -17,6 +19,7 @@ DCW = "Dry Cell Weight (g/L)"
 VCD = "VCD (cells/mL)"
 OD = "OD 600 (AU)"
 GLUCOSE = "Glucose (g/L)"
+TEMPERATURE = "Temperature (°C)"
 HOURS = [float(hour) for hour in range(12)]
 GROWING = [0.1 * math.exp(0.4 * min(hour, 7)) for hour in HOURS]
 FLAT = [1.0] * len(HOURS)
@@ -25,9 +28,10 @@ FLAT = [1.0] * len(HOURS)
 def csv(**columns: list[float]) -> str:
     """Return a time-series file with one column per keyword, sampled at ``HOURS``."""
     rows = zip(HOURS, *columns.values(), strict=True)
-    return "\n".join(
-        [",".join(["Time (h)", *columns]), *(",".join(map(repr, row)) for row in rows)]
-    ) + "\n"
+    return (
+        "\n".join([",".join(["Time (h)", *columns]), *(",".join(map(repr, row)) for row in rows)])
+        + "\n"
+    )
 
 
 def prepare(monkeypatch, tmp_path) -> str:
@@ -37,6 +41,20 @@ def prepare(monkeypatch, tmp_path) -> str:
         {"dry_cell_weight": "g/L", "viable_cell_density": "cells/mL", "od_600": "AU"}
     )
     return api_key
+
+
+def relate_celsius_to_kelvin() -> None:
+    """Make the temperature metric read in degrees Celsius, defined as kelvin less 273.15."""
+    with SessionLocal() as db:
+        kelvin = Unit(id=uuid4(), symbol="K", name="kelvin", unit_type="temperature")
+        db.add(kelvin)
+        db.flush()
+        celsius = db.query(Unit).filter(Unit.symbol == "C").one()
+        celsius.base_unit_id = kelvin.id
+        celsius.set_conversion_factor(Fraction(1))
+        celsius.set_conversion_offset(Fraction(5463, 20))
+        db.commit()
+    adopt_default_units({"temperature": "C"})
 
 
 def seed_run(client, api_key: str, *files: str) -> str:

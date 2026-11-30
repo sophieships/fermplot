@@ -102,15 +102,25 @@ def test_an_issued_delegated_credential_stores_its_hash_and_fingerprint(monkeypa
     monkeypatch.setattr(credential_service, "log_event", lambda db, **event: None)
     db = _CredentialIssuance()
     request = SimpleNamespace(
-        name="agent", scopes=["runs.read"], role_ceiling="viewer", resource_mode="workspace",
-        run_ids=[], expires_in_days=30,
+        name="agent",
+        scopes=["runs.read"],
+        role_ceiling="viewer",
+        resource_mode="workspace",
+        run_ids=[],
+        expires_in_days=30,
     )
     credential, secret = credential_service.create_credential(
-        db, actor=SimpleNamespace(id=IDENTITY), audit=None, workspace_id=IDENTITY,
+        db,
+        actor=SimpleNamespace(id=IDENTITY),
+        audit=None,
+        workspace_id=IDENTITY,
         request=request,
     )
     assert secret == DELEGATED_SECRET
-    assert (credential.secret_hash, credential.fingerprint) == (DELEGATED_SECRET_HASH, "68c5dc22f0e87c1d")
+    assert (credential.secret_hash, credential.fingerprint) == (
+        DELEGATED_SECRET_HASH,
+        "68c5dc22f0e87c1d",
+    )
 
 
 STORED_PASSWORD_HASH = "$argon2id$v=19$m=65536,t=3,p=4$µ"
@@ -162,8 +172,13 @@ class _ServicePrincipalHash:
 
 def test_a_queued_command_keeps_its_api_key_fingerprint():
     actor = SimpleNamespace(
-        id=IDENTITY, principal_type="service", display_name="µ bot", credential_type="api_key",
-        session_id=None, credential_expires_at=None, api_key_hash=API_KEY_HASH,
+        id=IDENTITY,
+        principal_type="service",
+        display_name="µ bot",
+        credential_type="api_key",
+        session_id=None,
+        credential_expires_at=None,
+        api_key_hash=API_KEY_HASH,
     )
     fields = initiating_authority_fields(actor)
     assert fields["api_key_fingerprint"] == (

@@ -7,11 +7,12 @@ from collections.abc import Iterator
 from uuid import UUID
 
 import numpy as np
-from sqlalchemy import BigInteger, cast, func, select
+from sqlalchemy import BigInteger, Select, cast, func, select
 from sqlalchemy.orm import Session
 
 from app.core.digests import ASCII_COMPACT, canonical_bytes
 from app.models.domain import CHANNEL_QUALITY_CODES, MeasurementChannel, MeasurementType
+from app.schemas.catalogue_readiness import PilotMetricApproval
 from app.schemas.retained_inputs import ResolverReason, RetainedNumber, RetainedObservation
 from app.services.acquisitions import source_cell_origin
 from app.services.channel_cells import NO_CELLS, point_reviews, read_channel_cells, reported_values
@@ -64,11 +65,11 @@ class ChannelInputs:
             )
         )
 
-    def acquisition_ids(self):
+    def acquisition_ids(self) -> Select[tuple[UUID]]:
         """Select the acquisitions the points belong to."""
         return select(MeasurementChannel.acquisition_id).where(*self._scope).distinct()
 
-    def mapping_ids(self):
+    def mapping_ids(self) -> Select[tuple[UUID | None]]:
         """Select the metric mappings the points were normalized by."""
         return select(MeasurementChannel.metric_mapping_id).where(
             *self._scope, MeasurementChannel.metric_mapping_id.is_not(None)
@@ -77,9 +78,7 @@ class ChannelInputs:
     def exceeds(self, limit: int) -> bool:
         """Whether there are more than ``limit`` points, counted before any is read."""
         total = self._db.execute(
-            select(func.coalesce(func.sum(MeasurementChannel.point_count), 0)).where(
-                *self._scope
-            )
+            select(func.coalesce(func.sum(MeasurementChannel.point_count), 0)).where(*self._scope)
         ).scalar_one()
         return total > limit
 
@@ -100,7 +99,12 @@ class ChannelInputs:
         ).one()
         return int(points), int(size)
 
-    def exclude(self, approval, unavailable: set[UUID], log_incompatible=()) -> None:
+    def exclude(
+        self,
+        approval: PilotMetricApproval,
+        unavailable: set[UUID],
+        log_incompatible: tuple[UUID, ...] = (),
+    ) -> None:
         """Read the points and choose each one's primary resolver exclusion.
 
         Raises:

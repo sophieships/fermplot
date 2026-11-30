@@ -19,8 +19,8 @@ from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
 from app.main import app
 from app.mcp.journal import CommandJournal
 from app.models.domain import Artifact, Board, BoardItem
-from app.services.scientific_admission import PREPARATION_MINUTE_LIMITS
 from app.schemas.auth import Principal, WorkspaceAccess
+from app.services.scientific_admission import PREPARATION_MINUTE_LIMITS
 from tests.artifact_fixtures import (
     _kpi_spec,
     _markdown_spec,
@@ -238,7 +238,9 @@ def test_a_throttled_repeat_of_a_committed_draft_stays_recoverable(drafting, mon
     lose_first_response(drafting.agent_http, "/api/artifacts")
     key = "draft-throttled"
 
-    lost = refusal(call(server, "create_draft_artifact", {"spec": _markdown_spec(), "draft_key": key}))
+    lost = refusal(
+        call(server, "create_draft_artifact", {"spec": _markdown_spec(), "draft_key": key})
+    )
     with monkeypatch.context() as throttled:
         throttled.setitem(PREPARATION_MINUTE_LIMITS, "principal", 0)
         refused = refusal(call(server, "get_operation", {"operation_id": key}))

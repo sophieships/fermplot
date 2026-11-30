@@ -12,7 +12,6 @@ from app.api.endpoints import response_preview as endpoint
 from app.core.clock import utc_now
 from app.schemas.response_preview import ResponsePreview
 from app.services import response_preview as service
-
 from tests.preview_fixtures import (
     HOLD_MEMBERSHIP,
     HOLD_PREVIEW_ROWS,
@@ -25,11 +24,16 @@ from tests.preview_fixtures import (
     _only_preview,
     _post,
     claim_preview,
-    previewable as previewable,
     publish_undecodable,
+)
+from tests.preview_fixtures import (
+    previewable as previewable,
+)
+from tests.preview_fixtures import (
     unanswered_budget as unanswered_budget,
 )
-from tests.response_fixtures import _activate_plan, responses as responses
+from tests.response_fixtures import _activate_plan
+from tests.response_fixtures import responses as responses
 
 pytestmark = pytest.mark.integration
 
@@ -59,9 +63,7 @@ def test_release_serializes_with_plan_activation(previewable, monkeypatch, tmp_p
     def plan_then_activate(db, *, lock=False):
         plan = locked_plan(db, lock=lock)
         if lock and not activations:
-            activations.append(
-                threading.Thread(target=activate, args=("Replanned",), daemon=True)
-            )
+            activations.append(threading.Thread(target=activate, args=("Replanned",), daemon=True))
             activations[0].start()
             _await_lock_waiter(previewable.engine, "active_pilot_catalogue_plan")
         return plan
@@ -79,9 +81,12 @@ def test_release_serializes_with_plan_activation(previewable, monkeypatch, tmp_p
     assert replanned.status_code == 409, replanned.text
     assert replanned.json()["detail"] == {"code": "preview_plan_changed"}
     with Session(previewable.engine) as db:
-        assert db.execute(
-            text("SELECT count(*) FROM response_previews WHERE payload IS NOT NULL")
-        ).scalar_one() == 0
+        assert (
+            db.execute(
+                text("SELECT count(*) FROM response_previews WHERE payload IS NOT NULL")
+            ).scalar_one()
+            == 0
+        )
 
 
 def test_release_cannot_deliver_after_the_original_deadline(
@@ -115,15 +120,14 @@ class _SlowDecode:
 
 
 @pytest.mark.parametrize("timeout", ["authority_lock", "decode_budget"])
-def test_release_timeouts_after_the_clear_roll_it_back(
-    previewable, monkeypatch, tmp_path, timeout
-):
+def test_release_timeouts_after_the_clear_roll_it_back(previewable, monkeypatch, tmp_path, timeout):
     with ExitStack() as stack:
         if timeout == "decode_budget":
             monkeypatch.setattr(endpoint, "TRANSACTION_MS", 300)
             monkeypatch.setattr(service, "ResponsePreview", _SlowDecode)
             then = None
         else:
+
             def then():
                 stack.enter_context(_holding(previewable.engine, HOLD_MEMBERSHIP, **MEMBERSHIP))
 

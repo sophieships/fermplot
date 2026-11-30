@@ -23,7 +23,11 @@ REPAIR_HINTS: dict[str, str] = {
     "delegated_scope_denied": "The credential lacks a scope this operation needs; the human "
     "mints a credential with it.",
     "delegated_resource_denied": "The credential is fixed to explicit runs; study-wide "
-    "discovery, study templates and artifacts are not available to it.",
+    "discovery, study templates, study drafting and artifacts are not available to it.",
+    "delegated_study_not_planned": "The study has left planned, so this credential can no "
+    "longer edit it; the human edits it in the app.",
+    "delegated_study_owner_fixed": "A drafted study is always owned by the human who minted "
+    "the credential; omit owner_membership_id.",
     "workspace_context_required": "The configured workspace is not this bearer's only "
     "membership; check FERMPLOT_WORKSPACE_ID.",
     "not_found": "The object is absent or not visible to this credential.",
@@ -76,6 +80,17 @@ REPAIR_HINTS: dict[str, str] = {
     "board_citation_mismatch": "A narrative item's citations must name exactly the "
     "materializations its narrative cites, each under the key of the item showing that "
     "artifact.",
+    "precondition_failed": "The study changed after record_revision; read it again with "
+    "find_experiments and find_study_design, then repeat the edit under a new draft_key at "
+    "the record_revision now current.",
+    "design_validation_failed": "Each entry in `errors` names an item by `pointer` and the "
+    "rule it breaks by `code`; fix those items and repeat the batch under a new draft_key.",
+    "response_validation_failed": "Each entry in `errors` names a response by `pointer` and "
+    "the rule it breaks by `code`; fix those responses and repeat under a new draft_key.",
+    "experiment_capacity_exceeded": "The study would hold more than `limit` of these items; "
+    "retire some or add fewer.",
+    "command_body_too_large": "The batch exceeds the command size limit; split it into "
+    "smaller batches, each under its own draft_key.",
     "idempotency_key_mismatch": "This draft_key was already used with different arguments; "
     "choose a new draft_key.",
     "command_busy": "The same command is executing; call get_operation shortly.",

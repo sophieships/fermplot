@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal, Sequence
 
-from sqlalchemy import func
+from sqlalchemy import SQLColumnExpression, func
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -27,7 +27,7 @@ class EventAnchorAlignmentInput:
     event_ts_utc: datetime | None = None
 
 
-def event_type_matches(column, event_type: str) -> ColumnElement[bool]:
+def event_type_matches(column: SQLColumnExpression[str], event_type: str) -> ColumnElement[bool]:
     """Match an event type trimmed of whitespace and lower-cased, as every event lookup does."""
     stored = func.lower(func.btrim(column, _EVENT_TYPE_WHITESPACE))
     return stored == _normalize_event_type(event_type)

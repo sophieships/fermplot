@@ -10,6 +10,7 @@ src/lib/api/generated
 # Testing
 coverage
 .stryker-tmp
+test-results
 
 # Performance results (generated)
 scripts/performance/results

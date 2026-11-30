@@ -15,7 +15,7 @@ LANE_NAMES = ("backend", "frontend", "docstyle", "docs_models")
 # The files that decide what CI runs: a change to one runs every lane.
 GATE_DEFINITION = (
     "Makefile",
-    "make/gates.mk",
+    "make/",
     ".github/workflows/",
     "scripts/ci_changed.py",
     "scripts/test_changed.py",
@@ -28,6 +28,7 @@ BACKEND_SCRIPTS = (
     "scripts/check-worker-compose.py",
     "scripts/check_scientific_versions.py",
     "scripts/check_session_commits.py",
+    "scripts/check_string_refusals.py",
     "scripts/check_type_baseline.py",
     "scripts/layout_skeleton/",
     "scripts/pack_ambr_station.py",

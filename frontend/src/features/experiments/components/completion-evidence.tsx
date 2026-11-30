@@ -1,12 +1,12 @@
 'use client';
 
+import { Button } from '@/components/ui/button';
 import {
   COMPLETION_PIN_PAGE_SIZE,
   type CompletionScalarPinPage,
   type CompletionSnapshotDetail,
 } from '@/lib/validation/experiment-actions.schema';
 import type { PreparedStudy } from '@/lib/validation/prepared-study.schema';
-import { Button } from '@/components/ui/button';
 import { frozenMatrixSelection } from '../hooks/use-study-results';
 import { INCOMPLETE_REASON_LABELS } from '../lib/completion-display';
 import { CompletionMatrixExport } from './results-export';
@@ -119,8 +119,8 @@ export function CompletionResponseEvidence({
       <h3 className="text-sm font-medium">Response evidence frozen at completion</h3>
       {manifest.schema_version === 1 ? (
         <p className="text-sm">
-          Responses were unavailable when this experiment was completed. This milestone froze no response
-          matrix and no scalar evidence.
+          Responses were unavailable when this experiment was completed. This milestone froze no
+          response matrix and no scalar evidence.
         </p>
       ) : (
         <>

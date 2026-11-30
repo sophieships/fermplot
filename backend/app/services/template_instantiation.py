@@ -88,9 +88,7 @@ def instantiate_template(
     exist once the evidence items are inserted.
     """
     template = prepared.template
-    artifact_service.fence_prepared(
-        db, context.workspace_id, list(prepared.prepared.values())
-    )
+    artifact_service.fence_prepared(db, context.workspace_id, list(prepared.prepared.values()))
     published: dict[str, Artifact] = {
         item_key: artifact_service.insert_artifact(
             db, context, prepared.specs[item_key], prepared.prepared[item_key]

@@ -52,7 +52,8 @@ export function designReadOnlyReason(
 ): string | null {
   if (experiment.status === 'legacy')
     return 'An administrator must classify this legacy experiment before its design can be edited.';
-  if (!experiment.editable) return `${humanizeCode(experiment.status)} experiment designs are read-only.`;
+  if (!experiment.editable)
+    return `${humanizeCode(experiment.status)} experiment designs are read-only.`;
   return role === 'scientist' || role === 'admin'
     ? null
     : 'Only workspace scientists and administrators can edit the experiment design.';

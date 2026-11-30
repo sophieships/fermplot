@@ -1,14 +1,14 @@
 import {
-  type UploadDestinationAccepted,
-  UploadDestinationAcceptedSchema,
-} from '@/lib/validation/upload-destination.schema';
-import { type UploadLimits, UploadLimitsSchema } from '@/lib/validation/upload-limits.schema';
-import {
   type FileKindInference,
   FileKindInferenceSchema,
   type FileUploadOutcome,
   FileUploadOutcomeSchema,
 } from '@/lib/validation/file-upload.schema';
+import {
+  type UploadDestinationAccepted,
+  UploadDestinationAcceptedSchema,
+} from '@/lib/validation/upload-destination.schema';
+import { type UploadLimits, UploadLimitsSchema } from '@/lib/validation/upload-limits.schema';
 import { apiClient } from '../client';
 import type { RequestConfig } from '../types';
 

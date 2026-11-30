@@ -13,7 +13,7 @@ from app.core.authorization import (
     require_workspace_scientist,
     require_workspace_viewer,
 )
-from app.core.commands import require_idempotency_key
+from app.core.commands import optional_idempotency_key
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.core.run_status import ARCHIVED_RUN_STATUS
@@ -63,11 +63,11 @@ def post_reference(
     response: Response,
     experiment_id: UUID,
     body: ReferenceRunAdd,
-    key: str = Depends(require_idempotency_key),
+    key: str | None = Depends(optional_idempotency_key),
     if_match: str | None = Header(None, alias="If-Match"),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
-):
+) -> CommandReceiptRead:
     """Add an explicitly labeled reference without changing its home or conditions."""
     return experiment_command_response(
         request,
@@ -104,11 +104,11 @@ def remove_reference(
     experiment_id: UUID,
     run_id: UUID,
     body: ReferenceRunRemove | None = None,
-    key: str = Depends(require_idempotency_key),
+    key: str | None = Depends(optional_idempotency_key),
     if_match: str | None = Header(None, alias="If-Match"),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
-):
+) -> CommandReceiptRead:
     """Close a reference interval while retaining its original label and provenance."""
     return experiment_command_response(
         request,
@@ -146,7 +146,7 @@ def list_references(
     offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db),
-):
+) -> ReferenceRunList:
     """Read labeled references with archived targets explicitly marked historical."""
     workspace_id = experiment_read_headers(db, actor, experiment_id, response)
     query = (

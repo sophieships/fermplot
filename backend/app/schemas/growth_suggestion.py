@@ -6,7 +6,7 @@ from uuid import UUID
 from pydantic import Field
 
 from app.core.quality import SelectableQuality
-from app.schemas.common import Closed, Revision
+from app.schemas.common import Closed, ResponseModel, Revision
 from app.schemas.series import AcquisitionRead
 
 
@@ -18,7 +18,7 @@ class SuggestionMetric(Closed):
     name: str
 
 
-class SuggestionCandidate(Closed):
+class SuggestionCandidate(Closed, ResponseModel):
     """One metric, or one series of the chosen metric, the caller must choose between."""
 
     metric: SuggestionMetric
@@ -33,7 +33,7 @@ class SuggestionWindow(Closed):
     end_hours: float
 
 
-class SuggestionRate(Closed):
+class SuggestionRate(Closed, ResponseModel):
     """The ``rate:v1`` log-linear result over the window; only outcome ``value`` has a value."""
 
     value: float | None
@@ -58,7 +58,7 @@ class SuggestionAccounting(Closed):
     nonpositive: int = Field(ge=0)
 
 
-class GrowthSuggestionRead(Closed):
+class GrowthSuggestionRead(Closed, ResponseModel):
     """A suggested growth window and rate, or why the run has none.
 
     ``window``, ``rate`` and ``accounting`` are set only when ``outcome`` is ``suggested``;
@@ -72,9 +72,11 @@ class GrowthSuggestionRead(Closed):
     outcome: Literal[
         "suggested",
         "no_window",
+        "search_budget_exceeded",
         "no_biomass_metric",
         "metric_choice_required",
         "series_choice_required",
+        "log_unit_incompatible",
     ]
     metric: SuggestionMetric | None = None
     acquisition: AcquisitionRead | None = None

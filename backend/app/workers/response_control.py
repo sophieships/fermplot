@@ -45,6 +45,8 @@ from app.models.domain import (
     Run,
     TargetType,
 )
+from app.schemas.auth import Principal
+from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
@@ -95,7 +97,16 @@ def _refuse(code: ResponseFailureCode | JobRefusal, **detail: object) -> JobRefu
     return JobRefused(code, dict(detail) if detail else None)
 
 
-def _resolve(control: Engine, claim: JobClaim):
+def _resolve(
+    control: Engine, claim: JobClaim
+) -> tuple[
+    ResponseRequest,
+    Principal,
+    AuditContext,
+    ScientificSpecV1,
+    PilotCataloguePlan,
+    tuple[int | None, int | None, str | None] | None,
+]:
     """Recheck the live credential, capability, method, dependencies, plan and version."""
     with Session(control) as db:
         bound_control_session(db)
@@ -114,9 +125,13 @@ def _resolve(control: Engine, claim: JobClaim):
         ):
             raise _refuse(ResponseFailureCode.IMPLEMENTATION_CHANGED)
         if subject.dependency_digest is not None and (
-            db.scalar(select(Run.data_revision).where(
-                Run.id == subject.run_id, Run.workspace_id == subject.workspace_id,
-            )) != subject.run_data_revision
+            db.scalar(
+                select(Run.data_revision).where(
+                    Run.id == subject.run_id,
+                    Run.workspace_id == subject.workspace_id,
+                )
+            )
+            != subject.run_data_revision
             or read_catalog_epoch(db) != subject.catalogue_epoch
         ):
             raise _refuse(ResponseFailureCode.DEPENDENCIES_CHANGED)
@@ -136,9 +151,13 @@ def _resolve(control: Engine, claim: JobClaim):
             spec_version_id=subject.spec_version_id,
         )
         dependencies = (
-            (subject.run_data_revision, subject.catalogue_epoch,
-             subject.resolver_implementation_digest)
-            if subject.dependency_digest is not None else None
+            (
+                subject.run_data_revision,
+                subject.catalogue_epoch,
+                subject.resolver_implementation_digest,
+            )
+            if subject.dependency_digest is not None
+            else None
         )
         catalogue_plan = registered_plan(plan.registration)
         audit = AuditContext.from_job(actor, job)
@@ -271,9 +290,7 @@ def run_attempt(
         raise _refuse(ResponseFailureCode.CATALOGUE_CHANGED) from exc
     except RetainedStorageError as exc:
         logger.warning("Job %s refused by retained storage: %s", claim.job_id, exc)
-        raise _refuse(
-            ResponseFailureCode.STORAGE_REFUSED, refusal=exc.code, **exc.detail
-        ) from exc
+        raise _refuse(ResponseFailureCode.STORAGE_REFUSED, refusal=exc.code, **exc.detail) from exc
     except TransactionBudgetExceeded as exc:
         raise _refuse(ResponseFailureCode.BUSY_CONTENTION) from exc
     except DBAPIError as exc:
@@ -298,7 +315,9 @@ def _configure(kind: JobKind) -> JobKind:
             run_attempt,
             storage_root=resolve_upload_storage_dir(),
             max_retained_bytes=env_int(
-                "RESPONSE_MAX_RETAINED_BYTES", default=MAX_RETAINED_BYTES, minimum=0,
+                "RESPONSE_MAX_RETAINED_BYTES",
+                default=MAX_RETAINED_BYTES,
+                minimum=0,
                 blank="default",
             ),
         ),

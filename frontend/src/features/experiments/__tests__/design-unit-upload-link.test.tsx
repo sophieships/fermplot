@@ -1,16 +1,26 @@
 import { screen } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
 import type { PlannedUnit } from '@/lib/validation/experiment-design.schema';
 import { DesignUnitsPanel } from '../components/design-units-panel';
 import { uploadDestinationHref } from '../lib/experiment-utils';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
-vi.mock('@/lib/api/endpoints/experiment-design', () => ({
-  experimentDesignAPI: { units: vi.fn(), save: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-design')>);
-vi.mock('@/lib/api/endpoints/experiments', () => ({ experimentsAPI: { get: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>);
+vi.mock(
+  '@/lib/api/endpoints/experiment-design',
+  () =>
+    ({
+      experimentDesignAPI: { units: vi.fn(), save: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-design')>
+);
+vi.mock(
+  '@/lib/api/endpoints/experiments',
+  () =>
+    ({ experimentsAPI: { get: vi.fn() } }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/experiments')
+    >
+);
 vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
 
 const experimentId = 'ffffffff-1111-4222-8333-444444444444';

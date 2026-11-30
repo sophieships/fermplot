@@ -66,9 +66,7 @@ def publish_run_status(
     Returns:
         Whether the run moved.
     """
-    moved = move_run_status(
-        db, run, source=source, target=target, actor=RunStatusActor.PUBLICATION
-    )
+    moved = move_run_status(db, run, source=source, target=target, actor=RunStatusActor.PUBLICATION)
     if moved is None:
         return False
     log_event(

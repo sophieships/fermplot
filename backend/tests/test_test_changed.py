@@ -79,8 +79,6 @@ def test_real_graph_maps_the_bulk_helper_to_its_direct_test():
     assert "backend/tests/test_ci_changed.py" not in tests
 
 
-
-
 FRONTEND_GRAPH = {
     "frontend/src/lib/units.ts": set(),
     "frontend/src/lib/format.ts": {"frontend/src/lib/units.ts"},
@@ -91,7 +89,9 @@ FRONTEND_GRAPH = {
 
 
 def test_frontend_source_change_selects_transitive_importers():
-    tests, fail_open = test_changed.select_frontend_tests(["frontend/src/lib/units.ts"], FRONTEND_GRAPH)
+    tests, fail_open = test_changed.select_frontend_tests(
+        ["frontend/src/lib/units.ts"], FRONTEND_GRAPH
+    )
 
     assert fail_open is False
     assert tests == [
@@ -101,10 +101,12 @@ def test_frontend_source_change_selects_transitive_importers():
 
 
 def test_frontend_global_inputs_and_assets_fail_open():
-    for path in ("frontend/vitest.config.ts", "frontend/package.json", "frontend/src/app/globals.css"):
+    for path in (
+        "frontend/vitest.config.ts",
+        "frontend/package.json",
+        "frontend/src/app/globals.css",
+    ):
         assert test_changed.select_frontend_tests([path], FRONTEND_GRAPH) == ([], True), path
-
-
 
 
 def test_application_changes_reach_tests_through_shared_helpers():
@@ -114,12 +116,16 @@ def test_application_changes_reach_tests_through_shared_helpers():
         "tests.test_selected": {"tests.selector_fixtures"},
     }
 
-    tests, fail_open = test_changed.select_backend_tests(["backend/app/services/selector.py"], graph)
+    tests, fail_open = test_changed.select_backend_tests(
+        ["backend/app/services/selector.py"], graph
+    )
 
     assert (tests, fail_open) == (["backend/tests/test_selected.py"], False)
 
 
-def test_fixture_consumers_reach_lazy_imports_without_selecting_unrelated_tests(tmp_path, monkeypatch):
+def test_fixture_consumers_reach_lazy_imports_without_selecting_unrelated_tests(
+    tmp_path, monkeypatch
+):
     package = tmp_path / "backend" / "tests"
     package.mkdir(parents=True)
     (package / "conftest.py").write_text(
@@ -138,7 +144,9 @@ def test_fixture_consumers_reach_lazy_imports_without_selecting_unrelated_tests(
     (child / "conftest.py").write_text(
         "import pytest\n@pytest.fixture\ndef inner():\n    from app import nested_endpoint\n    return nested_endpoint\n"
     )
-    (child / "test_child.py").write_text("from tests.helper import outer\ndef test_read(outer): pass\n")
+    (child / "test_child.py").write_text(
+        "from tests.helper import outer\ndef test_read(outer): pass\n"
+    )
     bodies = {
         "direct": "from app import nested_endpoint\ndef test_read(): pass\n",
         "argument": "def test_read(api_client): pass\n",
@@ -155,10 +163,17 @@ def test_fixture_consumers_reach_lazy_imports_without_selecting_unrelated_tests(
 
     selected, fail_open = test_changed.select_backend_tests(["backend/app/endpoint.py"], graph)
     assert not fail_open
-    assert selected == ["backend/tests/nested/test_child.py", *[
-        f"backend/tests/test_{name}.py" for name in sorted(bodies) if name not in {"unrelated", "direct"}
-    ]]
-    selected, fail_open = test_changed.select_backend_tests(["backend/app/nested_endpoint.py"], graph)
+    assert selected == [
+        "backend/tests/nested/test_child.py",
+        *[
+            f"backend/tests/test_{name}.py"
+            for name in sorted(bodies)
+            if name not in {"unrelated", "direct"}
+        ],
+    ]
+    selected, fail_open = test_changed.select_backend_tests(
+        ["backend/app/nested_endpoint.py"], graph
+    )
     assert not fail_open
     assert {"backend/tests/nested/test_child.py", "backend/tests/test_direct.py"} <= set(selected)
     selected, fail_open = test_changed.select_backend_tests(["backend/app/reset.py"], graph)
@@ -176,7 +191,11 @@ def test_an_unmapped_application_change_runs_the_owning_lane():
 
 def test_each_lane_mints_its_own_scientific_regression_invocation(monkeypatch, tmp_path):
     monkeypatch.setenv("SCIENTIFIC_REGRESSION_INVOCATION", "inherited-from-the-parent-make")
-    probe = [sys.executable, "-c", "import os, sys; sys.exit('SCIENTIFIC_REGRESSION_INVOCATION' in os.environ)"]
+    probe = [
+        sys.executable,
+        "-c",
+        "import os, sys; sys.exit('SCIENTIFIC_REGRESSION_INVOCATION' in os.environ)",
+    ]
 
     assert test_changed.run(probe, cwd=tmp_path) == 0
     assert test_changed.run(probe, cwd=tmp_path, env=dict(os.environ)) == 0
@@ -235,12 +254,13 @@ def test_the_inner_loop_runs_the_bounded_gate_for_a_sensitive_diff():
     assert "full lanes" not in plan
 
 
-def test_a_sensitive_path_no_lane_reads_passes_the_gate_without_running_lanes():
-    result = _cli("--gate", paths=["backend/alembic/README.md"])
+@pytest.mark.parametrize("path", ["Makefile", "backend/alembic/README.md"])
+def test_the_pull_request_gate_checks_doc_style_for_a_sensitive_diff(path):
+    result = _cli("--gate", "--dry-run", paths=[path, "docs/agents/domain.md"])
 
     assert result.returncode == 0
     assert "full lanes" in result.stderr
-    assert "ci_gate" not in result.stderr
+    assert "ci-doc-style" in result.stderr.split()
 
 
 def test_a_tested_root_script_takes_the_bounded_gate_and_runs_its_own_tests():
@@ -263,11 +283,16 @@ def test_an_ordinary_change_runs_the_bounded_gate_with_the_core_set():
 
 
 def _wide_graph(width):
-    return {"app.core.units": set(), **{f"tests.test_case_{i}": {"app.core.units"} for i in range(width)}}
+    return {
+        "app.core.units": set(),
+        **{f"tests.test_case_{i}": {"app.core.units"} for i in range(width)},
+    }
 
 
 def test_a_selection_within_the_cap_runs_with_the_core_set():
-    lanes, selected, _, notes = test_changed.gate_plan(["backend/app/core/units.py"], _wide_graph(30), {})
+    lanes, selected, _, notes = test_changed.gate_plan(
+        ["backend/app/core/units.py"], _wide_graph(30), {}
+    )
 
     assert len(selected) == 30
     assert {"test-unit", "test-integration"} <= set(lanes)
@@ -345,7 +370,10 @@ def test_integration_takes_the_frontend_workers_only_when_no_frontend_lane_runs(
 def _wide_frontend_graph(width):
     return {
         "frontend/src/lib/units.ts": set(),
-        **{f"frontend/src/lib/__tests__/case-{i}.test.ts": {"frontend/src/lib/units.ts"} for i in range(width)},
+        **{
+            f"frontend/src/lib/__tests__/case-{i}.test.ts": {"frontend/src/lib/units.ts"}
+            for i in range(width)
+        },
     }
 
 
@@ -381,7 +409,8 @@ def test_an_unclassifiable_frontend_change_runs_static_checks_only(path):
 
 
 @pytest.mark.parametrize(
-    "path", ["docker/frontend/Dockerfile", "scripts/check-next-public-args.sh", ".env.publish.example"]
+    "path",
+    ["docker/frontend/Dockerfile", "scripts/check-next-public-args.sh", ".env.publish.example"],
 )
 def test_a_frontend_build_input_outside_frontend_runs_the_frontend_static_checks(path):
     lanes, _, frontend_tests, notes = test_changed.gate_plan([path], {}, {})
@@ -426,45 +455,67 @@ def test_synthetic_data_tests_run_only_when_their_generator_or_tests_change(real
     tests, _ = test_changed.select_backend_tests([product], graph)
     assert not any(test.startswith(test_changed.SYNTH_TESTS) for test in tests)
 
-    tests, _ = test_changed.select_backend_tests([product, "backend/scripts/synth_data/simulator.py"], graph)
+    tests, _ = test_changed.select_backend_tests(
+        [product, "backend/scripts/synth_data/simulator.py"], graph
+    )
     assert "backend/tests/test_synth_data.py" in tests
 
     tests, _ = test_changed.select_backend_tests(["backend/tests/test_synth_cho.py"], graph)
     assert tests == ["backend/tests/test_synth_cho.py"]
 
 
-SCORING_TESTS = ["backend/tests/test_analysis_scoring.py", "backend/tests/test_synth_analysis_scoring.py"]
+SCORING_TESTS = [
+    "backend/tests/test_analysis_scoring.py",
+    "backend/tests/test_synth_analysis_scoring.py",
+]
 
 
-@pytest.mark.parametrize("path", [
-    "backend/app/services/scientific_balance.py",
-    "backend/app/services/reactor_balance.py",
-    "backend/app/services/growth_window.py",
-    "backend/app/services/scientific_methods.py",
-    "backend/scripts/analysis_scoring/quantities.py",
-    "backend/scripts/analysis_scoring/tolerances.json",
-])
-def test_a_change_the_analysis_harness_scores_runs_it_and_no_other_synthetic_test(real_graphs, path):
+@pytest.mark.parametrize(
+    "path",
+    [
+        "backend/app/services/scientific_balance.py",
+        "backend/app/services/reactor_balance.py",
+        "backend/app/services/growth_window.py",
+        "backend/app/services/scientific_methods.py",
+        "backend/scripts/analysis_scoring/quantities.py",
+        "backend/scripts/analysis_scoring/tolerances.json",
+    ],
+)
+def test_a_change_the_analysis_harness_scores_runs_it_and_no_other_synthetic_test(
+    real_graphs, path
+):
     _, selected, _, _ = test_changed.gate_plan([path], real_graphs[0], {})
 
-    assert [test for test in selected if "scoring" in test or "test_synth_" in test] == SCORING_TESTS
+    assert [
+        test for test in selected if "scoring" in test or "test_synth_" in test
+    ] == SCORING_TESTS
 
 
-@pytest.mark.parametrize("path", [
-    "backend/app/services/access_requests.py",
-    "backend/app/models/boards.py",
-    "backend/app/core/exact_ratio.py",
-])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "backend/app/services/access_requests.py",
+        "backend/app/models/boards.py",
+        "backend/app/core/exact_ratio.py",
+    ],
+)
 def test_a_change_the_harness_cannot_reach_through_a_service_does_not_run_it(real_graphs, path):
     _, selected, _, _ = test_changed.gate_plan([path], real_graphs[0], {})
 
     assert "backend/tests/test_synth_analysis_scoring.py" not in selected
 
 
-def test_a_generator_change_selects_the_analysis_scoring_with_the_other_synthetic_tests(real_graphs):
-    tests, _ = test_changed.select_backend_tests(["backend/scripts/synth_data/simulator.py"], real_graphs[0])
+def test_a_generator_change_selects_the_analysis_scoring_with_the_other_synthetic_tests(
+    real_graphs,
+):
+    tests, _ = test_changed.select_backend_tests(
+        ["backend/scripts/synth_data/simulator.py"], real_graphs[0]
+    )
 
-    assert {"backend/tests/test_synth_data.py", "backend/tests/test_synth_analysis_scoring.py"} <= set(tests)
+    assert {
+        "backend/tests/test_synth_data.py",
+        "backend/tests/test_synth_analysis_scoring.py",
+    } <= set(tests)
 
 
 @pytest.fixture(scope="module")
@@ -472,20 +523,28 @@ def real_graphs():
     return test_changed.backend_graph(), test_changed.frontend_graph()
 
 
-@pytest.mark.parametrize("component, guard", [
-    ("metric-panel", "metric-panel-option"),
-    ("run-time-series-chart", "run-time-series-option"),
-])
-def test_focused_chart_change_executes_its_side_effect_importer(monkeypatch, real_graphs, component, guard):
+@pytest.mark.parametrize(
+    "component, guard",
+    [
+        ("metric-panel", "metric-panel-option"),
+        ("run-time-series-chart", "run-time-series-option"),
+    ],
+)
+def test_focused_chart_change_executes_its_side_effect_importer(
+    monkeypatch, real_graphs, component, guard
+):
     source = f"frontend/src/components/charts/{component}.tsx"
     monkeypatch.setattr(sys, "stdin", io.StringIO(source + "\n"))
     monkeypatch.setattr(test_changed, "frontend_graph", lambda: real_graphs[1])
     calls = []
-    monkeypatch.setattr(test_changed, "run", lambda command, **kwargs: calls.append((command, kwargs)) or 0)
+    monkeypatch.setattr(
+        test_changed, "run", lambda command, **kwargs: calls.append((command, kwargs)) or 0
+    )
 
     assert test_changed.main(["--paths-from-stdin"]) == 0
     command, options = calls[0]
     assert "test-frontend" in command
-    assert f"src/components/charts/__tests__/{guard}.test.tsx" in options["env"]["FRONTEND_TEST_PATHS"].split()
-
-
+    assert (
+        f"src/components/charts/__tests__/{guard}.test.tsx"
+        in options["env"]["FRONTEND_TEST_PATHS"].split()
+    )

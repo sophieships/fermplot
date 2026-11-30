@@ -5,12 +5,12 @@ import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { APIError, NetworkError } from '@/lib/api/errors';
 import {
+  answerProfileCommands,
   NEXT_REVISION_ID,
   PREVIEW_DIGEST,
   PROFILE_ID,
-  REVISION_ID,
-  answerProfileCommands,
   profileMatch,
+  REVISION_ID,
   sourceProfile,
 } from '@/lib/validation/__tests__/source-profile-fixtures';
 import { LayoutReview } from '../layout-review';
@@ -188,7 +188,9 @@ it('reviews only the new headers of a partial match and extends its profile', as
   await waitFor(() => expect(approve).toBeEnabled());
   fireEvent.click(approve);
 
-  await waitFor(() => expect(onUpload).toHaveBeenCalledWith(STAGED, NEXT_REVISION_ID, 'timeseries'));
+  await waitFor(() =>
+    expect(onUpload).toHaveBeenCalledWith(STAGED, NEXT_REVISION_ID, 'timeseries')
+  );
   expect(profiles.create).not.toHaveBeenCalled();
   expect(profiles.propose).toHaveBeenCalledWith(
     PROFILE_ID,
@@ -221,7 +223,9 @@ it('resends a proposal whose response was lost with the ETag it was first sent w
   await waitFor(() => expect(approve).toBeEnabled());
   fireEvent.click(approve);
 
-  await waitFor(() => expect(onUpload).toHaveBeenCalledWith(STAGED, NEXT_REVISION_ID, 'timeseries'));
+  await waitFor(() =>
+    expect(onUpload).toHaveBeenCalledWith(STAGED, NEXT_REVISION_ID, 'timeseries')
+  );
   const [lost, retried] = profiles.propose.mock.calls;
   expect(retried.slice(2)).toEqual([`"source_profile:${PROFILE_ID}:1"`, lost[3]]);
   expect(lost[2]).toBe(retried[2]);

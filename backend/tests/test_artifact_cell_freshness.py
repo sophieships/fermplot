@@ -16,6 +16,8 @@ from tests.artifact_fixtures import (
 )
 from tests.artifact_fixtures import (
     artifact_study as artifact_study,
+)
+from tests.artifact_fixtures import (
     series_study as series_study,
 )
 

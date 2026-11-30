@@ -2,13 +2,12 @@
 
 from time import sleep
 
+import pytest
 from sqlalchemy import text
 from sqlalchemy.orm import Session
-import pytest
 
 from app.api import upload_files
 from app.models.domain import CommandReceipt
-
 from tests.planning_fixtures import planning as planning
 from tests.upload_fixtures import (
     QUEUE_MODELS,
@@ -16,6 +15,8 @@ from tests.upload_fixtures import (
     _plain_upload,
     _row_counts,
     _stored_files,
+)
+from tests.upload_fixtures import (
     uploads as uploads,
 )
 

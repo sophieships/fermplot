@@ -66,7 +66,10 @@ function ClockAlignmentControl({
       <div className="space-y-0.5">
         <Label htmlFor={id}>Elapsed time 0 h is the run&apos;s zero</Label>
         {alignment && (
-          <p className="text-xs text-muted-foreground" title={timestampTitle(alignment.declared_at)}>
+          <p
+            className="text-xs text-muted-foreground"
+            title={timestampTitle(alignment.declared_at)}
+          >
             Declared by {alignment.actor_name}, {formatTimestamp(alignment.declared_at)}
           </p>
         )}
@@ -100,7 +103,11 @@ export function DataSourcesPanel({ runId, onRunDataChanged }: DataSourcesPanelPr
         <CardTitle>Data sources</CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
-        {command.error && <p role="alert" className="text-sm text-destructive">{command.error}</p>}
+        {command.error && (
+          <p role="alert" className="text-sm text-destructive">
+            {command.error}
+          </p>
+        )}
         {!canAlign && anyAlignable && (
           <p className="text-sm text-muted-foreground">{ALIGNMENT_DENIED}</p>
         )}

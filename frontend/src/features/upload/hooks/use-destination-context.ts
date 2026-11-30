@@ -1,9 +1,9 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { experimentEtag } from '@/lib/api/entity-tag';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
+import { experimentEtag } from '@/lib/api/entity-tag';
 import { APIError, ValidationError } from '@/lib/api/errors';
 import { retryUnlessRefused } from '@/lib/query-client';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -23,7 +23,10 @@ export async function readDestinationContext(
     { signal }
   );
   if (page.etag !== etag)
-    throw new ValidationError('The experiment changed while loading the destination. Refresh it.', null);
+    throw new ValidationError(
+      'The experiment changed while loading the destination. Refresh it.',
+      null
+    );
   const unit = page.data.units.find((row) => row.id === unitId);
   if (!unit || page.data.total !== 1) throw new APIError(404, 'Planned unit unavailable');
   return { experiment, unit, etag };

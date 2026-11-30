@@ -58,8 +58,12 @@ def test_existing_values_backfill_finite_and_null_values_backfill_blank(guarded_
                         "VALUES (:job_id, :source_id, :row_index, 'OD 600', :row_index, :value) "
                         "RETURNING id"
                     ),
-                    {"job_id": job_id, "source_id": source_id, "row_index": row_index,
-                     "value": value},
+                    {
+                        "job_id": job_id,
+                        "source_id": source_id,
+                        "row_index": row_index,
+                        "value": value,
+                    },
                 ).scalar_one()
                 connection.execute(
                     text(
@@ -68,8 +72,14 @@ def test_existing_values_backfill_finite_and_null_values_backfill_blank(guarded_
                         "time_hours, value_numeric) "
                         "VALUES (:raw_id, :job_id, :source_id, :metric_id, :row_index, :value)"
                     ),
-                    {"raw_id": raw_id, "job_id": job_id, "source_id": source_id,
-                     "metric_id": metric_id, "row_index": row_index, "value": value},
+                    {
+                        "raw_id": raw_id,
+                        "job_id": job_id,
+                        "source_id": source_id,
+                        "metric_id": metric_id,
+                        "row_index": row_index,
+                        "value": value,
+                    },
                 )
 
         upgraded = _alembic(target, "upgrade", CONDITION_REVISION)

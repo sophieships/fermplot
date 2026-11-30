@@ -17,11 +17,11 @@ from app.models.domain import (
     UnitAlias,
 )
 from tests.channel_rules_fixtures import (
-    GLUCOSE,
-    SETPOINT,
     CSV,
-    LAYOUT,
+    GLUCOSE,
     IGNORE,
+    LAYOUT,
+    SETPOINT,
     STALE,
     glucose_rules,
     revision_channels,
@@ -40,7 +40,11 @@ from tests.upload_fixtures import (
     _row_counts,
     _staged,
     metric_rule,
+)
+from tests.upload_fixtures import (
     previewing as previewing,
+)
+from tests.upload_fixtures import (
     profiling as profiling,
 )
 
@@ -399,8 +403,12 @@ def test_a_refused_preview_never_approves_once_the_catalogue_admits_the_unit(pro
         db.commit()
 
     approved = _decide(
-        client, headers, profile_id, revision["id"],
-        preview_digest=revision["preview_digest"], source_file_id=staged_id,
+        client,
+        headers,
+        profile_id,
+        revision["id"],
+        preview_digest=revision["preview_digest"],
+        source_file_id=staged_id,
     )
 
     assert (approved.status_code, approved.json()["detail"]["code"]) == (

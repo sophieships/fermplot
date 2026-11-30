@@ -1,11 +1,11 @@
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { BoardTextCell } from '../components/board-text-cell';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { APIError } from '@/lib/api/errors';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { BoardTextCell } from '../components/board-text-cell';
 
 vi.mock(
   '@/lib/api/endpoints/artifacts',
@@ -24,7 +24,13 @@ function sentKeys(): string[] {
 
 async function write(text: string) {
   renderWithProviders(
-    <BoardTextCell items={[]} held={false} onComposed={vi.fn()} onDiscard={vi.fn()} onSaving={vi.fn()} />
+    <BoardTextCell
+      items={[]}
+      held={false}
+      onComposed={vi.fn()}
+      onDiscard={vi.fn()}
+      onSaving={vi.fn()}
+    />
   );
   await userEvent.type(screen.getByRole('textbox', { name: 'Text' }), text);
 }

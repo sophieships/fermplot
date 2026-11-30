@@ -33,14 +33,16 @@ def _case(
     }
     if extra_response:
         responses["log-rate"] = {"prepared_input_digest": "bb", "result": {"value": "0x1p+1"}}
-    return json.dumps({
-        "case": "rate-contracts",
-        "sources": [{"sha256": source}],
-        "ingestion": {"measurements": ingested},
-        "catalogue": {"seed": ingested},
-        "responses": responses,
-        "reads": {"responses": {"linear-rate": ingested}},
-    })
+    return json.dumps(
+        {
+            "case": "rate-contracts",
+            "sources": [{"sha256": source}],
+            "ingestion": {"measurements": ingested},
+            "catalogue": {"seed": ingested},
+            "responses": responses,
+            "reads": {"responses": {"linear-rate": ingested}},
+        }
+    )
 
 
 class Repository:
@@ -49,12 +51,14 @@ class Repository:
         self.git("init", "-q", "-b", "main")
         self.git("config", "user.email", "ci@example.test")
         self.git("config", "user.name", "ci")
-        self.commit({
-            EVALUATOR: '"""Evaluator."""\nEVALUATOR_VERSION = 2\n',
-            RESOLVER: '"""Resolver."""\nRESOLVER_VERSION: int = 7\n',
-            CASE: _case(),
-            "backend/tests/fixtures/scientific_regression/profile.json": '{"cases": []}',
-        })
+        self.commit(
+            {
+                EVALUATOR: '"""Evaluator."""\nEVALUATOR_VERSION = 2\n',
+                RESOLVER: '"""Resolver."""\nRESOLVER_VERSION: int = 7\n',
+                CASE: _case(),
+                "backend/tests/fixtures/scientific_regression/profile.json": '{"cases": []}',
+            }
+        )
         self.git("checkout", "-q", "-b", "feature")
 
     def git(self, *arguments: str) -> str:
@@ -122,10 +126,12 @@ def test_a_changed_result_with_a_bumped_version_passes(repository, bump):
 
 
 def test_a_new_case_and_a_new_response_pass(repository):
-    repository.commit({
-        CASE: _case(extra_response=True),
-        "backend/tests/fixtures/scientific_regression/edge-contracts.json": _case("0x1p+5"),
-    })
+    repository.commit(
+        {
+            CASE: _case(extra_response=True),
+            "backend/tests/fixtures/scientific_regression/edge-contracts.json": _case("0x1p+5"),
+        }
+    )
 
     assert repository.check() == 0
 

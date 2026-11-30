@@ -13,6 +13,7 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.exc import DBAPIError, ProgrammingError
 from sqlalchemy.orm import Session
 
+from app.core.rate_limit import limiter
 from app.db.database import SessionLocal
 from app.db.seeds.runner import seed_development, seed_metrics
 from app.db.seeds.workspaces import (
@@ -21,7 +22,6 @@ from app.db.seeds.workspaces import (
     DEVELOPMENT_SANDBOX_ID,
     membership_id,
 )
-from app.core.rate_limit import limiter
 from app.main import app
 from app.models.domain import (
     AssayResult,
@@ -36,8 +36,8 @@ from app.models.domain import (
     MeasurementType,
     MetricMapping,
     ProcessPhase,
-    Run,
     Role,
+    Run,
     RunEvent,
     Sample,
     UploadedFile,
@@ -142,11 +142,7 @@ def _bundle(db: Session, payload: dict) -> dict[str, object]:
         .order_by(IngestionJob.created_at.desc())
         .first()
     )
-    mappings = (
-        db.query(MetricMapping)
-        .filter(MetricMapping.data_source_id == source.id)
-        .all()
-    )
+    mappings = db.query(MetricMapping).filter(MetricMapping.data_source_id == source.id).all()
     points = [
         {
             "data_source_id": str(channel.data_source_id),
@@ -202,9 +198,7 @@ def test_upload_and_mutation_paths_preserve_workspace_isolation(
                     assert bundle["run"].workspace_id == workspace_id
                     assert bundle["file"].workspace_id == workspace_id
                     assert bundle["source"].workspace_id == workspace_id
-                    assert bundle["job"].step_details["worker"]["workspace_id"] == str(
-                        workspace_id
-                    )
+                    assert bundle["job"].step_details["worker"]["workspace_id"] == str(workspace_id)
                     assert bundle["points"]
                     assert set(
                         db.scalars(
@@ -224,31 +218,29 @@ def test_upload_and_mutation_paths_preserve_workspace_isolation(
                         assert unknown_mapping.resolution_method == "unresolved"
                         assert (
                             db.query(MeasurementNormalized)
-                            .filter(
-                                MeasurementNormalized.metric_mapping_id
-                                == unknown_mapping.id
-                            )
+                            .filter(MeasurementNormalized.metric_mapping_id == unknown_mapping.id)
                             .count()
                             == 0
                         )
 
                 assert db.query(MeasurementType).count() == metric_count
                 assert (
-                    db.query(MeasurementType)
-                    .filter(MeasurementType.name == UNKNOWN_COLUMN)
-                    .count()
+                    db.query(MeasurementType).filter(MeasurementType.name == UNKNOWN_COLUMN).count()
                     == 0
                 )
-                assert len(
-                    {
-                        next(
-                            mapping.id
-                            for mapping in bundle["mappings"]
-                            if mapping.column_name == UNKNOWN_COLUMN
-                        )
-                        for bundle in (sandbox, company)
-                    }
-                ) == 2
+                assert (
+                    len(
+                        {
+                            next(
+                                mapping.id
+                                for mapping in bundle["mappings"]
+                                if mapping.column_name == UNKNOWN_COLUMN
+                            )
+                            for bundle in (sandbox, company)
+                        }
+                    )
+                    == 2
+                )
 
                 sandbox_point = sandbox["points"][0]
                 company_point = company["points"][0]
@@ -292,8 +284,8 @@ def test_upload_and_mutation_paths_preserve_workspace_isolation(
                     "unit_symbol": "g/L",
                     "value_numeric": 99,
                 },
-                    headers=_keyed(),
-)
+                headers=_keyed(),
+            )
             assert hidden_assay.status_code == 404
             assert hidden_assay.json() == {"detail": {"code": "not_found"}}
 
@@ -315,11 +307,7 @@ def test_upload_and_mutation_paths_preserve_workspace_isolation(
                 run_id="not-a-uuid",
             )
             assert unknown_upload.status_code == malformed_upload.status_code == 404
-            assert (
-                unknown_upload.json()
-                == malformed_upload.json()
-                == hidden_upload.json()
-            )
+            assert unknown_upload.json() == malformed_upload.json() == hidden_upload.json()
 
             hidden_writes = (
                 client.post(
@@ -336,7 +324,7 @@ def test_upload_and_mutation_paths_preserve_workspace_isolation(
                     f"/api/runs/{company_run_id}/samples",
                     json={"sample_code": "HIDDEN", "sample_time_hours": 1},
                     headers=_keyed(),
-),
+                ),
                 client.patch(
                     f"/api/runs/{company_run_id}",
                     json={"name": "Hijacked run name"},
@@ -652,8 +640,8 @@ def test_database_rejects_workspace_snapshot_drift_before_worker_retry(
                     }
                 },
             )
+            db.add(job)
             with pytest.raises(DBAPIError) as exc_info:
-                db.add(job)
                 db.flush()
             assert exc_info.value.orig.sqlstate == "P0001"
     finally:
@@ -715,30 +703,21 @@ def test_claim_and_retry_reuse_the_queued_workspace_snapshot(
             assert requeued.status == "pending"
             assert requeued.failure_kind == "transient"
             assert requeued.job_attempt == 1
-            assert _RetryPipeline.calls[0]["workspace_id"] == str(
-                DEVELOPMENT_SANDBOX_ID
-            )
+            assert _RetryPipeline.calls[0]["workspace_id"] == str(DEVELOPMENT_SANDBOX_ID)
 
             _RetryPipeline.fail = False
             result = worker.run_job(requeued)
             assert result is requeued
             assert requeued.status == "completed"
             assert requeued.job_attempt == 2
-            assert _RetryPipeline.calls[1]["workspace_id"] == str(
-                DEVELOPMENT_SANDBOX_ID
-            )
-            assert requeued.step_details["worker"]["workspace_id"] == str(
-                DEVELOPMENT_SANDBOX_ID
-            )
+            assert _RetryPipeline.calls[1]["workspace_id"] == str(DEVELOPMENT_SANDBOX_ID)
+            assert requeued.step_details["worker"]["workspace_id"] == str(DEVELOPMENT_SANDBOX_ID)
             changed_details = dict(requeued.step_details)
             changed_worker = dict(changed_details["worker"])
             changed_worker["workspace_id"] = str(COMPANY_HISTORY_ID)
             changed_details["worker"] = changed_worker
-            with pytest.raises(
-                ProgrammingError,
-                match="workspace snapshot is immutable",
-            ), db.begin_nested():
-                requeued.step_details = changed_details
+            requeued.step_details = changed_details
+            with pytest.raises(ProgrammingError, match="workspace snapshot is immutable"):
                 db.flush()
     finally:
         engine.dispose()
@@ -775,14 +754,9 @@ def test_owned_upload_reprocesses_from_its_durable_path(
             assert uploaded_file.workspace_id == DEVELOPMENT_SANDBOX_ID
             assert uploaded_file.file_path.endswith("/durable-reprocess.csv")
             measurements = (
-                db.query(Measurement)
-                .filter(Measurement.run_id == UUID(payload["run_id"]))
-                .all()
+                db.query(Measurement).filter(Measurement.run_id == UUID(payload["run_id"])).all()
             )
             assert measurements
-            assert {row.workspace_id for row in measurements} == {
-                DEVELOPMENT_SANDBOX_ID
-            }
+            assert {row.workspace_id for row in measurements} == {DEVELOPMENT_SANDBOX_ID}
     finally:
         engine.dispose()
-

@@ -5,12 +5,11 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import create_engine, text
 
+from tests.artifact_graph_fixtures import _seed_domain, _write_graph
 from tests.migration_fixtures import (
     DIGEST,
     _alembic,
     _refused,
-    _seed_domain,
-    _write_graph,
     prepared_target,
 )
 
@@ -72,7 +71,10 @@ _STORED = {
     "running_at_limit": {"state": "running", "attempts": 3, "revision": 6},
     "succeeded": {"state": "succeeded", "attempts": 1, "revision": 3, "published": True},
     "supervisor_lost": {
-        "state": "failed", "attempts": 3, "revision": 7, "failure": "supervisor_lost",
+        "state": "failed",
+        "attempts": 3,
+        "revision": 7,
+        "failure": "supervisor_lost",
     },
     "cancelled": {"state": "cancelled", "revision": 2, "cancelled": True},
 }
@@ -88,8 +90,16 @@ _MOVED = {
 
 
 def _seed_request(
-    connection, graph, *, state, attempts=0, revision=1, cancelled=False, failure=None,
-    published=False, held=False,
+    connection,
+    graph,
+    *,
+    state,
+    attempts=0,
+    revision=1,
+    cancelled=False,
+    failure=None,
+    published=False,
+    held=False,
 ):
     _write_graph(connection, graph, dedup_key=uuid4().hex * 2)
     request_id, receipt_id = uuid4(), uuid4()
@@ -138,7 +148,8 @@ def _seed_all(engine):
         domain = _seed_domain(connection)
         return {
             name: _seed_request(
-                connection, type(domain)(domain.workspace_id, domain.run_id, domain.acquisition_id),
+                connection,
+                type(domain)(domain.workspace_id, domain.run_id, domain.acquisition_id),
                 **stored,
             )
             for name, stored in _STORED.items()

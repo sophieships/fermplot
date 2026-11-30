@@ -6,29 +6,32 @@ import copy
 import json
 from pathlib import Path
 
-from app.core.digests import ASCII_COMPACT, canonical_digest, sha256_hex
 from app.core.csv_processor import CSVProcessor
+from app.core.digests import ASCII_COMPACT, canonical_digest, sha256_hex
 from app.db.corpus.fingerprint import (
     entry_fingerprint as _entry_fingerprint,
+)
+from app.db.corpus.fingerprint import (
     manifest_fingerprint_payload as _manifest_fingerprint_payload,
 )
 from scripts.synth_data.csv_writer import write_csv
 from scripts.synth_data.models import (
+    GENERATOR_REVISION,
     Artifact,
     CampaignRecipe,
     Event,
-    GENERATOR_REVISION,
     Phase,
     RunRecipe,
     SamplePoint,
     SeriesGroup,
     SyntheticRunManifest,
 )
+from scripts.synth_data.observations import DERIVED, derive_observations, observation_contract
+from scripts.synth_data.organisms.balance import expected_closure
 from scripts.synth_data.organisms.parametric import CleanSimulation
 from scripts.synth_data.organisms.registry import get_simulator
 from scripts.synth_data.pathologies import apply_pathologies
 from scripts.synth_data.sensors import sample_offline, sample_online
-from scripts.synth_data.observations import DERIVED, derive_observations, observation_contract
 from scripts.synth_data.truth_writer import write_truth
 
 
@@ -53,6 +56,9 @@ def simulate_recipe(
     truth_path = out_dir / f"{stem}.truth.json"
     phases = clean.phases
     events = clean.events
+    closure = expected_closure(
+        clean.balance["element_closure"], (metric for group in groups for metric in group.metrics)
+    )
     truth: dict[str, object] = {
         "recipe": recipe.name,
         "seed": recipe.seed,
@@ -67,7 +73,7 @@ def simulate_recipe(
         "tags": recipe.tags,
         "parameters": clean.parameters,
         "truth_metrics": clean.truth_metrics,
-        "balance": clean.balance,
+        "balance": {**clean.balance, "element_closure": closure},
         "planned_conditions": clean.planned_conditions,
         "recorded_conditions": clean.recorded_conditions,
         "signatures": clean.signatures,
@@ -147,8 +153,10 @@ def _sample_series(
             if metric in DERIVED:
                 plan = clean.assay_plan.get(metric, {})
                 from_h = plan.get("from_h", 0.0)
-                series[metric] = [SamplePoint(time_h=t, value=0.0 if t >= from_h else None)
-                                  for t in clean.sample_times_h]
+                series[metric] = [
+                    SamplePoint(time_h=t, value=0.0 if t >= from_h else None)
+                    for t in clean.sample_times_h
+                ]
             elif group.name == "process":
                 series[metric] = sample_online(
                     rows,

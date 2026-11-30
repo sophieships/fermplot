@@ -8,6 +8,7 @@ import {
   AnalysisScaleSchema,
   ResponseObjectiveSchema,
 } from '@/lib/validation/experiment-responses.schema';
+import { useResponsePreview } from '../hooks/use-response-preview';
 import { designSelectClass } from '../lib/design-utils';
 import {
   type MetricChoice,
@@ -16,7 +17,6 @@ import {
   type ResponseDraft,
   SCALE_LABELS,
 } from '../lib/response-drafts';
-import { useResponsePreview } from '../hooks/use-response-preview';
 import { ResponsePreviewControl } from './response-preview';
 import { ResponseSpecFields } from './response-spec-fields';
 

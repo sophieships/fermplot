@@ -8,8 +8,8 @@
 
 Workspaces, not users or organizations, own private product data. Users and
 service principals receive access through active workspace memberships. Metric
-definitions, metric revisions, units, platform roles, and system settings remain
-global reference records.
+definitions, metric revisions, units, organisms, species, platform roles, and system settings
+remain global reference records.
 
 A deployment serves one organization, and its workspaces are that organization's teams.
 The global records and the platform admins belong to the whole deployment. fermPlot does
@@ -29,16 +29,17 @@ not built.
 | `Measurement` | Direct `workspace_id` |
 | `MeasurementChannel` | Direct `workspace_id` |
 | `MeasurementPointOverride` | Direct `workspace_id` |
+| `AcquisitionSourceSegment` | Direct `workspace_id`, matching the acquisition and source |
 | `AnalysisRun` | Direct `workspace_id` |
 | `CurationAction` | Direct `workspace_id` |
 | `CurationReplayOutcome` | Direct `workspace_id` |
 | `AuditLog` | Nullable direct owner |
 | `CorpusLoad`, `CorpusLoadItem` | Direct owner |
 | Run metrics, analysis results, events, phases, ingestion jobs, mappings, raw/normalized measurements, samples, assays | Inherit through their direct-owner parent |
-| Metrics, metric revisions, units, roles, system settings, identity principals | Global |
+| Metrics, metric revisions, units, organisms, species, roles, system settings, identity principals | Global |
 
-Direct owners are NON-NULL. A writer that cannot supply a workspace fails at
-insert.
+Directly owned workspace product rows require an owner at insert. A null owner on an
+`AuditLog` entry denotes a platform event.
 
 `Measurement` keeps direct ownership because manual measurements may have
 neither a run nor a file. Its optional run/file links must match its workspace.
@@ -76,8 +77,9 @@ Workspace roles never imply platform administration.
   `workspace_context_required`;
 - unknown, inactive, archived, quarantined, or non-member workspace: generic
   `404`;
-- hidden or mixed-workspace object: generic `404`;
-- visible object without sufficient permission: `403`.
+- scoped lookup of a hidden or mixed-workspace object: generic `404`;
+- insufficient workspace role: `403 workspace_permission_denied`. A route can check
+  this before looking up the object, so this response reveals no object existence.
 
 The server derives ownership from the resolved request context. A request body
 cannot choose a different owner.

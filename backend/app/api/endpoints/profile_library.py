@@ -37,9 +37,11 @@ from app.services.staged_source_files import visible_staged_file
 
 IMPORT_OPERATION = "source_profiles.import_library_entry"
 
-router = APIRouter(route_class=no_store_route(
-    "invalid_source_profile_request", max_body=BodyLimit(PREVIEW_BODY_BYTES, TOO_LARGE_CODE)
-))
+router = APIRouter(
+    route_class=no_store_route(
+        "invalid_source_profile_request", max_body=BodyLimit(PREVIEW_BODY_BYTES, TOO_LARGE_CODE)
+    )
+)
 
 _UNRESOLVED = coded_refusal(
     library.RULES_UNRESOLVED,
@@ -80,7 +82,7 @@ def list_profile_library(
     limit: int = Query(LIBRARY_PAGE_MAX, ge=1, le=LIBRARY_PAGE_MAX),
     offset: Offset = 0,
     actor: Principal = Depends(require_auth),
-):
+) -> LibraryPage:
     """List the public profile library's entries by id."""
     del actor
     found = library.entries()
@@ -109,7 +111,7 @@ def import_profile_library_entry(
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
     idempotency_key: str = Depends(require_idempotency_key),
-):
+) -> SourceProfileReceiptRead:
     """Name a new profile whose first revision proposes a library entry on a staged file.
 
     The entry's rules resolve to this catalogue's metrics and units, all or none. The

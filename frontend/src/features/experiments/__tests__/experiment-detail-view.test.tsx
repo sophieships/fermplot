@@ -1,41 +1,56 @@
-import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { useQueryClient } from '@tanstack/react-query';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { experimentFixture } from '@/__tests__/fixtures/experiment';
+import { navigation } from '@/__tests__/navigation-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
-import { RunStatus } from '@/lib/run-status';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
-import { type RunsListParams, runsAPI } from '@/lib/api/endpoints/runs';
+import { type RunListItem, type RunsListParams, runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
+import { RunStatus } from '@/lib/run-status';
 import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
-import type { RunListItem } from '@/lib/validation/runs.schema';
 import ExperimentDetailView from '../experiment-detail-view';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { navigation } from '@/__tests__/navigation-mock';
 
 const auth = vi.hoisted(() => ({
   principal: null as { active_workspace: { role: string } } | null,
 }));
 
-vi.mock('@/lib/api/endpoints/experiment-actions', () => ({
-  experimentActionsAPI: { snapshots: vi.fn(), references: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-actions')>);
+vi.mock(
+  '@/lib/api/endpoints/experiment-actions',
+  () =>
+    ({
+      experimentActionsAPI: { snapshots: vi.fn(), references: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-actions')>
+);
 
-vi.mock('@/lib/api/endpoints/experiments', () => ({
-  experimentsAPI: { list: vi.fn(), get: vi.fn(), activity: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>);
+vi.mock(
+  '@/lib/api/endpoints/experiments',
+  () =>
+    ({
+      experimentsAPI: { list: vi.fn(), get: vi.fn(), activity: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>
+);
 
-vi.mock('@/lib/api/endpoints/runs', () => ({
-  runsAPI: { list: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
+vi.mock(
+  '@/lib/api/endpoints/runs',
+  () =>
+    ({
+      runsAPI: { list: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
+);
 
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
-vi.mock('@/lib/api/endpoints/experiment-responses', () => ({
-  experimentResponsesAPI: { list: vi.fn(), save: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-responses')>);
+vi.mock(
+  '@/lib/api/endpoints/experiment-responses',
+  () =>
+    ({
+      experimentResponsesAPI: { list: vi.fn(), save: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-responses')>
+);
 vi.mock('@/hooks/use-session-capabilities', () => ({
   useSessionCapabilities: () => ({
     can: () => true,
@@ -69,6 +84,10 @@ function experiment(overrides: Partial<ExperimentDetail> = {}): ExperimentDetail
 
 function run(index: number): RunListItem {
   return {
+    timezone: null,
+    origin_ts_utc: null,
+    origin_kind: null,
+    run_end_ts_utc: null,
     id: `run-${index}`,
     name: `Run ${index}`,
     status: RunStatus.COMPLETED,
@@ -286,9 +305,7 @@ describe('Experiment page', () => {
     renderWithProviders(<ExperimentDetailView experimentId={experimentId} />);
 
     await user.click(await screen.findByRole('tab', { name: 'Runs' }));
-    expect(
-      await screen.findByText('Could not load runs: connection reset')
-    ).toBeVisible();
+    expect(await screen.findByText('Could not load runs: connection reset')).toBeVisible();
     expect(screen.getByTestId('experiment-detail-title')).toHaveTextContent('Glucose feed screen');
 
     serveRuns([run(1), run(2), run(3)]);

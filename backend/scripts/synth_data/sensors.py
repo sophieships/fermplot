@@ -54,13 +54,13 @@ ONLINE_SPECS: dict[str, OnlineSpec] = {
         accuracy_fraction=0.001,
         white_fraction=0.0002,
         quantum=0.001,
-        quantum_relative_to_scale=True
+        quantum_relative_to_scale=True,
     ),
     "Vessel Volume (L)": OnlineSpec(
         accuracy_fraction=0.001,
         white_fraction=0.0002,
         quantum=0.001,
-        quantum_relative_to_scale=True
+        quantum_relative_to_scale=True,
     ),
     "Sampled Volume (L)": OnlineSpec(),
     "Feed Delivered (kg)": OnlineSpec(quantum=0.0005, quantum_relative_to_scale=True),

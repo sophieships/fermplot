@@ -45,9 +45,7 @@ INVALID_RUN_SUMMARY_REQUEST = "invalid_run_summary_request"
 
 def summary_request_refusal(message: str) -> Refusal:
     """Refuse a run summary request with ``422 invalid_run_summary_request`` and this message."""
-    return Refusal(
-        RefusalKind.INVALID, INVALID_RUN_SUMMARY_REQUEST, message=message
-    )
+    return Refusal(RefusalKind.INVALID, INVALID_RUN_SUMMARY_REQUEST, message=message)
 
 
 def parse_summary_columns(
@@ -71,9 +69,7 @@ def parse_summary_columns(
         if pair not in parsed:
             parsed.append(pair)
     if len(parsed) > MAX_SUMMARY_COLUMNS:
-        raise summary_request_refusal(
-            f"at most {MAX_SUMMARY_COLUMNS} metric columns per request"
-        )
+        raise summary_request_refusal(f"at most {MAX_SUMMARY_COLUMNS} metric columns per request")
     return parsed
 
 

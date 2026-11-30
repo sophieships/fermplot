@@ -5,12 +5,11 @@ from __future__ import annotations
 from datetime import datetime
 from io import StringIO
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Query as SAQuery
 from sqlalchemy.orm import Session
 
-from app.core.auth import require_auth
 from app.core.authorization import (
     active_workspace,
     require_platform_admin,
@@ -26,12 +25,6 @@ from app.services.audit import AUDIT_EXPORT_FIELDS, audit_log_export_payload
 from app.services.csv_safety import SafeCsvWriter
 
 router = APIRouter()
-
-
-def _require_admin(actor: Principal) -> None:
-    """Reject non-admin principals."""
-    if "admin" not in actor.roles:
-        raise HTTPException(status_code=403, detail="Admin role required")
 
 
 def _apply_filters(
@@ -88,12 +81,9 @@ def get_audit_logs(
     limit: int = Query(50, ge=1, le=200),
     offset: Offset = 0,
     response_format: str | None = Query(None, alias="format"),
-    actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
-):
+) -> AuditLogListResponse | StreamingResponse:
     """List audit logs for administrators with filtering and export support."""
-    _require_admin(actor)
-
     base_query = _apply_filters(
         db.query(AuditLog),
         actor=actor_filter,
@@ -146,7 +136,7 @@ def get_workspace_audit_logs(
     response_format: str | None = Query(None, alias="format"),
     actor: Principal = Depends(require_workspace_admin),
     db: Session = Depends(get_db),
-):
+) -> AuditLogListResponse | StreamingResponse:
     """List the active workspace's audit rows."""
     workspace = active_workspace(actor)
     base_query = _apply_filters(
@@ -169,13 +159,10 @@ def get_workspace_audit_logs(
         return StreamingResponse(
             iter([_serialize_csv(logs)]),
             media_type="text/csv; charset=utf-8",
-            headers={
-                "Content-Disposition": 'attachment; filename="workspace_audit_logs.csv"'
-            },
+            headers={"Content-Disposition": 'attachment; filename="workspace_audit_logs.csv"'},
         )
     return AuditLogListResponse(
         total=total,
         logs=[AuditLogEntry.model_validate(log) for log in logs],
         has_more=offset + len(logs) < total,
     )
-

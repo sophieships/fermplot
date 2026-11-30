@@ -9,9 +9,10 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.domain import AuditAction, TargetType
+from app.schemas.common import ResponseModel
 
 
-class AuditLogEntry(BaseModel):
+class AuditLogEntry(ResponseModel):
     """One audit log row returned by the API."""
 
     model_config = ConfigDict(from_attributes=True)
@@ -36,4 +37,3 @@ class AuditLogListResponse(BaseModel):
     total: int = Field(..., ge=0)
     logs: list[AuditLogEntry]
     has_more: bool
-

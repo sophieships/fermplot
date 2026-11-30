@@ -2,28 +2,28 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import os
-from pathlib import Path
 import shutil
 import subprocess
+from dataclasses import dataclass
+from pathlib import Path
 
 import pytest
 
 from tests.ops_host_fixtures import (
+    OLD_COPY,
+    OPS,
+    STACK,
     add_copy,
     calls,
     current,
     databases,
     hold_lock,
     image_tag,
-    OLD_COPY,
-    OPS,
     registry_digest,
     run_script,
     running,
     set_revisions,
-    STACK,
     stub_host,
 )
 

@@ -12,12 +12,13 @@ from sqlalchemy.orm import Session
 from app.core.digests import ASCII_COMPACT, canonical_digest
 from app.db.corpus.fingerprint import (
     entry_fingerprint as _entry_fingerprint,
+)
+from app.db.corpus.fingerprint import (
     manifest_fingerprint_payload as _manifest_fingerprint_payload,
 )
 from app.db.corpus.manifest import SyntheticRunManifest
 from app.db.seeds.runner import seed_metrics
 from app.models.domain import DataSource, Workspace
-
 
 PREVIEW_DIR = Path(__file__).resolve().parents[1] / "sample-data" / "v3" / "company_history_preview"
 

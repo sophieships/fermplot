@@ -41,7 +41,6 @@ class MeasurementType(Base):
         created_at: Timestamp of measurement type creation.
         updated_at: Timestamp of last modification.
         alternative_names: List of alternative names for fuzzy matching (optional).
-        molar_mass: Molar mass for concentration conversions (optional).
         method: Assay or analytical method qualifier (optional).
         basis: Reporting basis qualifier such as wet_weight or dry_weight (optional).
         wavelength: Wavelength qualifier for optics-based metrics (optional).
@@ -52,7 +51,8 @@ class MeasurementType(Base):
         is_reviewed: Whether metric has been reviewed/validated (default True).
         analysis_role: Role in analysis calculations ('biomass', 'product', 'substrate', 'peak').
         quantity_kind: Kind of quantity the metric reports; NULL when unclassified.
-        species: Lower-case code of the species an amount kind is a quantity of.
+        species: Code of the species an amount kind is a quantity of.
+        reported_as: Code of the species the value is stated as, such as ammonia as nitrogen.
         current_version: Mutable definition version counter for revision history.
     """
 
@@ -74,6 +74,10 @@ class MeasurementType(Base):
             "(species IS NOT NULL) = (quantity_kind IS NOT NULL AND quantity_kind IN "
             "('concentration','amount_in_vessel','cumulative_amount_delivered'))",
             name="chk_measurement_types_species_pairing",
+        ),
+        CheckConstraint(
+            "reported_as IS NULL OR (species IS NOT NULL AND reported_as <> species)",
+            name="chk_measurement_types_reported_as",
         ),
         Index("idx_measurement_types_code", "code"),
         Index(
@@ -102,7 +106,6 @@ class MeasurementType(Base):
     )
     metadata_schema: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
     alternative_names: Mapped[Any | None] = mapped_column(JSONB, nullable=True, default=list)
-    molar_mass: Mapped[float | None] = mapped_column(Float, nullable=True)
     method: Mapped[str | None] = mapped_column(String(100), nullable=True)
     basis: Mapped[str | None] = mapped_column(String(100), nullable=True)
     wavelength: Mapped[float | None] = mapped_column(Float, nullable=True)
@@ -112,11 +115,14 @@ class MeasurementType(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
     is_reviewed: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
     # 'biomass', 'product', 'substrate', 'peak'
-    analysis_role: Mapped[str | None] = mapped_column(
-        String(20), nullable=True
-    )
+    analysis_role: Mapped[str | None] = mapped_column(String(20), nullable=True)
     quantity_kind: Mapped[str | None] = mapped_column(String(40), nullable=True)
-    species: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    species: Mapped[str | None] = mapped_column(
+        String(50), ForeignKey("species.code", ondelete="RESTRICT"), nullable=True
+    )
+    reported_as: Mapped[str | None] = mapped_column(
+        String(50), ForeignKey("species.code", ondelete="RESTRICT"), nullable=True
+    )
     current_version: Mapped[int] = mapped_column(
         Integer, nullable=False, default=1, server_default="1"
     )

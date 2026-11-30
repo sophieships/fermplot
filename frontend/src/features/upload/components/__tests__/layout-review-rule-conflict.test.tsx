@@ -5,10 +5,10 @@ import { beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import {
+  answerProfileCommands,
   NEXT_REVISION_ID,
   PREVIEW_DIGEST,
   PROFILE_ID,
-  answerProfileCommands,
   profileMatch,
 } from '@/lib/validation/__tests__/source-profile-fixtures';
 import { LayoutReview } from '../layout-review';
@@ -212,28 +212,29 @@ const FIXES = [
   ['ignoring the channel', 'Reading of Glucose', /^Ignore: setpoint/, { reason: 'setpoint' }],
 ] as const;
 
-it.each(
-  FIXES
-)('keeps a contradicted unit pick editable and approves after %s', async (_, control, option, fixed) => {
-  answer(['Glucose', 'Feed glucose']);
-  const user = await openReview([]);
-  await waitFor(() => expect(approveButton()).toBeEnabled());
+it.each(FIXES)(
+  'keeps a contradicted unit pick editable and approves after %s',
+  async (_, control, option, fixed) => {
+    answer(['Glucose', 'Feed glucose']);
+    const user = await openReview([]);
+    await waitFor(() => expect(approveButton()).toBeEnabled());
 
-  await pick(user, 'Unit for Glucose', /^g\/L/);
-  await expectRefusedWithControls('Glucose');
+    await pick(user, 'Unit for Glucose', /^g\/L/);
+    await expectRefusedWithControls('Glucose');
 
-  await pick(user, control, option);
-  await waitFor(() => expect(approveButton()).toBeEnabled());
-  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  await user.click(approveButton());
+    await pick(user, control, option);
+    await waitFor(() => expect(approveButton()).toBeEnabled());
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await user.click(approveButton());
 
-  await waitFor(() =>
-    expect(onUpload).toHaveBeenCalledWith(STAGED, expect.any(String), 'timeseries')
-  );
-  expect(profiles.create.mock.calls[0][0].channels).toEqual(
-    expect.objectContaining({ Glucose: expect.objectContaining(fixed) })
-  );
-});
+    await waitFor(() =>
+      expect(onUpload).toHaveBeenCalledWith(STAGED, expect.any(String), 'timeseries')
+    );
+    expect(profiles.create.mock.calls[0][0].channels).toEqual(
+      expect.objectContaining({ Glucose: expect.objectContaining(fixed) })
+    );
+  }
+);
 
 it('opens a known channel whose profile rule the file contradicts and extends the profile', async () => {
   answer(['Glucose'], [series('DO', 3, '%', null)]);

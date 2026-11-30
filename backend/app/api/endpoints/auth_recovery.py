@@ -21,6 +21,7 @@ from app.api.credential_commands import run_credential_command
 from app.api.session_cookies import (
     INVALID_INVITE_DETAIL,
     INVALID_PASSWORD_RESET_DETAIL,
+    SESSION_MODE_RESPONSES,
     SignedIn,
     find_user_by_email,
     publish_session,
@@ -55,17 +56,17 @@ from app.schemas.password_reset import (
 )
 from app.services.access_requests import (
     InvalidInviteError,
-    resolve_invite,
     redeem_invite,
+    resolve_invite,
     submit_access_request,
 )
 from app.services.audit_context import AuditContext
 from app.services.identity_audit import record_invite_accepted, record_password_reset
 from app.services.password_reset import (
     InvalidPasswordResetError,
+    redeem_password_reset,
     reissue_password_reset,
     resolve_password_reset,
-    redeem_password_reset,
 )
 from app.services.sessions import (
     revoke_all_sessions_for_user,
@@ -163,7 +164,7 @@ def _replace_password(
     return replaced
 
 
-@router.get("/auth/invite", response_model=InvitePreview)
+@router.get("/auth/invite", response_model=InvitePreview, responses=SESSION_MODE_RESPONSES)
 @limiter.limit(AUTH_LIMIT)
 def preview_invite(
     request: Request,
@@ -191,6 +192,7 @@ def preview_invite(
 @router.post(
     "/auth/accept-invite",
     response_model=Principal,
+    responses=SESSION_MODE_RESPONSES,
 )
 @limiter.limit(LOGIN_LIMIT)
 def accept_invite(
@@ -232,6 +234,7 @@ def accept_invite(
     "/auth/forgot-password",
     response_model=ForgotPasswordReceived,
     status_code=status.HTTP_202_ACCEPTED,
+    responses=SESSION_MODE_RESPONSES,
 )
 @limiter.limit(PASSWORD_RESET_LIMIT)
 def forgot_password(
@@ -295,7 +298,11 @@ def forgot_password(
     return ForgotPasswordReceived()
 
 
-@router.get("/auth/password-reset", response_model=PasswordResetPreview)
+@router.get(
+    "/auth/password-reset",
+    response_model=PasswordResetPreview,
+    responses=SESSION_MODE_RESPONSES,
+)
 @limiter.limit(AUTH_LIMIT)
 def preview_password_reset(
     request: Request,
@@ -323,6 +330,7 @@ def preview_password_reset(
 @router.post(
     "/auth/password-reset",
     response_model=Principal,
+    responses=SESSION_MODE_RESPONSES,
 )
 @limiter.limit(LOGIN_LIMIT)
 def reset_password(

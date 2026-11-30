@@ -7,15 +7,17 @@ import pytest
 from sqlalchemy.orm import Session
 
 from app.models.domain import Run
-
 from tests.artifact_fixtures import _timeseries_spec
-from tests.artifact_fixtures import series_study as series_study, artifact_study as artifact_study
+from tests.artifact_fixtures import artifact_study as artifact_study
+from tests.artifact_fixtures import series_study as series_study
 from tests.report_publication_fixtures import (
     _artifact,
     _document,
     _pin,
     _place,
     _published,
+)
+from tests.report_publication_fixtures import (
     study as study,
 )
 
@@ -79,8 +81,12 @@ def test_publication_cursor_keeps_equal_timestamps(study, monkeypatch):
     _place(study, items)
     ids = {_published(study, items).json()["result"]["id"] for _ in range(2)}
     first = study.client.get("/api/report-publications", params={"limit": 1}).json()
-    second = study.client.get("/api/report-publications", params={
-        "limit": 1, "cursor": first["next_cursor"],
-    }).json()
+    second = study.client.get(
+        "/api/report-publications",
+        params={
+            "limit": 1,
+            "cursor": first["next_cursor"],
+        },
+    ).json()
     assert {entry["id"] for page in (first, second) for entry in page["items"]} == ids
     assert second["next_cursor"] is None

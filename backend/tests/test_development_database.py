@@ -91,9 +91,7 @@ def test_accepts_known_local_hosts_and_defaults_to_minimal(host):
 
 @pytest.mark.parametrize("profile", ["none", "minimal", "demo", "scale"])
 def test_accepts_every_development_data_profile(profile):
-    _, actual = validate_development_database_environment(
-        _environment(DEV_DATA_PROFILE=profile)
-    )
+    _, actual = validate_development_database_environment(_environment(DEV_DATA_PROFILE=profile))
 
     assert actual == profile
 
@@ -193,9 +191,7 @@ def test_rebuild_inspects_evidence_before_drop_under_volume_exclusion_released_f
     monkeypatch.setattr(
         development_database, "refuse_pinned_development_database", while_excluded("preflight")
     )
-    monkeypatch.setattr(
-        development_database, "reset_development_database", while_excluded("drop")
-    )
+    monkeypatch.setattr(development_database, "reset_development_database", while_excluded("drop"))
     monkeypatch.setattr(development_database, "_clear_uploads", while_excluded("clear"))
     monkeypatch.setattr(development_database, "_run", child)
 

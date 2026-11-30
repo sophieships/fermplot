@@ -1,7 +1,7 @@
-import { SERIES_REPRESENTATION, SeriesRepresentationSchema } from '@/lib/validation/series.schema';
 import { z } from 'zod';
+import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import { RunDataRevisionSchema } from '@/lib/validation/common.schema';
-import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
+import { SERIES_REPRESENTATION, SeriesRepresentationSchema } from '@/lib/validation/series.schema';
 
 export const ComparisonSnapshotSchema = z.object({
   series_representation: SeriesRepresentationSchema,

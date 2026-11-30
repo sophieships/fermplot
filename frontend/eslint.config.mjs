@@ -1,14 +1,7 @@
-import { dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { FlatCompat } from '@eslint/eslintrc';
+import nextVitals from 'eslint-config-next/core-web-vitals';
+import nextTypescript from 'eslint-config-next/typescript';
+import noHandwrittenResponseSchema from './eslint-rules/no-handwritten-response-schema.mjs';
 import noSwallowedErrors from './eslint-rules/no-swallowed-errors.mjs';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
-
-const compat = new FlatCompat({
-  baseDirectory: __dirname,
-});
 
 const restrictedSyntax = [
   {
@@ -62,11 +55,42 @@ function keyFactoryRule(feature, factory) {
 
 const eslintConfig = [
   { ignores: ['src/lib/api/generated/'] },
-  ...compat.extends('next/core-web-vitals', 'next/typescript'),
+  ...nextVitals,
+  ...nextTypescript,
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    languageOptions: {
+      parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
+    },
+    rules: {
+      '@typescript-eslint/no-floating-promises': 'error',
+      '@typescript-eslint/no-misused-promises': 'error',
+      '@typescript-eslint/await-thenable': 'error',
+      '@typescript-eslint/switch-exhaustiveness-check': 'error',
+    },
+  },
+  {
+    rules: {
+      'react-hooks/refs': 'off', // Chart callbacks and workspace recovery need separate lifecycle changes.
+      'react-hooks/set-state-in-effect': 'off', // Form resets and hydration need separate render and interaction checks.
+      'react-hooks/immutability': 'off', // Polling cadence and request refs need separate cancellation checks.
+      'array-callback-return': 'error',
+      'no-empty-character-class': 'error',
+    },
+  },
+  {
+    plugins: {
+      fermplot: {
+        rules: {
+          'no-handwritten-response-schema': noHandwrittenResponseSchema,
+          'no-swallowed-errors': noSwallowedErrors,
+        },
+      },
+    },
+  },
   {
     files: ['src/**/*.ts', 'src/**/*.tsx'],
     ignores: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'src/**/__tests__/**'],
-    plugins: { fermplot: { rules: { 'no-swallowed-errors': noSwallowedErrors } } },
     rules: {
       'fermplot/no-swallowed-errors': 'error',
       'no-restricted-syntax': [
@@ -79,6 +103,11 @@ const eslintConfig = [
   {
     files: ['src/lib/validation/common.schema.ts'],
     rules: { 'no-restricted-syntax': ['error', ...restrictedSyntax] },
+  },
+  {
+    files: ['src/lib/api/**/*.{js,jsx,ts,tsx}'],
+    ignores: ['**/*.test.*', '**/__tests__/**'],
+    rules: { 'fermplot/no-handwritten-response-schema': 'error' },
   },
   keyFactoryRule('runs', 'runKeys'),
   keyFactoryRule('reports', 'reportKeys'),

@@ -7,7 +7,7 @@ root prints the same target list with one-line descriptions.
 
 | Area | Directory | Command | Checks |
 | --- | --- | --- | --- |
-| Full gate | root | `make ci` | Every lane `ci.yml` runs, scheduled as a dependency graph by `scripts/ci_gate.py` (`python3 scripts/ci_gate.py --list ci` prints lanes, CPU weights, dependencies) |
+| Full local gate | root | `make ci` | Standard CI lanes scheduled as a dependency graph by `scripts/ci_gate.py` (`python3 scripts/ci_gate.py --list ci` prints lanes, CPU weights, dependencies) |
 | Full gate, serial | root | `make ci-serial` | The same lanes one after another |
 | No services | root | `make ci-fast` | The lanes that need neither the database nor the network |
 | Pull-request gate | root | `make ci-pr BASE_REF=origin/main` | Static checks, the backend core set and the tests the diff selects, up to 30 backend and 25 frontend test files; over the cap or unclassifiable runs static checks, core, the contract-conformance pins of the changed routes and the scientific regression and analysis scoring tests the diff reaches; migrations and the gate definition expand to full lanes |
@@ -18,6 +18,7 @@ root prints the same target list with one-line descriptions.
 | Synthetic data | root | `make test-synth` | The synthetic-data generator tests (`synth` marker); not part of `ci`, run nightly by `.github/workflows/synth-tests.yml` |
 | Analysis scoring | root | `make analysis-scoring CORPUS=DIR` | The analysis code against generator truth and physical bounds on a corpus directory, one row per quantity and organism model; non-zero on a tolerance breach ([analysis scoring](analysis-scoring.md)) |
 | Backend lint | `backend` | `uv run ruff check .` | Lint and docstring rules from `pyproject.toml` |
+| Backend format | root | `make format-backend` | Sorts imports and runs `ruff format`; `make ci-backend-docstyle` and CI check it |
 | Focused integration | root | `make test-integration TEST_PATHS=tests/test_runs_api.py` | Selected PostgreSQL tests; skips the scientific-profile verification and the `conformance_sweep` tests |
 | Contract conformance | root | `make test-contract-conformance` | The golden-OpenAPI lanes including the generative `conformance_sweep` tests, which no other lane runs; `CONTRACT_EXAMPLES` (default 25) sets examples per pass, `CONFORMANCE_PATHS` selects lane files. Run nightly with 100 examples by `.github/workflows/contract-conformance.yml` |
 | Integration | root | `make ci-integration` | Creates the test database if absent, migrates one template per pytest worker, clones a database per case; includes the complete scientific regression profile, excludes `scale` |
@@ -36,7 +37,8 @@ root prints the same target list with one-line descriptions.
 | Frontend static | root | `make ci-frontend-static` | Build-arg guard, ESLint, `tsc --noEmit` (the build lane skips Next's repeat of it) |
 | Frontend tests | `frontend` | `bun run test:run` | Vitest once |
 | Frontend build | `frontend` | `node node_modules/next/dist/bin/next build` | The production build as CI and the image build run it |
-| Biome | `frontend` | `bun run check` | Formatting and lint; existing warnings in older UI and performance files are not blockers, new errors are |
+| Browser journey | root | `make ci-browser-journey` | Headless Chromium against the JWT production build, live API and checkout-owned disposable Compose database. Playwright starts and stops both servers. Failed CI retries retain traces |
+| Biome | `frontend` | `bun run check` | Formatting and import order; `make format-frontend` fixes both. Biome's linter is off; ESLint lints |
 | Docs | root | `make ci-docs` | ER diagram and Sphinx HTML; part of `make ci`, never of `make ci-changed` or `make ci-pr`; hosted CI builds it on main only |
 | Compose | root | `make ci-compose` | Production API/worker service definitions and DB budget |
 | Conflict markers | root | `make ci-conflict-markers` | No tracked file holds a merge-conflict marker line, the diff3 base line included; every pull request and main run checks it |
@@ -106,29 +108,38 @@ strict-xfail pin the change fixes fails before merge. When more than 6 modules c
 the changed routes, it runs every module in `backend/tests/contract_conformance/`.
 Only the `SENSITIVE` paths in
 `scripts/ci_changed.py` select full lanes: a migration, or a change to the files that
-define the gate (`GATE_DEFINITION`: the Makefile, the workflows and the lane-selection
-scripts), which runs every lane. Other root scripts run the lane holding their tests,
+define the gate (`GATE_DEFINITION`: the Makefile and its `make/` fragments, the workflows and the
+lane-selection scripts), which runs every lane. Other root scripts run the lane holding their tests,
 and paths no lane reads (agent configuration, prose outside `backend/docs/`, `infra/`,
 untested operations scripts) run none. When the diff can change a scientific result,
 full execution selects the backend lane, whose integration run executes the scientific
 profile and verifies it complete. The backend dependency audit runs on pull requests
 that change `backend/pyproject.toml` or `backend/uv.lock`, and weekly on main
-(`.github/workflows/dependency-audit.yml`), never on other runs. The synthetic-data
+(`.github/workflows/dependency-audit.yml`). That weekly workflow also runs
+`bun audit --audit-level=high` in `frontend/`, which fails on a high or
+critical advisory in `frontend/bun.lock`. The synthetic-data
 tests run on pull requests that change them and nightly
 (`.github/workflows/synth-tests.yml`). The generative contract-conformance sweep runs
 nightly and on manual dispatch, never on pull requests or main
 (`.github/workflows/contract-conformance.yml`): a failing night opens or
 comments on the one open `contract-conformance` issue, never `main-red`, and the next
 passing night closes it. Each CI job has a time budget in seconds in `.repo-gates.toml`
-(`[ci_budget.jobs."ci.yml"]`); the daily audit (`.github/workflows/ci-audit.yml`)
-compares it with the job's median over the last 60 pull-request runs and reports a job
-over budget in the open `CI over budget` issue.
+(`[ci_budget.jobs."ci.yml"]`). The daily audit (`.github/workflows/ci-audit.yml`)
+checks those medians and the workflow's p95 host slot wait (`[ci_budget.slot_wait_p95]`)
+over the last 60 completed pull-request runs. It reports budget overruns in the
+`CI over budget` issue. The metrics report (`.github/workflows/metrics-report.yml`)
+checks progress against configured due dates on Mondays at 15:00 UTC and on manual
+dispatch. It reports metrics behind pace or overdue in the `Weekly metrics report` issue.
 
 Main keeps its active run and newest pending snapshot, covering intervening merges.
 Every push to main and every manual dispatch runs every lane. The
 [agent guide](../AGENTS.md#gates) defines the development, merge and repair sequence;
 `make publish-images` requires a green CI run on main for the exact commit, or the
 merge train's status on it.
+
+The browser journey runs on main and on manual dispatch, including merge-train dispatches.
+`CI success` requires it on those runs. Use `make ci-browser-journey` locally with the
+Compose database already running.
 
 A pull request with the `queue` label lands through the merge train
 (`.github/workflows/merge-train.yml`, `repo-gates train`). The train merges the queued
@@ -143,20 +154,34 @@ pull request removes its label and comments with the run; with several it labels
 is removed with a comment. A run that was cancelled, or failed only in jobs no runner
 picked up, rebuilds the train, as does a push to main or to a member while it ran.
 
-Every job runs on the self-hosted runners on the runner host. The Backend lane runs only on
-`fermplot-full`; every other job takes any idle runner, so `fermplot-fast` is always free
-of the Backend lane. The host runs two heavy commands at once across all its
-repositories' runners, and the Backend integration step waits for one of those slots
-(`ci-slot`, installed on the host). While the runners are down, jobs queue instead of moving
-to GitHub-hosted runners. `.github/workflows/ci-recovery.yml` leaves the merge train's
-runs alone. It reruns the failed jobs of
+### CI runner selection
+
+All `pull_request` jobs for Dependabot and fork PRs run on GitHub's `ubuntu-24.04`
+runners, the Ubuntu release of the self-hosted runners (`ubuntu-latest` is 26.04, where
+`pygraphviz` 1.14 does not build). Maintainer approval still applies to a new contributor's first workflow run.
+Same-repository agent PRs, pushes, merge-train batches of agent changes, and scheduled
+jobs default to self-hosted runners on the runner host. Only Sophie sets or deletes
+`CI_HOSTED`, which selects GitHub-hosted runners for all jobs when set to `true`
+(`ubuntu-24.04` in `ci.yml`, `ubuntu-latest` elsewhere).
+
+The merge train accepts only branches in this repository. Its `repo-gates` action
+sets CI's `use_hosted` input for batches that include a Dependabot PR, including
+redispatches of the same batch. If the train dispatches recovery CI on the default
+branch after a partial landing, it uses the authors of the members that landed.
+Every CI job uses `ubuntu-24.04` when the input is true.
+
+On self-hosted runners, the Backend and Browser journey lanes use `fermplot-full`.
+They wait for one of the host's two heavy-command slots (`ci-slot`) before backend
+integration tests or the browser journey's production build and tests. Jobs assigned
+to the self-hosted runners queue while those runners are down.
+
+`.github/workflows/ci-recovery.yml` reruns the failed jobs of
 a pull-request run's first attempt once when the only failures are jobs no runner
-acquired, and of a failed main run's first attempt once whatever failed; it skips a run
-cancelled by hand and a run whose pull request or branch has a newer head. When the rerun
-fails too, it opens a `main-red` issue, which the `CI success` job of the next green main
-run closes. Only Sophie sets the `CI_HOSTED`
-repository variable to `true`, which moves every job to GitHub-hosted runners until she
-deletes it.
+acquired, and of a failed main run's first attempt once whatever failed. The recovery
+job reads GitHub metadata and reruns the original workflow, which keeps the original PR
+event and commit. It skips train runs, runs canceled by hand, and runs whose pull request
+or branch has a newer head. When a main rerun fails too, it opens a `main-red` issue,
+which the `CI success` job of the next green main run closes.
 
 ## Concurrent test runs
 

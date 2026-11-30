@@ -81,7 +81,7 @@ inventory are reviewed, the intended scoped decisions are applied, queued repair
 complete, and a fresh inventory confirms the remaining exclusions.
 
 Unit evidence and applied reviews hash the metric fields `id`, `code`,
-`default_unit_id`, `data_type`, `molar_mass`, `method`, `basis`, `wavelength`, and
+`default_unit_id`, `data_type`, `method`, `basis`, `wavelength`, and
 `assay_type`. They also hash `id`, `symbol`, `unit_type`,
 `conversion_factor_numerator`, `conversion_factor_denominator`,
 `conversion_offset_numerator`, `conversion_offset_denominator`, and `base_unit_id`

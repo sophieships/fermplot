@@ -74,11 +74,12 @@ To run the loader directly in the container, without the copy step:
 ssh fermplot-alpha 'cd /srv/fermplot/deploy && docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml exec -T backend python -m app.db.load_demo_corpus --manifest /corpus/company_history_1k/manifest.jsonl --workspace demo-lab --actor sophie'
 ```
 
-Its flags: `--dry-run` (validate the manifest, every checksum, and the metric catalog;
-write nothing), `--limit N` (load the first N runs and stop with the ledger `limited`, still resumable),
+Its flags: `--dry-run` (validate the manifest, every checksum, the metric catalog and
+the organism catalog; write nothing), `--limit N` (load the first N runs and stop with the ledger `limited`, still resumable),
 `--progress-every N`, `--timezone`. Exit codes: `0` loaded, `1` some runs failed and the
 ledger is resumable, `2` it could not start.
 
-Everything loaded is synthetic. Program, site, scale, organism, and product are stored
-in `run_metadata`, which is where `GET /api/runs` and `/api/runs/facets` read the Runs
-table's Program / Site / Scale columns from.
+Everything loaded is synthetic. Program, site, scale, and product are stored in
+`run_metadata`, which is where `GET /api/runs` and `/api/runs/facets` read the Runs
+table's Program / Site / Scale columns from. The manifest's organism string is stored
+as the run's organism and strain (`docs/contracts/organisms.md`), not in `run_metadata`.

@@ -48,11 +48,14 @@ def _remap(fixture, reason="Column was OD 600", **target):
     return job, _run(fixture, job)
 
 
-@pytest.mark.parametrize("target,refusal", [
-    ({"unit_symbol": "furlong"}, CurationNotFoundError),
-    ({"unit_symbol": "AU", "clear_unit": True}, CurationValidationError),
-    ({"confirm_mapping": False}, CurationValidationError),
-])
+@pytest.mark.parametrize(
+    "target,refusal",
+    [
+        ({"unit_symbol": "furlong"}, CurationNotFoundError),
+        ({"unit_symbol": "AU", "clear_unit": True}, CurationValidationError),
+        ({"confirm_mapping": False}, CurationValidationError),
+    ],
+)
 def test_queueing_refuses_a_remap_the_job_would_fail_on(target, refusal):
     fixture = _fixture()
 
@@ -67,12 +70,16 @@ def test_queueing_refuses_a_remap_the_job_would_fail_on(target, refusal):
     assert fixture.db.jobs == {}
 
 
-def test_remap_metric_updates_mapping_and_reprocesses_data_source():
+def test_remap_metric_updates_mapping_and_reprocesses_data_source(monkeypatch):
     fixture = _fixture()
-    FakePipeline.replay_summary = {
-        "replayed_action_ids": ["replayed-action"],
-        "orphaned_action_ids": ["orphaned-action"],
-    }
+    monkeypatch.setattr(
+        FakePipeline,
+        "replay_summary",
+        {
+            "replayed_action_ids": ["replayed-action"],
+            "orphaned_action_ids": ["orphaned-action"],
+        },
+    )
 
     job, action = _remap(fixture, unit_symbol="AU")
 
@@ -127,9 +134,9 @@ def test_retrying_completed_remap_job_does_not_duplicate_curation_action():
     assert list(fixture.db.actions.values()) == [action]
 
 
-def test_remap_metric_failure_records_failed_action_without_silent_success():
+def test_remap_metric_failure_records_failed_action_without_silent_success(monkeypatch):
     fixture = _fixture()
-    FakePipeline.should_fail = True
+    monkeypatch.setattr(FakePipeline, "should_fail", True)
 
     with pytest.raises(RemapMetricError) as exc_info:
         _remap(fixture, reason="Bad remap")
@@ -176,11 +183,11 @@ def test_reverse_remap_metric_restores_previous_mapping_and_reprocesses():
     assert len(FakePipeline.calls) == 2
 
 
-def test_reverse_remap_metric_failure_records_failed_reversal():
+def test_reverse_remap_metric_failure_records_failed_reversal(monkeypatch):
     fixture = _fixture()
     _, remap_action = _remap(fixture, unit_symbol="AU")
     job = fixture.service.reverse_action(remap_action.id, ctx=CTX, reason="Wrong target metric")
-    FakePipeline.should_fail = True
+    monkeypatch.setattr(FakePipeline, "should_fail", True)
 
     with pytest.raises(RemapMetricError) as exc_info:
         _run(fixture, job)

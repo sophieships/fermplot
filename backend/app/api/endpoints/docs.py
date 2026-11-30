@@ -1,5 +1,7 @@
 """Documentation endpoints for the live database schema."""
 
+from typing import TypedDict, cast
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import inspect, text
 from sqlalchemy.exc import OperationalError
@@ -13,8 +15,46 @@ from app.schemas.auth import Principal
 router = APIRouter()
 
 
+_SchemaColumn = TypedDict(
+    "_SchemaColumn",
+    {"type": str, "nullable": bool, "primary_key": bool, "default": str | None},
+)
+_SchemaIndex = TypedDict(
+    "_SchemaIndex",
+    {"name": str | None, "columns": list[str | None], "unique": bool},
+)
+_SchemaForeignKey = TypedDict(
+    "_SchemaForeignKey",
+    {"constrained_columns": list[str], "referred_table": str, "referred_columns": list[str]},
+)
+_SchemaTable = TypedDict(
+    "_SchemaTable",
+    {
+        "columns": dict[str, _SchemaColumn],
+        "indexes": list[_SchemaIndex],
+        "foreign_keys": list[_SchemaForeignKey],
+    },
+)
+_SchemaRelationship = TypedDict(
+    "_SchemaRelationship",
+    {"from_table": str, "from_columns": list[str], "to_table": str, "to_columns": list[str]},
+)
+_SchemaMetadata = TypedDict("_SchemaMetadata", {"database_type": str, "schema_version": str})
+_DatabaseSchema = TypedDict(
+    "_DatabaseSchema",
+    {
+        "tables": dict[str, _SchemaTable],
+        "relationships": list[_SchemaRelationship],
+        "metadata": _SchemaMetadata,
+    },
+)
+_TableSummary = TypedDict("_TableSummary", {"name": str, "row_count": int, "column_count": int})
+_TableSummaries = TypedDict("_TableSummaries", {"tables": list[_TableSummary]})
+
+
 @router.get(
     "/schema",
+    response_model=None,
     summary="Get live database schema information",
     dependencies=[Depends(require_platform_admin)],
 )
@@ -22,12 +62,12 @@ router = APIRouter()
 def get_database_schema(
     request: Request,
     actor: Principal = Depends(require_auth),
-):
+) -> _DatabaseSchema:
     """Return live database schema including tables, columns, and relationships."""
     try:
         with engine.connect() as conn:
             inspector = inspect(conn)
-            schema_info = {
+            schema_info: _DatabaseSchema = {
                 "tables": {},
                 "relationships": [],
                 "metadata": {
@@ -37,13 +77,13 @@ def get_database_schema(
             }
 
             for table_name in inspector.get_table_names():
-                table_info = {"columns": {}, "indexes": [], "foreign_keys": []}
+                table_info: _SchemaTable = {"columns": {}, "indexes": [], "foreign_keys": []}
 
                 for column in inspector.get_columns(table_name):
                     table_info["columns"][column["name"]] = {
                         "type": str(column["type"]),
                         "nullable": column["nullable"],
-                        "primary_key": column.get("primary_key", False),
+                        "primary_key": cast(bool, column.get("primary_key", False)),
                         "default": str(column.get("default")) if column.get("default") else None,
                     }
 
@@ -78,13 +118,12 @@ def get_database_schema(
         return schema_info
 
     except OperationalError as exc:
-        raise HTTPException(
-            status_code=503, detail="Database temporarily unavailable"
-        ) from exc
+        raise HTTPException(status_code=503, detail="Database temporarily unavailable") from exc
 
 
 @router.get(
     "/schema/tables",
+    response_model=None,
     summary="Get table list with row counts",
     dependencies=[Depends(require_platform_admin)],
 )
@@ -92,12 +131,12 @@ def get_database_schema(
 def get_table_summary(
     request: Request,
     actor: Principal = Depends(require_auth),
-):
+) -> _TableSummaries:
     """Return summary of all tables with row counts and column counts."""
     try:
         with engine.connect() as conn:
             inspector = inspect(conn)
-            tables = []
+            tables: list[_TableSummary] = []
             identifier_preparer = engine.dialect.identifier_preparer
 
             for table_name in inspector.get_table_names():
@@ -116,6 +155,4 @@ def get_table_summary(
         return {"tables": tables}
 
     except OperationalError as exc:
-        raise HTTPException(
-            status_code=503, detail="Database temporarily unavailable"
-        ) from exc
+        raise HTTPException(status_code=503, detail="Database temporarily unavailable") from exc

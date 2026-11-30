@@ -8,8 +8,8 @@ from sqlalchemy.orm import Session
 
 from app.api.command_routes import command_receipt, run_scoped_command
 from app.core.authorization import active_workspace
-from app.core.commands import apply_receipt_headers, versioned_etag
-from app.kernel.wire import NO_STORE
+from app.core.commands import apply_receipt_headers
+from app.kernel.wire import NO_STORE, versioned_etag
 from app.schemas.auth import Principal
 from app.schemas.capabilities import CapabilityName
 from app.schemas.experiments import CommandReceiptRead, CommandResultRead
@@ -36,7 +36,8 @@ def experiment_command_response(
     capability: CapabilityName = "planning",
 ) -> CommandReceiptRead:
     """Check experiment, reference and design visibility before executing the command."""
-    def check_visibility():
+
+    def check_visibility() -> None:
         workspace_id = active_workspace(actor).id
         if experiment_id is not None:
             visible_experiment(db, workspace_id, experiment_id)
@@ -63,12 +64,15 @@ def experiment_command_response(
     )
     receipt = outcome.receipt
     apply_receipt_headers(
-        response, receipt, replayed=outcome.replayed,
+        response,
+        receipt,
+        replayed=outcome.replayed,
         etag=versioned_etag("experiment", receipt.result_id, receipt.result_record_revision),
         location=f"/api/experiments/{receipt.result_id}" if receipt.status_code == 201 else None,
     )
     return command_receipt(
-        receipt, CommandReceiptRead,
+        receipt,
+        CommandReceiptRead,
         result=CommandResultRead(
             kind=receipt.result_kind,
             id=receipt.result_id,

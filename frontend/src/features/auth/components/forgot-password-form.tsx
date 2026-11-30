@@ -38,18 +38,16 @@ export function ForgotPasswordForm(): React.ReactElement {
   const [submitting, setSubmitting] = useState(false);
   const [received, setReceived] = useState(false);
 
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setSubmitting(true);
     setError(null);
-    try {
+    (async () => {
       await authAPI.forgotPassword({ email });
       setReceived(true);
-    } catch (requestError) {
-      setError(messageForError(requestError));
-    } finally {
-      setSubmitting(false);
-    }
+    })()
+      .catch((requestError: unknown) => setError(messageForError(requestError)))
+      .finally(() => setSubmitting(false));
   };
 
   if (received) {

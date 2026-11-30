@@ -24,11 +24,16 @@ DEFAULT_AGE_HOURS = 24
 def sweep_settings() -> tuple[float, timedelta]:
     """Return the sweep interval and the reservation age the sweep acts on."""
     interval = env_float(
-        "RESERVATION_SWEEP_INTERVAL_SECONDS", default=DEFAULT_SWEEP_SECONDS,
-        minimum=0, blank="parse",
+        "RESERVATION_SWEEP_INTERVAL_SECONDS",
+        default=DEFAULT_SWEEP_SECONDS,
+        minimum=0,
+        blank="parse",
     )
     hours = env_int(
-        "RESERVATION_SWEEP_AGE_HOURS", default=DEFAULT_AGE_HOURS, minimum=0, blank="parse",
+        "RESERVATION_SWEEP_AGE_HOURS",
+        default=DEFAULT_AGE_HOURS,
+        minimum=0,
+        blank="parse",
     )
     return interval, timedelta(hours=hours)
 
@@ -61,12 +66,17 @@ def sweep_once(
         if result.outcome == "needs_operator":
             logger.warning(
                 "%s reservation %s needs an operator: %s",
-                result.purpose, result.reservation_id, result.reason,
+                result.purpose,
+                result.reservation_id,
+                result.reason,
             )
         else:
             logger.info(
                 "%s reservation %s %s; removed %s",
-                result.purpose, result.reservation_id, result.outcome, list(result.removed_paths),
+                result.purpose,
+                result.reservation_id,
+                result.outcome,
+                list(result.removed_paths),
             )
     return results
 

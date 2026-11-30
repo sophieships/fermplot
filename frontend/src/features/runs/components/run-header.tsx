@@ -11,9 +11,9 @@ import { ExportBundleDialog } from '@/features/runs/components/export-bundle-dia
 import { RunActionsMenu } from '@/features/runs/components/run-actions-menu';
 import { corpusValue } from '@/features/runs/lib/run-corpus';
 import { DAYS_FROM_HOURS, formatDuration } from '@/features/runs/lib/run-utils';
+import type { RunDetail } from '@/lib/api/endpoints/runs';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
 import { cn } from '@/lib/utils';
-import type { RunDetail } from '@/lib/validation/runs.schema';
 
 interface RunHeaderProps {
   run: RunDetail;
@@ -22,7 +22,9 @@ interface RunHeaderProps {
 }
 
 function headerDuration(hours: number): string {
-  return hours >= DAYS_FROM_HOURS ? `${formatDuration(hours)} · ${hours.toFixed(0)} h` : formatDuration(hours);
+  return hours >= DAYS_FROM_HOURS
+    ? `${formatDuration(hours)} · ${hours.toFixed(0)} h`
+    : formatDuration(hours);
 }
 
 interface RunFact {
@@ -34,7 +36,7 @@ interface RunFact {
 }
 
 function runFacts(run: RunDetail): RunFact[] {
-  const metadata = run.run_metadata;
+  const metadata = run.metadata;
   const scale = corpusValue(metadata, 'scale_l');
   const candidates: (RunFact | null)[] = [
     run.experiment_id
@@ -49,7 +51,17 @@ function runFacts(run: RunDetail): RunFact[] {
     { key: 'program', node: corpusValue(metadata, 'program'), mono: true },
     { key: 'site', node: corpusValue(metadata, 'site') },
     scale ? { key: 'scale', node: `${scale} L`, mono: true } : null,
-    { key: 'organism', node: corpusValue(metadata, 'organism'), mono: true },
+    run.organism
+      ? {
+          key: 'organism',
+          node: (
+            <>
+              <i>{run.organism.scientific_name}</i>
+              {run.strain ? ` ${run.strain}` : null}
+            </>
+          ),
+        }
+      : null,
   ];
   return candidates.filter((fact): fact is RunFact => fact !== null && fact.node !== null);
 }
@@ -73,8 +85,9 @@ export function RunHeader({ run, workspaceRole, onArchived }: RunHeaderProps) {
       value: run.duration_hours == null ? null : headerDuration(run.duration_hours),
       title: undefined,
     },
-  ].filter((entry): entry is { label: string; value: string; title: string | undefined } =>
-    entry.value !== null
+  ].filter(
+    (entry): entry is { label: string; value: string; title: string | undefined } =>
+      entry.value !== null
   );
 
   return (
@@ -101,11 +114,7 @@ export function RunHeader({ run, workspaceRole, onArchived }: RunHeaderProps) {
             Compare
           </Button>
           <ExportBundleDialog run={run} workspaceRole={workspaceRole} />
-          <RunActionsMenu
-            run={run}
-            onArchived={onArchived}
-            workspaceRole={workspaceRole}
-          />
+          <RunActionsMenu run={run} onArchived={onArchived} workspaceRole={workspaceRole} />
         </div>
       }
     >
@@ -121,7 +130,10 @@ export function RunHeader({ run, workspaceRole, onArchived }: RunHeaderProps) {
                   ·
                 </span>
               )}
-              <span className={cn(fact.mono && 'font-mono', fact.className)} data-testid={fact.testId}>
+              <span
+                className={cn(fact.mono && 'font-mono', fact.className)}
+                data-testid={fact.testId}
+              >
                 {fact.node}
               </span>
             </span>

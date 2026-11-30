@@ -30,7 +30,8 @@ from app.services.sample_writes import create_assay_result, create_sample
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_eligibility import record_assay_unit_evidence
 from app.services.unit_resolution import load_unit_resolver
-from tests.retained_execution_fixtures import prepare, scalar_fixture as scalar_fixture
+from tests.retained_execution_fixtures import prepare
+from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 from tests.unit_resolution_support import create_run, ingest, keyed, prepare_ingest_env
 
 pytestmark = pytest.mark.integration
@@ -229,6 +230,7 @@ def _analyser_results(fixture, values, *, source=True) -> list:
             sample = create_sample(
                 db,
                 run_id=run.id,
+                run_origin=run.origin_ts_utc,
                 sample_code=f"analyser-{uuid4()}",
                 sample_time_hours=hours,
             )
