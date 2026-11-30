@@ -31,6 +31,7 @@ from app.models.domain import (
     Run,
     UploadedFile,
 )
+from app.services import curation_replay
 from app.services.audit_context import AuditContext
 from app.services.correction_service import CorrectionService
 from app.services.curation.points import CurationPoint, read_points
@@ -610,7 +611,7 @@ def test_empty_reprocess_rolls_back_and_leaves_the_prior_generation_intact(
 
 
 @pytest.mark.integration
-def test_replay_twice_after_partial_flush_is_idempotent(
+def test_replay_keeps_each_distinct_audit_event_once_per_attempt(
     requires_postgres,
     client,
     monkeypatch,
@@ -638,10 +639,15 @@ def test_replay_twice_after_partial_flush_is_idempotent(
         action_id = str(action.id)
         db.commit()
 
-    class DoubleReplayPipeline(IngestionPipeline):
+    class RepeatedReplayPipeline(IngestionPipeline):
         states: ClassVar[list[list[tuple[str, int, str | None, float | None]]]] = []
 
         def _replay_curation_actions(self, job, data_source, actions, ctx):
+            with monkeypatch.context() as missing_generation:
+                missing_generation.setattr(
+                    curation_replay, "_generation_columns", lambda db, job: {}
+                )
+                super()._replay_curation_actions(job, data_source, actions, ctx)
             for _ in range(2):
                 super()._replay_curation_actions(job, data_source, actions, ctx)
                 self._db.flush()
@@ -659,21 +665,23 @@ def test_replay_twice_after_partial_flush_is_idempotent(
                 )
 
     _enqueue_reprocess(payload["data_source_id"])
-    completed = _run_reprocess(pipeline_cls=DoubleReplayPipeline)
+    completed = _run_reprocess(pipeline_cls=RepeatedReplayPipeline)
     assert completed.status == "completed"
 
     with SessionLocal() as db:
         replay_events = (
             db.query(AuditLog)
             .filter(
-                AuditLog.after_json["event"].astext == "curation_replayed",
+                AuditLog.after_json["ingestion_job_id"].astext == str(completed.id),
                 AuditLog.target_id == action_id,
             )
             .all()
         )
-        assert DoubleReplayPipeline.states[0] == [("OD 600", 1, None, 0.5)]
-        assert DoubleReplayPipeline.states[0] == DoubleReplayPipeline.states[1]
-        assert len(replay_events) == 1
+        assert RepeatedReplayPipeline.states == [[("OD 600", 1, None, 0.5)]] * 2
+        assert sorted(entry.after_json["event"] for entry in replay_events) == [
+            "curation_orphaned",
+            "curation_replayed",
+        ]
 
 
 @pytest.mark.integration

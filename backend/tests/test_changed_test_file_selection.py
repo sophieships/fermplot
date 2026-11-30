@@ -1,6 +1,7 @@
 """The bounded gate runs the test files a diff adds or edits, whatever the selection does."""
 
 import io
+import subprocess
 import sys
 from pathlib import Path
 
@@ -44,7 +45,7 @@ FRONTEND_OVER_THE_CAP_GRAPH = {
 def test_the_diffs_own_backend_test_files_run_when_the_selection_falls_back(
     other_paths, graph, note
 ):
-    lanes, selected, _, notes = test_changed.gate_plan(
+    lanes, selected, _, notes, _ = test_changed.gate_plan(
         [*other_paths, *CHANGED_BACKEND_TESTS], graph, {}
     )
 
@@ -63,9 +64,75 @@ def test_a_conftest_helper_or_deleted_test_selects_no_test_file():
         "backend/tests/test_removed_by_this_diff.py",
     ]
 
-    _, selected, _, _ = test_changed.gate_plan(paths, CONFTEST_GRAPH, {})
+    _, selected, *_ = test_changed.gate_plan(paths, CONFTEST_GRAPH, {})
 
     assert selected == []
+
+
+@pytest.mark.parametrize(
+    ("path", "graph", "fallback"),
+    [
+        ("backend/tests/conftest.py", CONFTEST_GRAPH, True),
+        ("backend/app/core/units.py", OVER_THE_CAP_GRAPH, True),
+        (
+            "backend/app/core/units.py",
+            {"app.core.units": set(), "tests.test_case_0": {"app.core.units"}},
+            False,
+        ),
+    ],
+    ids=["unclassifiable", "over-cap", "classified"],
+)
+def test_unit_fallback_preserves_integration_scope(monkeypatch, capsys, path, graph, fallback):
+    monkeypatch.setattr(
+        test_changed, "backend_graph", lambda: {**graph, "tests.test_synth_analysis_scoring": set()}
+    )
+    monkeypatch.setattr(
+        test_changed, "core_backend_tests", lambda: ["backend/tests/test_workspace_invariants.py"]
+    )
+    monkeypatch.setenv("CI_UNIT_WORKERS", "1")
+    monkeypatch.delenv("CI_UNIT_FALLBACK_WORKERS", raising=False)
+    monkeypatch.setenv("MAKEFLAGS", "")
+    calls = []
+    monkeypatch.setattr(
+        test_changed, "run", lambda command, **options: calls.append((command, options["env"])) or 0
+    )
+
+    assert test_changed.gate([path, "backend/tests/test_synth_analysis_scoring.py"], False) == 0
+
+    command, env = calls[0]
+    assert {"test-unit", "test-integration"} <= set(command)
+    files = [] if fallback else ["tests/test_case_0.py"]
+    files.extend(["tests/test_synth_analysis_scoring.py", "tests/test_workspace_invariants.py"])
+    assert env["TEST_PATHS"].split() == files
+    assert env["CORE_ONLY_TEST_PATHS"] == "tests/test_workspace_invariants.py"
+
+    unit = subprocess.check_output(
+        [
+            "make",
+            "--no-print-directory",
+            "--dry-run",
+            "test-unit",
+            "CI_ENV_READY=1",
+            f"TEST_PATHS={env['TEST_PATHS']}",
+        ],
+        cwd=test_changed.REPO_ROOT,
+        env=env,
+        text=True,
+        timeout=10,
+    )
+    if fallback:
+        assert (
+            'pytest -n 3 --dist=worksteal tests -m "not integration and not performance and not synth"'
+            in unit
+        )
+        assert "CORE_ONLY_TEST_PATHS=" in unit
+        assert "pytest -n 3 --dist=worksteal tests/test_synth_analysis_scoring.py" in unit
+        assert "running the whole backend unit suite" in capsys.readouterr().err
+    else:
+        assert (
+            f'pytest -n 1 --dist=worksteal {" ".join(files)} -m "not integration and not performance"'
+            in unit
+        )
 
 
 @pytest.mark.parametrize(
@@ -84,7 +151,7 @@ def test_the_diffs_own_frontend_test_files_run_when_the_selection_falls_back(pat
         "frontend/src/__tests__/removed-by-this-diff.test.ts",
     ]
 
-    lanes, _, frontend_tests, _ = test_changed.gate_plan(paths, {}, graph)
+    lanes, _, frontend_tests, *_ = test_changed.gate_plan(paths, {}, graph)
 
     assert frontend_tests == [
         "frontend/eslint-rules/no-swallowed-errors.test.mjs",

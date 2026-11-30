@@ -33,7 +33,7 @@ def _over_the_cap():
 def test_a_scientific_input_change_runs_the_scientific_regression_beyond_the_cap(
     path, selection_graph
 ):
-    _, selected, _, _ = test_changed.gate_plan([path], selection_graph, {})
+    _, selected, *_ = test_changed.gate_plan([path], selection_graph, {})
 
     assert selected == [SCIENTIFIC_REGRESSION]
 
@@ -56,7 +56,7 @@ def test_a_scientific_input_change_runs_the_scientific_regression_beyond_the_cap
 def test_a_module_the_resolver_or_evaluator_imports_runs_the_scientific_regression(
     cached_backend_graph, path
 ):
-    _, selected, _, _ = test_changed.gate_plan([path], cached_backend_graph(), {})
+    _, selected, *_ = test_changed.gate_plan([path], cached_backend_graph(), {})
 
     assert SCIENTIFIC_REGRESSION in selected
 
@@ -108,6 +108,6 @@ def test_every_file_the_hand_kept_list_selected_still_runs_the_scientific_regres
 def test_a_module_neither_imports_leaves_the_scientific_regression_to_the_import_graph(
     cached_backend_graph, path
 ):
-    _, selected, _, _ = test_changed.gate_plan([path], cached_backend_graph(), {})
+    _, selected, *_ = test_changed.gate_plan([path], cached_backend_graph(), {})
 
     assert SCIENTIFIC_REGRESSION not in selected

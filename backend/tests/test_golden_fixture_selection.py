@@ -24,12 +24,14 @@ def test_a_golden_fixture_change_runs_the_frontend_tests_that_read_it(tmp_path, 
     monkeypatch.setattr(test_changed, "REPO_ROOT", tmp_path)
     graph = test_changed.frontend_graph()
 
-    lanes, _, frontend_tests, notes = test_changed.gate_plan([GOLDEN + "openapi.json"], {}, graph)
+    lanes, _, frontend_tests, notes, _ = test_changed.gate_plan(
+        [GOLDEN + "openapi.json"], {}, graph
+    )
     assert frontend_tests == ["frontend/src/lib/__tests__/vocab.test.ts"]
     assert "test-frontend" in lanes
     assert notes == []
 
-    _, _, frontend_tests, _ = test_changed.gate_plan(
+    _, _, frontend_tests, *_ = test_changed.gate_plan(
         [GOLDEN + "page.html", "frontend/src/lib/units.ts"], {}, graph
     )
     assert frontend_tests == [
@@ -37,7 +39,7 @@ def test_a_golden_fixture_change_runs_the_frontend_tests_that_read_it(tmp_path, 
         "frontend/src/lib/__tests__/units.test.ts",
     ]
 
-    lanes, _, frontend_tests, _ = test_changed.gate_plan(
+    lanes, _, frontend_tests, *_ = test_changed.gate_plan(
         [GOLDEN + "run-export/run.json"], {}, graph
     )
     assert frontend_tests == []

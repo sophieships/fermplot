@@ -20,6 +20,7 @@ from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import text
 
+from app.core.record_producers import OriginKind
 from app.core.run_status import RUN_STATUS, RunStatus
 from app.core.state_machine import guard_state_column
 from app.models.base import Base
@@ -146,7 +147,7 @@ class Run(Base):
     status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="draft")
     timezone: Mapped[str | None] = mapped_column(String(64), nullable=True)
     origin_ts_utc: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
-    origin_kind: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    origin_kind: Mapped[OriginKind | None] = mapped_column(String(20), nullable=True)
     run_start_ts_utc: Mapped[datetime | None] = mapped_column(
         TIMESTAMP(timezone=True), nullable=True
     )

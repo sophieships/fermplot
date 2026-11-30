@@ -3,9 +3,10 @@
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { textareaClass } from '@/lib/textarea-class';
 import type { DesignCatalogUnit } from '@/lib/validation/experiment-design.schema';
 import type { FactorDraft } from '../lib/design-drafts';
-import { designSelectClass, designTextareaClass } from '../lib/design-utils';
+import { designSelectClass } from '../lib/design-utils';
 
 export function FactorDraftEditor({
   draft,
@@ -100,7 +101,7 @@ export function FactorDraftEditor({
             <Label htmlFor={`factor-levels-${draft.key}`}>Approved levels, one per line</Label>
             <textarea
               id={`factor-levels-${draft.key}`}
-              className={designTextareaClass}
+              className={textareaClass}
               required
               disabled={draft.retire}
               value={draft.levels}

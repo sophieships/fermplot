@@ -15,7 +15,7 @@ def _conformance(selected):
 
 
 def test_a_route_helper_change_runs_the_conformance_pins_for_its_route(cached_backend_graph):
-    _, selected, _, notes = test_changed.gate_plan(
+    _, selected, _, notes, _ = test_changed.gate_plan(
         ["backend/app/api/run_discovery.py"], cached_backend_graph(), {}
     )
 
@@ -32,7 +32,7 @@ def test_the_routes_a_pull_request_retypes_run_the_pins_that_xpassed(cached_back
         "backend/tests/test_run_discovery.py",
         "docs/contracts/fixtures/golden/openapi.json",
     ]
-    _, selected, _, _ = test_changed.gate_plan(paths, cached_backend_graph(), {})
+    _, selected, *_ = test_changed.gate_plan(paths, cached_backend_graph(), {})
 
     assert {CONFORMANCE + "test_runs.py", CONFORMANCE + "test_mappings_ingestion.py"} <= set(
         selected
@@ -40,7 +40,7 @@ def test_the_routes_a_pull_request_retypes_run_the_pins_that_xpassed(cached_back
 
 
 def test_an_upload_route_change_runs_the_pins_of_every_route_that_imports_it(cached_backend_graph):
-    _, selected, _, notes = test_changed.gate_plan(
+    _, selected, _, notes, _ = test_changed.gate_plan(
         ["backend/app/api/endpoints/upload.py"], cached_backend_graph(), {}
     )
 
@@ -57,7 +57,7 @@ def test_an_upload_route_change_runs_the_pins_of_every_route_that_imports_it(cac
 def test_a_module_every_route_imports_runs_every_conformance_module_and_says_why(
     cached_backend_graph,
 ):
-    _, selected, _, notes = test_changed.gate_plan(
+    _, selected, _, notes, _ = test_changed.gate_plan(
         ["backend/app/api/command_routes.py"], cached_backend_graph(), {}
     )
 
@@ -68,7 +68,7 @@ def test_a_module_every_route_imports_runs_every_conformance_module_and_says_why
 
 
 def test_a_change_no_route_reaches_runs_no_conformance_module(cached_backend_graph):
-    _, selected, _, notes = test_changed.gate_plan(
+    _, selected, _, notes, _ = test_changed.gate_plan(
         ["backend/scripts/validate_model_docstrings.py"], cached_backend_graph(), {}
     )
 

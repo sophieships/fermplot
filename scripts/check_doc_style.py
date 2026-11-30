@@ -21,6 +21,10 @@ CHECKED = (
     "docs/agents/domain.md",
     "docs/agents/write-path.md",
     "docs/architecture.md",
+    "docs/contracts/ingestion-worker.md",
+    "docs/contracts/measurement-rw.md",
+    "docs/contracts/metric-identity.md",
+    "docs/contracts/scientific-response-jobs.md",
     "frontend/README.md",
 )
 
