@@ -7,8 +7,8 @@ import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
 import type { StudyEffectsRead } from '@/lib/api/endpoints/study-results';
 import { studyResultsAPI } from '@/lib/api/endpoints/study-results';
-import { effectsPayload } from '@/lib/validation/__tests__/study-effects-fixtures';
 import { StudyResults } from '../components/study-results';
+import { effectsPayload } from './study-effects-fixtures';
 import { experiment, ids, study } from './study-results-fixtures';
 
 vi.mock(
