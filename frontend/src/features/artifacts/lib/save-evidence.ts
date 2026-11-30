@@ -159,6 +159,11 @@ export interface ResultsSelection {
   title: string;
 }
 
+/** False when the page's controls hold a value that a saved definition cannot express. */
+export function canSaveResultsSelection(matrix: PreparedStudy): boolean {
+  return MatrixControlsSchema.safeParse(matrix.selection).success;
+}
+
 /** The exact prepared page on screen as a saved response-table definition. */
 export function resultsEvidenceDraft(selection: ResultsSelection): EvidenceHandoff {
   const { matrix } = selection;

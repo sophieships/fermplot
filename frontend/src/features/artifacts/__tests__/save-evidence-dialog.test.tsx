@@ -193,6 +193,28 @@ describe('saving a Compare view as an artifact', () => {
     expect(api.create).not.toHaveBeenCalled();
   });
 
+  it.each(['__proto__', 'model:v1'])(
+    'refuses to guess the preparation when the catalogue lists %s instead',
+    async (kind) => {
+      const read = kindsRead();
+      api.kinds.mockResolvedValue({
+        ...read,
+        kinds: read.kinds.map((entry) =>
+          entry.kind === 'timeseries:v1' ? { ...entry, kind } : entry
+        ),
+      } as typeof read);
+      const { dialog } = await openDialog();
+
+      expect(
+        await within(dialog).findByText(
+          'This view cannot be saved: the server does not list this kind of artifact. Reload the page.'
+        )
+      ).toBeInTheDocument();
+      expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled();
+      expect(api.create).not.toHaveBeenCalled();
+    }
+  );
+
   it('keeps Preview after a render the dialog cannot draw', async () => {
     api.preview.mockResolvedValue({
       schema_version: 1,
