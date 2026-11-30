@@ -396,14 +396,11 @@ Decided 2026-08-30, adopting the 2026-08-29 external audit recommendation.
   revision-addressed response must either be owned by that revision counter or
   be moved out of the immutable body.
 
-## Value-fidelity oracle amendment (2026-09-02)
+## Value-fidelity oracle
 
-[`fixtures/value-fidelity/`](fixtures/value-fidelity/) is the canonical
-value-fidelity oracle from CSV source cells through raw, normalized, and curated
-storage to run-data and comparison responses. Regeneration must run the committed
-script through the real upload and ingestion pipeline against an explicitly
-selected test database. A change to `expected.json` is permitted only when the
-commit message cites the dated contract amendment that requires the new values.
+The [value-fidelity fixture](fixtures/value-fidelity/README.md) checks run-data and
+comparison responses. See the [value-fidelity oracle contract](source-interpretation.md#value-fidelity-oracle)
+for the rule on changing expectations.
 
 ## Retained-selection enforcement amendment (2026-09-02)
 

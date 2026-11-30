@@ -16,11 +16,12 @@ reads them.
 
 ## Channel rows
 
-Ingestion stores each channel of a time-series source as channel rows in
-`measurement_channels`. Each reader applies its own selection rules. The reading at
-array position `i` is the source cell (`data_source_id`, `column_name`, `row_index[i]`).
-The retained file holds the raw form of each reading. ADR-0004 records the layout of the
-other columns.
+Ingestion stores each channel of a time-series source in `measurement_channels`, with
+one row per acquisition segment. A large segment uses several numbered chunks
+(`chunk_no`). A chunk boundary keeps readings from the same source row together.
+Each reader applies its own selection rules. The reading at array position `i` is the
+source cell (`data_source_id`, `column_name`, `row_index[i]`). The retained file holds
+the raw form of each reading. See [ADR-0004](../adr/0004-channel-rows.md).
 
 - `time_hours`, `value` and `row_index` have one element for each reading. `value` is in
   the canonical unit `unit_id` when it holds a number. A NULL `value` means the
@@ -29,6 +30,12 @@ other columns.
 - A reader uses stored UTC instants when present. For projected time, it uses the run
   origin plus the elapsed hours when both exist. Otherwise the instant is unavailable.
   See [Channel read boundary](run-data.md#channel-read-boundary).
+- `flag_detail` holds the validation flags from the normalized readings, keyed by
+  source row index as a string.
+- Each row holds the metric, units, `unit_evidence` and `unit_review` once.
+- `point_count`, `first_time_hours` and `last_time_hours` summarize the readings in a
+  row. `min_value`, `max_value` and `last_value` summarize its finite values. A listing
+  can read these fields without loading the arrays.
 
 Curation never writes a channel row. Three programs change a channel row after
 ingestion (`workspace-writer-inventory.md`, "Measurement writers"):
@@ -60,8 +67,7 @@ A validation flag is an object with these four keys:
 function `fermplot_validation_flags_are_valid` keeps this shape on
 `measurements_normalized.validation_flags`. Ingestion copies the quality of each
 normalized reading to its curated row and into the `quality` codes of its channel row.
-It copies the flags of each reading into `flag_detail` of its channel row. Readers take
-the quality and the flags from the channel row.
+Readers take the quality and the validation flags from the channel row.
 
 A rule and the duplicate-time check read the readings of one group as arrays in time
 order (`RulePoints`, `services/quality_rules/base.py`). A group is one acquisition,
@@ -72,9 +78,9 @@ gives a repeated relative time `suspect` with a `duplicate_timestamp` warning, w
 the rule configuration of the metric. The arrays hold the time in hours and the value in the
 canonical unit. Ingestion puts only the readings that hold a number into the arrays.
 
-In a plain CSV, two readings in one metric column at the same absolute instant cause
-`duplicate_timestamp` during parsing. See
-[Plain CSV reading](source-interpretation.md#plain-csv-reading).
+In a plain CSV, two readings in one metric column at the same absolute instant make
+the parser refuse the file. Ingestion reports `duplicate_timestamp` before staging any
+rows. See [Duplicate timestamps](source-interpretation.md#duplicate-timestamp-amendment-2026-09-04).
 
 ## Quality review listing
 
@@ -314,9 +320,11 @@ curation and a `reversed` curation.
   generation when the cell is still there. A value edit also needs the metric and unit
   that it names ("Value edit guard").
 - Replay records the outcome of each curation on the source ("Replay outcomes"). It
-  also adds one audit entry for each curation, `curation_replayed` or
-  `curation_orphaned`. A second replay within one attempt leaves one entry. The entry is required: when its insert
-  fails, the replay fails with the database error, whatever `AUDIT_STRICT` is.
+  also adds a `curation_replayed` or `curation_orphaned` audit entry. The key is
+  `<job>:<attempt>:<event>:<action>`. A repeat of the same event for that curation
+  in the same attempt adds no entry. If both events occur, each keeps its own entry.
+  A failed audit insert fails the replay with the database error, whatever `AUDIT_STRICT`
+  is.
 - A `remap_metric` job triggers replay like any other reprocess. The `curation_replay`
   step of the job lists the replayed and the orphaned curation ids.
 
@@ -377,11 +385,9 @@ amendment (2026-09-04)", gives the codes and the state after the rollback.
 ### Crash boundary
 
 Replay runs inside the science transaction. A crash after replay and before commit leaves
-the prior generation and its curations current. A retry reaches the replayed state with
-one data revision increase.
-`test_kill_after_curation_replay_preserves_corrected_canonical_and_retry_converges`
-(`backend/tests/test_ingestion_worker_fault_injection.py`) holds a fault-injection
-barrier at that point.
+the prior generation and its curations current. A reprocess job with attempts remaining
+can retry. A successful retry publishes the replayed state with one data revision
+increase. See [Metric remap](#metric-remap) for the single-attempt exception.
 
 ## Metric remap
 
@@ -416,14 +422,14 @@ of the receipt is `{"kind": "ingestion_job", "id"}`, and its `Location` is
 The [command budget](workspace-writer-inventory.md#workspace-commands) covers admission.
 The [ingestion lease](ingestion-worker.md#lease-and-claim) covers the worker attempt.
 
-The job runs once (`SINGLE_ATTEMPT_KINDS`, `workers/ingestion.py`). On success, the
-mapping change, the new generation with curation replay, the curation and one data
-revision increase commit together. Any failure is terminal, and neither the worker nor
-an operator retry applies it later. A failure inside the science savepoint of the handler
-keeps a `failed` curation. When a database error escapes the handler, the worker rolls
-the attempt back and records a terminal job failure with no curation. It attempts the
-`<job>:<attempt>:failed` audit entry. If that insert fails and `AUDIT_STRICT` is false,
-the job failure can still commit. Neither failure changes a data revision.
+See [Remap jobs](ingestion-worker.md#remap-jobs) for the single-attempt rule. On success,
+the mapping change, the new generation with curation replay, the curation and one data
+revision increase commit together. A failure inside the science savepoint of the handler
+keeps a `failed` curation and records its ID on the job. When a database error escapes
+the handler, the worker rolls the attempt back and records a terminal job failure with
+no curation. It attempts the `<job>:<attempt>:failed` audit entry.
+If that insert fails and `AUDIT_STRICT` is false, the job failure can still commit.
+Neither failure changes a data revision.
 
 `GET /api/ingestions/{job_id}` reports the status of the job, `error_code`,
 `safe_error_message`, `curation_action_id` and, on success, `result.data_revision`.
@@ -435,8 +441,10 @@ API provides only creation and reads for individual rows. Curation covers time-s
 readings.
 A manual assay records the metric version current at the write. See
 [Historical references](metric-identity.md#historical-references).
-Three system steps change these rows, as `docs/contracts/ingestion-worker.md`, "Stable
-assay generations amendment (2026-09-05)", defines them:
+Ingestion and changes to the run's time origin can change these rows. See
+[Stable assay generations](ingestion-worker.md#stable-assay-generations-amendment-2026-09-05)
+for ingestion and [Operator commands](workspace-writer-inventory.md#operator-commands)
+for canonical-unit adoption and scientific readiness.
 
 - Ingestion fills absent sample metadata and attempts an audit entry. If the insert
   fails and `AUDIT_STRICT` is false, the update can still commit. Ingestion rejects
@@ -470,8 +478,6 @@ that:
 
 ## Value-fidelity oracle
 
-`docs/contracts/fixtures/value-fidelity/` is the value-fidelity oracle. It covers the raw,
-normalized and curated layers and the public run-data and comparison reads.
-`backend/tests/test_value_fidelity.py` compares ingestion with `expected.json`. A developer
-regenerates `expected.json` with the committed script, through the real upload and
-ingestion path, against a test database that the developer names.
+The [value-fidelity fixture](fixtures/value-fidelity/README.md) checks ingestion and the
+public run-data and comparison reads. The [value-fidelity oracle contract](source-interpretation.md#value-fidelity-oracle)
+governs changes to its expectations.

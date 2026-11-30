@@ -526,9 +526,9 @@ five-attempt ceiling.
 | `timestamp_format_invalid`, `timestamp_locale_ambiguous`, `timestamp_timezone_required`, `timestamp_nonexistent_local_time`, `timestamp_ambiguous_local_time` | no | no | The file's timestamps do not satisfy the strict policy the job was queued under. |
 | `layout_block_absent`, `layout_block_repeated`, `layout_block_undeclared`, `layout_bound_exceeded`, `layout_elapsed_hms_invalid`, `layout_header_cell_unnamed`, `layout_header_not_found`, `layout_header_repeated`, `layout_identifier_changed`, `layout_series_key_missing`, `layout_several_series`, `layout_tag_missing`, `layout_unit_changed`, `layout_unread_text_absent` | no | no | The file does not match the layout profile it was queued under; only a new upload changes it. |
 | `invalid_worker_payload`, `curation_failed` | no | no | The queued work is one this worker refuses on every attempt. |
-| `attempt_lease_expired` | yes | yes | The worker running the attempt stopped; another can run it. |
+| `attempt_lease_expired` | yes | yes | The worker stopped. See [Remap jobs](#remap-jobs) for the single-attempt rule. |
 | `run_origin_changed` | yes | yes | The run's origin moved while the file was parsed; the next attempt parses against the current origin. |
-| `remap_metric_reprocess_failed` | yes | yes | A remap's own reprocess failed, and the cause underneath may be transient. |
+| `remap_metric_reprocess_failed` | no | no | The worker could not complete a remap or remap reversal. |
 
 Storage being temporarily unavailable is separated from the file being gone, and
 catalog identity is separated from malformed input: the first of each pair can change
@@ -539,6 +539,16 @@ Two tests enumerate the codes from the ingestion modules themselves: one fails w
 code has no policy, the other when the registry declares a code nothing raises. Every
 code also has a sentence in `app/services/ingestion_failure_messages.py`, which is
 the only source of what a client is told about a failure.
+
+### Remap jobs
+
+The worker gives `remap_metric` and `reverse_remap` jobs one attempt. A worker failure
+dead-letters the job with `remap_metric_reprocess_failed`. An expired lease dead-letters
+it with `attempt_lease_expired`. For both job kinds, the status reports
+`retry_allowed: false`, and an operator retry returns `409 ingestion_not_retryable`.
+The worker attributes the curation to the requester in `job.actor`. See
+[Metric remap](measurement-rw.md#metric-remap) for the admission receipt and the job
+status that reports the failure.
 
 ### The default for an unclassified exception
 
@@ -712,14 +722,6 @@ completed run in draft; the worker terminally closes these permanent failures.
 This supersedes the initial-ingestion exception in the empty replacement amendment.
 
 
-## Synchronous remap retry amendment (2026-09-05)
-
-`remap_metric_reprocess_failed` now allows neither automatic nor operator retry.
-This supersedes that code's transient retry policy above: a caller already received
-a synchronous failure, so later applying that job would contradict its response.
-See `measurement-rw.md`, "Metric remap".
-
-
 ## Durable list polling and job statistics amendment (2026-09-05)
 
 This supersedes the Recent uploads rediscovery limitation above. Both Recent
@@ -806,21 +808,6 @@ waits at most `COMMAND_LOCK_TIMEOUT_MS` (5 s by default) and answers
 rolls the command back and answers the generic `500`, which carries no exception text. A
 failure reading the job back after the commit answers the same `500` while the job and its
 receipt stay committed; repeating the request with its key replays them.
-
-## Single-attempt remap jobs amendment (2026-10-28)
-
-Decided 2026-10-27 for issue #1340. `remap_metric` and `reverse_remap` jobs are queued
-with `max_attempts = 1`. Their first failure dead-letters them with
-`remap_metric_reprocess_failed`, and operator retry and `retry_allowed` refuse them by
-job kind, so a remap job dead-lettered for `attempt_lease_expired` is not retryable
-either. A failure inside the remap handler's savepoint commits the failed curation
-action with the dead-lettered job and records its id as `curation_action_id`; a
-database error outside it rolls the attempt back and records the terminal failure.
-See [Metric remap](measurement-rw.md#metric-remap) for the failure audit rule.
-The action records the requester in
-`job.actor`, not the worker. This supersedes the "Synchronous remap retry amendment
-(2026-09-05)": the caller now received a queued receipt, and the job's status reports
-the failure. See `measurement-rw.md`, "Metric remap".
 
 ## The demotion flag follows the run's move amendment (2026-11-07)
 
