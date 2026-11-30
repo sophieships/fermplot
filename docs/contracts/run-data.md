@@ -90,8 +90,8 @@ hides the readings that a scientist marked `bad`.
 selection before `decimate_series` (`backend/app/services/channel_decimation.py`)
 receives the points. Thus `original_point_count`, the end points, the buckets, the
 extrema, `median_interval_hours` and the cadence gaps use only selected points. A `bad`
-outlier can win a bucket in a diagnostic read. An unavailable observation breaks the
-line whatever its quality ("Unavailable observations").
+outlier can win a bucket in a diagnostic read. An eligible unavailable observation
+breaks the line whatever its quality ([Cadence and gaps](#cadence-and-gaps)).
 
 `quality_exclusions` holds one positive count for each run, series and quality that the
 selection left out. The count covers the eligible points inside the metric, hour,
@@ -99,10 +99,11 @@ phase and workspace filters, also points with no number. The reduction does not 
 it. A series with no selected point still has its count. A request for every quality
 gets no exclusions.
 
-On the run list, the headline values and the sparklines use the default set. The stored
-duration uses it only for a run without a time origin ("Run duration"). The quality counts of the run list include every quality. The diagnostic
-control of comparison asks for every quality in a separate fetch and shows a warning.
-Both plot surfaces show the excluded counts of each series.
+On the run list, the headline values and the sparklines use the default set.
+[Stored run duration](#stored-run-duration) uses it only for a run without a time origin.
+The quality counts of the run list include every quality. The diagnostic control of
+comparison asks for every quality in a separate fetch and shows a warning. Both plot
+surfaces show the excluded counts of each series.
 
 ## Reduction
 
@@ -138,8 +139,8 @@ list sparkline.
 
 The [bounded-selection fixture](fixtures/run-data-bounded-selection.json) defines the
 input rows in insertion order and the expected point IDs. Conformance tests read both
-directly from that fixture. Storage refuses infinite values, so tests cover them only
-at the algorithm boundary.
+directly from that fixture. Storage refuses infinite values. The bounded-selection
+conformance test runs the infinity case only at the algorithm boundary.
 
 ## Cadence and gaps
 
@@ -157,14 +158,14 @@ no reading that is much longer than the cadence. The chart breaks its line at a 
   threshold stays on the same side.
 - `gap_after[i]` is true when a stored interval between kept point `i` and kept point
   `i + 1` is greater than four times `median_interval_hours`.
-- `gap_after[i]` is also true when an unavailable observation of the series lies between
-  kept points `i` and `i + 1`.
+- `gap_after[i]` is also true when an eligible unavailable observation of the series
+  lies between kept points `i` and `i + 1`.
 - `gap_after` is false at the last kept point.
 - `gap_reasons` aligns with `times` and is null exactly where `gap_after` is false. Its
   values are `cadence` and `source_unavailable`. When both apply, the reason is
   `source_unavailable`.
-- `terminal_gap_reason` is `source_unavailable` when an unavailable observation follows
-  the last kept point, else null.
+- `terminal_gap_reason` is `source_unavailable` when an eligible unavailable observation
+  follows the last kept point, else null.
 - `RunComparisonSeries` carries `median_interval_hours` and `gap_after`, without the
   reasons.
 
@@ -206,10 +207,10 @@ A source can report an observation without a usable value: an empty cell, the te
   every point is finite. See [Channel rows](measurement-rw.md#channel-rows).
 - Plots and retained reads mark a point unavailable from its channel value condition.
   An unavailable point is not plottable.
-- An unavailable observation inside the requested hours breaks the line, whatever its
-  quality. One outside the requested hours changes nothing.
-- Example: the read asks for `quality=suspect`, and a `good` unavailable observation lies
-  between two `suspect` points. The response breaks the line there.
+- An eligible unavailable observation inside the requested hours breaks the line,
+  whatever its quality. See [Cadence and gaps](#cadence-and-gaps).
+- If the read asks for `quality=suspect` and an eligible `good` unavailable observation
+  lies between two `suspect` points, the response breaks the line there.
 - The counts of a series include only points of the selected qualities.
 - The tidy CSV reader skips blanks and missing markers such as `NaN`. It refuses
   infinity and numeric overflow.
