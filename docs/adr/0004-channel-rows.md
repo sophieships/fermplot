@@ -19,7 +19,8 @@ channels. No plot, export or calculation selects readings by their value.
   channel row. A channel with more than about 100,000 readings uses several rows.
 - The channel row holds three lists of equal length. They give, for each reading, its
   elapsed time, its value in the standard unit of the metric, and its row in the file.
-  The lists hold numbers only.
+  The [channel row contract](../contracts/measurement-rw.md#channel-rows) defines the
+  value entries.
 - The channel row also holds the quality and the value condition of each reading. It
   leaves each of the two empty when every reading is `good` or `finite`.
 - Each chunk stores the channel's metric and unit references and its unit evidence.
