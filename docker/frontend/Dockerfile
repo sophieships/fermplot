@@ -3,7 +3,7 @@
 # segfaulted under Turbopack in portfolio-platform (#440).
 
 # Pinned by digest (Bun 1.3.14): a floating tag adopts releases silently.
-FROM oven/bun:1@sha256:e10577f0db68676a7024391c6e5cb4b879ebd17188ab750cf10024a6d700e5c4 AS bun-src
+FROM oven/bun:1@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS bun-src
 
 FROM node:24-bookworm-slim AS base
 WORKDIR /app

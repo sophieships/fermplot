@@ -253,7 +253,7 @@ def design_units(variant: Variant) -> tuple[DesignUnit, ...]:
                 **{name: _level(unit.planned[name]) for name in FACTORS},
                 UNUSED_FACTOR: unused[unit.label],
             },
-            declared=unit.replicate_kind == "biological",
+            declared=unit.replicate_kind == "independent",
             kind=type_label(run),
             normal=unit.anomaly_profile == "normal",
         )
@@ -264,7 +264,7 @@ def design_units(variant: Variant) -> tuple[DesignUnit, ...]:
 def study_units(
     units: Sequence[DesignUnit], factors: Sequence[str], values: Mapping[str, float | None]
 ) -> list[StudyUnit]:
-    """The fit's units, one value each, built as the study read builds biological units."""
+    """The fit's units, one value each, built as the study read builds independent units."""
     return [
         StudyUnit(
             unit.label,

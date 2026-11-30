@@ -1,12 +1,10 @@
 """Coherent bounded study selections and formula-safe typed planning CSV."""
 
 import io
-import json
 from collections import Counter
 from uuid import UUID
 
 from fastapi import HTTPException
-from pydantic import TypeAdapter
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -26,8 +24,8 @@ from app.schemas.experiment_export import (
     MatrixCompletionSource,
 )
 from app.schemas.experiment_lifecycle import (
-    CompletionResponseManifest,
     CompletionUnavailableManifest,
+    read_completion_manifest,
 )
 from app.schemas.prepared_study import PreparedGroupCount, PreparedSelection, PreparedStudy
 from app.services.csv_safety import SafeCsvWriter
@@ -377,9 +375,7 @@ def export_response_matrix(
         )
         if snapshot is None:
             raise workspace_not_found()
-        frozen = TypeAdapter(CompletionResponseManifest).validate_json(
-            json.dumps(snapshot.response_manifest)
-        )
+        frozen = read_completion_manifest(snapshot.response_manifest)
         if isinstance(frozen, CompletionUnavailableManifest):
             raise HTTPException(409, detail={"code": "completion_responses_unavailable"})
         matrix = select_frozen_matrix(frozen.matrix, selection)

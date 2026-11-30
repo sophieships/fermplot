@@ -461,7 +461,7 @@ def _summary_fixture():
         run_id = uuid4()
         unit = PreparedUnit(
             id=uuid4(), label=None, position=1, sample_role=role, design_role="factorial",
-            block_label=block, replicate_group="declared group", replicate_kind="technical",
+            block_label=block, replicate_group="declared group", replicate_kind="grouped",
             placement=None,
         )
         run_cell = cell.model_copy(update={
@@ -607,7 +607,7 @@ def test_summary_preserves_blocks_roles_and_complete_dense_ranks_before_paging()
     assert page.blocks == summary.blocks and page.eligible_count == 7
     assert page.members == summary.members[3:5]
     assert full.totals.unexecuted_units == 3
-    assert {run.replicate_kind for run in full.runs} == {"technical"}
+    assert {run.replicate_kind for run in full.runs} == {"grouped"}
 
 
 def test_summary_marks_ties_across_the_member_page_boundary():
@@ -1039,7 +1039,7 @@ def _table_study(count=60, **controls):
         membership="home", reference_label=None, reference_removed_at=None,
         unit=PreparedUnit(id=UUID(int=2000 + index), label=None, position=index,
                           sample_role="treatment", design_role="factorial", block_label="A",
-                          replicate_group=None, replicate_kind="biological", placement=None,
+                          replicate_group=None, replicate_kind="independent", placement=None,
                           conditions=[condition]),
         cells=[cell.model_copy(update={"scalar": cell.scalar.model_copy(update={"value": float(index)})})],
     ) for index, condition in enumerate(conditions)]

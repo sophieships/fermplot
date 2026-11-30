@@ -14,6 +14,7 @@ from scripts.intake_public_set import (
     Sample,
     SheetPlan,
     fetch,
+    plain_parser,
     read_ledger,
     read_sheets,
     workbook_reader,
@@ -67,6 +68,12 @@ def test_a_ledger_name_outside_the_download_directory_is_rejected(tmp_path: Path
 
     with pytest.raises(ValueError, match="leaves the download directory"):
         read_ledger(ledger)
+
+
+def test_the_plain_reader_reports_the_number_of_readings(write_csv) -> None:
+    path = write_csv("Time (h),pH,DO (%)\n0,7.10,\n1,NA,40.0\n2\n")
+
+    assert plain_parser(Path(path)) == "2 records"
 
 
 def test_every_ledger_workbook_sheet_has_a_committed_profile_or_a_reason() -> None:
