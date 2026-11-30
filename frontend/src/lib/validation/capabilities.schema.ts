@@ -6,12 +6,7 @@ import {
   DelegatedScopeSchema,
 } from './delegated-credentials.schema';
 
-export type CapabilityName =
-  | 'planning'
-  | 'responses'
-  | 'artifacts'
-  | 'reports'
-  | 'agent_access';
+export type CapabilityName = 'planning' | 'responses' | 'artifacts' | 'reports' | 'agent_access';
 
 const CapabilityStateSchema = z.object({
   enabled: z.boolean(),
@@ -33,14 +28,13 @@ export const SessionCapabilitiesSchema = z.object({
   schema_digest: z.string().regex(/^[0-9a-f]{64}$/),
   workspace_id: UuidSchema.nullable(),
   context_required: z.boolean(),
-  capabilities: z
-    .object({
-      planning: CapabilityStateSchema,
-      responses: CapabilityStateSchema,
-      artifacts: CapabilityStateSchema,
-      reports: CapabilityStateSchema,
-      agent_access: CapabilityStateSchema,
-    }),
+  capabilities: z.object({
+    planning: CapabilityStateSchema,
+    responses: CapabilityStateSchema,
+    artifacts: CapabilityStateSchema,
+    reports: CapabilityStateSchema,
+    agent_access: CapabilityStateSchema,
+  }),
   limits: z.record(z.string(), CountSchema),
   delegated: DelegatedAuthoritySchema.nullable(),
 });

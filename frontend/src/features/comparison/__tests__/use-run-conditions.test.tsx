@@ -3,9 +3,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createTestQueryClient, testQueryWrapper } from '@/__tests__/query-client';
 
-vi.mock('@/lib/api/endpoints/experiment-design', () => ({
-  experimentDesignAPI: { units: vi.fn(), conditions: vi.fn(), catalogUnits: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-design')>);
+vi.mock(
+  '@/lib/api/endpoints/experiment-design',
+  () =>
+    ({
+      experimentDesignAPI: { units: vi.fn(), conditions: vi.fn(), catalogUnits: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-design')>
+);
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'workspace-1' }),

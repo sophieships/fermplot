@@ -95,9 +95,7 @@ export function requestPollInterval(
 ): number | false {
   if (status === 'error') return isAccessRefusal(error) ? false : JOB_POLL_MS;
   if (status !== 'success') return false;
-  return (items ?? []).some(isOpenRequest)
-    ? JOB_POLL_MS
-    : false;
+  return (items ?? []).some(isOpenRequest) ? JOB_POLL_MS : false;
 }
 
 /**

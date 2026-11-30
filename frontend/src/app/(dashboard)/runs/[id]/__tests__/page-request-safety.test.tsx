@@ -1,14 +1,14 @@
-import userEvent from '@testing-library/user-event';
 import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { RunStatus } from '@/lib/run-status';
-import { APIError } from '@/lib/api/errors';
-import type { RequestConfig } from '@/lib/api/types';
-import type { RunDetail, RunEventsResponse } from '@/lib/api/endpoints/runs';
-import RunDetailPage from '../page';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
 import { openRun, renderPage } from '@/__tests__/run-detail-page';
+import type { RunDetail, RunEventsResponse } from '@/lib/api/endpoints/runs';
+import { APIError } from '@/lib/api/errors';
+import type { RequestConfig } from '@/lib/api/types';
+import { RunStatus } from '@/lib/run-status';
+import RunDetailPage from '../page';
 
 const state = vi.hoisted(() => ({
   get: vi.fn(),
@@ -18,23 +18,31 @@ const state = vi.hoisted(() => ({
 
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
-vi.mock('@/lib/api/endpoints/runs', () => ({
-  runsAPI: {
-    get: state.get,
-    getConditional: vi.fn(async (id: string, _etag?: string, config?: RequestConfig) => ({
-      notModified: false as const,
-      data: await state.get(id, config),
-      etag: null,
-    })),
-    getEvents: state.getEvents,
-  },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
+vi.mock(
+  '@/lib/api/endpoints/runs',
+  () =>
+    ({
+      runsAPI: {
+        get: state.get,
+        getConditional: vi.fn(async (id: string, _etag?: string, config?: RequestConfig) => ({
+          notModified: false as const,
+          data: await state.get(id, config),
+          etag: null,
+        })),
+        getEvents: state.getEvents,
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
+);
 
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
-vi.mock('@/lib/api/endpoints/analysis', () => ({
-  analysisAPI: { list: state.listAnalysisRuns },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/analysis')>);
+vi.mock(
+  '@/lib/api/endpoints/analysis',
+  () =>
+    ({
+      analysisAPI: { list: state.listAnalysisRuns },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/analysis')>
+);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'principal:workspace', principal: null }),
 }));

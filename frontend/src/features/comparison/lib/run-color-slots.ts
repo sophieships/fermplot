@@ -1,8 +1,5 @@
 import { SERIES_LINE_DASHES } from '@/components/charts/metric-panel-option';
-import {
-  compareLevelOrder,
-  type LevelOrder,
-} from '@/features/experiments/lib/summary-plot-option';
+import { compareLevelOrder, type LevelOrder } from '@/features/experiments/lib/summary-plot-option';
 import { CHART_SLOT_COUNT } from '@/lib/chart-theme';
 
 // A run's slot holds still across the overlay, the panels, the legend and the table:

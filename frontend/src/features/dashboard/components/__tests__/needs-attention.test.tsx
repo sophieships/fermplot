@@ -3,7 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IngestionJobListItem } from '@/lib/validation/ingestion.schema';
 import { NeedsAttention } from '../needs-attention';
 
-function failedJob(id: string, overrides: Partial<IngestionJobListItem> = {}): IngestionJobListItem {
+function failedJob(
+  id: string,
+  overrides: Partial<IngestionJobListItem> = {}
+): IngestionJobListItem {
   return {
     id,
     data_source_id: `ds-${id}`,
@@ -71,10 +74,11 @@ describe('NeedsAttention', () => {
 
     const section = screen.getByRole('heading', { name: /Failed ingestions/ }).closest('section');
     if (!section) throw new Error('no failed-ingestion section');
-    expect(within(section).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
-      'a.csvRun a',
-      'Fed-batch B',
-    ]);
+    expect(
+      within(section)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent)
+    ).toEqual(['a.csvRun a', 'Fed-batch B']);
     expect(within(section).getByRole('link', { name: '5 more' })).toHaveAttribute(
       'href',
       '/data-library'

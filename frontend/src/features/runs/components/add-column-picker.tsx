@@ -3,6 +3,7 @@
 import { IconColumns, IconFlask, IconWaveSine } from '@tabler/icons-react';
 import { useState } from 'react';
 import { MetricSearchList } from '@/components/metric-picker';
+import { PickerList } from '@/components/picker-list';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { formatUnitSymbol, metricNameWithoutUnit } from '@/lib/units';
 import type { MetricListItem } from '@/lib/validation/metrics.schema';
@@ -13,7 +14,6 @@ import {
 import { MAX_SUMMARY_COLUMNS } from '@/lib/validation/runs.schema';
 import { AGGREGATION_LABEL, type MetricColumn, metricColumnKey } from '../lib/metric-columns';
 import { groupMetricsByCategory, type PlottableMetric } from '../lib/plottable-metrics';
-import { PickerList } from '@/components/picker-list';
 
 function typeIcon(metric: PlottableMetric) {
   if (metric.category === 'offline_assay') return IconFlask;

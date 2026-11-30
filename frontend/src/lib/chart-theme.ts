@@ -153,14 +153,20 @@ export function withAlpha(color: string, alpha: number): string {
   const hex = /^#([0-9a-f]{3,8})$/i.exec(color.trim());
   if (hex) {
     const digits = hex[1];
-    const expand = digits.length <= 4 ? (i: number) => digits[i].repeat(2) : (i: number) => digits.slice(i * 2, i * 2 + 2);
+    const expand =
+      digits.length <= 4
+        ? (i: number) => digits[i].repeat(2)
+        : (i: number) => digits.slice(i * 2, i * 2 + 2);
     const [r, g, b] = [0, 1, 2].map((i) => Number.parseInt(expand(i), 16));
     return `rgba(${r}, ${g}, ${b}, ${alpha})`;
   }
 
   const rgb = /^rgba?\(([^)]+)\)$/i.exec(color.trim());
   if (rgb) {
-    const [r, g, b] = rgb[1].split(/[\s,/]+/).filter(Boolean).slice(0, 3);
+    const [r, g, b] = rgb[1]
+      .split(/[\s,/]+/)
+      .filter(Boolean)
+      .slice(0, 3);
     if (r !== undefined && g !== undefined && b !== undefined) {
       return `rgba(${r}, ${g}, ${b}, ${alpha})`;
     }

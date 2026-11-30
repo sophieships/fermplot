@@ -1,8 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-
-import { useRunsFilters } from '../use-runs-filters';
 import { navigation } from '@/__tests__/navigation-mock';
+import { useRunsFilters } from '../use-runs-filters';
 
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
@@ -40,17 +39,16 @@ describe('useRunsFilters facet passthrough', () => {
     });
   });
 
-  it.each([
-    'organism',
-    'product',
-    'campaign',
-  ])('counts a lone %s param as an active filter', (param) => {
-    navigation.search = `${param}=Something`;
+  it.each(['organism', 'product', 'campaign'])(
+    'counts a lone %s param as an active filter',
+    (param) => {
+      navigation.search = `${param}=Something`;
 
-    const { result } = renderHook(() => useRunsFilters());
+      const { result } = renderHook(() => useRunsFilters());
 
-    expect(result.current.hasActiveFilters).toBe(true);
-  });
+      expect(result.current.hasActiveFilters).toBe(true);
+    }
+  );
 
   it('writes the facet params back to the URL and clears them', async () => {
     vi.useFakeTimers();
@@ -96,18 +94,17 @@ describe('useRunsFilters facet passthrough', () => {
     expect(navigation.replace).toHaveBeenLastCalledWith('/runs');
   });
 
-  it.each([
-    'not-a-uuid',
-    'ffffffff-1111-4222-8333',
-    '',
-  ])('ignores the malformed experiment_id %o', (value) => {
-    navigation.search = `experiment_id=${value}`;
+  it.each(['not-a-uuid', 'ffffffff-1111-4222-8333', ''])(
+    'ignores the malformed experiment_id %o',
+    (value) => {
+      navigation.search = `experiment_id=${value}`;
 
-    const { result } = renderHook(() => useRunsFilters());
+      const { result } = renderHook(() => useRunsFilters());
 
-    expect(result.current.filters.experimentId).toBe('');
-    expect(result.current.hasActiveFilters).toBe(false);
-  });
+      expect(result.current.filters.experimentId).toBe('');
+      expect(result.current.hasActiveFilters).toBe(false);
+    }
+  );
 
   it('re-reads the filters when the URL changes underneath a mounted view', () => {
     const { result, rerender } = renderHook(() => useRunsFilters());

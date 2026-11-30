@@ -1,16 +1,16 @@
-import { createTestQueryClient } from '@/__tests__/query-client';
 import type { QueryClient } from '@tanstack/react-query';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { RunStatus } from '@/lib/run-status';
-import { APIError } from '@/lib/api/errors';
-import type { RequestConfig } from '@/lib/api/types';
-import type { RunDetail, RunReceipt } from '@/lib/api/endpoints/runs';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
+import { createTestQueryClient } from '@/__tests__/query-client';
 import { openRun, renderPage } from '@/__tests__/run-detail-page';
 import { toast } from '@/__tests__/toast-mock';
+import type { RunDetail, RunReceipt } from '@/lib/api/endpoints/runs';
+import { APIError } from '@/lib/api/errors';
+import type { RequestConfig } from '@/lib/api/types';
+import { RunStatus } from '@/lib/run-status';
 
 const runId = 'run-a';
 
@@ -25,24 +25,32 @@ const state = vi.hoisted(() => ({
 
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
-vi.mock('@/lib/api/endpoints/runs', () => ({
-  runsAPI: {
-    get: state.get,
-    getConditional: vi.fn(async (id: string, _etag?: string, config?: RequestConfig) => ({
-      notModified: false as const,
-      data: await state.get(id, config),
-      etag: null,
-    })),
-    getEvents: state.getEvents,
-    update: state.update,
-    archive: state.archive,
-  },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
-vi.mock('@/lib/api/endpoints/analysis', () => ({
-  analysisAPI: {
-    list: state.listAnalysisRuns,
-  },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/analysis')>);
+vi.mock(
+  '@/lib/api/endpoints/runs',
+  () =>
+    ({
+      runsAPI: {
+        get: state.get,
+        getConditional: vi.fn(async (id: string, _etag?: string, config?: RequestConfig) => ({
+          notModified: false as const,
+          data: await state.get(id, config),
+          etag: null,
+        })),
+        getEvents: state.getEvents,
+        update: state.update,
+        archive: state.archive,
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
+);
+vi.mock(
+  '@/lib/api/endpoints/analysis',
+  () =>
+    ({
+      analysisAPI: {
+        list: state.listAnalysisRuns,
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/analysis')>
+);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
     scopeKey: 'principal:workspace',
@@ -129,7 +137,6 @@ beforeEach(() => {
   state.listAnalysisRuns.mockResolvedValue({ analysis_runs: [], total: 0, has_more: false });
 });
 
-
 describe('rename from run detail', () => {
   it('submits the trimmed body and shows the new title', async () => {
     state.update.mockImplementation(applyUpdate);
@@ -161,9 +168,7 @@ describe('rename from run detail', () => {
     await user.click(await screen.findByRole('menuitem', { name: 'Rename run' }));
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    await waitFor(() =>
-      expect(client.getQueryState(experimentRunsKey)?.isInvalidated).toBe(true)
-    );
+    await waitFor(() => expect(client.getQueryState(experimentRunsKey)?.isInvalidated).toBe(true));
     expect(client.getQueryState(otherWorkspaceRunsKey)?.isInvalidated).toBe(false);
   });
 
@@ -239,7 +244,11 @@ describe('archive from run detail', () => {
     await user.click(screen.getByRole('button', { name: 'Archive run' }));
 
     await waitFor(() =>
-      expect(state.archive).toHaveBeenCalledWith(runId, expect.stringMatching(/^ui-/), 'Superseded by the _1004 re-run')
+      expect(state.archive).toHaveBeenCalledWith(
+        runId,
+        expect.stringMatching(/^ui-/),
+        'Superseded by the _1004 re-run'
+      )
     );
     expect(navigation.push).toHaveBeenCalledWith('/runs');
   });
@@ -388,9 +397,7 @@ describe('restore banner', () => {
     await screen.findByTestId('run-archived-banner');
     await user.click(screen.getByRole('button', { name: 'Restore' }));
 
-    await waitFor(() =>
-      expect(client.getQueryState(experimentRunsKey)?.isInvalidated).toBe(true)
-    );
+    await waitFor(() => expect(client.getQueryState(experimentRunsKey)?.isInvalidated).toBe(true));
   });
 });
 

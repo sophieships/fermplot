@@ -57,8 +57,7 @@ export function nearestTemporalObservation<T>(
   if (toleranceHours > 0 && observationHours !== null) {
     const previous = observations[observationIndex - 1];
     const next = observations[observationIndex + 1];
-    const previousInterval =
-      previous === undefined ? null : observationHours - hoursOf(previous);
+    const previousInterval = previous === undefined ? null : observationHours - hoursOf(previous);
     const nextInterval = next === undefined ? null : hoursOf(next) - observationHours;
     // The first and last observations have one neighbour, so one interval is the
     // whole local cadence there; treating the missing side as zero blanked the

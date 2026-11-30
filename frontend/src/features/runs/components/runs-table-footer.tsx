@@ -39,8 +39,7 @@ export function RunsTableFooter({
             <Figure>
               {rangeStart}–{rangeEnd}
             </Figure>{' '}
-            of <Figure>{formatCount(filteredTotal)}</Figure>{' '}
-            {filtered ? 'filtered runs' : 'runs'}
+            of <Figure>{formatCount(filteredTotal)}</Figure> {filtered ? 'filtered runs' : 'runs'}
             {filtered ? (
               <>
                 {' · '}

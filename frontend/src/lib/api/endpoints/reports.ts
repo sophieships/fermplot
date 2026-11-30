@@ -9,9 +9,9 @@ import {
   type ReportPublishRequest,
   ReportPublishRequestSchema,
 } from '@/lib/validation/reports.schema';
-import { ValidationError } from '../errors';
 import { checked } from '../checked';
 import { apiClient } from '../client';
+import { ValidationError } from '../errors';
 import type { RequestConfig } from '../types';
 
 type PublicationListParams = { limit?: number; cursor?: string; board_id?: string };

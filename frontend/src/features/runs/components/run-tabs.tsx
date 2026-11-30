@@ -11,8 +11,8 @@ import { MappingReviewPanel } from '@/features/runs/components/mapping-review-pa
 import { OverviewTab } from '@/features/runs/components/overview-tab';
 import { useRunTabCounts } from '@/features/runs/hooks/use-run-tab-counts';
 import { parseRunTab, type RunTab } from '@/features/runs/lib/run-detail-tabs';
-import type { DataRevision } from '@/lib/validation/common.schema';
 import type { RunDetail, RunEventSummary } from '@/lib/api/endpoints/runs';
+import type { DataRevision } from '@/lib/validation/common.schema';
 
 // The rail (`border-b`) lives on the list, inside the scroll container, not on the
 // container itself. `overflow-x: auto` on the wrapper forces `overflow-y` to `auto` as well

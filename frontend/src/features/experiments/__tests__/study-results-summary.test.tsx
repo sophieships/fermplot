@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
@@ -8,30 +9,45 @@ import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses
 import { studyResultsAPI } from '@/lib/api/endpoints/study-results';
 import { StudyResults } from '../components/study-results';
 import { experiment, ids, preparedResponse, study, summary } from './study-results-fixtures';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 vi.mock('echarts-for-react/lib/core', () => ({
   default: () => <div data-testid="summary-chart" />,
 }));
 
-vi.mock('@/lib/api/endpoints/study-results', () => ({
-  studyResultsAPI: { matrix: vi.fn(), summary: vi.fn(), exportMatrix: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/study-results')>);
-vi.mock('@/lib/api/endpoints/experiment-responses', () => ({
-  experimentResponsesAPI: {
-    list: vi.fn(),
-    jobs: vi.fn(),
-    job: vi.fn(),
-    cancelJob: vi.fn(),
-    recompute: vi.fn(),
-  },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-responses')>);
-vi.mock('@/lib/api/endpoints/experiment-actions', () => ({
-  experimentActionsAPI: { references: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-actions')>);
-vi.mock('@/lib/api/endpoints/experiment-design', () => ({
-  experimentDesignAPI: { factors: vi.fn(), catalogUnits: vi.fn().mockResolvedValue([]) },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-design')>);
+vi.mock(
+  '@/lib/api/endpoints/study-results',
+  () =>
+    ({
+      studyResultsAPI: { matrix: vi.fn(), summary: vi.fn(), exportMatrix: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/study-results')>
+);
+vi.mock(
+  '@/lib/api/endpoints/experiment-responses',
+  () =>
+    ({
+      experimentResponsesAPI: {
+        list: vi.fn(),
+        jobs: vi.fn(),
+        job: vi.fn(),
+        cancelJob: vi.fn(),
+        recompute: vi.fn(),
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-responses')>
+);
+vi.mock(
+  '@/lib/api/endpoints/experiment-actions',
+  () =>
+    ({
+      experimentActionsAPI: { references: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-actions')>
+);
+vi.mock(
+  '@/lib/api/endpoints/experiment-design',
+  () =>
+    ({
+      experimentDesignAPI: { factors: vi.fn(), catalogUnits: vi.fn().mockResolvedValue([]) },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-design')>
+);
 vi.mock('@/hooks/use-session-capabilities', () => ({
   useSessionCapabilities: () => ({
     can: () => true,

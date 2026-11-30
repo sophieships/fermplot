@@ -95,7 +95,11 @@ const ChannelCandidatesSchema = z.object({
   channel: z.string(),
   column_position: CountSchema,
   candidates: z.array(
-    z.object({ metric: MetricRefSchema, score: z.number(), canonical_unit: UnitRefSchema.nullable() })
+    z.object({
+      metric: MetricRefSchema,
+      score: z.number(),
+      canonical_unit: UnitRefSchema.nullable(),
+    })
   ),
 });
 
@@ -127,7 +131,9 @@ const SeriesSchema = z.object({
   record_count: CountSchema,
   first: ReadingSchema,
   last: ReadingSchema,
-  binding: z.object({ metric: MetricRefSchema.nullable(), unit: UnitRefSchema.nullable() }).nullable(),
+  binding: z
+    .object({ metric: MetricRefSchema.nullable(), unit: UnitRefSchema.nullable() })
+    .nullable(),
   withheld: z.string().min(1).nullable(),
   ignore_reason: IgnoreReasonSchema.nullable(),
 });

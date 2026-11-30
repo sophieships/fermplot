@@ -2,15 +2,15 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
-import { runsAPI, type RunDetail } from '@/lib/api/endpoints/runs';
-import { isAPIError } from '@/lib/api/errors';
-import { getApiErrorMessage } from '@/lib/error-utils';
 import { runKeys } from '@/features/runs/lib/query-keys';
 import {
   isNewerDataRevision,
   parseRunDataRevisionMessage,
   RUN_DATA_REVISION_CHANNEL,
 } from '@/features/runs/lib/run-data-revision-sync';
+import { type RunDetail, runsAPI } from '@/lib/api/endpoints/runs';
+import { isAPIError } from '@/lib/api/errors';
+import { getApiErrorMessage } from '@/lib/error-utils';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 
@@ -122,7 +122,10 @@ export function useRunDetail(runId: string): UseRunDetailResult {
     run: query.data?.run ?? null,
     loading: query.isPending,
     notFound: isAPIError(failure) && failure.status === 404,
-    error: failure && !(isAPIError(failure) && failure.status === 404) ? getApiErrorMessage(failure) : null,
+    error:
+      failure && !(isAPIError(failure) && failure.status === 404)
+        ? getApiErrorMessage(failure)
+        : null,
     reload: () => void query.refetch(),
     refreshData,
   };

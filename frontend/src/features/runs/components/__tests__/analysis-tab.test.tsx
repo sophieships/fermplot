@@ -1,23 +1,28 @@
-import { createTestQueryClient } from '@/__tests__/query-client';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { type RenderResult, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { createTestQueryClient } from '@/__tests__/query-client';
 import { APIError } from '@/lib/api/errors';
-import {
-  fixtureSuggestedGrowth,
-  SUGGESTION_RUN_ID as runId,
-} from './growth-suggestion-fixtures';
 import type { AnalysisRunListItem } from '@/lib/validation/analysis.schema';
 import { AnalysisTab } from '../analysis-tab';
+import { fixtureSuggestedGrowth, SUGGESTION_RUN_ID as runId } from './growth-suggestion-fixtures';
 
-vi.mock('@/lib/api/endpoints/analysis', () => ({
-  analysisAPI: { list: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/analysis')>);
-vi.mock('@/lib/api/endpoints/runs', () => ({
-  runsAPI: { growthSuggestion: vi.fn(), getData: vi.fn(() => new Promise<never>(() => {})) },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
+vi.mock(
+  '@/lib/api/endpoints/analysis',
+  () =>
+    ({
+      analysisAPI: { list: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/analysis')>
+);
+vi.mock(
+  '@/lib/api/endpoints/runs',
+  () =>
+    ({
+      runsAPI: { growthSuggestion: vi.fn(), getData: vi.fn(() => new Promise<never>(() => {})) },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
+);
 vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
 
 const { analysisAPI } = await import('@/lib/api/endpoints/analysis');
@@ -87,8 +92,17 @@ describe('AnalysisTab', () => {
   it('lists each analysis run with its kind and quality filter', async () => {
     listRuns.mockResolvedValue(
       runsResponse([
-        analysisRun({ id: 'scalar-1', analysis_type: 'scientific_scalar', method_version: 'max:v1', quality_filter: ['good'] }),
-        analysisRun({ id: 'scalar-2', analysis_type: 'scientific_scalar', method_version: 'last:v1' }),
+        analysisRun({
+          id: 'scalar-1',
+          analysis_type: 'scientific_scalar',
+          method_version: 'max:v1',
+          quality_filter: ['good'],
+        }),
+        analysisRun({
+          id: 'scalar-2',
+          analysis_type: 'scientific_scalar',
+          method_version: 'last:v1',
+        }),
       ])
     );
     renderTab();

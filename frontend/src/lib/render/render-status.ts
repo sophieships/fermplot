@@ -1,6 +1,6 @@
-import type { RenderStatus } from './artifact-rendering';
 import { QUALITY_META } from '@/lib/status';
 import type { Quality } from '@/lib/validation/common.schema';
+import type { RenderStatus } from './artifact-rendering';
 
 export function neutralStatus(label: string, detail: string | null = null): RenderStatus {
   return { tone: 'neutral', label, glyph: '•', detail };

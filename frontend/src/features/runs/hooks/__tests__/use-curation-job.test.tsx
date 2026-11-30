@@ -2,12 +2,18 @@ import { notifyManager, QueryClient, QueryClientProvider } from '@tanstack/react
 import { act, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { APIError } from '@/lib/api/errors';
 import { useCurationJob } from '../use-curation-job';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const mocks = vi.hoisted(() => ({ get: vi.fn() }));
-vi.mock('@/lib/api/endpoints/ingestions', () => ({ ingestionsAPI: { get: mocks.get } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/ingestions')>);
+vi.mock(
+  '@/lib/api/endpoints/ingestions',
+  () =>
+    ({ ingestionsAPI: { get: mocks.get } }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/ingestions')
+    >
+);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'user:workspace-a' }),
 }));

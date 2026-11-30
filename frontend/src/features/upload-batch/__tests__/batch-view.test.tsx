@@ -184,9 +184,7 @@ describe('BatchView planning', () => {
     open(['F1_a.csv']);
     const csv = new File(['file name,run\nF1_a.csv,\n'], 'map.csv', { type: 'text/csv' });
     fireEvent.change(await screen.findByLabelText('Fill from CSV'), { target: { files: [csv] } });
-    expect(
-      await screen.findByText('Row 2 of the CSV needs a file name and a run.')
-    ).toBeVisible();
+    expect(await screen.findByText('Row 2 of the CSV needs a file name and a run.')).toBeVisible();
   });
 
   it('says why a template cannot fill', async () => {

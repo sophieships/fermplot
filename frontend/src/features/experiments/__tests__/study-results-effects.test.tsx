@@ -1,28 +1,52 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
 import { studyResultsAPI } from '@/lib/api/endpoints/study-results';
-import { type StudyEffectsRead, StudyEffectsReadSchema } from '@/lib/validation/study-effects.schema';
-import { StudyResults } from '../components/study-results';
 import { effectsPayload } from '@/lib/validation/__tests__/study-effects-fixtures';
+import {
+  type StudyEffectsRead,
+  StudyEffectsReadSchema,
+} from '@/lib/validation/study-effects.schema';
+import { StudyResults } from '../components/study-results';
 import { experiment, ids, study } from './study-results-fixtures';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
-vi.mock('@/lib/api/endpoints/study-results', () => ({
-  studyResultsAPI: { matrix: vi.fn(), summary: vi.fn(), effects: vi.fn(), exportMatrix: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/study-results')>);
-vi.mock('@/lib/api/endpoints/experiment-responses', () => ({
-  experimentResponsesAPI: { list: vi.fn(), jobs: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-responses')>);
-vi.mock('@/lib/api/endpoints/experiment-actions', () => ({
-  experimentActionsAPI: { references: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-actions')>);
-vi.mock('@/lib/api/endpoints/experiment-design', () => ({
-  experimentDesignAPI: { factors: vi.fn(), catalogUnits: vi.fn().mockResolvedValue([]) },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-design')>);
+vi.mock(
+  '@/lib/api/endpoints/study-results',
+  () =>
+    ({
+      studyResultsAPI: {
+        matrix: vi.fn(),
+        summary: vi.fn(),
+        effects: vi.fn(),
+        exportMatrix: vi.fn(),
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/study-results')>
+);
+vi.mock(
+  '@/lib/api/endpoints/experiment-responses',
+  () =>
+    ({
+      experimentResponsesAPI: { list: vi.fn(), jobs: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-responses')>
+);
+vi.mock(
+  '@/lib/api/endpoints/experiment-actions',
+  () =>
+    ({
+      experimentActionsAPI: { references: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-actions')>
+);
+vi.mock(
+  '@/lib/api/endpoints/experiment-design',
+  () =>
+    ({
+      experimentDesignAPI: { factors: vi.fn(), catalogUnits: vi.fn().mockResolvedValue([]) },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-design')>
+);
 vi.mock('@/hooks/use-session-capabilities', () => ({
   useSessionCapabilities: () => ({
     can: () => false,
@@ -88,12 +112,16 @@ describe('Study effects', () => {
     expect(row(effects, 'Block')).toHaveTextContent(
       'B2 vs B1-0.25 g/L-0.5081 g/L to 0.008088 g/L0.361 g/LNot resolved by this design'
     );
-    expect(row(effects, 'Temperature')).toHaveTextContent('37 vs 300.375 g/L0.1169 g/L to 0.6331 g/L');
+    expect(row(effects, 'Temperature')).toHaveTextContent(
+      '37 vs 300.375 g/L0.1169 g/L to 0.6331 g/L'
+    );
     expect(row(effects, 'IPTG')).toHaveTextContent('Resolved');
 
     expect(panel).toHaveTextContent('Raw scale');
     expect(panel).toHaveTextContent('Runs not in the model: 1 blank, 3 validation');
-    expect(panel).toHaveTextContent('Residual standard deviation 0.2345 on 11 df · 16 independent values from 16 runs used');
+    expect(panel).toHaveTextContent(
+      'Residual standard deviation 0.2345 on 11 df · 16 independent values from 16 runs used'
+    );
     expect(panel).toHaveTextContent('Left out for no value: Flask 17');
     expect(panel).toHaveTextContent('Largest standardized residual: Flask 15 (-1.8)');
     expect(screen.getByRole('tabpanel')).not.toHaveTextContent(/significan/i);
@@ -102,21 +130,24 @@ describe('Study effects', () => {
   it.each([
     [2, '15 independent values from 16 runs used'],
     [1, '15 independent values from 15 runs used'],
-  ])('counts runs used when a grouped unit has %i contributing values', async (valueCount, expected) => {
-    const effects = read();
-    const responses = effects.responses.map((response) => {
-      if (response.outcome !== 'fitted' || response.fit.scale !== 'raw') return response;
-      const [first, second, ...rest] = response.fit.units;
-      const grouped = {
-        ...first,
-        run_ids: [...first.run_ids, ...second.run_ids],
-        value_count: valueCount,
-      };
-      return { ...response, fit: { ...response.fit, units: [grouped, ...rest] } };
-    });
-    const panel = await openEffects({ ...effects, responses });
-    expect(panel).toHaveTextContent(expected);
-  });
+  ])(
+    'counts runs used when a grouped unit has %i contributing values',
+    async (valueCount, expected) => {
+      const effects = read();
+      const responses = effects.responses.map((response) => {
+        if (response.outcome !== 'fitted' || response.fit.scale !== 'raw') return response;
+        const [first, second, ...rest] = response.fit.units;
+        const grouped = {
+          ...first,
+          run_ids: [...first.run_ids, ...second.run_ids],
+          value_count: valueCount,
+        };
+        return { ...response, fit: { ...response.fit, units: [grouped, ...rest] } };
+      });
+      const panel = await openEffects({ ...effects, responses });
+      expect(panel).toHaveTextContent(expected);
+    }
+  );
 
   it('shows log-scale effects as ratios', async () => {
     await openEffects();

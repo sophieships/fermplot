@@ -4,22 +4,22 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { experimentMembershipAPI } from '@/lib/api/endpoints/experiment-membership';
 import { experimentEtag } from '@/lib/api/entity-tag';
+import { countLabel } from '@/lib/count-label';
 import type { ExecutionBindingBatch } from '@/lib/validation/experiment-membership.schema';
 import type { Experiment } from '@/lib/validation/experiments.schema';
-import { countLabel } from '@/lib/count-label';
-import { readMembershipReview, type MembershipReview } from '../hooks/use-binding-reads';
+import { type MembershipReview, readMembershipReview } from '../hooks/use-binding-reads';
 import { useStudyCommand } from '../hooks/use-study-command';
 import {
   BINDING_LIMIT,
+  type BindingDraft,
   bindingDraft,
   prepareBindings,
   runBindingLabel,
-  type BindingDraft,
 } from '../lib/binding-drafts';
 import { DESIGN_PAGE_SIZE, plannedUnitLabel } from '../lib/design-utils';
-import { BindingRunSelection, BindingUnitSelection } from './binding-selection';
 import { BindingNewUnitFields } from './binding-new-unit-fields';
 import { BindingReview } from './binding-review';
+import { BindingRunSelection, BindingUnitSelection } from './binding-selection';
 import { DesignCommandFeedback, DesignPageNav } from './design-controls';
 
 export function ExperimentRunBinding({

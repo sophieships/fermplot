@@ -266,8 +266,16 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
         </Button>
       </CardHeader>
       <CardContent className="space-y-3">
-        {shownError && <p role="alert" className="text-sm text-destructive">{shownError}</p>}
-        {message && <p role="status" className="text-sm text-muted-foreground">{message}</p>}
+        {shownError && (
+          <p role="alert" className="text-sm text-destructive">
+            {shownError}
+          </p>
+        )}
+        {message && (
+          <p role="status" className="text-sm text-muted-foreground">
+            {message}
+          </p>
+        )}
         {loading ? (
           <Skeleton className="h-56 w-full" />
         ) : mappings.length === 0 && offset === 0 ? (

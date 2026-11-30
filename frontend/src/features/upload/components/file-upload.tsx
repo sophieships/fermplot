@@ -12,34 +12,35 @@ import { logError } from '@/lib/error-utils';
 import { formatFileSize } from '@/lib/format-number';
 import type { FileUploadOutcome, FileUploadResponse } from '@/lib/validation/file-upload.schema';
 import type { BoundUploadDestination } from '@/lib/validation/upload-destination.schema';
+import {
+  type DestinationAccess,
+  useDestinationUploadSection,
+} from '../hooks/use-destination-upload-section';
 import { usePlainUpload } from '../hooks/use-plain-upload';
 import { type QueuedUpload, useUploadIngestion } from '../hooks/use-upload-ingestion';
 import { fileIdentity } from '../lib/upload-destination';
 import { DestinationBoundAlert } from './destination-outcome';
-import {
-  UploadQueuedAlert,
-  UploadIngestionFailureAlert,
-  DestinationUnconfirmedAlert,
-} from './upload-ingestion-outcome';
-import { StatusUnavailable } from './status-unavailable';
+import { DestinationUploadSection } from './destination-upload-section';
+import { LayoutReview } from './layout-review';
 import {
   PlainUploadTracker,
   ResolutionStatusDisplay,
   UploadCompleteAlert,
 } from './plain-upload-outcome';
+import { StatusUnavailable } from './status-unavailable';
 import type { DestinationSelection } from './upload-destination-picker';
-import { DestinationUploadSection } from './destination-upload-section';
-import { LayoutReview } from './layout-review';
+import {
+  DestinationUnconfirmedAlert,
+  UploadIngestionFailureAlert,
+  UploadQueuedAlert,
+} from './upload-ingestion-outcome';
 import {
   type ReadAs,
   readsPlain,
   type TimezoneStatus,
   UploadReadOptions,
 } from './upload-read-options';
-import {
-  useDestinationUploadSection,
-  type DestinationAccess,
-} from '../hooks/use-destination-upload-section';
+
 export type { DestinationAccess } from '../hooks/use-destination-upload-section';
 
 /** Exported: the page header's "Upload files" action is a `<label>` for this input. */
@@ -234,7 +235,10 @@ export default function FileUpload({
     }
     setSelectedFiles([]);
     if ('data_revision' in data) {
-      setPlainUploads((prev) => [...prev, { key: data.data_source_id, scope: scopeKey, response: data }]);
+      setPlainUploads((prev) => [
+        ...prev,
+        { key: data.data_source_id, scope: scopeKey, response: data },
+      ]);
       onUploadCompleteRef.current?.(true, data.filename);
     } else {
       const upload: QueuedUpload = {

@@ -12,8 +12,7 @@ const REFUSAL_MESSAGES: Record<string, string> = {
   ...SHARED_REFUSALS,
   inputs_changed:
     'The inputs changed while this command was being prepared. Nothing was saved. Read the current state and run it again.',
-  artifact_archived:
-    'This artifact is archived. It stays readable, but it cannot be changed.',
+  artifact_archived: 'This artifact is archived. It stays readable, but it cannot be changed.',
   artifact_already_archived: 'This artifact is already archived.',
   artifact_has_no_definition: 'This artifact has no definition to refresh yet.',
   artifact_kind_mismatch:

@@ -1,11 +1,6 @@
 'use client';
 
-import {
-  IconArrowsSort,
-  IconSortAscending,
-  IconSortDescending,
-  IconX,
-} from '@tabler/icons-react';
+import { IconArrowsSort, IconSortAscending, IconSortDescending, IconX } from '@tabler/icons-react';
 import {
   type ColumnSort,
   columnSizingFeature,
@@ -23,6 +18,7 @@ import Link from 'next/link';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { StatusBadge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
+import { formatDate, timestampTitle } from '@/lib/format-timestamp';
 import { cn } from '@/lib/utils';
 import type { RunSortField } from '@/lib/validation/runs.schema';
 import { useNarrowContainer } from '../hooks/use-narrow-container';
@@ -30,7 +26,6 @@ import { type GroupedRow, groupData, toggleGroupExpansion } from '../lib/groupin
 import { NARROW_CONTAINER_WIDTH } from '../lib/narrow-container';
 import { DEFAULT_RUNS_SORT, type RunsSort } from '../lib/run-sort';
 import { formatDuration } from '../lib/run-utils';
-import { formatDate, timestampTitle } from '@/lib/format-timestamp';
 import type { GroupingOption, RunsDensity, RunView } from '../types';
 import { GroupRow } from './group-row';
 
@@ -225,7 +220,9 @@ function headerLines(
   const right = meta?.align === 'right';
   return (
     <>
-      <span className={cn('flex w-full min-w-0 items-center gap-1 leading-4', right && 'justify-end')}>
+      <span
+        className={cn('flex w-full min-w-0 items-center gap-1 leading-4', right && 'justify-end')}
+      >
         <span className="min-w-0 truncate">{label}</span>
         {meta?.unit ? (
           <span className="text-muted-foreground shrink-0 font-mono text-xs font-normal">
@@ -317,10 +314,7 @@ export function RunsTable({
     [displayData]
   );
 
-  const compareRun = useCallback(
-    (run: RunView) => onCompareRun?.(run),
-    [onCompareRun]
-  );
+  const compareRun = useCallback((run: RunView) => onCompareRun?.(run), [onCompareRun]);
 
   // Measured on the card, not the scrollport: the scrollport's width moves with its own
   // vertical scrollbar.
@@ -413,7 +407,9 @@ export function RunsTable({
   const cellClass = (meta: RunsColumnMeta | undefined, selected: boolean) =>
     cn(
       'h-inherit truncate border-b px-2.5 py-0 align-middle',
-      selected ? 'bg-accent' : 'bg-card group-hover/row:bg-[color-mix(in_srgb,var(--accent)_55%,var(--card))]',
+      selected
+        ? 'bg-accent'
+        : 'bg-card group-hover/row:bg-[color-mix(in_srgb,var(--accent)_55%,var(--card))]',
       meta?.align === 'right' && NUMERIC_CELL,
       meta?.pinned === 'select' && 'sticky left-0 z-1',
       meta?.pinned === 'name' && 'sticky left-9 z-1'

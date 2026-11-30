@@ -16,8 +16,6 @@ describe('metric mapping refusals', () => {
   });
 
   it('shows the server reason for a code it does not know', () => {
-    expect(mappingWriteError(refusal(422, 'something_new', 'Server reason'))).toBe(
-      'Server reason'
-    );
+    expect(mappingWriteError(refusal(422, 'something_new', 'Server reason'))).toBe('Server reason');
   });
 });

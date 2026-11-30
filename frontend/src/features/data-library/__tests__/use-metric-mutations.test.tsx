@@ -2,18 +2,22 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { APIError } from '@/lib/api/errors';
-import { useMetricMutations } from '../hooks/use-metric-mutations';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { toast } from '@/__tests__/toast-mock';
+import { APIError } from '@/lib/api/errors';
+import { useMetricMutations } from '../hooks/use-metric-mutations';
 
 const mocks = vi.hoisted(() => ({
   create: vi.fn(),
   update: vi.fn(),
 }));
-vi.mock('@/lib/api/endpoints/metrics', () => ({
-  metricsAPI: { create: mocks.create, update: mocks.update },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
+vi.mock(
+  '@/lib/api/endpoints/metrics',
+  () =>
+    ({
+      metricsAPI: { create: mocks.create, update: mocks.update },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>
+);
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
 function setup() {
@@ -61,9 +65,7 @@ describe('useMetricMutations', () => {
     act(() => result.current.create.mutate({ display_name: 'Titer' }));
 
     await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith(
-        'Only a platform administrator can change metrics.'
-      )
+      expect(toast.error).toHaveBeenCalledWith('Only a platform administrator can change metrics.')
     );
   });
 

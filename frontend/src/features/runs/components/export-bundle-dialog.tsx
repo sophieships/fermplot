@@ -15,9 +15,9 @@ import {
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { apiClient } from '@/lib/api/client';
+import type { RunDetail } from '@/lib/api/endpoints/runs';
 import { isAPIError, isNetworkError, isTimeoutError } from '@/lib/api/errors';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
-import type { RunDetail } from '@/lib/api/endpoints/runs';
 import { downloadBlob } from '../lib/export';
 import { roleLevel, WORKSPACE_ROLE_LEVEL } from '../lib/workspace-role';
 

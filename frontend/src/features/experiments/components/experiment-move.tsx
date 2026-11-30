@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Label } from '@/components/ui/label';
 import {
   Dialog,
   DialogContent,
@@ -10,27 +9,28 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { Label } from '@/components/ui/label';
+import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import { isAccessRefusal } from '@/lib/api/errors';
+import { countLabel } from '@/lib/count-label';
 import type { ExecutionMoveBatch } from '@/lib/validation/experiment-actions.schema';
 import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
-import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { countLabel } from '@/lib/count-label';
 import { useExperimentAction } from '../hooks/use-experiment-action';
 import { useMoveReview } from '../hooks/use-move-review';
 import { bindingDraft, runBindingLabel } from '../lib/binding-drafts';
-import { moveParentIds, prepareMoves, type MoveDraft } from '../lib/move-drafts';
 import { designReadOnlyReason, designTextareaClass, plannedUnitLabel } from '../lib/design-utils';
+import { type MoveDraft, moveParentIds, prepareMoves } from '../lib/move-drafts';
+import { BindingNewUnitFields } from './binding-new-unit-fields';
+import { BindingUnitSelection } from './binding-selection';
+import { DesignUnavailable } from './design-controls';
 import {
   ExperimentActionFeedback,
   ExperimentWriteAvailability,
 } from './experiment-action-feedback';
-import { StudyRunChoice } from './study-run-choice';
 import { ExperimentReferencePicker } from './experiment-reference-picker';
-import { BindingUnitSelection } from './binding-selection';
-import { BindingNewUnitFields } from './binding-new-unit-fields';
-import { DesignUnavailable } from './design-controls';
+import { StudyRunChoice } from './study-run-choice';
 
 function MoveSession({ experiment }: { experiment: ExperimentDetail }) {
   const { principal } = useCurrentUser();

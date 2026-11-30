@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
-import { effectsPayload } from './study-effects-fixtures';
 import {
   EffectsRefusalReasonSchema,
   EffectsScaleSchema,
@@ -8,6 +7,7 @@ import {
   WithheldReasonSchema,
 } from '../study-effects.schema';
 import { expectSnapshotVocabulary, type SnapshotLocation } from './openapi-snapshot';
+import { effectsPayload } from './study-effects-fixtures';
 
 const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
   ['refusal reason', EffectsRefusalReasonSchema, { schema: 'EffectsRefusal', property: 'reason' }],

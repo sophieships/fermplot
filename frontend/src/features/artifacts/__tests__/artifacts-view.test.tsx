@@ -1,25 +1,29 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { chooseOption } from '@/__tests__/select-option';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { APIError } from '@/lib/api/errors';
-import { chooseOption } from '@/__tests__/select-option';
 import ArtifactsView from '../artifacts-view';
 import { artifactRead, freshness, ids, page } from './artifact-test-fixtures';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
-vi.mock('@/lib/api/endpoints/artifacts', () => ({
-  artifactsAPI: {
-    list: vi.fn(),
-    get: vi.fn(),
-    versions: vi.fn(),
-    kinds: vi.fn(),
-    preview: vi.fn(),
-    create: vi.fn(),
-    requests: vi.fn(),
-  },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>);
+vi.mock(
+  '@/lib/api/endpoints/artifacts',
+  () =>
+    ({
+      artifactsAPI: {
+        list: vi.fn(),
+        get: vi.fn(),
+        versions: vi.fn(),
+        kinds: vi.fn(),
+        preview: vi.fn(),
+        create: vi.fn(),
+        requests: vi.fn(),
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>
+);
 const session = vi.hoisted(() => ({ role: 'technician' }));
 
 vi.mock('@/providers/auth-provider', () => ({
@@ -87,7 +91,9 @@ describe('artifacts list', () => {
     );
     renderWithProviders(<ArtifactsView />);
     expect(
-      await screen.findByText('This page cursor belongs to a different search. Start the listing again.')
+      await screen.findByText(
+        'This page cursor belongs to a different search. Start the listing again.'
+      )
     ).toBeInTheDocument();
   });
 
@@ -138,9 +144,7 @@ describe('artifacts list', () => {
 
   it('says an artifact has no results yet instead of showing a blank cell', async () => {
     list.mockResolvedValue(
-      page([
-        artifactRead({ head_materialization_id: null, freshness: null, version_count: 1 }),
-      ])
+      page([artifactRead({ head_materialization_id: null, freshness: null, version_count: 1 })])
     );
     renderWithProviders(<ArtifactsView />);
     expect(await screen.findByText('No results yet')).toBeInTheDocument();
@@ -198,7 +202,9 @@ describe('artifacts list', () => {
     renderWithProviders(<ArtifactsView />);
     await chooseOption(screen.getByLabelText('Data'), 'Data unavailable', user);
     expect(
-      await screen.findByText('No artifact matched in the pages read so far. Load more to keep looking.')
+      await screen.findByText(
+        'No artifact matched in the pages read so far. Load more to keep looking.'
+      )
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Load more' })).toBeInTheDocument();
   });

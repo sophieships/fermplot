@@ -35,7 +35,11 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { curationAPI } from '@/lib/api/endpoints/curation';
+import { countLabel } from '@/lib/count-label';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
+import { formatElapsedHours, formatMeasurement } from '@/lib/format-measurement';
+import { formatTimestamp } from '@/lib/format-timestamp';
+import { humanizeCode, processStatusMeta } from '@/lib/status';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import type {
   CurationAction,
@@ -44,14 +48,10 @@ import type {
   PointAddress,
   StoredPoint,
 } from '@/lib/validation/curation.schema';
-import { countLabel } from '@/lib/count-label';
-import { formatElapsedHours, formatMeasurement } from '@/lib/format-measurement';
-import { formatTimestamp } from '@/lib/format-timestamp';
-import { humanizeCode, processStatusMeta } from '@/lib/status';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { runKeys } from '../lib/query-keys';
 import { useCurationCommand } from '../hooks/use-curation-command';
 import { type CurationJobOutcome, useReversalJob } from '../hooks/use-curation-job';
+import { runKeys } from '../lib/query-keys';
 import { CURATION_DENIED } from '../lib/run-write';
 import { permitsWorkspaceWrite } from '../lib/workspace-role';
 
@@ -241,8 +241,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
   const metrics = metricList.data?.metrics ?? NO_METRICS;
   const selected = rows.data ?? NO_POINTS;
   const readError = history.error ?? metricList.error ?? rows.error;
-  const shownError =
-    error ?? command.error ?? (readError ? getApiErrorMessage(readError) : null);
+  const shownError = error ?? command.error ?? (readError ? getApiErrorMessage(readError) : null);
 
   const finishMutation = useCallback(
     async (
@@ -314,12 +313,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
     const trimmedValue = editValue.trim();
     const numericValue = Number(trimmedValue);
     const editPoint = selected.find((point) => pointKey(point) === editPointKey);
-    if (
-      !editPoint ||
-      !editReason.trim() ||
-      !trimmedValue ||
-      !Number.isFinite(numericValue)
-    ) {
+    if (!editPoint || !editReason.trim() || !trimmedValue || !Number.isFinite(numericValue)) {
       setError('Measurement, numeric value, and reason are required.');
       return;
     }
@@ -364,7 +358,11 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
     } else if (outcome.job.status === 'completed') {
       void finishMutation('Curation action reversed.', outcome.job.result?.data_revision);
     } else if (outcome.job.status === 'superseded') {
-      void finishMutation('Replaced by a newer reprocess.', outcome.job.result?.data_revision, true);
+      void finishMutation(
+        'Replaced by a newer reprocess.',
+        outcome.job.result?.data_revision,
+        true
+      );
     } else {
       setError(outcome.job.safe_error_message ?? 'The reversal could not be completed.');
       void refetchHistory();

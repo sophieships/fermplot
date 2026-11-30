@@ -1,20 +1,19 @@
 'use client';
 
-import { isAccessRefusal } from '@/lib/api/errors';
-import { humanizeCode } from '@/lib/status';
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
+import { isAccessRefusal } from '@/lib/api/errors';
+import { humanizeCode } from '@/lib/status';
 import type {
   DesignCatalogUnit,
   Factor,
   FactorPage,
 } from '@/lib/validation/experiment-design.schema';
-import { FactorDraftEditor } from './factor-draft-editor';
 import { useDesignBatchEditor } from '../hooks/use-design-batch-editor';
-import { useStudyCommand } from '../hooks/use-study-command';
 import { useDesignCatalog, useDesignFactors } from '../hooks/use-design-pages';
-import { factorDraft, prepareFactors, type FactorDraft } from '../lib/design-drafts';
+import { useStudyCommand } from '../hooks/use-study-command';
+import { type FactorDraft, factorDraft, prepareFactors } from '../lib/design-drafts';
 import { DESIGN_PAGE_SIZE, FACTOR_CAPACITY, factorUnitLabel } from '../lib/design-utils';
 import {
   DesignCommandFeedback,
@@ -23,6 +22,7 @@ import {
   DesignSaveActions,
   DesignUnavailable,
 } from './design-controls';
+import { FactorDraftEditor } from './factor-draft-editor';
 
 function FactorTable({
   factors,

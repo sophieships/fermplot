@@ -1,6 +1,6 @@
+import type { RunQualityExclusion } from '@/lib/api/endpoints/runs';
 import { formatCount } from '@/lib/format-number';
 import { acquisitionNameSuffixes, descriptorIdentity, withSuffix } from '@/lib/series-identity';
-import type { RunQualityExclusion } from '@/lib/api/endpoints/runs';
 
 export function QualityExclusionNotice({
   exclusions,

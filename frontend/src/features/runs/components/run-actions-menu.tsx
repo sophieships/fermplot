@@ -22,11 +22,11 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import type { RunDetail } from '@/lib/api/endpoints/runs';
+import { RunStatus } from '@/lib/run-status';
 import { useRunCommand } from '../hooks/use-run-command';
 import { ARCHIVE_DENIED, ORGANISM_DENIED, RENAME_DENIED } from '../lib/run-write';
 import { permitsWorkspaceWrite } from '../lib/workspace-role';
 import { RunOrganismDialog } from './run-organism-dialog';
-import { RunStatus } from '@/lib/run-status';
 
 interface RunActionsMenuProps {
   run: RunDetail;
@@ -135,7 +135,10 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
               <p className="mt-1 text-xs text-muted-foreground">
                 It stays in Compare and exports until it is restored. Reason is required.
               </p>
-              <Label htmlFor="run-archive-reason" className="mt-2.5 mb-1 text-xs font-normal text-muted-foreground">
+              <Label
+                htmlFor="run-archive-reason"
+                className="mt-2.5 mb-1 text-xs font-normal text-muted-foreground"
+              >
                 Reason
               </Label>
               <Input
