@@ -472,6 +472,17 @@ def _counts(engine):
         )
 
 
+def _comparison_bindings(study, **overrides):
+    return {
+        "run_ids": [str(run_id) for run_id in study.run_ids],
+        "metric_id": str(study.catalogue["metric_id"]),
+        "title": "Titer review",
+        "narrative": "The treatment block ran higher than the control.",
+        **overrides,
+    }
+
+
+
 def _review_bindings(study, **overrides):
     return {
         "experiment_id": str(study.experiment_id),
