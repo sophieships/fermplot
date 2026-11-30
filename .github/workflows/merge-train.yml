@@ -37,7 +37,7 @@ jobs:
       pull-requests: write
       statuses: write
     steps:
-      - uses: sophieships/repo-gates/train@54cac5050f00a8a2bae07c2655c6a42b97e36362
+      - uses: sophieships/repo-gates/train@d9247cd730fa2af30ca9ed7fdab3d7d45cf59508
         with:
           workflow: ci.yml
           hosted-authors: 'dependabot[bot]'
