@@ -69,7 +69,10 @@ export default function AgentCredentialsView(): React.ReactElement {
   const [revoking, setRevoking] = useState<DelegatedCredentialSummary | null>(null);
 
   const credentials = list.data?.credentials ?? [];
-  const active = credentials.filter((credential) => credential.status === 'active').length;
+  // A status this client does not know may still hold one of the workspace's slots.
+  const active = credentials.filter(
+    (credential) => credential.status !== 'revoked' && credential.status !== 'expired'
+  ).length;
 
   function mint(body: DelegatedCredentialCreate) {
     create.mutate(body, {

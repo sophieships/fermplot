@@ -124,6 +124,30 @@ it('labels unknown credential values without offering revocation', async () => {
   expect(screen.queryByRole('button', { name: 'Revoke Nightly reporter' })).toBeNull();
 });
 
+it('counts a credential of unknown status toward the limit of 20', async () => {
+  const held = Array.from({ length: 19 }, (_, index) => ({
+    ...live,
+    id: `aaaaaaaa-1111-4222-8333-${String(index).padStart(12, '0')}`,
+    name: `Agent ${index}`,
+  }));
+  vi.mocked(apiTokensAPI.list).mockResolvedValueOnce({
+    credentials: [
+      ...held,
+      {
+        ...live,
+        id: 'aaaaaaaa-1111-4222-8333-999999999999',
+        name: 'Suspended agent',
+        status: 'suspended' as DelegatedCredentialSummary['status'],
+      },
+    ],
+  });
+
+  renderWithProviders(<AgentCredentialsView />);
+
+  await screen.findByRole('row', { name: /Suspended agent/ });
+  expect(screen.getByRole('button', { name: 'New credential' })).toBeDisabled();
+});
+
 it('shows a minted secret once, then discards it with no way back', async () => {
   const user = userEvent.setup();
   const secret = `fp_${'a'.repeat(43)}`;
