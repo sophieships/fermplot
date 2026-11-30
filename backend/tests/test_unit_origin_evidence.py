@@ -170,6 +170,35 @@ def test_redeclaring_the_header_unit_keeps_the_exact_match_admitted(ingest_env, 
     assert evidence["unit_origin"] == "mapping"
 
 
+def test_removing_the_default_leaves_reprocessed_unitless_evidence_without_an_origin(
+    ingest_env, client
+):
+    run_id = create_run("removed-default")
+    detail = ingest(client, ingest_env, "ph.csv", "Time (h),pH\n0,6.8\n", run_id)
+    original = mapping_for(run_id, "pH")
+    response = client.patch(
+        f"/api/metric-mappings/{original.id}",
+        json={"confirm": True},
+        headers=keyed({"X-Api-Key": ingest_env}),
+    )
+    assert response.status_code == 200, response.text
+    assert _evidence(run_id, "pH")["unit_origin"] == "metric_default"
+    with SessionLocal() as db:
+        db.query(MeasurementType).filter_by(code="ph").one().default_unit_id = None
+        db.commit()
+
+    _reprocess(client, ingest_env, detail["data_source_id"])
+
+    assert mapping_for(run_id, "pH").unit_origin == "metric_default"
+    evidence = _evidence(run_id, "pH")
+    assert (
+        evidence["source_unit_id"],
+        evidence["effective_unit_id"],
+        evidence["canonical_unit_id"],
+        evidence["unit_origin"],
+    ) == (None, None, None, None)
+
+
 @pytest.mark.core
 def test_legacy_mapping_restore_recovers_a_header_origin_from_its_generation(ingest_env, client):
     with SessionLocal() as db:

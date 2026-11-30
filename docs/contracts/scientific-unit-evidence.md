@@ -188,12 +188,14 @@ Each metric mapping that carries a unit records how it was bound. The origin is 
 when the header supplied the unit, `profile` when a channel rule supplied it, `mapping`
 when an operator selected it, and `metric_default` when the mapping adopted the metric's
 default unit. Mappings without a unit have a null origin. Normalization creation evidence
-copies `unit_origin` from the mapping when it writes the generation. When normalization
-adopts a default for a unitless mapping, the evidence records `metric_default` and the
-reported `source_unit_id` stays null. Assay evidence has no `unit_origin` because the
-assay's file or request reports its unit. The migration backfills the mapping column.
-Stored header unit text at the parser's 50-character cutoff can be truncated, so
-the backfill requires shorter text to infer a header origin.
+copies header, profile, and operator origins from the mapping when it writes the
+generation. It records `metric_default` only when normalization records that it
+adopted the metric's current default. The reported `source_unit_id` then stays null.
+Assay evidence has no `unit_origin` because the assay's file or request reports its
+unit. The backfill infers a header origin when the winning catalog symbol or alias
+matches the mapping's unit. A catalog symbol takes precedence over an alias. Stored
+header unit text at the parser's 50-character cutoff can be truncated, so the backfill
+requires shorter text to infer a header origin.
 Existing evidence keeps the origin captured when its generation was written.
 
 The catalogue holds `pH` and `AU` (absorbance, alias `OD`) as root units. Neither
