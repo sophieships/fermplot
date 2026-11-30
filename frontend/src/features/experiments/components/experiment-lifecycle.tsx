@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -315,9 +315,7 @@ function LifecycleSession({ experiment }: { experiment: ExperimentDetail }) {
       transitionAvailable(experiment, item) && capabilities.retains(transitionOperations[item])
   );
   const retainedAction = action && capabilities.retains(transitionOperations[action]);
-  useEffect(() => {
-    if (action && !retainedAction) setAction(null);
-  }, [action, retainedAction]);
+  if (action && !retainedAction) setAction(null);
   return (
     <>
       {actions.length > 0 && (

@@ -74,47 +74,17 @@
       "count": 1
     }
   },
-  "src/features/experiments/components/design-conditions-panel.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
   "src/features/experiments/components/design-factors-panel.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 2
-    }
-  },
-  "src/features/experiments/components/design-unit-paste.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 1
     }
   },
   "src/features/experiments/components/design-units-panel.tsx": {
     "react-hooks/set-state-in-effect": {
-      "count": 2
+      "count": 1
     }
   },
   "src/features/experiments/components/experiment-activity.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
-  "src/features/experiments/components/experiment-lifecycle.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
-  "src/features/experiments/components/experiment-move.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
-  "src/features/experiments/components/experiment-references.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
-  "src/features/experiments/components/experiment-responses.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 1
     }
@@ -127,16 +97,6 @@
   "src/features/experiments/components/experiment-runs-section.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 2
-    }
-  },
-  "src/features/experiments/components/results-matrix.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
-  "src/features/experiments/experiment-detail-view.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
     }
   },
   "src/features/experiments/hooks/use-response-refresh.ts": {
