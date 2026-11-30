@@ -6,7 +6,6 @@ const actual = await vi.importActual<typeof import('@/lib/navigation')>('@/lib/n
 export const { dynamic } = actual;
 
 export function Link({ href, onClick, ...anchor }: Parameters<typeof actual.Link>[0]) {
-  delete anchor.prefetch;
   return createElement('a', {
     ...anchor,
     href,

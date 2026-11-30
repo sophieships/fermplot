@@ -52,7 +52,7 @@ export function useParams<T extends Record<string, string>>(): T {
   return useRouterParams({ strict: false }) as T;
 }
 
-type LinkProps = Omit<ComponentProps<'a'>, 'href'> & { href: string; prefetch?: false };
+type LinkProps = Omit<ComponentProps<'a'>, 'href'> & { href: string };
 
 // The browser follows these itself: another origin, so the anchor's referrerPolicy holds, and
 // a fragment of this page, so `hashchange` fires.
@@ -64,7 +64,6 @@ function browserFollows({ current, target }: { current: URL; target: URL }): boo
 }
 
 export function Link({ href, onClick, ...anchor }: LinkProps) {
-  delete anchor.prefetch;
   const tanstackRouter = useRouterContext();
   const router = useRouter();
   return (

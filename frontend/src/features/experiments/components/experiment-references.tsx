@@ -290,7 +290,6 @@ function ReferenceSession({
                     </p>
                     <Link
                       className="text-primary break-words text-sm underline underline-offset-4"
-                      prefetch={false}
                       href={`/runs/${reference.run_id}`}
                     >
                       {reference.run_name}
