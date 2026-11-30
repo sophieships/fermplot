@@ -100,6 +100,22 @@ needs fixing.
 - `make ci-scale` is not part of `make ci`. Run it before a release and after changing
   ingestion, corpus loading, reset or measurement lineage.
 
+## Public text
+
+- Commit messages, pull request and issue titles and bodies, comments and files are
+  public. They carry no local file paths, links into private notes, session IDs or
+  transcript paths, host or machine names, user names or cloud account IDs. Write a
+  placeholder (`<build-host>`, `<aws-account-id>`) or describe the evidence in words;
+  evidence that needs the details stays outside the repository.
+- `repo-gates public-text` checks this: the pre-commit hook the staged lines, the
+  `commit-msg` hook the message, `make public-text` (part of `make gates`) the commits
+  since `BASE_REF`, and the `Public text` workflow a pull request's commits, title and
+  body after each edit. Check a body before posting it with
+  `uvx --from git+https://github.com/sophieships/repo-gates@<sha> repo-gates public-text --file body.md`,
+  where `<sha>` is `version` in `.repo-gates.toml`.
+- A placeholder that a pattern fails goes under `[public_text] allow` in
+  `.repo-gates.toml`, which needs `ratchet-loosen`. Never allow a real detail; replace it.
+
 ## Migrations
 
 A migration replaces one form of code with another. Start one only when three things exist:
