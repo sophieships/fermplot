@@ -139,9 +139,8 @@ UNIT_RESOLUTION_STATES = tuple(state.value for state in UnitResolutionState)
 class ValueCondition(StrEnum):
     """What the source reported for one observation's value, kept apart from its quality.
 
-    Only ``FINITE`` carries a numeric value; every other condition is an unavailable
-    observation that breaks plot continuity (``docs/contracts/run-data.md``, "Unavailable
-    observations").
+    Only ``FINITE`` carries a numeric value. See ``docs/contracts/run-data.md``,
+    "Cadence and gaps", for how unavailable observations affect plots.
     """
 
     FINITE = "finite"
