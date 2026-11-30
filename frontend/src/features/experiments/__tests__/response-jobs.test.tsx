@@ -5,7 +5,10 @@ import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { FAST_POLL_MS, SLOW_POLL_AFTER_MS, SLOW_POLL_MS } from '@/hooks/use-active-poll-interval';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
-import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
+import {
+  experimentResponsesAPI,
+  type ResponseJobPage,
+} from '@/lib/api/endpoints/experiment-responses';
 import { studyResultsAPI } from '@/lib/api/endpoints/study-results';
 import { APIError } from '@/lib/api/errors';
 import { StudyResults } from '../components/study-results';
@@ -70,7 +73,7 @@ vi.mock('@/providers/auth-provider', () => ({
 }));
 
 const jobs = vi.mocked(experimentResponsesAPI.jobs);
-const page = (rows: ReturnType<typeof job>[]) => ({
+const page = (rows: ResponseJobPage['jobs']): ResponseJobPage => ({
   jobs: rows,
   total: rows.length,
   limit: 50,
@@ -106,6 +109,16 @@ async function openJobs() {
 }
 
 describe('Response job control', () => {
+  it.each([
+    ['waiting_for_input', 'Waiting for input'],
+    ['constructor', 'Constructor'],
+  ])('shows a neutral label for %s and offers no cancellation', async (state, label) => {
+    jobs.mockResolvedValue(page([job({ state: state as ReturnType<typeof job>['state'] })]));
+    await openJobs();
+    expect(await screen.findByText(label)).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Cancel job/ })).toBeNull();
+  });
+
   it('names the run and response of each job and its durable state', async () => {
     await openJobs();
     const row = screen.getByRole('row', { name: /Run A/ });
@@ -127,6 +140,11 @@ describe('Response job control', () => {
   it.each([
     ['queued', 'cancelled', 'Job canceled.'],
     ['running', 'succeeded', 'Nothing was canceled: the job already succeeded.'],
+    [
+      'running',
+      'future_state' as ReturnType<typeof job>['state'],
+      'Reload the jobs to confirm the cancellation status.',
+    ],
   ] as const)(
     'reports a %s job that is %s after the cancel commits',
     async (before, after, message) => {

@@ -9,13 +9,13 @@ import {
   panelTableFeatures,
 } from '@/components/charts/panel-table-sheet';
 import type { MetricPanelSpec } from '@/features/runs/components/metric-panel-grid';
+import type { Censoring } from '@/lib/api/endpoints/samples';
 import { formatAssayValue, NO_VALUE } from '@/lib/format-measurement';
 import { formatCount } from '@/lib/format-number';
 import { observationOriginLabel } from '@/lib/series-identity';
 import { QUALITY_META } from '@/lib/status';
 import { formatUnitSymbol } from '@/lib/units';
 import type { Quality } from '@/lib/validation/common.schema';
-import type { Censoring } from '@/lib/validation/samples.schema';
 import type { ObservationOrigin } from '@/lib/validation/series.schema';
 
 interface MetricTableRow {

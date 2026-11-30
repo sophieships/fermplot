@@ -7,8 +7,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import type { UnitSummary } from '@/lib/api/endpoints/units';
 import { formatUnitSymbol } from '@/lib/units';
-import type { UnitSummary } from '@/lib/validation/units.schema';
 import { useCompatibleUnits } from '../hooks/use-compatible-units';
 import { useUnitList } from '../hooks/use-unit-symbols';
 

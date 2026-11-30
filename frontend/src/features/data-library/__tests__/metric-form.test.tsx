@@ -4,8 +4,9 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { toast } from '@/__tests__/toast-mock';
+import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
+import type { Metric } from '@/lib/api/endpoints/metrics';
 import { APIError } from '@/lib/api/errors';
-import type { Metric } from '@/lib/validation/metrics.schema';
 import { MetricForm } from '../components/metric-form';
 
 const mocks = vi.hoisted(() => ({ create: vi.fn(), update: vi.fn() }));
@@ -18,25 +19,12 @@ vi.mock(
 );
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
-const glucose: Metric = {
+const glucose = metricFixture('glucose', 'Glucose concentration', {
   id: '6f0c2f0e-6a52-4c6e-9a3b-0d6a4a0f7c11',
-  code: 'glucose',
-  display_name: 'Glucose concentration',
-  description: null,
   measurement_category: 'offline_assay',
-  default_unit_id: null,
   quantity_kind: 'concentration',
   species: 'glucose',
-  is_timeseries: true,
-  alternative_names: [],
-  sub_metrics: [],
-  is_active: true,
-  is_reviewed: true,
-  validation_min: null,
-  validation_max: null,
-  created_at: '2026-10-01T00:00:00Z',
-  updated_at: '2026-10-01T00:00:00Z',
-};
+});
 
 function renderForm(editingMetric?: Metric) {
   const onSuccess = vi.fn();
@@ -52,6 +40,26 @@ describe('MetricForm', () => {
   beforeEach(() => {
     mocks.create.mockReset();
     mocks.update.mockReset().mockResolvedValue(glucose);
+  });
+
+  it('preserves unrecognized classifications when editing another metric field', async () => {
+    renderForm({
+      ...glucose,
+      measurement_category: 'sensor' as Metric['measurement_category'],
+      quantity_kind: 'concentration_rate' as Metric['quantity_kind'],
+    });
+
+    expect(screen.getByText('Unknown category')).toBeInTheDocument();
+    expect(screen.getByText('Unknown quantity kind')).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText('Display name'), ' (corrected)');
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    expect(mocks.update.mock.lastCall?.[1]).toMatchObject({
+      display_name: 'Glucose concentration (corrected)',
+    });
+    expect(mocks.update.mock.lastCall?.[1]).not.toHaveProperty('measurement_category');
+    expect(mocks.update.mock.lastCall?.[1]).not.toHaveProperty('quantity_kind');
+    expect(mocks.update.mock.lastCall?.[1]).not.toHaveProperty('species');
   });
 
   it.each([

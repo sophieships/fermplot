@@ -96,6 +96,7 @@ src/features/experiments/__tests__/response-history.test.tsx -> src/features/run
 src/features/experiments/__tests__/response-input-pickers.test.tsx -> src/features/runs/__tests__/test-utils.tsx
 src/features/experiments/__tests__/response-jobs.test.tsx -> src/features/runs/__tests__/test-utils.tsx
 src/features/experiments/__tests__/response-preview.test.tsx -> src/features/runs/__tests__/test-utils.tsx
+src/features/experiments/__tests__/response-rate-authoring.test.tsx -> src/features/runs/__tests__/test-utils.tsx
 src/features/experiments/__tests__/study-results-effects.test.tsx -> src/features/runs/__tests__/test-utils.tsx
 src/features/experiments/__tests__/study-results-matrix.test.tsx -> src/features/runs/__tests__/test-utils.tsx
 src/features/experiments/__tests__/study-results-save-evidence.test.tsx -> src/features/runs/__tests__/test-utils.tsx

@@ -14,7 +14,6 @@ import type { RequestConfig } from '../types';
 
 type Schemas = components['schemas'];
 export type PublicationSourceStatus = Schemas['PublicationSourceStatus'];
-export type ReportPublicationPage = Schemas['ReportPublicationPage'];
 export type ReportPublicationReceipt = Schemas['ReportPublicationReceiptRead'];
 export type ReportPublicationDetail = Schemas['ReportPublicationDetail'];
 

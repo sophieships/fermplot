@@ -8,9 +8,11 @@ import {
   runComparisonTemplate,
   templatePreview,
 } from '@/__tests__/fixtures/board-test-fixtures';
+import { selectedMetricFixture } from '@/__tests__/fixtures/response';
 import { runAcquisitionPageFixture, runListItemFixture } from '@/__tests__/fixtures/run';
 import { navigation } from '@/__tests__/navigation-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import { templatesAPI } from '@/lib/api/endpoints/boards';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
@@ -86,11 +88,13 @@ beforeEach(() => {
   vi.mocked(runsAPI.acquisitions).mockResolvedValue(
     runAcquisitionPageFixture({ acquisitions: [] })
   );
-  vi.mocked(responseInputAPI.metrics, { partial: true, deep: true }).mockResolvedValue({
-    metrics: [{ id: METRIC, code: 'titer', display_name: 'Titer' }],
+  vi.mocked(responseInputAPI.metrics).mockResolvedValue({
+    metrics: [selectedMetricFixture({ id: METRIC })],
+    catalogue_epoch: '1',
   });
-  vi.mocked(metricsAPI.list, { partial: true, deep: true }).mockResolvedValue({
-    metrics: [{ id: METRIC, display_name: 'Titer' }],
+  vi.mocked(metricsAPI.list).mockResolvedValue({
+    metrics: [metricFixture('titer', 'Titer', { id: METRIC })],
+    total: 1,
   });
 });
 

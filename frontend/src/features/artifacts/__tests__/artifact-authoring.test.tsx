@@ -13,10 +13,12 @@ import {
   requestRead,
   saveInBackground,
 } from '@/__tests__/fixtures/artifact-test-fixtures';
+import { responseDefinition, selectedMetricFixture } from '@/__tests__/fixtures/response';
 import { runAcquisitionPageFixture, runListItemFixture } from '@/__tests__/fixtures/run';
 import { navigation } from '@/__tests__/navigation-mock';
 import { chooseOption } from '@/__tests__/select-option';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
@@ -150,17 +152,24 @@ beforeEach(() => {
       artifactRead({ id: ids.version, title: 'Never prepared', head_materialization_id: null }),
     ])
   );
-  vi.mocked(responseInputAPI.metrics, { partial: true, deep: true }).mockResolvedValue({
-    metrics: [{ id: METRIC_ID, code: 'titer', display_name: 'Titer' }],
+  vi.mocked(responseInputAPI.metrics).mockResolvedValue({
+    metrics: [selectedMetricFixture({ id: METRIC_ID })],
+    catalogue_epoch: '1',
   });
-  vi.mocked(metricsAPI.list, { partial: true, deep: true }).mockResolvedValue({
-    metrics: [{ id: METRIC_ID, display_name: 'Titer' }],
+  vi.mocked(metricsAPI.list).mockResolvedValue({
+    metrics: [metricFixture('titer', 'Titer', { id: METRIC_ID })],
+    total: 1,
   });
   vi.mocked(experimentsAPI.list, { partial: true, deep: true }).mockResolvedValue({
     experiments: [{ id: ids.experiment, name: 'Titer study' }],
   });
-  vi.mocked(experimentResponsesAPI.list, { partial: true, deep: true }).mockResolvedValue({
-    data: { responses: [{ id: ids.response, label: 'Final titer' }] },
+  vi.mocked(experimentResponsesAPI.list).mockResolvedValue({
+    data: {
+      responses: [responseDefinition({ id: ids.response, label: 'Final titer' })],
+      total: 1,
+      limit: 20,
+      offset: 0,
+    },
     etag: '"experiment:1:1"',
   });
 });

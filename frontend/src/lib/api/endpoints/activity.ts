@@ -3,7 +3,6 @@ import { openapiRequest } from '../openapi-client';
 import type { RequestConfig } from '../types';
 
 export type ActivityEvent = components['schemas']['ActivityEvent'];
-export type ActivityResponse = components['schemas']['ActivityResponse'];
 
 interface ActivityParams {
   limit?: number;

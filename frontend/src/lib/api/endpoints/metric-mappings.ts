@@ -1,12 +1,12 @@
-import {
-  type MappingConfirmationState,
-  type MappingResolutionMethod,
-  type MetricMapping,
-  type MetricMappingListResponse,
-  MetricMappingListResponseSchema,
-  MetricMappingSchema,
-} from '@/lib/validation/metric-mappings.schema';
-import { apiClient } from '../client';
+import type { components, paths } from '../generated/openapi';
+import { openapiRequest } from '../openapi-client';
+
+export type MetricMapping = components['schemas']['MetricMappingRead'];
+type MetricMappingListQuery = NonNullable<
+  paths['/api/runs/{run_id}/metric-mappings']['get']['parameters']['query']
+>;
+type MappingConfirmationState = MetricMappingListQuery['confirmation_state'];
+type MappingResolutionMethod = MetricMappingListQuery['resolution_method'];
 
 /** Only what is sent is changed. `confirm` is rejected unless the mapping ends up with a metric. */
 interface MetricMappingUpdateBody {
@@ -26,21 +26,18 @@ interface MetricMappingListParams {
 
 export const metricMappingsAPI = {
   listForRun: (runId: string, params?: MetricMappingListParams) =>
-    apiClient.get<MetricMappingListResponse>(`/runs/${encodeURIComponent(runId)}/metric-mappings`, {
-      params: params as Record<string, string | number | boolean>,
-      schema: MetricMappingListResponseSchema,
+    openapiRequest('get', '/api/runs/{run_id}/metric-mappings', {
+      params: { path: { run_id: runId }, query: params },
     }),
 
   update: (mappingId: string, body: MetricMappingUpdateBody, key: string) =>
-    apiClient.patch<MetricMapping>(`/metric-mappings/${encodeURIComponent(mappingId)}`, body, {
-      headers: { 'Idempotency-Key': key },
-      schema: MetricMappingSchema,
+    openapiRequest('patch', '/api/metric-mappings/{mapping_id}', {
+      body,
+      params: { path: { mapping_id: mappingId }, header: { 'Idempotency-Key': key } },
     }),
 
   confirm: (mappingId: string, key: string) =>
-    apiClient.post<MetricMapping>(
-      `/metric-mappings/${encodeURIComponent(mappingId)}/confirm`,
-      null,
-      { headers: { 'Idempotency-Key': key }, schema: MetricMappingSchema }
-    ),
+    openapiRequest('post', '/api/metric-mappings/{mapping_id}/confirm', {
+      params: { path: { mapping_id: mappingId }, header: { 'Idempotency-Key': key } },
+    }),
 };

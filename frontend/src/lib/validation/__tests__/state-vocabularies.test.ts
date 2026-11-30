@@ -5,12 +5,9 @@ import {
   OpenArtifactRequestStateSchema,
   TerminalArtifactRequestStateSchema,
 } from '../artifacts.schema';
-import { CurationActionSchema, CurationMutationResponseSchema } from '../curation.schema';
 import { ReferenceRunPageSchema } from '../experiment-actions.schema';
 import {
   OpenResponseJobStateSchema,
-  ResponseFailureCodeSchema,
-  ResponseJobStateSchema,
   TerminalResponseJobStateSchema,
 } from '../experiment-responses.schema';
 import {
@@ -32,13 +29,12 @@ import {
   OpenIngestionJobStatusSchema,
   TerminalIngestionJobStatusSchema,
 } from '../ingestion-status.schema';
-import { MappingConfirmationStateSchema, MetricMappingSchema } from '../metric-mappings.schema';
+import { MappingConfirmationStateSchema } from '../metric-mappings.schema';
 import {
   OpenPreparedRefreshStatusSchema,
   PreparedCellSchema,
   TerminalPreparedRefreshStatusSchema,
 } from '../prepared-study.schema';
-import { ResponseInputRunPageSchema } from '../response-input-discovery.schema';
 import { RunSortFieldSchema, RunStatusSchema, RunUpdateSchema } from '../runs.schema';
 import { SourceFileBatchSchema, StagedSourceFilePageSchema } from '../source-file-batches.schema';
 import { expectSnapshotVocabulary, fieldSchema, type SnapshotLocation } from './openapi-snapshot';
@@ -58,11 +54,6 @@ const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
     'reference run status',
     fieldSchema(ReferenceRunPageSchema, 'references', 'run_status'),
     field('ReferenceRunRead', 'run_status'),
-  ],
-  [
-    'response input run status',
-    fieldSchema(ResponseInputRunPageSchema, 'runs', 'status'),
-    field('ResponseInputRun', 'status'),
   ],
   [
     'study status',
@@ -104,17 +95,6 @@ const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
     fieldSchema(StagedSourceFilePageSchema, 'items', 'duplicate'),
     field('SourceFileRead', 'duplicate'),
   ],
-  ['response job state', ResponseJobStateSchema, field('ResponseJobRead', 'state')],
-  [
-    'response job state filter',
-    ResponseJobStateSchema,
-    { path: '/api/experiments/{experiment_id}/response-jobs', method: 'get', parameter: 'state' },
-  ],
-  [
-    'response job failure code',
-    ResponseFailureCodeSchema,
-    field('ResponseJobRead', 'failure_code'),
-  ],
   [
     'prepared job state',
     fieldSchema(PreparedCellSchema, 'latest_job', 'state'),
@@ -141,11 +121,6 @@ const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
     { path: '/api/runs/{run_id}/metric-mappings', method: 'get', parameter: 'confirmation_state' },
   ],
   [
-    'metric mapping resolution method',
-    fieldSchema(MetricMappingSchema, 'resolution_method'),
-    field('MetricMappingRead', 'resolution_method'),
-  ],
-  [
     'prepared cell freshness',
     fieldSchema(PreparedCellSchema, 'freshness'),
     field('PreparedCell', 'freshness'),
@@ -154,26 +129,6 @@ const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
     'prepared cell freshness reasons',
     fieldSchema(PreparedCellSchema, 'freshness_reasons'),
     field('PreparedCell', 'freshness_reasons'),
-  ],
-  [
-    'curation action status',
-    fieldSchema(CurationActionSchema, 'status'),
-    field('CurationActionResponse', 'status'),
-  ],
-  [
-    'curation mutation status',
-    fieldSchema(CurationMutationResponseSchema, 'status'),
-    field('CurationMutationResponse', 'status'),
-  ],
-  [
-    'curation replay outcome',
-    fieldSchema(CurationActionSchema, 'replay_outcomes', 'outcome'),
-    field('CurationReplayOutcomeRead', 'outcome'),
-  ],
-  [
-    'curation orphan reason',
-    fieldSchema(CurationActionSchema, 'replay_outcomes', 'orphan_reason'),
-    field('CurationReplayOutcomeRead', 'orphan_reason'),
   ],
   [
     'ingestion job kind',
@@ -241,12 +196,6 @@ const machines: [string, StateSet, StateSet, SnapshotLocation][] = [
     OpenPreparedRefreshStatusSchema,
     TerminalPreparedRefreshStatusSchema,
     field('PreparedRefresh', 'status'),
-  ],
-  [
-    'response job',
-    OpenResponseJobStateSchema,
-    TerminalResponseJobStateSchema,
-    field('ResponseJobRead', 'state'),
   ],
   [
     'prepared job',

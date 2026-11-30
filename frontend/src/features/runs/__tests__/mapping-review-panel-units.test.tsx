@@ -1,6 +1,7 @@
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { metricFixture, unitFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import { MappingReviewPanel } from '../components/mapping-review-panel';
 import { metricMapping as mapping, renderWithProviders as render } from './test-utils';
 
@@ -48,7 +49,7 @@ vi.mock(
 );
 
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { metricMappingsAPI } from '@/lib/api/endpoints/metric-mappings';
+import { type MetricMapping, metricMappingsAPI } from '@/lib/api/endpoints/metric-mappings';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { unitsAPI } from '@/lib/api/endpoints/units';
 
@@ -58,17 +59,9 @@ const PERCENT = '44444444-4444-4444-8444-444444444444';
 const COLUMN = mapping.original_column;
 
 function metric(code: string, displayName: string) {
-  return {
-    id: `id-${code}`,
-    code,
-    display_name: displayName,
-    measurement_category: null,
+  return metricFixture(code, displayName, {
     default_unit_id: code === 'glucose' ? GRAMS_PER_LITRE : null,
-    is_timeseries: true,
-    is_active: true,
-    is_reviewed: true,
-    updated_at: '2026-08-01T00:00:00Z',
-  };
+  });
 }
 
 beforeAll(() => {
@@ -84,24 +77,30 @@ describe('MappingReviewPanel unit choice', () => {
     vi.mocked(metricsAPI.list).mockResolvedValue({
       metrics: [metric('od_600', 'OD 600'), metric('glucose', 'Glucose')],
       total: 2,
-    } as never);
-    vi.mocked(metricsAPI.get).mockImplementation(async (code) => metric(code, code) as never);
+    });
+    vi.mocked(metricsAPI.get).mockImplementation(async (code) => metric(code, code));
     vi.mocked(unitsAPI.list).mockResolvedValue([
-      {
+      unitFixture({
         id: GRAMS_PER_LITRE,
         symbol: 'g/L',
         name: 'grams per liter',
         unit_type: 'concentration',
         base_unit_id: null,
-      },
-      {
+      }),
+      unitFixture({
         id: MILLIGRAMS_PER_LITRE,
         symbol: 'mg/L',
         name: 'milligrams per liter',
         unit_type: 'concentration',
         base_unit_id: GRAMS_PER_LITRE,
-      },
-      { id: PERCENT, symbol: '%', name: 'percent', unit_type: 'dimensionless', base_unit_id: null },
+      }),
+      unitFixture({
+        id: PERCENT,
+        symbol: '%',
+        name: 'percent',
+        unit_type: 'dimensionless',
+        base_unit_id: null,
+      }),
     ]);
     vi.mocked(metricMappingsAPI.listForRun).mockResolvedValue({
       mappings: [mapping],
@@ -109,7 +108,27 @@ describe('MappingReviewPanel unit choice', () => {
       limit: 100,
       offset: 0,
       has_more: false,
-    } as never);
+    });
+  });
+
+  it('shows an unknown method without confirmation controls', async () => {
+    vi.mocked(metricMappingsAPI.listForRun).mockResolvedValue({
+      mappings: [
+        { ...mapping, resolution_method: 'rules_v2' as MetricMapping['resolution_method'] },
+      ],
+      total: 1,
+      limit: 100,
+      offset: 0,
+      has_more: false,
+    });
+    render(<MappingReviewPanel runId={mapping.run_id} />);
+
+    const method = await screen.findByRole('cell', { name: 'Unknown resolution method' });
+    const row = within(method.closest('tr')!);
+    expect(row.getByRole('cell', { name: 'Unknown' })).toBeInTheDocument();
+    expect(row.queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument();
+    expect(row.queryByRole('button', { name: 'Confirm and reprocess' })).not.toBeInTheDocument();
+    expect(row.queryByRole('combobox', { name: 'Unit for OD 600 (AU)' })).not.toBeInTheDocument();
   });
 
   it('drops a unit chosen for the previous metric when the metric changes', async () => {
@@ -123,7 +142,7 @@ describe('MappingReviewPanel unit choice', () => {
         display_name: 'Glucose',
       },
       resolution_method: 'manual',
-    } as never);
+    });
     render(<MappingReviewPanel runId={mapping.run_id} />);
 
     await user.click(await screen.findByRole('combobox', { name: `Unit for ${COLUMN}` }));

@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { responseDefinition } from '@/__tests__/fixtures/response';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { FAST_POLL_MS } from '@/hooks/use-active-poll-interval';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
@@ -92,29 +93,7 @@ vi.mock('@/providers/auth-provider', () => ({
   }),
 }));
 
-const definition = {
-  id: ids.response,
-  label: 'Peak titer',
-  position: 1,
-  objective: 'maximize' as const,
-  target_value: null,
-  range_low: null,
-  range_high: null,
-  is_primary: true,
-  analysis_scale: 'raw' as const,
-  retired_at: null,
-  active_spec: {
-    id: ids.specVersion,
-    version: 1,
-    spec: study().specs[0].spec,
-    spec_digest: 'a'.repeat(64),
-    method: 'max:v1' as const,
-    metric_id: ids.metric,
-    output_unit_id: ids.unit,
-    output_dimensionless: false,
-    created_at: '2026-09-05T00:00:00Z',
-  },
-};
+const definition = responseDefinition();
 
 const matrix = vi.mocked(studyResultsAPI.matrix);
 const lastParams = () => matrix.mock.calls.at(-1)![1];

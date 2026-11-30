@@ -883,6 +883,15 @@
   },
   {
     "type": "dependency",
+    "from": "src/features/experiments/__tests__/response-rate-authoring.test.tsx",
+    "to": "src/features/runs/__tests__/test-utils.tsx",
+    "rule": {
+      "severity": "error",
+      "name": "no-cross-feature-internals"
+    }
+  },
+  {
+    "type": "dependency",
     "from": "src/features/experiments/__tests__/study-results-effects.test.tsx",
     "to": "src/features/runs/__tests__/test-utils.tsx",
     "rule": {

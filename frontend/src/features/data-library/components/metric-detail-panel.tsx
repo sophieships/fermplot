@@ -5,10 +5,11 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
+import type { MeasurementCategory, Metric } from '@/lib/api/endpoints/metrics';
 import { formatDate } from '@/lib/format-timestamp';
-import type { MeasurementCategory, Metric } from '@/lib/validation/metrics.schema';
 import { useMetricDetail } from '../hooks/use-metric-detail';
-import { QUANTITY_KIND_LABELS } from '../lib/quantity-kinds';
+import { isMeasurementCategory } from '../lib/category-helpers';
+import { isQuantityKind, QUANTITY_KIND_LABELS } from '../lib/quantity-kinds';
 
 interface MetricDetailPanelProps {
   metricCode: string;
@@ -103,7 +104,11 @@ export function MetricDetailPanel({
         <p className="text-sm text-muted-foreground font-mono">{metric.code}</p>
         <div className="flex gap-2">
           {metric.measurement_category && (
-            <Badge variant="secondary">{CATEGORY_LABELS[metric.measurement_category]}</Badge>
+            <Badge variant="secondary">
+              {isMeasurementCategory(metric.measurement_category)
+                ? CATEGORY_LABELS[metric.measurement_category]
+                : 'Unknown category'}
+            </Badge>
           )}
           {!metric.is_reviewed && (
             <Badge variant="outline" className="border-warning/30 bg-warning-bg text-warning">
@@ -141,7 +146,11 @@ export function MetricDetailPanel({
           {metric.quantity_kind && (
             <div>
               <dt className="text-muted-foreground">Quantity kind</dt>
-              <dd className="font-medium">{QUANTITY_KIND_LABELS[metric.quantity_kind]}</dd>
+              <dd className="font-medium">
+                {isQuantityKind(metric.quantity_kind)
+                  ? QUANTITY_KIND_LABELS[metric.quantity_kind]
+                  : 'Unknown quantity kind'}
+              </dd>
             </div>
           )}
           {metric.species && (

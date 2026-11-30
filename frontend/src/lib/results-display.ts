@@ -57,6 +57,10 @@ export const REASON_LABELS: Record<ReasonCode, string> = {
   tied_winning_candidate: 'two observations tie as the selected candidate',
 };
 
+export function reasonLabel(reason: ReasonCode, unknownReason = 'Unknown reason'): string {
+  return Object.hasOwn(REASON_LABELS, reason) ? REASON_LABELS[reason] : unknownReason;
+}
+
 const JOB_FAILURE_TEXT: Readonly<Partial<Record<ResponseFailureCode, string>>> = {
   storage_refused:
     'This workspace has no storage allowance left for results. Ask your administrator to raise it.',
@@ -103,23 +107,14 @@ export type CellDisplay = {
  * reason text never guesses one it did not record.
  */
 export function scalarDisplay(
-  scalar: Pick<RetainedScalarResult, 'outcome' | 'reason' | 'value'>,
-  output: { symbol: string | null; dimensionless: boolean }
+  scalar: Pick<RetainedScalarResult, 'reason' | 'outcome' | 'value'>,
+  output: { symbol: string | null; dimensionless: boolean; unknownReason?: string }
 ): CellDisplay {
-  const detail =
-    scalar.reason === null
-      ? null
-      : Object.hasOwn(REASON_LABELS, scalar.reason)
-        ? REASON_LABELS[scalar.reason]
-        : 'Reason unknown';
+  const detail = scalar.reason === null ? null : reasonLabel(scalar.reason, output.unknownReason);
+  if (!Object.hasOwn(OUTCOME_LABELS, scalar.outcome))
+    return { outcome: null, text: 'Unknown outcome', detail };
   if (scalar.outcome !== 'value')
-    return {
-      outcome: scalar.outcome,
-      text: Object.hasOwn(OUTCOME_LABELS, scalar.outcome)
-        ? OUTCOME_LABELS[scalar.outcome]
-        : 'Unknown outcome',
-      detail,
-    };
+    return { outcome: scalar.outcome, text: OUTCOME_LABELS[scalar.outcome], detail };
   return {
     outcome: 'value',
     text: formatMeasurement(scalar.value, output.symbol),
@@ -146,6 +141,7 @@ export function cellDisplay(cell: {
   return scalarDisplay(cell.scalar, {
     symbol: cell.evidence?.output_unit?.symbol ?? null,
     dimensionless: Boolean(cell.evidence?.output.dimensionless),
+    unknownReason: 'Reason unknown',
   });
 }
 

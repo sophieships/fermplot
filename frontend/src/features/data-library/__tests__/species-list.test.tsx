@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import type { Species } from '@/lib/validation/species.schema';
+import type { Species } from '@/lib/api/endpoints/species';
 import { MetricsPage } from '../components/metrics-page';
 
 const mocks = vi.hoisted(() => ({ listMetrics: vi.fn(), listSpecies: vi.fn() }));
@@ -92,6 +92,21 @@ beforeEach(() => {
 });
 
 describe('species list', () => {
+  it('labels a species whose formula kind is unfamiliar', async () => {
+    mocks.listSpecies.mockResolvedValue(
+      page([
+        species('glucose', {
+          formula: 'C6H12O6',
+          formula_kind: 'structural' as Species['formula_kind'],
+        }),
+      ])
+    );
+
+    await openSpeciesTab();
+
+    expect(await screen.findByText('Unknown formula kind')).toBeInTheDocument();
+  });
+
   it('lists each species with its formula, ash and molar mass', async () => {
     mocks.listSpecies.mockResolvedValue(
       page([BIOMASS, GLUCOSE, species('amino_acids', { name: 'Amino acids' })])

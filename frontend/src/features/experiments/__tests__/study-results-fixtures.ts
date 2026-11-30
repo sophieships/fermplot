@@ -1,14 +1,16 @@
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import type {
+  JobCommandReceipt,
+  ResponseHistoryEntry,
+  ResponseJob,
+} from '@/lib/api/endpoints/experiment-responses';
+import type {
   PreparedCell,
   PreparedRun,
   PreparedStudy,
   PreparedSummary,
 } from '@/lib/api/endpoints/study-results';
-import type { ResponseJob } from '@/lib/validation/experiment-responses.schema';
 import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
-import { RetainedScalarResultSchema } from '@/lib/validation/prepared-study.schema';
-import type { ResponseHistoryEntry } from '@/lib/validation/response-history.schema';
 
 const uuid = (seed: string) => `${seed.padEnd(8, '0')}-1111-4222-8333-444444444444`;
 
@@ -247,7 +249,7 @@ export function historyEntry(overrides: Partial<ResponseHistoryEntry> = {}): Res
     science: {
       spec,
       input_evidence: { digest: digest('f'), observation_count: 8, provenance_count: 1 },
-      scalar: RetainedScalarResultSchema.parse(cell().scalar),
+      scalar: cell().scalar!,
       output_unit: outputUnit,
       units: [outputUnit],
       metric_id: ids.metric,
@@ -297,15 +299,15 @@ export function job(overrides: Partial<ResponseJob> = {}): ResponseJob {
   };
 }
 
-export function jobReceipt() {
+export function jobReceipt(): JobCommandReceipt {
   return {
     receipt_id: uuid('11111111'),
-    operation: 'response_job.cancel' as const,
+    operation: 'response_job.cancel',
     idempotency_key: 'ui-test',
     status_code: 200,
     committed_at: '2026-09-05T00:00:00Z',
     result: {
-      kind: 'response_job' as const,
+      kind: 'response_job',
       id: ids.job,
       record_revision: null,
       context_revision: null,
@@ -314,15 +316,15 @@ export function jobReceipt() {
   };
 }
 
-export function recomputeReceipt() {
+export function recomputeReceipt(): JobCommandReceipt {
   return {
     receipt_id: uuid('22222222'),
-    operation: 'experiment.responses.recompute' as const,
+    operation: 'experiment.responses.recompute',
     idempotency_key: 'ui-test',
     status_code: 202,
     committed_at: '2026-09-05T00:00:00Z',
     result: {
-      kind: 'response_job_batch' as const,
+      kind: 'response_job_batch',
       id: ids.batch,
       record_revision: '7',
       context_revision: '3',
