@@ -63,3 +63,20 @@ def test_species(operation, series_study, catalogue_admin, authed_client, ids):
         missing()
     if any(body.is_negatable for body in operation.body):
         invalid()
+
+
+def test_pin_formula_without_kind(series_study, catalogue_admin, authed_client):
+    operation = next(op for op in OPERATIONS if op.method.upper() == "PATCH")
+    response = check_case(
+        operation.Case(
+            path_parameters={"species_code": _disposable_species(series_study)},
+            body={"formula": "0", "formula_kind": None},
+            media_type="application/json",
+            headers=authorized_headers(catalogue_admin),
+        ),
+        authed_client(series_study, catalogue_admin),
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["msg"].endswith(
+        "formula and formula_kind are given together"
+    )

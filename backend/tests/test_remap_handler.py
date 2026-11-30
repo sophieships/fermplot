@@ -43,11 +43,13 @@ def test_remap_handler_apply_reprocesses_mapping():
 
     assert fixture.mapping.measurement_type_id == fixture.new_metric.id
     assert fixture.mapping.unit_id == fixture.unit.id
+    assert fixture.mapping.unit_origin == "mapping"
     assert fixture.mapping.is_confirmed is True
     assert action.action_type == "remap_metric"
     assert action.selection_query == {"metric_mapping_id": str(fixture.mapping.id)}
     assert action.before_state["mapping"]["measurement_type_code"] == "old_metric"
     assert action.after_state["mapping"]["measurement_type_code"] == "new_metric"
+    assert action.after_state["mapping"]["unit_origin"] == "mapping"
     assert action.after_state["reprocess_job"]["status"] == "completed"
     assert FakePipeline.calls[0]["ctx"].actor_name == "curator"
 

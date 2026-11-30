@@ -207,21 +207,27 @@ def _cli(monkeypatch, capsys, use_cached_selection_graphs):
     return invoke
 
 
-@pytest.mark.parametrize(
-    "path",
-    [
-        "backend/alembic/versions/0040_example.py",
-        "Makefile",
-        ".github/workflows/ci.yml",
-        "scripts/ci_changed.py",
-        "scripts/test_changed.py",
-        "scripts/backend_import_graph.py",
-        "scripts/test_sets.py",
-        "scripts/ci_gate.py",
-    ],
-)
-def test_a_migration_or_gate_definition_change_runs_its_full_lanes_before_merge(_cli, path):
-    assert _cli("--mode", paths=[path]).stdout.strip() == "mode=full"
+@pytest.mark.parametrize("path", ["Makefile", "make/gates.mk", ".github/workflows/ci.yml"])
+def test_a_gate_definition_change_takes_the_bounded_gate_with_its_own_tests(_cli, path):
+    assert _cli("--mode", paths=[path]).stdout.strip() == "mode=fast"
+
+    plan = _cli("--gate", "--dry-run", paths=[path]).stderr
+
+    assert "bounded gate" in plan
+    assert [
+        line.removeprefix("ci-pr: selected ")
+        for line in plan.splitlines()
+        if line.startswith("ci-pr: selected ")
+    ] == [
+        "backend/tests/test_changed_test_file_selection.py",
+        "backend/tests/test_ci_changed.py",
+        "backend/tests/test_ci_gate.py",
+        "backend/tests/test_conformance_selection.py",
+        "backend/tests/test_core_selection.py",
+        "backend/tests/test_golden_fixture_selection.py",
+        "backend/tests/test_scientific_selection.py",
+        "backend/tests/test_test_changed.py",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -238,20 +244,24 @@ def test_a_migration_or_gate_definition_change_runs_its_full_lanes_before_merge(
         "brand-new-toolchain.toml",
     ],
 )
-def test_every_other_change_takes_the_bounded_gate(_cli, path):
+def test_ordinary_changes_take_the_bounded_gate(_cli, path):
     assert _cli("--mode", paths=[path]).stdout.strip() == "mode=fast"
 
 
 def test_the_inner_loop_runs_the_bounded_gate_for_a_sensitive_diff(_cli):
-    plan = _cli("--dry-run", paths=["Makefile"]).stderr
+    plan = _cli("--dry-run", paths=["backend/alembic/versions/0040_example.py"]).stderr
 
     assert "bounded gate" in plan
     assert "full lanes" not in plan
 
 
-@pytest.mark.parametrize("path", ["Makefile", "backend/alembic/README.md"])
-def test_the_pull_request_gate_checks_doc_style_for_a_sensitive_diff(_cli, path):
-    result = _cli("--gate", "--dry-run", paths=[path, "docs/agents/domain.md"])
+@pytest.mark.parametrize("extra_paths", [[], ["Makefile"]], ids=["migration", "migration-and-gate"])
+def test_a_migration_runs_its_full_lanes_and_checks_doc_style(_cli, extra_paths):
+    paths = ["backend/alembic/versions/0040_example.py", "docs/agents/domain.md", *extra_paths]
+
+    assert _cli("--mode", paths=paths).stdout.strip() == "mode=full"
+
+    result = _cli("--gate", "--dry-run", paths=paths)
 
     assert result.returncode == 0
     assert "full lanes" in result.stderr
@@ -389,10 +399,15 @@ def test_a_frontend_build_input_outside_frontend_runs_the_frontend_static_checks
     assert notes == []
 
 
-def test_a_backend_change_skips_the_frontend_static_checks():
-    lanes, *_ = test_changed.gate_plan(["backend/app/core/units.py"], GRAPH, {})
+def test_an_ordinary_backend_change_runs_its_selected_tests():
+    lanes, selected, *_ = test_changed.gate_plan(["backend/app/core/units.py"], GRAPH, {})
 
     assert "ci-frontend-static" not in lanes
+    assert selected == [
+        "backend/tests/test_api.py",
+        "backend/tests/test_bulk.py",
+        "backend/tests/test_units.py",
+    ]
 
 
 @pytest.mark.parametrize("path", ["backend/uv.lock", "backend/pyproject.toml"])
