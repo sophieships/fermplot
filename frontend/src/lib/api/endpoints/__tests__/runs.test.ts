@@ -334,7 +334,7 @@ describe('runsAPI.compare', () => {
 });
 
 describe('runsAPI.update', () => {
-  const mockFetch = global.fetch as ReturnType<typeof vi.fn>;
+  const mockFetch = vi.mocked(global.fetch);
 
   beforeEach(() => {
     mockFetch.mockReset();
@@ -355,11 +355,11 @@ describe('runsAPI.update', () => {
     );
 
     expect(requestUrl(mockFetch.mock.lastCall![0]).path).toBe(`/api/runs/${runAId}`);
-    expect(JSON.parse(mockFetch.mock.lastCall![1].body)).toEqual({
+    expect(JSON.parse(String(mockFetch.mock.lastCall![1]?.body))).toEqual({
       name: 'Renamed run',
       description: 'A description',
     });
-    expect(new Headers(mockFetch.mock.lastCall![1].headers).get('Idempotency-Key')).toBe(
+    expect(new Headers(mockFetch.mock.lastCall![1]?.headers).get('Idempotency-Key')).toBe(
       'ui-rename'
     );
     expect(result.result).toEqual({ kind: 'run', id: runAId, data_revision: '3' });
@@ -385,12 +385,12 @@ describe('runsAPI.update', () => {
       expect.objectContaining({ method: 'POST' })
     );
     for (const index of [0, 2]) {
-      const [url, request] = mockFetch.mock.calls[index];
+      const [url, request] = mockFetch.mock.calls[index] ?? [];
       expect(url).toBe('http://localhost:3100/api/runs/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa');
-      expect(request.method).toBe('PATCH');
-      expect(new Headers(request.headers).get('X-Workspace-ID')).toBe('workspace-a');
-      expect(new Headers(request.headers).get('Idempotency-Key')).toBe('ui-rename');
-      expect(JSON.parse(request.body)).toEqual({ name: 'Renamed after refresh' });
+      expect(request?.method).toBe('PATCH');
+      expect(new Headers(request?.headers).get('X-Workspace-ID')).toBe('workspace-a');
+      expect(new Headers(request?.headers).get('Idempotency-Key')).toBe('ui-rename');
+      expect(JSON.parse(String(request?.body))).toEqual({ name: 'Renamed after refresh' });
     }
   });
 
