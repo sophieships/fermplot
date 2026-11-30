@@ -2,9 +2,9 @@
 """Run the bounded gate: static checks, the ``core`` set and the tests a diff selects.
 
 Backend tests are selected through a static import graph over ``app.*``/``scripts.*``;
-frontend tests through relative and ``@/`` imports under ``frontend/src``. A selection
-over its cap, or one the graphs cannot classify, runs static checks and ``core`` only.
-The test files the diff adds or edits run in both cases, outside the caps.
+frontend tests through relative and ``@/`` imports under ``frontend/src``. If backend
+selection exceeds its cap or cannot classify the diff, run the whole unit suite and
+keep the bounded integration selection. The test files the diff adds or edits always run.
 Uncommitted changes count. ``--gate`` runs a sensitive diff's full lanes instead.
 """
 
@@ -39,8 +39,6 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 FRONTEND = REPO_ROOT / "frontend"
 SYNTH_TESTS = "backend/tests/test_synth_"
 SYNTH_INPUTS = ("backend/scripts/synth_data/", SYNTH_TESTS)
-# Selections are either narrow (under 30 backend files) or reach app.main (80+); the
-# gate must stay near two minutes, so a wider one is left to main.
 BACKEND_SELECTION_CAP = 30
 FRONTEND_SELECTION_CAP = 25
 GOLDEN = "docs/contracts/fixtures/golden/"
@@ -192,8 +190,8 @@ def gate_plan(
     paths: list[str],
     backend: dict[str, set[str]],
     frontend: dict[str, set[str]],
-) -> tuple[list[str], list[str], list[str], list[str]]:
-    """Return (lanes, selected backend tests, frontend tests, notes) for the bounded gate."""
+) -> tuple[list[str], list[str], list[str], list[str], bool]:
+    """Return the lanes, selected backend tests, frontend tests, notes, and unit fallback flag."""
     lanes = [
         "ci-compose",
         "ci-conflict-markers",
@@ -211,15 +209,16 @@ def gate_plan(
     backend_paths = [p for p in paths if p.startswith("backend/")]
     selected, fail_open = select_backend_tests(backend_paths, backend) if backend_paths else ([], False)
     selected = sorted({*selected, *script_tests(paths)})
-    if fail_open:
-        notes.append(
-            "backend change the import graph cannot classify: core and the diff's test files only"
+    over_cap = len(selected) > BACKEND_SELECTION_CAP
+    unit_fallback = fail_open or over_cap
+    if unit_fallback:
+        reason = (
+            "backend change the import graph cannot classify"
+            if fail_open
+            else f"{len(selected)} backend test files exceed the cap of {BACKEND_SELECTION_CAP}"
         )
-        selected = []
-    elif len(selected) > BACKEND_SELECTION_CAP:
         notes.append(
-            f"{len(selected)} backend test files exceed the cap of {BACKEND_SELECTION_CAP}: "
-            "core and the diff's test files only"
+            f"{reason}: running the whole backend unit suite; integration stays bounded"
         )
         selected = []
     # Over the cap or not, a scientific input change runs the baselines and analysis
@@ -260,7 +259,7 @@ def gate_plan(
         lanes.append("test-frontend")
     if unknown:
         notes.append("unclassified paths: " + ", ".join(unknown))
-    return lanes, selected, frontend_tests, notes
+    return lanes, selected, frontend_tests, notes, unit_fallback
 
 
 def run(command: list[str], *, cwd: Path, env: dict[str, str] | None = None) -> int:
@@ -286,8 +285,9 @@ def gate(paths: list[str], dry_run: bool, *, sensitive_runs_full_lanes: bool = T
         return 1
     backend = backend_graph() if any(p.startswith("backend/") for p in paths) else {}
     frontend = frontend_graph() if any(p.startswith(("frontend/", GOLDEN)) for p in paths) else {}
-    lanes, selected, frontend_tests, notes = gate_plan(paths, backend, frontend)
+    lanes, selected, frontend_tests, notes, unit_fallback = gate_plan(paths, backend, frontend)
     env = dict(os.environ)
+    env["CI_UNIT_FALLBACK"] = "1" if unit_fallback else "0"
     # An over-cap selection runs every conformance module, the slowest gate on three
     # workers; the frontend's share of the budget is idle when no frontend lane runs.
     if "CI_INTEGRATION_WORKERS" in env and not {"test-frontend", "ci-frontend-static"} & set(lanes):
