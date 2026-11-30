@@ -27,7 +27,7 @@ def _session_with_copy_capture():
 
     def copy(statement):
         rows: list[tuple] = []
-        copies.append((statement, rows))
+        copies.append((statement.as_string(), rows))
         handle = MagicMock()
         handle.__enter__.return_value.write_row.side_effect = rows.append
         return handle
