@@ -77,6 +77,35 @@ describe('experimentsAPI', () => {
     expect(result.description).toBe('Two-factor screen');
   });
 
+  it('omits untouched metadata, sends edited values, and sends null to clear a field', async () => {
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse({
+        receipt_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+        operation: 'experiment.update',
+        idempotency_key: 'metadata-edit',
+        status_code: 200,
+        committed_at: '2026-08-03T00:00:00Z',
+        result: {
+          kind: 'experiment',
+          id: experimentId,
+          record_revision: '1',
+          context_revision: '0',
+        },
+      })
+    );
+
+    await experimentsAPI.update(
+      experimentId,
+      { name: 'Glucose screen', description: null },
+      'metadata-edit',
+      '0'
+    );
+
+    const [, request] = mockFetch.mock.lastCall!;
+    expect(request.method).toBe('PATCH');
+    expect(JSON.parse(request.body)).toEqual({ name: 'Glucose screen', description: null });
+  });
+
   it('rejects a response with no run count', async () => {
     const withoutRunCount: Record<string, unknown> = { ...experiment };
     delete withoutRunCount.run_count;

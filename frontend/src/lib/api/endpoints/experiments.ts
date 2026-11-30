@@ -12,7 +12,11 @@ import {
   type ExperimentStatusFilter,
 } from '@/lib/validation/experiments.schema';
 import { apiClient } from '../client';
+import type { paths } from '../generated/openapi';
 import type { RequestConfig } from '../types';
+
+export type ExperimentUpdate =
+  paths['/api/experiments/{experiment_id}']['patch']['requestBody']['content']['application/json'];
 
 export interface ExperimentsListParams {
   status?: readonly ExperimentStatusFilter[];
@@ -44,7 +48,7 @@ export const experimentsAPI = {
       .then((value) => ExperimentReceiptSchema.parse(value)),
   update: (
     id: string,
-    body: Partial<ExperimentCreate>,
+    body: ExperimentUpdate,
     key: string,
     revision: string,
     config: RequestConfig = {}
