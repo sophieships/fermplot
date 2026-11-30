@@ -420,22 +420,24 @@ def declare_idempotency_keys(routes: Iterable[BaseRoute], document: dict[str, An
             )
 
 
+_COMMAND_CONFLICT = "The request conflicts with the current state, or was busy"
 _SHARED_REFUSALS: tuple[tuple[Callable[..., object], int, str], ...] = (
-    (require_idempotency_key, 409, "The request conflicts with the current state, or was busy"),
-    (optional_idempotency_key, 409, "The request conflicts with the current state, or was busy"),
+    (require_idempotency_key, 409, _COMMAND_CONFLICT),
+    (optional_idempotency_key, 409, _COMMAND_CONFLICT),
     (get_authorization_context, 403, "The caller sees the object, but its role may not do this"),
     (get_authorization_context, 404, "No such workspace or object, or the caller cannot see it"),
     (get_authorization_context, 409, "The request names no workspace, or conflicts with its state"),
     (require_platform_admin, 403, "The caller is not a platform administrator"),
 )
+_READ_METHODS = frozenset({"GET", "HEAD"})
 
 
 def declare_shared_refusals(routes: Iterable[BaseRoute], document: dict[str, Any]) -> None:
     """Declare the 403, 404 and 409 that each route's authorization or command dependency answers.
 
     Each is the coded ``Refused`` body beside the details the route names itself. A route
-    with an idempotency key runs a command, whose 409 names the ``Retry-After`` that
-    ``command_busy`` sets.
+    with an idempotency key runs a command, and a platform-admin write runs a platform
+    command; the 409 of either names the ``Retry-After`` that ``command_busy`` sets.
     """
     document["components"]["schemas"][REFUSED] = refusal_body(
         {"$ref": "#/components/schemas/CodedRefusal"}
@@ -447,8 +449,15 @@ def declare_shared_refusals(routes: Iterable[BaseRoute], document: dict[str, Any
         for dependency, status_code, description in _SHARED_REFUSALS:
             if _takes(route.dependant, dependency):
                 declared.setdefault(status_code, description)
-        command = _takes(route.dependant, require_idempotency_key) or _takes(
-            route.dependant, optional_idempotency_key
+        platform_command = _takes(route.dependant, require_platform_admin) and bool(
+            route.methods - _READ_METHODS
+        )
+        if platform_command:
+            declared.setdefault(409, _COMMAND_CONFLICT)
+        command = (
+            platform_command
+            or _takes(route.dependant, require_idempotency_key)
+            or _takes(route.dependant, optional_idempotency_key)
         )
         for method in route.methods:
             operation = document["paths"][route.path_format][method.lower()]

@@ -11,6 +11,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
+from app.api.refusals import coded_refusal, refusal_responses
 from app.core.auth import require_auth
 from app.core.listing import Offset, Page, escape_like
 from app.core.rate_limit import DATA_LIMIT, QUERY_LIMIT, limiter
@@ -35,6 +36,7 @@ from app.services.metric_resolver import MetricResolver
 logger = logging.getLogger(__name__)
 router = APIRouter()
 METRIC_NOT_FOUND = "metric_not_found"
+METRIC_MISSING = refusal_responses(404, "No such metric", coded_refusal(METRIC_NOT_FOUND))
 
 
 def get_metric_or_404(code: str, db: Session) -> MeasurementType:
@@ -171,6 +173,7 @@ def list_metrics(
     "/metrics/{code}",
     response_model=MetricResponse,
     response_model_by_alias=False,
+    responses=METRIC_MISSING,
     dependencies=[Depends(require_auth)],
 )
 @limiter.limit(DATA_LIMIT)
@@ -187,6 +190,7 @@ def get_metric(
 @router.get(
     "/metrics/{code}/history",
     response_model=list[MetricRevisionRead],
+    responses=METRIC_MISSING,
     dependencies=[Depends(require_auth)],
 )
 @limiter.limit(DATA_LIMIT)
@@ -211,7 +215,11 @@ def get_metric_history(
     return [MetricRevisionRead.model_validate(revision) for revision in revisions]
 
 
-@router.get("/metric-types/{metric_id}/quality-rules", response_model=QualityRuleConfigList)
+@router.get(
+    "/metric-types/{metric_id}/quality-rules",
+    response_model=QualityRuleConfigList,
+    responses=METRIC_MISSING,
+)
 @limiter.limit(DATA_LIMIT)
 def get_metric_quality_rules(
     request: Request,
