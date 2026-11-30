@@ -704,9 +704,11 @@ The route admits and commits, then waits for the job until the preview's `deadli
 It measures the remaining time against the database clock. Release has only the time
 left in that budget. Release and cancellation wait up to 250 ms for locks.
 If the job has no terminal outcome at the stop time, the route asks to cancel it.
-It gives `504 preview_deadline_exceeded` if cancellation confirms a worker claimed
-the job. Otherwise it gives `503 preview_runtime_unavailable`. A queued job, a job
-the cleanup removed and a cancellation timeout all take that path.
+It gives `504 preview_deadline_exceeded` if cancellation finds that a worker claimed
+the job. If cancellation learns that a worker claimed the job and the commit times out,
+the route still gives `504`. A queued job or a job the cleanup removed gives
+`503 preview_runtime_unavailable`. A timeout before cancellation learns that a worker
+claimed the job gives the same `503`.
 
 A job that the queue or the loop ended maps to a preview code:
 
