@@ -285,6 +285,7 @@ def _legacy_header_unit(
 
 def _legacy_operator_unit(db: Session, mapping: MetricMapping, remap: CurationAction) -> bool:
     mapping_id = str(mapping.id)
+    unit_id = str(mapping.unit_id)
     with db.no_autoflush:
         remap_audit_id = db.scalar(
             select(func.min(AuditLog.id)).where(
@@ -312,9 +313,15 @@ def _legacy_operator_unit(db: Session, mapping: MetricMapping, remap: CurationAc
             events = events.where(AuditLog.event_time < remap.created_at)
         else:
             events = events.where(AuditLog.id < remap_audit_id)
+        reversed_remap_id = None
         for event in db.scalars(events.order_by(AuditLog.id.desc())):
-            before, after = event.before_json or {}, event.after_json or {}
             is_patch = event.target_type == TargetType.METRIC_MAPPING
+            if reversed_remap_id is not None:
+                if not is_patch and event.target_id == reversed_remap_id:
+                    reversed_remap_id = None
+                continue
+            before, after = event.before_json or {}, event.after_json or {}
+            curation_action = after.get("curation_action", {})
             requested = None
             if not is_patch:
                 requested = (after.get("requested_mapping") or {}).get("unit_id")
@@ -322,19 +329,26 @@ def _legacy_operator_unit(db: Session, mapping: MetricMapping, remap: CurationAc
             fields = ("unit_id", "unit_resolution")
             if any(field not in state for state in (before, after) for field in fields):
                 return False
+            matches_unit = (
+                after["unit_id"] == unit_id
+                and after["unit_resolution"] == UnitResolutionState.RESOLVED
+            )
+            if (
+                curation_action.get("action_type") == "reverse_action"
+                and "unit_origin" not in after
+            ):
+                reversed_remap_id = curation_action.get("reversed_action_id")
+                if not matches_unit or reversed_remap_id is None:
+                    return False
+                continue
             changed = any(before[field] != after[field] for field in fields)
             origin_changed = before.get("unit_origin") != after.get("unit_origin")
             if requested is None and not changed and not origin_changed:
                 continue
-            unit_id = str(mapping.unit_id)
-            return (
-                after["unit_id"] == unit_id
-                and after["unit_resolution"] == UnitResolutionState.RESOLVED
-                and (
-                    requested == unit_id
-                    or after.get("unit_origin") == "mapping"
-                    or (is_patch and changed and "unit_origin" not in after)
-                )
+            return matches_unit and (
+                requested == unit_id
+                or after.get("unit_origin") == "mapping"
+                or (is_patch and changed and "unit_origin" not in after)
             )
     return False
 

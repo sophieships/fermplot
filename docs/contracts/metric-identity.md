@@ -445,10 +445,12 @@ origin alongside its unit ID. Selecting a unit on the mapping records an operato
 choice, even when it names the same unit as the header or metric default. A curation
 remap records the origin in its audit snapshot and restores it on reversal. For older
 snapshots, a pre-remap mapping or curation audit can establish an operator's unit
-choice. Matching generation evidence or a header that still resolves to the saved
-unit can establish a header origin. A saved default or profile declaration keeps its
-origin. Any remaining ambiguous unit is cleared and returned to unit review. Edits
-and confirmations take effect in data and plots after the source is reprocessed.
+choice. If an earlier reversal lacks an origin, recovery follows its audit link
+to the reversed remap and looks for the choice that remap replaced. Matching
+generation evidence or a header that still resolves to the saved unit can
+establish a header origin. A saved default or profile declaration keeps its
+origin. Any remaining ambiguous unit is cleared and returned to unit review.
+Edits and confirmations take effect in data and plots after the source is reprocessed.
 
 ## Historical canonical adoption amendment (2026-09-05)
 
