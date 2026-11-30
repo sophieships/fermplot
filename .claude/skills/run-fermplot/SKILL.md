@@ -29,15 +29,14 @@ both of these succeed:
 
 Logs: `docker compose -p fermplot -f docker-compose.base.yml -f docker-compose.dev.yml logs -f backend worker frontend`.
 `backend/` and `frontend/src/` are bind-mounted, so edits reload; a dependency change
-needs `up -d --build`. The first request to each page compiles it: expect 10 to 30 s on a
-cold frontend, then fast. `down` stops it and keeps the data; `down -v` drops the data and
+needs `up -d --build`. `down` stops it and keeps the data; `down -v` drops the data and
 the next `up` reseeds.
 
 One host runs one stack on these ports. A second checkout runs natively instead:
 backend `UV_NO_SYNC=1 uv run python -m uvicorn app.main:app --log-config app/core/logging.json --port 8100` with
 `AUTH_MODE=disabled` and the database URLs from `docker-compose.dev.yml` rewritten to
-`localhost:5532`; frontend `node node_modules/next/dist/bin/next dev --turbopack -p 3100`,
-with `BACKEND_URL` pointing the `/api` rewrite at a different backend port if needed.
+`localhost:5532`; frontend `bun run dev -- --port 3100 --strictPort`,
+with `BACKEND_URL` pointing the `/api` proxy at a different backend port if needed.
 
 ## Who you are
 

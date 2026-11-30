@@ -26,8 +26,8 @@ help:
 	@echo "  make types-baseline        Rewrite backend/ty-baseline.json after fixing type errors"
 	@echo "  make ci-backend-docs-validate Validate model docstrings"
 	@echo "  make ci-compose            Validate dev/prod/proto workers, profiles and DB budget"
-	@echo "  make ci-frontend           Run frontend build-arg guard, lint/typecheck/tests/build"
-	@echo "  make ci-frontend-static    Just the build-arg guard, lint, format check and typecheck"
+	@echo "  make ci-frontend           Run frontend lint/typecheck/tests/build"
+	@echo "  make ci-frontend-static    Just lint, format check and typecheck"
 	@echo "  make ci-frontend-test      Just Vitest (CI_VITEST_WORKERS=4)"
 	@echo "  make ci-frontend-build     Just the production build"
 	@echo "  make ci-browser-journey    Chromium journey on the JWT production build and compose test database"
@@ -98,8 +98,6 @@ help:
 	@echo "  make check-hooks           Warn if .githooks is not enabled"
 	@echo "Release targets:"
 	@echo "  make publish-images        Build and push multi-arch GHCR images from this machine"
-	@echo "                             Needs .env.publish for the frontend's NEXT_PUBLIC_* values:"
-	@echo "                               cp .env.publish.example .env.publish"
 	@echo "                             One-time login for the push credential:"
 	@echo "                               gh auth refresh -s write:packages,read:packages"
 	@echo "                               gh auth token | docker login ghcr.io -u $(IMAGE_OWNER) --password-stdin"
@@ -246,7 +244,6 @@ CI_VITEST_WORKERS ?= 4
 ci-frontend: ci-frontend-static ci-frontend-test ci-frontend-build
 
 ci-frontend-static:
-	bash scripts/check-next-public-args.sh
 	$(FRONTEND_INSTALL)
 	cd frontend && bun run lint
 	cd frontend && bun run check
@@ -262,10 +259,9 @@ test-frontend:
 	$(FRONTEND_INSTALL)
 	cd frontend && VITEST_MAX_WORKERS=$(CI_VITEST_WORKERS) bun run test:run $(FRONTEND_TEST_PATHS)
 
-# Build through Node, not `bun run build`, to match docker/frontend/Dockerfile.
 ci-frontend-build:
 	$(FRONTEND_INSTALL)
-	cd frontend && bun run generate:api-types && node node_modules/next/dist/bin/next build
+	cd frontend && bun run build
 
 ci-conflict-markers:
 	scripts/check-conflict-markers.sh
@@ -357,13 +353,6 @@ IMAGE_TAG = sha-$(GIT_SHA)$(if $(GIT_DIRTY),-$(GIT_DIRTY))
 # `:=` not `?=`: BUILDX_BUILDER is a buildx environment variable, and a shell's
 # `default` builder cannot build multi-platform.
 BUILDX_BUILDER := fermplot-multiarch
-# NEXT_PUBLIC_* values are compiled into the client bundle, so they must be build args (#491).
-# .env.publish is sourced in the recipe shell, not `-include`d: an include overrides the
-# assignments above it, so a stray IMAGE_TAG line in it would redirect the push.
-# PUBLISH_ENV_VARS is the single list; scripts/check-next-public-args.sh checks it against
-# the Dockerfile ARGs and .env.publish.example.
-PUBLISH_ENV_FILE ?= .env.publish
-PUBLISH_ENV_VARS := NEXT_PUBLIC_API_URL NEXT_PUBLIC_AUTH_MODE NEXT_PUBLIC_DOCS_URL
 REPO_URL := https://github.com/$(IMAGE_OWNER)/fermplot
 BACKEND_IMAGE := ghcr.io/$(IMAGE_OWNER)/fermplot-backend
 FRONTEND_IMAGE := ghcr.io/$(IMAGE_OWNER)/fermplot-frontend
@@ -373,26 +362,6 @@ publish-images:
 		echo "publish-images: cannot resolve HEAD; refusing to publish an image tagged 'sha-'." >&2; \
 		exit 1; \
 	fi
-	@if [ ! -r "./$(PUBLISH_ENV_FILE)" ]; then \
-		echo "publish-images: cannot read $(PUBLISH_ENV_FILE), so every NEXT_PUBLIC_* build arg below would be blank and the image would ship the in-app defaults. Run:" >&2; \
-		echo "  cp .env.publish.example $(PUBLISH_ENV_FILE)   # then set the production values" >&2; \
-		exit 1; \
-	fi
-	@if LC_ALL=C grep -q "$$(printf '\r')" "./$(PUBLISH_ENV_FILE)"; then \
-		echo "publish-images: $(PUBLISH_ENV_FILE) has CRLF line endings, so every value would carry a trailing carriage return. Convert it to LF." >&2; \
-		exit 1; \
-	fi
-	@# unset first so the file, not the calling shell, answers for every name. `|| exit 1`:
-	@# the shell returns non-zero from `.` on a syntax error but continues to the next command.
-	@unset $(PUBLISH_ENV_VARS); \
-	set -a; . "./$(PUBLISH_ENV_FILE)" || exit 1; set +a; \
-	for v in $(PUBLISH_ENV_VARS); do \
-		eval "value=\$${$$v+set}"; \
-		[ "$$value" = set ] || { \
-			echo "publish-images: $(PUBLISH_ENV_FILE) has no line for $$v, so the published bundle would compile in whatever the source defaults to. Copy its line from .env.publish.example and decide the value (blank is a decision)." >&2; \
-			exit 1; \
-		}; \
-	done
 	@if [ "$(FORCE)" != "1" ]; then \
 		if ! dirty="$$(git status --porcelain --untracked-files=normal)"; then \
 			echo "publish-images: 'git status' failed, so the tree cannot be verified clean; refusing." >&2; \
@@ -465,14 +434,9 @@ publish-images:
 		echo "  It exists, so it is never re-created. Remove it and re-run: docker buildx rm $(BUILDX_BUILDER)" >&2; \
 		exit 1; \
 	fi
-	@# Sourced again: every recipe line gets a fresh shell. Bare `--build-arg NAME` reads NAME
-	@# from the environment and buildx says nothing when it is unset (the ARG default wins).
-	@unset $(PUBLISH_ENV_VARS); \
-	set -a; . "./$(PUBLISH_ENV_FILE)" || exit 1; set +a; \
-	PUBLISH_TAG="$(IMAGE_TAG)" PUBLISH_REVISION="$(GIT_SHA)" PUBLISH_DIRTY="$(GIT_DIRTY)" \
+	@PUBLISH_TAG="$(IMAGE_TAG)" PUBLISH_REVISION="$(GIT_SHA)" PUBLISH_DIRTY="$(GIT_DIRTY)" \
 		PUBLISH_BUILDER="$(BUILDX_BUILDER)" PUBLISH_SOURCE="$(REPO_URL)" \
-		scripts/ops/publish-images.sh $(BACKEND_IMAGE) $(FRONTEND_IMAGE) \
-		$(foreach v,$(PUBLISH_ENV_VARS),--build-arg $(v) )
+		scripts/ops/publish-images.sh $(BACKEND_IMAGE) $(FRONTEND_IMAGE)
 	@# :latest moves only after every image exists: pushing it per build left the host pulling
 	@# a new backend against the previous frontend when the frontend build failed. :latest is
 	@# what production pulls, so nothing that skipped a guard may claim it.
