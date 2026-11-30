@@ -1,19 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
+import type { Condition, DesignCatalogUnit, Factor } from '@/lib/api/endpoints/experiment-design';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { countLabel } from '@/lib/count-label';
 import { humanizeCode } from '@/lib/status';
-import {
-  type Condition,
-  type ConditionBatch,
-  type ConditionKind,
-  type DesignCatalogUnit,
-  type Factor,
-} from '@/lib/validation/experiment-design.schema';
+import { type ConditionBatch, type ConditionKind } from '@/lib/validation/experiment-design.schema';
 import { useDesignBatchEditor } from '../hooks/use-design-batch-editor';
 import {
   type ConditionMatrix,
@@ -142,14 +137,7 @@ export function DesignConditionsPanel({
     onDenied,
   });
   const editor = useDesignBatchEditor(command, setEditing);
-  const denied = [units.error, factors.error, matrix.error, catalog.error].some(isAccessRefusal),
-    reset = command.reset;
-  useEffect(() => {
-    if (denied) {
-      onDenied();
-      reset();
-    }
-  }, [denied, onDenied, reset]);
+  const denied = [units.error, factors.error, matrix.error, catalog.error].some(isAccessRefusal);
   const unit = units.data?.data.units.find((item) => item.id === unitId),
     locked = editing || Boolean(command.pending),
     readOnly =
@@ -198,7 +186,16 @@ export function DesignConditionsPanel({
     void factors.refetch();
     void matrix.refetch();
   }
-  if (denied) return <DesignUnavailable />;
+  if (denied) {
+    return (
+      <DesignUnavailable
+        onDenied={() => {
+          onDenied();
+          command.reset();
+        }}
+      />
+    );
+  }
   return (
     <section aria-label="Conditions" className="min-w-0 space-y-4">
       <h3 className="text-sm font-medium">Planned and recorded conditions</h3>

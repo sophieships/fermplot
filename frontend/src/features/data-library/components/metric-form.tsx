@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -80,36 +80,64 @@ function getInitialFormState(metric?: Metric) {
 }
 
 export function MetricForm({ open, onOpenChange, editingMetric, onSuccess }: MetricFormProps) {
-  const { create, update, isLoading } = useMetricMutations(onSuccess);
+  const mutations = useMetricMutations(onSuccess);
+  const record = editingMetric?.code ?? '';
+  const [session, setSession] = useState({ open, record, number: 0 });
+  if (session.open !== open || (open && session.record !== record)) {
+    setSession({
+      open,
+      record: open ? record : session.record,
+      number: session.number + Number(open && !session.open),
+    });
+  }
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      {/* aria-describedby={undefined}: the form needs no description, and Radix warns unless
+          the absence is declared. */}
+      <DialogContent
+        className="max-h-[90vh] overflow-y-auto sm:max-w-2xl"
+        aria-describedby={undefined}
+      >
+        <DialogHeader>
+          <DialogTitle>{editingMetric ? 'Edit metric' : 'Create metric'}</DialogTitle>
+        </DialogHeader>
+
+        <MetricFormFields
+          key={`${session.number}:${session.record}`}
+          editingMetric={editingMetric}
+          onOpenChange={onOpenChange}
+          mutations={mutations}
+        />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function MetricFormFields({
+  editingMetric,
+  onOpenChange,
+  mutations: { create, update, isLoading },
+}: Pick<MetricFormProps, 'editingMetric' | 'onOpenChange'> & {
+  mutations: ReturnType<typeof useMetricMutations>;
+}) {
   const isEditing = !!editingMetric;
-
-  const [displayName, setDisplayName] = useState('');
-  const [description, setDescription] = useState('');
-  const [category, setCategory] = useState<MeasurementCategory | ''>('');
-  const [quantityKind, setQuantityKind] = useState<QuantityKind | ''>('');
-  const [species, setSpecies] = useState('');
-  const [isTimeseries, setIsTimeseries] = useState(true);
-  const [alternativeNames, setAlternativeNames] = useState<string[]>([]);
-  const [subMetrics, setSubMetrics] = useState<SubMetric[]>([]);
-  const [validationMin, setValidationMin] = useState('');
-  const [validationMax, setValidationMax] = useState('');
+  const [form, setForm] = useState(() => getInitialFormState(editingMetric));
+  const {
+    displayName,
+    description,
+    category,
+    quantityKind,
+    species,
+    isTimeseries,
+    alternativeNames,
+    subMetrics,
+    validationMin,
+    validationMax,
+  } = form;
   const [errors, setErrors] = useState<Record<string, string>>({});
-
-  useEffect(() => {
-    if (!open) return;
-    const initial = getInitialFormState(editingMetric);
-    setDisplayName(initial.displayName);
-    setDescription(initial.description);
-    setCategory(initial.category);
-    setQuantityKind(initial.quantityKind);
-    setSpecies(initial.species);
-    setIsTimeseries(initial.isTimeseries);
-    setAlternativeNames(initial.alternativeNames);
-    setSubMetrics(initial.subMetrics);
-    setValidationMin(initial.validationMin);
-    setValidationMax(initial.validationMax);
-    setErrors({});
-  }, [open, editingMetric]);
+  function change<K extends keyof typeof form>(field: K, value: (typeof form)[K]) {
+    setForm((current) => ({ ...current, [field]: value }));
+  }
 
   const validate = (): boolean => {
     const newErrors: Record<string, string> = {};
@@ -174,183 +202,173 @@ export function MetricForm({ open, onOpenChange, editingMetric, onSuccess }: Met
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      {/* aria-describedby={undefined}: the form needs no description, and Radix warns unless
-          the absence is declared. */}
-      <DialogContent
-        className="max-h-[90vh] overflow-y-auto sm:max-w-2xl"
-        aria-describedby={undefined}
-      >
-        <DialogHeader>
-          <DialogTitle>{isEditing ? 'Edit metric' : 'Create metric'}</DialogTitle>
-        </DialogHeader>
+    <form onSubmit={handleSubmit} className="space-y-6">
+      <div className="space-y-2">
+        <Label htmlFor="displayName" className="required">
+          Display name
+        </Label>
+        <Input
+          id="displayName"
+          type="text"
+          value={displayName}
+          onChange={(e) => change('displayName', e.target.value)}
+          placeholder="e.g., Glucose concentration"
+          className={errors.displayName ? 'border-destructive' : ''}
+        />
+        {errors.displayName && <p className="text-sm text-destructive">{errors.displayName}</p>}
+      </div>
 
-        <form onSubmit={handleSubmit} className="space-y-6">
-          <div className="space-y-2">
-            <Label htmlFor="displayName" className="required">
-              Display name
-            </Label>
-            <Input
-              id="displayName"
-              type="text"
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              placeholder="e.g., Glucose concentration"
-              className={errors.displayName ? 'border-destructive' : ''}
-            />
-            {errors.displayName && <p className="text-sm text-destructive">{errors.displayName}</p>}
-          </div>
+      <div className="space-y-2">
+        <Label htmlFor="description">Description</Label>
+        <textarea
+          id="description"
+          value={description}
+          onChange={(e) => change('description', e.target.value)}
+          placeholder="Brief description of the metric..."
+          rows={3}
+          className={`flex w-full rounded-md border border-input bg-background px-3 py-2 text-base ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 md:text-sm ${
+            errors.description ? 'border-destructive' : ''
+          }`}
+        />
+        <p className="text-xs text-muted-foreground">{description.length}/500 characters</p>
+        {errors.description && <p className="text-sm text-destructive">{errors.description}</p>}
+      </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="description">Description</Label>
-            <textarea
-              id="description"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="Brief description of the metric..."
-              rows={3}
-              className={`flex w-full rounded-md border border-input bg-background px-3 py-2 text-base ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 md:text-sm ${
-                errors.description ? 'border-destructive' : ''
-              }`}
-            />
-            <p className="text-xs text-muted-foreground">{description.length}/500 characters</p>
-            {errors.description && <p className="text-sm text-destructive">{errors.description}</p>}
-          </div>
+      <div className="space-y-2">
+        <Label htmlFor="category">Measurement category</Label>
+        <Select
+          value={category}
+          onValueChange={(value) => change('category', value as MeasurementCategory)}
+        >
+          <SelectTrigger id="category">
+            <SelectValue placeholder="Select category...">
+              {category && !isMeasurementCategory(category) ? 'Unknown category' : undefined}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            {CATEGORY_OPTIONS.map((option) => (
+              <SelectItem key={option.value} value={option.value}>
+                {option.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="category">Measurement category</Label>
-            <Select
-              value={category}
-              onValueChange={(value) => setCategory(value as MeasurementCategory)}
-            >
-              <SelectTrigger id="category">
-                <SelectValue placeholder="Select category...">
-                  {category && !isMeasurementCategory(category) ? 'Unknown category' : undefined}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                {CATEGORY_OPTIONS.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+      <div className="grid grid-cols-2 gap-4">
+        <div className="space-y-2">
+          <Label htmlFor="quantityKind">Quantity kind</Label>
+          <Select
+            value={quantityKind || UNCLASSIFIED}
+            onValueChange={(value) =>
+              change('quantityKind', value === UNCLASSIFIED ? '' : (value as QuantityKind))
+            }
+          >
+            <SelectTrigger id="quantityKind">
+              <SelectValue>
+                {quantityKind && !isQuantityKind(quantityKind)
+                  ? 'Unknown quantity kind'
+                  : undefined}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={UNCLASSIFIED}>Unclassified</SelectItem>
+              {QUANTITY_KIND_OPTIONS.map(([value, label]) => (
+                <SelectItem key={value} value={value}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
 
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="quantityKind">Quantity kind</Label>
-              <Select
-                value={quantityKind || UNCLASSIFIED}
-                onValueChange={(value) =>
-                  setQuantityKind(value === UNCLASSIFIED ? '' : (value as QuantityKind))
-                }
-              >
-                <SelectTrigger id="quantityKind">
-                  <SelectValue>
-                    {quantityKind && !isQuantityKind(quantityKind)
-                      ? 'Unknown quantity kind'
-                      : undefined}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={UNCLASSIFIED}>Unclassified</SelectItem>
-                  {QUANTITY_KIND_OPTIONS.map(([value, label]) => (
-                    <SelectItem key={value} value={value}>
-                      {label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+        <div className="space-y-2">
+          <Label htmlFor="species">Species</Label>
+          <Input
+            id="species"
+            type="text"
+            value={takesSpecies(quantityKind) ? species : ''}
+            onChange={(e) => change('species', e.target.value)}
+            disabled={!takesSpecies(quantityKind)}
+            placeholder="e.g., glucose"
+            className={errors.species ? 'border-destructive' : ''}
+          />
+          {errors.species && <p className="text-sm text-destructive">{errors.species}</p>}
+        </div>
+      </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="species">Species</Label>
-              <Input
-                id="species"
-                type="text"
-                value={takesSpecies(quantityKind) ? species : ''}
-                onChange={(e) => setSpecies(e.target.value)}
-                disabled={!takesSpecies(quantityKind)}
-                placeholder="e.g., glucose"
-                className={errors.species ? 'border-destructive' : ''}
-              />
-              {errors.species && <p className="text-sm text-destructive">{errors.species}</p>}
-            </div>
-          </div>
+      <div className="flex items-center space-x-2">
+        <Checkbox
+          id="isTimeseries"
+          checked={isTimeseries}
+          onCheckedChange={(checked) => change('isTimeseries', checked === true)}
+        />
+        <Label htmlFor="isTimeseries" className="cursor-pointer">
+          Time-series data
+        </Label>
+      </div>
 
-          <div className="flex items-center space-x-2">
-            <Checkbox
-              id="isTimeseries"
-              checked={isTimeseries}
-              onCheckedChange={(checked) => setIsTimeseries(checked === true)}
-            />
-            <Label htmlFor="isTimeseries" className="cursor-pointer">
-              Time-series data
-            </Label>
-          </div>
+      <div className="space-y-2">
+        <Label>Alternative names</Label>
+        <AlternativeNamesEditor
+          value={alternativeNames}
+          onChange={(value) => change('alternativeNames', value)}
+        />
+      </div>
 
-          <div className="space-y-2">
-            <Label>Alternative names</Label>
-            <AlternativeNamesEditor value={alternativeNames} onChange={setAlternativeNames} />
-          </div>
+      <div className="space-y-2">
+        <Label>Sub-metrics</Label>
+        <SubMetricsEditor value={subMetrics} onChange={(value) => change('subMetrics', value)} />
+        <p className="text-xs text-muted-foreground">Drag to reorder by priority.</p>
+      </div>
 
-          <div className="space-y-2">
-            <Label>Sub-metrics</Label>
-            <SubMetricsEditor value={subMetrics} onChange={setSubMetrics} />
-            <p className="text-xs text-muted-foreground">Drag to reorder by priority.</p>
-          </div>
+      <div className="grid grid-cols-2 gap-4">
+        <div className="space-y-2">
+          <Label htmlFor="validationMin">Validation min</Label>
+          <Input
+            id="validationMin"
+            type="number"
+            step="any"
+            value={validationMin}
+            onChange={(e) => change('validationMin', e.target.value)}
+            placeholder="Minimum value"
+            className={errors.validationMin ? 'border-destructive' : ''}
+          />
+          {errors.validationMin && (
+            <p className="text-sm text-destructive">{errors.validationMin}</p>
+          )}
+        </div>
 
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="validationMin">Validation min</Label>
-              <Input
-                id="validationMin"
-                type="number"
-                step="any"
-                value={validationMin}
-                onChange={(e) => setValidationMin(e.target.value)}
-                placeholder="Minimum value"
-                className={errors.validationMin ? 'border-destructive' : ''}
-              />
-              {errors.validationMin && (
-                <p className="text-sm text-destructive">{errors.validationMin}</p>
-              )}
-            </div>
+        <div className="space-y-2">
+          <Label htmlFor="validationMax">Validation max</Label>
+          <Input
+            id="validationMax"
+            type="number"
+            step="any"
+            value={validationMax}
+            onChange={(e) => change('validationMax', e.target.value)}
+            placeholder="Maximum value"
+            className={errors.validationMax ? 'border-destructive' : ''}
+          />
+          {errors.validationMax && (
+            <p className="text-sm text-destructive">{errors.validationMax}</p>
+          )}
+        </div>
+      </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="validationMax">Validation max</Label>
-              <Input
-                id="validationMax"
-                type="number"
-                step="any"
-                value={validationMax}
-                onChange={(e) => setValidationMax(e.target.value)}
-                placeholder="Maximum value"
-                className={errors.validationMax ? 'border-destructive' : ''}
-              />
-              {errors.validationMax && (
-                <p className="text-sm text-destructive">{errors.validationMax}</p>
-              )}
-            </div>
-          </div>
-
-          <div className="flex justify-end gap-2 pt-4 border-t">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => onOpenChange(false)}
-              disabled={isLoading}
-            >
-              Cancel
-            </Button>
-            <Button type="submit" disabled={isLoading}>
-              {isLoading ? 'Saving...' : isEditing ? 'Save changes' : 'Create metric'}
-            </Button>
-          </div>
-        </form>
-      </DialogContent>
-    </Dialog>
+      <div className="flex justify-end gap-2 pt-4 border-t">
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => onOpenChange(false)}
+          disabled={isLoading}
+        >
+          Cancel
+        </Button>
+        <Button type="submit" disabled={isLoading}>
+          {isLoading ? 'Saving...' : isEditing ? 'Save changes' : 'Create metric'}
+        </Button>
+      </div>
+    </form>
   );
 }

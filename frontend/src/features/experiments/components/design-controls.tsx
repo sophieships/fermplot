@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect, useEffectEvent, useRef } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import type { useStudyCommand } from '../hooks/use-study-command';
@@ -24,7 +24,15 @@ export function DesignLoadError({
     </Alert>
   );
 }
-export function DesignUnavailable() {
+export function DesignUnavailable({ onDenied }: { onDenied?: () => void }) {
+  const notify = useEffectEvent(() => onDenied?.());
+  const notified = useRef(false);
+  useEffect(() => {
+    if (notified.current) return;
+    notified.current = true;
+    notify();
+  }, []);
+
   return (
     <Alert variant="error">
       <AlertDescription>

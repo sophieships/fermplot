@@ -3,8 +3,9 @@
 import { useState } from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
-import type { PlannedUnit } from '@/lib/validation/experiment-design.schema';
-import { type Experiment, isExperimentEditable } from '@/lib/validation/experiments.schema';
+import type { PlannedUnit } from '@/lib/api/endpoints/experiment-design';
+import type { Experiment } from '@/lib/api/endpoints/experiments';
+import { isExperimentEditable } from '@/lib/validation/experiments.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { designReadOnlyReason } from '../lib/design-utils';
 import { uploadDestinationHref } from '../lib/experiment-utils';

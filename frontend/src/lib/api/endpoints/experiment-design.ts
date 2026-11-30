@@ -7,8 +7,21 @@ import {
 } from '@/lib/validation/experiment-design.schema';
 import type { ConditionalGetResult } from '../client';
 import { ValidationError } from '../errors';
+import type { components } from '../generated/openapi';
 import { openapiConditional, openapiRequest } from '../openapi-client';
 import type { RequestConfig } from '../types';
+
+type Schemas = components['schemas'];
+export type Factor = Schemas['FactorRead'];
+export type FactorVersion = Schemas['FactorVersionRead'];
+export type PlannedUnit = Schemas['PlannedUnitRead'];
+export type Condition = Schemas['ConditionRead'];
+export type FactorPage = Schemas['FactorListResponse'];
+export type PlannedUnitPage = Schemas['UnitListResponse'];
+export type DesignCatalogUnit = Pick<
+  Schemas['UnitResponse'],
+  'id' | 'name' | 'symbol' | 'unit_type' | 'base_unit_id'
+>;
 
 export type VersionedDesign<T> = { data: T; etag: string };
 type DesignPageParams = { offset?: number; limit?: number; include_retired?: boolean };

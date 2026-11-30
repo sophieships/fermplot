@@ -9,7 +9,7 @@ from os import PathLike
 from typing import IO
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from app.core.ambr.catalog import Catalog, check_catalog_size, parse_catalog
+from app.core.ambr.catalog import Catalog, ChannelDefinition, check_catalog_size, parse_catalog
 from app.core.ambr.history import LocalTick, parse_interval_bound
 from app.core.ambr.package import StationPackage
 from app.core.ambr.refusal import AmbrRefusal, echo
@@ -61,6 +61,23 @@ class StationPlan:
     station: str
     members: list[dict[str, str | None]]
     interval: tuple[LocalTick, LocalTick] | None
+
+
+@dataclass(frozen=True)
+class StationChannel:
+    """A VariableKey an import of a station could name, and whether the import takes it.
+
+    Attributes:
+        key: The VariableKey.
+        definition: Its catalog definition, or None when the catalog has none or conflicts.
+        code: The ``ambr_channel_*`` code that keeps it out of an import, or None.
+        default: Whether an import that names no channels takes it.
+    """
+
+    key: str
+    definition: ChannelDefinition | None
+    code: str | None
+    default: bool
 
 
 def _length_delimited(parts: Iterable[str]) -> bytes:
@@ -168,17 +185,7 @@ def _interval(interval: tuple[str, str] | None) -> tuple[LocalTick, LocalTick] |
     return start, end
 
 
-def plan_station(
-    package: StationPackage,
-    channels: Sequence[str] | None,
-    interval: tuple[str, str] | None,
-) -> StationPlan:
-    """Select channels from an opened station ZIP and derive its canonical options.
-
-    Raises:
-        AmbrRefusal: When the package or a requested channel cannot be imported.
-    """
-    bounds = _interval(interval)
+def _station_documents(package: StationPackage) -> tuple[bytes, Catalog, bytes]:
     check_catalog_size(package.catalog_path, package.declared_size(package.catalog_path))
     catalog_bytes = package.read(package.catalog_path)
     catalog = parse_catalog(catalog_bytes)
@@ -191,12 +198,54 @@ def plan_station(
             f"{echo(package.experiment_path)!r} does not start with {EXPERIMENT_HEADER_PREFIX!r}",
             {"member": echo(package.experiment_path), "header": echo(first_line)},
         )
+    return catalog_bytes, catalog, experiment_bytes
 
-    present = {member.header.variable_key for member in package.histories.values()}
-    selected = _select_channels(catalog, present, channels)
-    station = package.station
-    if station is None:
+
+def _present(package: StationPackage) -> set[str]:
+    return {member.header.variable_key for member in package.histories.values()}
+
+
+def _station(package: StationPackage) -> str:
+    if package.station is None:
         raise AmbrRefusal("ambr_no_channels", "The station ZIP has no history members", {})
+    return package.station
+
+
+def station_channels(package: StationPackage) -> tuple[str, list[StationChannel]]:
+    """Return an opened station ZIP's station and each channel an import of it could name.
+
+    The channels are every ``CORE_CHANNELS`` key, in that order, then each other VariableKey
+    a history member names, sorted. Each carries the code ``plan_station`` refuses it with.
+
+    Raises:
+        AmbrRefusal: When the package, its catalog or its experiment file cannot be read,
+            or it has no history members.
+    """
+    _, catalog, _ = _station_documents(package)
+    station = _station(package)
+    present = _present(package)
+    channels = []
+    for key in (*CORE_CHANNELS, *sorted(present.difference(CORE_CHANNELS))):
+        code = eligibility_code(catalog, present, key)
+        default = key in CORE_CHANNELS and code is None
+        channels.append(StationChannel(key, catalog.definitions.get(key), code, default))
+    return station, channels
+
+
+def plan_station(
+    package: StationPackage,
+    channels: Sequence[str] | None,
+    interval: tuple[str, str] | None,
+) -> StationPlan:
+    """Select channels from an opened station ZIP and derive its canonical options.
+
+    Raises:
+        AmbrRefusal: When the package or a requested channel cannot be imported.
+    """
+    bounds = _interval(interval)
+    catalog_bytes, catalog, experiment_bytes = _station_documents(package)
+    selected = _select_channels(catalog, _present(package), channels)
+    station = _station(package)
 
     members: list[dict[str, str | None]] = []
     for path in sorted(package.histories):

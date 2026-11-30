@@ -1,11 +1,11 @@
 'use client';
 
 import { Button } from '@/components/ui/button';
-import {
-  COMPLETION_PIN_PAGE_SIZE,
-  type CompletionScalarPinPage,
-  type CompletionSnapshotDetail,
-} from '@/lib/validation/experiment-actions.schema';
+import type {
+  CompletionScalarPinPage,
+  CompletionSnapshotDetail,
+} from '@/lib/api/endpoints/experiment-actions';
+import { COMPLETION_PIN_PAGE_SIZE } from '@/lib/validation/experiment-actions.schema';
 import type { PreparedStudy } from '@/lib/validation/prepared-study.schema';
 import { frozenMatrixSelection } from '../hooks/use-study-results';
 import { INCOMPLETE_REASON_LABELS } from '../lib/completion-display';

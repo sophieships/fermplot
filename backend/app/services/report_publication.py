@@ -80,6 +80,7 @@ from app.schemas.reports import (
     ReportPublicationPage,
     ReportPublicationRead,
     ReportPublishRequest,
+    SourceState,
 )
 from app.schemas.scientific_queries import QueryRevision
 from app.services.artifacts import (
@@ -94,6 +95,7 @@ from app.services.initiating_authority import initiating_authority_fields
 from app.services.scientific_catalog import scientific_catalog_fingerprint
 
 _PAYLOADS = TypeAdapter(ArtifactPayload)
+_SOURCE_STATES: dict[str, SourceState] = {"fresh": "current", "stale": "newer"}
 
 
 class PublicationRefused(HTTPException):
@@ -319,7 +321,10 @@ def _assert_coherent(items: list[PinnedItem]) -> None:
 
 
 def _manifest_item(
-    position: int, item: PinnedItem, citations: list[ManifestCitation]
+    position: int,
+    item: PinnedItem,
+    citations: list[ManifestCitation],
+    author: ArtifactAttribution,
 ) -> PublicationItem:
     materialization = item.materialization
     return PublicationItem(
@@ -350,7 +355,7 @@ def _manifest_item(
         captured_renderer_build=materialization.renderer_build,
         captured_at=materialization.captured_at,
         input_manifest_id=item.manifest.id,
-        author=artifact_attribution(item.version),
+        author=author,
         authorship="human" if item.version.principal_type == "user" else "agent",
         citations=citations,
         coverage=_coverage(item),
@@ -372,19 +377,19 @@ def _evidence(
     """
     runs: dict[UUID, int] = {}
     experiments: dict[UUID, int] = {}
-    spec_versions: dict[UUID, UUID] = {}
+    spec_versions: set[UUID] = set()
     sources: dict[UUID, str | None] = {}
     conditions: dict[UUID, ConditionPin] = {}
     scalar_manifests: set[UUID] = set()
     for item in items:
         for edge in item.edges:
-            if edge.edge_kind in ("run", "response_result"):
+            if edge.run_id is not None and edge.data_revision is not None:
                 runs[edge.run_id] = edge.data_revision
-            if edge.edge_kind == "experiment":
+            if edge.experiment_id is not None and edge.context_revision is not None:
                 experiments[edge.experiment_id] = edge.context_revision
-            if edge.edge_kind == "response_result":
-                spec_versions[edge.spec_version_id] = edge.response_id
-            if edge.edge_kind == "data_source":
+            if edge.spec_version_id is not None:
+                spec_versions.add(edge.spec_version_id)
+            if edge.data_source_id is not None:
                 sources[edge.data_source_id] = edge.source_sha256
         if isinstance(item.payload, ResponseTablePayload):
             for row in item.payload.matrix.rows:
@@ -412,7 +417,14 @@ def _evidence(
             )
         ).tuples():
             sources[data_source_id] = sha256
-    unverified = sorted(str(source) for source, digest in sources.items() if digest is None)
+    source_pins = []
+    unverified = []
+    for source in sorted(sources, key=str):
+        digest = sources[source]
+        if digest is None:
+            unverified.append(str(source))
+        else:
+            source_pins.append(SourcePin(data_source_id=source, source_sha256=digest))
     if unverified:
         raise PublicationRefused(409, "publication_source_unverified", data_source_ids=unverified)
     fingerprints = {
@@ -454,10 +466,7 @@ def _evidence(
             )
             for spec in specs
         ],
-        sources=[
-            SourcePin(data_source_id=source, source_sha256=sources[source])
-            for source in sorted(sources, key=str)
-        ],
+        sources=source_pins,
     )
 
 
@@ -598,13 +607,12 @@ def publish(
         actor_name=publisher_identity["actor_name"],
         credential_kind=publisher_identity["credential_kind"],
     )
-    manifest_items = [
-        _manifest_item(position, item, citations[item.pin.item_key])
-        for position, item in enumerate(items)
-    ]
-    authors: dict[tuple, ArtifactAttribution] = {}
-    for entry in manifest_items:
-        authors.setdefault((entry.author.principal_id, entry.author.credential_kind), entry.author)
+    manifest_items = []
+    authors: dict[tuple[UUID, str], ArtifactAttribution] = {}
+    for position, item in enumerate(items):
+        author = artifact_attribution(item.version)
+        authors.setdefault((author.principal_id, author.credential_kind), author)
+        manifest_items.append(_manifest_item(position, item, citations[item.pin.item_key], author))
     manifest = PublicationManifest(
         publication_id=publication_id,
         workspace_id=workspace_id,
@@ -790,7 +798,7 @@ def source_status(
             [edge for item in pinned for edge in edges[item.input_manifest_id]], current
         )
         reported[publication.id] = PublicationSourceStatus(
-            source_state={"fresh": "current", "stale": "newer"}.get(state, "unavailable"),
+            source_state=_SOURCE_STATES.get(state, "unavailable"),
             definition_state=(
                 "newer"
                 if any(heads[item.artifact_id][0] != item.version_id for item in pinned)

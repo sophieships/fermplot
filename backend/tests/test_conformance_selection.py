@@ -3,8 +3,6 @@
 import sys
 from pathlib import Path
 
-import pytest
-
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 import test_changed  # noqa: E402
@@ -12,18 +10,13 @@ import test_changed  # noqa: E402
 CONFORMANCE = "backend/tests/contract_conformance/"
 
 
-@pytest.fixture(scope="module")
-def graph():
-    return test_changed.backend_graph()
-
-
 def _conformance(selected):
     return [test for test in selected if test.startswith(CONFORMANCE)]
 
 
-def test_a_route_helper_change_runs_the_conformance_pins_for_its_route(graph):
+def test_a_route_helper_change_runs_the_conformance_pins_for_its_route(cached_backend_graph):
     _, selected, _, notes, _ = test_changed.gate_plan(
-        ["backend/app/api/run_discovery.py"], graph, {}
+        ["backend/app/api/run_discovery.py"], cached_backend_graph(), {}
     )
 
     assert any("exceed the cap" in note for note in notes)
@@ -31,7 +24,7 @@ def test_a_route_helper_change_runs_the_conformance_pins_for_its_route(graph):
     assert CONFORMANCE + "test_mappings_ingestion.py" not in selected
 
 
-def test_the_routes_a_pull_request_retypes_run_the_pins_that_xpassed(graph):
+def test_the_routes_a_pull_request_retypes_run_the_pins_that_xpassed(cached_backend_graph):
     paths = [
         "backend/app/api/endpoints/ingestion.py",
         "backend/app/api/run_discovery.py",
@@ -39,16 +32,16 @@ def test_the_routes_a_pull_request_retypes_run_the_pins_that_xpassed(graph):
         "backend/tests/test_run_discovery.py",
         "docs/contracts/fixtures/golden/openapi.json",
     ]
-    _, selected, *_ = test_changed.gate_plan(paths, graph, {})
+    _, selected, *_ = test_changed.gate_plan(paths, cached_backend_graph(), {})
 
     assert {CONFORMANCE + "test_runs.py", CONFORMANCE + "test_mappings_ingestion.py"} <= set(
         selected
     )
 
 
-def test_an_upload_route_change_runs_the_pins_of_every_route_that_imports_it(graph):
+def test_an_upload_route_change_runs_the_pins_of_every_route_that_imports_it(cached_backend_graph):
     _, selected, _, notes, _ = test_changed.gate_plan(
-        ["backend/app/api/endpoints/upload.py"], graph, {}
+        ["backend/app/api/endpoints/upload.py"], cached_backend_graph(), {}
     )
 
     assert _conformance(selected) == [
@@ -61,9 +54,11 @@ def test_an_upload_route_change_runs_the_pins_of_every_route_that_imports_it(gra
     assert not any("conformance" in note for note in notes)
 
 
-def test_a_module_every_route_imports_runs_every_conformance_module_and_says_why(graph):
+def test_a_module_every_route_imports_runs_every_conformance_module_and_says_why(
+    cached_backend_graph,
+):
     _, selected, _, notes, _ = test_changed.gate_plan(
-        ["backend/app/api/command_routes.py"], graph, {}
+        ["backend/app/api/command_routes.py"], cached_backend_graph(), {}
     )
 
     assert _conformance(selected) == sorted(
@@ -72,9 +67,9 @@ def test_a_module_every_route_imports_runs_every_conformance_module_and_says_why
     assert any("all" in note and "conformance modules" in note for note in notes)
 
 
-def test_a_change_no_route_reaches_runs_no_conformance_module(graph):
+def test_a_change_no_route_reaches_runs_no_conformance_module(cached_backend_graph):
     _, selected, _, notes, _ = test_changed.gate_plan(
-        ["backend/scripts/validate_model_docstrings.py"], graph, {}
+        ["backend/scripts/validate_model_docstrings.py"], cached_backend_graph(), {}
     )
 
     assert _conformance(selected) == []

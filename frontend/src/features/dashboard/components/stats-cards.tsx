@@ -1,8 +1,6 @@
 'use client';
 
 import { IconCircleCheck, IconRoute2, IconUpload } from '@tabler/icons-react';
-import Link from 'next/link';
-
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -12,6 +10,7 @@ import {
 } from '@/features/dashboard/hooks/use-dashboard-data';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatCount } from '@/lib/format-number';
+import { Link } from '@/lib/navigation';
 
 interface StatCardProps {
   title: string;

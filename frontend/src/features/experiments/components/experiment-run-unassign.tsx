@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { experimentMembershipAPI } from '@/lib/api/endpoints/experiment-membership';
+import type { Experiment } from '@/lib/api/endpoints/experiments';
 import type { RunSummary } from '@/lib/api/endpoints/runs';
 import { experimentEtag } from '@/lib/api/entity-tag';
 import { textareaClass } from '@/lib/textarea-class';
@@ -18,7 +19,7 @@ import {
   type ExecutionUnassign,
   ExecutionUnassignSchema,
 } from '@/lib/validation/experiment-membership.schema';
-import { type Experiment, isExperimentEditable } from '@/lib/validation/experiments.schema';
+import { isExperimentEditable } from '@/lib/validation/experiments.schema';
 import { type MembershipReview, readMembershipReview } from '../hooks/use-binding-reads';
 import { useStudyCommand } from '../hooks/use-study-command';
 import { runBindingLabel } from '../lib/binding-drafts';

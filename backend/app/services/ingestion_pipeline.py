@@ -138,7 +138,9 @@ from app.services.unit_resolution import (
 logger = logging.getLogger(__name__)
 
 KEPT_MAPPING = or_(
-    MetricMapping.is_confirmed.is_(True), MetricMapping.resolution_method == "manual"
+    MetricMapping.is_confirmed.is_(True),
+    MetricMapping.resolution_method == "manual",
+    MetricMapping.unit_origin.is_not_distinct_from("mapping"),
 )
 
 
@@ -1064,6 +1066,7 @@ class IngestionPipeline:
                 column_name=col_name,
                 measurement_type_id=resolved.metric.id if resolved.metric is not None else None,
                 unit_id=resolved.unit_id,
+                unit_origin=resolved.unit_origin,
                 unit_resolution=resolved.unit_state.value,
                 unit_symbol_raw=unit_raw,
                 resolution_method=resolved.method,
@@ -1151,7 +1154,6 @@ class IngestionPipeline:
                 mapping,
                 measurement_type,
                 catalogue_fingerprint=unit_fingerprints[str(measurement_type.id)],
-                resolver=unit_resolver,
                 rules_revision_id=data_source.channel_rules_revision_id,
             )
             if norm_row.norm_metadata and not norm_row.norm_metadata.get("unit_normalized", True):

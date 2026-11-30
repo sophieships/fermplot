@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { humanizeCode } from '@/lib/status';
@@ -28,10 +28,7 @@ export function StudyUnitSelection({
   const [offset, setOffset] = useState(0);
   const query = useDesignUnits(experimentId, offset, includeRetired, true);
   const denied = isAccessRefusal(query.error);
-  useEffect(() => {
-    if (denied) onDenied();
-  }, [denied, onDenied]);
-  if (denied) return <DesignUnavailable />;
+  if (denied) return <DesignUnavailable onDenied={onDenied} />;
   return (
     <section aria-label="Select planned units" className="space-y-3">
       <p className="text-muted-foreground text-xs">

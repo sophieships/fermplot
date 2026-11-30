@@ -13,6 +13,7 @@ from app.api.command_routes import (
     run_scoped_command,
     versioned_command_response,
 )
+from app.core.artifact_vocabulary import ArtifactKindName
 from app.core.auth import require_auth
 from app.core.authorization import (
     active_workspace,
@@ -33,7 +34,6 @@ from app.schemas.artifacts import (
     ARTIFACT_PAGE_MAX,
     ArtifactCreate,
     ArtifactDetail,
-    ArtifactKindName,
     ArtifactKindRead,
     ArtifactKindsRead,
     ArtifactMaterializationRead,
@@ -392,7 +392,7 @@ def post_artifact_refresh(
     artifact = _editable(db, active_workspace(actor).id, artifact_id)
     if artifact.head_version_id is None:
         raise HTTPException(409, detail={"code": "artifact_has_no_definition"})
-    version = db.get(ArtifactVersion, artifact.head_version_id)
+    version = db.get_one(ArtifactVersion, artifact.head_version_id)
     spec = _spec_of(version)
     _assert_preparation_admitted(actor, spec, body.preparation)
     command = CommandRequest(

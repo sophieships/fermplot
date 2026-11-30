@@ -102,17 +102,27 @@ def test_a_staged_file_in_another_workspace_is_not_found_to_read_promote_or_dele
     assert [item["id"] for item in owner_view] == [staged_id]
 
 
-def test_a_staged_file_in_another_workspace_is_not_found_to_inspect_preview_or_list(
-    two_workspaces, client
+def test_a_staged_file_in_another_workspace_is_not_found_to_inspect_preview_or_list_keys(
+    two_workspaces, client, ambr_station_zip
 ):
     acting_as, owner_key, _, _ = two_workspaces
     staged = _stage(client, acting_as(owner_key))
     assert staged.status_code == 201, staged.text
     staged_id = staged.json()["result"]["id"]
     layout = document(["Time (h)", "OD 600"], [HOURS, value()])
+    station = _stage(
+        client,
+        acting_as(owner_key),
+        content=ambr_station_zip().read_bytes(),
+        filename="station.zip",
+        media="application/zip",
+    )
+    assert station.status_code == 201, station.text
+    channels_path = f"/api/source-files/{station.json()['result']['id']}/ambr-channels"
 
     stranger = acting_as(OTHER_KEY)
     inspected = client.get(f"/api/source-files/{staged_id}/inspection", headers=stranger)
+    channels = client.get(channels_path, headers=stranger)
     previewed = client.post(
         f"/api/source-files/{staged_id}/preview",
         json={"layout_profile": layout},
@@ -123,15 +133,23 @@ def test_a_staged_file_in_another_workspace_is_not_found_to_inspect_preview_or_l
         json={"layout_profile": document(["Time (h)", "Well"], [HOURS, {"role": "series_key"}])},
         headers=stranger,
     )
+    keys = client.get(
+        f"/api/source-files/{staged_id}/assay-reader-keys",
+        params={"reader": "cedex_bio_ht"},
+        headers=stranger,
+    )
     owner = acting_as(owner_key)
     own_preview = client.post(
         f"/api/source-files/{staged_id}/preview", json={"layout_profile": layout}, headers=owner
     )
 
     assert (inspected.status_code, inspected.json()) == NOT_FOUND
+    assert (channels.status_code, channels.json()) == NOT_FOUND
     assert (previewed.status_code, previewed.json()) == NOT_FOUND
     assert (listed.status_code, listed.json()) == NOT_FOUND
+    assert (keys.status_code, keys.json()) == NOT_FOUND
     assert own_preview.status_code == 200, own_preview.text
+    assert client.get(channels_path, headers=owner).status_code == 200
     assert [series["record_count"] for series in own_preview.json()["series"]] == [2]
 
 

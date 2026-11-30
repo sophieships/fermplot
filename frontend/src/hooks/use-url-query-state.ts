@@ -1,8 +1,8 @@
 'use client';
 
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDebouncedCallback } from 'use-debounce';
+import { usePathname, useRouter, useSearchParams } from '@/lib/navigation';
 
 export const FIRST_PAGE = 1;
 

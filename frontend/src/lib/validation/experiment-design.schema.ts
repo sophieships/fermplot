@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import type { components } from '@/lib/api/generated/openapi';
 import { UuidSchema } from './common.schema';
 
 export const FactorKindSchema = z.enum(['numeric', 'categorical']);
@@ -170,16 +169,6 @@ export const ConditionBatchSchema = z
       .max(10000),
   })
   .strict();
-export type Factor = components['schemas']['FactorRead'];
-export type FactorVersion = components['schemas']['FactorVersionRead'];
-export type PlannedUnit = components['schemas']['PlannedUnitRead'];
-export type Condition = components['schemas']['ConditionRead'];
-export type FactorPage = components['schemas']['FactorListResponse'];
-export type PlannedUnitPage = components['schemas']['UnitListResponse'];
-export type DesignCatalogUnit = Pick<
-  components['schemas']['UnitResponse'],
-  'id' | 'name' | 'symbol' | 'unit_type' | 'base_unit_id'
->;
 export type FactorBatch = z.infer<typeof FactorBatchSchema>;
 export type UnitBatch = z.infer<typeof UnitBatchSchema>;
 export type ConditionBatch = z.infer<typeof ConditionBatchSchema>;

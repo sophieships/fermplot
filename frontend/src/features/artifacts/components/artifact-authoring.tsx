@@ -1,6 +1,5 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { OptionSelect } from '@/components/option-select';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -15,6 +14,7 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { useRouter } from '@/lib/navigation';
 import type { ArtifactKindName, PreparationMode } from '@/lib/validation/artifacts.schema';
 import { PREVIEW_RENDER, useArtifactPreview } from '../hooks/use-artifact-preview';
 import { type SavedArtifact, useArtifactSave } from '../hooks/use-artifact-save';

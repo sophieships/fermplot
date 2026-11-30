@@ -1,10 +1,10 @@
 'use client';
 
 import { IconUpload, IconWaveSine } from '@tabler/icons-react';
-import Link from 'next/link';
 import { EmptyState } from '@/components/empty-state';
 import { Button } from '@/components/ui/button';
 import { formatFileSize } from '@/lib/format-number';
+import { Link } from '@/lib/navigation';
 
 const STEPS = [
   {

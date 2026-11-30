@@ -4,7 +4,7 @@ import { navigation } from '@/__tests__/navigation-mock';
 import type { RunTab } from '@/features/runs/lib/run-detail-tabs';
 import { useRunTab } from '../use-run-tab';
 
-vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
+vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 
 function tabHook(query = '', landingTab: RunTab | null = 'data') {
   navigation.search = query;

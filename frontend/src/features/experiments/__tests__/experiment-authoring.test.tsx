@@ -5,9 +5,9 @@ import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { navigation } from '@/__tests__/navigation-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import type { ExperimentDetail, ExperimentReceipt } from '@/lib/api/endpoints/experiments';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { APIError, NetworkError } from '@/lib/api/errors';
-import type { ExperimentDetail, ExperimentReceipt } from '@/lib/validation/experiments.schema';
 import { ExperimentAuthoring } from '../components/experiment-authoring';
 
 const auth = vi.hoisted(() => ({
@@ -30,7 +30,7 @@ vi.mock('@/providers/auth-provider', () => ({
     isSwitching: false,
   }),
 }));
-vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
+vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 vi.mock(
   '@/lib/api/endpoints/experiments',
   () =>

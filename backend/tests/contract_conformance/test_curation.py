@@ -61,6 +61,7 @@ def curation_world(series_study, authed_client, tmp_path):
                 column_name="fixture_probe",
                 measurement_type_id=target.catalogue["metric_id"],
                 unit_id=target.catalogue["unit_id"],
+                unit_origin="mapping",
                 unit_resolution="resolved",
                 resolution_method="manual",
                 confidence=100.0,
