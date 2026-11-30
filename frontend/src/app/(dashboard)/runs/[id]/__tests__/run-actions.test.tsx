@@ -3,22 +3,22 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { runDetailFixture } from '@/__tests__/fixtures/run';
 import { navigation } from '@/__tests__/navigation-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { openRun, renderPage } from '@/__tests__/run-detail-page';
 import { toast } from '@/__tests__/toast-mock';
-import type { RunDetail, RunReceipt } from '@/lib/api/endpoints/runs';
+import type { RunDetail, RunReceipt, runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
-import type { RequestConfig } from '@/lib/api/types';
 import { RunStatus } from '@/lib/run-status';
 
 const runId = 'run-a';
 
 const state = vi.hoisted(() => ({
-  get: vi.fn(),
-  getEvents: vi.fn(),
-  update: vi.fn(),
-  archive: vi.fn(),
+  get: vi.fn<typeof runsAPI.get>(),
+  getEvents: vi.fn<typeof runsAPI.getEvents>(),
+  update: vi.fn<typeof runsAPI.update>(),
+  archive: vi.fn<typeof runsAPI.archive>(),
   listAnalysisRuns: vi.fn(),
   role: 'admin' as string | undefined,
 }));
@@ -31,8 +31,8 @@ vi.mock(
     ({
       runsAPI: {
         get: state.get,
-        getConditional: vi.fn(async (id: string, _etag?: string, config?: RequestConfig) => ({
-          notModified: false as const,
+        getConditional: vi.fn<typeof runsAPI.getConditional>(async (id, _etag, config) => ({
+          notModified: false,
           data: await state.get(id, config),
           etag: null,
         })),
@@ -60,29 +60,7 @@ vi.mock('@/providers/auth-provider', () => ({
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
 function run(overrides: Partial<RunDetail> = {}): RunDetail {
-  return {
-    server_release: null,
-    timezone: null,
-    run_start_ts_utc: null,
-    run_end_ts_utc: null,
-    duration_hours: null,
-    organism: null,
-    strain: null,
-    experiment_id: null,
-    id: runId,
-    name: 'Run A',
-    description: 'The first run',
-    status: RunStatus.COMPLETED,
-    has_curated_generation: true,
-    catalog_fingerprint: 'a'.repeat(64),
-    data_revision: '0',
-    origin_ts_utc: null,
-    origin_kind: null,
-    created_at: '2026-08-17T00:00:00Z',
-    updated_at: '2026-08-17T00:00:00Z',
-    metadata: {},
-    ...overrides,
-  };
+  return runDetailFixture({ id: runId, ...overrides });
 }
 
 function receipt(operation: RunReceipt['operation']): RunReceipt {
