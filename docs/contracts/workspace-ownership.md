@@ -179,8 +179,8 @@ anonymous demo visitor, could read it before.
 ## Reverser link deletion amendment (2026-11-07)
 
 Decided 2026-11-07 for #1820. `reversed_by_action_id` keeps `SET NULL`, but a reversed
-action must name its reverser at commit (`docs/contracts/measurement-rw.md`, "Reverser
-pair amendment"). Deleting a reversal while the action it reversed remains is refused;
+action must name its reverser at commit (`docs/contracts/measurement-rw.md`,
+"Reversal"). Deleting a reversal while the action it reversed remains is refused;
 deleting a workspace's actions together still commits.
 
 ## Membership in an inactive workspace (2026-11-08)

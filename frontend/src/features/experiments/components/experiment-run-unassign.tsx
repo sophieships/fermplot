@@ -13,6 +13,7 @@ import { Label } from '@/components/ui/label';
 import { experimentMembershipAPI } from '@/lib/api/endpoints/experiment-membership';
 import type { RunSummary } from '@/lib/api/endpoints/runs';
 import { experimentEtag } from '@/lib/api/entity-tag';
+import { textareaClass } from '@/lib/textarea-class';
 import {
   type ExecutionUnassign,
   ExecutionUnassignSchema,
@@ -21,7 +22,6 @@ import { type Experiment, isExperimentEditable } from '@/lib/validation/experime
 import { type MembershipReview, readMembershipReview } from '../hooks/use-binding-reads';
 import { useStudyCommand } from '../hooks/use-study-command';
 import { runBindingLabel } from '../lib/binding-drafts';
-import { designTextareaClass } from '../lib/design-utils';
 import { BindingReview } from './binding-review';
 import { DesignCommandFeedback } from './design-controls';
 
@@ -124,7 +124,7 @@ export function ExperimentRunUnassign({
               <Label htmlFor="unassign-run-reason">Reason</Label>
               <textarea
                 id="unassign-run-reason"
-                className={designTextareaClass}
+                className={textareaClass}
                 maxLength={2000}
                 required
                 value={reason}

@@ -5,24 +5,20 @@ import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { artifactFixture, comparisonFromSeriesFixture } from '@/__tests__/artifact-fixtures';
 import { runAcquisitionPageFixture } from '@/__tests__/fixtures/run';
 import {
-  COMPARE_ALIGNMENTS,
-  type CompareAlignment,
-} from '@/features/comparison/lib/compare-alignment';
+  createReceipt,
+  kindsRead,
+  requestRead,
+  saveInBackground,
+} from '@/features/artifacts/__tests__/artifact-test-fixtures';
+import { SaveEvidenceDialog } from '@/features/boards/components/save-evidence-dialog';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
 import { SeriesPayloadSchema } from '@/lib/validation/artifacts.schema';
-import { SaveEvidenceDialog } from '../components/save-evidence-dialog';
-import { compareEvidenceDraft } from '../lib/save-evidence';
-import {
-  createReceipt,
-  ids,
-  kindsRead,
-  requestRead,
-  saveInBackground,
-} from './artifact-test-fixtures';
+import type { CompareAlignment } from '../lib/compare-alignment';
+import { compareEvidenceDraft } from '../lib/compare-evidence';
 
 vi.mock(
   '@/lib/api/endpoints/artifacts',
@@ -58,7 +54,7 @@ vi.mock('@/providers/auth-provider', () => ({
     isSwitching: false,
   }),
 }));
-vi.mock('../components/artifact-chart-canvas', () => ({
+vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
   default: ({ chart }: { chart: { metricName: string } }) => (
     <div data-testid="chart">{chart.metricName}</div>
   ),
@@ -85,7 +81,7 @@ function prepareInBackground(state: 'running' | 'succeeded') {
 function expectArtifactLink(dialog: HTMLElement) {
   expect(within(dialog).getByRole('link', { name: 'Open artifact' })).toHaveAttribute(
     'href',
-    `/artifacts/${ids.artifact}`
+    '/artifacts/11111111-1111-4111-8111-111111111111'
   );
 }
 
@@ -131,9 +127,7 @@ describe('saving a Compare view as an artifact', () => {
   it('asks for a title and shows the selection by name, never by id', async () => {
     const { dialog } = await openDialog();
     expect(within(dialog).getAllByRole('textbox')).toHaveLength(1);
-    expect(within(dialog).getByLabelText('Title')).toHaveValue(
-      `Product concentration +1 · ${runIds.length} runs`
-    );
+    expect(within(dialog).getByLabelText('Title')).toHaveValue('Product concentration +1 · 2 runs');
     const summary = within(dialog).getByLabelText('What will be saved');
     expect(within(summary).getByText('ECP101-U01')).toBeInTheDocument();
     expect(within(summary).getByText('Dry cell weight')).toBeInTheDocument();
@@ -142,7 +136,11 @@ describe('saving a Compare view as an artifact', () => {
     expect(within(dialog).queryByRole('combobox')).not.toBeInTheDocument();
   });
 
-  it.each(COMPARE_ALIGNMENTS)('shows the page alignment "$label"', async ({ id, label }) => {
+  it.each([
+    { id: 'inoculation', label: 'Align to inoculation' },
+    { id: 'induction', label: 'Align to induction' },
+    { id: 'clock', label: 'Clock time' },
+  ] as const)('shows the page alignment "$label"', async ({ id, label }) => {
     const { dialog } = await openDialog(id);
     expect(within(dialog).getByText(label)).toBeInTheDocument();
   });

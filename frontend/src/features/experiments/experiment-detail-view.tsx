@@ -9,6 +9,7 @@ import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { isExperimentNotFound, useExperiment } from '@/hooks/use-experiment';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { pluralize } from '@/lib/count-label';
@@ -35,7 +36,6 @@ import { ExperimentResponses } from './components/experiment-responses';
 import { ExperimentRunsSection } from './components/experiment-runs-section';
 import { ExperimentStatusBadge } from './components/experiment-status-badge';
 import { StudyResults } from './components/study-results';
-import { isExperimentNotFound, useExperiment } from './hooks/use-experiment';
 import { experimentDisplayName, experimentRunsHref } from './lib/experiment-utils';
 
 function DescriptionSection({ experiment }: { experiment: Experiment }) {

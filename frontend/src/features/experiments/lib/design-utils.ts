@@ -19,8 +19,6 @@ export const UNIT_CAPACITY = 500;
 export const REFERENCE_CAPACITY = 12;
 export const designSelectClass =
   'border-input bg-background focus-visible:ring-ring h-9 w-full rounded-md border px-2 text-sm focus-visible:ring-2 disabled:opacity-60';
-export const designTextareaClass =
-  'border-input bg-background focus-visible:ring-ring min-h-20 w-full rounded-md border px-3 py-2 text-sm focus-visible:ring-2';
 export const designFieldLabels: Record<string, string> = {
   name: 'Name',
   kind: 'Type',

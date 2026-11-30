@@ -4,13 +4,14 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { humanizeCode } from '@/lib/status';
+import { textareaClass } from '@/lib/textarea-class';
 import {
   DesignRoleSchema,
   ReplicateKindSchema,
   SampleRoleSchema,
 } from '@/lib/validation/experiment-design.schema';
 import type { UnitDraft } from '../lib/design-drafts';
-import { designSelectClass, designTextareaClass, plannedUnitLabel } from '../lib/design-utils';
+import { designSelectClass, plannedUnitLabel } from '../lib/design-utils';
 
 export function UnitDraftEditor({
   draft,
@@ -129,7 +130,7 @@ export function UnitDraftEditor({
           <Label htmlFor={`unit-note-${draft.key}`}>Note</Label>
           <textarea
             id={`unit-note-${draft.key}`}
-            className={designTextareaClass}
+            className={textareaClass}
             maxLength={10000}
             disabled={draft.retire}
             value={draft.note}

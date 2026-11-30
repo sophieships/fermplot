@@ -8,8 +8,8 @@ import {
   narrativeMaterialization,
   versionedBoard,
 } from '@/features/boards/__tests__/board-test-fixtures';
+import { publicationRequest } from '@/features/boards/lib/publication-review';
 import { publishReceipt, reportDetail } from '@/features/reports/__tests__/report-test-fixtures';
-import { publicationRequest } from '@/features/reports/lib/publication-review';
 import { UnsentRequestError, ValidationError } from '../../errors';
 import { reportsAPI } from '../reports';
 

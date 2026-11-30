@@ -1,6 +1,6 @@
 """A shared wall-clock budget for statements and commit in one database transaction."""
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from time import monotonic
 from typing import cast
@@ -23,7 +23,7 @@ def transaction_budget(
     lock_timeout_ms: int,
     statement_timeout_ms: int | None = None,
     max_overrun_ms: int = 0,
-) -> Iterator[float]:
+) -> Generator[float]:
     """Limit each database call to the remaining transaction allowance.
 
     Yields the ``monotonic()`` deadline that the statement and commit checks use.

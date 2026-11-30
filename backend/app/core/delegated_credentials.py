@@ -21,6 +21,7 @@ from app.models.domain import (
     DelegatedCredentialRun,
     DelegatedCredentialScope,
     DelegatedCredentialUsage,
+    DelegatedResourceMode,
     Run,
     User,
 )
@@ -194,7 +195,7 @@ def _grant_from(db: Session, credential: DelegatedCredential) -> DelegatedGrant:
         fingerprint=credential.fingerprint,
         workspace_id=credential.workspace_id,
         role_ceiling=credential.role_ceiling,
-        resource_mode=credential.resource_mode,
+        resource_mode=DelegatedResourceMode(credential.resource_mode).value,
         scopes=frozenset(scopes),
         run_ids=frozenset(run_ids),
         expires_at=credential.expires_at,

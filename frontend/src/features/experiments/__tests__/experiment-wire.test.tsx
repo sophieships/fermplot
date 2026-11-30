@@ -6,10 +6,10 @@ import { jsonResponse } from '@/__tests__/json-response';
 import { navigation } from '@/__tests__/navigation-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { downloadBlob } from '@/features/runs/lib/export';
-import { unit } from '@/features/upload/__tests__/destination-fixtures';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import { ValidationError } from '@/lib/api/errors';
 import type { components } from '@/lib/api/generated/openapi';
+import type { PlannedUnit } from '@/lib/validation/experiment-design.schema';
 import { ExperimentDesignExport } from '../components/experiment-design-export';
 import { ExperimentDuplicate } from '../components/experiment-duplicate';
 
@@ -67,6 +67,23 @@ const manifest: Awaited<ReturnType<typeof experimentActionsAPI.export>> = {
   completion: null,
 };
 
+function sourceUnit(sampleRole: string): PlannedUnit {
+  return {
+    id: 'eeeeeeee-1111-4222-8333-444444444444',
+    current_run_id: null,
+    label: 'Vessel A',
+    position: 1,
+    sample_role: sampleRole,
+    design_role: 'factorial',
+    replicate_kind: 'independent',
+    block_label: null,
+    replicate_group: null,
+    placement: null,
+    note: null,
+    retired_at: null,
+  };
+}
+
 it('confirms an unfamiliar duplicate receipt and sends one write after a second click', async () => {
   const fetch = vi.fn<typeof globalThis.fetch>(async (_input, init) =>
     init?.method === 'POST'
@@ -120,12 +137,7 @@ it.each(['__proto__', 'reference'])(
     const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(
       jsonResponse(
         {
-          units: [
-            unit('eeeeeeee-1111-4222-8333-444444444444', {
-              label: 'Vessel A',
-              sample_role: sampleRole,
-            }),
-          ],
+          units: [sourceUnit(sampleRole)],
           total: 1,
           limit: 200,
           offset: 0,
@@ -154,12 +166,7 @@ it.each(['__proto__', 'reference'])(
     const list = () =>
       jsonResponse(
         {
-          units: [
-            unit('eeeeeeee-1111-4222-8333-444444444444', {
-              label: 'Vessel A',
-              sample_role: sampleRole,
-            }),
-          ],
+          units: [sourceUnit(sampleRole)],
           total: 1,
           limit: 200,
           offset: 0,

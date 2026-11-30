@@ -24,6 +24,7 @@ NOT_FOUND_KEYS = {
     "GET /api/experiments/{experiment_id}/export",
     "GET /api/experiments/{experiment_id}/activity",
     "GET /api/experiments/{experiment_id}/summary",
+    "GET /api/experiments/{experiment_id}/effects",
     "POST /api/experiments/{experiment_id}/duplicate",
     "POST /api/experiments/{experiment_id}/runs",
     "POST /api/experiments/move-runs",
@@ -100,16 +101,8 @@ def _not_found(case, response, *, identifiers, engine):
                 for item in body.get("bindings", [])
                 if isinstance(item, dict)
             )
-        if key == "GET /api/experiments/{experiment_id}/export":
-            return absent(
-                ExperimentCompletionSnapshot,
-                query.get("completion_snapshot_id"),
-                experiment_id=path.get("experiment_id"),
-            ) or any(
-                absent(ExperimentDesignUnit, unit_id, experiment_id=path.get("experiment_id"))
-                for unit_id in (query.get("unit_ids") or [])
-            )
-        if key == "GET /api/experiments/{experiment_id}/summary":
+
+        def selection_absent():
             return (
                 any(
                     db.query(ExperimentReferenceRun)
@@ -132,13 +125,30 @@ def _not_found(case, response, *, identifiers, engine):
                     )
                     for response_id in (query.get("response_ids") or [])
                 )
-                or (
-                    query.get("condition_kind") in {"planned", "recorded"}
-                    and absent(
-                        FactorDefinition,
-                        query.get("factor_id"),
-                        experiment_id=path.get("experiment_id"),
-                    )
+            )
+
+        if key == "GET /api/experiments/{experiment_id}/effects":
+            return selection_absent()
+        if key == "GET /api/experiments/{experiment_id}/export":
+            return (
+                absent(
+                    ExperimentCompletionSnapshot,
+                    query.get("completion_snapshot_id"),
+                    experiment_id=path.get("experiment_id"),
+                )
+                or any(
+                    absent(ExperimentDesignUnit, unit_id, experiment_id=path.get("experiment_id"))
+                    for unit_id in (query.get("unit_ids") or [])
+                )
+                or (query.get("representation") == "matrix" and selection_absent())
+            )
+        if key == "GET /api/experiments/{experiment_id}/summary":
+            return selection_absent() or (
+                query.get("condition_kind") in {"planned", "recorded"}
+                and absent(
+                    FactorDefinition,
+                    query.get("factor_id"),
+                    experiment_id=path.get("experiment_id"),
                 )
             )
     return False

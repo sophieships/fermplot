@@ -3,14 +3,10 @@
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { humanizeCode } from '@/lib/status';
+import { textareaClass } from '@/lib/textarea-class';
 import type { ConditionKind, DesignCatalogUnit } from '@/lib/validation/experiment-design.schema';
 import type { ConditionDraft } from '../lib/design-drafts';
-import {
-  designSelectClass,
-  designTextareaClass,
-  factorUnitLabel,
-  hasKnownFactorKind,
-} from '../lib/design-utils';
+import { designSelectClass, factorUnitLabel, hasKnownFactorKind } from '../lib/design-utils';
 import { ConditionEvidence } from './condition-evidence';
 
 export function ConditionDraftEditor({
@@ -96,7 +92,7 @@ export function ConditionDraftEditor({
             </Label>
             <textarea
               id={`condition-provenance-${draft.factor.id}`}
-              className={designTextareaClass}
+              className={textareaClass}
               maxLength={2000}
               value={draft.provenance}
               onChange={(event) => update(draft.factor.id, 'provenance', event.target.value)}
@@ -109,7 +105,7 @@ export function ConditionDraftEditor({
               </Label>
               <textarea
                 id={`condition-reason-${draft.factor.id}`}
-                className={designTextareaClass}
+                className={textareaClass}
                 maxLength={2000}
                 value={draft.reason}
                 onChange={(event) => update(draft.factor.id, 'reason', event.target.value)}
