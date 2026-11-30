@@ -28,9 +28,6 @@ A route reaches the runner through `run_command` in `api/command_routes.py`. The
 parses the path ID, names the visibility check and shapes the receipt. The sample and
 assay-result writers (`services/sample_commands.py`) use the same wrapper.
 
-Platform writes (catalogs, users and settings) use `run_platform_command` in
-`api/command_routes.py`. The chain follows the same steps without a workspace.
-
 `make lint-session-commits` checks commits in `backend/app` that
 `scripts/check_session_commits.py` detects. Outside the runners, those commits must
 match the per-function counts in `backend/session-commit-allowlist.txt`. The list
@@ -64,3 +61,15 @@ only shrinks.
 
 ADR-0001 (revision and receipt) and ADR-0002 (one runner) record why. `GLOSSARY.md`
 defines command, receipt and data revision.
+
+## Platform and credential writes
+
+Platform writes (metrics, units, roles, settings) use `run_platform_command` in
+`api/command_routes.py`. Platform data has no workspace to lock or to own a receipt.
+The runner checks live platform admin authority, runs the handler, and commits the
+change and audit row the handler stages.
+
+Credential writes, such as sign-in and password reset, use a third runner with the
+same bounded transaction and no authority check, receipt or idempotency key.
+
+Decision: ADR-0003.

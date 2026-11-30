@@ -3,6 +3,7 @@
 import { IconAlertCircle, IconPlus } from '@tabler/icons-react';
 import Link from 'next/link';
 import { useState } from 'react';
+import { toast } from 'sonner';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import {
@@ -18,6 +19,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { isNetworkError } from '@/lib/api/errors';
+import { getApiErrorMessage } from '@/lib/error-utils';
 import type { Metric } from '@/lib/validation/metrics.schema';
 import { useMetricMutations } from '../hooks/use-metric-mutations';
 import { useMetrics } from '../hooks/use-metrics';
@@ -115,7 +117,13 @@ export function MetricsPage() {
               ? 'Please check your internet connection.'
               : 'There was a problem loading the metric library.'}
           </p>
-          <Button onClick={() => refetch()}>Try again</Button>
+          <Button
+            onClick={() => {
+              refetch().catch((failure: unknown) => toast.error(getApiErrorMessage(failure)));
+            }}
+          >
+            Try again
+          </Button>
         </div>
       </PageContainer>
     );

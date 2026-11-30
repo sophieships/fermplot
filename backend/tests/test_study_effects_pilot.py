@@ -79,7 +79,7 @@ def test_titer_on_the_log_scale_has_a_block_ratio_near_one():
         StudyUnit(
             unit["unit"], unit["block_label"],
             {"Induction temperature": unit["induction_temperature"], "IPTG": unit["iptg"]},
-            [unit["titer"]], unit["replicate_kind"] == "biological",
+            [unit["titer"]], unit["replicate_kind"] == "independent",
         )
         for unit in PILOT
     ]

@@ -327,7 +327,7 @@ def summarize_study(study: PreparedStudy, options: SummaryOptions) -> PreparedSu
                 sample_role=run.unit.sample_role if run.unit else None,
                 block_label=run.unit.block_label if run.unit else None,
                 replicate_group=run.unit.replicate_group if run.unit else None,
-                replicate_kind=run.unit.replicate_kind if run.unit else None,
+                replicate_kind=run.unit.current_replicate_kind if run.unit else None,
             )
             for run in study.rows
         ],

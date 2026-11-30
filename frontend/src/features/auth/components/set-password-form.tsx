@@ -103,7 +103,7 @@ export function SetPasswordForm({
     };
   }, [token, preview, attempt]);
 
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError(null);
     if (password.length < MIN_PASSWORD_LENGTH) {
@@ -115,18 +115,18 @@ export function SetPasswordForm({
       return;
     }
     setSubmitting(true);
-    try {
+    (async () => {
       const principal = await submit({ token, password });
       signIn(principal);
       router.replace('/runs');
-    } catch (submitError) {
+    })().catch((submitError: unknown) => {
       if (isAPIError(submitError) && submitError.status === 400) {
         setState({ kind: 'invalid' });
         return;
       }
       setError(policyMessage(submitError) ?? 'Something went wrong. Try again.');
       setSubmitting(false);
-    }
+    });
   };
 
   if (state.kind === 'checking') {

@@ -57,7 +57,7 @@ function Statistics({ statistics, unit }: { statistics: RunStatistics; unit: str
         <dd className="font-mono tabular-nums">{value(statistics.maximum)}</dd>
       </div>
       <div>
-        <dt className="text-muted-foreground text-xs">Mean</dt>
+        <dt className="text-muted-foreground text-xs">Mean of runs</dt>
         <dd className="font-mono tabular-nums">{value(statistics.mean)}</dd>
       </div>
     </dl>

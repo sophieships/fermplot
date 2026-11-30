@@ -4586,8 +4586,8 @@
           "replicate_kind": {
             "default": "unspecified",
             "enum": [
-              "biological",
-              "technical",
+              "independent",
+              "grouped",
               "unspecified"
             ],
             "title": "Replicate Kind",
@@ -7624,10 +7624,6 @@
             ],
             "title": "Standardised Residual"
           },
-          "technical_replicates": {
-            "title": "Technical Replicates",
-            "type": "integer"
-          },
           "unit_id": {
             "title": "Unit Id",
             "type": "string"
@@ -7635,6 +7631,10 @@
           "unit_name": {
             "title": "Unit Name",
             "type": "string"
+          },
+          "value_count": {
+            "title": "Value Count",
+            "type": "integer"
           }
         },
         "required": [
@@ -7642,7 +7642,7 @@
           "unit_name",
           "run_ids",
           "response",
-          "technical_replicates",
+          "value_count",
           "standardised_residual"
         ],
         "title": "EffectsUnit",
@@ -16137,7 +16137,7 @@
       },
       "PreparedUnit": {
         "additionalProperties": false,
-        "description": "Current planned-unit declarations; absent units remain unplanned runs.",
+        "description": "Planned-unit declarations, including the spellings retained in frozen matrices.",
         "properties": {
           "block_label": {
             "anyOf": [
@@ -16210,13 +16210,24 @@
             "title": "Replicate Group"
           },
           "replicate_kind": {
-            "enum": [
-              "biological",
-              "technical",
-              "unspecified"
+            "anyOf": [
+              {
+                "enum": [
+                  "independent",
+                  "grouped",
+                  "unspecified"
+                ],
+                "type": "string"
+              },
+              {
+                "enum": [
+                  "biological",
+                  "technical"
+                ],
+                "type": "string"
+              }
             ],
-            "title": "Replicate Kind",
-            "type": "string"
+            "title": "Replicate Kind"
           },
           "sample_role": {
             "enum": [
@@ -31025,8 +31036,8 @@
             "anyOf": [
               {
                 "enum": [
-                  "biological",
-                  "technical",
+                  "independent",
+                  "grouped",
                   "unspecified"
                 ],
                 "type": "string"
@@ -32772,8 +32783,8 @@
           },
           "replicate_kind": {
             "enum": [
-              "biological",
-              "technical",
+              "independent",
+              "grouped",
               "unspecified"
             ],
             "title": "Replicate Kind",

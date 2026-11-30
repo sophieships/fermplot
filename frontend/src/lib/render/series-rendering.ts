@@ -82,7 +82,10 @@ function domain(members: readonly SeriesEvidence[]): [number, number] {
   return low === high ? [low, low + 1] : [low, high];
 }
 
-/** Hour zero of one run's view: its anchor for an anchored frame, its origin otherwise. */
+/**
+ * Hour zero of one run's view: 0 in the absolute frame, else its anchor or its origin; null when the
+ * run or a parseable time is missing.
+ */
 function runZeroMs(payload: SeriesPayload, runId: string): number | null {
   const context = payload.runs.find((entry) => entry.run_id === runId);
   if (!context) return null;

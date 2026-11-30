@@ -174,7 +174,7 @@ export const logResponse = {
         unit_name: 'Flask 1',
         run_ids: ['00000000-0000-0000-0000-000000001001'],
         response: 1.410986973710262,
-        technical_replicates: 1,
+        value_count: 1,
         standardised_residual: -0.6351259815289008,
       },
       {
@@ -182,7 +182,7 @@ export const logResponse = {
         unit_name: 'Flask 2',
         run_ids: ['00000000-0000-0000-0000-000000001002'],
         response: 1.4816045409242156,
-        technical_replicates: 1,
+        value_count: 1,
         standardised_residual: 1.115356451870114,
       },
       {
@@ -190,7 +190,7 @@ export const logResponse = {
         unit_name: 'Flask 3',
         run_ids: ['00000000-0000-0000-0000-000000001003'],
         response: 1.6486586255873816,
-        technical_replicates: 1,
+        value_count: 1,
         standardised_residual: 0.32944147180171274,
       },
       {
@@ -198,7 +198,7 @@ export const logResponse = {
         unit_name: 'Flask 4',
         run_ids: ['00000000-0000-0000-0000-000000001004'],
         response: 1.6094379124341003,
-        technical_replicates: 1,
+        value_count: 1,
         standardised_residual: -0.6427694398570234,
       },
       {
@@ -206,7 +206,7 @@ export const logResponse = {
         unit_name: 'Flask 5',
         run_ids: ['00000000-0000-0000-0000-000000001005'],
         response: 1.2809338454620642,
-        technical_replicates: 1,
+        value_count: 1,
         standardised_residual: 0.9800020502109087,
       },
       {
@@ -214,7 +214,7 @@ export const logResponse = {
         unit_name: 'Flask 6',
         run_ids: ['00000000-0000-0000-0000-000000001006'],
         response: 1.1939224684724346,
-        technical_replicates: 1,
+        value_count: 1,
         standardised_residual: -1.176853431155892,
       },
       {
@@ -222,7 +222,7 @@ export const logResponse = {
         unit_name: 'Flask 7',
         run_ids: ['00000000-0000-0000-0000-000000001007'],
         response: 1.9315214116032138,
-        technical_replicates: 1,
+        value_count: 1,
         standardised_residual: 0.9473010731372747,
       },
       {
@@ -230,7 +230,7 @@ export const logResponse = {
         unit_name: 'Flask 8',
         run_ids: ['00000000-0000-0000-0000-000000001008'],
         response: 1.8562979903656263,
-        technical_replicates: 1,
+        value_count: 1,
         standardised_residual: -0.9173521944784246,
       },
       {
@@ -238,7 +238,7 @@ export const logResponse = {
         unit_name: 'Flask 9',
         run_ids: ['00000000-0000-0000-0000-000000001009'],
         response: 1.3609765531356006,
-        technical_replicates: 1,
+        value_count: 1,
         standardised_residual: -0.5539066887504454,
       },
       {
@@ -246,7 +246,7 @@ export const logResponse = {
         unit_name: 'Flask 10',
         run_ids: ['00000000-0000-0000-0000-00000000100a'],
         response: 1.3862943611198906,
-        technical_replicates: 1,
+        value_count: 1,
         standardised_residual: 0.07367621840911122,
       },
       {
@@ -254,7 +254,7 @@ export const logResponse = {
         unit_name: 'Flask 11',
         run_ids: ['00000000-0000-0000-0000-00000000100b'],
         response: 1.547562508716013,
-        technical_replicates: 1,
+        value_count: 1,
         standardised_residual: -0.8556617312714572,
       },
       {
@@ -262,7 +262,7 @@ export const logResponse = {
         unit_name: 'Flask 12',
         run_ids: ['00000000-0000-0000-0000-00000000100c'],
         response: 1.62924053973028,
-        technical_replicates: 1,
+        value_count: 1,
         standardised_residual: 1.1689896993267017,
       },
       {
@@ -270,7 +270,7 @@ export const logResponse = {
         unit_name: 'Flask 13',
         run_ids: ['00000000-0000-0000-0000-00000000100d'],
         response: 1.1314021114911006,
-        technical_replicates: 1,
+        value_count: 1,
         standardised_residual: -1.405732953541567,
       },
       {
@@ -278,7 +278,7 @@ export const logResponse = {
         unit_name: 'Flask 14',
         run_ids: ['00000000-0000-0000-0000-00000000100e'],
         response: 1.252762968495368,
-        technical_replicates: 1,
+        value_count: 1,
         standardised_residual: 1.602584334486457,
       },
       {
@@ -286,7 +286,7 @@ export const logResponse = {
         unit_name: 'Flask 15',
         run_ids: ['00000000-0000-0000-0000-00000000100f'],
         response: 1.791759469228055,
-        technical_replicates: 1,
+        value_count: 1,
         standardised_residual: -1.196258375138877,
       },
       {
@@ -294,7 +294,7 @@ export const logResponse = {
         unit_name: 'Flask 16',
         run_ids: ['00000000-0000-0000-0000-000000001010'],
         response: 1.8870696490323797,
-        technical_replicates: 1,
+        value_count: 1,
         standardised_residual: 1.1663094964799552,
       },
     ],
@@ -311,7 +311,7 @@ export const logResponse = {
       unit_name: 'Flask 14',
       run_ids: ['00000000-0000-0000-0000-00000000100e'],
       response: 1.252762968495368,
-      technical_replicates: 1,
+      value_count: 1,
       standardised_residual: 1.602584334486457,
     },
   },

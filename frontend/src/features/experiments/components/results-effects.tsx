@@ -42,9 +42,9 @@ function cellText(refusal: EffectsRefusal): string {
 const REFUSAL_TEXT: Record<EffectsRefusalReason, (refusal: EffectsRefusal, unit: string) => string> =
   {
     undeclared_replicates: (_, unit) =>
-      `${unit} does not say whether its replicates are biological or technical. In Experiment design, Units, set its Replicate kind to Biological, or to Technical with a Replicate group.`,
+      `Run ${unit} has no replicate kind, or is Grouped with no replicate group. In Experiment design, Units, set the Replicate kind of its unit to Independent, or to Grouped with a Replicate group.`,
     replicate_group_inconsistent: (refusal) =>
-      `The technical replicates in group ${refusal.replicate_group ?? NO_VALUE} do not share one block and one set of planned levels. Give every unit in the group the same block and levels.`,
+      `The units in replicate group ${refusal.replicate_group ?? NO_VALUE} do not have the same block and the same planned factor values. In Experiment design, give every unit in the group the same block and the same planned values.`,
     no_factors: () => 'The study has no active factor to model. Add a factor to the design.',
     single_level_factor: (refusal) =>
       `${termLabel(refusal.factors)} has only one planned level, so it has no effect to estimate. Plan at least two levels.`,
@@ -159,12 +159,13 @@ function EffectsTable({ fit, label, unit }: { fit: EffectsFit; label: string; un
 
 function FitDetail({ fit }: { fit: EffectsFit }) {
   const largest = fit.largest_residual;
+  const runCount = fit.units.reduce((total, unit) => total + unit.value_count, 0);
   return (
     <ul className="space-y-1 text-sm">
       <li>
         Residual standard deviation {formatMeasurementValue(fit.residual_sd)}
         {fit.scale === 'log' ? ' (natural log)' : ''} on {fit.residual_df} df ·{' '}
-        {countLabel(fit.units.length, 'unit')} used
+        {countLabel(fit.units.length, 'independent value')} from {countLabel(runCount, 'run')} used
       </li>
       {fit.left_out.length > 0 && (
         <li>

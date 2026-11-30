@@ -16,25 +16,25 @@ Run data readers and workspace commands answer two questions.
 
 ## The words
 
-`GLOSSARY.md` defines the words of the lab domain, such as run, observation, generation,
-source, acquisition, study, data revision and audit trail. Read it first. This list
-defines the words that only the architecture uses.
+Read `GLOSSARY.md` for terms such as run, observation, acquisition, and audit trail.
+The terms below describe the architecture and appear in the ADRs.
 
-- **Principal.** The person or program that acts. A person signs in. A program holds an
-  API key, or it acts as the user who gave it a delegated credential.
-- **Membership.** The record that gives one principal one role in one workspace.
-- **Platform.** The part of the system that no workspace owns: metrics, units, organisms,
-  species, roles, settings and user accounts. All workspaces use the same platform data.
-- **Platform admin.** The role that permits changes to platform data. It is separate
-  from the workspace roles.
-- **Deployment.** One running copy of fermPlot with its own database. A deployment
-  serves one organization. Its workspaces are the teams of that organization.
-- **Segment.** The link between an acquisition and the part of the source that supplies
-  it, such as the dissolved oxygen column of a time-series file.
-- **Slot.** One of the limited number of jobs that a workspace can run at the same time.
-- **Backend.** The database process that does the database work of one job.
-- **Reservation.** A hold on storage space that a job takes before it writes a file.
-- **Reconciler.** A process that removes the leftovers of work that stopped early.
+- **Principal.** Whoever acts: a signed-in user, or a service principal that holds an API
+  key. The local MCP adapter acts as the user who issued its delegated credential. A
+  principal becomes a member of a workspace with one **role**: viewer, technician,
+  scientist or admin.
+- **Platform.** The part of the system no workspace owns: metrics, units, organisms,
+  roles, settings and user accounts. Platform data is global to the deployment.
+- **Deployment.** One running copy of fermPlot with its own database. A deployment serves
+  one organization, and its workspaces are that organization's teams.
+- **Layers.** fermPlot stores each observation three times. The **raw** row holds what
+  the file said. The **normalized** row holds the resolved metric and unit, and why. The
+  **curated** row holds what the scientist reads; curated rows live in the `measurements`
+  table.
+- **Segment.** The part of one source that feeds one acquisition, such as one parser
+  column of a time-series file.
+- **Idempotency key.** A random string the client makes once per intended change and sends
+  again, unchanged, on every retry of that change.
 - **Command.** One requested change to data. Its **operation** is the name of its kind,
   such as `run.archive`.
 - **Idempotency key.** A random string that the client makes one time for each intended
@@ -202,15 +202,7 @@ Reason: ADR-0002.
 
 ## Platform commands and credential commands have their own runners
 
-Platform data belongs to no workspace. The platform runner checks live platform admin
-authority, runs the handler and commits without a receipt. A settings handler stages
-an audit entry when the value changes and leaves the audit trail alone on a no-op.
-
-Credential commands, such as sign-in and password reset, use a third runner with
-its own bounded transaction. The handler checks the credential for the requested
-action. The runner stores no receipt and takes no idempotency key.
-
-Rule: `docs/contracts/workspace-writer-inventory.md`. Reason: ADR-0003.
+See [platform and credential writes](agents/write-path.md#platform-and-credential-writes).
 
 ## A reading has three layers
 
