@@ -2,7 +2,7 @@ export type ShortcutCategory = 'navigation' | 'actions' | 'modals';
 
 export type ModalId = 'search' | 'keyboardShortcuts' | 'help' | 'settings';
 
-export type ShortcutAction =
+type ShortcutAction =
   | { type: 'navigate'; path: string }
   | { type: 'toggleSidebar' }
   | { type: 'openModal'; modalId: ModalId };

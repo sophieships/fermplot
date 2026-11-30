@@ -30,7 +30,7 @@ const COUNTING_STATISTICS: readonly KpiStatistic[] = [
   'above_range_count',
 ];
 
-export function kpiScope(payload: KpiPayload): string {
+function kpiScope(payload: KpiPayload): string {
   return [
     payload.response_label,
     payload.block_label === null ? 'all blocks' : `block ${payload.block_label}`,
