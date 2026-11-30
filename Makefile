@@ -22,7 +22,7 @@ help:
 	@echo "  make ci-backend-docstyle   Run backend ruff checks, the format check and the type check"
 	@echo "  make format-backend        Sort imports and format backend Python with ruff"
 	@echo "  make format-frontend       Sort imports and format frontend code with Biome"
-	@echo "  make ci-backend-types      Type-check backend/app against backend/ty-baseline.json"
+	@echo "  make ci-backend-types      Type-check app and tests against the ty baseline"
 	@echo "  make types-baseline        Rewrite backend/ty-baseline.json after fixing type errors"
 	@echo "  make ci-backend-docs-validate Validate model docstrings"
 	@echo "  make ci-compose            Validate dev/prod/proto workers, profiles and DB budget"
@@ -225,7 +225,7 @@ ci-backend-types:
 types-baseline:
 	$(BACKEND_SYNC)
 	$(TY_CHECK) --update-baseline
-	$(REPO_GATES) metrics record backend.type_errors=$$(python3 scripts/check_type_baseline.py --count)
+	@counts=$$(python3 scripts/check_type_baseline.py --count) && $(REPO_GATES) metrics record $$counts
 
 ci-backend-docs-validate:
 	$(BACKEND_SYNC)
