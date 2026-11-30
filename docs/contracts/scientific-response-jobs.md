@@ -33,15 +33,18 @@ rationale says why the rule holds. The plan schema refuses an approval that carr
 The operator command reports that as an issue and writes nothing. No approval covers a
 dimensionless output or rate input basis.
 
-Authoring refuses to save a submitted specification that declares either identity. It
-gives `422 design_validation_failed` with item code `dimensionless_unsupported`.
-Preview gives `422 dimensionless_unsupported`
-before taking a preparation slot. Both point to the dimensionless field. The response
-editor offers no dimensionless output.
+A rate specification with a dimensionless output fails request validation. Authoring
+gives `422 response_validation_failed` and preview gives `422 preview_validation_failed`.
+Request validation accepts a dimensionless output for other methods and a dimensionless
+rate input basis. Authoring refuses either identity with `422 design_validation_failed`
+and item code `dimensionless_unsupported`.
+Preview gives `422 dimensionless_unsupported` before taking a preparation slot.
+Both point to the dimensionless field. The response editor offers no dimensionless output.
 
 A definition that already has a dimensionless specification accepts edits that omit
-the specification. Recompute for that definition refuses with the item code
-`output_conversion_not_approved`.
+the specification. Recompute for that definition gives `409` with item code
+`metric_not_approved` if the active plan omits the metric.
+If the plan approves the metric, the item code is `output_conversion_not_approved`.
 
 The pilot plan is the only place that accepts a missing unit. An approval with
 `absent_unit: adopt_canonical` admits observations whose source gave no unit, behind the
@@ -55,9 +58,9 @@ active plan, and rate activation refuses until an operator activates a schema-2 
 
 Admission needs an active registration whose epoch is the current catalog epoch. Its
 approvals must cover the metric and the exact output identity of each selected version.
-A rate approval must match the fit, input basis and output unit. The result unit for a
-linear fit must name the input unit as its numerator. A log-linear fit requires a result
-unit with no numerator. Admission refuses a missing rate approval with `rate_not_approved`
+A rate approval must match the fit, input basis and output unit. See the
+[rate approval units](scientific-unit-evidence.md#rate-approval-units) rule.
+Admission refuses a missing rate approval with `rate_not_approved`
 and an incompatible rate unit with `rate_unit_incompatible`.
 Each job pins the registration id and the plan digest. A job refuses
 to publish under a different active registration. A catalog change makes every
