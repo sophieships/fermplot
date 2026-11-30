@@ -15,7 +15,6 @@ down_revision = "replicate_vocab_20261123_01"
 branch_labels = None
 depends_on = None
 
-_LOOKUP_KEY = "translate(btrim({expr}, :whitespace), 'µ', 'μ')"
 _WHITESPACE = (
     " \t\n\r\v\f\x1c\x1d\x1e\x1f\x85\xa0\u1680\u2000\u2001\u2002\u2003\u2004"
     "\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000"
@@ -25,24 +24,28 @@ _WHITESPACE = (
 def upgrade() -> None:
     """Backfill origins and require one for every mapping that carries a unit."""
     op.add_column("metric_mappings", sa.Column("unit_origin", sa.String(20), nullable=True))
-    key = _LOOKUP_KEY.format
     op.get_bind().execute(
-        sa.text(f"""
+        sa.text("""
             UPDATE metric_mappings AS m
             SET unit_origin = CASE
                 WHEN m.unit_resolution = 'absent_default' THEN 'metric_default'
                 WHEN m.resolution_method = 'profile' THEN 'profile'
                 WHEN char_length(m.unit_symbol_raw) >= 50 THEN 'mapping'
-                WHEN {key(expr='m.unit_symbol_raw')} = {key(expr='u.symbol')}
-                    OR EXISTS (
-                        SELECT 1 FROM unit_aliases AS a
-                        WHERE a.unit_id = u.id
-                            AND {key(expr='a.alias')} = {key(expr='m.unit_symbol_raw')}
-                    ) THEN 'header'
+                WHEN m.unit_id = (
+                    SELECT candidate.unit_id
+                    FROM (
+                        SELECT id AS unit_id, symbol AS text, 0 AS precedence FROM units
+                        UNION ALL
+                        SELECT unit_id, alias AS text, 1 AS precedence FROM unit_aliases
+                    ) candidate
+                    WHERE translate(btrim(candidate.text, :whitespace), 'µ', 'μ')
+                        = NULLIF(translate(btrim(m.unit_symbol_raw, :whitespace), 'µ', 'μ'), '')
+                    ORDER BY candidate.precedence, candidate.text COLLATE "C"
+                    LIMIT 1
+                ) THEN 'header'
                 ELSE 'mapping'
             END
-            FROM units AS u
-            WHERE m.unit_id = u.id
+            WHERE m.unit_id IS NOT NULL
         """),
         {"whitespace": _WHITESPACE},
     )

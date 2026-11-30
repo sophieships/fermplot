@@ -134,10 +134,13 @@ def test_mapping_origins_are_backfilled_and_downgrade_drops_the_column(guarded_d
             )
             grams = units["g/L"]
             connection.execute(
-                text("INSERT INTO unit_aliases (alias, unit_id) VALUES ('μ-g/L', :unit_id)"),
-                {"unit_id": grams},
+                text(
+                    "INSERT INTO unit_aliases (alias, unit_id) VALUES ('μ-g/L', :grams), ('g/L', :milligrams)"
+                ),
+                {"grams": grams, "milligrams": units["mg/L"]},
             )
             _insert(connection, source_id, "Glucose [g/L]", "resolved", grams, raw="g/L")
+            _insert(connection, source_id, "Shadowed alias", "resolved", units["mg/L"], raw="g/L")
             _insert(connection, source_id, cut_header, "resolved", units["mg/L"], raw=cut_unit)
             _insert(connection, source_id, "Default", "absent_default", grams)
             _insert(connection, source_id, "Unmatched", "resolved", grams, raw="gram per liter")
@@ -155,6 +158,7 @@ def test_mapping_origins_are_backfilled_and_downgrade_drops_the_column(guarded_d
         with engine.connect() as connection:
             assert dict(connection.execute(query, {"id": source_id}).tuples().all()) == {
                 "Glucose [g/L]": "header",
+                "Shadowed alias": "mapping",
                 cut_header: "mapping",
                 "Default": "metric_default",
                 "Unmatched": "mapping",
