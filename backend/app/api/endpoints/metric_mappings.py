@@ -144,6 +144,10 @@ def _mapping_command(
     source context it aggregates grows with the source.
     """
     workspace_id = active_workspace(actor).id
+
+    def check_visibility() -> None:
+        visible_mapping(db, workspace_id, mapping_id)
+
     outcome = run_scoped_command(
         request,
         db,
@@ -155,7 +159,7 @@ def _mapping_command(
             body=body,
         ),
         handler=handler,
-        check_visibility=lambda: visible_mapping(db, workspace_id, mapping_id),
+        check_visibility=check_visibility,
         minimum_role="technician",
         capability=None,
     )

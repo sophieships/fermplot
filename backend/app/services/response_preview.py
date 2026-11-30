@@ -257,7 +257,7 @@ def preview_outcome(db: Session, workspace_id: UUID, job_id: UUID) -> str | None
 
 def release_preview_payload(
     db: Session, actor: Principal, job_id: UUID
-) -> tuple[ResponsePreview | None, str | None]:
+) -> tuple[ResponsePreview, None] | tuple[None, str]:
     """Hand a succeeded preview's payload to its caller once, or name why it is withheld.
 
     The payload is cleared whether or not it is handed over, so a revoked, expired or

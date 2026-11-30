@@ -12,6 +12,7 @@ from numpy.typing import NDArray
 from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace
+from app.core.quality import MeasurementQuality
 from app.models.domain import CHANNEL_QUALITY_CODES
 from app.schemas.auth import Principal
 from app.schemas.series import AcquisitionRead, SeriesDescriptor, SeriesView
@@ -101,7 +102,7 @@ class ChannelPoint:
     time_hours: float
     ts_utc: datetime | None
     value: float
-    quality: str
+    quality: MeasurementQuality
     unavailable: bool
 
     @property

@@ -1,6 +1,6 @@
 """Bounded preview of an unsaved response specification against one run, run as a job."""
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager, suppress
 from time import monotonic
 from uuid import UUID
@@ -56,7 +56,7 @@ router = APIRouter(
 @contextmanager
 def _bounded(
     db: Session, *, lock_timeout_ms: int = LOCK_TIMEOUT_MS, timeout_ms: int = TRANSACTION_MS
-) -> Iterator[None]:
+) -> Generator[None]:
     """Run one preview control transaction under its budget, rolling back on any failure.
 
     Raises:
@@ -140,15 +140,15 @@ def _release(db: Session, actor: Principal, job_id: UUID, stop: float) -> Respon
         raise preview_refusal("preview_deadline_exceeded")
     with _bounded(db, timeout_ms=min(TRANSACTION_MS, remaining_ms)):
         try:
-            released, withheld = release_preview_payload(db, actor, job_id)
+            outcome = release_preview_payload(db, actor, job_id)
         except (HTTPException, Refusal):
             # The payload is already cleared; a refused caller must not leave it for a later read.
             db.commit()
             raise
         db.commit()
-    if released is None:
-        raise preview_refusal(withheld)
-    return released
+    if outcome[1] is not None:
+        raise preview_refusal(outcome[1])
+    return outcome[0]
 
 
 def _cancel(db: Session, workspace_id: UUID, job_id: UUID) -> bool:
