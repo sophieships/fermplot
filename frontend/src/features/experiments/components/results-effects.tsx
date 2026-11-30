@@ -216,7 +216,9 @@ function ResponseOutcome({ response }: { response: ResponseEffects }) {
     case 'withheld':
       return (
         <p className="text-sm">
-          {(response.withheld && WITHHELD_TEXT[response.withheld]) || 'Effect estimates withheld.'}
+          {response.withheld && Object.hasOwn(WITHHELD_TEXT, response.withheld)
+            ? WITHHELD_TEXT[response.withheld]
+            : 'Effect estimates withheld.'}
         </p>
       );
     default:
@@ -238,7 +240,9 @@ function ResponsePanel({ response }: { response: ResponseEffects }) {
           {response.label}
         </h3>
         <p className="text-muted-foreground text-sm">
-          {SCALE_LABELS[response.scale] ?? 'Unknown scale'}
+          {Object.hasOwn(SCALE_LABELS, response.scale)
+            ? SCALE_LABELS[response.scale]
+            : 'Unknown scale'}
         </p>
       </header>
       {exclusions.length > 0 && (

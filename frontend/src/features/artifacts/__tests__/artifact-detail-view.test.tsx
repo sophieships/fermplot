@@ -499,6 +499,21 @@ describe('artifact history and preparation', () => {
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
   });
 
+  it('shows a neutral job badge for a state outside the preparation vocabulary', async () => {
+    const request = requestRead();
+    Reflect.set(request, 'state', 'constructor');
+    vi.mocked(artifactsAPI.requests).mockResolvedValue({
+      schema_version: 1,
+      items: [request],
+      next_cursor: null,
+    });
+    const user = userEvent.setup();
+    render();
+    await user.click(await screen.findByRole('tab', { name: /Jobs/ }));
+    expect(await screen.findByText('Unknown status')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+  });
+
   it('names the failure of a failed preparation', async () => {
     vi.mocked(artifactsAPI.requests).mockResolvedValue({
       schema_version: 1,

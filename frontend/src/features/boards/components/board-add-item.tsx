@@ -181,7 +181,10 @@ export function BoardAddItem({
                 </Link>
                 <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
                   <span className="text-muted-foreground text-xs">
-                    {KIND_LABELS[artifact.kind] ?? 'Unknown artifact kind'} ·{' '}
+                    {Object.hasOwn(KIND_LABELS, artifact.kind)
+                      ? KIND_LABELS[artifact.kind]
+                      : 'Unknown artifact kind'}{' '}
+                    ·{' '}
                     <time dateTime={artifact.created_at}>
                       {formatDate(artifact.created_at, artifact.created_at)}
                     </time>{' '}

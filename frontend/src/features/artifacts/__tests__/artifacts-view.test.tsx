@@ -97,6 +97,25 @@ describe('artifacts list', () => {
     ).toBeInTheDocument();
   });
 
+  it('shows neutral labels for unfamiliar artifact state, kind and freshness', async () => {
+    const artifactFreshness = freshness();
+    Reflect.set(artifactFreshness, 'data_state', '__proto__');
+    Reflect.set(artifactFreshness, 'reasons', ['constructor']);
+    const artifact = artifactRead({ freshness: artifactFreshness });
+    Reflect.set(artifact, 'state', 'paused');
+    Reflect.set(artifact, 'kind', '__proto__');
+    list.mockResolvedValue(page([artifact]));
+
+    renderWithProviders(<ArtifactsView />);
+
+    const row = await screen.findByRole('row', { name: /Synthetic titer/ });
+    expect(row).toHaveTextContent('Unknown artifact kind');
+    expect(row).toHaveTextContent('Unknown status');
+    expect(within(row).getByTitle('Data status unknown: An input changed')).toHaveTextContent(
+      'Data status unknown'
+    );
+  });
+
   it('shows one status, the most severe, and lists every problem in its title', async () => {
     list.mockResolvedValue(
       page([

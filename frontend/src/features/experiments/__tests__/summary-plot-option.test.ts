@@ -92,6 +92,17 @@ function fixture() {
 }
 
 describe('Summary plot projection', () => {
+  it('labels a point with an unfamiliar sample role', () => {
+    const { response, runs } = fixture();
+    Reflect.set(runs[0], 'sample_role', '__proto__');
+    const model = summaryPlotModel(response, runs, options, theme);
+    const datum = model.panels
+      .flatMap((panel) => panel.points)
+      .find((point) => point.run.name === 'Run 0')!;
+
+    expect(pointDescription(datum, response, options)).toContain('Unknown role · A');
+  });
+
   it('plots the complete payload beyond the member page and preserves exact values and pins', () => {
     const { response, runs } = fixture();
     const points = Array.from({ length: 61 }, (_, index) => ({

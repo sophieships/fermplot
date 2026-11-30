@@ -264,7 +264,7 @@ export function pointDescription(
     ...(options.second_factor_id
       ? [`${source}: ${conditionText(point.secondary, source, units)}`]
       : []),
-    `${run.sample_role ? (SAMPLE_ROLE_LABELS[run.sample_role] ?? 'Unknown role') : 'No planned unit'} · ${blockLabel(run.block_label)}`,
+    `${run.sample_role ? (Object.hasOwn(SAMPLE_ROLE_LABELS, run.sample_role) ? SAMPLE_ROLE_LABELS[run.sample_role] : 'Unknown role') : 'No planned unit'} · ${blockLabel(run.block_label)}`,
     ...(run.replicate_group
       ? [`Replicate ${run.replicate_group} · ${run.replicate_kind ?? 'unspecified'}`]
       : []),

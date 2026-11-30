@@ -174,7 +174,7 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
       <div className="space-y-5">
         <PageHeader
           title={artifact.title}
-          description={`${KIND_LABELS[artifact.kind] ?? 'Unknown artifact kind'} · ${countLabel(artifact.version_count, 'version')}`}
+          description={`${Object.hasOwn(KIND_LABELS, artifact.kind) ? KIND_LABELS[artifact.kind] : 'Unknown artifact kind'} · ${countLabel(artifact.version_count, 'version')}`}
           actions={
             canEdit ? (
               <div className="flex flex-wrap gap-2">
@@ -211,7 +211,9 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
           }
         >
           <div className="mt-2 flex flex-wrap gap-1">
-            {archived ? <Badge variant="outline">Archived</Badge> : null}
+            {readOnly && (
+              <Badge variant="outline">{archived ? 'Archived' : 'Unknown status'}</Badge>
+            )}
             {artifact.freshness ? (
               freshnessBadges(artifact.freshness).map((badge) => (
                 <StatusMetaBadge key={badge.meta.label} meta={badge.meta} title={badge.title} />

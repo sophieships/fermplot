@@ -68,9 +68,12 @@ it('pages by the returned cursor, with board, publisher, time and source status 
   expect(screen.queryByRole('button', { name: 'Load more reports' })).not.toBeInTheDocument();
 });
 
-it('shows a neutral label for an unfamiliar source status', async () => {
+it('shows neutral labels for unfamiliar source, definition and evidence statuses', async () => {
   const edition = reportDetail().publication;
-  Reflect.set(edition.source_status, 'source_state', 'rebuilding');
+  Reflect.set(edition.source_status, 'source_state', '__proto__');
+  Reflect.set(edition.source_status, 'definition_state', 'constructor');
+  Reflect.set(edition.source_status, 'evidence_state', '__proto__');
+  Reflect.set(edition.source_status, 'reasons', ['constructor']);
   vi.mocked(reportsAPI.list).mockResolvedValue({
     schema_version: 1,
     items: [edition],
@@ -78,4 +81,8 @@ it('shows a neutral label for an unfamiliar source status', async () => {
   });
   renderWithProviders(<ReportsView />);
   expect(await screen.findByText('Source status unknown')).toBeInTheDocument();
+  expect(
+    screen.getByText('Definition status unknown · Evidence status unknown')
+  ).toBeInTheDocument();
+  expect(screen.getByText('Constructor')).toBeInTheDocument();
 });

@@ -257,6 +257,22 @@ describe('saving a Compare view as an artifact', () => {
     expectArtifactLink(dialog);
   });
 
+  it('keeps the artifact link and shows an unknown preparation status', async () => {
+    prepareInBackground('running');
+    const request = requestRead();
+    Reflect.set(request, 'state', 'constructor');
+    api.requests.mockResolvedValue({ schema_version: 1, items: [request], next_cursor: null });
+    const { user, dialog } = await openDialog();
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(within(dialog).getByRole('status')).toHaveTextContent(
+        'Saved. Preparation status unknown.'
+      )
+    );
+    expectArtifactLink(dialog);
+  });
+
   it('says the artifact is prepared once the background request succeeds', async () => {
     prepareInBackground('succeeded');
     const { user, dialog } = await openDialog();

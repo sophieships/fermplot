@@ -130,6 +130,14 @@ describe('AnalysisTab', () => {
     expect(within(history).getByText('quality good, suspect')).toBeInTheDocument();
   });
 
+  it('shows quality filters that the client does not recognize', async () => {
+    listRuns.mockResolvedValue(runsResponse([analysisRun({ quality_filter: ['good', 'great'] })]));
+
+    renderTab();
+
+    expect(await screen.findByText('quality good, great')).toBeInTheDocument();
+  });
+
   it('expands the warnings an analysis run recorded', async () => {
     listRuns.mockResolvedValue(
       runsResponse([

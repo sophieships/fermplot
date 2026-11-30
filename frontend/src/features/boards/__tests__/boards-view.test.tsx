@@ -200,6 +200,20 @@ describe('boards list', () => {
     expect(within(row).getByText('Written by a person')).not.toHaveAttribute('title');
   });
 
+  it('shows neutral labels for unfamiliar board state, mode and authorship', async () => {
+    const board = boardRead();
+    Reflect.set(board, 'state', 'pending');
+    Reflect.set(board, 'mode', '__proto__');
+    Reflect.set(board, 'authorship', 'constructor');
+    list.mockResolvedValue(boardPage([board]));
+
+    renderWithProviders(<BoardsView />);
+
+    expect(await screen.findByText('Unknown mode')).toBeInTheDocument();
+    expect(screen.getByText('Unknown status')).toBeInTheDocument();
+    expect(screen.getByText('Authorship unknown')).toBeInTheDocument();
+  });
+
   it('marks an archived board and keeps it reachable', async () => {
     list.mockResolvedValue(boardPage([boardRead({ state: 'archived' })]));
     renderWithProviders(<BoardsView />);
@@ -270,6 +284,27 @@ describe('boards list', () => {
       )
     );
     expect(navigation.push).toHaveBeenCalledWith(`/boards/${boardIds.board}`);
+  });
+
+  it('keeps Create closed when the committed receipt has an unfamiliar result kind', async () => {
+    list.mockResolvedValue(boardPage([]));
+    const receipt = boardReceipt();
+    Reflect.set(receipt.result, 'kind', 'scheduled_board');
+    vi.mocked(boardsAPI.create).mockResolvedValue(receipt);
+    renderWithProviders(<BoardsView />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'New board' }));
+    await userEvent.type(screen.getByRole('textbox'), 'Aeration review');
+    const create = screen.getByRole('button', { name: 'Create board' });
+    await userEvent.click(create);
+
+    expect(
+      await screen.findByText('Board created. The board link is unavailable.')
+    ).toBeInTheDocument();
+    expect(create).toBeDisabled();
+    await userEvent.click(create);
+    expect(boardsAPI.create).toHaveBeenCalledTimes(1);
+    expect(navigation.push).not.toHaveBeenCalled();
   });
 
   it('refuses to create a board with no title without sending a request', async () => {

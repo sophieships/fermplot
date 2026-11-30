@@ -45,7 +45,11 @@ const BLOCKED: StatusMeta = {
 export function freshnessReasons(freshness: ArtifactFreshness): string {
   if (freshness.reasons.length === 0) return '';
   return freshness.reasons
-    .map((reason) => DATA_STATE_REASON_LABELS[reason] ?? 'An input changed')
+    .map((reason) =>
+      Object.hasOwn(DATA_STATE_REASON_LABELS, reason)
+        ? DATA_STATE_REASON_LABELS[reason]
+        : 'An input changed'
+    )
     .join(', ');
 }
 
@@ -62,7 +66,9 @@ export function freshnessBadges(
     problems.push({ meta: BLOCKED, label: UNSUPPORTED_LABEL, detail: UNSUPPORTED_LABEL });
   }
   if (freshness.data_state !== 'fresh') {
-    const label = DATA_STATE_LABELS[freshness.data_state] ?? 'Data status unknown';
+    const label = Object.hasOwn(DATA_STATE_LABELS, freshness.data_state)
+      ? DATA_STATE_LABELS[freshness.data_state]
+      : 'Data status unknown';
     problems.push({
       meta:
         freshness.data_state === 'stale'

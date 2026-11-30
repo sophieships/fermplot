@@ -100,10 +100,18 @@ function ItemBadges({ item }: { item: DraftItem }) {
       )}
       <StatusMetaBadge
         meta={bindingMeta(item.binding)}
-        title={BINDING_DESCRIPTIONS[item.binding]}
+        title={
+          Object.hasOwn(BINDING_DESCRIPTIONS, item.binding)
+            ? BINDING_DESCRIPTIONS[item.binding]
+            : undefined
+        }
       />
       {shown ? (
-        <Badge variant="outline">{ORIGIN_LABELS[shown.origin] ?? 'Origin unknown'}</Badge>
+        <Badge variant="outline">
+          {Object.hasOwn(ORIGIN_LABELS, shown.origin)
+            ? ORIGIN_LABELS[shown.origin]
+            : 'Origin unknown'}
+        </Badge>
       ) : null}
       {item.kind === NARRATIVE_KIND && shown ? (
         <Badge variant="outline" title={authorshipNote(shown.author)}>
@@ -276,7 +284,9 @@ export function BoardItemCard(props: ItemProps) {
             </Link>
           </h3>
           <span className="text-muted-foreground text-xs">
-            {KIND_LABELS[item.kind] ?? 'Unknown artifact kind'}
+            {Object.hasOwn(KIND_LABELS, item.kind)
+              ? KIND_LABELS[item.kind]
+              : 'Unknown artifact kind'}
           </span>
         </div>
         <ItemBadges item={item} />

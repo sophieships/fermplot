@@ -102,7 +102,9 @@ function BlockPanel({ block, unit }: { block: BlockSummary; unit: string | null 
       {block.roles.map((role) => (
         <div key={role.sample_role} className="border-t pt-2">
           <p className="text-xs font-medium">
-            {SAMPLE_ROLE_LABELS[role.sample_role] ?? 'Unknown role'}
+            {Object.hasOwn(SAMPLE_ROLE_LABELS, role.sample_role)
+              ? SAMPLE_ROLE_LABELS[role.sample_role]
+              : 'Unknown role'}
           </p>
           <Statistics statistics={role.statistics} unit={unit} />
         </div>
@@ -135,7 +137,9 @@ function FactorGroup({ group, unit }: { group: FactorValueSummary; unit: string 
       {group.roles.map((role) => (
         <div key={role.sample_role} className="border-t pt-2">
           <p className="text-xs font-medium">
-            {SAMPLE_ROLE_LABELS[role.sample_role] ?? 'Unknown role'}
+            {Object.hasOwn(SAMPLE_ROLE_LABELS, role.sample_role)
+              ? SAMPLE_ROLE_LABELS[role.sample_role]
+              : 'Unknown role'}
           </p>
           <Statistics statistics={role.statistics} unit={unit} />
         </div>
@@ -204,7 +208,9 @@ function MemberTable({
                   {run && (
                     <span className="text-muted-foreground block text-xs">
                       {run.sample_role
-                        ? (SAMPLE_ROLE_LABELS[run.sample_role] ?? 'Unknown role')
+                        ? Object.hasOwn(SAMPLE_ROLE_LABELS, run.sample_role)
+                          ? SAMPLE_ROLE_LABELS[run.sample_role]
+                          : 'Unknown role'
                         : 'No planned unit'}{' '}
                       · {blockLabel(run.block_label)}
                       {run.replicate_group ? ` · ${run.replicate_group}` : ''}
@@ -260,7 +266,9 @@ function ResponsePanel({
           )}
         </h3>
         <p className="text-muted-foreground text-sm">
-          {OBJECTIVE_LABELS[objective.objective] ?? 'Unknown objective'}
+          {Object.hasOwn(OBJECTIVE_LABELS, objective.objective)
+            ? OBJECTIVE_LABELS[objective.objective]
+            : 'Unknown objective'}
           {objective.objective === 'target' && objective.target_value
             ? ` ${objective.target_value}`
             : ''}

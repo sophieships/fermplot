@@ -196,6 +196,26 @@ describe('Study effects', () => {
     );
   });
 
+  it('shows neutral text for an unfamiliar scale, refusal and withheld reason', async () => {
+    const effects = read();
+    const [fitted, , refused, withheld] = effects.responses;
+    Reflect.set(fitted, 'scale', '__proto__');
+    Reflect.set(fitted.fit!, 'scale', '__proto__');
+    Reflect.set(refused.refusal!, 'reason', 'constructor');
+    Reflect.set(withheld, 'withheld', 'constructor');
+
+    const panel = await openEffects(effects);
+
+    expect(within(panel).getByText('Unknown scale')).toBeInTheDocument();
+    expect(within(panel).getByText('Effect estimates unavailable.')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Effects of Acetate' })).toHaveTextContent(
+      'The fit was refused.'
+    );
+    expect(screen.getByRole('region', { name: 'Effects of Biomass' })).toHaveTextContent(
+      'Effect estimates withheld.'
+    );
+  });
+
   it('shows a dash for F when the residual is exactly zero', async () => {
     const effects = read();
     const [fitted, ...rest] = effects.responses;

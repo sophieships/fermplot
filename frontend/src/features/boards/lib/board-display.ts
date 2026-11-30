@@ -42,7 +42,9 @@ export const AUTHORSHIP_LABELS: Record<Authorship, string> = {
 export function authorshipLabel(authorship: Authorship, author: ArtifactAttribution): string {
   return author.credential_kind === 'delegated'
     ? 'Drafted by an agent credential'
-    : (AUTHORSHIP_LABELS[authorship] ?? 'Authorship unknown');
+    : Object.hasOwn(AUTHORSHIP_LABELS, authorship)
+      ? AUTHORSHIP_LABELS[authorship]
+      : 'Authorship unknown';
 }
 
 export function authorshipNote(author: ArtifactAttribution): string | undefined {
@@ -68,12 +70,17 @@ export const SLOT_LABELS: Record<TemplateSlotType, string> = {
 export function citationStateMeta(state: CitationState): StatusMeta {
   return {
     ...(state === 'older' ? CAUTION : NEUTRAL),
-    label: CITATION_STATE_LABELS[state] ?? 'Citation status unknown',
+    label: Object.hasOwn(CITATION_STATE_LABELS, state)
+      ? CITATION_STATE_LABELS[state]
+      : 'Citation status unknown',
   };
 }
 
 export function bindingMeta(binding: BoardItemBinding): StatusMeta {
-  return { ...NEUTRAL, label: BINDING_LABELS[binding] ?? 'Binding unknown' };
+  return {
+    ...NEUTRAL,
+    label: Object.hasOwn(BINDING_LABELS, binding) ? BINDING_LABELS[binding] : 'Binding unknown',
+  };
 }
 
 const BOARD_REFUSALS: Record<string, string> = {

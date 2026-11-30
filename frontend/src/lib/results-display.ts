@@ -64,7 +64,7 @@ const JOB_FAILURE_TEXT: Readonly<Partial<Record<ResponseFailureCode, string>>> =
 
 /** Plain text for a response job's `failure_code`; a code with no wording is shown as sent. */
 export function jobFailureText(code: ResponseFailureCode): string {
-  return JOB_FAILURE_TEXT[code] ?? code;
+  return Object.hasOwn(JOB_FAILURE_TEXT, code) ? (JOB_FAILURE_TEXT[code] ?? code) : code;
 }
 
 export const EXCLUSION_LABELS = {
@@ -106,11 +106,18 @@ export function scalarDisplay(
   scalar: Pick<RetainedScalarResult, 'outcome' | 'reason' | 'value'>,
   output: { symbol: string | null; dimensionless: boolean }
 ): CellDisplay {
-  const detail = scalar.reason === null ? null : (REASON_LABELS[scalar.reason] ?? 'Reason unknown');
+  const detail =
+    scalar.reason === null
+      ? null
+      : Object.hasOwn(REASON_LABELS, scalar.reason)
+        ? REASON_LABELS[scalar.reason]
+        : 'Reason unknown';
   if (scalar.outcome !== 'value')
     return {
       outcome: scalar.outcome,
-      text: OUTCOME_LABELS[scalar.outcome] ?? 'Unknown outcome',
+      text: Object.hasOwn(OUTCOME_LABELS, scalar.outcome)
+        ? OUTCOME_LABELS[scalar.outcome]
+        : 'Unknown outcome',
       detail,
     };
   return {
@@ -145,9 +152,11 @@ export function cellDisplay(cell: {
 export function freshnessDetail(
   cell: Pick<PreparedCell, 'freshness' | 'freshness_reasons'>
 ): string {
-  const label = FRESHNESS_LABELS[cell.freshness] ?? 'Unknown freshness';
+  const label = Object.hasOwn(FRESHNESS_LABELS, cell.freshness)
+    ? FRESHNESS_LABELS[cell.freshness]
+    : 'Unknown freshness';
   if (!cell.freshness_reasons.length) return label;
-  return `${label}: ${cell.freshness_reasons.map((code) => FRESHNESS_REASON_LABELS[code] ?? 'an input changed').join(', ')}`;
+  return `${label}: ${cell.freshness_reasons.map((code) => (Object.hasOwn(FRESHNESS_REASON_LABELS, code) ? FRESHNESS_REASON_LABELS[code] : 'an input changed')).join(', ')}`;
 }
 
 export function blockLabel(label: string | null): string {

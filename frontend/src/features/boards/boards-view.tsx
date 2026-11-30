@@ -43,16 +43,23 @@ function NewBoard() {
   const [title, setTitle] = useState('');
   const [mode, setMode] = useState<BoardMode>('document');
 
+  const receiptResult = command.receipt?.result;
+  const linkUnavailable = receiptResult && receiptResult.kind !== 'board';
+  const changeOpen = (next: boolean) => {
+    if (!next && linkUnavailable) command.reset();
+    setOpen(next);
+  };
+
   const create = async () => {
     const receipt = await command.create({ title: title.trim(), mode, items: [] });
-    if (receipt) {
+    if (receipt?.result.kind === 'board') {
       setOpen(false);
       router.push(`/boards/${receipt.result.id}`);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={changeOpen}>
       <DialogTrigger asChild>
         <Button variant="cta">New board</Button>
       </DialogTrigger>
@@ -81,12 +88,16 @@ function NewBoard() {
             <AlertDescription>{command.error}</AlertDescription>
           </Alert>
         ) : null}
+        {linkUnavailable && <p role="status">Board created. The board link is unavailable.</p>}
         <div className="flex flex-wrap gap-2">
-          <Button disabled={title.trim() === '' || command.busy} onClick={() => void create()}>
+          <Button
+            disabled={title.trim() === '' || command.busy || linkUnavailable}
+            onClick={() => void create()}
+          >
             {command.busy ? 'Creating…' : 'Create board'}
           </Button>
-          <Button variant="ghost" onClick={() => setOpen(false)}>
-            Cancel
+          <Button variant="ghost" onClick={() => changeOpen(false)}>
+            {linkUnavailable ? 'Close' : 'Cancel'}
           </Button>
         </div>
       </DialogContent>
@@ -109,13 +120,19 @@ function BoardRow({
           {board.title}
         </Link>
       </TableCell>
-      <TableCell className="align-top">{MODE_LABELS[board.mode] ?? 'Unknown mode'}</TableCell>
+      <TableCell className="align-top">
+        {Object.hasOwn(MODE_LABELS, board.mode) ? MODE_LABELS[board.mode] : 'Unknown mode'}
+      </TableCell>
       <TableCell className="text-right align-top font-mono tabular-nums">
         {board.item_count}
       </TableCell>
       <TableCell className="align-top">
         <span className="flex flex-wrap gap-1">
-          {board.state === 'archived' ? <Badge variant="outline">Archived</Badge> : null}
+          {board.state !== 'active' && (
+            <Badge variant="outline">
+              {board.state === 'archived' ? 'Archived' : 'Unknown status'}
+            </Badge>
+          )}
           <Badge variant="outline" title={authorshipNote(board.creator)}>
             {authorshipLabel(board.authorship, board.creator)}
           </Badge>

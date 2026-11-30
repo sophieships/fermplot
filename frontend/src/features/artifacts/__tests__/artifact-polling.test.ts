@@ -14,6 +14,12 @@ describe('durable preparation polling', () => {
     expect(requestPollInterval('success', [], null)).toBe(false);
   });
 
+  it('stops unbounded polling when the only request has an unfamiliar state', () => {
+    const request = requestRead();
+    Reflect.set(request, 'state', 'waiting_for_worker');
+    expect(requestPollInterval('success', [request], null)).toBe(false);
+  });
+
   it('stops asking a route that has started refusing', () => {
     const refusal = new APIError(403, 'Forbidden');
     expect(requestPollInterval('error', [requestRead({ state: 'running' })], refusal)).toBe(false);
