@@ -278,16 +278,33 @@ function page(
   });
 }
 
+// nginx sends `no-referrer` with a direct load of a token page, but after client-side
+// navigation the first document's policy holds, and the token is in the query string.
+function withoutReferrer(View: RouteComponent): RouteComponent {
+  return function TokenPage() {
+    return (
+      <>
+        <meta name="referrer" content="no-referrer" />
+        <View />
+      </>
+    );
+  };
+}
+
 const analyticsError = { errorComponent: AnalyticsError };
 
 const routeTree = root.addChildren([
   auth.addChildren([
     page(auth, '/demo', DemoEntry, { title: 'Demo · fermPlot' }),
     page(auth, '/forgot-password', ForgotPasswordForm, { title: 'Forgot password · fermPlot' }),
-    page(auth, '/invite/accept', AcceptInviteForm, { title: 'Accept invite · fermPlot' }),
+    page(auth, '/invite/accept', withoutReferrer(AcceptInviteForm), {
+      title: 'Accept invite · fermPlot',
+    }),
     page(auth, '/login', LoginForm, { title: 'Sign in · fermPlot' }),
     page(auth, '/request-access', RequestAccessForm, { title: 'Request access · fermPlot' }),
-    page(auth, '/reset-password', ResetPasswordForm, { title: 'Reset password · fermPlot' }),
+    page(auth, '/reset-password', withoutReferrer(ResetPasswordForm), {
+      title: 'Reset password · fermPlot',
+    }),
   ]),
   dashboard.addChildren([
     page(dashboard, '/', DashboardView),

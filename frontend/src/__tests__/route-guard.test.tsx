@@ -8,6 +8,9 @@ import { createAppRouter } from '@/router';
 
 vi.mock('@/lib/api/endpoints/auth', () => ({ authAPI: { me: vi.fn() } }));
 vi.mock('@/features/auth/components/login-form', () => ({ LoginForm: () => <p>Sign-in card</p> }));
+vi.mock('@/features/auth/components/accept-invite-form', () => ({
+  AcceptInviteForm: () => <p>Invite card</p>,
+}));
 
 function renderAt(path: string) {
   const router = createAppRouter(createMemoryHistory({ initialEntries: [path] }));
@@ -60,5 +63,29 @@ describe('private routes without a session', () => {
     await waitFor(() => expect(authAPI.me).toHaveBeenCalled());
     expect(await screen.findAllByText('Not signed in')).not.toHaveLength(0);
     expect(router.state.location.pathname).toBe('/runs');
+  });
+});
+
+describe('token pages', () => {
+  beforeEach(() => {
+    vi.mocked(authAPI.me).mockRejectedValue(new APIError(401, 'Unauthorized'));
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('send no referrer when reached inside the app', async () => {
+    setAuthMode('jwt');
+    const router = renderAt('/login');
+    expect(await screen.findByText('Sign-in card')).toBeInTheDocument();
+
+    await act(() => router.navigate({ to: '/invite/accept', search: { token: 'secret' } }));
+
+    expect(await screen.findByText('Invite card')).toBeInTheDocument();
+    expect(document.head.querySelector('meta[name="referrer"]')).toHaveAttribute(
+      'content',
+      'no-referrer'
+    );
   });
 });
