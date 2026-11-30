@@ -12,7 +12,6 @@ dependencies = [
     "python-multipart==0.0.31",
     "pydantic>=2.12",
     "python-dotenv==1.2.2",
-    "aiofiles==24.1.0",
     "scipy==1.16.3",
     "alembic==1.16.5",
     "psycopg[binary]==3.2.10",
