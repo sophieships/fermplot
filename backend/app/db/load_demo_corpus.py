@@ -26,6 +26,7 @@ from app.core.clock import utc_now
 from app.db.corpus.loader import (
     CorpusLoadSummary,
     MetricCatalogNotReadyError,
+    expected_measurement_total,
     load_corpus,
     read_manifest,
 )
@@ -135,8 +136,7 @@ def build_inventory(
         raise DemoCorpusLoadError(f"Manifest {manifest_path} is not loadable: {exc}") from None
 
     first = entries[0]
-    counts = [entry.get("expected_measurement_count") for entry in entries]
-    expected_measurements = None if any(count is None for count in counts) else sum(counts)
+    expected_measurements = expected_measurement_total(entries)
     selected = len(entries) if limit is None else min(limit, len(entries))
 
     completed = failed = 0

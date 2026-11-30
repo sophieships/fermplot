@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Literal
@@ -116,7 +116,7 @@ _REFUSALS: dict[type[Exception], tuple[int, str]] = {
 
 
 @contextmanager
-def access_request_errors(request_id: UUID) -> Iterator[None]:
+def access_request_errors(request_id: UUID) -> Generator[None]:
     """Translate a decision's domain refusals after the command rolled back."""
     try:
         yield

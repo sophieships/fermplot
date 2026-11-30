@@ -21,6 +21,7 @@ from app.core.listing import OffsetPage
 from app.core.measurement_category import MeasurementCategoryType
 from app.core.metric_filter import normalize_metric_filter
 from app.core.quality import MeasurementQuality
+from app.core.record_producers import OriginKind
 from app.core.run_event_limits import (
     EVENT_TS_RAW_MAX,
     EVENT_TYPE_MAX,
@@ -40,7 +41,13 @@ from app.schemas.common import (
 from app.schemas.data_revision import DataRevision, RunDataRevision, parse_data_revision_wire
 from app.schemas.organisms import OrganismCode
 from app.schemas.samples import AssayResultRead, SampleRead
-from app.schemas.series import ObservationOrigin, SeriesDescriptor, SeriesRepresentation
+from app.schemas.series import (
+    ObservationOrigin,
+    SeriesDescriptor,
+    SeriesGapReason,
+    SeriesRepresentation,
+    TerminalGapReason,
+)
 
 RunComparisonAlignmentMode = Literal["relative", "absolute"]
 RunComparisonCompatibilityMode = Literal["warn", "strict"]
@@ -51,7 +58,6 @@ RunComparisonMissingReason = Literal[
     "ineligible_observations",
 ]
 RunComparisonSeriesFrame = Literal["anchor_relative", "run_relative", "absolute"]
-RunOriginKind = Literal["declared", "derived"]
 RunComparisonWarningCode = Literal[
     "unit_mismatch",
     "basis_mismatch",
@@ -94,7 +100,7 @@ class RunSummary(ResponseModel):
     data_revision: DataRevision
     timezone: Optional[str] = None
     origin_ts_utc: Optional[datetime] = None
-    origin_kind: Optional[RunOriginKind] = None
+    origin_kind: Optional[OriginKind] = None
     run_start_ts_utc: Optional[datetime] = None
     run_end_ts_utc: Optional[datetime] = None
     created_at: datetime
@@ -147,7 +153,7 @@ class RunDetail(ResponseModel):
     data_revision: DataRevision
     timezone: Optional[str] = None
     origin_ts_utc: Optional[datetime] = None
-    origin_kind: Optional[RunOriginKind] = None
+    origin_kind: Optional[OriginKind] = None
     run_start_ts_utc: Optional[datetime] = None
     run_end_ts_utc: Optional[datetime] = None
     duration_hours: Optional[FiniteFloat] = Field(default=None, ge=0)
@@ -398,8 +404,8 @@ class RunDataVariable(DescribedSeries):
     qualities: list[MeasurementQuality]
     median_interval_hours: Optional[FiniteFloat]
     gap_after: list[bool]
-    gap_reasons: list[Optional[Literal["cadence", "source_unavailable"]]]
-    terminal_gap_reason: Optional[Literal["source_unavailable"]] = None
+    gap_reasons: list[Optional[SeriesGapReason]]
+    terminal_gap_reason: Optional[TerminalGapReason] = None
     original_point_count: int
     downsampled: bool = False
 
@@ -519,7 +525,7 @@ class RunDataResponse(ResponseModel):
     phases: list["ProcessPhaseRead"]
     data_revision: DataRevision
     origin_ts_utc: Optional[datetime] = None
-    origin_kind: Optional[RunOriginKind] = None
+    origin_kind: Optional[OriginKind] = None
     unified_time: list[FiniteFloat]
     variables: list[RunDataVariable]
     quality_filter: list[MeasurementQuality]

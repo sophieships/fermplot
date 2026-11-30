@@ -1,4 +1,4 @@
-import type { Principal } from '@/lib/validation/auth.schema';
+import type { Principal } from '@/lib/api/endpoints/auth';
 
 export function principalFixture(overrides: Partial<Principal> = {}): Principal {
   return {

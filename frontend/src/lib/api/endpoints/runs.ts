@@ -10,9 +10,9 @@ import {
   RunUpdateSchema,
 } from '@/lib/validation/runs.schema';
 import { SERIES_REPRESENTATION } from '@/lib/validation/series.schema';
-import { ValidationError } from '../errors';
 import type { components } from '../generated/openapi';
 import { openapiConditional, openapiRequest } from '../openapi-client';
+import { parseRequest } from '../parse-request';
 import type { RequestConfig } from '../types';
 
 type Schemas = components['schemas'];
@@ -49,14 +49,6 @@ export type RunAcquisitionPage = Schemas['RunAcquisitionPage'];
 export type GrowthSuggestion = Schemas['GrowthSuggestionRead'];
 export type GrowthSuggestionCandidate = Schemas['SuggestionCandidate'];
 export type RunReceipt = Schemas['RunCommandReceiptRead'];
-
-function parseRequest<T>(schema: { parse: (value: unknown) => T }, data: unknown): T {
-  try {
-    return schema.parse(data);
-  } catch (error) {
-    throw new ValidationError('Request validation failed', error);
-  }
-}
 
 export interface RunsListParams {
   unassigned?: boolean;

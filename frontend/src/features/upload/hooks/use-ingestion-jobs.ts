@@ -2,13 +2,13 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo } from 'react';
+import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
+import { isAccessRefusal } from '@/lib/api/errors';
 import {
   MAX_FAILED_STATUS_READS,
   pollingFailureDelay,
   TERMINAL_JOB_STATUSES,
-} from '@/features/upload/ingestion-polling';
-import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
-import { isAccessRefusal } from '@/lib/api/errors';
+} from '@/lib/ingestion-polling';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 export const INGESTION_PAGE_SIZE = 25;

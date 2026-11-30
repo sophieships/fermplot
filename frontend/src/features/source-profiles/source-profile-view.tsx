@@ -28,7 +28,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
-import { batchHref } from '@/features/upload-batch/lib/batch-rows';
+import { batchHref } from '@/lib/batch-href';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
 import { humanizeCode } from '@/lib/status';

@@ -1,5 +1,4 @@
 import { format } from 'echarts/core';
-import type { RunEventMarker } from './run-event-markers';
 
 // 54, not the design's 34: a narrow range nices to six-glyph ticks (`0.0125`, `36.985`), and
 // with `outerBoundsMode: 'none'` a narrower gutter cuts them to `0…` or clips them into a
@@ -27,6 +26,11 @@ export interface PlotInsets {
 }
 
 const PANEL_INSETS: PlotInsets = { left: PANEL_Y_GUTTER_PX, right: PANEL_RIGHT_PX };
+
+export interface RunEventMarker {
+  hours: number;
+  label: string;
+}
 
 export interface EventLabelSlot {
   /** The label's side of its rule: `left` aligned text runs to the right of it. */

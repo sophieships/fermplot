@@ -63,23 +63,22 @@ def experiment_command_response(
         capability=capability,
     )
     receipt = outcome.receipt
+    result = CommandResultRead.model_validate(
+        {
+            "kind": receipt.result_kind,
+            "id": receipt.result_id,
+            "record_revision": str(receipt.result_record_revision),
+            "context_revision": str(receipt.result_context_revision),
+        }
+    )
     apply_receipt_headers(
         response,
         receipt,
         replayed=outcome.replayed,
-        etag=versioned_etag("experiment", receipt.result_id, receipt.result_record_revision),
-        location=f"/api/experiments/{receipt.result_id}" if receipt.status_code == 201 else None,
+        etag=versioned_etag("experiment", result.id, int(result.record_revision)),
+        location=f"/api/experiments/{result.id}" if receipt.status_code == 201 else None,
     )
-    return command_receipt(
-        receipt,
-        CommandReceiptRead,
-        result=CommandResultRead(
-            kind=receipt.result_kind,
-            id=receipt.result_id,
-            record_revision=str(receipt.result_record_revision),
-            context_revision=str(receipt.result_context_revision),
-        ),
-    )
+    return command_receipt(receipt, CommandReceiptRead, result=result)
 
 
 def experiment_read_headers(

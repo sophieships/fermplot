@@ -41,9 +41,8 @@ changing the brand colour means changing that one token, never editing the SVG.
 Typography: Geist for UI (400/500) and display (600); JetBrains Mono for IDs, hashes, units and
 numeric entry. Four sizes: 12 (caption), 13 (mono only), 14 (body), 30 (page title, weight
 600). Tabular numerals on every numeric column. Units live in panel titles and table headers,
-never per cell. Fonts are loaded in `frontend/src/app/layout.tsx` with `next/font/google`, and
-their variables go on `<html>`, not `<body>`, because Tailwind's preflight reads
-`--font-sans` on `html`.
+never per cell. The Fontsource packages load both fonts; `--font-sans` and `--font-mono` in
+`globals.css` name them.
 
 Token families in `globals.css`, each defined for `:root` and `.dark` and exposed to Tailwind
 through `@theme inline`:

@@ -1,51 +1,39 @@
 import {
-  type AccessRequestListResponse,
-  AccessRequestListResponseSchema,
   type AccessRequestStatusFilter,
   type ApproveAccessRequestBody,
   ApproveAccessRequestBodySchema,
-  type ApproveAccessRequestResponse,
-  ApproveAccessRequestResponseSchema,
-  type DeclineAccessRequestResponse,
-  DeclineAccessRequestResponseSchema,
 } from '@/lib/validation/access-request.schema';
-import { apiClient } from '../client';
-import { ValidationError } from '../errors';
+import type { components } from '../generated/openapi';
+import { openapiRequest } from '../openapi-client';
+import { parseRequest } from '../parse-request';
 
-function parseRequest<T>(schema: { parse: (value: unknown) => T }, data: unknown): T {
-  try {
-    return schema.parse(data);
-  } catch (error) {
-    throw new ValidationError('Request validation failed', error);
-  }
-}
+export type AccessRequest = components['schemas']['AccessRequestRead'];
+export type AccessRequestStatus = AccessRequest['status'];
+export type ApproveAccessRequestResponse = components['schemas']['AccessRequestApproved'];
 
 // The directory is global, so no workspace header: a stale `X-Workspace-ID` is meaningless here.
 const noWorkspace = { workspaceId: null } as const;
 
 export const accessRequestsAPI = {
   list: (status: AccessRequestStatusFilter = 'pending') =>
-    apiClient.get<AccessRequestListResponse>('/access-requests', {
-      ...noWorkspace,
-      params: { status },
-      schema: AccessRequestListResponseSchema,
-    }),
+    openapiRequest('get', '/api/access-requests', { params: { query: { status } } }, noWorkspace),
 
   approve: (requestId: string, body: ApproveAccessRequestBody, key: string) =>
-    apiClient.post<ApproveAccessRequestResponse>(
-      `/access-requests/${encodeURIComponent(requestId)}/approve`,
-      parseRequest(ApproveAccessRequestBodySchema, body),
+    openapiRequest(
+      'post',
+      '/api/access-requests/{request_id}/approve',
       {
-        ...noWorkspace,
-        headers: { 'Idempotency-Key': key },
-        schema: ApproveAccessRequestResponseSchema,
-      }
+        params: { path: { request_id: requestId }, header: { 'Idempotency-Key': key } },
+        body: parseRequest(ApproveAccessRequestBodySchema, body),
+      },
+      noWorkspace
     ),
 
   decline: (requestId: string) =>
-    apiClient.post<DeclineAccessRequestResponse>(
-      `/access-requests/${encodeURIComponent(requestId)}/decline`,
-      undefined,
-      { ...noWorkspace, schema: DeclineAccessRequestResponseSchema }
+    openapiRequest(
+      'post',
+      '/api/access-requests/{request_id}/decline',
+      { params: { path: { request_id: requestId } } },
+      noWorkspace
     ),
 };
