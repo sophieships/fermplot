@@ -192,6 +192,8 @@ copies `unit_origin` from the mapping when it writes the generation. When normal
 adopts a default for a unitless mapping, the evidence records `metric_default` and the
 reported `source_unit_id` stays null. Assay evidence has no `unit_origin` because the
 assay's file or request reports its unit. The migration backfills the mapping column.
+Stored header unit text at the parser's 50-character cutoff can be truncated, so
+the backfill requires shorter text to infer a header origin.
 Existing evidence keeps the origin captured when its generation was written.
 
 The catalogue holds `pH` and `AU` (absorbance, alias `OD`) as root units. Neither
