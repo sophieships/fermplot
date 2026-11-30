@@ -19,8 +19,8 @@ browser find the copy again, and discard it after a change. The names were not u
 
 ## Decision
 
-- The browser fetches workspace data. The frontend server renders the page frame
-  without the selected workspace.
+- The browser fetches workspace data. The page frame is a static file without the
+  selected workspace (ADR-0012).
 - Each new read uses the cache library. Endpoints use generated OpenAPI response types
   or check the response with a runtime schema.
 - One function for each resource makes its revisioned keys (ADR-0001). A request for
