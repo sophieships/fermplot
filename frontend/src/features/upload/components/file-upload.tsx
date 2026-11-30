@@ -290,7 +290,6 @@ export default function FileUpload({
 
   return (
     <div className="rounded-lg border bg-card p-6 shadow-sm">
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: Drop zone uses label/input for keyboard access */}
       <div
         onDrop={handleDrop}
         onDragOver={handleDragOver}

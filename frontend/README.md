@@ -33,7 +33,7 @@ listed in `../.env.example`.
 | `node node_modules/next/dist/bin/next build` | Production build; it typechecks, so generate the API types first. CI and `docker/frontend/Dockerfile` use this form; `bun run build` compiles under Bun and does not match them (#440, #450) |
 | `bun run start` | Serve the production build |
 | `bun run lint`, `bun run typecheck` | ESLint and feature import checks, `tsc --noEmit` |
-| `bun run check`, `bun run format` | Biome check; Biome format (write) |
+| `bun run check`, `bun run format` | Check formatting and import order with Biome; apply both |
 | `bun run test`, `bun run test:run`, `bun run test:ui` | Vitest watch; once; with UI |
 | `bun run perf`, `perf:dev`, `perf:compare`, `perf:verify` | Performance scripts, see `scripts/performance/README.md` |
 

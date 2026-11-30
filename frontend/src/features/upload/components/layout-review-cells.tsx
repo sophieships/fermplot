@@ -74,7 +74,6 @@ export function LayoutReviewCells({
                 </th>
                 {line.cells.map((cell, position) => (
                   <td
-                    // biome-ignore lint/suspicious/noArrayIndexKey: a cell is its column position
                     key={position}
                     className={cn(
                       'whitespace-nowrap px-2 py-1',
