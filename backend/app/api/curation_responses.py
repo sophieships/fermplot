@@ -5,11 +5,14 @@ from __future__ import annotations
 from collections.abc import Sequence
 from uuid import UUID
 
+from pydantic import TypeAdapter
 from sqlalchemy.orm import Session
 
 from app.models.domain import CurationAction, Run
 from app.schemas.curation import (
     CurationActionResponse,
+    CurationActionStatus,
+    CurationActionType,
     CurationMutationResponse,
     CurationReplayOutcomeRead,
 )
@@ -17,6 +20,10 @@ from app.schemas.data_revision import RunDataRevision
 from app.services.curation_replay_outcomes import SourceOutcome, replay_outcomes
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.run_temporal_boundaries import refresh_run_temporal_boundaries
+
+# The columns are plain strings that CHECK constraints limit to these vocabularies.
+_ACTION_TYPES = TypeAdapter(CurationActionType)
+_STATUSES = TypeAdapter(CurationActionStatus)
 
 
 def action_response(
@@ -26,8 +33,8 @@ def action_response(
     """Build the public response shape for one curation action."""
     return CurationActionResponse(
         id=action.id,
-        action_type=action.action_type,
-        status=action.status,
+        action_type=_ACTION_TYPES.validate_python(action.action_type),
+        status=_STATUSES.validate_python(action.status),
         replay_outcomes=[
             CurationReplayOutcomeRead(
                 data_source_id=outcome.data_source_id,

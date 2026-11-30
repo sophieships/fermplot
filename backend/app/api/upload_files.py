@@ -6,7 +6,7 @@ import shutil
 import tempfile
 import uuid
 import zipfile
-from collections.abc import Callable, Generator, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -271,7 +271,7 @@ def stream_upload_to_disk(file: UploadFile, destination: IO[bytes], *, max_bytes
 
 
 @contextmanager
-def upload_file_exclusion(storage_root: Path) -> Iterator[None]:
+def upload_file_exclusion(storage_root: Path) -> Generator[None]:
     """Hold the retained volume's writer exclusion, refusing with its code when busy."""
     try:
         with retained_file_exclusion(storage_root):
