@@ -170,16 +170,16 @@ export default function CompareView() {
     () => (comparison ? comparisonSnapshot(comparison) : undefined),
     [comparison]
   );
-  const share = useCallback(async () => {
+  const share = useCallback(() => {
     if (!comparison) return;
-    try {
+    (async () => {
       await navigator.clipboard.writeText(comparisonShareUrl(window.location.href, comparison));
       setShareError(null);
       toast.success('Comparison link copied');
-    } catch (error) {
+    })().catch((error: unknown) => {
       logError(error);
       setShareError('The comparison link could not be copied. Try again.');
-    }
+    });
   }, [comparison]);
 
   const { exportPanel, exportCsv, exportBundle, exportLongCsv, exportError } = useCompareExports({

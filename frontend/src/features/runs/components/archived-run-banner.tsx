@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import type { RunDetail } from '@/lib/api/endpoints/runs';
+import { getApiErrorMessage } from '@/lib/error-utils';
 import { useRunCommand } from '../hooks/use-run-command';
 import { RESTORE_DENIED } from '../lib/run-write';
 import { permitsWorkspaceWrite } from '../lib/workspace-role';
@@ -18,10 +19,14 @@ export function ArchivedRunBanner({ run, workspaceRole }: ArchivedRunBannerProps
   const command = useRunCommand(run.id, RESTORE_DENIED);
   const canRestore = permitsWorkspaceWrite(workspaceRole, 'scientist');
 
-  async function restore() {
+  function restore() {
     const status = run.has_curated_generation ? 'completed' : 'draft';
-    const receipt = await command.update({ status });
-    if (receipt) toast.success(`Restored "${run.name}" as ${status}.`);
+    command
+      .update({ status })
+      .then((receipt) => {
+        if (receipt) toast.success(`Restored "${run.name}" as ${status}.`);
+      })
+      .catch((failure: unknown) => toast.error(getApiErrorMessage(failure)));
   }
 
   return (

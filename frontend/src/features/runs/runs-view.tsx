@@ -243,10 +243,14 @@ function RunsViewContent() {
     }
   }, [correctPage, discoveryParams, matchesNothing, offset]);
 
-  useEffect(() => {
-    void loadData();
-    return () => requestControllerRef.current?.abort();
+  const reload = useCallback(() => {
+    loadData().catch((failure: unknown) => setError(getApiErrorMessage(failure)));
   }, [loadData]);
+
+  useEffect(() => {
+    reload();
+    return () => requestControllerRef.current?.abort();
+  }, [reload]);
 
   useEffect(() => () => exportControllerRef.current?.abort(), []);
 
@@ -287,7 +291,7 @@ function RunsViewContent() {
     [openCompare, selectedRunIds]
   );
 
-  const handleExport = async () => {
+  const exportRunsCsv = async () => {
     if (selectionCount > 0) {
       try {
         await exportRuns(selectedRuns, { format: 'csv' });
@@ -329,6 +333,12 @@ function RunsViewContent() {
       exportControllerRef.current = null;
       setExporting(false);
     }
+  };
+
+  const handleExport = () => {
+    exportRunsCsv().catch((failure: unknown) =>
+      toast.error(`Could not export runs: ${getErrorMessage(failure)}`)
+    );
   };
 
   const { isSwitching, principal, selectWorkspace } = useCurrentUser();
@@ -529,7 +539,7 @@ function RunsViewContent() {
           <AlertDescription className="flex-1">
             {hasLoaded ? `Could not refresh the list: ${error}` : `Could not load runs: ${error}`}
           </AlertDescription>
-          <Button variant="outline" size="sm" onClick={loadData}>
+          <Button variant="outline" size="sm" onClick={reload}>
             Retry
           </Button>
         </Alert>
@@ -540,7 +550,7 @@ function RunsViewContent() {
           <AlertDescription className="flex-1">
             {`Could not load filters: ${facetsError}`}
           </AlertDescription>
-          <Button variant="outline" size="sm" onClick={loadData}>
+          <Button variant="outline" size="sm" onClick={reload}>
             Retry
           </Button>
         </Alert>
@@ -593,7 +603,12 @@ function RunsViewContent() {
             onOpenChange={setArchiveOpen}
             runs={selectedRuns}
             archiving={archiving}
-            onConfirm={archiveSelected}
+            onConfirm={(reason) => {
+              archiveSelected(reason).catch((failure: unknown) => {
+                setArchiving(false);
+                toast.error(getApiErrorMessage(failure));
+              });
+            }}
           />
 
           {/* min-h-0: without it the flex item's automatic minimum is its content height and the

@@ -180,23 +180,23 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
 
   const latestLoad = useRef(0);
 
-  const load = useCallback(async () => {
+  const load = useCallback(() => {
     const generation = ++latestLoad.current;
-    try {
-      setLoading(true);
-      setError(null);
-      const response = await metricMappingsAPI.listForRun(runId, {
-        limit: MAPPINGS_PAGE_SIZE,
-        offset,
+    setLoading(true);
+    setError(null);
+    metricMappingsAPI
+      .listForRun(runId, { limit: MAPPINGS_PAGE_SIZE, offset })
+      .then((response) => {
+        if (generation !== latestLoad.current) return;
+        setMappings(response.mappings);
+        setTotal(response.total);
+      })
+      .catch((err: unknown) => {
+        if (generation === latestLoad.current) setError(getApiErrorMessage(err));
+      })
+      .finally(() => {
+        if (generation === latestLoad.current) setLoading(false);
       });
-      if (generation !== latestLoad.current) return;
-      setMappings(response.mappings);
-      setTotal(response.total);
-    } catch (err) {
-      if (generation === latestLoad.current) setError(getApiErrorMessage(err));
-    } finally {
-      if (generation === latestLoad.current) setLoading(false);
-    }
   }, [runId, offset]);
 
   useEffect(() => {

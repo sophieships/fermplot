@@ -2,6 +2,7 @@
 
 import { IconFlask, IconSearch } from '@tabler/icons-react';
 import { useState } from 'react';
+import { toast } from 'sonner';
 import { EmptyState } from '@/components/empty-state';
 import { TablePagination } from '@/components/table-pagination';
 import { Button } from '@/components/ui/button';
@@ -15,6 +16,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { getApiErrorMessage } from '@/lib/error-utils';
 import type { Species } from '@/lib/validation/species.schema';
 import { SPECIES_PAGE_SIZE, useSpecies } from '../hooks/use-species';
 
@@ -67,7 +69,15 @@ export function SpeciesList(): React.ReactElement {
       <EmptyState
         icon={IconFlask}
         title="Failed to load species"
-        action={<Button onClick={() => refetch()}>Try again</Button>}
+        action={
+          <Button
+            onClick={() => {
+              refetch().catch((failure: unknown) => toast.error(getApiErrorMessage(failure)));
+            }}
+          >
+            Try again
+          </Button>
+        }
       />
     );
   } else if (isLoading) {

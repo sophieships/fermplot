@@ -1,8 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { toast } from '@/__tests__/toast-mock';
+import { APIError } from '@/lib/api/errors';
 import type { Metric } from '@/lib/validation/metrics.schema';
 import { MetricForm } from '../components/metric-form';
 
@@ -37,11 +39,13 @@ const glucose: Metric = {
 };
 
 function renderForm(editingMetric?: Metric) {
+  const onSuccess = vi.fn();
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <MetricForm open onOpenChange={vi.fn()} editingMetric={editingMetric} />
+      <MetricForm open onOpenChange={vi.fn()} editingMetric={editingMetric} onSuccess={onSuccess} />
     </QueryClientProvider>
   );
+  return onSuccess;
 }
 
 describe('MetricForm', () => {
@@ -81,6 +85,24 @@ describe('MetricForm', () => {
       'glucose',
       expect.objectContaining({ quantity_kind: 'concentration', species: 'fructose' })
     );
+  });
+
+  it('shows the failure toast and keeps the metric draft after a refused save', async () => {
+    mocks.create.mockRejectedValueOnce(new APIError(403, 'Forbidden'));
+    const onSuccess = renderForm();
+
+    await userEvent.type(screen.getByLabelText('Display name'), 'Titer');
+    await userEvent.click(screen.getByRole('button', { name: 'Create metric' }));
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+        'Only a platform administrator can change metrics.'
+      );
+      expect(screen.getByRole('button', { name: 'Create metric' })).toBeEnabled();
+    });
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: 'Create metric' })).toBeVisible();
+    expect(screen.getByLabelText('Display name')).toHaveValue('Titer');
   });
 
   it('takes no species for a volume and sends none', async () => {

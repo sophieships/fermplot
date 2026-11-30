@@ -29,6 +29,8 @@ function errorMessage(error: unknown, action: string): string {
         return 'Platform administrators only.';
       case 'user_has_password':
         return 'That account already has a password. Ask them to reset it from the sign-in page.';
+      case null:
+        break;
     }
     if (error.status === 403) return 'Platform administrators only.';
   }

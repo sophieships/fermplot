@@ -22,6 +22,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import type { RunDetail } from '@/lib/api/endpoints/runs';
+import { getApiErrorMessage } from '@/lib/error-utils';
 import { RunStatus } from '@/lib/run-status';
 import { useRunCommand } from '../hooks/use-run-command';
 import { ARCHIVE_DENIED, ORGANISM_DENIED, RENAME_DENIED } from '../lib/run-write';
@@ -68,7 +69,7 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
     setRenameOpen(true);
   }
 
-  async function submitRename() {
+  function submitRename() {
     const trimmed = name.trim();
     if (!trimmed) {
       setNameError('Name must not be blank.');
@@ -76,24 +77,32 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
     }
     setNameError(null);
     // null, not "": the server stores "" as an empty description, not as none.
-    const receipt = await rename.update({ name: trimmed, description: description.trim() || null });
-    if (!receipt) return;
-    setRenameOpen(false);
-    toast.success(`Renamed to "${trimmed}".`);
+    rename
+      .update({ name: trimmed, description: description.trim() || null })
+      .then((receipt) => {
+        if (!receipt) return;
+        setRenameOpen(false);
+        toast.success(`Renamed to "${trimmed}".`);
+      })
+      .catch((failure: unknown) => toast.error(getApiErrorMessage(failure)));
   }
 
-  async function submitArchive() {
+  function submitArchive() {
     const trimmed = reason.trim();
     if (!trimmed) {
       setReasonError('A reason is required.');
       return;
     }
     setReasonError(null);
-    const receipt = await archive.archive(trimmed);
-    if (!receipt) return;
-    closeMenu();
-    toast.success(`Archived "${run.name}".`);
-    onArchived();
+    archive
+      .archive(trimmed)
+      .then((receipt) => {
+        if (!receipt) return;
+        closeMenu();
+        toast.success(`Archived "${run.name}".`);
+        onArchived();
+      })
+      .catch((failure: unknown) => toast.error(getApiErrorMessage(failure)));
   }
 
   return (

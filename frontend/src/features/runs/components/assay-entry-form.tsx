@@ -85,7 +85,7 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
     return receipt.result.id;
   }
 
-  async function submit() {
+  function submit() {
     setMessage(null);
     if (!sampleCode.trim()) {
       setError('Sample code is required.');
@@ -131,16 +131,16 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
 
     setSubmitting(true);
     setError(null);
-    try {
-      const sampleId = await resolveSampleId();
-      const receipt = sampleId ? await command.createAssayResult(sampleId, payload) : null;
-      if (!receipt) return;
-      resetValueFields();
-      setMessage('Assay result saved.');
-      await onCreated(receipt.result.data_revision);
-    } finally {
-      setSubmitting(false);
-    }
+    resolveSampleId()
+      .then((sampleId) => (sampleId ? command.createAssayResult(sampleId, payload) : null))
+      .then((receipt) => {
+        if (!receipt) return;
+        resetValueFields();
+        setMessage('Assay result saved.');
+        return onCreated(receipt.result.data_revision);
+      })
+      .catch((failure: unknown) => setError(getApiErrorMessage(failure)))
+      .finally(() => setSubmitting(false));
   }
 
   return (

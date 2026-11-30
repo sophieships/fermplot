@@ -131,11 +131,12 @@ const receipt = {
 };
 
 describe('design reads behind a compressing proxy', () => {
-  const mockFetch = global.fetch as ReturnType<typeof vi.fn>;
+  const mockFetch = vi.mocked(global.fetch);
 
   beforeEach(() => {
     mockFetch.mockReset();
-    mockFetch.mockImplementation(async (url: string) => {
+    mockFetch.mockImplementation(async (input) => {
+      const url = String(input);
       if (url.includes('/factors')) return json(factorPage, { headers: { ETag: weakEtag } });
       if (url.includes('/design-units')) return json(unitPage, { headers: { ETag: weakEtag } });
       if (url.includes('/conditions')) return json(conditionPage, { headers: { ETag: weakEtag } });
