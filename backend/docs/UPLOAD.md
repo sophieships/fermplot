@@ -50,6 +50,17 @@ permanently with that code as its `error_code`. The same ZIP with the same optio
 same run is a duplicate (`is_duplicate: true`); the same ZIP with different options is
 `409 source_interpretation_conflict`.
 
+`GET /api/source-files/{source_file_id}/ambr-channels` reads a staged station ZIP
+(`POST /api/source-files`) the way the upload plans it and writes nothing. It answers the
+`station` and one row per channel: each `CORE_CHANNELS` key in that order, present or not,
+then each other VariableKey a history member names. A row holds `variable_key`, the
+catalog's `name`, `units`, `role`, `mode` and `datatype` (null when the catalog has no
+single definition), `code`, the `ambr_channel_*` code an upload naming the channel is
+refused with (null when it imports), and `default`, true for the channels an upload
+without `channels` takes. A file that is not a station ZIP is refused `422` with the
+package and catalog codes the upload gives it, and a staged file the caller's workspace
+does not hold is the generic `404`. It needs the technician role.
+
 A `timeseries` upload with a `layout_profile` form field, a grammar 1 profile of at most
 512 KiB (`docs/contracts/layout-profiles.md`) whose `target` is `timeseries`, is read under
 that profile instead of the plain CSV parser; an `assay` upload with a `samples` profile

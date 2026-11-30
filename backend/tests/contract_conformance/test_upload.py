@@ -321,6 +321,39 @@ PREVIEW_PINS = {
 }
 
 
+STATION_CHANNELS = "/api/source-files/{source_file_id}/ambr-channels"
+STATION_CHANNEL_PINS = {
+    "station": ("station.zip", 200, None),
+    "missing": (None, 404, "not_found"),
+    "not-a-zip": ("staged.csv", 422, "ambr_zip_invalid"),
+}
+
+
+@pytest.mark.parametrize("kind", sorted(STATION_CHANNEL_PINS))
+def test_pin_staged_station_channels(upload_environment, ambr_station_zip, kind):
+    client = upload_environment
+    name, status, code = STATION_CHANNEL_PINS[kind]
+    operation = next(op for op in OPERATIONS if op.path == STATION_CHANNELS)
+    source_file_id = str(uuid4())
+    if name == "station.zip":
+        staged = client.post(
+            "/api/source-files",
+            headers=keyed({}),
+            files={"file": (name, ambr_station_zip().read_bytes(), "application/zip")},
+        )
+        assert staged.status_code == 201, staged.text
+        source_file_id = staged.json()["result"]["id"]
+    elif name is not None:
+        source_file_id = _staged_source(client)
+    case = operation.Case(headers=keyed({}), path_parameters={"source_file_id": source_file_id})
+
+    response = check_case(case, client)
+
+    assert response.status_code == status, response.text
+    if code is not None:
+        assert response.json()["detail"]["code"] == code
+
+
 @pytest.mark.parametrize("kind", sorted(PREVIEW_PINS))
 def test_pin_staged_source_preview_refusals(upload_environment, monkeypatch, kind):
     client = upload_environment
