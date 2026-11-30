@@ -1,13 +1,13 @@
 import { z } from 'zod';
-import { CountSchema, DatetimeSchema, RunDataRevisionSchema, UuidSchema } from './common.schema';
-import { RevisionSchema } from './experiments.schema';
-import { DigestSchema, PreparedSampleRoleSchema } from './prepared-study.schema';
 import {
   ArtifactAttributionSchema,
   ArtifactKindNameSchema,
   CAPTION_MAX,
   DataStateReasonSchema,
 } from './artifacts.schema';
+import { CountSchema, DatetimeSchema, RunDataRevisionSchema, UuidSchema } from './common.schema';
+import { RevisionSchema } from './experiments.schema';
+import { DigestSchema, PreparedSampleRoleSchema } from './prepared-study.schema';
 
 /**
  * An edition is frozen: the manifest read here is the exact document the edition renders, so every
@@ -32,12 +32,7 @@ const TITLE_MAX = 200;
 const REQUEST_ITEM_KEY = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const MANIFEST_ITEM_KEY = /^[A-Za-z0-9_-]{1,64}$/;
 
-const ACKNOWLEDGEMENT_SUBJECTS = [
-  'narrative',
-  'sources_and_quality',
-  'warnings',
-  'pins',
-] as const;
+const ACKNOWLEDGEMENT_SUBJECTS = ['narrative', 'sources_and_quality', 'warnings', 'pins'] as const;
 
 const AcknowledgementSubjectSchema = z.enum(ACKNOWLEDGEMENT_SUBJECTS);
 const SourceStateSchema = z.enum(['current', 'newer', 'unavailable']);
@@ -289,12 +284,11 @@ export const ReportPublicationReceiptSchema = z.object({
   idempotency_key: z.string().min(1),
   status_code: z.number().int(),
   committed_at: DatetimeSchema,
-  result: z
-    .object({
-      kind: z.literal('report_publication'),
-      id: UuidSchema,
-      record_revision: RevisionSchema,
-    }),
+  result: z.object({
+    kind: z.literal('report_publication'),
+    id: UuidSchema,
+    record_revision: RevisionSchema,
+  }),
 });
 
 export type ReportPublishRequest = z.infer<typeof ReportPublishRequestSchema>;

@@ -124,9 +124,7 @@ def _load_session(db: Session, session_id: UUID) -> UserSession | None:
     )
 
 
-def rotate_session(
-    db: Session, claims: TokenClaims, *, max_age: timedelta | None = None
-) -> str:
+def rotate_session(db: Session, claims: TokenClaims, *, max_age: timedelta | None = None) -> str:
     """Exchange a presented refresh token for the family's next one.
 
     ``max_age`` caps how long after it started the family may still be refreshed.
@@ -163,9 +161,7 @@ def rotate_session(
     if claims.expired:
         raise SessionExpiredError(f"Refresh token for session {session.id} expired")
     if session.revoked_at is not None:
-        raise SessionRevokedError(
-            f"Session {session.id} was revoked ({session.revoked_reason})"
-        )
+        raise SessionRevokedError(f"Session {session.id} was revoked ({session.revoked_reason})")
     if not live:
         raise SessionExpiredError(f"Session {session.id} outlived its refresh window")
     if over_cap:
@@ -223,12 +219,14 @@ def revoke_all_sessions_for_user(
     A family revoked already keeps its first reason, even when that revocation commits
     while this one waits for the row.
     """
-    return affected_rows(db.execute(
-        update(UserSession)
-        .where(UserSession.user_id == user_id, UserSession.revoked_at.is_(None))
-        .values(revoked_at=statement_time(), revoked_reason=reason)
-        .execution_options(synchronize_session="fetch")
-    ))
+    return affected_rows(
+        db.execute(
+            update(UserSession)
+            .where(UserSession.user_id == user_id, UserSession.revoked_at.is_(None))
+            .values(revoked_at=statement_time(), revoked_reason=reason)
+            .execution_options(synchronize_session="fetch")
+        )
+    )
 
 
 def live_session_user(db: Session, raw_token: str | None) -> UUID | None:

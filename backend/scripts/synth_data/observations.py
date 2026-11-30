@@ -36,7 +36,10 @@ def observation_contract(model_key: str) -> dict:
         feeds.append("Amino Acids Delivered (kg)")
         basis = "retained_product"
     elif model_key not in {
-        "ecoli_glucose", "ecoli_glucose_baseline", "ecoli_recombinant", "bacillus_secreted"
+        "ecoli_glucose",
+        "ecoli_glucose_baseline",
+        "ecoli_recombinant",
+        "bacillus_secreted",
     }:
         raise ValueError(f"No observation contract for {model_key}")
     return {

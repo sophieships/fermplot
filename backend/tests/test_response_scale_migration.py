@@ -27,9 +27,11 @@ _DECLARE = "UPDATE experiment_response_definitions SET analysis_scale = :scale W
 
 def _scales(engine) -> dict:
     with engine.connect() as connection:
-        return dict(connection.execute(
-            text("SELECT id, analysis_scale FROM experiment_response_definitions")
-        ).all())
+        return dict(
+            connection.execute(
+                text("SELECT id, analysis_scale FROM experiment_response_definitions")
+            ).all()
+        )
 
 
 def test_existing_responses_become_raw_and_only_raw_or_log_is_stored(guarded_database):

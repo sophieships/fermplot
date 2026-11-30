@@ -1,5 +1,5 @@
-import { CAUTION, type StatusMeta } from '@/lib/status';
 import { countLabel } from '@/lib/count-label';
+import { CAUTION, type StatusMeta } from '@/lib/status';
 import type {
   ArtifactFreshness,
   ArtifactKindName,
@@ -56,7 +56,9 @@ export function freshnessReasons(freshness: ArtifactFreshness): string {
  * At most one badge, and only when something needs attention; the most severe state names
  * the badge and the title lists every state that applies.
  */
-export function freshnessBadges(freshness: ArtifactFreshness): { meta: StatusMeta; title: string }[] {
+export function freshnessBadges(
+  freshness: ArtifactFreshness
+): { meta: StatusMeta; title: string }[] {
   const reasons = freshnessReasons(freshness);
   const problems: { meta: StatusMeta; label: string; detail: string }[] = [];
   if (freshness.render_state === 'unsupported') {

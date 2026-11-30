@@ -1,12 +1,17 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { RunStatus } from '@/lib/run-status';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { FAST_POLL_MS } from '@/hooks/use-active-poll-interval';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
 import { studyResultsAPI } from '@/lib/api/endpoints/study-results';
 import { APIError } from '@/lib/api/errors';
+import { RunStatus } from '@/lib/run-status';
+import type { Freshness, Outcome } from '@/lib/validation/prepared-study.schema';
+import { MatrixPageControls, MatrixTable } from '../components/results-matrix';
+import { StudyResults } from '../components/study-results';
 import {
   emptyMatrixSelection,
   frozenMatrixSelection,
@@ -14,10 +19,6 @@ import {
   summaryParams,
   updateMatrixSelection,
 } from '../hooks/use-study-results';
-import { MatrixPageControls, MatrixTable } from '../components/results-matrix';
-import type { Freshness, Outcome } from '@/lib/validation/prepared-study.schema';
-import { FAST_POLL_MS } from '@/hooks/use-active-poll-interval';
-import { StudyResults } from '../components/study-results';
 import {
   cell,
   experiment,
@@ -28,30 +29,45 @@ import {
   run,
   study,
 } from './study-results-fixtures';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const access = vi.hoisted(() => ({ recompute: true, jobs: true }));
-vi.mock('@/lib/api/endpoints/study-results', () => ({
-  studyResultsAPI: { matrix: vi.fn(), summary: vi.fn(), exportMatrix: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/study-results')>);
-vi.mock('@/lib/api/endpoints/experiment-responses', () => ({
-  experimentResponsesAPI: {
-    list: vi.fn(),
-    jobs: vi.fn(),
-    job: vi.fn(),
-    cancelJob: vi.fn(),
-    recompute: vi.fn(),
-    refresh: vi.fn(),
-    history: vi.fn(),
-    diff: vi.fn(),
-  },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-responses')>);
-vi.mock('@/lib/api/endpoints/experiment-actions', () => ({
-  experimentActionsAPI: { references: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-actions')>);
-vi.mock('@/lib/api/endpoints/experiment-design', () => ({
-  experimentDesignAPI: { factors: vi.fn(), catalogUnits: vi.fn().mockResolvedValue([]) },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-design')>);
+vi.mock(
+  '@/lib/api/endpoints/study-results',
+  () =>
+    ({
+      studyResultsAPI: { matrix: vi.fn(), summary: vi.fn(), exportMatrix: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/study-results')>
+);
+vi.mock(
+  '@/lib/api/endpoints/experiment-responses',
+  () =>
+    ({
+      experimentResponsesAPI: {
+        list: vi.fn(),
+        jobs: vi.fn(),
+        job: vi.fn(),
+        cancelJob: vi.fn(),
+        recompute: vi.fn(),
+        refresh: vi.fn(),
+        history: vi.fn(),
+        diff: vi.fn(),
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-responses')>
+);
+vi.mock(
+  '@/lib/api/endpoints/experiment-actions',
+  () =>
+    ({
+      experimentActionsAPI: { references: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-actions')>
+);
+vi.mock(
+  '@/lib/api/endpoints/experiment-design',
+  () =>
+    ({
+      experimentDesignAPI: { factors: vi.fn(), catalogUnits: vi.fn().mockResolvedValue([]) },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-design')>
+);
 vi.mock('@/hooks/use-session-capabilities', () => ({
   useSessionCapabilities: () => ({
     can: (operation: string) =>
@@ -186,10 +202,10 @@ describe('Prepared results matrix', () => {
 
   it('shows declared replicate kinds without a group and keeps references distinct', () => {
     const cases = [
-      { id: ids.run, name: 'Biological run', kind: 'biological', membership: 'home' },
-      { id: ids.secondRun, name: 'Technical run', kind: 'technical', membership: 'home' },
+      { id: ids.run, name: 'Independent run', kind: 'independent', membership: 'home' },
+      { id: ids.secondRun, name: 'Grouped run', kind: 'grouped', membership: 'home' },
       { id: ids.job, name: 'Unspecified run', kind: 'unspecified', membership: 'home' },
-      { id: ids.reference, name: 'Reference run', kind: 'biological', membership: 'reference' },
+      { id: ids.reference, name: 'Reference run', kind: 'independent', membership: 'reference' },
     ] as const;
     const rows = cases.map((entry) =>
       run({
@@ -208,11 +224,11 @@ describe('Prepared results matrix', () => {
     renderWithProviders(
       <MatrixTable study={study({ rows })} selection={emptyMatrixSelection(50)} />
     );
-    expect(screen.getByRole('rowheader', { name: /Biological run/ })).toHaveTextContent(
-      'biological replicate'
+    expect(screen.getByRole('rowheader', { name: /Independent run/ })).toHaveTextContent(
+      'independent replicate'
     );
-    expect(screen.getByRole('rowheader', { name: /Technical run/ })).toHaveTextContent(
-      'technical replicate'
+    expect(screen.getByRole('rowheader', { name: /Grouped run/ })).toHaveTextContent(
+      'grouped replicate'
     );
     expect(screen.getByRole('rowheader', { name: 'Unspecified run' })).not.toHaveTextContent(
       'replicate'
@@ -289,38 +305,39 @@ describe('Prepared results matrix', () => {
     ['incompatible', 'current', 'Incompatible', 'Current'],
     ['ambiguous', 'current', 'Ambiguous', 'Current'],
     ['value', 'stale', '13.5 frozen g/L', 'Stale'],
-  ] as Array<
-    [Outcome, Freshness, string, string]
-  >)('renders a %s outcome that is %s', async (outcome, freshness, text, badge) => {
-    const scalar = cell().scalar!;
-    matrix.mockResolvedValue(
-      study({
-        rows: [
-          run({
-            cells: [
-              cell({
-                freshness,
-                freshness_reasons: freshness === 'stale' ? ['run_changed'] : [],
-                scalar: {
-                  ...scalar,
-                  outcome,
-                  value: outcome === 'value' ? 13.5 : null,
-                  reason: outcome === 'value' ? null : 'no_eligible_observations',
-                },
-              }),
-            ],
-          }),
-        ],
-      })
-    );
-    render();
-    const row = await screen.findByRole('row', { name: /Run A/ });
-    expect(row).toHaveTextContent(text);
-    if (freshness !== 'current')
-      expect(within(row).getByTitle(new RegExp(`^${badge}`))).toBeInTheDocument();
-    else expect(within(row).queryByText('Current')).not.toBeInTheDocument();
-    if (freshness === 'stale') expect(row).toHaveTextContent('Stale: the run data changed');
-  });
+  ] as Array<[Outcome, Freshness, string, string]>)(
+    'renders a %s outcome that is %s',
+    async (outcome, freshness, text, badge) => {
+      const scalar = cell().scalar!;
+      matrix.mockResolvedValue(
+        study({
+          rows: [
+            run({
+              cells: [
+                cell({
+                  freshness,
+                  freshness_reasons: freshness === 'stale' ? ['run_changed'] : [],
+                  scalar: {
+                    ...scalar,
+                    outcome,
+                    value: outcome === 'value' ? 13.5 : null,
+                    reason: outcome === 'value' ? null : 'no_eligible_observations',
+                  },
+                }),
+              ],
+            }),
+          ],
+        })
+      );
+      render();
+      const row = await screen.findByRole('row', { name: /Run A/ });
+      expect(row).toHaveTextContent(text);
+      if (freshness !== 'current')
+        expect(within(row).getByTitle(new RegExp(`^${badge}`))).toBeInTheDocument();
+      else expect(within(row).queryByText('Current')).not.toBeInTheDocument();
+      if (freshness === 'stale') expect(row).toHaveTextContent('Stale: the run data changed');
+    }
+  );
 
   it('shows an unavailable payload as unavailable and never as missing science', async () => {
     matrix.mockResolvedValue(
@@ -692,26 +709,25 @@ describe('refreshing the visible selection', () => {
     ]);
   });
 
-  it.each([
-    'viewer',
-    'completed',
-    'inactive',
-  ] as const)('does not refresh a %s view', async (state) => {
-    matrix.mockResolvedValue(staleStudy());
-    access.recompute = state !== 'viewer';
-    renderWithProviders(
-      <StudyResults
-        experiment={
-          state === 'completed'
-            ? { ...experiment, status: 'completed', editable: false }
-            : { ...experiment, status: 'active' }
-        }
-        active={state !== 'inactive'}
-      />
-    );
-    if (state !== 'inactive') await screen.findByRole('row', { name: /Run A/ });
-    expect(experimentResponsesAPI.refresh).not.toHaveBeenCalled();
-  });
+  it.each(['viewer', 'completed', 'inactive'] as const)(
+    'does not refresh a %s view',
+    async (state) => {
+      matrix.mockResolvedValue(staleStudy());
+      access.recompute = state !== 'viewer';
+      renderWithProviders(
+        <StudyResults
+          experiment={
+            state === 'completed'
+              ? { ...experiment, status: 'completed', editable: false }
+              : { ...experiment, status: 'active' }
+          }
+          active={state !== 'inactive'}
+        />
+      );
+      if (state !== 'inactive') await screen.findByRole('row', { name: /Run A/ });
+      expect(experimentResponsesAPI.refresh).not.toHaveBeenCalled();
+    }
+  );
 
   it('keeps the previous value after a failed refresh and explicitly resubmits with current access', async () => {
     matrix.mockResolvedValue(
@@ -1060,7 +1076,7 @@ describe('typed table controls', () => {
           unit: {
             ...original.unit!,
             replicate_group: 'R1',
-            replicate_kind: 'biological',
+            replicate_kind: 'independent',
             conditions,
           },
         },
@@ -1095,10 +1111,12 @@ describe('typed table controls', () => {
     );
     expect(screen.getByText(/continued from previous page/)).toHaveTextContent('51 runs');
     expect(screen.getByRole('row', { name: /Run A/ })).toHaveTextContent(
-      'R1 · biological replicate'
+      'R1 · independent replicate'
     );
     expect(screen.queryByText('12345678901234567890.25')).not.toBeInTheDocument();
-    expect(screen.getByText('Page 2 of 2 · 1 of 51 runs shown · 120 runs in total')).toBeInTheDocument();
+    expect(
+      screen.getByText('Page 2 of 2 · 1 of 51 runs shown · 120 runs in total')
+    ).toBeInTheDocument();
     rendered.rerender(
       <MatrixTable study={projection} selection={{ ...selection, conditionKind: 'planned' }} />
     );

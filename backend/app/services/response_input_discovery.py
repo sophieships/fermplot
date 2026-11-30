@@ -1,15 +1,30 @@
 """Discover bounded recorded response-input metadata without observation reads."""
 
 import json
+from collections.abc import Sequence
+from typing import Literal, TypedDict
+from typing import cast as type_cast
 from uuid import UUID
 
-from sqlalchemy import Text, and_, case, cast, func, literal, or_, select
+from pydantic import BaseModel, JsonValue
+from sqlalchemy import (
+    Select,
+    SQLColumnExpression,
+    Text,
+    and_,
+    case,
+    cast,
+    func,
+    literal,
+    or_,
+    select,
+)
 from sqlalchemy.orm import Session
 
-from app.kernel.refusals import NotVisible, Refusal, RefusalKind
-from app.kernel.wire import NO_STORE
 from app.core.listing import escape_like
 from app.core.run_status import ARCHIVED_RUN_STATUS
+from app.kernel.refusals import NotVisible, Refusal, RefusalKind
+from app.kernel.wire import NO_STORE
 from app.models.domain import (
     Acquisition,
     Experiment,
@@ -31,20 +46,20 @@ from app.schemas.response_input_discovery import (
     ResponseInputStudy,
     ResponsePhase,
     ResponsePhasePage,
-    SelectedMetric,
     ResponseRateChoice,
     RunAcquisitionPage,
+    SelectedMetric,
     SelectedMetricsRead,
 )
 from app.services.event_anchors import event_type_matches
-from app.services.scientific_catalog import read_catalog_epoch
 from app.services.pilot_catalogue_plans import active_plan, registered_plan
+from app.services.scientific_catalog import read_catalog_epoch
 from app.services.scientific_rate_units import load_rate_units
 
 METADATA_BYTES = 256 * 1024
 
 
-def _study(db, workspace_id, experiment_id):
+def _study(db: Session, workspace_id: UUID, experiment_id: UUID) -> ResponseInputStudy:
     row = (
         db.execute(
             select(
@@ -61,9 +76,12 @@ def _study(db, workspace_id, experiment_id):
     return ResponseInputStudy.model_validate(dict(row))
 
 
-def _run_query(workspace_id, experiment_id):
+type _RunColumns = tuple[UUID, str, str, str, str, UUID | None, str | None]
+
+
+def _run_query(workspace_id: UUID, experiment_id: UUID) -> Select[_RunColumns]:
     reference = ExperimentReferenceRun
-    return (
+    query = (
         select(
             Run.id,
             Run.name,
@@ -86,9 +104,16 @@ def _run_query(workspace_id, experiment_id):
         )
         .where(Run.workspace_id == workspace_id)
     )
+    return type_cast(Select[_RunColumns], query)
 
 
-def _context(db, workspace_id, experiment_id, run_id, as_reference):
+def _context(
+    db: Session,
+    workspace_id: UUID,
+    experiment_id: UUID,
+    run_id: UUID,
+    as_reference: bool,
+) -> ResponseInputContext:
     study = _study(db, workspace_id, experiment_id)
     query = _run_query(workspace_id, experiment_id).where(Run.id == run_id)
     if as_reference:
@@ -101,7 +126,14 @@ def _context(db, workspace_id, experiment_id, run_id, as_reference):
     return ResponseInputContext(study=study, run=ResponseInputRun.model_validate(dict(row)))
 
 
-def _bounded_records(db, statement, *, overhead, expected_count=None, missing_code="not_found"):
+def _bounded_records[Columns: tuple[object, ...]](
+    db: Session,
+    statement: Select[Columns],
+    *,
+    overhead: int,
+    expected_count: int | None = None,
+    missing_code: str = "not_found",
+) -> list[dict[str, object]]:
     projected = statement.subquery()
     count, size = db.execute(
         select(
@@ -114,16 +146,34 @@ def _bounded_records(db, statement, *, overhead, expected_count=None, missing_co
     if expected_count is not None and count != expected_count:
         raise Refusal(RefusalKind.NOT_FOUND, missing_code, headers=NO_STORE)
     if size + overhead + max(count - 1, 0) > METADATA_BYTES:
-        raise Refusal(
-            RefusalKind.TOO_LARGE, "response_input_metadata_too_large", headers=NO_STORE
-        )
+        raise Refusal(RefusalKind.TOO_LARGE, "response_input_metadata_too_large", headers=NO_STORE)
     return [dict(row) for row in db.execute(statement).mappings()]
 
 
-def _page(db, query, identity, selection, envelope):
-    total = db.scalar(select(func.count()).select_from(query.order_by(None).subquery()))
-    fields = dict(
-        total=total, limit=selection.limit, offset=selection.offset, selection_mode="page"
+class _PageFields(TypedDict):
+    """Shared arguments for the metadata pages."""
+
+    total: int
+    limit: int
+    offset: int
+    selection_mode: Literal["page", "explicit"]
+
+
+def _page[Columns: tuple[object, ...]](
+    db: Session,
+    query: Select[Columns],
+    identity: SQLColumnExpression[UUID],
+    selection: DiscoverySelection,
+    envelope: dict[str, JsonValue],
+) -> tuple[_PageFields, list[dict[str, object]]]:
+    total = db.execute(
+        select(func.count()).select_from(query.order_by(None).subquery())
+    ).scalar_one()
+    fields = _PageFields(
+        total=total,
+        limit=selection.limit,
+        offset=selection.offset,
+        selection_mode="page",
     )
     if selection.ids is not None:
         query = query.where(identity.in_(selection.ids))
@@ -144,15 +194,17 @@ def _page(db, query, identity, selection, envelope):
     return fields, rows
 
 
-def _finish(payload):
+def _finish[Model: BaseModel](payload: Model) -> Model:
     if len(payload.model_dump_json().encode()) > METADATA_BYTES:
-        raise Refusal(
-            RefusalKind.TOO_LARGE, "response_input_metadata_too_large", headers=NO_STORE
-        )
+        raise Refusal(RefusalKind.TOO_LARGE, "response_input_metadata_too_large", headers=NO_STORE)
     return payload
 
 
-def _search(query, value, columns):
+def _search[Columns: tuple[object, ...]](
+    query: Select[Columns],
+    value: str | None,
+    columns: Sequence[SQLColumnExpression[str | None]],
+) -> Select[Columns]:
     if value is None:
         return query
     pattern = f"%{escape_like(value)}%"
@@ -189,11 +241,16 @@ def list_input_runs(
     )
 
 
-def _envelope(context):
+def _envelope(context: ResponseInputContext) -> dict[str, JsonValue]:
     return {"context": context.model_dump(mode="json")}
 
 
-def _acquisitions(workspace_id, run_id, source_kind, search):
+def _acquisitions(
+    workspace_id: UUID,
+    run_id: UUID,
+    source_kind: str | None,
+    search: str | None,
+) -> Select[tuple[UUID, UUID, str, str, JsonValue, str | None, str | None, str | None]]:
     native = Acquisition.native_origin
     common = ("schema_version", native["schema_version"], "kind", native["kind"])
     origin = case(
@@ -371,15 +428,22 @@ def selected_metrics(db: Session, ids: list[UUID]) -> SelectedMetricsRead:
         plan = registered_plan(active.registration)
         if plan.rate_units:
             actual = {row.output_unit_id: row.numerator_unit_id for row in load_rate_units(db)}
-            pins = {pin.output_unit_id: pin for pin in plan.rate_units
-                    if pin.output_unit_id in actual
-                    and actual[pin.output_unit_id] == pin.numerator_unit_id}
+            pins = {
+                pin.output_unit_id: pin
+                for pin in plan.rate_units
+                if pin.output_unit_id in actual
+                and actual[pin.output_unit_id] == pin.numerator_unit_id
+            }
             for approval in plan.metrics:
                 if approval.metric_id in by_id and approval.rate_approvals:
-                    choices = [ResponseRateChoice(approval=rate, relation=pins[rate.output_unit_id])
-                               for rate in approval.rate_approvals if rate.output_unit_id in pins]
+                    choices = [
+                        ResponseRateChoice(approval=rate, relation=pins[rate.output_unit_id])
+                        for rate in approval.rate_approvals
+                        if rate.output_unit_id in pins
+                    ]
                     by_id[approval.metric_id] = by_id[approval.metric_id].model_copy(
-                        update={"rate_choices": choices})
+                        update={"rate_choices": choices}
+                    )
     return _finish(
         SelectedMetricsRead(metrics=[by_id[identity] for identity in ids], catalogue_epoch=epoch)
     )

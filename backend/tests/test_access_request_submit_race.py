@@ -30,9 +30,12 @@ def test_a_submit_racing_an_uncommitted_one_answers_like_a_duplicate(
     client = api_client()
 
     with SessionLocal() as racer, ThreadPoolExecutor(max_workers=1) as pool:
-        assert submit_access_request(
-            racer, email="ada@example.com", display_name="Ada", organization=None, reason=None
-        ) is not None
+        assert (
+            submit_access_request(
+                racer, email="ada@example.com", display_name="Ada", organization=None, reason=None
+            )
+            is not None
+        )
         pending = pool.submit(client.post, REQUEST_ACCESS, json=BODY)
         wait_for_a_lock_waiter()
         racer.commit()

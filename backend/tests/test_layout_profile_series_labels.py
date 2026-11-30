@@ -117,11 +117,14 @@ def test_vessels_may_repeat_a_header_text_that_one_vessel_may_not():
 
     second = execute(data, _profile(find, SHARED_COLUMNS, "R2"), timezone=None)
     with pytest.raises(LayoutRefusal) as caught:
-        _profile(find, [HOURS, labelled("R1"), labelled("R1"), labelled("R1"), labelled("R2")], "R1")
+        _profile(
+            find, [HOURS, labelled("R1"), labelled("R1"), labelled("R1"), labelled("R2")], "R1"
+        )
 
     assert _readings(second) == [(1, "pH", 6.8), (1, "DO (%)", 40.0)]
-    assert "value columns of one series repeat the header text ['pH']" in (
-        caught.value.context["problems"][0]["message"]
+    assert (
+        "value columns of one series repeat the header text ['pH']"
+        in (caught.value.context["problems"][0]["message"])
     )
 
 

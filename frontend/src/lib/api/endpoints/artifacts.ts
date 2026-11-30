@@ -1,4 +1,5 @@
 import {
+  ARTIFACT_PAGE_DEFAULT,
   type ArtifactDetail,
   ArtifactDetailSchema,
   type ArtifactKindName,
@@ -8,7 +9,6 @@ import {
   ArtifactMaterializationReadSchema,
   type ArtifactPage,
   ArtifactPageSchema,
-  ARTIFACT_PAGE_DEFAULT,
   type ArtifactPreviewRead,
   ArtifactPreviewReadSchema,
   type ArtifactReceipt,
@@ -18,8 +18,8 @@ import {
   type ArtifactRequestRead,
   ArtifactRequestReadSchema,
   type ArtifactRequestState,
-  ArtifactSpecSchema,
   type ArtifactSpec,
+  ArtifactSpecSchema,
   type ArtifactState,
   type ArtifactVersionPage,
   ArtifactVersionPageSchema,
@@ -56,7 +56,10 @@ const ETAG = /^"artifact:[0-9a-f-]{36}:(0|[1-9][0-9]*)"$/;
 
 function command(key: string, etag?: string): RequestConfig {
   return {
-    headers: etag === undefined ? { 'Idempotency-Key': key } : { 'Idempotency-Key': key, 'If-Match': etag },
+    headers:
+      etag === undefined
+        ? { 'Idempotency-Key': key }
+        : { 'Idempotency-Key': key, 'If-Match': etag },
     schema: ArtifactReceiptSchema,
   };
 }

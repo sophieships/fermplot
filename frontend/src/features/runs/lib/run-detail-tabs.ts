@@ -1,4 +1,4 @@
-import type { RunDetail } from '@/lib/validation/runs.schema';
+import type { RunDetail } from '@/lib/api/endpoints/runs';
 
 export const RUN_TABS = [
   'overview',

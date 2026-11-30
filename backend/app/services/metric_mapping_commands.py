@@ -131,7 +131,8 @@ def _payload_unit(db: Session, payload: MetricMappingUpdate) -> Unit | None:
         unit = load_unit_resolver(db).resolve(payload.unit_symbol).unit
         if unit is None:
             raise Refusal(
-                RefusalKind.INVALID, "unit_not_found",
+                RefusalKind.INVALID,
+                "unit_not_found",
                 message=f"Unit '{payload.unit_symbol}' not found",
             )
         return unit
@@ -149,8 +150,7 @@ def _apply_identity(db: Session, mapping: MetricMapping, payload: MetricMappingU
     if unit is not None:
         changed = _adopt_operator_unit(mapping, unit) or changed
     elif payload.clear_unit and (
-        mapping.unit_id is not None
-        or mapping.unit_resolution != UnitResolutionState.ABSENT.value
+        mapping.unit_id is not None or mapping.unit_resolution != UnitResolutionState.ABSENT.value
     ):
         mapping.unit_id = None
         mapping.unit_resolution = UnitResolutionState.ABSENT.value

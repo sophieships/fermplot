@@ -1,0 +1,35 @@
+"""The run detail record that the run detail route and the export bundle both serve."""
+
+from sqlalchemy.orm import Session
+
+from app.core.release import running_release
+from app.models.domain import Run
+from app.schemas.runs import OrganismRef, RunDetail
+from app.services.run_status_moves import has_curated_generation
+from app.services.scientific_catalog import scientific_catalog_fingerprint
+
+
+def run_detail_read(db: Session, run: Run) -> RunDetail:
+    """Project one run's detail record, the shape the API and the export bundle both serve."""
+    return RunDetail(
+        catalog_fingerprint=scientific_catalog_fingerprint(db),
+        server_release=running_release(),
+        id=str(run.id),
+        name=run.name,
+        description=run.description,
+        status=run.status,
+        has_curated_generation=has_curated_generation(db, run.id),
+        data_revision=run.data_revision,
+        timezone=run.timezone,
+        origin_ts_utc=run.origin_ts_utc,
+        origin_kind=run.origin_kind,
+        run_start_ts_utc=run.run_start_ts_utc,
+        run_end_ts_utc=run.run_end_ts_utc,
+        duration_hours=run.duration_hours,
+        organism=None if run.organism is None else OrganismRef.model_validate(run.organism),
+        strain=run.strain,
+        metadata=run.run_metadata,
+        experiment_id=str(run.experiment_id) if run.experiment_id else None,
+        created_at=run.created_at,
+        updated_at=run.updated_at,
+    )

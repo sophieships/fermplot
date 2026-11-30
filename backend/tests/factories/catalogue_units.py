@@ -67,9 +67,9 @@ def unit_state(unit_id: UUID) -> UnitState:
             ),
             updated_at=unit.updated_at,
             audit_rows=db.scalar(
-                select(func.count()).select_from(AuditLog).where(
-                    AuditLog.target_type == "unit", AuditLog.target_id == str(unit_id)
-                )
+                select(func.count())
+                .select_from(AuditLog)
+                .where(AuditLog.target_type == "unit", AuditLog.target_id == str(unit_id))
             ),
             epoch=db.scalar(text("SELECT revision FROM scientific_catalog_epoch WHERE id = 1")),
         )

@@ -7,7 +7,8 @@ from app.core.layout_profile.fingerprint import fingerprint
 from app.core.layout_profile.matching import Known
 from scripts.synth_data.layouts import Layout, answers, files, render
 from scripts.synth_data.run_table import RunTable
-from tests.synth_layout_fixtures import matched, preview as preview, renamed, twin_files
+from tests.synth_layout_fixtures import matched, renamed, twin_files
+from tests.synth_layout_fixtures import preview as preview
 
 pytestmark = pytest.mark.synth
 

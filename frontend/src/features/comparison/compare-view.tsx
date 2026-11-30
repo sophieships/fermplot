@@ -1,26 +1,23 @@
 'use client';
 
-import { EligibilityExclusionNotice } from '@/components/charts/eligibility-exclusion-notice';
-import { comparisonSeriesCounts } from './lib/compare-summary';
-import { QualityExclusionNotice } from '@/components/charts/quality-exclusion-notice';
-
-import { comparisonShareUrl, comparisonSnapshot } from './lib/comparison-provenance';
-import { toast } from 'sonner';
 import { IconRefresh } from '@tabler/icons-react';
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
+import { EligibilityExclusionNotice } from '@/components/charts/eligibility-exclusion-notice';
+import { QualityExclusionNotice } from '@/components/charts/quality-exclusion-notice';
 import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
-import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { SaveEvidenceDialog } from '@/features/artifacts/components/save-evidence-dialog';
+import { compareEvidenceDraft } from '@/features/artifacts/lib/save-evidence';
 import { MetricChipBar } from '@/features/runs/components/metric-chip-bar';
 import { parseMetricPreset, presetForSelection } from '@/features/runs/lib/metric-presets';
 import { useSlotColor } from '@/lib/chart-theme';
+import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { SaveEvidenceDialog } from '@/features/artifacts/components/save-evidence-dialog';
-import { compareEvidenceDraft } from '@/features/artifacts/lib/save-evidence';
 import { AddRunsSheet } from './components/add-runs-sheet';
 import { CohortMobileSheet } from './components/cohort-mobile-sheet';
 import { CohortPanelGrid } from './components/cohort-panel-grid';
@@ -36,11 +33,12 @@ import { FailedRunBanner } from './components/failed-run-banner';
 import { useCohortPanels } from './hooks/use-cohort-panels';
 import { useCompareExports } from './hooks/use-compare-exports';
 import { useComparisonParams } from './hooks/use-comparison-params';
-import { useRunHighlight } from './hooks/use-run-highlight';
 import { useRunColorSlots } from './hooks/use-run-color-slots';
+import { useRunHighlight } from './hooks/use-run-highlight';
 import { useRunLibrary } from './hooks/use-run-library';
 import { alignmentRequestFields } from './lib/compare-alignment';
-import { defaultSummaryColumns } from './lib/compare-summary';
+import { comparisonSeriesCounts, defaultSummaryColumns } from './lib/compare-summary';
+import { comparisonShareUrl, comparisonSnapshot } from './lib/comparison-provenance';
 import { withRunNames } from './lib/comparison-warnings';
 import {
   cohortLabel,
@@ -172,16 +170,16 @@ export default function CompareView() {
     () => (comparison ? comparisonSnapshot(comparison) : undefined),
     [comparison]
   );
-  const share = useCallback(async () => {
+  const share = useCallback(() => {
     if (!comparison) return;
-    try {
+    (async () => {
       await navigator.clipboard.writeText(comparisonShareUrl(window.location.href, comparison));
       setShareError(null);
       toast.success('Comparison link copied');
-    } catch (error) {
+    })().catch((error: unknown) => {
       logError(error);
       setShareError('The comparison link could not be copied. Try again.');
-    }
+    });
   }, [comparison]);
 
   const { exportPanel, exportCsv, exportBundle, exportLongCsv, exportError } = useCompareExports({

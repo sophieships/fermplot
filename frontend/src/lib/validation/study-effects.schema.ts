@@ -74,7 +74,7 @@ const EffectsUnitSchema = z.object({
   unit_name: z.string(),
   run_ids: z.array(UuidSchema),
   response: Finite,
-  technical_replicates: z.number().int(),
+  value_count: z.number().int(),
   standardised_residual: Finite.nullable(),
 });
 

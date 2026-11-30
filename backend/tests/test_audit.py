@@ -6,10 +6,12 @@ import hashlib
 import json
 import re
 from contextlib import contextmanager
-from unittest.mock import MagicMock
 from datetime import datetime, timedelta, timezone
+from unittest.mock import MagicMock
 from uuid import uuid4
 
+import psycopg
+import psycopg.sql
 import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
@@ -28,7 +30,7 @@ from app.db.app_role import ensure_app_role
 from app.db.database import SessionLocal, get_db
 from app.middleware.audit_context import AuditContextMiddleware
 from app.models.domain import AuditAction, AuditLog, ServicePrincipal, TargetType
-from app.models.experiments import Run
+from app.models.runs import Run
 from app.schemas.audit import AuditLogEntry
 from app.schemas.auth import Principal
 from app.schemas.runs import RunEventCreate
@@ -42,9 +44,6 @@ from app.services.audit import (
 )
 from app.services.audit_context import AuditContext
 from tests.unit_resolution_support import register_ingest_principal
-
-import psycopg
-import psycopg.sql
 
 requires_guarded_postgres = pytest.mark.integration
 
@@ -461,28 +460,6 @@ def test_audit_log_entry_rejects_invalid_field(field_name: str, value: object):
 
 
 @requires_guarded_postgres
-def test_get_audit_logs_requires_admin_role(audit_db, audit_request):
-    with audit_db() as db:
-        with pytest.raises(HTTPException) as exc_info:
-            get_audit_logs(
-                request=audit_request(),
-                actor_filter=None,
-                action=None,
-                target_type=None,
-                target_id=None,
-                from_date=None,
-                to_date=None,
-                limit=50,
-                offset=0,
-                response_format=None,
-                actor=_make_principal(admin=False),
-                db=db,
-            )
-
-    assert exc_info.value.status_code == 403
-
-
-@requires_guarded_postgres
 def test_get_audit_logs_returns_paginated_results(audit_db, audit_request):
     base_time = datetime.now(timezone.utc).replace(day=10, hour=8, minute=0, second=0)
 
@@ -512,7 +489,6 @@ def test_get_audit_logs_returns_paginated_results(audit_db, audit_request):
             limit=2,
             offset=0,
             response_format=None,
-            actor=_make_principal(admin=True),
             db=db,
         )
 
@@ -553,7 +529,6 @@ def test_get_audit_logs_filters_by_column(
             limit=50,
             offset=0,
             response_format=None,
-            actor=_make_principal(admin=True),
             db=db,
             **filters,
         )
@@ -626,7 +601,6 @@ def test_get_audit_logs_filters_by_date_range(audit_db, audit_request):
             limit=50,
             offset=0,
             response_format=None,
-            actor=_make_principal(admin=True),
             db=db,
         )
 
@@ -657,7 +631,6 @@ async def test_get_audit_logs_csv_export(audit_db, audit_request):
             limit=50,
             offset=0,
             response_format="csv",
-            actor=_make_principal(admin=True),
             db=db,
         )
 

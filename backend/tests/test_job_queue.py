@@ -19,7 +19,6 @@ from app.services.jobs import JobAlreadyLive, NewJob, enqueue, enqueue_many, req
 from app.workers import job_kinds, job_queue
 from app.workers.job_kinds import JobKind, register_kind
 from app.workers.job_queue import JobRefused
-
 from tests.planning_fixtures import planning as planning
 from tests.response_fixtures import started_thread, wait_until
 
@@ -33,9 +32,7 @@ _POLICY = FamilyPolicy(
     sql_deadline_seconds=30,
     wall_deadline_seconds=120,
 )
-_CLAIM_STAMPS = (
-    "claimed_at", "lease_expires_at", "sql_deadline_at", "wall_deadline_at"
-)
+_CLAIM_STAMPS = ("claimed_at", "lease_expires_at", "sql_deadline_at", "wall_deadline_at")
 
 
 @pytest.fixture
@@ -122,9 +119,7 @@ def _command(db, actor, key, *, fail):
             operation="experiment.create",
             idempotency_key=key,
             path={},
-            body=ExperimentCreate(name=key, experiment_type="optimization").model_dump(
-                mode="json"
-            ),
+            body=ExperimentCreate(name=key, experiment_type="optimization").model_dump(mode="json"),
         ),
         handler=handler,
         check_visibility=lambda: None,
@@ -176,9 +171,7 @@ def test_a_job_is_not_claimed_before_its_run_after(queue, backdate_row):
     engine, actor, kind = queue
     with Session(engine) as db:
         later = db.scalar(text("SELECT clock_timestamp() + interval '1 hour'"))
-    (waiting,) = _enqueue(
-        engine, actor, NewJob(kind="probe", max_attempts=1, run_after=later)
-    )
+    (waiting,) = _enqueue(engine, actor, NewJob(kind="probe", max_attempts=1, run_after=later))
 
     assert _claim(engine, kind) is None
     backdate_row("jobs", waiting, timedelta(hours=2), "run_after")
@@ -229,10 +222,13 @@ def test_a_lapsed_lease_requeues_only_once_its_backend_is_gone_then_fails_at_the
     requeued = _stored(engine, job_id)
     assert (requeued.state, requeued.backend_pid, requeued.attempt_count) == ("queued", None, 1)
     with Session(engine) as db:
-        assert db.scalar(
-            text("SELECT count(*) FROM pg_stat_activity WHERE pid = :pid"),
-            {"pid": held.backend_pid},
-        ) == 0
+        assert (
+            db.scalar(
+                text("SELECT count(*) FROM pg_stat_activity WHERE pid = :pid"),
+                {"pid": held.backend_pid},
+            )
+            == 0
+        )
     science.invalidate()
 
     again = _claim(engine, kind)
@@ -281,7 +277,9 @@ def test_a_passed_deadline_fails_the_job_while_attempts_remain(queue, backdate_r
             name="slow_probe",
             body=lambda *_args, **_kwargs: None,
             policy=FamilyPolicy(
-                max_attempts=3, lease_seconds=600, sql_deadline_seconds=30,
+                max_attempts=3,
+                lease_seconds=600,
+                sql_deadline_seconds=30,
                 wall_deadline_seconds=120,
             ),
         )
@@ -294,7 +292,9 @@ def test_a_passed_deadline_fails_the_job_while_attempts_remain(queue, backdate_r
     assert _call(engine, job_queue.reap) == 1
     failed = _stored(engine, job_id)
     assert (failed.state, failed.error_code, failed.attempt_count) == (
-        "failed", "deadline_exceeded", 1
+        "failed",
+        "deadline_exceeded",
+        1,
     )
 
 
@@ -303,12 +303,15 @@ def test_release_requeues_a_retryable_failure_and_fails_any_other(queue):
     job_id = _enqueue(engine, actor)
 
     assert _call(engine, job_queue.release, _claim(engine, kind), "flaky") == "queued"
-    assert _call(
-        engine, job_queue.release, _claim(engine, kind), "flaky", detail={"rows": 3}
-    ) == "failed"
+    assert (
+        _call(engine, job_queue.release, _claim(engine, kind), "flaky", detail={"rows": 3})
+        == "failed"
+    )
     failed = _stored(engine, job_id)
     assert (failed.attempt_count, failed.error_code, failed.error_detail) == (
-        2, "flaky", {"rows": 3}
+        2,
+        "flaky",
+        {"rows": 3},
     )
 
     other = _enqueue(engine, actor)
@@ -323,7 +326,9 @@ def test_release_ends_a_job_whose_bound_ran_out_as_reap_would(queue, backdate_ro
             name="slow_probe",
             body=lambda *_args, **_kwargs: None,
             policy=FamilyPolicy(
-                max_attempts=3, lease_seconds=600, sql_deadline_seconds=30,
+                max_attempts=3,
+                lease_seconds=600,
+                sql_deadline_seconds=30,
                 wall_deadline_seconds=120,
             ),
             retryable=frozenset({"flaky"}),
@@ -351,9 +356,10 @@ def test_a_finished_job_keeps_its_slot_until_its_backend_is_gone(queue):
     science = create_engine(engine.url).connect()
     assert _call(engine, job_queue.register_backend, claimed, science, "fermplot-probe")
 
-    assert _call(
-        engine, job_queue.finish, claimed, "succeeded", backend_confirmed=False
-    ) == "succeeded"
+    assert (
+        _call(engine, job_queue.finish, claimed, "succeeded", backend_confirmed=False)
+        == "succeeded"
+    )
     assert _claim(engine, kind) is None
 
     assert _call(engine, job_queue.reap) == 1
@@ -390,7 +396,10 @@ def test_a_dedupe_key_admits_one_live_job_and_another_once_it_has_finished(queue
     with pytest.raises(JobAlreadyLive) as refused:
         _enqueue(engine, actor, NewJob(kind="probe", max_attempts=1, dedupe_key="run-7"))
     assert refused.value.detail == {
-        "code": "job_already_live", "job_kind": "probe", "dedupe_key": "run-7", "job_id": str(first),
+        "code": "job_already_live",
+        "job_kind": "probe",
+        "dedupe_key": "run-7",
+        "job_id": str(first),
     }
     with pytest.raises(JobAlreadyLive):
         _enqueue(
@@ -403,9 +412,7 @@ def test_a_dedupe_key_admits_one_live_job_and_another_once_it_has_finished(queue
         assert db.query(Job).count() == 1
 
     assert _call(engine, job_queue.finish, _claim(engine, kind), "succeeded") == "succeeded"
-    (second,) = _enqueue(
-        engine, actor, NewJob(kind="probe", max_attempts=1, dedupe_key="run-7")
-    )
+    (second,) = _enqueue(engine, actor, NewJob(kind="probe", max_attempts=1, dedupe_key="run-7"))
     assert second != first
 
 
@@ -479,7 +486,9 @@ def test_the_database_refuses_an_illegal_job_update_made_by_plain_sql(queue, sta
 
     after = _stored(engine, job_id)
     assert (after.state, after.control_revision, after.lease_token) == (
-        before.state, before.control_revision, before.lease_token
+        before.state,
+        before.control_revision,
+        before.lease_token,
     )
 
 

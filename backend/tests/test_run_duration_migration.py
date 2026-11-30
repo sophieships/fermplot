@@ -75,12 +75,20 @@ def _seed_runs(engine) -> dict[str, object]:
                     "run_start_ts_utc, run_end_ts_utc) "
                     "VALUES (:id, :workspace_id, :name, :origin, 'declared', :start, :end)"
                 ),
-                {"id": ids[name], "workspace_id": workspace_id, "name": name,
-                 "origin": origin, "start": start, "end": end},
+                {
+                    "id": ids[name],
+                    "workspace_id": workspace_id,
+                    "name": name,
+                    "origin": origin,
+                    "start": start,
+                    "end": end,
+                },
             )
         for name in RELATIVE_RUNS:
             connection.execute(
-                text("INSERT INTO runs (id, workspace_id, name) VALUES (:id, :workspace_id, :name)"),
+                text(
+                    "INSERT INTO runs (id, workspace_id, name) VALUES (:id, :workspace_id, :name)"
+                ),
                 {"id": ids[name], "workspace_id": workspace_id, "name": name},
             )
         for name, hours, ts_utc, quality in MEASUREMENTS:
@@ -90,17 +98,21 @@ def _seed_runs(engine) -> dict[str, object]:
                     "time_hours, ts_utc, value_numeric, quality) "
                     "VALUES (:workspace_id, :run_id, :type_id, :hours, :ts_utc, 1.0, :quality)"
                 ),
-                {"workspace_id": workspace_id, "run_id": ids[name], "type_id": type_id,
-                 "hours": hours, "ts_utc": ts_utc, "quality": quality},
+                {
+                    "workspace_id": workspace_id,
+                    "run_id": ids[name],
+                    "type_id": type_id,
+                    "hours": hours,
+                    "ts_utc": ts_utc,
+                    "quality": quality,
+                },
             )
     return ids
 
 
 def _durations(engine, ids) -> dict[str, float | None]:
     with engine.connect() as connection:
-        rows = dict(
-            connection.execute(text("SELECT id, duration_hours FROM runs")).tuples().all()
-        )
+        rows = dict(connection.execute(text("SELECT id, duration_hours FROM runs")).tuples().all())
     return {name: rows[run_id] for name, run_id in ids.items()}
 
 

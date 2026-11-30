@@ -6,12 +6,12 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from app.schemas.common import ClosedStrict, Digest, Revision
+from app.schemas.common import ClosedStrict, Digest, ResponseModel, Revision
 from app.schemas.experiment_lifecycle import CompletionIncompleteReason
 from app.schemas.prepared_study import PreparedStudy
 
 
-class ExperimentExportSource(BaseModel):
+class ExperimentExportSource(ResponseModel):
     """Revision identity of current context or one immutable completion milestone."""
 
     kind: Literal["current", "completion_snapshot"]
@@ -34,7 +34,7 @@ class ExperimentExportSelection(BaseModel):
     include_retired: bool
 
 
-class ExperimentExportManifest(BaseModel):
+class ExperimentExportManifest(ResponseModel):
     """Portable selected planning context and explicit scientific response availability."""
 
     schema_version: Literal[1] = 1
@@ -59,7 +59,7 @@ class MatrixCompletionSource(ClosedStrict):
     incomplete_reasons: list[CompletionIncompleteReason]
 
 
-class ExperimentMatrixExport(ClosedStrict):
+class ExperimentMatrixExport(ClosedStrict, ResponseModel):
     """The exact selected matrix and its current or frozen completion identity."""
 
     schema_version: Literal[1] = 1

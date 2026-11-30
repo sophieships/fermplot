@@ -1,18 +1,19 @@
 """All-or-nothing recompute admission and explicit cancellation of response jobs."""
 
+from collections.abc import Sequence
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.attempt_policies import FAMILY_POLICIES
 from app.core.authorization import workspace_not_found
 from app.core.digests import ASCII_COMPACT, canonical_digest
-from app.core.attempt_policies import FAMILY_POLICIES
-from app.core.commands import versioned_etag
 from app.core.job_status import JOB_TERMINAL
 from app.core.response_job_status import RESPONSE_JOB_KIND
 from app.core.run_status import ARCHIVED_RUN_STATUS
+from app.kernel.wire import versioned_etag
 from app.models.domain import (
     AuditAction,
     ExperimentReferenceRun,
@@ -25,6 +26,7 @@ from app.models.domain import (
     TargetType,
     experiment_editable,
 )
+from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.audit import stage_required_audit
 from app.services.command_receipts import (
     CommandContext,
@@ -36,8 +38,12 @@ from app.services.command_receipts import (
 from app.services.experiment_responses import latest_spec_version
 from app.services.experiments import assert_experiment_revision, visible_experiment
 from app.services.jobs import NewJob, enqueue_many, request_cancel
-from app.schemas.scientific_specs import ScientificSpecV1
-from app.services.pilot_catalogue_plans import active_plan, plan_admission_refusal
+from app.services.pilot_catalogue_plans import ActivePlan, active_plan, plan_admission_refusal
+from app.services.prepared_study import _responses, _retained, prepared_cell
+from app.services.response_dependencies import (
+    current_response_dependencies,
+    matching_response_jobs,
+)
 from app.services.scientific_admission import (
     AdmissionRefused,
     assert_queue_capacity,
@@ -45,10 +51,6 @@ from app.services.scientific_admission import (
 )
 from app.services.scientific_catalog import fence_catalog_epoch, read_catalog_epoch
 from app.services.scientific_methods import IMPLEMENTATION_DIGEST
-from app.services.response_dependencies import (
-    current_response_dependencies, matching_response_jobs,
-)
-from app.services.prepared_study import _responses, _retained, prepared_cell
 
 JOB_ETAG_KIND = "response_job"
 _MAX_ATTEMPTS = FAMILY_POLICIES["response"].max_attempts
@@ -65,16 +67,25 @@ def _selection_conflict(pointer: str, code: str) -> None:
     )
 
 
-def _spec_versions(db: Session, workspace_id: UUID, experiment_id: UUID, ids: list[str]):
-    rows = db.execute(
-        select(ExperimentResponseSpecVersion)
-        .where(
-            ExperimentResponseSpecVersion.workspace_id == workspace_id,
-            ExperimentResponseSpecVersion.experiment_id == experiment_id,
-            ExperimentResponseSpecVersion.id.in_(ids),
+def _spec_versions(
+    db: Session,
+    workspace_id: UUID,
+    experiment_id: UUID,
+    ids: list[str],
+) -> dict[str, ExperimentResponseSpecVersion]:
+    rows = (
+        db.execute(
+            select(ExperimentResponseSpecVersion)
+            .where(
+                ExperimentResponseSpecVersion.workspace_id == workspace_id,
+                ExperimentResponseSpecVersion.experiment_id == experiment_id,
+                ExperimentResponseSpecVersion.id.in_(ids),
+            )
+            .order_by(ExperimentResponseSpecVersion.id)
         )
-        .order_by(ExperimentResponseSpecVersion.id)
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     if len(rows) != len(ids):
         raise workspace_not_found()
     return {str(row.id): row for row in rows}
@@ -86,9 +97,11 @@ def check_recompute_visibility(
     """Hide unknown or foreign runs and versions before permission checks and replay."""
     visible_experiment(db, workspace_id, experiment_id)
     run_ids = body["run_ids"]
-    visible = db.execute(
-        select(Run.id).where(Run.workspace_id == workspace_id, Run.id.in_(run_ids))
-    ).scalars().all()
+    visible = (
+        db.execute(select(Run.id).where(Run.workspace_id == workspace_id, Run.id.in_(run_ids)))
+        .scalars()
+        .all()
+    )
     if len(visible) != len(run_ids):
         raise workspace_not_found()
     _spec_versions(db, workspace_id, experiment_id, body["spec_version_ids"])
@@ -127,7 +140,13 @@ def admit_refresh(db: Session, context: CommandContext, experiment_id: UUID) -> 
     return _admit_jobs(db, context, experiment_id, refresh=True)
 
 
-def _admit_jobs(db, context, experiment_id, *, refresh):
+def _admit_jobs(
+    db: Session,
+    context: CommandContext,
+    experiment_id: UUID,
+    *,
+    refresh: bool,
+) -> CommandResult:
     body = context.request.body
     plan = active_plan(db)
     if plan is None:
@@ -199,30 +218,41 @@ def _admit_jobs(db, context, experiment_id, *, refresh):
         ordered_versions.append(version)
     dependencies = {
         (run_id, version.id): current_response_dependencies(
-            workspace_id=context.workspace_id, experiment_id=experiment_id,
-            run_id=run_id, response_id=version.response_id, spec_version_id=version.id,
-            spec_digest=version.spec_digest, method=version.method,
-            run_data_revision=runs[run_id].data_revision, catalogue_epoch=epoch,
-            plan_registration_id=plan.registration.id, plan_digest=plan.registration.plan_digest,
+            workspace_id=context.workspace_id,
+            experiment_id=experiment_id,
+            run_id=run_id,
+            response_id=version.response_id,
+            spec_version_id=version.id,
+            spec_digest=version.spec_digest,
+            method=version.method,
+            run_data_revision=runs[run_id].data_revision,
+            catalogue_epoch=epoch,
+            plan_registration_id=plan.registration.id,
+            plan_digest=plan.registration.plan_digest,
         )
-        for run_id in run_ids for version in ordered_versions
+        for run_id in run_ids
+        for version in ordered_versions
     }
     matching = matching_response_jobs(
-        db, context.workspace_id, experiment_id,
+        db,
+        context.workspace_id,
+        experiment_id,
         [identity.digest for identity in dependencies.values()],
     )
     found = {pair: matching.get(identity.digest) for pair, identity in dependencies.items()}
     pairs = [
         (run_id, version)
-        for run_id in run_ids for version in ordered_versions
-        if (job := found[run_id, version.id]) is None
-        or JOB_TERMINAL.holds(job.state)
+        for run_id in run_ids
+        for version in ordered_versions
+        if (job := found[run_id, version.id]) is None or JOB_TERMINAL.holds(job.state)
     ]
     if refresh:
-        current = _current_pairs(db, context.workspace_id, experiment_id, runs,
-                                 ordered_versions, epoch, plan)
+        current = _current_pairs(
+            db, context.workspace_id, experiment_id, runs, ordered_versions, epoch, plan
+        )
         pairs = [
-            (run_id, version) for run_id, version in pairs
+            (run_id, version)
+            for run_id, version in pairs
             if (run_id, version.id) not in current
             and (
                 (job := found[run_id, version.id]) is None
@@ -319,8 +349,15 @@ def _admit_jobs(db, context, experiment_id, *, refresh):
     )
 
 
-
-def _current_pairs(db, workspace_id, experiment_id, runs, versions, epoch, plan):
+def _current_pairs(
+    db: Session,
+    workspace_id: UUID,
+    experiment_id: UUID,
+    runs: dict[UUID, Run],
+    versions: Sequence[ExperimentResponseSpecVersion],
+    epoch: int,
+    plan: ActivePlan,
+) -> set[tuple[UUID, UUID]]:
     response_ids = [version.response_id for version in versions]
     _, responses, specs = _responses(db, workspace_id, experiment_id, response_ids)
     retained = _retained(db, workspace_id, experiment_id, list(runs), response_ids)
@@ -330,8 +367,15 @@ def _current_pairs(db, workspace_id, experiment_id, runs, versions, epoch, plan)
             spec = specs[response.id]
             found = retained.get((run_id, response.id))
             cell = prepared_cell(
-                response, spec, spec, run.data_revision, epoch,
-                plan.registration.id, plan.registration.plan_digest, found, None,
+                response,
+                spec,
+                spec,
+                run.data_revision,
+                epoch,
+                plan.registration.id,
+                plan.registration.plan_digest,
+                found,
+                None,
             )
             if cell.freshness == "current":
                 current.add((run_id, spec.id))

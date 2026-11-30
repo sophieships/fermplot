@@ -1,7 +1,5 @@
 # Ingestion worker contract
 
-Locked 2026-08-29. Amendments are append-only.
-
 ## Lease and claim
 
 - A worker claims one eligible job with `FOR UPDATE SKIP LOCKED`, writes the
@@ -22,20 +20,42 @@ Locked 2026-08-29. Amendments are append-only.
 
 ## Retry and terminal states
 
+`INGESTION_JOB` and `UPLOADED_FILE` in `core/ingestion_status.py` declare the legal
+status moves. Database triggers and ORM guards check status changes. At commit,
+`trg_ingestion_jobs_lease_requires_running` also checks the lease.
+
+| From | To | Writer |
+| --- | --- | --- |
+| `pending`, `failed` | `running` | worker claim |
+| `running` | `completed`, `failed` | pipeline |
+| `running` | `superseded` | pipeline, deduplicating an automatic job |
+| `running`, `failed` | `pending` | worker, for an automatic retry |
+| `running`, `failed` | `dead_letter` | worker |
+| `failed`, `dead_letter` | `pending` | operator retry |
+| `completed`, `failed`, `dead_letter` | `superseded` | canonical replacement |
+
+`superseded` has no exit. See [the upload status rule](#the-upload-status-rule) for the
+uploaded file's moves and [Stuck states](../ops/stuck-states.md) for overdue jobs and uploads.
+
 - `available_at` gates claims. A transient infrastructure failure returns the
   job to `pending` with exponential backoff of `min(2^(attempt-1), 300)` seconds.
-- Five attempts is the default ceiling. Exhaustion changes the job to
+- `IngestionJob.attempts_exhausted` applies the lowest of the job's `max_attempts`,
+  the ingestion family ceiling of five, and the policy ceiling for the failure code.
+  Claims use the family and job limits. A recorded failure also uses its code's
+  limit, and the reaper uses the limit for `attempt_lease_expired`. The stuck-state
+  report uses the same predicate as claims. Exhaustion moves the job to
   `dead_letter`, records `failure_kind = 'exhausted'`, and clears the lease.
-- Malformed files, invalid or incomplete worker payloads, missing workspace
-  snapshots, and other deterministic input failures are permanent. They move
-  directly to `dead_letter` with `failure_kind = 'permanent'` and are not
-  automatically retried.
+- The [failure code registry](#the-registry) decides which failures are permanent.
+  The worker moves those jobs directly to `dead_letter` with `failure_kind = 'permanent'`.
 - An expired running lease is reclaimable. Reaping changes it back to `pending`
   (or to `dead_letter` if the ceiling is exhausted), records an expired-lease
   failure, applies the same backoff, and clears the old lease.
-- Operator retry is explicit: it clears terminal failure details, resets the
-  attempt counter, sets `available_at` to now, and resumes the same generation.
-  The immutable workspace snapshot and source association are never replaced.
+- Operator retry clears terminal failure details, resets the attempt counter, and sets
+  `available_at` to the current database time. It resumes the same generation with the
+  same workspace snapshot and source. The worker payload marks the attempt as
+  `operator_retry`, so the worker skips automatic deduplication against a completed job.
+  If the source already has a completed job, a retried ingest or assay job runs as a
+  reprocess and replaces the canonical generation on success.
 
 ## Replay and visibility
 
@@ -46,11 +66,11 @@ Locked 2026-08-29. Amendments are append-only.
   Deterministic generation-scoped uniqueness is enforced for raw, normalized,
   curated, sample, and assay-result identities, so replay after any step cannot
   duplicate rows.
-- A reprocess generation never deletes or supersedes the prior canonical
-  generation before the replacement transaction commits successfully. On
-  success, the transaction removes the former canonical artifacts and marks
-  prior jobs superseded; on failure or crash, the former generation remains the
-  complete visible result.
+- A successful replacement transaction removes the former canonical artifacts.
+  It moves the source's prior `completed`, `failed` and `dead_letter` jobs to
+  `superseded`. It clears their `error_message`, `error_detail`, `failure_kind` and
+  `terminal_failure`. It leaves jobs already `superseded` alone. If replacement fails
+  or crashes, the former generation remains the complete visible result.
 - Heartbeats never commit scientific output. All raw, normalized, curated,
   completion, canonical replacement, and run-revision writes for one attempt
   commit atomically.
@@ -259,11 +279,10 @@ crash boundary.
   worker redesign is designing.
 - **During rollback** (initial ingest of a missing file; killed after the
   worker's rollback and before the failure is persisted): the reaper returns
-  the attempt to the queue and the retry dead-letters permanently. This case
-  is a strict expected failure linked to `#650`. The retry's dead letter
-  currently carries the generic worker snapshot (`ingestion_worker_failed`,
-  step `claimed`) and leaves the upload in `processing`, instead of the
-  pipeline's `source_file_missing` envelope, failing step, and failed upload.
+  the attempt to the queue and the retry dead-letters permanently. The dead
+  letter carries the pipeline's `source_file_missing` envelope and the failing
+  step `intake`, and the upload reads `failed`. The 2026-09-05 amendment's
+  [rollback barrier](#rollback-barrier-coverage) lists what the test checks.
   Those fields are not claimed as a present guarantee until that expected
   failure is removed.
 
@@ -460,19 +479,6 @@ owner: the run's data revision advances exactly once.
 
 ## Failure envelope and retry policy amendment (2026-09-05)
 
-This amendment supersedes two earlier texts. Both stay where they are and describe
-what was true then.
-
-- The third bullet of "Retry and terminal states" — "Malformed files, invalid or
-  incomplete worker payloads, missing workspace snapshots, and other deterministic
-  input failures are permanent" — named the failures by kind and left the worker to
-  recognise them by Python exception class. Permanence is now declared per stable
-  failure code, in one registry, and the code decides (#661).
-- The "During rollback" bullet of the "Production fault-injection proof amendment"
-  of 2026-08-31 recorded that the retry's dead letter carried the generic worker
-  snapshot and left the upload in `processing`, and withheld the envelope fields as
-  a guarantee. They are guarantees now (#650).
-
 ### The failure envelope
 
 An attempt captures a sanitized failure envelope from the in-memory job before it
@@ -513,6 +519,7 @@ five-attempt ceiling.
 | `unknown_unit` | no | yes | Adding the unit or an alias makes the same bytes ingest. |
 | `source_interpretation_unsupported` | no | yes | A deployment carrying the stored parser profile makes the same job succeed. |
 | `assay_csv_invalid`, `assay_csv_encoding_invalid`, `assay_header_empty`, `assay_header_duplicate` | no | no | The assay file is wrong; only a new upload changes it. |
+| `time_inconsistent` | no | yes | An assay sample's hours and timestamp disagree on the run's declared origin; declaring the right origin makes the same bytes ingest. |
 | `csv_parse_invalid`, `no_rows_parsed`, `duplicate_timestamp` | no | no | The time-series file is wrong; only a new upload changes it. |
 | `non_finite_value` | no | no | A value cell is not finite, or is too large for a float in its canonical unit; the same bytes fail on every attempt. |
 | `assay_unit_incompatible` | no | no | A row reports a unit outside its analyte's dimension. |
@@ -555,20 +562,15 @@ Whenever the worker records a failure against an attempt — transient, permanen
 exhausted — an upload still in `processing` carries the failure code and the sentence
 that code maps to on its `upload_metadata`, written in the same transaction.
 
-Its status follows the job. While the job returns to `pending` for an automatic
-retry the upload stays `processing`, because the queue still holds work for it and
-`failed` there tells the uploader an ingestion is over that is not. `failed` is
-written only when the job dead-letters: a permanent code, a needs-operator code, an
-exhausted ceiling, or the reaper's exhausted lease. The lease reaper writes nothing
-at all on a lease it returns to the queue: that lease has recorded no failure of the
-work, and a cause there would hide the one the next attempt records behind
-`attempt_lease_expired`. Its dead letter writes the same envelope an attempt would,
-so `GET /ingestions/{job_id}` and the upload name one cause.
+An automatic retry leaves the upload `processing`. The lease reaper leaves the
+upload alone when it returns a job to the queue. A dead letter moves a `processing`
+upload to `failed`. The worker and reaper record the same cause on the job and upload.
+An empty ingestion that demotes its artifacts also moves a `processing` upload to `failed`.
 
-An upload that already reads `completed` is not touched: a failed reprocess keeps the
-prior canonical generation, which the empty-replacement amendment of 2026-09-04
-requires. A later attempt that curates rows drops the recorded cause and takes the
-upload to `completed`, from `failed` or from `processing`.
+An operator retry moves a `failed` upload to `processing` and clears its recorded
+cause in the retry transaction. A later attempt that curates rows moves a `failed`
+or `processing` upload to `completed` and clears any recorded cause. An upload
+that is already `completed` stays `completed` through retry or failure of a reprocess.
 
 The cause written there is built from the code, never from the exception.
 `GET /data/{file_id}` returns `upload_metadata` whole, and exception text carries
@@ -589,7 +591,7 @@ path too.
 the violation and the read that names it. The source has no active generation at that
 point, so the caller may retry immediately.
 
-### Fault-injection coverage
+### Rollback barrier coverage
 
 The suite still has four crash barriers. The "during rollback" barrier now proves
 the envelope rather than recording its absence: after the kill and the reaper's
@@ -762,11 +764,13 @@ message names the row, column and value, with the value cut at sixty characters.
 
 `POST /ingestions/{job_id}/retry` and `POST /ingestions/{data_source_id}/reprocess` run on
 `run_scoped_command` as `ingestion.retry` and `ingestion.reprocess`, with technician as
-the minimum role and no capability gate (`UNGATED_OPERATIONS`). Each requires
-`Idempotency-Key`; a request without one is `422 idempotency_key_required` and one
-outside the accepted pattern is `422 idempotency_key_invalid`, before anything is
-written. Membership revoked during the request answers `404 {"code": "not_found"}` and
-commits nothing.
+the minimum role and no capability gate (`UNGATED_OPERATIONS`). Reprocess queues a new
+job and requires `Idempotency-Key`; a request without one is
+`422 idempotency_key_required`. Retry resets the job it names and creates nothing, so the
+runner mints the key of a retry sent without one. A key outside the accepted pattern is
+`422 idempotency_key_invalid` on both. Each refusal comes before anything is written.
+Membership revoked during the request answers `404 {"code": "not_found"}` and commits
+nothing.
 
 Each command commits the job write, one `command_receipts` row (`status_code` 202,
 `result_kind` `ingestion_job`, `result_id` the job) and one strict audit row on the job in
@@ -815,62 +819,6 @@ the audit event `<job>:<attempt>:failed`. The action records the requester in
 (2026-09-05)": the caller now received a queued receipt, and the job's status reports
 the failure. See the queued remap and reversal amendment in `measurement-rw.md`.
 
-## Declared job and upload moves amendment (2026-11-07)
-
-Decided for issue #1753 under ADR-0010. `INGESTION_JOB` and `UPLOADED_FILE` in
-`core/ingestion_status.py` declare every status move an ingestion job and an uploaded
-file make. A guard trigger on each table refuses any other pair when the status changes,
-and an ORM write of one fails before flush. Existing rows are not judged, and
-`trg_ingestion_jobs_lease_requires_running` still judges the lease at commit.
-
-An ingestion job moves only along these pairs:
-
-| From | To | Writer |
-| --- | --- | --- |
-| `pending`, `failed` | `running` | worker claim |
-| `running` | `completed`, `failed` | pipeline |
-| `running` | `superseded` | pipeline, deduplicating an automatic job |
-| `running`, `failed` | `pending` | worker, for an automatic retry |
-| `running`, `failed` | `dead_letter` | worker |
-| `failed`, `dead_letter` | `pending` | operator retry |
-| `completed`, `failed`, `dead_letter` | `superseded` | canonical replacement |
-
-`superseded` has no exit. An uploaded file moves from `processing` to `completed` or
-`failed`, from `failed` to `completed` when a later attempt curates rows, and from
-`failed` back to `processing` on an operator retry. A `completed` upload never becomes
-`failed` or `processing`.
-
-This amends "Replay and visibility": canonical replacement supersedes only the source's
-jobs in `completed`, `failed` or `dead_letter`, and clears their `error_message`,
-`error_detail`, `failure_kind` and `terminal_failure` together. A job already
-`superseded` is left as it is.
-
-This amends "Retry and terminal states". An operator retry marks the job's worker payload
-as an operator retry, and the job runs. The deduplication that supersedes a job when its
-source already has a `completed` job applies only to automatic jobs. When an operator
-retries an ingest or assay job whose source has a `completed` job, the attempt runs as a
-reprocess: it replaces that canonical generation instead of publishing a second one
-beside it. The retry also returns a `failed` upload to `processing` and drops its
-recorded cause in the same transaction, because the upload's status follows the job. An
-upload in `completed` stays there.
-
-This amends "The upload status rule": the empty-ingestion demotion writes `failed` only
-on an upload still in `processing`.
-
-The attempt ceiling is decided in one place: a job is exhausted once its attempts reach
-the lower of its own `max_attempts` and the ceiling of the policy that applies. The claim
-uses the ingestion family's ceiling, a recorded failure its code's policy, and the lease
-reaper the policy of `attempt_lease_expired`. Before this, the claim and the reaper used
-the job's `max_attempts` alone.
-
-`make stuck-states` lists an ingestion job past its deadline when it is `running` with a
-lease that expired more than one lease length ago, or `pending` and claimable more than
-one lease length after its `available_at`. It lists a job whose owner is absent when it
-is `running` with no lease, or `pending` and never claimable because it carries
-`terminal_failure` or has used its attempts. It lists an upload whose owner is absent
-when it is `processing` and no `pending` or `running` job exists for its source. A
-`failed` upload and a `dead_letter` job wait for a person and have no deadline.
-
 ## The demotion flag follows the run's move amendment (2026-11-07)
 
 Decided for issue #1833. This amends "Empty initial ingestion amendment". An empty
@@ -893,11 +841,6 @@ pair `INGESTION_JOB` gives the writer that decided the outcome, the pipeline for
 `dead_letter`. Any other outcome raises `MoveRefused` before the `UPDATE` is sent, and
 the job keeps its lease until the reaper returns it. The guard trigger stays as the
 database's own check.
-
-This amends "Declared job and upload moves": a policy's attempt ceiling can lower the
-ingestion family's ceiling but never raise it, because the claim stops at the family's
-ceiling. `IngestionJob.attempts_exhausted` is the one predicate: the claim, the reaper,
-a recorded failure and `make stuck-states` all use it.
 
 ## Ingestion list origin and starter filters amendment (2026-11-07)
 

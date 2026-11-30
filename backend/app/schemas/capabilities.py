@@ -6,7 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
-from app.schemas.common import Digest
+from app.schemas.common import Digest, ResponseModel
 
 CapabilityName = Literal["planning", "responses", "artifacts", "reports", "agent_access"]
 
@@ -32,7 +32,7 @@ class DelegatedAuthority(BaseModel):
     operations: list[str]
 
 
-class SessionCapabilities(BaseModel):
+class SessionCapabilities(ResponseModel):
     """Current workspace operations and implemented limits, never an authorization grant."""
 
     model_config = ConfigDict(extra="forbid", strict=True)

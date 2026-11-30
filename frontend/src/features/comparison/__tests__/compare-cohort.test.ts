@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import {
   FIXTURE_ACQUISITION_ID,
   type FixtureReading,
@@ -6,7 +7,6 @@ import {
   fixtureOrigin,
   fixtureSeriesColumns,
 } from '@/lib/validation/__tests__/series-fixtures';
-import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
 import {
   type CohortPanel,
   cohortPanelFootnote,
@@ -449,7 +449,13 @@ describe('cohortPanels — series names (#894)', () => {
 });
 
 describe('sortHoverRows', () => {
-  const row = (code: string, slot: number, value: number | null, group?: string, nearby = true) => ({
+  const row = (
+    code: string,
+    slot: number,
+    value: number | null,
+    group?: string,
+    nearby = true
+  ) => ({
     code,
     name: code,
     unit: null,

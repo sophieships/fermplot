@@ -4,11 +4,11 @@ from datetime import datetime, timedelta, timezone
 from time import monotonic
 from uuid import uuid4
 
+import pytest
 from fastapi import Request
 from sqlalchemy import create_engine, event, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
-import pytest
 
 from app.api.command_routes import run_scoped_command
 from app.db.seeds.workspaces import (
@@ -16,48 +16,49 @@ from app.db.seeds.workspaces import (
     COMPANY_SCIENTIST_USER_ID,
     DEVELOPER_USER_ID,
     DEVELOPMENT_SANDBOX_ID,
-    membership_id,
     WORKSPACE_ADMIN_USER_ID,
+    membership_id,
 )
 from app.models.domain import (
     AuditLog,
     CommandReceipt,
+    CommandReceiptExperiment,
+    ConditionAssignment,
     Experiment,
     ExperimentChange,
+    ExperimentDesignUnit,
+    ExperimentReferenceRun,
+    ExperimentUnitBinding,
+    FactorDefinitionVersion,
     Role,
+    Run,
+    RunEvent,
+    ServicePrincipal,
     User,
     UserSession,
     Workspace,
     WorkspaceMembership,
-    ServicePrincipal,
-    CommandReceiptExperiment,
-    ExperimentDesignUnit,
-    ExperimentUnitBinding,
-    Run,
-    ConditionAssignment,
-    FactorDefinitionVersion,
-    RunEvent,
-    ExperimentReferenceRun,
 )
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.schemas.experiments import ExperimentCreate
 from app.services.command_receipts import CommandBusyError, CommandRequest
 from app.services.experiments import create_experiment
 from scripts.synth_data.demo_reset import reset_workspace
-
 from tests.factories.users import lapse_family, outlive_family, revoke_family
 from tests.planning_fixtures import (
-    planning as planning,
-    _create,
+    _binding_command,
     _counts,
+    _create,
     _design_edit,
     _design_seed,
-    _execution_rows,
-    _binding_command,
-    _unassign_command,
-    _planning_role,
-    _move_request,
     _duplicate_command,
+    _execution_rows,
+    _move_request,
+    _planning_role,
+    _unassign_command,
+)
+from tests.planning_fixtures import (
+    planning as planning,
 )
 
 pytestmark = pytest.mark.integration
@@ -226,7 +227,10 @@ def _create_in_command(db, actor, key: str, handler) -> None:
         body=ExperimentCreate(name="Study", experiment_type="other").model_dump(mode="json"),
     )
     outcome = run_scoped_command(
-        _REQUEST, db, actor, command,
+        _REQUEST,
+        db,
+        actor,
+        command,
         handler=handler,
         check_visibility=lambda: None,
         minimum_role="scientist",
@@ -393,7 +397,10 @@ def test_command_budget_spans_statements_and_rolls_back_all_publication(planning
 
         with pytest.raises(CommandBusyError):
             run_scoped_command(
-                _REQUEST, db, actor, command,
+                _REQUEST,
+                db,
+                actor,
+                command,
                 handler=slow_handler,
                 check_visibility=lambda: None,
                 minimum_role="scientist",
@@ -637,28 +644,58 @@ def test_guarded_workspace_reset_removes_planning_children_and_keeps_audit(plann
                 run_id=run.id,
             )
         )
-        parents = db.query(Experiment).filter(Experiment.id.in_([experiment_id, other_id])).order_by(Experiment.id).all()
-        db.add(CommandReceipt(
-            id=group_id, workspace_id=DEVELOPMENT_SANDBOX_ID, principal_id=DEVELOPER_USER_ID,
-            principal_type="user", operation="experiment.runs.move", idempotency_key="reset-multi-parent",
-            request_hash="0" * 64, status_code=200, result_kind="experiment_move", result_id=group_id,
-            result_experiment_ids=[parent.id for parent in parents],
-        ))
-        db.add_all(CommandReceiptExperiment(
-            receipt_id=group_id, workspace_id=DEVELOPMENT_SANDBOX_ID, experiment_id=parent.id,
-            record_revision=parent.record_revision, context_revision=parent.context_revision,
-        ) for parent in parents)
+        parents = (
+            db.query(Experiment)
+            .filter(Experiment.id.in_([experiment_id, other_id]))
+            .order_by(Experiment.id)
+            .all()
+        )
+        db.add(
+            CommandReceipt(
+                id=group_id,
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                principal_id=DEVELOPER_USER_ID,
+                principal_type="user",
+                operation="experiment.runs.move",
+                idempotency_key="reset-multi-parent",
+                request_hash="0" * 64,
+                status_code=200,
+                result_kind="experiment_move",
+                result_id=group_id,
+                result_experiment_ids=[parent.id for parent in parents],
+            )
+        )
+        db.add_all(
+            CommandReceiptExperiment(
+                receipt_id=group_id,
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                experiment_id=parent.id,
+                record_revision=parent.record_revision,
+                context_revision=parent.context_revision,
+            )
+            for parent in parents
+        )
         db.commit()
         with pytest.raises(IntegrityError):
-            db.execute(text("UPDATE command_receipt_experiments SET record_revision=record_revision+1 WHERE receipt_id=:id"), {"id": group_id})
+            db.execute(
+                text(
+                    "UPDATE command_receipt_experiments SET record_revision=record_revision+1 WHERE receipt_id=:id"
+                ),
+                {"id": group_id},
+            )
         db.rollback()
         db.execute(text("DELETE FROM experiments WHERE id=:id"), {"id": experiment_id})
         db.commit()
         retained = db.get(CommandReceipt, group_id)
         assert len(retained.result_experiment_ids) == 2
-        assert db.query(CommandReceiptExperiment).filter(CommandReceiptExperiment.receipt_id == group_id).count() == 1
+        assert (
+            db.query(CommandReceiptExperiment)
+            .filter(CommandReceiptExperiment.receipt_id == group_id)
+            .count()
+            == 1
+        )
+        db.execute(text("DELETE FROM experiments WHERE id=:id"), {"id": other_id})
         with pytest.raises(IntegrityError):
-            db.execute(text("DELETE FROM experiments WHERE id=:id"), {"id": other_id})
             db.commit()
         db.rollback()
         workspace = db.get(Workspace, DEVELOPMENT_SANDBOX_ID)
@@ -914,13 +951,19 @@ def test_design_unit_id_filter_preserves_scope_retirement_and_etag(planning):
     assert foreign.status_code == 200 and foreign.json()["total"] == 0
     assert foreign.json()["units"] == []
     foreign_batch = client.get(
-        f"/api/experiments/{other}/design-units", params=[("unit_ids", unit["id"]) for unit in units]
+        f"/api/experiments/{other}/design-units",
+        params=[("unit_ids", unit["id"]) for unit in units],
     )
     assert foreign_batch.json()["total"] == 0 and foreign_batch.json()["units"] == []
-    assert _design_edit(
-        client, experiment_id, "design-units",
-        {"units": [{"id": units[1]["id"], "retire": True}]},
-    ).status_code == 200
+    assert (
+        _design_edit(
+            client,
+            experiment_id,
+            "design-units",
+            {"units": [{"id": units[1]["id"], "retire": True}]},
+        ).status_code
+        == 200
+    )
     assert client.get(path, params={"unit_id": units[1]["id"]}).json()["total"] == 0
     retained = client.get(path, params={"unit_id": units[1]["id"], "include_retired": True})
     assert retained.json()["total"] == 1
@@ -1010,14 +1053,27 @@ def test_reference_intervals_preserve_homes_and_archived_evidence(planning):
     body = {"run_id": run_id, "label": "Historical benchmark", "position": 1}
 
     def add():
-        return client.post(path, json=body, headers={"Idempotency-Key": str(uuid4()), "If-Match": client.get(f"/api/experiments/{experiment_id}").headers["ETag"]})
+        return client.post(
+            path,
+            json=body,
+            headers={
+                "Idempotency-Key": str(uuid4()),
+                "If-Match": client.get(f"/api/experiments/{experiment_id}").headers["ETag"],
+            },
+        )
 
     assert add().status_code == 200
     first = client.get(path).json()["references"][0]
     assert first["historical"] is True
     assert client.get(f"/api/experiments/{experiment_id}").json()["status"] == "planned"
     assert add().json()["result"]["record_revision"] == "2"
-    removed = client.post(f"{path}/{run_id}/remove", headers={"Idempotency-Key": str(uuid4()), "If-Match": client.get(f"/api/experiments/{experiment_id}").headers["ETag"]})
+    removed = client.post(
+        f"{path}/{run_id}/remove",
+        headers={
+            "Idempotency-Key": str(uuid4()),
+            "If-Match": client.get(f"/api/experiments/{experiment_id}").headers["ETag"],
+        },
+    )
     assert removed.status_code == 200, removed.text
     assert client.get(path).json()["total"] == 0
     assert add().status_code == 200
@@ -1190,16 +1246,34 @@ def test_move_atomic_swap_retains_source_plan_history_and_grouped_replay(plannin
     runs = _execution_rows(engine, statuses=("completed", "completed"))
     units = []
     for index, parent in enumerate(parents):
-        bound = _binding_command(client, parent, {"bindings": [{
-            "run_id": runs[index], "unit": {"sample_role": "control", "label": f"Slot {index}"},
-        }]})
+        bound = _binding_command(
+            client,
+            parent,
+            {
+                "bindings": [
+                    {
+                        "run_id": runs[index],
+                        "unit": {"sample_role": "control", "label": f"Slot {index}"},
+                    }
+                ]
+            },
+        )
         assert bound.status_code == 200, bound.text
         units.append(client.get(f"/api/experiments/{parent}/design-units").json()["units"][0]["id"])
     before_counts = _counts(engine)
-    moved, body = _move_request(client, [{
-        "run_id": runs[index], "expected_home_experiment_id": parents[index],
-        "experiment_id": parents[1 - index], "unit_id": units[1 - index],
-    } for index in range(2)], key="swap-two-parents")
+    moved, body = _move_request(
+        client,
+        [
+            {
+                "run_id": runs[index],
+                "expected_home_experiment_id": parents[index],
+                "experiment_id": parents[1 - index],
+                "unit_id": units[1 - index],
+            }
+            for index in range(2)
+        ],
+        key="swap-two-parents",
+    )
     assert moved.status_code == 200, moved.text
     assert "ETag" not in moved.headers
     refs = moved.json()["result"]["experiments"]
@@ -1217,19 +1291,83 @@ def test_move_atomic_swap_retains_source_plan_history_and_grouped_replay(plannin
             assert unit.sample_role == "control"
         assert db.query(RunEvent).count() == 1
         assert db.query(ExperimentUnitBinding).count() == 4
-        assert db.query(ExperimentUnitBinding).filter(ExperimentUnitBinding.unbound_at.is_(None)).count() == 2
-        assert db.query(CommandReceiptExperiment).filter(
-            CommandReceiptExperiment.receipt_id == moved.json()["receipt_id"]
-        ).count() == 2
-    replay = client.post("/api/experiments/move-runs", json=body, headers={"Idempotency-Key": "swap-two-parents"})
+        assert (
+            db.query(ExperimentUnitBinding)
+            .filter(ExperimentUnitBinding.unbound_at.is_(None))
+            .count()
+            == 2
+        )
+        assert (
+            db.query(CommandReceiptExperiment)
+            .filter(CommandReceiptExperiment.receipt_id == moved.json()["receipt_id"])
+            .count()
+            == 2
+        )
+    replay = client.post(
+        "/api/experiments/move-runs", json=body, headers={"Idempotency-Key": "swap-two-parents"}
+    )
     assert replay.status_code == 200 and replay.json() == moved.json(), replay.text
     assert replay.headers["Command-Replayed"] == "true"
-    noop, _ = _move_request(client, [{
-        "run_id": runs[index], "expected_home_experiment_id": parents[1 - index],
-        "experiment_id": parents[1 - index], "unit_id": units[1 - index],
-    } for index in range(2)])
+    noop, _ = _move_request(
+        client,
+        [
+            {
+                "run_id": runs[index],
+                "expected_home_experiment_id": parents[1 - index],
+                "experiment_id": parents[1 - index],
+                "unit_id": units[1 - index],
+            }
+            for index in range(2)
+        ],
+    )
     assert noop.status_code == 200, noop.text
     assert noop.json()["result"]["experiments"] == refs
+
+
+def test_a_binding_or_a_move_that_names_a_new_unit_is_refused_without_a_key(planning):
+
+    client, engine, _ = planning
+    source = _create(client, key=str(uuid4())).json()["result"]["id"]
+    destination = _create(client, key=str(uuid4())).json()["result"]["id"]
+    (run_id,) = _execution_rows(engine, experiment_id=source)
+    unit = {"sample_role": "treatment"}
+    revisions = {
+        parent: client.get(f"/api/experiments/{parent}").json()["record_revision"]
+        for parent in (source, destination)
+    }
+    etag = client.get(f"/api/experiments/{source}").headers["ETag"]
+    counts = _counts(engine)
+
+    bound = client.post(
+        f"/api/experiments/{source}/runs",
+        json={"bindings": [{"run_id": run_id, "unit": unit}]},
+        headers={"If-Match": etag},
+    )
+    moved = client.post(
+        "/api/experiments/move-runs",
+        json={
+            "reason": "Correction",
+            "expected_revisions": revisions,
+            "moves": [
+                {
+                    "run_id": run_id,
+                    "expected_home_experiment_id": source,
+                    "experiment_id": destination,
+                    "unit": unit,
+                }
+            ],
+        },
+    )
+
+    for response in (bound, moved):
+        assert response.status_code == 422, response.text
+        assert response.json()["detail"]["code"] == "idempotency_key_required"
+    assert _counts(engine) == counts
+    with Session(engine) as db:
+        units = db.query(ExperimentDesignUnit).filter(
+            ExperimentDesignUnit.experiment_id.in_([source, destination])
+        )
+        assert units.count() == 0
 
 
 def test_move_preconditions_rollback_privacy_and_live_replay(planning):
@@ -1238,13 +1376,23 @@ def test_move_preconditions_rollback_privacy_and_live_replay(planning):
     source = _create(client, key=str(uuid4())).json()["result"]["id"]
     destination = _create(client, key=str(uuid4())).json()["result"]["id"]
     runs = _execution_rows(engine, statuses=("completed", "running"), experiment_id=source)
-    moves = [{"run_id": run, "expected_home_experiment_id": source,
-              "experiment_id": destination, "unit": {"sample_role": "treatment"}} for run in runs]
+    moves = [
+        {
+            "run_id": run,
+            "expected_home_experiment_id": source,
+            "experiment_id": destination,
+            "unit": {"sample_role": "treatment"},
+        }
+        for run in runs
+    ]
     for revisions, status in [({}, 422), ({source: "0", destination: "0"}, 412)]:
         response, _ = _move_request(client, moves, revisions=revisions)
         assert response.status_code == status, response.text
-    missing = client.post("/api/experiments/move-runs", json={"reason": "Correction", "moves": moves},
-                          headers={"Idempotency-Key": str(uuid4())})
+    missing = client.post(
+        "/api/experiments/move-runs",
+        json={"reason": "Correction", "moves": moves},
+        headers={"Idempotency-Key": str(uuid4())},
+    )
     assert missing.status_code == 428, missing.text
     counts = _counts(engine)
     rejected, _ = _move_request(client, moves)
@@ -1259,8 +1407,9 @@ def test_move_preconditions_rollback_privacy_and_live_replay(planning):
     assert conflict.status_code == 409
     assert conflict.json()["detail"]["code"] == "run_home_changed"
     _planning_role(engine, actor, "viewer")
-    denied = client.post("/api/experiments/move-runs", json=body,
-                         headers={"Idempotency-Key": "move-live-replay"})
+    denied = client.post(
+        "/api/experiments/move-runs", json=body, headers={"Idempotency-Key": "move-live-replay"}
+    )
     assert denied.status_code == 403
     hidden = [{**moves[0], "experiment_id": str(uuid4())}]
     response, _ = _move_request(client, hidden, revisions={source: "1"})
@@ -1269,8 +1418,9 @@ def test_move_preconditions_rollback_privacy_and_live_replay(planning):
     with Session(engine) as db:
         db.delete(db.get(Experiment, source))
         db.commit()
-    gone = client.post("/api/experiments/move-runs", json=body,
-                       headers={"Idempotency-Key": "move-live-replay"})
+    gone = client.post(
+        "/api/experiments/move-runs", json=body, headers={"Idempotency-Key": "move-live-replay"}
+    )
     assert gone.status_code == 404
 
 
@@ -1281,12 +1431,18 @@ def test_move_reference_removal_requires_acknowledgment_and_retains_evidence(pla
     destination = _create(client, key=str(uuid4())).json()["result"]["id"]
     run = _execution_rows(engine, experiment_id=source)[0]
     etag = client.get(f"/api/experiments/{destination}").headers["ETag"]
-    reference = client.post(f"/api/experiments/{destination}/reference-runs",
-                            json={"run_id": run, "label": "Comparator", "position": 1},
-                            headers={"Idempotency-Key": str(uuid4()), "If-Match": etag})
+    reference = client.post(
+        f"/api/experiments/{destination}/reference-runs",
+        json={"run_id": run, "label": "Comparator", "position": 1},
+        headers={"Idempotency-Key": str(uuid4()), "If-Match": etag},
+    )
     assert reference.status_code == 200, reference.text
-    move = {"run_id": run, "expected_home_experiment_id": source,
-            "experiment_id": destination, "unit": {"sample_role": "blank"}}
+    move = {
+        "run_id": run,
+        "expected_home_experiment_id": source,
+        "experiment_id": destination,
+        "unit": {"sample_role": "blank"},
+    }
     rejected, _ = _move_request(client, [move])
     assert rejected.status_code == 409
     assert rejected.json()["detail"]["code"] == "reference_removal_required"
@@ -1302,7 +1458,9 @@ def test_move_reference_removal_requires_acknowledgment_and_retains_evidence(pla
     assert detail["status"] == "active" and detail["started_at"] is not None
 
 
-def test_disabled_planning_refuses_new_commands_and_receipt_replay_but_keeps_reads(planning, monkeypatch):
+def test_disabled_planning_refuses_new_commands_and_receipt_replay_but_keeps_reads(
+    planning, monkeypatch
+):
     client, engine, _ = planning
     created = _create(client)
     assert created.status_code == 201, created.text
@@ -1321,15 +1479,40 @@ def test_duplicate_selected_planned_values_pin_fresh_versions_without_execution_
 
     client, engine, _ = planning
     source, factors, units = _design_seed(client)
-    assigned = _design_edit(client, source, "conditions", {"assignments": [
-        {"unit_id": units[0]["id"], "factor_id": factors[0]["id"], "kind": "planned", "value_numeric": "7.20"},
-        {"unit_id": units[0]["id"], "factor_id": factors[0]["id"], "kind": "recorded", "value_numeric": "7.10", "provenance": "Logbook"},
-    ]})
+    assigned = _design_edit(
+        client,
+        source,
+        "conditions",
+        {
+            "assignments": [
+                {
+                    "unit_id": units[0]["id"],
+                    "factor_id": factors[0]["id"],
+                    "kind": "planned",
+                    "value_numeric": "7.20",
+                },
+                {
+                    "unit_id": units[0]["id"],
+                    "factor_id": factors[0]["id"],
+                    "kind": "recorded",
+                    "value_numeric": "7.10",
+                    "provenance": "Logbook",
+                },
+            ]
+        },
+    )
     assert assigned.status_code == 200, assigned.text
-    renamed = _design_edit(client, source, "factors", {"factors": [{"id": factors[0]["id"], "name": "Current pH name"}]})
+    renamed = _design_edit(
+        client,
+        source,
+        "factors",
+        {"factors": [{"id": factors[0]["id"], "name": "Current pH name"}]},
+    )
     assert renamed.status_code == 200, renamed.text
     run_id = _execution_rows(engine)[0]
-    bound = _binding_command(client, source, {"bindings": [{"run_id": run_id, "unit_id": units[0]["id"]}]})
+    bound = _binding_command(
+        client, source, {"bindings": [{"run_id": run_id, "unit_id": units[0]["id"]}]}
+    )
     assert bound.status_code == 200, bound.text
     body = {"name": "Follow-up", "unit_ids": [units[0]["id"]]}
     etag = client.get(f"/api/experiments/{source}").headers["ETag"]
@@ -1346,12 +1529,21 @@ def test_duplicate_selected_planned_values_pin_fresh_versions_without_execution_
     assert len(copied) == 1 and copied[0]["id"] != units[0]["id"]
     assert copied[0]["label"] == "Control" and copied[0]["placement"] == "A1"
     with Session(engine) as db:
-        conditions = db.query(ConditionAssignment).filter(ConditionAssignment.experiment_id == destination).all()
+        conditions = (
+            db.query(ConditionAssignment)
+            .filter(ConditionAssignment.experiment_id == destination)
+            .all()
+        )
         assert len(conditions) == 1 and conditions[0].kind == "planned"
         assert str(conditions[0].value_numeric) == "7.20"
         pinned = db.get(FactorDefinitionVersion, conditions[0].factor_version_id)
         assert pinned.name == "pH"
-        latest = db.query(FactorDefinitionVersion).filter(FactorDefinitionVersion.factor_id == pinned.factor_id).order_by(FactorDefinitionVersion.version.desc()).first()
+        latest = (
+            db.query(FactorDefinitionVersion)
+            .filter(FactorDefinitionVersion.factor_id == pinned.factor_id)
+            .order_by(FactorDefinitionVersion.version.desc())
+            .first()
+        )
         assert latest.name == "Current pH name" and latest.id != pinned.id
         assert str(pinned.factor_id) not in {row["id"] for row in factors}
         assert str(db.get(Run, run_id).experiment_id) == source
@@ -1365,9 +1557,14 @@ def test_duplicate_references_are_explicit_and_source_selection_is_scoped(planni
     client, engine, _ = planning
     source, _, units = _design_seed(client)
     run = _execution_rows(engine)[0]
-    reference = client.post(f"/api/experiments/{source}/reference-runs",
+    reference = client.post(
+        f"/api/experiments/{source}/reference-runs",
         json={"run_id": run, "label": "Baseline", "position": 1},
-        headers={"Idempotency-Key": str(uuid4()), "If-Match": client.get(f"/api/experiments/{source}").headers["ETag"]})
+        headers={
+            "Idempotency-Key": str(uuid4()),
+            "If-Match": client.get(f"/api/experiments/{source}").headers["ETag"],
+        },
+    )
     assert reference.status_code == 200, reference.text
     for copy in (False, True):
         created = _duplicate_command(client, source, {"name": "Follow-up", "copy_references": copy})
@@ -1381,9 +1578,16 @@ def test_duplicate_references_are_explicit_and_source_selection_is_scoped(planni
     assert hidden.status_code == 404
     stale = _duplicate_command(client, source, {"name": "Stale"}, etag='"experiment:stale:0"')
     assert stale.status_code == 412
-    retired = _design_edit(client, source, "design-units", {"units": [{"id": units[0]["id"], "retire": True}]})
+    retired = _design_edit(
+        client, source, "design-units", {"units": [{"id": units[0]["id"], "retire": True}]}
+    )
     assert retired.status_code == 200
-    assert _duplicate_command(client, source, {"name": "Retired", "unit_ids": [units[0]["id"]]}).status_code == 409
+    assert (
+        _duplicate_command(
+            client, source, {"name": "Retired", "unit_ids": [units[0]["id"]]}
+        ).status_code
+        == 409
+    )
 
 
 def test_duplicate_legacy_selection_requires_explicit_type_and_sample_roles(planning):
@@ -1393,9 +1597,18 @@ def test_duplicate_legacy_selection_requires_explicit_type_and_sample_roles(plan
     identifiers = [uuid4() for _ in range(501)]
     with Session(engine) as db:
         db.get(Experiment, source).experiment_type = "unknown"
-        db.add_all([ExperimentDesignUnit(id=identifier, workspace_id=DEVELOPMENT_SANDBOX_ID,
-                    experiment_id=source, position=index + 1, sample_role="unclassified")
-                    for index, identifier in enumerate(identifiers)])
+        db.add_all(
+            [
+                ExperimentDesignUnit(
+                    id=identifier,
+                    workspace_id=DEVELOPMENT_SANDBOX_ID,
+                    experiment_id=source,
+                    position=index + 1,
+                    sample_role="unclassified",
+                )
+                for index, identifier in enumerate(identifiers)
+            ]
+        )
         db.commit()
     missing_type = _duplicate_command(client, source, {"name": "Follow-up"})
     assert missing_type.status_code == 422, missing_type.text
@@ -1403,9 +1616,23 @@ def test_duplicate_legacy_selection_requires_explicit_type_and_sample_roles(plan
     assert whole.status_code == 409, whole.text
     body = {"name": "Follow-up", "experiment_type": "other", "unit_ids": [str(identifiers[0])]}
     assert _duplicate_command(client, source, body).status_code == 422
-    classified = _duplicate_command(client, source, {**body, "sample_role_overrides": {str(identifiers[0]): "control"}})
+    classified = _duplicate_command(
+        client, source, {**body, "sample_role_overrides": {str(identifiers[0]): "control"}}
+    )
     assert classified.status_code == 201, classified.text
-    copied = client.get(f'/api/experiments/{classified.json()["result"]["id"]}/design-units').json()["units"]
+    copied = client.get(
+        f"/api/experiments/{classified.json()['result']['id']}/design-units"
+    ).json()["units"]
     assert len(copied) == 1 and copied[0]["sample_role"] == "control"
-    assert _duplicate_command(client, source, {**body, "sample_role_overrides": {str(identifiers[1]): "control"}}).status_code == 422
-    assert _duplicate_command(client, source, {**body, "sample_role_overrides": {str(uuid4()): "control"}}).status_code == 404
+    assert (
+        _duplicate_command(
+            client, source, {**body, "sample_role_overrides": {str(identifiers[1]): "control"}}
+        ).status_code
+        == 422
+    )
+    assert (
+        _duplicate_command(
+            client, source, {**body, "sample_role_overrides": {str(uuid4()): "control"}}
+        ).status_code
+        == 404
+    )

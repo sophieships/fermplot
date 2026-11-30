@@ -38,9 +38,7 @@ def _applied_mark_invalid(client, monkeypatch, tmp_path) -> tuple[dict, str, str
 def test_two_concurrent_reversals_with_different_keys_reverse_the_action_once(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    headers, source_id, run_id, action_id = _applied_mark_invalid(
-        client, monkeypatch, tmp_path
-    )
+    headers, source_id, run_id, action_id = _applied_mark_invalid(client, monkeypatch, tmp_path)
 
     def reverse():
         return client.post(

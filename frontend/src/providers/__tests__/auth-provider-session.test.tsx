@@ -1,24 +1,28 @@
-import { createTestQueryClient } from '@/__tests__/query-client';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { navigation } from '@/__tests__/navigation-mock';
+import { createTestQueryClient } from '@/__tests__/query-client';
+import { withTabStorage } from '@/__tests__/session-storage';
+import { toast } from '@/__tests__/toast-mock';
 import { apiClient } from '@/lib/api/client';
 import { authAPI } from '@/lib/api/endpoints/auth';
 import { APIError } from '@/lib/api/errors';
 import type { Principal } from '@/lib/validation/auth.schema';
 import { AuthProvider, useCurrentUser } from '../auth-provider';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { navigation } from '@/__tests__/navigation-mock';
-import { withTabStorage } from '@/__tests__/session-storage';
-import { toast } from '@/__tests__/toast-mock';
 
-vi.mock('@/lib/api/endpoints/auth', () => ({
-  authAPI: {
-    me: vi.fn(),
-    logout: vi.fn(),
-  },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/auth')>);
+vi.mock(
+  '@/lib/api/endpoints/auth',
+  () =>
+    ({
+      authAPI: {
+        me: vi.fn(),
+        logout: vi.fn(),
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/auth')>
+);
 
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
@@ -173,7 +177,8 @@ describe('AuthProvider sessions', () => {
       await screen.findByText('signed in as Ada');
       expect(apiClient.getActiveWorkspace()).toBe(workspace.id);
       expect(localStorage.setItem).toHaveBeenCalledWith(
-        `fermplot.workspace.${principal().id}`, workspace.id
+        `fermplot.workspace.${principal().id}`,
+        workspace.id
       );
       await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
       await screen.findByText('anonymous');
@@ -189,17 +194,38 @@ describe('AuthProvider sessions', () => {
   });
 
   it.each([
-    ['a selected demo', { active_workspace: demoWorkspace, context_required: false }, demoWorkspace.id],
-    ['ambiguous owned workspaces', { workspaces: [workspace, demoWorkspace, { ...workspace, id: '00000000-0000-0000-0000-000000000102' }] }, null],
+    [
+      'a selected demo',
+      { active_workspace: demoWorkspace, context_required: false },
+      demoWorkspace.id,
+    ],
+    [
+      'ambiguous owned workspaces',
+      {
+        workspaces: [
+          workspace,
+          demoWorkspace,
+          { ...workspace, id: '00000000-0000-0000-0000-000000000102' },
+        ],
+      },
+      null,
+    ],
     ['no example membership', { example_workspace_id: null }, null],
     ['a demo session', { demo: true }, null],
-    ['a non-admin membership', { workspaces: [demoWorkspace, { ...workspace, role: 'viewer' }] }, null],
-  ] satisfies [string, Partial<Principal>, string | null][])('preserves %s', async (_label, overrides, expected) => {
-    vi.mocked(authAPI.me).mockResolvedValue({ ...firstRunPrincipal(), ...overrides });
-    renderProvider();
-    await screen.findByText('signed in as Ada');
-    expect(apiClient.getActiveWorkspace()).toBe(expected);
-  });
+    [
+      'a non-admin membership',
+      { workspaces: [demoWorkspace, { ...workspace, role: 'viewer' }] },
+      null,
+    ],
+  ] satisfies [string, Partial<Principal>, string | null][])(
+    'preserves %s',
+    async (_label, overrides, expected) => {
+      vi.mocked(authAPI.me).mockResolvedValue({ ...firstRunPrincipal(), ...overrides });
+      renderProvider();
+      await screen.findByText('signed in as Ada');
+      expect(apiClient.getActiveWorkspace()).toBe(expected);
+    }
+  );
 
   it('signs out: logout, cache cleared, workspace forgotten, /login', async () => {
     vi.mocked(authAPI.me).mockResolvedValue(principal());

@@ -34,9 +34,7 @@ _INSERT_CREDENTIAL = (
 def _user(engine):
     with engine.begin() as connection:
         return connection.execute(
-            text(
-                "INSERT INTO users (email, display_name) VALUES (:email, 'Revoked') RETURNING id"
-            ),
+            text("INSERT INTO users (email, display_name) VALUES (:email, 'Revoked') RETURNING id"),
             {"email": f"{uuid4().hex}@example.com"},
         ).scalar_one()
 

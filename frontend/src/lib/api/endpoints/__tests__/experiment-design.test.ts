@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
-import { jsonResponse as json } from '@/__tests__/json-response';
+
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { jsonResponse as json } from '@/__tests__/json-response';
 import { readConditionMatrix } from '@/features/experiments/hooks/use-design-pages';
 import { readDestinationContext } from '@/features/upload/hooks/use-destination-context';
 import { experimentDesignAPI } from '../experiment-design';
@@ -130,11 +131,12 @@ const receipt = {
 };
 
 describe('design reads behind a compressing proxy', () => {
-  const mockFetch = global.fetch as ReturnType<typeof vi.fn>;
+  const mockFetch = vi.mocked(global.fetch);
 
   beforeEach(() => {
     mockFetch.mockReset();
-    mockFetch.mockImplementation(async (url: string) => {
+    mockFetch.mockImplementation(async (input) => {
+      const url = String(input);
       if (url.includes('/factors')) return json(factorPage, { headers: { ETag: weakEtag } });
       if (url.includes('/design-units')) return json(unitPage, { headers: { ETag: weakEtag } });
       if (url.includes('/conditions')) return json(conditionPage, { headers: { ETag: weakEtag } });

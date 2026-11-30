@@ -129,8 +129,7 @@ def units_share_dimension(left: Unit, right: Unit) -> bool:
 
 def _chain_identity(unit: Unit) -> str:
     steps = [
-        f"{step.symbol}[{step.conversion_factor_exact},"
-        f"{step.conversion_offset_exact or '0'}]"
+        f"{step.symbol}[{step.conversion_factor_exact},{step.conversion_offset_exact or '0'}]"
         for step in _lineage_to_root(unit)[:-1]
     ]
     return ">".join([*steps, conversion_root(unit).symbol])

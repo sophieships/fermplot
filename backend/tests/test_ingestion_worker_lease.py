@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.core.digests import sha256_hex
 from app.core.state_machine import MoveRefused
+from app.db.database import SessionLocal
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import (
     DataSource,
@@ -26,7 +27,7 @@ from app.models.domain import (
     UploadedFile,
 )
 from app.services.attempt_lease import LeaseLostError
-from app.services.ingestion_pipeline import IngestionPipeline
+from app.services.ingestion_pipeline import CodedIngestionInputError, IngestionPipeline
 from app.workers.ingestion import IngestionWorker, enqueue_ingestion_job
 from tests.upload_fixtures import backdate_ingestion_job
 
@@ -44,11 +45,7 @@ _UNRENEWED_LEASE_SECONDS = 600
 
 
 def _write_timeseries(path: Path) -> None:
-    path.write_text(
-        "Time (h),Glucose (g/L),OD 600\n"
-        "0,13.0,0.10\n"
-        "2,15.0,0.25\n"
-    )
+    path.write_text("Time (h),Glucose (g/L),OD 600\n0,13.0,0.10\n2,15.0,0.25\n")
 
 
 def _add_timeseries_source(db: Session, file_path: Path, label: str) -> tuple[UUID, UUID]:
@@ -487,6 +484,42 @@ def test_a_stale_attempt_records_its_failure_before_the_successor_publishes(
         engine.dispose()
 
 
+def test_an_attempt_with_an_expired_lease_can_record_a_terminal_upload_failure(
+    guarded_database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    csv_path = tmp_path / "expired-failure.csv"
+    _write_timeseries(csv_path)
+    database_url = guarded_database.database_url
+    _, source_id, job_id = _enqueue_timeseries_job(database_url, csv_path, "expired-failure")
+    attempt = _AttemptAtBarrier(
+        database_url,
+        "failing-worker",
+        lease_seconds=_UNRENEWED_LEASE_SECONDS,
+        fail_with=CodedIngestionInputError("Missing block", code="layout_block_absent"),
+    )
+    attempt.wrap("_step_intake", monkeypatch)
+    with SessionLocal() as db:
+        attempt.start()
+        try:
+            backdate_ingestion_job(db.get_bind(), job_id, "lease_expires_at")
+        finally:
+            attempt.release()
+
+        source = db.get(DataSource, source_id)
+        upload = db.get(UploadedFile, source.uploaded_file_id)
+        assert upload.status == "failed"
+        assert upload.upload_metadata["ingestion_error_code"] == "layout_block_absent"
+        assert upload.upload_metadata["ingestion_error"] == (
+            "The file lacks a block its layout profile declares."
+        )
+        job = db.get(IngestionJob, job_id)
+        assert job.status == "dead_letter"
+        assert job.lease_owner is None
+        assert job.lease_token is None
+        assert job.lease_expires_at is None
+        assert job.heartbeat_at is None
+
+
 def test_publication_fails_fast_when_another_session_holds_the_job_row(
     guarded_database,
     tmp_path: Path,
@@ -744,10 +777,18 @@ def test_a_claimed_and_an_inline_attempt_record_the_release_that_ran_them(
         def run_inline(label: str) -> IngestionJob:
             with Session(engine) as db:
                 run_id, source_id = _add_timeseries_source(db, inline_path, label)
-                job_id = IngestionPipeline(db).run(
-                    file_path=str(inline_path), data_source_id=str(source_id), run_id=str(run_id),
-                    timezone="UTC", actor="release-test", workspace_id=LEGACY_QUARANTINE_ID,
-                ).id
+                job_id = (
+                    IngestionPipeline(db)
+                    .run(
+                        file_path=str(inline_path),
+                        data_source_id=str(source_id),
+                        run_id=str(run_id),
+                        timezone="UTC",
+                        actor="release-test",
+                        workspace_id=LEGACY_QUARANTINE_ID,
+                    )
+                    .id
+                )
                 db.commit()
             return _job_row(engine, job_id)
 

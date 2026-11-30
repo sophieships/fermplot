@@ -1,16 +1,17 @@
 """Closed metadata-only choices for explicit response input bindings."""
 
 from datetime import datetime
-from typing import Literal
+from typing import Literal, Self
 from uuid import UUID
 
 from pydantic import Field, model_validator
 
 from app.core.listing import OffsetPage
+from app.core.measurement_category import MeasurementCategoryType
+from app.core.run_event_limits import EVENT_TYPE_MAX
 from app.core.run_status import RunStatusValue
 from app.schemas.catalogue_readiness import RateApproval, RateUnitPin
 from app.schemas.common import ClosedStrict, FiniteFloat, Revision
-from app.core.measurement_category import MeasurementCategoryType
 from app.schemas.series import NativeOrigin
 
 
@@ -22,7 +23,7 @@ class DiscoverySelection(ClosedStrict):
     offset: int = Field(0, ge=0)
 
     @model_validator(mode="after")
-    def validate_selected_ids(self):
+    def validate_selected_ids(self) -> Self:
         """Reject duplicate identities and paging an explicit selection."""
         if self.ids is not None:
             if len(self.ids) != len(set(self.ids)):
@@ -104,7 +105,7 @@ class ResponseEvent(ClosedStrict):
     """Recorded event identity and timestamp, including explicitly untimed events."""
 
     id: UUID
-    event_type: str = Field(max_length=50)
+    event_type: str = Field(max_length=EVENT_TYPE_MAX)
     event_ts_utc: datetime | None
     time_source: str = Field(max_length=20)
 

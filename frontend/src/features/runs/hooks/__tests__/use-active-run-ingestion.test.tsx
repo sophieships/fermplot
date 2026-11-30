@@ -1,12 +1,18 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { APIError } from '@/lib/api/errors';
-import { useActiveRunIngestion } from '../use-active-run-ingestion';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { testQueryWrapper } from '@/__tests__/query-client';
+import { APIError } from '@/lib/api/errors';
+import { useActiveRunIngestion } from '../use-active-run-ingestion';
 
 const mocks = vi.hoisted(() => ({ listForRun: vi.fn() }));
-vi.mock('@/lib/api/endpoints/ingestions', () => ({ ingestionsAPI: { listForRun: mocks.listForRun } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/ingestions')>);
+vi.mock(
+  '@/lib/api/endpoints/ingestions',
+  () =>
+    ({ ingestionsAPI: { listForRun: mocks.listForRun } }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/ingestions')
+    >
+);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'user:workspace-a' }),
 }));
@@ -53,7 +59,10 @@ describe('useActiveRunIngestion', () => {
     await advance();
     expect(mocks.listForRun).toHaveBeenCalledTimes(11);
 
-    mocks.listForRun.mockResolvedValue({ run_id: RUN_ID, jobs: [{ id: 'job-1', status: 'completed' }] });
+    mocks.listForRun.mockResolvedValue({
+      run_id: RUN_ID,
+      jobs: [{ id: 'job-1', status: 'completed' }],
+    });
     act(() => result.current.recheck());
     await waitFor(() => expect(result.current.job).toBeNull());
     expect(result.current.unreadable).toBe(false);

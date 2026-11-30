@@ -6,6 +6,7 @@ from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Requ
 from pydantic import TypeAdapter
 from sqlalchemy.orm import Session
 
+from app.api.admission import PreparationSlot, admitted_preparation
 from app.api.command_routes import (
     no_store_route,
     run_prepared_command,
@@ -18,22 +19,21 @@ from app.core.authorization import (
     require_workspace_technician,
     require_workspace_viewer,
 )
-from app.api.admission import PreparationSlot, admitted_preparation
 from app.core.commands import (
     assert_record_revision,
+    optional_idempotency_key,
     require_idempotency_key,
-    versioned_etag,
 )
 from app.core.delegated_credentials import assert_inline_preparation
-from app.kernel.wire import NO_STORE
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
+from app.kernel.wire import NO_STORE, versioned_etag
 from app.models.domain import Artifact, ArtifactVersion
 from app.schemas.artifacts import (
+    ARTIFACT_PAGE_MAX,
     ArtifactCreate,
-    ArtifactKindName,
-    ArtifactSpec,
     ArtifactDetail,
+    ArtifactKindName,
     ArtifactKindRead,
     ArtifactKindsRead,
     ArtifactMaterializationRead,
@@ -42,23 +42,16 @@ from app.schemas.artifacts import (
     ArtifactPreviewRequest,
     ArtifactReceiptRead,
     ArtifactRefresh,
-    ArtifactRequestPage,
-    ArtifactRequestRead,
+    ArtifactResultRead,
+    ArtifactSpec,
     ArtifactVersionCreate,
     ArtifactVersionPage,
-    ArtifactResultRead,
-    ARTIFACT_PAGE_MAX,
     DataState,
 )
 from app.schemas.auth import Principal
 from app.services import artifacts as service
 from app.services.artifact_kinds import kind_catalogue, supports_async_preparation
-from app.services.artifact_requests import (
-    cancel_request,
-    enqueue_request,
-    read_request,
-    read_requests,
-)
+from app.services.artifact_requests import enqueue_request
 from app.services.command_receipts import (
     CommandContext,
     CommandOutcome,
@@ -68,9 +61,7 @@ from app.services.command_receipts import (
 _SPECS = TypeAdapter(ArtifactSpec)
 
 
-router = APIRouter(
-    route_class=no_store_route("invalid_artifact_request")
-)
+router = APIRouter(route_class=no_store_route("invalid_artifact_request"))
 
 
 def _receipt(
@@ -81,9 +72,7 @@ def _receipt(
     )
 
 
-def _assert_preparation_admitted(
-    actor: Principal, spec: ArtifactSpec, preparation: str
-) -> None:
+def _assert_preparation_admitted(actor: Principal, spec: ArtifactSpec, preparation: str) -> None:
     """Refuse a durable request this kind or this credential cannot carry to publication.
 
     Raises:
@@ -104,7 +93,7 @@ def _assert_preparation_admitted(
     dependencies=[Depends(require_auth)],
 )
 @limiter.limit(DATA_LIMIT)
-def get_artifact_kinds(request: Request):
+def get_artifact_kinds(request: Request) -> ArtifactKindsRead:
     """Describe the immutable code-owned artifact kinds this build implements."""
     return ArtifactKindsRead(kinds=[ArtifactKindRead(**entry) for entry in kind_catalogue()])
 
@@ -121,7 +110,7 @@ def post_artifact_preview(
     body: ArtifactPreviewRequest = Body(),
     actor: Principal = Depends(require_workspace_viewer),
     slot: PreparationSlot = Depends(admitted_preparation),
-):
+) -> ArtifactPreviewRead:
     """Prepare bounded ephemeral evidence for an unsaved definition, writing no domain row."""
     prepared = service.prepare(actor, body.spec)
     slot.release()
@@ -154,7 +143,7 @@ def get_artifacts(
     freshness: DataState | None = Query(None),
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> ArtifactPage:
     """List this workspace's artifacts newest first behind a stable scoped cursor.
 
     ``state`` and ``kind`` narrow the query itself. ``freshness`` narrows on the computed
@@ -177,6 +166,7 @@ def get_artifacts(
     response_model=ArtifactReceiptRead,
     operation_id="create_artifact",
     status_code=201,
+    responses={202: {"description": "Queued for preparation", "model": ArtifactReceiptRead}},
     dependencies=[Depends(require_workspace_technician)],
 )
 @limiter.limit(DATA_LIMIT)
@@ -188,7 +178,7 @@ def post_artifact(
     db: Session = Depends(get_db),
     idempotency_key: str = Depends(require_idempotency_key),
     slot: PreparationSlot = Depends(admitted_preparation),
-):
+) -> ArtifactReceiptRead:
     """Create a draft artifact, its first definition and its first saved evidence."""
     _assert_preparation_admitted(actor, body.spec, body.preparation)
     command = CommandRequest(
@@ -211,16 +201,18 @@ def post_artifact(
         )
         return _receipt(response, outcome)
     outcome = run_prepared_command(
-        request, db, actor, command, slot,
+        request,
+        db,
+        actor,
+        command,
+        slot,
         prepare=lambda: service.prepare(actor, body.spec),
         handler=lambda context, prepared: service.create_artifact(db, context, body.spec, prepared),
         check_visibility=lambda: None,
         capability="artifacts",
         minimum_role="technician",
     )
-    return _receipt(
-        response, outcome, location=f"/api/artifacts/{outcome.receipt.result_id}"
-    )
+    return _receipt(response, outcome, location=f"/api/artifacts/{outcome.receipt.result_id}")
 
 
 @router.get(
@@ -236,7 +228,7 @@ def get_artifact(
     artifact_id: UUID,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> ArtifactDetail:
     """Read one artifact with its head definition and head evidence resolved."""
     detail = service.read_artifact(db, actor, artifact_id)
     response.headers["ETag"] = versioned_etag(
@@ -259,7 +251,7 @@ def get_artifact_versions(
     cursor: str | None = Query(None, max_length=512),
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> ArtifactVersionPage:
     """List one artifact's immutable definitions newest first."""
     return service.read_versions(db, actor, artifact_id, limit=limit, cursor=cursor)
 
@@ -326,7 +318,7 @@ def post_artifact_version(
     idempotency_key: str = Depends(require_idempotency_key),
     if_match: str | None = Header(None, alias="If-Match"),
     slot: PreparationSlot = Depends(admitted_preparation),
-):
+) -> ArtifactReceiptRead:
     """Publish a new definition; every earlier payload, hash and pin stays exactly as it was."""
     _assert_preparation_admitted(actor, body.spec, body.preparation)
     artifact = _editable(db, active_workspace(actor).id, artifact_id)
@@ -362,7 +354,11 @@ def post_artifact_version(
         )
         return _receipt(response, outcome)
     outcome = run_prepared_command(
-        request, db, actor, command, slot,
+        request,
+        db,
+        actor,
+        command,
+        slot,
         prepare=lambda: service.prepare(actor, body.spec),
         handler=lambda context, prepared: service.add_version(
             db, context, _commanded(db, context, artifact_id, if_match), body.spec, prepared
@@ -391,7 +387,7 @@ def post_artifact_refresh(
     idempotency_key: str = Depends(require_idempotency_key),
     if_match: str | None = Header(None, alias="If-Match"),
     slot: PreparationSlot = Depends(admitted_preparation),
-):
+) -> ArtifactReceiptRead:
     """Re-materialize the head definition against current inputs, or refuse the whole command."""
     artifact = _editable(db, active_workspace(actor).id, artifact_id)
     if artifact.head_version_id is None:
@@ -430,7 +426,11 @@ def post_artifact_refresh(
         )
         return _receipt(response, outcome)
     outcome = run_prepared_command(
-        request, db, actor, command, slot,
+        request,
+        db,
+        actor,
+        command,
+        slot,
         prepare=lambda: service.prepare(actor, spec),
         handler=lambda context, prepared: service.refresh_artifact(
             db,
@@ -464,9 +464,9 @@ def post_artifact_archive(
     artifact_id: UUID,
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-    idempotency_key: str = Depends(require_idempotency_key),
+    idempotency_key: str | None = Depends(optional_idempotency_key),
     if_match: str | None = Header(None, alias="If-Match"),
-):
+) -> ArtifactReceiptRead:
     """Archive the identity; every version, payload and pin is preserved unchanged."""
     command = CommandRequest(
         operation="artifacts.archive",
@@ -506,80 +506,6 @@ def get_artifact_materialization(
     materialization_id: UUID,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> ArtifactMaterializationRead:
     """Read exact saved evidence after its complete owning chain is authorized."""
     return service.read_materialization(db, actor, materialization_id)
-
-
-@router.get(
-    "/artifact-materialization-requests",
-    response_model=ArtifactRequestPage,
-    operation_id="list_artifact_materialization_requests",
-    dependencies=[Depends(require_workspace_viewer)],
-)
-@limiter.limit(DATA_LIMIT)
-def get_artifact_requests(
-    request: Request,
-    artifact_id: UUID | None = Query(None),
-    state: str | None = Query(None, pattern="^(queued|running|succeeded|failed|cancelled)$"),
-    limit: int = Query(25, ge=1, le=ARTIFACT_PAGE_MAX),
-    cursor: str | None = Query(None, max_length=512),
-    actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_db),
-):
-    """Rediscover this workspace's durable materialization requests newest first."""
-    return read_requests(
-        db, actor, artifact_id=artifact_id, state=state, limit=limit, cursor=cursor
-    )
-
-
-@router.get(
-    "/artifact-materialization-requests/{request_id}",
-    response_model=ArtifactRequestRead,
-    operation_id="get_artifact_materialization_request",
-    dependencies=[Depends(require_workspace_viewer)],
-)
-@limiter.limit(DATA_LIMIT)
-def get_artifact_request(
-    request: Request,
-    request_id: UUID,
-    actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_db),
-):
-    """Read one durable materialization request and its terminal outcome."""
-    return read_request(db, actor, request_id)
-
-
-@router.post(
-    "/artifact-materialization-requests/{request_id}/cancel",
-    response_model=ArtifactReceiptRead,
-    operation_id="cancel_artifact_materialization_request",
-    dependencies=[Depends(require_workspace_technician)],
-)
-@limiter.limit(DATA_LIMIT)
-def post_artifact_request_cancel(
-    request: Request,
-    response: Response,
-    request_id: UUID,
-    actor: Principal = Depends(require_workspace_technician),
-    db: Session = Depends(get_db),
-    idempotency_key: str = Depends(require_idempotency_key),
-):
-    """Request cancellation; a running attempt publishes nothing once it is cancelled."""
-    command = CommandRequest(
-        operation="artifacts.cancel_materialization",
-        idempotency_key=idempotency_key,
-        path={"request_id": str(request_id)},
-        body={},
-    )
-    outcome = run_scoped_command(
-        request,
-        db,
-        actor,
-        command,
-        handler=lambda context: cancel_request(db, context, request_id),
-        check_visibility=lambda: read_request(db, actor, request_id),
-        capability="artifacts",
-        minimum_role="technician",
-    )
-    return _receipt(response, outcome)

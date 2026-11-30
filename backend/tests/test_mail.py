@@ -77,7 +77,7 @@ def _install_fake_boto3(monkeypatch: pytest.MonkeyPatch, *, fail: bool = False) 
             return {"MessageId": "abc"}
 
     fake = types.ModuleType("boto3")
-    fake.client = lambda service, region_name=None: (  # type: ignore[attr-defined]
+    fake.client = lambda service, region_name=None, *, config=None: (  # type: ignore[attr-defined]
         calls.append({"_service": service, "_region": region_name}) or _Client()
     )
     monkeypatch.setitem(sys.modules, "boto3", fake)

@@ -131,15 +131,16 @@ describe('source profile detail', () => {
 
     expect(await screen.findByRole('heading', { name: 'Bioreactor export' })).toBeInTheDocument();
     const [, second, first] = screen.getAllByRole('row');
-    expect(within(second).getAllByRole('cell').map((cell) => cell.textContent)).toEqual([
-      '2',
-      'Proposed',
-      '0',
-      expect.stringContaining('Sam Tech'),
-      '',
-      '',
-    ]);
-    expect(within(first).getAllByRole('cell').map((cell) => cell.textContent)).toEqual([
+    expect(
+      within(second)
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent)
+    ).toEqual(['2', 'Proposed', '0', expect.stringContaining('Sam Tech'), '', '']);
+    expect(
+      within(first)
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent)
+    ).toEqual([
       '1',
       'Approved',
       '7',

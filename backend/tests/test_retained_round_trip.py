@@ -20,8 +20,8 @@ from app.schemas.retained_storage_configuration import RestoreBindingPlan
 from app.services.retained_backup import RetainedBackupError
 from app.services.retained_restore import RetainedRestoreError
 from app.services.retained_storage_operations import document_digest
-from tests.upload_fixtures import PLAIN_CSV, _stage, _upload_capacity
 from tests.unit_resolution_support import prepare_ingest_env
+from tests.upload_fixtures import PLAIN_CSV, _stage, _upload_capacity
 
 pytestmark = pytest.mark.integration
 

@@ -8,6 +8,7 @@ from urllib.parse import unquote, urlsplit, urlunsplit
 
 import psycopg
 from psycopg import sql
+from psycopg.rows import TupleRow
 
 
 @dataclass(frozen=True)
@@ -107,7 +108,7 @@ def _to_psycopg_dsn(dsn: str) -> str:
     return urlunsplit((scheme, parsed.netloc, parsed.path, parsed.query, parsed.fragment))
 
 
-def _grant_runtime_privileges(cur, config: _RoleConfig) -> None:
+def _grant_runtime_privileges(cur: psycopg.Cursor[TupleRow], config: _RoleConfig) -> None:
     role = sql.Identifier(config.role_name)
     cur.execute(
         sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(
@@ -117,26 +118,24 @@ def _grant_runtime_privileges(cur, config: _RoleConfig) -> None:
     )
     cur.execute(sql.SQL("GRANT USAGE ON SCHEMA public TO {}").format(role))
     cur.execute(
-        sql.SQL(
-            "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {}"
-        ).format(role)
+        sql.SQL("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {}").format(
+            role
+        )
     )
     cur.execute(sql.SQL("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {}").format(role))
     cur.execute(
         sql.SQL(
-            "ALTER DEFAULT PRIVILEGES IN SCHEMA public "
-            "GRANT SELECT, INSERT ON TABLES TO {}"
+            "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT ON TABLES TO {}"
         ).format(role)
     )
     cur.execute(
         sql.SQL(
-            "ALTER DEFAULT PRIVILEGES IN SCHEMA public "
-            "GRANT USAGE, SELECT ON SEQUENCES TO {}"
+            "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO {}"
         ).format(role)
     )
 
 
-def _revoke_audit_mutation_privileges(cur, role_name: str) -> None:
+def _revoke_audit_mutation_privileges(cur: psycopg.Cursor[TupleRow], role_name: str) -> None:
     cur.execute(
         """
         SELECT tablename

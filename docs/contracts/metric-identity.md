@@ -4,7 +4,7 @@ This contract states how fermPlot names a metric, holds its unit and converts va
 between units. It also states how a channel of a source gets its metric mapping, and
 which observations one plotted series holds.
 
-The catalog of metrics and units is platform data. A platform admin changes it through
+The catalog of metrics, units and species is platform data. A platform admin changes it through
 the platform runner, `run_platform_command`. Its rules are in
 `workspace-writer-inventory.md`, "Platform commands".
 
@@ -29,10 +29,9 @@ metric is one row of `measurement_types`.
 - A metric edit leaves `code`, `is_active` and `data_type` unchanged
   (`_PROTECTED_FIELDS`). fermPlot never rewrites an existing code.
 - A metric has one row and no version graph. Each observation records the metric and a
-  metric version (`measurement_type_version`). Normalization records the
-  `current_version` at the time of the write. A manual assay result records the
-  version that its request names, or the current one when the request names none. A
-  later edit changes neither field on the observation.
+  metric version (`measurement_type_version`). Normalization and manual assay writes
+  record the metric's current version at write time. A manual assay request cannot
+  choose the version. A later metric edit changes neither field on the observation.
 
 Reads select observations by metric code (`stored_channel_statement`,
 `services/channel_fetch.py`). That works only because the code is unique in the
@@ -100,9 +99,14 @@ platform admin edits them as any other metric field, with a revision and a new v
 - `volume`: working volume of broth;
 - `cumulative_volume_withdrawn`: broth removed by sampling since the start of the record.
 
-`species` is a lower-case code that matches `^[a-z][a-z0-9_]*$`, at most 50 characters.
-Examples: `glucose`, `ethanol`, `biomass`. fermPlot has no species table, and
-`molar_mass` stays on the metric.
+`species` names a row of the [species catalog](#species-catalog), such as `glucose`,
+`ethanol` or `biomass`. Its lower-case code matches `^[a-z][a-z0-9_]*$` and has at most
+50 characters. A metric with a species can name a different catalog row in `reported_as`.
+For example, a metric for ammonia reported as nitrogen uses `ammonia` and `nitrogen`.
+
+Both fields reference `species.code` with restricted deletion. An unknown code gets
+`422 metric_species_unknown` with the `field` and `species` in its detail. A reporting
+basis without a different species gets `422 metric_reported_as_not_allowed`.
 
 - Database checks keep the pair: each amount kind has a species, and each volume kind
   and a metric with no kind have none.
@@ -122,15 +126,97 @@ assay. The catalog does not rank them. When both have data on one run, a reader 
 needs one of them asks the caller to choose. Example: the growth suggestion answers
 `metric_choice_required` with both metrics (`services/growth_suggestion_read.py`).
 
-The classification takes no part in the unit evidence fingerprint of a metric
-(`unit_evidence_fingerprints`, `services/scientific_catalog.py`). Thus an edit of it
-leaves stored readings eligible. It takes part in `scientific_catalog_fingerprint` and
-in the `catalogue_digest` of a pilot catalog plan. Thus an edit of it makes each plan
-registration and each pinned catalog fingerprint out of date.
+The classification and reporting basis take no part in the unit evidence fingerprint
+of a metric (`unit_evidence_fingerprints`, `services/scientific_catalog.py`). An edit
+leaves existing unit evidence valid. The metric history records both fields.
+They contribute to `scientific_catalog_fingerprint` and the `catalogue_digest` of a pilot
+catalog plan. An edit makes those pins out of date.
 
 `product` is the product mass in the vessel, concentration times volume. It falls when a
 person samples broth. "Cumulative product mass" is one of its alternative names, so a
 header with that name resolves to `product`.
+
+## Species catalog
+
+A species row can describe a compound, an ion, an element or a material with no single
+formula. Any signed-in principal can read `GET /api/species`. A platform admin creates
+a row with `POST /api/species` and edits it with `PATCH /api/species/{species_code}`.
+Its code never changes. The API offers no delete.
+
+- `GET /api/species?name=` finds a row by its code, name or alternative name. Lookup trims
+  the search term and ignores case. For example, `Dextrose` finds `glucose`.
+- The catalog refuses a code or name that belongs to another row. A name clash returns
+  `409 species_name_taken` with the name.
+- `inchikey` and `pubchem_cid` identify a structure record. Each belongs to at most one
+  row (`409 species_inchikey_taken`, `409 species_pubchem_cid_taken`).
+- `used_by_cells` records whether cells use up the ingredient. It accepts `yes`, `no`
+  or `not_known`, which is the default.
+
+A row can have no formula. A write sets or changes `formula` and `formula_kind` together.
+A molecular formula counts atoms in one molecule. A dot can join the water of a hydrate.
+An empirical formula gives atom counts per carbon atom, for example `CH1.8O0.5N0.2`.
+An invalid formula returns `422 species_formula_invalid` with its formula, token,
+position and reason.
+
+- A row with no formula has charge zero (`422 species_charge_without_formula`).
+- `ash_fraction` is the share of dry mass that the formula does not describe. It is
+  at least zero and below one. Only an empirical formula can have it
+  (`422 species_ash_fraction_not_allowed`). For r grams of ash per gram of ash-free
+  mass, store r / (1 + r).
+- A material with no formula can give either or both of `carbon_fraction` and
+  `nitrogen_fraction`, in grams per gram. Each is between zero and one, and their sum
+  is at most one (`422 species_fractions_above_one`).
+- A formula and fractions cannot coexist (`422 species_formula_with_fractions`).
+  `fraction_source` must be present exactly when a fraction is present
+  (`422 species_fraction_source_mismatch`).
+
+### Parts and derived values
+
+`gives` states how many moles of each part one mole of the whole gives. Glucose
+monohydrate gives one glucose and one water. A write that sends `gives` replaces
+the whole list.
+
+- The whole and each part need a formula (`422 species_parts_without_formula`,
+  `422 species_part_without_formula`). A part must name another catalog row
+  (`422 species_part_unknown`, `422 species_part_is_itself`).
+- No part can carry more of any element other than hydrogen and oxygen than the whole
+  contains (`422 species_part_exceeds_ingredient`).
+- A nonempty parts list must account for every element and the total charge.
+  Each part's contribution is its atom count or charge times its moles. fermPlot
+  compares the sums to the whole with relative and absolute tolerances of 1e-9.
+  `422 species_parts_unbalanced` names the whole and the first differing element,
+  or `charge`.
+- An edit to a part's formula or charge checks each species that gives the part.
+  An imbalance reports the species that failed. Removing the formula or making it
+  exceed the whole returns `409 species_formula_in_use` and names the dependent.
+
+The API computes `molar_mass`, `degree_of_reduction` and each part's `grams_per_gram`
+on read. Molar mass comes from the species formula and is null without a formula.
+For an empirical formula, the mass is in grams per carbon mole and includes ash.
+The degree of reduction is null when the formula contains an element with no known
+valence in the composition module.
+
+### Catalog changes and seed
+
+The platform command serializes species writes with other species writes and with the
+seed. An edit records the previous row and its parts in `species_revisions` and
+advances its version. Each API create or edit adds one audit entry with target
+`species`. A no-op edit leaves the version and audit trail alone.
+Writes to species or parts advance the scientific catalog epoch, including seed and
+SQL writes.
+
+The backend seeds the catalog from `backend/app/db/seeds/species.csv` on startup. The
+seed inserts missing species before their parts and before metrics. It preserves edits
+to existing rows. A seed conflict lists each refused code and its reason. The command
+inserts no species or metrics and the backend stops startup.
+A new code reaches a deployed database at startup. An existing code changes through
+a platform admin edit. `record_molar_mass` in the seed file records a reference mass
+and the database stores no copy.
+
+The seed supplies a row for each species a seeded metric names. For example,
+`nitrogen` describes the element N and `dinitrogen` describes the gas N2.
+`amino_acids`, `product` and `viable_cells` have no formula. The `biomass` row gives
+an empirical default, `CH1.8O0.5N0.2`, with an ash fraction of 0.05/1.05.
 
 ## Units and conversion
 
@@ -356,7 +442,7 @@ The assay read APIs return both values and `canonical_status`
 | `canonical_status` | Meaning |
 | --- | --- |
 | `converted` | the canonical value exists |
-| `no_canonical_unit` | the metric has no canonical unit |
+| `canonical_unit_missing` | the result has a number but no canonical value, and the metric has no current canonical unit |
 | `no_value` | the assay result has no number |
 | `unconvertible` | the metric has a canonical unit, and the result has no canonical value |
 
@@ -364,12 +450,12 @@ Only `unconvertible` is a defect, and the overlay excludes only those assay resu
 that reason. A write refuses an incompatible unit. So `unconvertible` marks an assay
 result from before that check, or one whose metric got its canonical unit later.
 
-A run read applies its reasons in this order (`run_assay_ineligibility_reason`,
-`services/scientific_eligibility.py`): no acquisition, no canonical unit
-(`canonical_unit_missing`), another unit evidence reason, then `result_censored`. The
-check for a canonical unit takes the unit that the result stores before the current
-default of the metric. The run page draws each eligible assay result at its canonical
-value. Its series descriptor names the canonical unit.
+A run read checks the acquisition first, then unit eligibility, then censoring
+(`run_assay_ineligibility_reason`, `services/scientific_eligibility.py`).
+It reports `canonical_unit_missing` in place of `unit_evidence_unreviewed` when
+neither the result nor the metric has a canonical unit. Other unit reasons stand.
+The run page draws eligible assay results at their canonical value. The series
+descriptor gives the canonical unit for the axis.
 
 ### Censored assay results
 
@@ -510,7 +596,8 @@ overrides.
   finite values as the source reported them.
 - Where the source unit differs from the canonical unit, these values are the stored
   source values. Otherwise they are the stored values. A reading with no finite value
-  reports `null`.
+  reports `null`. When the units differ and a chunk has no stored source values, the
+  chunk contributes no bounds and its sample values are null.
 - `unit_raw_values` and the `unit_raw` of each sample give the symbol of the resolved
   source unit, or none when the source gave no unit. The text of the file is the
   `unit_symbol_raw` of the mapping.

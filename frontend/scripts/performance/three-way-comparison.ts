@@ -145,13 +145,7 @@ async function runPerformanceTest(versionName: string): Promise<void> {
 }
 
 async function runSimplePuppeteerTest(versionName: string): Promise<void> {
-  const TEST_PAGES = [
-    '/',
-    '/analytics',
-    '/data-library',
-    '/reports',
-    '/upload',
-  ];
+  const TEST_PAGES = ['/', '/analytics', '/data-library', '/reports', '/upload'];
 
   const browser = await puppeteer.launch({
     headless: true,

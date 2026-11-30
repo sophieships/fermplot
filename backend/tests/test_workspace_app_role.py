@@ -5,8 +5,8 @@ from __future__ import annotations
 from uuid import uuid4
 
 import psycopg
-from psycopg import sql
 import pytest
+from psycopg import sql
 
 from app.db.app_role import ensure_app_role
 from tests.migration_fixtures import _psycopg_url
@@ -47,11 +47,5 @@ def test_genuine_app_role_can_mutate_workspace_tables(guarded_database):
         owner_url = _psycopg_url(migration_url)
         with psycopg.connect(owner_url, autocommit=True) as connection:
             with connection.cursor() as cursor:
-                cursor.execute(
-                    sql.SQL("DROP OWNED BY {}").format(sql.Identifier(role_name))
-                )
-                cursor.execute(
-                    sql.SQL("DROP ROLE IF EXISTS {}").format(
-                        sql.Identifier(role_name)
-                    )
-                )
+                cursor.execute(sql.SQL("DROP OWNED BY {}").format(sql.Identifier(role_name)))
+                cursor.execute(sql.SQL("DROP ROLE IF EXISTS {}").format(sql.Identifier(role_name)))

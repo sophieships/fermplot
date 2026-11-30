@@ -1,9 +1,10 @@
 import type { MetricPanelAssayPoint } from '@/components/charts/metric-panel-option';
+import type { RunAssayResult } from '@/lib/api/endpoints/runs';
 import { sampleElapsedHours } from '@/lib/sample-elapsed-hours';
-import { assayPlotKey, seriesClockOriginMs } from '@/lib/series-identity';
+import { assayPlotKey, type SeriesDescriptor, seriesClockOriginMs } from '@/lib/series-identity';
 import { metricNameWithoutUnit } from '@/lib/units';
-import type { ObservationOrigin, SeriesDescriptor } from '@/lib/validation/series.schema';
-import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
+import type { SampleRead } from '@/lib/validation/samples.schema';
+import type { ObservationOrigin } from '@/lib/validation/series.schema';
 
 export interface AssaySeriesPoint extends MetricPanelAssayPoint {
   observationOrigin: ObservationOrigin;
@@ -40,7 +41,7 @@ export interface AssayOverlay {
 }
 
 export function assaySeriesForSnapshot(
-  results: readonly AssayResultRead[],
+  results: readonly RunAssayResult[],
   samples: readonly SampleRead[]
 ): AssayOverlay {
   const groups = new Map<string, AssaySeries>();
@@ -49,7 +50,7 @@ export function assaySeriesForSnapshot(
   const sampleNames = new Map(
     samples.map((sample) => [sample.id, sample.sample_name || sample.sample_code])
   );
-  function exclude(result: AssayResultRead, reason: AssayExclusionReason) {
+  function exclude(result: RunAssayResult, reason: AssayExclusionReason) {
     const key = JSON.stringify([result.metric_code, reason]);
     const entry = excluded.get(key) ?? {
       metricCode: result.metric_code,
@@ -75,10 +76,7 @@ export function assaySeriesForSnapshot(
       exclude(result, 'unconvertible');
       continue;
     }
-    const value =
-      result.canonical_status === 'converted'
-        ? result.canonical_value_numeric
-        : result.value_numeric;
+    const value = result.canonical_value_numeric;
     if (value == null || !Number.isFinite(value)) {
       exclude(result, 'no_numeric_value');
       continue;

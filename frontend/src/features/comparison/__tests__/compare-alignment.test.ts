@@ -6,11 +6,7 @@ import {
   alignmentWindowLabel,
   parseCompareAlignment,
 } from '../lib/compare-alignment';
-import {
-  bandsInDomain,
-  bandsNarrowerThanHalf,
-  cohortEventBands,
-} from '../lib/compare-events';
+import { bandsInDomain, bandsNarrowerThanHalf, cohortEventBands } from '../lib/compare-events';
 
 const RUN_A = 'run-a';
 const RUN_B = 'run-b';

@@ -15,15 +15,21 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 
-from app.core.digests import ASCII_SPACED, Sha256Stream, canonical_bytes, sha256_hex
 from app.core.csv_processor import CSVProcessor
+from app.core.digests import ASCII_SPACED, Sha256Stream, canonical_bytes, sha256_hex
 from app.models.domain import (
-    AssayResult, AuditAction, IngestionJob, MeasurementType, Run, TargetType, Unit,
+    AssayResult,
+    AuditAction,
+    IngestionJob,
+    MeasurementType,
+    Run,
+    TargetType,
+    Unit,
 )
 from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
-from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.metric_revisions import metric_snapshot, stage_metric_revision
+from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.unit_conversion import units_share_dimension
 from app.services.unit_resolution import assay_canonical_value, load_unit_resolver
 
@@ -72,7 +78,11 @@ def unfilled_part(db: Session, plan: CanonicalUnitPlan) -> CanonicalUnitPlan | N
 
 
 def adopt_canonical_units(
-    db: Session, plan: CanonicalUnitPlan, *, actor: str, apply: bool = False,
+    db: Session,
+    plan: CanonicalUnitPlan,
+    *,
+    actor: str,
+    apply: bool = False,
 ) -> dict:
     """Stage one catalog/backfill transaction, refusing loss of numeric assay visibility.
 
@@ -89,9 +99,9 @@ def adopt_canonical_units(
         raise ValueError(f"Replacements need a target unit: {', '.join(orphans)}")
     db.execute(text("SET LOCAL lock_timeout = '5s'"))
     if apply:
-        db.execute(text(
-            "LOCK TABLE units, unit_aliases, measurement_types IN SHARE ROW EXCLUSIVE MODE"
-        ))
+        db.execute(
+            text("LOCK TABLE units, unit_aliases, measurement_types IN SHARE ROW EXCLUSIVE MODE")
+        )
         db.execute(text("LOCK TABLE assay_results IN SHARE ROW EXCLUSIVE MODE"))
         if db.scalar(select(IngestionJob.id).where(IngestionJob.status == "running").limit(1)):
             raise ValueError("Drain running ingestion attempts before canonical-unit adoption")
@@ -144,10 +154,19 @@ def adopt_canonical_units(
         for result, workspace_id in rows:  # noqa: B007 - read after the loop; a run has one workspace
             metric, target = targets[result.measurement_type_id]
             counts["assays_inspected"] += 1
-            reported_hash.update(canonical_bytes([
-                str(result.id), str(result.sample_id), result.value_numeric,
-                result.value_text, str(result.data_source_id), str(result.ingestion_job_id),
-            ], ASCII_SPACED))
+            reported_hash.update(
+                canonical_bytes(
+                    [
+                        str(result.id),
+                        str(result.sample_id),
+                        result.value_numeric,
+                        result.value_text,
+                        str(result.data_source_id),
+                        str(result.ingestion_job_id),
+                    ],
+                    ASCII_SPACED,
+                )
+            )
             if target is None:
                 counts["retained_without_canonical_unit"] += 1
                 continue
@@ -156,16 +175,23 @@ def adopt_canonical_units(
             recovered = False
             metadata = result.result_metadata or {}
             header = metadata.get("column_name")
-            if (unit is None and numeric and result.data_source_id is not None
-                and result.method == "synthetic_csv" and metadata.get("synthetic") is True
-                and isinstance(header, str)):
+            if (
+                unit is None
+                and numeric
+                and result.data_source_id is not None
+                and result.method == "synthetic_csv"
+                and metadata.get("synthetic") is True
+                and isinstance(header, str)
+            ):
                 unit = resolver.resolve_stated(header_parser.extract_unit(header)).unit
                 recovered = unit is not None
                 if recovered:
                     recovered_units[unit.symbol] += 1
                     counts["reported_units_recovered"] += 1
-            if target is not None and numeric and (
-                unit is None or not units_share_dimension(unit, target)
+            if (
+                target is not None
+                and numeric
+                and (unit is None or not units_share_dimension(unit, target))
             ):
                 raise ValueError(
                     f"{metric.code} has a numeric historical assay without a convertible reported "
@@ -173,38 +199,56 @@ def adopt_canonical_units(
                 )
             value = (
                 assay_canonical_value(metric, target, unit, result.value_numeric)
-                if numeric else None
+                if numeric
+                else None
             )
             canonical_id = target.id if value is not None else None
-            before_hash.update(canonical_bytes([
-                str(result.id), str(result.canonical_unit_id), result.canonical_value_numeric,
-            ], ASCII_SPACED))
+            before_hash.update(
+                canonical_bytes(
+                    [
+                        str(result.id),
+                        str(result.canonical_unit_id),
+                        result.canonical_value_numeric,
+                    ],
+                    ASCII_SPACED,
+                )
+            )
             after_hash.update(
                 canonical_bytes([str(result.id), str(canonical_id), value], ASCII_SPACED)
             )
             counts["canonical_numeric" if value is not None else "without_canonical_numeric"] += 1
-            if recovered or (
-                result.canonical_unit_id, result.canonical_value_numeric
-            ) != (canonical_id, value):
-                updates.append({
-                    "id": result.id, "canonical_unit_id": canonical_id,
-                    "canonical_value_numeric": value,
-                    "unit_id": unit.id if recovered else result.unit_id,
-                })
+            if recovered or (result.canonical_unit_id, result.canonical_value_numeric) != (
+                canonical_id,
+                value,
+            ):
+                updates.append(
+                    {
+                        "id": result.id,
+                        "canonical_unit_id": canonical_id,
+                        "canonical_value_numeric": value,
+                        "unit_id": unit.id if recovered else result.unit_id,
+                    }
+                )
         if not updates:
             continue
         counts["assays_changed"] += len(updates)
         changed_runs += 1
         if apply:
             db.bulk_update_mappings(AssayResult, updates)
-            revision, = bump_run_data_revisions(db, workspace_id=workspace_id, run_ids=[run_id])
+            (revision,) = bump_run_data_revisions(db, workspace_id=workspace_id, run_ids=[run_id])
             stage_required_audit(
-                db, ctx=ctx, action=AuditAction.UPDATE, target_type=TargetType.RUN,
-                target_id=str(run_id), workspace_id=workspace_id,
+                db,
+                ctx=ctx,
+                action=AuditAction.UPDATE,
+                target_type=TargetType.RUN,
+                target_id=str(run_id),
+                workspace_id=workspace_id,
                 before={"canonical_sha256": before_hash.hexdigest()},
                 after={
-                    "operation": "canonical_assay_backfill", "plan_sha256": digest,
-                    "assay_count": len(updates), "data_revision": str(revision.data_revision),
+                    "operation": "canonical_assay_backfill",
+                    "plan_sha256": digest,
+                    "assay_count": len(updates),
+                    "data_revision": str(revision.data_revision),
                     "canonical_sha256": after_hash.hexdigest(),
                     "reported_values_sha256": reported_hash.hexdigest(),
                     "reported_units_recovered_from_headers": dict(recovered_units),
@@ -219,14 +263,21 @@ def adopt_canonical_units(
             stage_metric_revision(db, metric, actor, before, change_note=f"Canonical plan {digest}")
             metric.default_unit_id = target.id
             stage_required_audit(
-                db, ctx=ctx, action=AuditAction.UPDATE, target_type=TargetType.METRIC,
-                target_id=str(metric.id), before=before,
+                db,
+                ctx=ctx,
+                action=AuditAction.UPDATE,
+                target_type=TargetType.METRIC,
+                target_id=str(metric.id),
+                before=before,
                 after={**metric_snapshot(db, metric), "plan_sha256": digest},
             )
         db.flush()
     return {
-        "apply": apply, "plan_sha256": digest, "catalog_changes": changes,
-        "changed_runs": changed_runs, **counts,
+        "apply": apply,
+        "plan_sha256": digest,
+        "catalog_changes": changes,
+        "changed_runs": changed_runs,
+        **counts,
     }
 
 

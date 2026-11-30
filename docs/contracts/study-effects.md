@@ -10,10 +10,12 @@ the [scientific workbench](scientific-workbench.md) accepts.
 
 ## Inputs
 
-- **Units.** Each unit is a biological replicate: an id, a block label or none, one level
-  per declared factor (text) and its values. A unit with several values holds its
-  technical replicates; a missing value is `None`. Each unit says whether the study
-  declared its replicate structure. The [study read](#the-study-read) groups runs into
+- **Units.** A unit is what the fit counts one time: one `independent` design unit, or
+  one replicate group of `grouped` design units. The fit treats the units as independent
+  of each other. A unit has an id, a block label or none, one level per declared factor
+  (text) and its values. A unit from a replicate group has one value for each run of
+  the group; a missing value is `None`. Each unit says whether each of its design units
+  has a declared replicate kind. The [study read](#the-study-read) groups runs into
   units.
 - **Factors.** The declared factor names, in the order results report them.
 - **Scale.** `raw` or `log` (natural logarithm), declared on the response when it is
@@ -28,10 +30,13 @@ in that order is the reference for effects.
 ## The unit
 
 A unit's response is the mean of its present values on the analysis scale: on the log
-scale the mean of the logarithms, so technical replicates combine as a geometric mean.
+scale the mean of the logarithms, which is the geometric mean of the values.
 A unit with no present value is left out of the fit and counted as `missing_response`; it
 still declares the design. A unit whose replicate structure is undeclared refuses the
 whole fit.
+
+The Effects tab counts each fitted unit once and counts only the runs whose values
+contributed to those units. A run with no value can still appear among its group's run IDs.
 
 ## The model
 
@@ -186,16 +191,21 @@ shortest decimal form, so `0.50` and `0.5` are one level. Recorded values are no
 **Runs to units.** The read takes the study's home runs; reference runs are not in that
 cohort, so none is ever a unit. A home run that is not a unit is counted under one reason:
 `archived`, `unplanned`, `blank` or `unclassified`, as in the summary, or `validation`
-when its design role is validation. Every other run becomes a unit by its design unit's
-replicate kind:
+when its design role is validation. fermPlot puts every other run into a unit by the
+replicate kind of its design unit. The scientist declares `independent` when the run
+shares no preparation with another run of the study. The scientist declares `grouped`
+when the run shares one, for example one seed culture, and gives the design units of
+those runs the same replicate group.
 
-- `biological`: the design unit is one unit with its run's value.
-- `technical` with a replicate group: the design units sharing the group are one unit,
-  whose id is the smallest of theirs and whose values are its technical replicates. They
-  must agree on block and planned levels; otherwise every response refuses with
-  `replicate_group_inconsistent`, naming the first such group.
-- `unspecified`, or `technical` without a group: the structure is undeclared, and every
-  response refuses with `undeclared_replicates`, naming the first such unit.
+- `independent`: the design unit is one unit with its run's value.
+- `grouped` with a replicate group: fermPlot combines the design units that share the
+  group into one unit. Its id is the smallest of their ids. Its values are the values of
+  their runs. The design units must have the same block and the same planned levels;
+  otherwise fermPlot refuses to fit every response, with `replicate_group_inconsistent`
+  and the name of the first such group.
+- `unspecified`, or `grouped` without a group: the replicate kind is not declared.
+  fermPlot refuses to fit every response, with `undeclared_replicates` and the name of
+  the first such run.
 
 The block is the design unit's block label. A unit missing a planned level of an active
 factor is left out, its runs counted as `levels_missing`. A unit whose design units are all

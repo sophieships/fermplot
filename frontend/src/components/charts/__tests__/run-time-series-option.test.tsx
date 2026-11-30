@@ -1,14 +1,15 @@
-import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
-import {
-  fixtureDescriptor,
-  FIXTURE_ACQUISITION_ID,
-  fixtureOrigin,
-} from '@/lib/validation/__tests__/series-fixtures';
 import type { LineSeriesOption, ScatterSeriesOption } from 'echarts/charts';
 import type { ToolboxComponentOption } from 'echarts/components';
 import * as echarts from 'echarts/core';
 import { SVGRenderer } from 'echarts/renderers';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
+import {
+  FIXTURE_ACQUISITION_ID,
+  fixtureAssayReadFields,
+  fixtureDescriptor,
+  fixtureOrigin,
+} from '@/lib/validation/__tests__/series-fixtures';
 
 // Mocked: happy-dom cannot paint a canvas. The chart import is only for its echarts.use().
 vi.mock('echarts-for-react/lib/core', () => ({
@@ -16,20 +17,20 @@ vi.mock('echarts-for-react/lib/core', () => ({
 }));
 
 import '../run-time-series-chart';
+import type { RunDataResponse, RunEventSummary } from '@/lib/api/endpoints/runs';
 import type { ChartTheme } from '@/lib/chart-theme';
 import { NO_VALUE } from '@/lib/format-measurement';
 import type { Quality } from '@/lib/validation/common.schema';
 import type { AxisId } from '@/lib/validation/plot-layout.schema';
 import type { YAxisScale } from '../metric-panel-option';
-import type { RunDataResponse, RunEventSummary } from '@/lib/validation/runs.schema';
 import { RUN_CHART_HEIGHT_CLASS } from '../run-chart-height';
-import { defaultAxisAssignment } from './fixtures/axis-assignment';
 import {
   buildRunTimeSeriesOption,
   formatRunTooltip,
   type RunTimeSeriesOption,
 } from '../run-time-series-option';
 import type { RunAssayOverlay, RunTimeSeriesSeries } from '../run-time-series-options';
+import { defaultAxisAssignment } from './fixtures/axis-assignment';
 import { TEST_CHART_THEME, TEST_DARK_CHART_THEME } from './fixtures/chart-theme';
 import {
   fourUnitRun,
@@ -308,23 +309,26 @@ describe('buildRunTimeSeriesOption legend on a narrow canvas', () => {
   it.each([
     ['a wide canvas', 1200],
     ['a canvas half a pixel past the cutoff', 600.5],
-  ])('leaves a chart widened to %s with the legend it would have been built with', (_name, width) => {
-    renderExpectingNoMissingModules(optionFor(fourUnitRun, { width: 390 }), 390, PHONE_HEIGHT);
-    const resized = charts[charts.length - 1];
-    resized.setOption(optionFor(fourUnitRun, { width: 390, theme: TEST_DARK_CHART_THEME }), true);
-    expect(legendOf(resized)).toMatchObject({
-      textStyle: { color: TEST_DARK_CHART_THEME.foreground },
-    });
-    resized.resize({ width, height: RENDER_HEIGHT });
+  ])(
+    'leaves a chart widened to %s with the legend it would have been built with',
+    (_name, width) => {
+      renderExpectingNoMissingModules(optionFor(fourUnitRun, { width: 390 }), 390, PHONE_HEIGHT);
+      const resized = charts[charts.length - 1];
+      resized.setOption(optionFor(fourUnitRun, { width: 390, theme: TEST_DARK_CHART_THEME }), true);
+      expect(legendOf(resized)).toMatchObject({
+        textStyle: { color: TEST_DARK_CHART_THEME.foreground },
+      });
+      resized.resize({ width, height: RENDER_HEIGHT });
 
-    renderExpectingNoMissingModules(
-      optionFor(fourUnitRun, { width, theme: TEST_DARK_CHART_THEME }),
-      width
-    );
-    const born = charts[charts.length - 1];
+      renderExpectingNoMissingModules(
+        optionFor(fourUnitRun, { width, theme: TEST_DARK_CHART_THEME }),
+        width
+      );
+      const born = charts[charts.length - 1];
 
-    expect(legendOf(resized)).toEqual(legendOf(born));
-  });
+      expect(legendOf(resized)).toEqual(legendOf(born));
+    }
+  );
 });
 
 describe('buildRunTimeSeriesOption axis names stay on the canvas', () => {
@@ -507,6 +511,7 @@ describe('buildRunTimeSeriesOption flagged points', () => {
         updated_at: '2026-01-01T00:00:00Z',
       })),
       results: points.map(([, value, quality], index) => ({
+        ...fixtureAssayReadFields,
         acquisition_id: FIXTURE_ACQUISITION_ID,
         acquisition_source_segment_id: null,
         observation_origin: fixtureOrigin(),
@@ -519,7 +524,8 @@ describe('buildRunTimeSeriesOption flagged points', () => {
         metric_display_name: 'pH',
         unit_symbol: 'pH',
         value_numeric: value,
-        canonical_status: 'no_canonical_unit' as const,
+        canonical_status: 'converted' as const,
+        canonical_value_numeric: value,
         quality,
         created_at: '2026-01-01T00:00:00Z',
         updated_at: '2026-01-01T00:00:00Z',
@@ -952,6 +958,8 @@ const FOUR_EVENTS: RunEventSummary[] = ['inoculation', 'feed_start', 'induction'
     id: `e${index}`,
     event_type,
     event_ts_utc: `2026-01-01T0${index}:00:00Z`,
+    description: null,
+    created_by: null,
     time_source: 'synthetic' as const,
     created_at: '2026-01-01T00:00:00Z',
   })

@@ -1,9 +1,9 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { DataSourcesPanel } from '../components/data-sources-panel';
 import { renderWithProviders as render } from './test-utils';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const auth = vi.hoisted(() => ({ role: 'technician' }));
 
@@ -14,13 +14,17 @@ vi.mock('@/providers/auth-provider', () => ({
   }),
 }));
 
-vi.mock('@/lib/api/endpoints/data-sources', () => ({
-  dataSourcesAPI: {
-    listForRun: vi.fn(),
-    declareClockAlignment: vi.fn(),
-    withdrawClockAlignment: vi.fn(),
-  },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/data-sources')>);
+vi.mock(
+  '@/lib/api/endpoints/data-sources',
+  () =>
+    ({
+      dataSourcesAPI: {
+        listForRun: vi.fn(),
+        declareClockAlignment: vi.fn(),
+        withdrawClockAlignment: vi.fn(),
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/data-sources')>
+);
 
 import { dataSourcesAPI } from '@/lib/api/endpoints/data-sources';
 
@@ -172,9 +176,7 @@ describe('DataSourcesPanel', () => {
       expect.stringMatching(/.+/)
     );
     expect(dataSourcesAPI.declareClockAlignment).not.toHaveBeenCalled();
-    await waitFor(() =>
-      expect(screen.getByRole('checkbox', { name: CLAIM })).not.toBeChecked()
-    );
+    await waitFor(() => expect(screen.getByRole('checkbox', { name: CLAIM })).not.toBeChecked());
   });
 
   it('shows a viewer the state with the control disabled and why', async () => {

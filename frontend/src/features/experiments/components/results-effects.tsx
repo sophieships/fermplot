@@ -39,25 +39,27 @@ function cellText(refusal: EffectsRefusal): string {
     .join(' and ');
 }
 
-const REFUSAL_TEXT: Record<EffectsRefusalReason, (refusal: EffectsRefusal, unit: string) => string> =
-  {
-    undeclared_replicates: (_, unit) =>
-      `${unit} does not say whether its replicates are biological or technical. In Experiment design, Units, set its Replicate kind to Biological, or to Technical with a Replicate group.`,
-    replicate_group_inconsistent: (refusal) =>
-      `The technical replicates in group ${refusal.replicate_group ?? NO_VALUE} do not share one block and one set of planned levels. Give every unit in the group the same block and levels.`,
-    no_factors: () => 'The study has no active factor to model. Add a factor to the design.',
-    single_level_factor: (refusal) =>
-      `${termLabel(refusal.factors)} has only one planned level, so it has no effect to estimate. Plan at least two levels.`,
-    empty_cell: (refusal) =>
-      `No unit with a value is at ${cellText(refusal)}. Every block, factor level and combination of two factors' levels needs at least one.`,
-    no_residual_degrees_of_freedom: () =>
-      'Too few units have a value to estimate run-to-run variation once every term is fitted. Add replicate units.',
-    rank_deficient: (refusal) =>
-      `${termLabel(refusal.factors)} repeats the blocks or another factor, so its effect cannot be separated from theirs.`,
-    non_finite_response: (_, unit) => `${unit} has a value that is not a finite number.`,
-    non_positive_response: (_, unit) =>
-      `${unit} has a value at or below zero, which the log scale cannot take.`,
-  };
+const REFUSAL_TEXT: Record<
+  EffectsRefusalReason,
+  (refusal: EffectsRefusal, unit: string) => string
+> = {
+  undeclared_replicates: (_, unit) =>
+    `Run ${unit} has no replicate kind, or is Grouped with no replicate group. In Experiment design, Units, set the Replicate kind of its unit to Independent, or to Grouped with a Replicate group.`,
+  replicate_group_inconsistent: (refusal) =>
+    `The units in replicate group ${refusal.replicate_group ?? NO_VALUE} do not have the same block and the same planned factor values. In Experiment design, give every unit in the group the same block and the same planned values.`,
+  no_factors: () => 'The study has no active factor to model. Add a factor to the design.',
+  single_level_factor: (refusal) =>
+    `${termLabel(refusal.factors)} has only one planned level, so it has no effect to estimate. Plan at least two levels.`,
+  empty_cell: (refusal) =>
+    `No unit with a value is at ${cellText(refusal)}. Every block, factor level and combination of two factors' levels needs at least one.`,
+  no_residual_degrees_of_freedom: () =>
+    'Too few units have a value to estimate run-to-run variation once every term is fitted. Add replicate units.',
+  rank_deficient: (refusal) =>
+    `${termLabel(refusal.factors)} repeats the blocks or another factor, so its effect cannot be separated from theirs.`,
+  non_finite_response: (_, unit) => `${unit} has a value that is not a finite number.`,
+  non_positive_response: (_, unit) =>
+    `${unit} has a value at or below zero, which the log scale cannot take.`,
+};
 
 function pValue(value: number): string {
   return value < 0.0001 ? '< 0.0001' : value.toFixed(4);
@@ -159,17 +161,16 @@ function EffectsTable({ fit, label, unit }: { fit: EffectsFit; label: string; un
 
 function FitDetail({ fit }: { fit: EffectsFit }) {
   const largest = fit.largest_residual;
+  const runCount = fit.units.reduce((total, unit) => total + unit.value_count, 0);
   return (
     <ul className="space-y-1 text-sm">
       <li>
         Residual standard deviation {formatMeasurementValue(fit.residual_sd)}
         {fit.scale === 'log' ? ' (natural log)' : ''} on {fit.residual_df} df ·{' '}
-        {countLabel(fit.units.length, 'unit')} used
+        {countLabel(fit.units.length, 'independent value')} from {countLabel(runCount, 'run')} used
       </li>
       {fit.left_out.length > 0 && (
-        <li>
-          Left out for no value: {fit.left_out.map((unit) => unit.unit_name).join(', ')}
-        </li>
+        <li>Left out for no value: {fit.left_out.map((unit) => unit.unit_name).join(', ')}</li>
       )}
       {largest?.standardised_residual != null && (
         <li>
@@ -199,7 +200,9 @@ function ResponsePanel({ response }: { response: ResponseEffects }) {
         </p>
       </header>
       {exclusions.length > 0 && (
-        <p className="text-muted-foreground text-xs">Runs not in the model: {exclusions.join(', ')}</p>
+        <p className="text-muted-foreground text-xs">
+          Runs not in the model: {exclusions.join(', ')}
+        </p>
       )}
       {response.outcome === 'fitted' && (
         <>
@@ -229,7 +232,9 @@ function ResponsePanel({ response }: { response: ResponseEffects }) {
 
 export function EffectsView({ effects }: { effects: StudyEffectsRead }) {
   if (!effects.responses.length)
-    return <p className="text-muted-foreground rounded-md border p-6 text-sm">No active response.</p>;
+    return (
+      <p className="text-muted-foreground rounded-md border p-6 text-sm">No active response.</p>
+    );
   return (
     <div className="min-w-0 space-y-4">
       {effects.responses.map((response) => (

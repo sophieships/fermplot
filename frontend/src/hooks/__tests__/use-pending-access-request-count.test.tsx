@@ -1,13 +1,17 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { accessRequestsAPI } from '@/lib/api/endpoints/access-requests';
 import { usePendingAccessRequestCount } from '../use-pending-access-request-count';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
-vi.mock('@/lib/api/endpoints/access-requests', () => ({
-  accessRequestsAPI: { list: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/access-requests')>);
+vi.mock(
+  '@/lib/api/endpoints/access-requests',
+  () =>
+    ({
+      accessRequestsAPI: { list: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/access-requests')>
+);
 
 function Badge({ enabled = true }: { enabled?: boolean }): React.ReactElement {
   const count = usePendingAccessRequestCount({ enabled });

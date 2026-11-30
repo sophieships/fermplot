@@ -19,6 +19,7 @@ from app.kernel.roles import WORKSPACE_ROLES, role_at_least
 from app.kernel.wire import WORKSPACE_ID_HEADER
 from app.schemas.auth import Principal, WorkspaceAccess
 
+
 def get_authorization_context(
     x_workspace_id: str | None = Header(None, alias=WORKSPACE_ID_HEADER),
     principal: Principal = Depends(require_auth),

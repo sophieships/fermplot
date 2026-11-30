@@ -1,9 +1,9 @@
 import type {
-  RunComparisonAlignmentMode,
   RunComparisonResponse,
   RunComparisonWarning,
   RunComparisonWarningCode,
-} from '@/lib/validation/runs.schema';
+} from '@/lib/api/endpoints/runs';
+import type { RunComparisonAlignmentMode } from '@/lib/validation/runs.schema';
 import { comparisonPlottedPointCount } from './comparison-chart-options';
 import { withRunNames } from './comparison-warnings';
 
@@ -27,7 +27,7 @@ export function comparisonWarningLabel(code: string): string {
   return COMPARISON_WARNING_LABELS[code as RunComparisonWarningCode] ?? code;
 }
 
-/** Warning codes caused by a control the reader can change, mapped to that control. */
+/** Warning codes that mean points were dropped, mapped to the hint shown for each. */
 const FILTER_HINTS: Partial<Record<RunComparisonWarningCode, string>> = {
   missing_anchor: 'Clear the event anchor in Context, or add that event to these runs.',
   missing_phase: 'Clear the phase filter in Context, or define that phase on these runs.',
@@ -53,8 +53,8 @@ export type ComparisonEmptyCause = {
 
 export type ComparisonEmptyState = {
   /**
-   * `no-data`: nothing was ingested. `filtered`: points exist but the alignment or a
-   * filter dropped them. `no-match`: neither applies.
+   * `no-data`: some or all runs have no measurements and nothing was dropped. `filtered`: a
+   * warning reports dropped points. `no-match`: neither applies.
    */
   kind: 'no-data' | 'filtered' | 'no-match';
   title: string;
@@ -74,7 +74,7 @@ function toCause(
   runNames: Map<string, string> | undefined,
   alignment: RunComparisonAlignmentMode
 ): ComparisonEmptyCause {
-  const runId = typeof warning.detail?.run_id === 'string' ? warning.detail.run_id : null;
+  const runId = typeof warning.detail.run_id === 'string' ? warning.detail.run_id : null;
   return {
     code: warning.code,
     label: comparisonWarningLabel(warning.code),

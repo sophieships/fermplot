@@ -1,7 +1,11 @@
 import { z } from 'zod';
-import { RunStatusSchema } from './runs.schema';
 import { CountSchema, PageSchema, UuidSchema } from './common.schema';
-import { PreparedStudySchema } from './prepared-study.schema';
+import {
+  ConditionDecimalSchema,
+  PlannedUnitSchema,
+  SampleRoleSchema,
+} from './experiment-design.schema';
+import { BoundUnitCreateSchema } from './experiment-membership.schema';
 import {
   ArchivedFromStatusSchema,
   ExperimentReceiptSchema,
@@ -9,12 +13,8 @@ import {
   LegacyTargetStatusSchema,
   RevisionSchema,
 } from './experiments.schema';
-import {
-  SampleRoleSchema,
-  PlannedUnitSchema,
-  ConditionDecimalSchema,
-} from './experiment-design.schema';
-import { BoundUnitCreateSchema } from './experiment-membership.schema';
+import { PreparedStudySchema } from './prepared-study.schema';
+import { RunStatusSchema } from './runs.schema';
 
 const ReasonSchema = z.string().trim().min(1, 'Enter a reason.').max(2000);
 export const ExperimentTransitionSchema = z.discriminatedUnion('action', [

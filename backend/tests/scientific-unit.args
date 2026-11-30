@@ -1,0 +1,7 @@
+tests/test_scientific_methods.py
+tests/test_rate_uncertainty.py
+tests/test_scientific_specs.py
+tests/test_unit_conversion.py
+tests/test_scientific_regression_contract.py
+-m
+not integration and not performance

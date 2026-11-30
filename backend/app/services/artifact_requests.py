@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.core.attempt_policies import FAMILY_POLICIES
 from app.core.authorization import active_workspace, workspace_not_found
+from app.core.digests import ARTIFACT_V1, canonical_digest, definition_digest
 from app.core.job_status import JOB_TERMINAL
 from app.core.listing import keyset_page
 from app.kernel.wire import NO_STORE
@@ -36,7 +37,6 @@ from app.schemas.artifacts import (
 )
 from app.schemas.auth import Principal
 from app.services import artifacts as artifact_service
-from app.core.digests import ARTIFACT_V1, canonical_digest, definition_digest
 from app.services.audit import log_event
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.initiating_authority import initiating_authority_fields
@@ -239,8 +239,7 @@ def read_requests(
         identity=ArtifactMaterializationRequest.id,
     )
     jobs = {
-        job.id: job
-        for job in db.scalars(select(Job).where(Job.id.in_([row.id for row in page])))
+        job.id: job for job in db.scalars(select(Job).where(Job.id.in_([row.id for row in page])))
     }
     return ArtifactRequestPage(
         items=[_request_read(row, jobs[row.id]) for row in page], next_cursor=next_cursor
@@ -251,9 +250,7 @@ def cancel_request(db: Session, context: CommandContext, request_id: UUID) -> Co
     """Record cancellation; a queued request ends here, a running claim publishes nothing."""
     visible_request(db, context.workspace_id, request_id)
     if JOB_TERMINAL.holds(visible_job(db, context.workspace_id, request_id, lock=True).state):
-        raise HTTPException(
-            409, detail={"code": "artifact_request_terminal"}, headers=NO_STORE
-        )
+        raise HTTPException(409, detail={"code": "artifact_request_terminal"}, headers=NO_STORE)
     job = request_cancel(db, context.workspace_id, request_id)
     requested_at = job.cancel_requested_at
     log_event(

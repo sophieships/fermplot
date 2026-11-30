@@ -68,16 +68,18 @@ def test_loaded_assays_are_an_audited_assay_upload_of_the_run(guarded_database, 
                 | (AuditLog.action == "ingest"),
             )
         ]
-        assert audited == [(
-            "ingestion_job",
-            str(job.id),
-            {
-                "data_source_id": str(source.id),
-                "run_id": str(run.id),
-                "samples_created": len(samples),
-                "assay_results_created": len(assays),
-            },
-        )]
+        assert audited == [
+            (
+                "ingestion_job",
+                str(job.id),
+                {
+                    "data_source_id": str(source.id),
+                    "run_id": str(run.id),
+                    "samples_created": len(samples),
+                    "assay_results_created": len(assays),
+                },
+            )
+        ]
 
         again = load_corpus(db, manifest_path, workspace=workspace, actor="acceptance-test")
 

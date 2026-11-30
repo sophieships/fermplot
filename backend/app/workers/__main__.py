@@ -11,6 +11,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.core.attempt_policies import FAMILY_POLICIES
 from app.core.env import env_float, env_int
+from app.core.request_logging import configure_logging
 from app.services import reservation_sweep
 from app.services.upload_storage import resolve_upload_storage_dir
 from app.workers.engine import create_worker_engine
@@ -26,10 +27,7 @@ logger = logging.getLogger(__name__)
 
 def main() -> int:
     """Process durable imports and scientific jobs until SIGTERM or SIGINT requests shutdown."""
-    logging.basicConfig(
-        level=os.getenv("LOG_LEVEL", "INFO").upper(),
-        format="%(asctime)s %(levelname)s %(name)s %(message)s",
-    )
+    configure_logging(os.getenv("LOG_LEVEL", "INFO").upper())
     exit_on_thread_death()
     require_lease_outlasts_publication()
     stopping = threading.Event()
@@ -44,15 +42,22 @@ def main() -> int:
     signal.signal(signal.SIGINT, request_stop)
 
     poll_seconds = env_float(
-        "INGESTION_WORKER_POLL_SECONDS", default=5.0, minimum=0, blank="parse",
+        "INGESTION_WORKER_POLL_SECONDS",
+        default=5.0,
+        minimum=0,
+        blank="parse",
     )
     lease_seconds = env_int(
-        "INGESTION_WORKER_LEASE_SECONDS", default=FAMILY_POLICIES["ingestion"].lease_seconds,
-        minimum=0, blank="parse",
+        "INGESTION_WORKER_LEASE_SECONDS",
+        default=FAMILY_POLICIES["ingestion"].lease_seconds,
+        minimum=0,
+        blank="parse",
     )
     purge_seconds = env_float(
-        "SESSION_PURGE_INTERVAL_SECONDS", default=DEFAULT_SESSION_PURGE_SECONDS,
-        minimum=0, blank="parse",
+        "SESSION_PURGE_INTERVAL_SECONDS",
+        default=DEFAULT_SESSION_PURGE_SECONDS,
+        minimum=0,
+        blank="parse",
     )
     engine = create_worker_engine()
     session_factory = sessionmaker(autocommit=False, autoflush=False, bind=engine)

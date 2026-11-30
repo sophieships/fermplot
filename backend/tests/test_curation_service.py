@@ -93,9 +93,7 @@ def test_mark_invalid_records_the_cell_and_its_states(source):
 
 def test_quality_action_that_changes_nothing_names_no_changed_run(source):
     with SessionLocal() as db:
-        action = _service(db).restore_quality(
-            [_glucose(source)], ctx=_ctx(), reason="Already good"
-        )
+        action = _service(db).restore_quality([_glucose(source)], ctx=_ctx(), reason="Already good")
 
         assert action.audit_target_metadata["changed_run_ids"] == []
         assert action.audit_target_metadata["run_ids"] == [source["run_id"]]

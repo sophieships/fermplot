@@ -1,13 +1,13 @@
-import { jsonResponse } from '@/__tests__/json-response';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { responseInputAPI } from '../response-input-discovery';
+import { jsonResponse } from '@/__tests__/json-response';
 import {
-  ResponseInputRunPageSchema,
   ResponseAcquisitionPageSchema,
   ResponseEventPageSchema,
+  ResponseInputRunPageSchema,
   ResponsePhasePageSchema,
   SelectedMetricsReadSchema,
 } from '@/lib/validation/response-input-discovery.schema';
+import { responseInputAPI } from '../response-input-discovery';
 
 const id = 'aaaaaaaa-1111-4222-8333-444444444444';
 const study = { experiment_id: id, record_revision: '1', context_revision: '2' };

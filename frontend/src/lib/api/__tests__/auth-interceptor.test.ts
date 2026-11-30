@@ -109,35 +109,40 @@ describe('refresh-once-on-401', () => {
   it.each([
     [503, 'auth_service_busy'],
     [429, 'rate_limited'],
-  ])('stays signed in, keeping the tab, when refresh answers %s and recovers once it ends', async (status, code) => {
-    const held = 'fermplot.signed-in.alice:ws-1.command.source_files.split.s1';
-    const tab = new Map([[held, '{"key":"k"}']]);
-    let busy = true;
-    fetchMock.mockImplementation((url: string) => {
-      if (String(url).endsWith('/auth/refresh')) {
-        return Promise.resolve(busy ? json({ detail: { code } }, status) : json({ id: 'principal' }));
+  ])(
+    'stays signed in, keeping the tab, when refresh answers %s and recovers once it ends',
+    async (status, code) => {
+      const held = 'fermplot.signed-in.alice:ws-1.command.source_files.split.s1';
+      const tab = new Map([[held, '{"key":"k"}']]);
+      let busy = true;
+      fetchMock.mockImplementation((url: string) => {
+        if (String(url).endsWith('/auth/refresh')) {
+          return Promise.resolve(
+            busy ? json({ detail: { code } }, status) : json({ id: 'principal' })
+          );
+        }
+        return Promise.resolve(busy ? unauthorized() : json({ ok: true }));
+      });
+
+      const callers = await withTabStorage(tab, () =>
+        Promise.allSettled([
+          apiClient.get('/runs', { retry: { times: 1 } }),
+          apiClient.get('/runs', { retry: { times: 1 } }),
+        ])
+      );
+
+      for (const caller of callers) {
+        expect(caller.status).toBe('rejected');
+        expect(caller.status === 'rejected' && caller.reason).toBeInstanceOf(NetworkError);
       }
-      return Promise.resolve(busy ? unauthorized() : json({ ok: true }));
-    });
+      expect(assign).not.toHaveBeenCalled();
+      expect([...tab.keys()]).toEqual([held]);
 
-    const callers = await withTabStorage(tab, () =>
-      Promise.allSettled([
-        apiClient.get('/runs', { retry: { times: 1 } }),
-        apiClient.get('/runs', { retry: { times: 1 } }),
-      ])
-    );
-
-    for (const caller of callers) {
-      expect(caller.status).toBe('rejected');
-      expect(caller.status === 'rejected' && caller.reason).toBeInstanceOf(NetworkError);
+      busy = false;
+      await expect(apiClient.get('/runs')).resolves.toEqual({ ok: true });
+      expect(assign).not.toHaveBeenCalled();
     }
-    expect(assign).not.toHaveBeenCalled();
-    expect([...tab.keys()]).toEqual([held]);
-
-    busy = false;
-    await expect(apiClient.get('/runs')).resolves.toEqual({ ok: true });
-    expect(assign).not.toHaveBeenCalled();
-  });
+  );
 
   it('stays signed in and reports a timeout when the refresh times out', async () => {
     fetchMock

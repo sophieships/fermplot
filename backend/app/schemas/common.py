@@ -1,10 +1,18 @@
 """Shared validation policies and reference-only command receipt fields."""
 
+from collections.abc import Callable
 from datetime import datetime
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated, Any
 from uuid import UUID
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, Strict
+from pydantic_core import PydanticUndefined
+
+if TYPE_CHECKING:
+    type SerializedFields = dict[str, object]
+else:
+    # Inferring a return schema from dict would replace the model schema in OpenAPI.
+    SerializedFields = PydanticUndefined
 
 Revision = Annotated[str, Field(pattern=r"^(0|[1-9][0-9]*)$")]
 DIGEST_PATTERN = r"^[0-9a-f]{64}$"
@@ -35,6 +43,22 @@ def _require_timestamp_text(value: object) -> object:
 
 
 TimestampText = Annotated[datetime, BeforeValidator(_require_timestamp_text)]
+
+
+class ResponseModel(BaseModel):
+    """Require serialized fields even when their values come from defaults."""
+
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
+
+def allow_omitted_response_fields(*fields: str) -> Callable[[dict[str, Any]], None]:
+    """Keep fields omitted by a wrap serializer optional in the schema."""
+
+    def update_schema(schema: dict[str, Any]) -> None:
+        if "required" in schema:
+            schema["required"] = [name for name in schema["required"] if name not in fields]
+
+    return update_schema
 
 
 class Closed(BaseModel):

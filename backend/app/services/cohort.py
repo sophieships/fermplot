@@ -1,14 +1,42 @@
 """Select the home and reference runs in a prepared study."""
 
-from sqlalchemy import and_, case, func, literal, or_, select
+from datetime import datetime
+from uuid import UUID
+
+from sqlalchemy import Select, and_, case, func, literal, or_, select
+from sqlalchemy.engine import Row
+from sqlalchemy.orm import Session
 
 from app.core.run_status import RUN_ARCHIVED
 from app.kernel.refusals import RefusalKind
 from app.models.domain import ExperimentDesignUnit, ExperimentReferenceRun, Run
+from app.schemas.prepared_study import PreparedSelection
 from app.services.experiment_refusals import ExperimentRefused
 
 
-def resolve_cohort(db, workspace_id, experiment_id, selection):
+def resolve_cohort(
+    db: Session, workspace_id: UUID, experiment_id: UUID, selection: PreparedSelection
+) -> tuple[
+    Select[
+        tuple[
+            UUID,
+            str,
+            int,
+            bool,
+            str,
+            UUID | None,
+            str | None,
+            int | None,
+            str | None,
+            str | None,
+            str | None,
+            str | None,
+            str | None,
+            str | None,
+        ]
+    ],
+    dict[UUID, Row[tuple[UUID, str, datetime | None]]],
+]:
     """Resolve the selected runs and their cohort roles."""
     references = db.execute(
         select(

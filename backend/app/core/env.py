@@ -15,9 +15,16 @@ def _raw(name: str, blank: Blank, environ: Mapping[str, str] | None) -> str | No
 
 
 def _number[N: (int, float), D](
-    name: str, parse: Callable[[str], N], *, default: D, minimum: N | None,
-    blank: Blank, environ: Mapping[str, str] | None, error: type[Exception],
-    invalid: str, below_minimum: str,
+    name: str,
+    parse: Callable[[str], N],
+    *,
+    default: D,
+    minimum: N | None,
+    blank: Blank,
+    environ: Mapping[str, str] | None,
+    error: type[Exception],
+    invalid: str,
+    below_minimum: str,
 ) -> N | D:
     raw = _raw(name, blank, environ)
     if raw is None:
@@ -32,37 +39,73 @@ def _number[N: (int, float), D](
 
 
 def env_int[D: (int, None)](
-    name: str, *, default: D, minimum: int | None, blank: Blank,
-    environ: Mapping[str, str] | None = None, error: type[Exception] = RuntimeError,
-    invalid: str = "must be an integer", below_minimum: str = "must be greater than zero",
+    name: str,
+    *,
+    default: D,
+    minimum: int | None,
+    blank: Blank,
+    environ: Mapping[str, str] | None = None,
+    error: type[Exception] = RuntimeError,
+    invalid: str = "must be an integer",
+    below_minimum: str = "must be greater than zero",
 ) -> int | D:
     """Read an integer above an exclusive minimum, or use the declared default.
 
     ``blank`` parses empty text, defaults only empty text, or strips text and defaults
     whitespace too. Rejections keep the caller's diagnostic and include the input.
     """
-    return _number(name, int, default=default, minimum=minimum, blank=blank,
-                   environ=environ, error=error, invalid=invalid, below_minimum=below_minimum)
+    return _number(
+        name,
+        int,
+        default=default,
+        minimum=minimum,
+        blank=blank,
+        environ=environ,
+        error=error,
+        invalid=invalid,
+        below_minimum=below_minimum,
+    )
 
 
 def env_float(
-    name: str, *, default: float, minimum: float | None, blank: Blank,
-    environ: Mapping[str, str] | None = None, error: type[Exception] = RuntimeError,
-    invalid: str = "must be a number", below_minimum: str = "must be greater than zero",
+    name: str,
+    *,
+    default: float,
+    minimum: float | None,
+    blank: Blank,
+    environ: Mapping[str, str] | None = None,
+    error: type[Exception] = RuntimeError,
+    invalid: str = "must be a number",
+    below_minimum: str = "must be greater than zero",
 ) -> float:
     """Read a float above an exclusive minimum, retaining Python's nonfinite parsing.
 
     ``blank`` has the same policies as ``env_int``. A minimum rejects values at or
     below it; NaN remains unordered and therefore passes that comparison.
     """
-    return _number(name, float, default=default, minimum=minimum, blank=blank,
-                   environ=environ, error=error, invalid=invalid, below_minimum=below_minimum)
+    return _number(
+        name,
+        float,
+        default=default,
+        minimum=minimum,
+        blank=blank,
+        environ=environ,
+        error=error,
+        invalid=invalid,
+        below_minimum=below_minimum,
+    )
 
 
 def env_bool(
-    name: str, *, default: bool, minimum: bool | None, blank: Blank,
-    true_values: Collection[str], false_values: Collection[str] | None = None,
-    environ: Mapping[str, str] | None = None, error: type[Exception] = RuntimeError,
+    name: str,
+    *,
+    default: bool,
+    minimum: bool | None,
+    blank: Blank,
+    true_values: Collection[str],
+    false_values: Collection[str] | None = None,
+    environ: Mapping[str, str] | None = None,
+    error: type[Exception] = RuntimeError,
     invalid: str = "must be true or false",
 ) -> bool:
     """Read a case-insensitive flag with the declared blank policy and vocabulary.

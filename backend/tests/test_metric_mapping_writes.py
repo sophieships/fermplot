@@ -45,8 +45,7 @@ def _row(mapping_id: UUID) -> dict[str, object]:
     with SessionLocal() as db:
         mapping = db.get(MetricMapping, mapping_id)
         return {
-            column.name: getattr(mapping, column.key)
-            for column in MetricMapping.__table__.columns
+            column.name: getattr(mapping, column.key) for column in MetricMapping.__table__.columns
         }
 
 
@@ -93,7 +92,12 @@ def test_update_assigns_an_existing_metric_and_unit_and_confirms(client, headers
         client,
         headers,
         mapping_id,
-        {"measurement_type_code": "glucose", "unit_symbol": "g/L", "candidates": [], "confirm": True},
+        {
+            "measurement_type_code": "glucose",
+            "unit_symbol": "g/L",
+            "candidates": [],
+            "confirm": True,
+        },
     )
 
     assert response.status_code == 200, response.text
@@ -189,13 +193,20 @@ def test_noop_update_writes_no_audit_and_keeps_the_method(client, headers):
         candidates_json=[],
     )
     before = _row(mapping_id)
-    first = client.get(f"/api/data-sources/{before['data_source_id']}/metric-mappings", headers=headers)
+    first = client.get(
+        f"/api/data-sources/{before['data_source_id']}/metric-mappings", headers=headers
+    )
 
     response = _patch(
         client,
         headers,
         mapping_id,
-        {"measurement_type_code": "od_600", "unit_symbol": "g/L", "confidence": 100.0, "candidates": []},
+        {
+            "measurement_type_code": "od_600",
+            "unit_symbol": "g/L",
+            "confidence": 100.0,
+            "candidates": [],
+        },
     )
 
     assert response.status_code == 200, response.text
@@ -301,7 +312,9 @@ def _inactive_metric() -> str:
     ],
 )
 def test_update_refusals_write_nothing(client, headers, case, detail):
-    mapping_id = seed_mapping(measurement_type_id=None) if case == "confirm_unresolved" else seed_mapping()
+    mapping_id = (
+        seed_mapping(measurement_type_id=None) if case == "confirm_unresolved" else seed_mapping()
+    )
     missing_unit = uuid4()
     body = {
         "unknown_metric": {"measurement_type_code": "no_such_metric"},
@@ -402,23 +415,40 @@ def test_an_invalid_idempotency_key_is_refused(client, headers):
     assert _row(mapping_id)["is_confirmed"] is False
 
 
-@pytest.mark.parametrize("write", ["update", "confirm"])
-def test_a_mapping_write_without_an_idempotency_key_is_refused(client, headers, write):
+def test_an_update_without_an_idempotency_key_is_refused(client, headers):
     mapping_id = seed_mapping()
     before = _row(mapping_id)
 
-    response = (
-        client.patch(
-            f"/api/metric-mappings/{mapping_id}",
-            json={"measurement_type_code": "glucose"},
-            headers=headers,
-        )
-        if write == "update"
-        else client.post(f"/api/metric-mappings/{mapping_id}/confirm", headers=headers)
+    response = client.patch(
+        f"/api/metric-mappings/{mapping_id}",
+        json={"measurement_type_code": "glucose", "resolution_method": "exact"},
+        headers=headers,
     )
 
     assert response.status_code == 422, response.text
     assert response.json()["detail"] == {"code": "idempotency_key_required"}
     assert _row(mapping_id) == before
     assert _audits(mapping_id) == []
-    assert _receipts(f"metric_mapping.{write}") == []
+    assert _receipts("metric_mapping.update") == []
+
+
+def test_a_confirmation_without_an_idempotency_key_commits_and_its_repeat_changes_nothing(
+    client, headers
+):
+    mapping_id = seed_mapping()
+    path = f"/api/metric-mappings/{mapping_id}/confirm"
+
+    first = client.post(path, headers=headers)
+    repeat = client.post(path, headers=headers)
+
+    assert first.status_code == 200, first.text
+    assert repeat.status_code == 200, repeat.text
+    assert REPLAYED_HEADER not in repeat.headers
+    receipts = _receipts("metric_mapping.confirm")
+    assert {str(receipt.id) for receipt in receipts} == {
+        first.headers[RECEIPT_ID_HEADER],
+        repeat.headers[RECEIPT_ID_HEADER],
+    }
+    assert all(receipt.result_id == mapping_id for receipt in receipts)
+    assert _row(mapping_id)["is_confirmed"] is True
+    assert len(_audits(mapping_id)) == 1

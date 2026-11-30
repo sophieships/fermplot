@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { SettingsModal } from '../settings-modal';
 import { shortcutMocks } from '@/__tests__/keyboard-shortcuts-mock';
+import { SettingsModal } from '../settings-modal';
 
 const access = vi.hoisted(() => ({ role: 'scientist', agentAccess: true }));
 
@@ -14,7 +14,10 @@ vi.mock('@/hooks/use-session-capabilities', () => ({
   }),
 }));
 
-vi.mock('@/components/keyboard-shortcuts-provider', () => import('@/__tests__/keyboard-shortcuts-mock'));
+vi.mock(
+  '@/components/keyboard-shortcuts-provider',
+  () => import('@/__tests__/keyboard-shortcuts-mock')
+);
 
 vi.mock('next-themes', () => ({
   useTheme: () => ({ theme: 'system', resolvedTheme: 'light', setTheme: vi.fn() }),

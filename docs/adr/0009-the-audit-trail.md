@@ -18,13 +18,13 @@ that loads synthetic runs in bulk, added no audit entries for its runs
 
 ## Decision
 
-- Each command that changes data adds its entries to the audit trail, in the transaction
-  that commits the change. An entry holds the changed fields before and after the change.
+- Commands stage audit entries with their changes. Entries hold operation-specific
+  snapshots. A snapshot over the size limit gives a preview and its original length.
 - A command that changes nothing adds no entry.
 - The database account of the application can add and read audit entries. It cannot
   change or delete them.
-- An audit entry does not wait for other audit entries. The one exception is a second
-  entry for the same event, which has the same audit key.
+- Audit entries use no chain-wide lock. A second insert for the same audit key can
+  wait for the first.
 - The audit trail is evidence for people. fermPlot shows it to admins and puts it in
   the run export of an admin. No plot, calculation or retry uses it. A retry uses the
   receipt, and the browser uses the data revision (ADR-0001).

@@ -39,13 +39,17 @@ def _ledger(fixture):
 
 def _reservation(fixture, claim):
     with Session(fixture.engine) as db:
-        reservation = db.scalar(select(ScientificStorageReservation).where(
-            ScientificStorageReservation.request_id == claim.job_id,
-            ScientificStorageReservation.attempt_id == claim.token,
-        ))
-        charged = db.scalar(select(func.coalesce(func.sum(ScientificBlob.byte_length), 0)).where(
-            ScientificBlob.creating_reservation_id == reservation.id,
-        ))
+        reservation = db.scalar(
+            select(ScientificStorageReservation).where(
+                ScientificStorageReservation.request_id == claim.job_id,
+                ScientificStorageReservation.attempt_id == claim.token,
+            )
+        )
+        charged = db.scalar(
+            select(func.coalesce(func.sum(ScientificBlob.byte_length), 0)).where(
+                ScientificBlob.creating_reservation_id == reservation.id,
+            )
+        )
         return reservation.id, reservation.state, int(charged)
 
 
@@ -79,9 +83,7 @@ def test_a_failure_after_a_new_chunk_returns_only_the_unwritten_reserve(
 
 
 @pytest.mark.integration
-def test_a_failure_whose_chunks_all_dedupe_returns_the_full_reserve(
-    history_fixture, monkeypatch
-):
+def test_a_failure_whose_chunks_all_dedupe_returns_the_full_reserve(history_fixture, monkeypatch):
     fixture = history_fixture
     _admit(fixture)
     assert _execute(fixture)[0] is None
@@ -112,7 +114,8 @@ def _reconcile_cli(fixture, monkeypatch, capsys, *args):
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(fixture.root))
     monkeypatch.setattr(sys, "argv", ["retained_reconcile", *args])
     monkeypatch.setattr(
-        reconcile_cli, "reconcile_scalar_reservations",
+        reconcile_cli,
+        "reconcile_scalar_reservations",
         lambda bind, **kwargs: reconcile_scalar_reservations(
             bind, **{**kwargs, "older_than": timedelta(0)}
         ),
@@ -189,8 +192,12 @@ def test_the_reconciler_keeps_the_charge_of_a_reservation_that_names_no_job(hist
     fixture = history_fixture
     before = _ledger(fixture)
     reserve_scientific_storage(
-        fixture.engine, fixture.actor, request_id=uuid4(), attempt_id=uuid4(),
-        max_bytes=8 * 1024**2, storage_root=fixture.root,
+        fixture.engine,
+        fixture.actor,
+        request_id=uuid4(),
+        attempt_id=uuid4(),
+        max_bytes=8 * 1024**2,
+        storage_root=fixture.root,
     )
     leaked = _ledger(fixture)
     assert leaked != before
@@ -218,7 +225,9 @@ def test_the_reconciler_keeps_the_charge_of_a_claim_released_within_its_age(
     assert release_claim(fixture.engine, claim, code) == state
     reservation_id = _reservation(fixture, claim)[0]
     backdate_row(
-        ScientificStorageReservation.__tablename__, reservation_id, timedelta(hours=2),
+        ScientificStorageReservation.__tablename__,
+        reservation_id,
+        timedelta(hours=2),
         "created_at",
     )
     leaked = _ledger(fixture)

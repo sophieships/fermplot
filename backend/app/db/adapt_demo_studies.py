@@ -7,9 +7,11 @@ import uuid
 from collections import Counter, defaultdict
 from pathlib import Path
 
+from pydantic import JsonValue
+
 from app.core.digests import ASCII_COMPACT, canonical_digest
 from app.db.corpus.loader import read_manifest
-from app.db.corpus.studies import StudiesSidecar, StudyDefinition, condition_text
+from app.db.corpus.studies import ConditionValue, StudiesSidecar, StudyDefinition, condition_text
 from app.db.study_api import Journal, StudyApi
 from app.schemas.experiment_design import ConditionBatch, FactorBatch, UnitBatch
 from app.schemas.experiment_lifecycle import CompleteExperiment
@@ -35,7 +37,7 @@ def build_plan(entries: list[dict], runs: list[dict], responses: dict) -> list[d
     for run in runs:
         by_name[run["name"]].append(run)
 
-    def selected(name):
+    def selected(name: str) -> dict[str, JsonValue]:
         matches = by_name[name]
         if len(matches) != 1 or matches[0]["status"] != "completed":
             raise ValueError(f"Expected one completed source run: {name}")
@@ -435,7 +437,7 @@ def verify_clock_alignments(api: StudyApi, runs: dict[str, dict]) -> int:
     return len(sources)
 
 
-def _condition_value(value) -> dict:
+def _condition_value(value: ConditionValue) -> dict[str, str]:
     if isinstance(value, str):
         return {"value_categorical": value}
     return {"value_numeric": condition_text(value)}
@@ -713,13 +715,10 @@ def _apply_study(
     return result
 
 
-def _preview_with_backoff(api: StudyApi, path: str, body: dict, *, budget_s: float = 120.0):
-    """Preview one response, waiting out the server's per-principal preparation limit.
-
-    Previews prepare retained inputs asynchronously and the server admits only a couple per
-    principal at a time (HTTP 429 ``preparation_concurrency_exceeded``); a study with several
-    responses simply has to wait for the earlier ones to settle.
-    """
+def _preview_with_backoff(
+    api: StudyApi, path: str, body: dict[str, JsonValue], *, budget_s: float = 120.0
+) -> dict[str, JsonValue]:
+    """Preview one response, retrying while earlier previews fill the principal's slots."""
     deadline = time.monotonic() + budget_s
     delay = 1.0
     while True:

@@ -4,7 +4,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
-from app.schemas.common import FiniteFloat
+from app.schemas.common import FiniteFloat, ResponseModel
 
 RunSummaryAggregation = Literal["last", "mean", "min", "max"]
 RunSummaryUnavailableReason = Literal[
@@ -33,7 +33,7 @@ class RunSummarySparkline(BaseModel):
     original_point_count: int = Field(ge=0)
 
 
-class RunSummaryMetricValue(BaseModel):
+class RunSummaryMetricValue(ResponseModel):
     """One requested aggregation of one metric, for one run."""
 
     code: str
@@ -54,7 +54,7 @@ class RunSummaryMetricValue(BaseModel):
     )
 
 
-class RunSummaryEntry(BaseModel):
+class RunSummaryEntry(ResponseModel):
     """Everything the runs list shows about a run beyond its own row."""
 
     run_id: str
@@ -66,7 +66,7 @@ class RunSummaryEntry(BaseModel):
     metrics: list[RunSummaryMetricValue] = Field(default_factory=list)
 
 
-class RunSummaryColumn(BaseModel):
+class RunSummaryColumn(ResponseModel):
     """A requested metric column, resolved against the metrics reference."""
 
     code: str
@@ -75,7 +75,7 @@ class RunSummaryColumn(BaseModel):
     unit: Optional[str] = None
 
 
-class RunSummaryMetric(BaseModel):
+class RunSummaryMetric(ResponseModel):
     """The metric the sparkline column draws, resolved once for the whole page."""
 
     code: str
@@ -83,7 +83,7 @@ class RunSummaryMetric(BaseModel):
     unit: Optional[str] = None
 
 
-class RunSummaryResponse(BaseModel):
+class RunSummaryResponse(ResponseModel):
     """Per-run quality, trend and metric aggregations for one page of the run list."""
 
     sparkline_metric: Optional[RunSummaryMetric] = None

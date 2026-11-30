@@ -3,6 +3,7 @@
 import { IconAlertCircle, IconPlus } from '@tabler/icons-react';
 import Link from 'next/link';
 import { useState } from 'react';
+import { toast } from 'sonner';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import {
@@ -16,7 +17,9 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { isNetworkError } from '@/lib/api/errors';
+import { getApiErrorMessage } from '@/lib/error-utils';
 import type { Metric } from '@/lib/validation/metrics.schema';
 import { useMetricMutations } from '../hooks/use-metric-mutations';
 import { useMetrics } from '../hooks/use-metrics';
@@ -27,6 +30,7 @@ import { MetricsEmptyState } from './metrics-empty-state';
 import { MetricsFilters } from './metrics-filters';
 import { MetricsList } from './metrics-list';
 import { MetricsSkeleton } from './metrics-skeleton';
+import { SpeciesList } from './species-list';
 
 function MetricsHeader(): React.ReactElement {
   return (
@@ -113,7 +117,13 @@ export function MetricsPage() {
               ? 'Please check your internet connection.'
               : 'There was a problem loading the metric library.'}
           </p>
-          <Button onClick={() => refetch()}>Try again</Button>
+          <Button
+            onClick={() => {
+              refetch().catch((failure: unknown) => toast.error(getApiErrorMessage(failure)));
+            }}
+          >
+            Try again
+          </Button>
         </div>
       </PageContainer>
     );
@@ -139,61 +149,70 @@ export function MetricsPage() {
     <>
       <PageContainer fill>
         <MetricsHeader />
-        <div className="flex min-h-0 flex-1 gap-4">
-          <div className="w-80 flex-shrink-0 overflow-hidden rounded-lg border bg-card">
-            <div className="flex h-full flex-col">
-              {isAdmin && (
-                <div className="flex justify-end border-b p-4">
-                  <Button size="sm" onClick={() => openForm()}>
-                    <IconPlus className="mr-1 h-4 w-4" />
-                    New
-                  </Button>
-                </div>
-              )}
-              <div className="flex min-h-0 flex-1 flex-col gap-4 p-4">
-                <MetricsFilters
-                  searchQuery={internalSearchQuery}
-                  onSearchChange={handleSearchChange}
-                  showAdminFilters={isAdmin}
-                  includeInactive={includeInactive}
-                  includeUnreviewed={includeUnreviewed}
-                  onIncludeInactiveChange={setIncludeInactive}
-                  onIncludeUnreviewedChange={setIncludeUnreviewed}
-                />
-                <div className="min-h-0 flex-1">
-                  {hasGroups ? (
-                    <MetricsList
-                      groups={sortedGroups}
-                      selectedMetricCode={selectedMetricCode}
-                      onSelectMetric={setSelectedMetricCode}
-                    />
-                  ) : (
-                    <MetricsEmptyState
-                      searchQuery={internalSearchQuery}
-                      filtered={isAdmin && !includeUnreviewed}
-                      onReset={handleResetSearch}
-                    />
-                  )}
+        <Tabs defaultValue="metrics" className="min-h-0 flex-1 gap-4">
+          <TabsList>
+            <TabsTrigger value="metrics">Metrics</TabsTrigger>
+            <TabsTrigger value="species">Species</TabsTrigger>
+          </TabsList>
+          <TabsContent value="metrics" className="flex min-h-0 gap-4">
+            <div className="w-80 flex-shrink-0 overflow-hidden rounded-lg border bg-card">
+              <div className="flex h-full flex-col">
+                {isAdmin && (
+                  <div className="flex justify-end border-b p-4">
+                    <Button size="sm" onClick={() => openForm()}>
+                      <IconPlus className="mr-1 h-4 w-4" />
+                      New
+                    </Button>
+                  </div>
+                )}
+                <div className="flex min-h-0 flex-1 flex-col gap-4 p-4">
+                  <MetricsFilters
+                    searchQuery={internalSearchQuery}
+                    onSearchChange={handleSearchChange}
+                    showAdminFilters={isAdmin}
+                    includeInactive={includeInactive}
+                    includeUnreviewed={includeUnreviewed}
+                    onIncludeInactiveChange={setIncludeInactive}
+                    onIncludeUnreviewedChange={setIncludeUnreviewed}
+                  />
+                  <div className="min-h-0 flex-1">
+                    {hasGroups ? (
+                      <MetricsList
+                        groups={sortedGroups}
+                        selectedMetricCode={selectedMetricCode}
+                        onSelectMetric={setSelectedMetricCode}
+                      />
+                    ) : (
+                      <MetricsEmptyState
+                        searchQuery={internalSearchQuery}
+                        filtered={isAdmin && !includeUnreviewed}
+                        onReset={handleResetSearch}
+                      />
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
 
-          <div className="flex-1 overflow-auto rounded-lg border bg-card">
-            {selectedMetricCode ? (
-              <MetricDetailPanel
-                metricCode={selectedMetricCode}
-                onEdit={openForm}
-                onDelete={setDeletingCode}
-                onReview={(code) => reviewMutation.mutate(code)}
-                isReviewing={reviewMutation.isPending}
-                canManage={isAdmin}
-              />
-            ) : (
-              <EmptySelectionState />
-            )}
-          </div>
-        </div>
+            <div className="flex-1 overflow-auto rounded-lg border bg-card">
+              {selectedMetricCode ? (
+                <MetricDetailPanel
+                  metricCode={selectedMetricCode}
+                  onEdit={openForm}
+                  onDelete={setDeletingCode}
+                  onReview={(code) => reviewMutation.mutate(code)}
+                  isReviewing={reviewMutation.isPending}
+                  canManage={isAdmin}
+                />
+              ) : (
+                <EmptySelectionState />
+              )}
+            </div>
+          </TabsContent>
+          <TabsContent value="species" className="flex min-h-0 flex-col">
+            <SpeciesList />
+          </TabsContent>
+        </Tabs>
       </PageContainer>
 
       <AlertDialog

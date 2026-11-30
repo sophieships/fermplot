@@ -1,12 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import { commandSignature } from '@/hooks/use-command-replay';
+import { accessRequestKeys } from '@/hooks/use-pending-access-request-count';
+import { type CommandRefusal, useReceiptCommand } from '@/hooks/use-receipt-command';
 import { accessRequestsAPI } from '@/lib/api/endpoints/access-requests';
 import { usersAPI } from '@/lib/api/endpoints/users';
 import { isAPIError, isUnsentRequest } from '@/lib/api/errors';
 import { problemCode } from '@/lib/api/problem';
-import { commandSignature } from '@/hooks/use-command-replay';
-import { accessRequestKeys } from '@/hooks/use-pending-access-request-count';
-import { type CommandRefusal, useReceiptCommand } from '@/hooks/use-receipt-command';
 import type {
   AccessRequestStatus,
   ApproveAccessRequestBody,
@@ -29,6 +29,8 @@ function errorMessage(error: unknown, action: string): string {
         return 'Platform administrators only.';
       case 'user_has_password':
         return 'That account already has a password. Ask them to reset it from the sign-in page.';
+      case null:
+        break;
     }
     if (error.status === 403) return 'Platform administrators only.';
   }

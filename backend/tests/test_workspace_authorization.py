@@ -162,9 +162,7 @@ def test_every_route_is_wired_to_its_contract_permission():
     for operation, permission in contract.items():
         calls = _dependency_calls(routes[operation])
         attached_permissions = {
-            name
-            for name, dependency in PERMISSION_DEPENDENCIES.items()
-            if dependency in calls
+            name for name, dependency in PERMISSION_DEPENDENCIES.items() if dependency in calls
         }
         if permission in PERMISSION_DEPENDENCIES:
             assert attached_permissions == {permission}, operation
@@ -190,8 +188,11 @@ def test_every_route_is_wired_to_its_contract_permission():
         ("put", "/api/metrics/any_metric", {}),
         ("delete", "/api/metrics/any_metric", None),
         ("post", "/api/metrics/any_metric/review", None),
-        ("put", "/api/metric-types/00000000-0000-4000-8000-000000000099/quality-rules",
-         {"quality_rules": []}),
+        (
+            "put",
+            "/api/metric-types/00000000-0000-4000-8000-000000000099/quality-rules",
+            {"quality_rules": []},
+        ),
     ],
 )
 def test_company_scientist_cannot_reach_global_admin_surfaces(

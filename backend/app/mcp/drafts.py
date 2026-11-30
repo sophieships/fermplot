@@ -1,7 +1,7 @@
 """The draft tools: commands sent under the caller's key and recovered by replaying it.
 
 Each draft operation is one ``DraftKind``: its tool, the routes it calls, how it is sent
-and what its committed result reports. A create tool records its command in the process
+and what its committed result reports. A draft tool records its command in the process
 journal before sending it, with the caller's ``draft_key`` as the API ``Idempotency-Key``.
 ``get_operation`` repeats the identical command through the kind the journal recorded, so
 the API replays its retained receipt and one key yields one write.
@@ -103,9 +103,7 @@ def _artifact(
     }
 
 
-def _board(
-    api: FermplotApi, settings: AdapterSettings, receipt: dict[str, Any]
-) -> dict[str, Any]:
+def _board(api: FermplotApi, settings: AdapterSettings, receipt: dict[str, Any]) -> dict[str, Any]:
     created = UUID(receipt["result"]["id"])
     board, refusal = best_effort(api.board, created)
     return {
@@ -267,7 +265,7 @@ class Drafts:
 
 
 def register_draft_tools(server: MCPServer, drafts: Drafts) -> None:
-    """Add the three create tools and get_operation to the server, in that order."""
+    """Add the three artifact and board create tools to the server, in that order."""
 
     def create_draft_evidence(
         template_key: Annotated[TemplateKey, Field(description=TEMPLATE_KEY_DESCRIPTION)],
@@ -294,14 +292,6 @@ def register_draft_tools(server: MCPServer, drafts: Drafts) -> None:
         draft_key: Annotated[DraftKey, Field(description=DRAFT_KEY_DESCRIPTION)],
     ) -> dict[str, Any]:
         return drafts.draft(draft_key, BOARD_DRAFT, {"board": board.model_dump(mode="json")})
-
-    def get_operation(
-        operation_id: Annotated[
-            DraftKey,
-            Field(description="The draft_key of a create call this adapter process issued."),
-        ],
-    ) -> dict[str, Any]:
-        return drafts.recover(operation_id)
 
     server.add_tool(
         create_draft_evidence,
@@ -354,18 +344,34 @@ def register_draft_tools(server: MCPServer, drafts: Drafts) -> None:
         ),
         annotations=DRAFT_ANNOTATIONS,
     )
+
+
+def register_recovery(server: MCPServer, drafts: Drafts) -> None:
+    """Add get_operation, which recovers every draft operation the journal records."""
+
+    def get_operation(
+        operation_id: Annotated[
+            DraftKey,
+            Field(description="The draft_key of a draft call this adapter process issued."),
+        ],
+    ) -> dict[str, Any]:
+        return drafts.recover(operation_id)
+
     server.add_tool(
         get_operation,
         name="get_operation",
         title="Recover a draft operation",
         description=(
-            "Read the outcome of a create_draft_evidence, create_draft_artifact or "
-            "create_draft_board call this adapter process issued, by its draft_key. A "
-            "committed draft is answered from the receipt kept in memory and what it created "
-            "is re-read; a lost or unsettled response replays the retained receipt: the same "
-            "command is repeated with the same key and the API answers with its receipt "
-            "instead of committing it twice. After a restart the key is unknown_operation; "
-            "repeat the create call with the same key and arguments."
+            "Read the outcome of a create_draft_* or edit_study_* call this adapter process "
+            "issued, by its draft_key. A committed draft is answered from the receipt kept in "
+            "memory and what it created is re-read; a lost or unsettled response replays the "
+            "retained receipt: the same command is repeated with the same key and the API "
+            "answers with its receipt instead of committing it twice. A study edit that never "
+            "reached the API is applied by that repeat, including any retirement it names. "
+            "After a restart the key is unknown_operation; repeat the draft call with the same "
+            "key and arguments."
         ),
-        annotations=DRAFT_ANNOTATIONS,
+        annotations=ToolAnnotations(
+            read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=False
+        ),
     )

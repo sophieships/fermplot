@@ -1,11 +1,9 @@
 """Scoped lifecycle commands and immutable completion milestone discovery."""
 
-import json
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from sqlalchemy.orm import Session, load_only
-from pydantic import TypeAdapter
 
 from app.api.command_routes import batch_validation_route
 from app.api.experiment_commands import experiment_command_response, experiment_read_headers
@@ -17,20 +15,20 @@ from app.core.authorization import (
     require_workspace_viewer,
     workspace_not_found,
 )
-from app.core.commands import require_idempotency_key
+from app.core.commands import optional_idempotency_key
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db, get_scientific_db
 from app.models.domain import ExperimentCompletionScalarPin, ExperimentCompletionSnapshot
 from app.schemas.auth import Principal
 from app.schemas.experiment_lifecycle import (
-    CompletionResponseManifest,
     CompletionScalarPinPage,
     CompletionScalarPinRead,
     CompletionSnapshotDetail,
     CompletionSnapshotList,
     CompletionSnapshotRead,
     ExperimentTransition,
+    read_completion_manifest,
 )
 from app.schemas.experiments import CommandReceiptRead
 from app.services.command_receipts import CommandRequest
@@ -68,11 +66,11 @@ def post_transition(
     response: Response,
     experiment_id: UUID,
     body: ExperimentTransition,
-    key: str = Depends(require_idempotency_key),
+    key: str | None = Depends(optional_idempotency_key),
     if_match: str | None = Header(None, alias="If-Match"),
     actor: Principal = Depends(_transition_authority),
     db: Session = Depends(get_db),
-):
+) -> CommandReceiptRead:
     """Apply an explicit role-appropriate lifecycle command at the expected revision."""
     return experiment_command_response(
         request,
@@ -92,7 +90,7 @@ def post_transition(
     )
 
 
-def _snapshot_read(row):
+def _snapshot_read(row: ExperimentCompletionSnapshot) -> CompletionSnapshotRead:
     return CompletionSnapshotRead(
         id=row.id,
         experiment_id=row.experiment_id,
@@ -124,7 +122,7 @@ def list_completion_snapshots(
     offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db),
-):
+) -> CompletionSnapshotList:
     """Read bounded milestone metadata without hydrating completion context payloads."""
     workspace_id = experiment_read_headers(db, actor, experiment_id, response)
     model = ExperimentCompletionSnapshot
@@ -177,7 +175,7 @@ def get_completion_snapshot(
     pin_offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db),
-):
+) -> CompletionSnapshotDetail:
     """Read the exact retained milestone after checking its same-workspace parent."""
     workspace_id = experiment_read_headers(db, actor, experiment_id, response)
     row = (
@@ -195,17 +193,22 @@ def get_completion_snapshot(
         snapshot_id=snapshot_id, experiment_id=experiment_id, workspace_id=workspace_id
     )
     pin_total = pins.count()
-    pin_rows = pins.order_by(
-        ExperimentCompletionScalarPin.run_id, ExperimentCompletionScalarPin.response_id
-    ).offset(pin_offset).limit(pin_limit).all()
+    pin_rows = (
+        pins.order_by(
+            ExperimentCompletionScalarPin.run_id, ExperimentCompletionScalarPin.response_id
+        )
+        .offset(pin_offset)
+        .limit(pin_limit)
+        .all()
+    )
     return CompletionSnapshotDetail(
         **_snapshot_read(row).model_dump(),
         context=row.context_snapshot,
-        response_manifest=TypeAdapter(CompletionResponseManifest).validate_json(
-            json.dumps(row.response_manifest)
-        ),
+        response_manifest=read_completion_manifest(row.response_manifest),
         scalar_pins=CompletionScalarPinPage(
             pins=[CompletionScalarPinRead.model_validate(pin) for pin in pin_rows],
-            total=pin_total, limit=pin_limit, offset=pin_offset,
+            total=pin_total,
+            limit=pin_limit,
+            offset=pin_offset,
         ),
     )

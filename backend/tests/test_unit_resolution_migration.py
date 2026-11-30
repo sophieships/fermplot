@@ -200,22 +200,26 @@ def test_upgrade_seeds_aliases_and_reconstructs_the_states_it_can(guarded_databa
                 ),
                 {"metric": UNITLESS_METRIC},
             ).one()
-            confirmation = dict(connection.execute(
-                text(
-                    "SELECT id, is_confirmed FROM metric_mappings "
-                    "WHERE id = :confirmed OR id = :unconfirmed"
-                ),
-                {"confirmed": MAPPING_CONFIRMED, "unconfirmed": MAPPING_SUBSTITUTED},
-            ).all())
-            normalized = dict(connection.execute(
-                text(
-                    "SELECT r.column_name || '#' || r.row_index, n.unit_resolution "
-                    "FROM measurements_normalized n "
-                    "JOIN measurements_raw r ON r.id = n.raw_measurement_id "
-                    "WHERE n.data_source_id = :source"
-                ),
-                {"source": SOURCE},
-            ).all())
+            confirmation = dict(
+                connection.execute(
+                    text(
+                        "SELECT id, is_confirmed FROM metric_mappings "
+                        "WHERE id = :confirmed OR id = :unconfirmed"
+                    ),
+                    {"confirmed": MAPPING_CONFIRMED, "unconfirmed": MAPPING_SUBSTITUTED},
+                ).all()
+            )
+            normalized = dict(
+                connection.execute(
+                    text(
+                        "SELECT r.column_name || '#' || r.row_index, n.unit_resolution "
+                        "FROM measurements_normalized n "
+                        "JOIN measurements_raw r ON r.id = n.raw_measurement_id "
+                        "WHERE n.data_source_id = :source"
+                    ),
+                    {"source": SOURCE},
+                ).all()
+            )
             substituted = connection.execute(
                 text(
                     "SELECT unit_id, value_numeric FROM measurements_normalized "
@@ -257,9 +261,7 @@ def test_downgrade_removes_everything_the_revision_added(guarded_database):
 
         with engine.connect() as connection:
             assert (
-                connection.execute(
-                    text("SELECT to_regclass('public.unit_aliases')")
-                ).scalar()
+                connection.execute(text("SELECT to_regclass('public.unit_aliases')")).scalar()
                 is None
             )
             assert (

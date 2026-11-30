@@ -9,8 +9,8 @@ import pytest
 from pydantic import ValidationError
 
 from app.api.endpoints import units
-from app.schemas.units import UnitUpdate
 from app.models.domain import Unit
+from app.schemas.units import UnitUpdate
 
 
 def _make_unit(symbol: str, **overrides) -> Unit:

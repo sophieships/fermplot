@@ -101,7 +101,9 @@ def test_migration_from_the_previous_head_classifies_and_downgrade_keeps_the_ren
         with engine.connect() as connection:
             assert stored(connection) == CLASSIFIED
             assert tuple(product(connection)) == (
-                "Product mass in vessel", ["Product", "Product (kg)", OLD_PRODUCT_NAME], 4
+                "Product mass in vessel",
+                ["Product", "Product (kg)", OLD_PRODUCT_NAME],
+                4,
             )
             revisions = connection.execute(
                 text(
@@ -115,9 +117,10 @@ def test_migration_from_the_previous_head_classifies_and_downgrade_keeps_the_ren
                 == (3, None, None)
                 for row in revisions
             )
-            assert next(
-                row.snapshot["name"] for row in revisions if row.code == "product"
-            ) == OLD_PRODUCT_NAME
+            assert (
+                next(row.snapshot["name"] for row in revisions if row.code == "product")
+                == OLD_PRODUCT_NAME
+            )
 
         downgrade = _alembic(target, "downgrade", PREVIOUS_REVISION)
         assert downgrade.returncode == 0, downgrade.stderr
@@ -147,8 +150,12 @@ def test_migration_from_the_previous_head_classifies_and_downgrade_keeps_the_ren
         ("concentration", "9glucose"),
     ],
     ids=[
-        "unknown_kind", "species_on_volume", "amount_without_species", "species_without_kind",
-        "upper_case_species", "leading_digit_species",
+        "unknown_kind",
+        "species_on_volume",
+        "amount_without_species",
+        "species_without_kind",
+        "upper_case_species",
+        "leading_digit_species",
     ],
 )
 def test_the_database_refuses_an_invalid_classification_written_directly(
@@ -183,13 +190,19 @@ def test_a_fresh_seed_serves_the_classification_and_leaves_the_rest_unclassified
 
 
 SPECIES_REQUIRED = {
-    "code": "metric_species_required", "field": "species", "quantity_kind": "concentration",
+    "code": "metric_species_required",
+    "field": "species",
+    "quantity_kind": "concentration",
 }
 SPECIES_ON_VOLUME = {
-    "code": "metric_species_not_allowed", "field": "species", "quantity_kind": "volume",
+    "code": "metric_species_not_allowed",
+    "field": "species",
+    "quantity_kind": "volume",
 }
 SPECIES_WITHOUT_KIND = {
-    "code": "metric_species_not_allowed", "field": "species", "quantity_kind": None,
+    "code": "metric_species_not_allowed",
+    "field": "species",
+    "quantity_kind": None,
 }
 
 
@@ -209,8 +222,12 @@ SPECIES_WITHOUT_KIND = {
         ({"species": "glucose"}, "species", SPECIES_WITHOUT_KIND),
     ],
     ids=[
-        "unknown_kind", "malformed_species", "long_species", "species_on_volume",
-        "amount_without_species", "species_without_kind",
+        "unknown_kind",
+        "malformed_species",
+        "long_species",
+        "species_on_volume",
+        "amount_without_species",
+        "species_without_kind",
     ],
 )
 def test_an_invalid_classification_is_refused_naming_the_field_and_writes_nothing(
@@ -219,9 +236,7 @@ def test_an_invalid_classification_is_refused_naming_the_field_and_writes_nothin
     create_metric("qk_plain")
     before = catalog_state()
 
-    response = client.request(
-        method, path, json={"display_name": "Qk Fresh", **classification}
-    )
+    response = client.request(method, path, json={"display_name": "Qk Fresh", **classification})
 
     assert response.status_code == 422, response.text
     detail = response.json()["detail"]
@@ -247,32 +262,35 @@ def test_an_edit_is_checked_against_the_stored_half_of_the_pair(client):
 def test_create_stores_the_classification_and_an_edit_records_the_old_values(client):
     created = client.post(
         "/api/metrics",
-        json={"display_name": "Qk Xylose", "quantity_kind": "concentration", "species": "xylose"},
+        json={"display_name": "Qk Lactose", "quantity_kind": "concentration", "species": "lactose"},
     )
     assert created.status_code == 201, created.text
     assert (created.json()["quantity_kind"], created.json()["species"]) == (
-        "concentration", "xylose"
+        "concentration",
+        "lactose",
     )
 
     edited = client.put(
-        "/api/metrics/qk_xylose",
-        json={"quantity_kind": "cumulative_amount_delivered", "species": "xylose_feed"},
+        "/api/metrics/qk_lactose",
+        json={"quantity_kind": "cumulative_amount_delivered", "species": "glucose"},
     )
-    cleared = client.put("/api/metrics/qk_xylose", json={"quantity_kind": None, "species": None})
+    cleared = client.put("/api/metrics/qk_lactose", json={"quantity_kind": None, "species": None})
 
     assert edited.status_code == 200, edited.text
     assert (edited.json()["version"], edited.json()["quantity_kind"], edited.json()["species"]) == (
-        2, "cumulative_amount_delivered", "xylose_feed"
+        2,
+        "cumulative_amount_delivered",
+        "glucose",
     )
     assert (cleared.json()["version"], cleared.json()["quantity_kind"]) == (3, None)
-    history = client.get("/api/metrics/qk_xylose/history")
+    history = client.get("/api/metrics/qk_lactose/history")
     assert history.status_code == 200, history.text
     assert sorted(
         (entry["version"], entry["snapshot"]["quantity_kind"], entry["snapshot"]["species"])
         for entry in history.json()
     ) == [
-        (1, "concentration", "xylose"),
-        (2, "cumulative_amount_delivered", "xylose_feed"),
+        (1, "concentration", "lactose"),
+        (2, "cumulative_amount_delivered", "glucose"),
     ]
 
 
@@ -286,7 +304,8 @@ def _resolved_codes(client, columns: list[str]) -> dict[str, str]:
 
 def test_the_old_product_name_and_the_generator_header_resolve_to_product(seeded, client):
     assert _resolved_codes(client, [OLD_PRODUCT_NAME, "Product (kg)"]) == {
-        OLD_PRODUCT_NAME: "product", "Product (kg)": "product",
+        OLD_PRODUCT_NAME: "product",
+        "Product (kg)": "product",
     }
 
 
@@ -295,7 +314,8 @@ def test_every_column_the_synthetic_generator_emits_resolves_to_a_seeded_metric(
         {
             column
             for model_key, simulate in SIMULATORS.items()
-            for group in simulate(RunRecipe(model_key=model_key)).series_groups
+            # Each family declares its columns up front; a coarse step only shortens the run.
+            for group in simulate(RunRecipe(model_key=model_key, dt_h=0.5)).series_groups
             for column in group["metrics"]
         }
     )

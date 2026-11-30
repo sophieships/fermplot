@@ -23,16 +23,13 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet';
 import { useRunFacetOptions } from '@/features/comparison/hooks/use-run-facet-options';
-import {
-  RUN_LIBRARY_PAGE_SIZE,
-  useRunLibrary,
-} from '@/features/comparison/hooks/use-run-library';
+import { RUN_LIBRARY_PAGE_SIZE, useRunLibrary } from '@/features/comparison/hooks/use-run-library';
 import { useWorkspaceExperiments } from '@/features/runs/hooks/use-workspace-experiments';
 import { formatDuration } from '@/features/runs/lib/run-utils';
+import type { RunListItem } from '@/lib/api/endpoints/runs';
+import { countLabel } from '@/lib/count-label';
 import { formatCount } from '@/lib/format-number';
 import { RUN_STATUS_META } from '@/lib/status';
-import type { RunListItem } from '@/lib/validation/runs.schema';
-import { countLabel } from '@/lib/count-label';
 import type { CohortRun } from './cohort-strip';
 
 /** A Radix Select item may not hold the empty string, so "no filter" is a word. */
@@ -407,8 +404,6 @@ function ResultRow({
   const duration = formatDuration(run.duration_hours ?? undefined);
   const full = atCap && !checked;
   return (
-    // The control is the Radix Checkbox, a button with role="checkbox", not the <input> this rule wants.
-    // biome-ignore lint/a11y/noLabelWithoutControl: see above
     <label
       className="flex min-h-[50px] cursor-pointer items-center gap-2.5 border-b border-border/70 py-1.5 transition-colors hover:bg-accent"
       data-testid="run-result-row"
@@ -425,9 +420,7 @@ function ResultRow({
           <span className="truncate">
             {[run.program, run.site].filter(Boolean).join(' · ') || 'No program'}
           </span>
-          {duration !== '--' && (
-            <span className="shrink-0 tabular-nums">· {duration}</span>
-          )}
+          {duration !== '--' && <span className="shrink-0 tabular-nums">· {duration}</span>}
         </span>
       </span>
       <StatusBadge status={run.status} className="shrink-0 text-xs" />

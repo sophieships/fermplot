@@ -8,15 +8,16 @@ from sqlalchemy.orm import Session
 
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.models.domain import AuditLog, CommandReceipt, Experiment, ExperimentChange
-
 from tests.planning_fixtures import (
-    planning as planning,
     _binding_command,
     _create,
     _execution_rows,
     _move_request,
     _planning_role,
     _transition,
+)
+from tests.planning_fixtures import (
+    planning as planning,
 )
 
 pytestmark = pytest.mark.integration
@@ -65,10 +66,17 @@ def test_bind_and_move_in_record_the_start_the_start_command_records(planning):
         client, bound, {"bindings": [{"run_id": runs[0], "unit": {"sample_role": "control"}}]}
     )
     assert binding.status_code == 200, binding.text
-    move, _ = _move_request(client, [{
-        "run_id": runs[1], "expected_home_experiment_id": None,
-        "experiment_id": moved, "unit": {"sample_role": "treatment"},
-    }])
+    move, _ = _move_request(
+        client,
+        [
+            {
+                "run_id": runs[1],
+                "expected_home_experiment_id": None,
+                "experiment_id": moved,
+                "unit": {"sample_role": "treatment"},
+            }
+        ],
+    )
     assert move.status_code == 200, move.text
     assert _start_evidence(client, engine, bound) == expected
     assert _start_evidence(client, engine, moved) == expected
@@ -77,20 +85,31 @@ def test_bind_and_move_in_record_the_start_the_start_command_records(planning):
 def _legacy_with_home_run(engine):
     legacy_id = uuid4()
     with Session(engine) as db:
-        db.add(Experiment(
-            id=legacy_id, workspace_id=DEVELOPMENT_SANDBOX_ID, name="Imported",
-            status="legacy", legacy_status="prototype",
-        ))
+        db.add(
+            Experiment(
+                id=legacy_id,
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                name="Imported",
+                status="legacy",
+                legacy_status="prototype",
+            )
+        )
         db.commit()
     _execution_rows(engine, experiment_id=legacy_id)
     return str(legacy_id)
 
 
 def _classify(client, experiment_id, target, **fields):
-    return _transition(client, experiment_id, {
-        "action": "classify_legacy", "target_status": target,
-        "reason": "Historical record reviewed", **fields,
-    })
+    return _transition(
+        client,
+        experiment_id,
+        {
+            "action": "classify_legacy",
+            "target_status": target,
+            "reason": "Historical record reviewed",
+            **fields,
+        },
+    )
 
 
 @pytest.mark.parametrize("prior", ["planned", "active", "completed"])
@@ -139,8 +158,12 @@ def test_reopen_and_restore_keep_the_last_completion_and_archive_times(planning)
     )
     assert binding.status_code == 200, binding.text
     moves = (
-        {"action": "complete", "conclusion": "Done", "acknowledge_incomplete": True,
-         "reason": "Responses unavailable"},
+        {
+            "action": "complete",
+            "conclusion": "Done",
+            "acknowledge_incomplete": True,
+            "reason": "Responses unavailable",
+        },
         {"action": "reopen", "reason": "More runs"},
         {"action": "archive", "reason": "Paused"},
         {"action": "restore", "reason": "Resumed"},
@@ -179,8 +202,15 @@ def test_each_lifecycle_time_is_the_database_clock_of_its_move(planning):
     assert binding.status_code == 200, binding.text
     clocks = {"started_at": _latest_change(engine, study).created_at}
     for field, body in (
-        ("completed_at", {"action": "complete", "conclusion": "Done",
-                          "acknowledge_incomplete": True, "reason": "Responses unavailable"}),
+        (
+            "completed_at",
+            {
+                "action": "complete",
+                "conclusion": "Done",
+                "acknowledge_incomplete": True,
+                "reason": "Responses unavailable",
+            },
+        ),
         ("archived_at", {"action": "archive", "reason": "Paused"}),
     ):
         assert _transition(client, study, body).status_code == 200

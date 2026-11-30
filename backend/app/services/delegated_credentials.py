@@ -8,9 +8,8 @@ from uuid import UUID, uuid4
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.core.clock import transaction_now
-from app.core.digests import sha256_hex, short_fingerprint
 from app.core.authorization import workspace_not_found
+from app.core.clock import transaction_now
 from app.core.delegated_credentials import (
     CREDENTIAL_LIST_LIMIT,
     MAXIMUM_ACTIVE_PER_USER_WORKSPACE,
@@ -18,6 +17,7 @@ from app.core.delegated_credentials import (
     delegated_credential_live,
     issue_secret,
 )
+from app.core.digests import sha256_hex, short_fingerprint
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.models.domain import (
     AuditAction,
@@ -316,9 +316,7 @@ def revoke_ended_credentials(
         query = query.filter(DelegatedCredential.user_id == user_id)
     if workspace_id is not None:
         query = query.filter(DelegatedCredential.workspace_id == workspace_id)
-    credentials = (
-        query.order_by(DelegatedCredential.id).populate_existing().with_for_update().all()
-    )
+    credentials = query.order_by(DelegatedCredential.id).populate_existing().with_for_update().all()
     for credential in credentials:
         _revoke_locked(db, credential, audit=audit, reason=reason)
     return len(credentials)

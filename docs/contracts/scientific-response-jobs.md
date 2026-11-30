@@ -76,15 +76,16 @@ token and credential identity never leave the database. The job ETag is
 `"response_job:<id>:<control_revision>"`; the control revision advances by exactly one per
 state change and cancel request, and heartbeats do not touch it.
 
-`POST /api/response-jobs/{job_id}/cancel` requires that ETag (428/412) and the shared key.
-It is the one control command that runs with the responses capability disabled. A queued
+`POST /api/response-jobs/{job_id}/cancel` requires that ETag (428/412); it takes the
+shared key when sent, and the runner mints one otherwise (`conventions.md`, "Idempotency
+keys"). It is the one control command that runs with the responses capability disabled. A queued
 job becomes cancelled at once; a running job records the request on its job, so the next
 heartbeat and the publication fence refuse. A terminal or already-cancelling job returns a
 successful reference-only no-op without audit.
 
 A job is claimed at most three times. A claim fixes absolute SQL (300 s) and wall (600 s)
 deadlines and a renewable lease (120 s, heartbeat 20 s). Only `lease_expired`,
-`worker_stopped`, `busy_contention` and `catalogue_changed` retry. A workspace runs at most
+`worker_stopped` and `busy_contention` retry. A workspace runs at most
 two response jobs at once: a job holds one of those slots while it is `running` or while
 its scientific backend is registered.
 
@@ -559,8 +560,14 @@ approval names the metric's `canonical_unit_id` and an `absent_unit` rule, `with
 `adopt_canonical`, and its rationale records why the rule holds. An approval carrying
 `dimensionless` is refused with `dimensionless_approval_removed`, naming the approval and
 the value; the operator command reports it as an issue and writes nothing. No approval
-covers a dimensionless output or rate basis, so such a definition refuses with
-`output_conversion_not_approved` or `rate_input_basis_not_approved`.
+covers a dimensionless output or rate input basis, so a spec that declares one is refused
+before it is stored or previewed: `PUT /responses` refuses a new or changed spec as
+`422 design_validation_failed` with the item code `dimensionless_unsupported` at the
+spec's `dimensionless` pointer, and preview refuses it as
+`422 {"code": "dimensionless_unsupported", "pointer": ...}` before admission. The
+response editor offers no dimensionless output. A definition stored earlier with one
+keeps its spec, accepts edits that leave the spec unchanged, and refuses recompute with
+`output_conversion_not_approved`.
 
 A registration stored under schema version 1 stays immutable and audited, but reads as
 inactive: admission refuses with `pilot_plan_inactive`, preparation reports no active
@@ -600,8 +607,8 @@ credential is current while that family is live: not revoked and inside its refr
 window, read on the database clock through the one session-liveness predicate. The access token's own expiry no longer gates publication. A
 job queued a minute before its access token expires publishes once the browser has
 refreshed, and a sign-out, password change, reuse detection or deactivation before
-publication refuses it as revoked authority: `authority_revoked` for response jobs,
-`authorization_revoked` for artifact requests. An API key is
+publication refuses it as revoked authority, `authority_revoked` for response jobs and
+artifact requests alike. An API key is
 still matched against its live hash, and a delegated credential is still checked against
 its own expiry.
 
@@ -720,9 +727,10 @@ database clock read after the publication fence.
 Decided for #1916 under ADR-0010. This extends "Remaining wall time on the database
 clock" to the preview route. Inside the admission transaction, after the admission's
 locks, the route reads the database clock once and turns the preview's `deadline_at` into
-a `monotonic()` stop time. Its wait for the job gives up with
-`preview_runtime_unavailable` at that stop time, and the release's transaction budget is
-the time left until it. A host whose clock runs ahead of the database no longer cancels a
+a `monotonic()` stop time. Its wait for the job gives up at that stop time with
+`504 preview_deadline_exceeded` when a worker claimed the job, and with
+`503 preview_runtime_unavailable` when the job is still queued or the sweep removed it.
+The release's transaction budget is the time left until it. A host whose clock runs ahead of the database no longer cancels a
 live preview or refuses a prepared one, and one running behind no longer waits past the
 database's deadline when no worker claims the preview.
 

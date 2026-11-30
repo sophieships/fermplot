@@ -69,7 +69,12 @@ export function usePlainUpload() {
     timezone: string
   ) {
     setFailedFile(file.name);
-    const signature = commandSignature('uploads.promote', [stagedId, revisionId, fileKind, timezone]);
+    const signature = commandSignature('uploads.promote', [
+      stagedId,
+      revisionId,
+      fileKind,
+      timezone,
+    ]);
     return run(signature, (key) => {
       const formData = new FormData();
       formData.append('staged_file_id', stagedId);

@@ -6,7 +6,6 @@ import json
 from types import SimpleNamespace
 from uuid import uuid4
 
-
 from app.kernel.refusals import Refusal
 from app.main import app
 from app.services.curation_errors import (
@@ -73,8 +72,12 @@ def test_a_coded_curation_refusal_answers_its_class_code(http_request):
     }
 
 
-def test_a_curation_conflict_without_a_code_answers_its_message(http_request):
-    response = _mapped_response(http_request, CurationConflictError("already reversed"))
+def test_a_curation_conflict_answers_its_code_beside_its_message(http_request):
+    response = _mapped_response(
+        http_request, CurationConflictError("already reversed", "curation_action_not_applied")
+    )
 
     assert response.status_code == 409
-    assert json.loads(response.body) == {"detail": "already reversed"}
+    assert json.loads(response.body) == {
+        "detail": {"code": "curation_action_not_applied", "message": "already reversed"}
+    }

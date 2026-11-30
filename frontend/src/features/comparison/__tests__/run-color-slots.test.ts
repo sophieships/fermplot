@@ -1,12 +1,12 @@
-import {
-  fixtureDescriptor,
-  FIXTURE_ACQUISITION_ID,
-  fixtureOrigin,
-} from '@/lib/validation/__tests__/series-fixtures';
 import { describe, expect, it } from 'vitest';
 import { TEST_CHART_THEME } from '@/components/charts/__tests__/fixtures/chart-theme';
 import { buildMetricPanelOption, PANEL_WIDTH } from '@/components/charts/metric-panel-option';
-import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
+import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
+import {
+  FIXTURE_ACQUISITION_ID,
+  fixtureDescriptor,
+  fixtureOrigin,
+} from '@/lib/validation/__tests__/series-fixtures';
 import { cohortPanels } from '../lib/compare-cohort';
 import {
   assignRunColorSlots,
@@ -240,7 +240,12 @@ describe('assignRunStyles', () => {
 
     expect(six.map((runId) => styles.get(runId)?.slot)).toEqual([0, 1, 2, 3, 4, 5]);
     expect(six.map((runId) => styles.get(runId)?.condition)).toEqual([
-      null, null, null, null, null, null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
     ]);
   });
 

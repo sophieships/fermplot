@@ -26,7 +26,7 @@ class MetricResolver:
 
     FUZZY_THRESHOLD = 90
 
-    def __init__(self, db: Session):
+    def __init__(self, db: Session) -> None:
         self._db = db
         self._metrics: list[MeasurementType] = []
         self._exact_cache: dict[str, list[MeasurementType]] = {}
@@ -117,8 +117,7 @@ class MetricResolver:
         scored = [
             (
                 metric,
-                100.0 if metric.code in exact
-                else self._get_best_fuzzy_score(normalized, metric),
+                100.0 if metric.code in exact else self._get_best_fuzzy_score(normalized, metric),
             )
             for metric in self._metrics
         ]

@@ -12,9 +12,12 @@ from tests.artifact_fixtures import (
     _created_artifact,
     _timeseries_spec,
     claim_materialization,
+)
+from tests.artifact_fixtures import (
     series_study as series_study,
 )
-from tests.response_fixtures import _queued_jobs, claim_response, responses as responses
+from tests.response_fixtures import _queued_jobs, claim_response
+from tests.response_fixtures import responses as responses
 
 pytestmark = [pytest.mark.core, pytest.mark.integration]
 

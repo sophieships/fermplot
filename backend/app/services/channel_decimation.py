@@ -33,9 +33,7 @@ class DecimatedSeries:
     terminal_gap_reason: str | None
 
 
-def _first_per_bucket(
-    matches: NDArray[np.bool_], bucket_of: NDArray[np.intp]
-) -> NDArray[np.intp]:
+def _first_per_bucket(matches: NDArray[np.bool_], bucket_of: NDArray[np.intp]) -> NDArray[np.intp]:
     hits = np.flatnonzero(matches)
     owners = bucket_of[hits]
     return hits[np.concatenate(([True], owners[1:] != owners[:-1]))]

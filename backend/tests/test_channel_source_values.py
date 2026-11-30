@@ -89,8 +89,11 @@ def _adopt_tenths_of_a_degree() -> None:
     with SessionLocal() as db:
         celsius = db.query(Unit).filter(Unit.symbol == "C").one()
         tenth = Unit(
-            id=uuid4(), symbol="dC", name="tenth of a degree Celsius",
-            unit_type=celsius.unit_type, base_unit_id=celsius.id,
+            id=uuid4(),
+            symbol="dC",
+            name="tenth of a degree Celsius",
+            unit_type=celsius.unit_type,
+            base_unit_id=celsius.id,
         )
         tenth.set_conversion_factor(Fraction(1, 10))
         db.add(tenth)
@@ -170,7 +173,9 @@ def test_a_reprocess_names_the_mappings_of_the_new_generation(client, api_key):
     first = _channels(detail["id"])
     with SessionLocal() as db:
         enqueue_reprocess_job(
-            db, data_source_id=detail["data_source_id"], actor="channel-test",
+            db,
+            data_source_id=detail["data_source_id"],
+            actor="channel-test",
             workspace_id=INGEST_WORKSPACE_ID,
         )
         db.commit()

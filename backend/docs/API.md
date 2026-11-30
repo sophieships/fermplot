@@ -13,8 +13,9 @@ native uvicorn. Examples below use 8100.
 Every `/api/*` route requires an authenticated principal resolved by `require_auth`
 (`backend/app/core/auth.py`) except `POST /api/auth/login`, `/logout`, `/refresh`,
 `/request-access`, `/forgot-password`, `/password-reset`, `/accept-invite`, `/demo`, the two
-`GET` token previews (`/api/auth/invite`, `/api/auth/password-reset`) and `GET /api/auth/demo`,
-which authenticate a credential, or start the demo session, rather than requiring one. `GET /` and `GET /health` are public. The principal
+`GET` token previews (`/api/auth/invite`, `/api/auth/password-reset`) and `GET /api/auth/demo`.
+`GET /api/auth/mode` is public and returns only the configured `mode`. `GET /` and
+`GET /health` are public. The principal
 (`backend/app/schemas/auth.py`, `Principal`) is a user or a service principal and is
 recorded on every audited write.
 
@@ -119,8 +120,8 @@ The per-route mapping is the `@limiter.limit` decorator on each handler under
 | `RATE_LIMIT_UPLOAD` | `5/minute` | `POST /api/upload` |
 | `RATE_LIMIT_STAGE` | `120/minute` | `POST /api/source-files` |
 | `RATE_LIMIT_DATA` | `100/minute` | Ordinary authenticated reads across access requests, activity, analysis, assays, audit, curation, data, docs, experiments, ingestions, mappings, metrics, runs, samples, settings, units, upload limits and users; also `POST /api/runs/compare` and the typed scientific queries |
-| `RATE_LIMIT_WRITE` | `30/minute` | Access-request decisions; curation; ingestion retry/reprocess; mapping, metric, unit and settings writes; run, event and phase writes; sample and assay writes; user, invite and membership writes |
-| `RATE_LIMIT_AUTH` | `60/minute` | `GET /api/auth/me`, `/demo`, invite and password-reset token previews; `POST /api/auth/logout`, `/refresh` |
+| `RATE_LIMIT_WRITE` | `30/minute` | Access-request decisions, browser error reports (per client), curation, ingestion retry/reprocess, and writes for mappings, metrics, units, settings, runs, events, phases, samples, assays, users, invites, and memberships |
+| `RATE_LIMIT_AUTH` | `60/minute` | `GET /api/auth/me`, `/mode`, `/demo`, invite and password-reset token previews; `POST /api/auth/logout`, `/refresh` |
 | `RATE_LIMIT_LOGIN` | `10/minute` | `POST /api/auth/login`, `/demo`, `/accept-invite`, `/password-reset` |
 | `RATE_LIMIT_ACCESS_REQUEST` | `5/minute` | `POST /api/auth/request-access` |
 | `RATE_LIMIT_PASSWORD_RESET` | `5/minute` | `POST /api/auth/forgot-password` |
@@ -260,13 +261,13 @@ Lease, retry and replay rules: `docs/contracts/ingestion-worker.md`.
 | `GET` | `/api/runs`, `/api/runs/facets`, `/api/runs/summary` | List with filters and pagination (`flagged=true` keeps runs with a `suspect` or `bad` measurement); facet counts; per-run quality counts, headline trend and metric columns for one page of runs |
 | `POST` | `/api/runs/compare` | Sparse multi-run comparison, `docs/contracts/run-comparison.md` |
 | `GET` | `/api/runs/{run_id}` | Detail |
-| `PATCH` | `/api/runs/{run_id}` | Scientist; `Idempotency-Key`; `name`, `description`, `status` (`draft`, `running`, `completed`; never `archived`); 200 receipt |
-| `DELETE` | `/api/runs/{run_id}` | Admin; `Idempotency-Key`; sets `status = archived`, optional `reason` for the audit row; 200 receipt |
+| `PATCH` | `/api/runs/{run_id}` | Scientist; `name`, `description`, `status` (`draft`, `running`, `completed`; never `archived`); 200 receipt |
+| `DELETE` | `/api/runs/{run_id}` | Admin; sets `status = archived`, optional `reason` for the audit row; 200 receipt |
 | `GET` | `/api/runs/{run_id}/data` | `docs/contracts/run-data.md`; `max_points` 10–10000 (default 1000), `quality` list |
 | `GET` | `/api/runs/{run_id}/export` | Streamed ZIP, see below |
 | `GET` | `/api/runs/{run_id}/acquisitions` | Recorded acquisitions of one run, metadata only; `source_kind`, `search`, `ids`, `limit` 1–200 (default 50), `offset` |
 | `GET`/`POST` | `/api/runs/{run_id}/events` | Run events; `POST`: technician, `Idempotency-Key`, 201 receipt |
-| `GET`/`POST`/`PUT` | `/api/runs/{run_id}/phases[/{phase_id}]` | Explicit process phases anchored by events, timestamps or relative time; never inferred; `POST` 201 / `PUT` 200 receipt: technician, `Idempotency-Key` |
+| `GET`/`POST`/`PUT` | `/api/runs/{run_id}/phases[/{phase_id}]` | Explicit process phases anchored by events, timestamps or relative time; never inferred; `POST` 201 / `PUT` 200 receipt: technician; `POST` needs `Idempotency-Key` |
 
 Run writes answer a run command receipt: `result` names the object written and the run's
 `data_revision` after the command, with `Command-Receipt-ID`, and `Command-Replayed: true` on
@@ -305,7 +306,7 @@ private/no-store. Lists use `limit` 1–200, `offset`, `status` and literal `sea
 | Routes | Role and protocol |
 | --- | --- |
 | `GET /api/experiments`, `/{id}`, `/{id}/activity`, `/owners`, `/facets` | Viewer; scoped list, detail, history and discovery |
-| `POST /api/experiments`, `PATCH /api/experiments/{id}` | Scientist; planning capability, `Idempotency-Key`; update also requires experiment `If-Match` |
+| `POST /api/experiments`, `PATCH /api/experiments/{id}` | Scientist; planning capability; create needs `Idempotency-Key`, update experiment `If-Match` |
 | `GET`/`PUT /api/experiments/{id}/factors`, `/{id}/design-units`, `/{id}/conditions` | Viewer / scientist; command uses planning capability, retained receipt and experiment `If-Match` |
 | `POST /api/experiments/{id}/runs`, `/{id}/runs/{run_id}/unassign` | Scientist; explicit execution binding/unassignment under the planning command protocol |
 | `POST /api/experiments/{id}/transitions` | Scientist for lifecycle actions; admin for archive/restore/legacy classification; planning command protocol |
@@ -358,8 +359,8 @@ versioning rules: `docs/contracts/metric-identity.md`.
 
 `GET /api/runs/{run_id}/metric-mappings`, `GET /api/data-sources/{id}/metric-mappings`,
 `PATCH /api/metric-mappings/{id}` (choose an existing `MeasurementType.code` and `Unit`),
-`POST /api/metric-mappings/{id}/confirm`. Both writes take a technician and
-`Idempotency-Key`. Confirmed mappings survive reprocessing.
+`POST /api/metric-mappings/{id}/confirm`. Both writes take a technician; the update
+needs `Idempotency-Key`. Confirmed mappings survive reprocessing.
 
 `PUT /api/data-sources/{id}/clock-alignment` with `{"kind": "run_zero"}` declares that
 an elapsed-time-only source starts at the run's zero; `DELETE` withdraws it. Both take
@@ -508,7 +509,7 @@ freshness and preparation. Responses are private/no-store; hidden objects return
 | `GET /api/artifact-kinds` | Authenticated global code-owned schemas; no workspace context required |
 | `POST /api/artifacts/preview` | Viewer; ephemeral preparation |
 | `GET /api/artifacts[/{id}]`, `GET /api/artifacts/{id}/versions`, `GET /api/artifact-materializations/{id}` | Viewer; artifact detail ETag is `"artifact:<id>:<record_revision>"` |
-| `POST /api/artifacts`, `/{id}/versions`, `/{id}/refresh`, `/{id}/archive` | Technician; artifacts capability and `Idempotency-Key`; all except create need `If-Match` |
+| `POST /api/artifacts`, `/{id}/versions`, `/{id}/refresh`, `/{id}/archive` | Technician; artifacts capability; all but archive need `Idempotency-Key`, all but create `If-Match` |
 | `GET /api/artifact-materialization-requests[/{id}]` | Viewer; durable async state |
 | `POST /api/artifact-materialization-requests/{id}/cancel` | Technician; retained command receipt |
 
@@ -528,7 +529,7 @@ hidden objects return generic 404 and invalid cursors 422.
 | --- | --- |
 | `GET /api/boards[/{id}]` | Viewer; detail ETag `"board:<id>:<record_revision>"` |
 | `POST /api/boards` | Technician; artifacts capability, `Idempotency-Key`; 201 receipt |
-| `PUT /api/boards/{id}`, `POST /api/boards/{id}/archive` | Technician; artifacts capability, `Idempotency-Key` and board `If-Match` |
+| `PUT /api/boards/{id}`, `POST /api/boards/{id}/archive` | Technician; artifacts capability and board `If-Match` |
 
 Citation validation returns 422; missing/stale preconditions return 428/412. Removing
 a board item does not delete its retained evidence.

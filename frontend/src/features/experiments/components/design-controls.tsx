@@ -28,7 +28,8 @@ export function DesignUnavailable() {
   return (
     <Alert variant="error">
       <AlertDescription>
-        This experiment design is unavailable. Reload the experiment to check your current workspace access.
+        This experiment design is unavailable. Reload the experiment to check your current workspace
+        access.
       </AlertDescription>
     </Alert>
   );

@@ -47,11 +47,12 @@ def create_run_discovery_fixture(
                 status=("running" if index % 11 == 0 else "completed"),
                 timezone="UTC",
                 run_start_ts_utc=created_base + timedelta(days=index),
+                organism_code=("escherichia_coli", "cricetulus_griseus")[index % 2],
+                strain=(None, "CHO-K1")[index % 2],
                 run_metadata={
                     "program": program,
                     "site": site,
                     "scale_l": (2.0, 15.0, 250.0, 2000.0)[index % 4],
-                    "organism": ("E. coli", "CHO-K1")[index % 2],
                     "product": f"Product {index % 5}",
                     "model_key": ("ecoli_recombinant", "cho_fed_batch")[index % 2],
                     "operation_mode": "fed_batch",

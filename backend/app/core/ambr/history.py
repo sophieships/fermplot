@@ -17,9 +17,7 @@ from app.models.domain import ValueCondition
 HISTORY_SIGNATURE = "PEGASUS_TIMESERIES_FILE_003"
 HEADER_LINES = 3
 
-_TIMESTAMP = re.compile(
-    r"^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})\.(\d{6})(\d)$", re.ASCII
-)
+_TIMESTAMP = re.compile(r"^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})\.(\d{6})(\d)$", re.ASCII)
 _INTERVAL_BOUND = re.compile(
     r"^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,7}))?)?$", re.ASCII
 )

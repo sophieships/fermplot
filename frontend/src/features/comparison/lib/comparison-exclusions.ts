@@ -1,7 +1,4 @@
-import type {
-  RunComparisonMissingReason,
-  RunComparisonResponse,
-} from '@/lib/validation/runs.schema';
+import type { RunComparisonMissingReason, RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import { countLabel, pluralize } from '@/lib/count-label';
 
 export type ComparisonExclusionReason = Exclude<

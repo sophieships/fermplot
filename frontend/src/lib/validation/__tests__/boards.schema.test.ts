@@ -92,7 +92,10 @@ describe('template bindings', () => {
   });
 
   it('refuses a slot the closed binding model does not declare', () => {
-    const result = TemplateBindingsSchema.safeParse({ run_ids: [ARTIFACT], sample_role: 'control' });
+    const result = TemplateBindingsSchema.safeParse({
+      run_ids: [ARTIFACT],
+      sample_role: 'control',
+    });
     expect(result.success).toBe(false);
   });
 

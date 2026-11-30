@@ -36,8 +36,11 @@ def run_id(requires_postgres, monkeypatch, tmp_path, client):
         db.commit()
     run_id = UUID(create_run("channel-eligibility"))
     detail = ingest(
-        client, api_key, "eligibility.csv",
-        "Time (h),Glucose (mg/L)\n0,1000\n1,2000\n2,3000\n", str(run_id),
+        client,
+        api_key,
+        "eligibility.csv",
+        "Time (h),Glucose (mg/L)\n0,1000\n1,2000\n2,3000\n",
+        str(run_id),
     )
     assert detail["status"] == "completed", detail
     return run_id
@@ -99,7 +102,9 @@ def _default_unit(point, normalized):
     normalized.original_unit_id = None
     normalized.norm_metadata = {**normalized.norm_metadata, "unit_assumption": "metric_default"}
     _evidence(
-        normalized, source_unit_id=None, unit_resolution="absent_default",
+        normalized,
+        source_unit_id=None,
+        unit_resolution="absent_default",
         unit_origin="metric_default",
     )
 
@@ -146,7 +151,8 @@ def test_an_adopted_metric_default_is_admitted_from_the_channel_as_from_its_rows
         )
         stored, rows = point_reasons(db, run_id, adopting)
         other_unit = UnitFingerprints(
-            adopting, adopt_canonical={str(channel.measurement_type_id): str(channel.id)},
+            adopting,
+            adopt_canonical={str(channel.measurement_type_id): str(channel.id)},
         )
         refused, refused_rows = point_reasons(db, run_id, other_unit)
     assert stored == rows
@@ -198,13 +204,18 @@ def test_a_channel_names_only_the_points_whose_review_changes_their_reason(run_i
             "unit_id": str(channel.unit_id),
             "metric_version": channel.measurement_type_version,
         }
-        channel.unit_review = {"schema_version": 2, "groups": [
-            {**target, "manifest_digests": [], "rows": [[0, 0]]},
-            {**target, "unit_id": str(channel.id), "manifest_digests": [], "rows": [[1, 2]]},
-        ]}
+        channel.unit_review = {
+            "schema_version": 2,
+            "groups": [
+                {**target, "manifest_digests": [], "rows": [[0, 0]]},
+                {**target, "unit_id": str(channel.id), "manifest_digests": [], "rows": [[1, 2]]},
+            ],
+        }
         decided = stored_channel_ineligibility(channel, unit_fingerprints=fingerprints)
     assert decided.reason == "unit_evidence_unreviewed"
     assert decided.reviewed == ((0, 0, "observation_withheld"),)
     assert [decided.at(row) for row in range(3)] == [
-        "observation_withheld", "unit_evidence_unreviewed", "unit_evidence_unreviewed",
+        "observation_withheld",
+        "unit_evidence_unreviewed",
+        "unit_evidence_unreviewed",
     ]

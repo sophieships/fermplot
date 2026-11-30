@@ -11,7 +11,6 @@ from app.core.digests import sha256_hex
 from app.db import database
 from app.models.domain import DataSource
 from tests.planning_fixtures import planning as planning
-from tests.unit_resolution_support import keyed
 from tests.source_file_split_fixtures import (
     PROFILE,
     _counts,
@@ -20,15 +19,22 @@ from tests.source_file_split_fixtures import (
     _plate,
     _split,
     _staged,
+)
+from tests.source_file_split_fixtures import (
     splitting as splitting,
 )
+from tests.unit_resolution_support import keyed
 from tests.upload_fixtures import (
     OTHER_KEY,
     _approved_revision,
     _profile,
     _propose,
     other_workspace,
+)
+from tests.upload_fixtures import (
     previewing as previewing,
+)
+from tests.upload_fixtures import (
     profiling as profiling,
 )
 

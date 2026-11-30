@@ -8,38 +8,39 @@ import { StageFiles } from '@/features/upload-batch/components/stage-files';
 import { useStageFiles } from '@/features/upload-batch/hooks/use-stage-files';
 import { apiClient } from '@/lib/api';
 import { uploadAPI } from '@/lib/api/endpoints/upload';
-import { logError } from '@/lib/error-utils';
+import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import { formatFileSize } from '@/lib/format-number';
 import type { FileUploadOutcome, FileUploadResponse } from '@/lib/validation/file-upload.schema';
 import type { BoundUploadDestination } from '@/lib/validation/upload-destination.schema';
+import {
+  type DestinationAccess,
+  useDestinationUploadSection,
+} from '../hooks/use-destination-upload-section';
 import { usePlainUpload } from '../hooks/use-plain-upload';
 import { type QueuedUpload, useUploadIngestion } from '../hooks/use-upload-ingestion';
 import { fileIdentity } from '../lib/upload-destination';
 import { DestinationBoundAlert } from './destination-outcome';
-import {
-  UploadQueuedAlert,
-  UploadIngestionFailureAlert,
-  DestinationUnconfirmedAlert,
-} from './upload-ingestion-outcome';
-import { StatusUnavailable } from './status-unavailable';
+import { DestinationUploadSection } from './destination-upload-section';
+import { LayoutReview } from './layout-review';
 import {
   PlainUploadTracker,
   ResolutionStatusDisplay,
   UploadCompleteAlert,
 } from './plain-upload-outcome';
+import { StatusUnavailable } from './status-unavailable';
 import type { DestinationSelection } from './upload-destination-picker';
-import { DestinationUploadSection } from './destination-upload-section';
-import { LayoutReview } from './layout-review';
+import {
+  DestinationUnconfirmedAlert,
+  UploadIngestionFailureAlert,
+  UploadQueuedAlert,
+} from './upload-ingestion-outcome';
 import {
   type ReadAs,
   readsPlain,
   type TimezoneStatus,
   UploadReadOptions,
 } from './upload-read-options';
-import {
-  useDestinationUploadSection,
-  type DestinationAccess,
-} from '../hooks/use-destination-upload-section';
+
 export type { DestinationAccess } from '../hooks/use-destination-upload-section';
 
 /** Exported: the page header's "Upload files" action is a `<label>` for this input. */
@@ -138,23 +139,22 @@ export default function FileUpload({
   useEffect(() => {
     let cancelled = false;
 
-    async function fetchDefaultTimezone() {
-      try {
-        const data = await apiClient.get<{ timezone: string }>('/settings/timezone/default');
+    apiClient
+      .get<{ timezone: string }>('/settings/timezone/default')
+      .then((data) => {
         const timezone = data.timezone?.trim();
         if (!timezone) throw new Error('Default timezone response was empty');
         if (cancelled) return;
         setSelectedTimezone(timezone);
         setTimezoneStatus('ready');
-      } catch (error: unknown) {
+      })
+      .catch((error: unknown) => {
         logError(error, { operation: 'fetchDefaultTimezone' });
         if (cancelled) return;
         // UTC is not a safe implicit fallback: clearing the field makes the user choose before upload.
         setSelectedTimezone('');
         setTimezoneStatus('error');
-      }
-    }
-    fetchDefaultTimezone();
+      });
 
     return () => {
       cancelled = true;
@@ -234,7 +234,10 @@ export default function FileUpload({
     }
     setSelectedFiles([]);
     if ('data_revision' in data) {
-      setPlainUploads((prev) => [...prev, { key: data.data_source_id, scope: scopeKey, response: data }]);
+      setPlainUploads((prev) => [
+        ...prev,
+        { key: data.data_source_id, scope: scopeKey, response: data },
+      ]);
       onUploadCompleteRef.current?.(true, data.filename);
     } else {
       const upload: QueuedUpload = {
@@ -287,7 +290,6 @@ export default function FileUpload({
 
   return (
     <div className="rounded-lg border bg-card p-6 shadow-sm">
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: Drop zone uses label/input for keyboard access */}
       <div
         onDrop={handleDrop}
         onDragOver={handleDragOver}
@@ -382,7 +384,12 @@ export default function FileUpload({
               <Button
                 type="button"
                 size="lg"
-                onClick={handleUpload}
+                onClick={() => {
+                  handleUpload().catch((failure: unknown) => {
+                    setIsUploading(false);
+                    setUploadMessage(getApiErrorMessage(failure));
+                  });
+                }}
                 disabled={
                   isUploading ||
                   destinationUpload.busy ||

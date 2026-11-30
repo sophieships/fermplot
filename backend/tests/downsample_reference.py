@@ -90,9 +90,6 @@ def gap_after_flags(
         return [False] * len(retained_indices)
     threshold = GAP_FACTOR * statistics.median(positive)
     return [
-        any(
-            times[index] - times[index - 1] > threshold
-            for index in range(start + 1, end + 1)
-        )
+        any(times[index] - times[index - 1] > threshold for index in range(start + 1, end + 1))
         for start, end in zip(retained_indices, retained_indices[1:], strict=False)
     ] + ([False] if retained_indices else [])

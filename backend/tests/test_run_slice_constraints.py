@@ -23,7 +23,6 @@ def test_the_database_refuses_a_status_outside_the_run_lifecycle(requires_postgr
     run_id = create_run("status check")
     with SessionLocal() as db, pytest.raises(IntegrityError):
         db.execute(text("UPDATE runs SET status = 'bogus' WHERE id = :id"), {"id": run_id})
-        db.flush()
 
 
 @pytest.mark.parametrize(

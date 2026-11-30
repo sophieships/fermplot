@@ -32,7 +32,9 @@ def start(monkeypatch):
 
 
 @pytest.mark.parametrize("lease_seconds", [HEARTBEAT_SECONDS, BOUND_SECONDS])
-def test_a_lease_no_longer_than_a_publication_and_a_heartbeat_refuses_to_start(start, lease_seconds):
+def test_a_lease_no_longer_than_a_publication_and_a_heartbeat_refuses_to_start(
+    start, lease_seconds
+):
     with pytest.raises(RuntimeError) as refused:
         start(lease_seconds)
     assert f"RESPONSE_JOB_LEASE_SECONDS {lease_seconds}" in str(refused.value)

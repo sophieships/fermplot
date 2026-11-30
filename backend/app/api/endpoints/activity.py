@@ -70,7 +70,7 @@ def get_activity(
     limit: int = Query(6, ge=1, le=20),
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> ActivityResponse:
     """List the newest runs added and analyses run, one event per burst.
 
     Rows of one kind created at most five minutes after the previous one belong to the
@@ -104,4 +104,3 @@ def get_activity(
     events = _bursts("runs", runs, limit) + _bursts("analyses", analyses, limit)
     events.sort(key=lambda event: event.latest_at, reverse=True)
     return ActivityResponse(events=events[:limit])
-

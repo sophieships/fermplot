@@ -95,7 +95,9 @@ def commit_service_memberships(principal: Principal, count: int) -> Principal:
                 )
             )
             access.append(
-                WorkspaceAccess(id=workspace.id, slug=workspace.slug, name=workspace.name, role="viewer")
+                WorkspaceAccess(
+                    id=workspace.id, slug=workspace.slug, name=workspace.name, role="viewer"
+                )
             )
         db.commit()
     return principal.model_copy(

@@ -19,6 +19,7 @@ from app.models.domain import (
 )
 from app.services.retained_storage import reserve_retained_upload
 from tests.layout_profile_fixtures import HOURS, document, value
+from tests.unit_resolution_support import INGEST_WORKSPACE_ID, keyed, prepare_ingest_env
 from tests.upload_fixtures import (
     PLAIN_CSV,
     _stage,
@@ -26,7 +27,6 @@ from tests.upload_fixtures import (
     _stored_files,
     _upload_capacity,
 )
-from tests.unit_resolution_support import INGEST_WORKSPACE_ID, keyed, prepare_ingest_env
 
 pytestmark = [pytest.mark.integration, pytest.mark.core]
 
@@ -156,7 +156,13 @@ def test_another_workspaces_staged_file_run_unit_and_split_are_not_found_to_a_sp
     owner = acting_as(owner_key)
     foreign_run = split(owner, [{"series": "A01", "run_id": other_run}])
     foreign_unit = split(
-        owner, [{"series": "A01", "destination": {"experiment_id": str(uuid4()), "unit_id": str(uuid4())}}]
+        owner,
+        [
+            {
+                "series": "A01",
+                "destination": {"experiment_id": str(uuid4()), "unit_id": str(uuid4())},
+            }
+        ],
     )
     own = split(owner, [{"series": "A02", "new_run_name": "Owner A02"}])
     assert own.status_code == 202, own.text
@@ -194,9 +200,10 @@ def test_the_database_refuses_a_staged_file_charged_to_another_workspace(two_wor
             expires_at=datetime.now(timezone.utc) + timedelta(days=1),
         )
 
-    with pytest.raises(IntegrityError) as refused, Session(engine) as db:
+    with Session(engine) as db:
         db.add(staged(other))
-        db.commit()
+        with pytest.raises(IntegrityError) as refused:
+            db.flush()
     with Session(engine) as db:
         db.add(staged(INGEST_WORKSPACE_ID))
         db.commit()

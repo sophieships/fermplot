@@ -50,7 +50,12 @@ export function BatchOutcome({ batchId }: { batchId: string }) {
   const { error } = ingest.outcome;
   const failure = ingest.error ?? (error ? getApiErrorMessage(error) : null);
   const resume = failure && !ingest.sending && (
-    <Button type="button" variant="outline" className="self-start" onClick={() => void ingest.resume()}>
+    <Button
+      type="button"
+      variant="outline"
+      className="self-start"
+      onClick={() => void ingest.resume()}
+    >
       Resume
     </Button>
   );

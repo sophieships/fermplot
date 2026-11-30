@@ -1,4 +1,12 @@
 import {
+  type TemplateBindings,
+  TemplateBindingsSchema,
+  type TemplatePreviewRead,
+  TemplatePreviewReadSchema,
+  type TemplatesRead,
+  TemplatesReadSchema,
+} from '@/lib/validation/artifact-templates.schema';
+import {
   BOARD_PAGE_DEFAULT,
   type BoardDetail,
   BoardDetailSchema,
@@ -10,14 +18,6 @@ import {
   BoardReceiptSchema,
   type BoardState,
 } from '@/lib/validation/boards.schema';
-import {
-  type TemplateBindings,
-  TemplateBindingsSchema,
-  type TemplatePreviewRead,
-  TemplatePreviewReadSchema,
-  type TemplatesRead,
-  TemplatesReadSchema,
-} from '@/lib/validation/artifact-templates.schema';
 import { checked } from '../checked';
 import { apiClient } from '../client';
 import { ValidationError } from '../errors';

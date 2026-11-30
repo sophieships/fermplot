@@ -1,8 +1,8 @@
-import { createTestQueryClient } from '@/__tests__/query-client';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createTestQueryClient } from '@/__tests__/query-client';
 import { APIError } from '@/lib/api/errors';
 import { plainUploadAccepted } from '../../__tests__/upload-fixtures';
 import FileUpload from '../file-upload';
@@ -15,25 +15,41 @@ const inferFileKind = vi.hoisted(() => vi.fn());
 const plainUpload = vi.hoisted(() => vi.fn());
 const sourceFiles = vi.hoisted(() => ({ stage: vi.fn(), inspect: vi.fn() }));
 
-vi.mock('@/lib/api', () => ({
-  apiClient: {
-    get: vi.fn(),
-    post: vi.fn(),
-    upload: vi.fn(),
-  },
-}) satisfies ApiModuleMock<typeof import('@/lib/api')>);
+vi.mock(
+  '@/lib/api',
+  () =>
+    ({
+      apiClient: {
+        get: vi.fn(),
+        post: vi.fn(),
+        upload: vi.fn(),
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api')>
+);
 
-vi.mock('@/lib/api/endpoints/ingestions', () => ({
-  ingestionsAPI: ingestionMocks,
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/ingestions')>);
+vi.mock(
+  '@/lib/api/endpoints/ingestions',
+  () =>
+    ({
+      ingestionsAPI: ingestionMocks,
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/ingestions')>
+);
 
-vi.mock('@/lib/api/endpoints/upload', () => ({
-  uploadAPI: { inferFileKind, plain: plainUpload },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/upload')>);
+vi.mock(
+  '@/lib/api/endpoints/upload',
+  () =>
+    ({
+      uploadAPI: { inferFileKind, plain: plainUpload },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/upload')>
+);
 
-vi.mock('@/lib/api/endpoints/source-files', () => ({
-  sourceFilesAPI: sourceFiles,
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/source-files')>);
+vi.mock(
+  '@/lib/api/endpoints/source-files',
+  () =>
+    ({
+      sourceFilesAPI: sourceFiles,
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/source-files')>
+);
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'user:workspace', principal: null }),
@@ -48,8 +64,8 @@ function renderUpload(ui: ReactElement) {
   });
 }
 
-import { apiClient } from '@/lib/api';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { apiClient } from '@/lib/api';
 
 const accepted = plainUploadAccepted;
 
@@ -139,15 +155,20 @@ describe('FileUpload durable ingestion progress', () => {
   });
 
   it('explains server storage exhaustion on a plain upload', async () => {
-    plainUpload.mockRejectedValue(new APIError(409, 'Conflict', {
-      detail: { code: 'retained_capacity_exhausted' },
-    }));
+    plainUpload.mockRejectedValue(
+      new APIError(409, 'Conflict', {
+        detail: { code: 'retained_capacity_exhausted' },
+      })
+    );
     renderUpload(<FileUpload scopeKey="user:workspace" />);
     selectFile();
     await act(async () => {});
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Upload' })); });
-    expect(screen.getByText('Failed to upload data.csv: The server is out of storage for uploads.'))
-      .toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
+    });
+    expect(
+      screen.getByText('Failed to upload data.csv: The server is out of storage for uploads.')
+    ).toBeInTheDocument();
   });
 
   it('queues the selected file kind without claiming completion', async () => {
@@ -169,7 +190,9 @@ describe('FileUpload durable ingestion progress', () => {
     expect(screen.getByRole('combobox', { name: 'Read file as' })).toHaveDisplayValue(
       'Sample and assay results'
     );
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Upload' })); });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
+    });
     const formData = plainUpload.mock.calls[0][0] as FormData;
     expect(formData.get('file_kind')).toBe('assay');
   });
@@ -186,7 +209,9 @@ describe('FileUpload durable ingestion progress', () => {
     expect(screen.queryByRole('button', { name: 'Upload' })).not.toBeInTheDocument();
 
     fireEvent.change(kind, { target: { value: 'assay' } });
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Upload' })); });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
+    });
     const formData = plainUpload.mock.calls[0][0] as FormData;
     expect(formData.get('file_kind')).toBe('assay');
   });
@@ -223,7 +248,11 @@ describe('FileUpload durable ingestion progress', () => {
 
   it('keeps a kind chosen while the header is still being read', async () => {
     let answer: (value: { file_kind: 'timeseries' }) => void = () => {};
-    inferFileKind.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    inferFileKind.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      })
+    );
     renderUpload(<FileUpload scopeKey="user:workspace" />);
     selectFile();
     await act(async () => {});
@@ -263,7 +292,11 @@ describe('FileUpload durable ingestion progress', () => {
   });
 
   it('tracks each plain upload to its own result', async () => {
-    const second = { ...accepted, job_id: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', filename: 'more.csv' };
+    const second = {
+      ...accepted,
+      job_id: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',
+      filename: 'more.csv',
+    };
     plainUpload.mockResolvedValueOnce(accepted).mockResolvedValueOnce(second);
     ingestionMocks.get.mockImplementation(async (jobId: string) =>
       jobId === accepted.job_id
@@ -273,7 +306,9 @@ describe('FileUpload durable ingestion progress', () => {
     await submitUpload();
     selectFile('more.csv');
     await act(async () => {});
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Upload' })); });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
+    });
     expect(screen.getAllByText('Upload queued')).toHaveLength(2);
 
     await act(async () => vi.advanceTimersByTimeAsync(1000));
@@ -353,7 +388,10 @@ describe('FileUpload durable ingestion progress', () => {
     });
 
     expect(ingestionMocks.retry).toHaveBeenCalledTimes(1);
-    expect(ingestionMocks.retry).toHaveBeenCalledWith(accepted.job_id, expect.stringMatching(/^ui-/));
+    expect(ingestionMocks.retry).toHaveBeenCalledWith(
+      accepted.job_id,
+      expect.stringMatching(/^ui-/)
+    );
     expect(screen.getByText('Upload queued')).toBeInTheDocument();
   });
 
@@ -372,8 +410,9 @@ describe('FileUpload durable ingestion progress', () => {
       });
 
     await retry();
-    expect(screen.getByText(/Retry could not be queued: The result could not be confirmed/))
-      .toBeInTheDocument();
+    expect(
+      screen.getByText(/Retry could not be queued: The result could not be confirmed/)
+    ).toBeInTheDocument();
     await retry();
 
     const [[, firstKey], [, secondKey]] = ingestionMocks.retry.mock.calls;
@@ -402,25 +441,26 @@ describe('FileUpload durable ingestion progress', () => {
     vi.mocked(Math.random).mockRestore();
   });
 
-  it.each([
-    401, 403, 404,
-  ])('pauses %s until manual retry, including focus and visibility', async (status) => {
-    ingestionMocks.get.mockRejectedValue(new APIError(status, 'Unavailable'));
-    await submitUpload();
-    await act(async () => vi.advanceTimersByTimeAsync(1000));
-    await act(async () => {
-      window.dispatchEvent(new Event('focus'));
-      document.dispatchEvent(new Event('visibilitychange'));
-      window.dispatchEvent(new Event('online'));
-      await vi.advanceTimersByTimeAsync(60000);
-    });
-    expect(ingestionMocks.get).toHaveBeenCalledTimes(1);
-    ingestionMocks.get.mockResolvedValue(job('completed'));
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Retry status' }));
-    });
-    expect(screen.getByText('Ingestion complete')).toBeInTheDocument();
-  });
+  it.each([401, 403, 404])(
+    'pauses %s until manual retry, including focus and visibility',
+    async (status) => {
+      ingestionMocks.get.mockRejectedValue(new APIError(status, 'Unavailable'));
+      await submitUpload();
+      await act(async () => vi.advanceTimersByTimeAsync(1000));
+      await act(async () => {
+        window.dispatchEvent(new Event('focus'));
+        document.dispatchEvent(new Event('visibilitychange'));
+        window.dispatchEvent(new Event('online'));
+        await vi.advanceTimersByTimeAsync(60000);
+      });
+      expect(ingestionMocks.get).toHaveBeenCalledTimes(1);
+      ingestionMocks.get.mockResolvedValue(job('completed'));
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Retry status' }));
+      });
+      expect(screen.getByText('Ingestion complete')).toBeInTheDocument();
+    }
+  );
 
   it('stops after ten failed reads until a retry, which is disabled while it reads', async () => {
     vi.spyOn(Math, 'random').mockReturnValue(0);
@@ -434,8 +474,9 @@ describe('FileUpload durable ingestion progress', () => {
       await vi.advanceTimersByTimeAsync(3600000);
     });
     expect(ingestionMocks.get).toHaveBeenCalledTimes(10);
-    expect(screen.getByText(/^Status checks are unavailable\. Any displayed progress/))
-      .toBeInTheDocument();
+    expect(
+      screen.getByText(/^Status checks are unavailable\. Any displayed progress/)
+    ).toBeInTheDocument();
 
     let finishRead: (value: ReturnType<typeof job>) => void = () => undefined;
     ingestionMocks.get.mockImplementation(() => new Promise((resolve) => (finishRead = resolve)));

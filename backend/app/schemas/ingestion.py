@@ -8,11 +8,12 @@ from pydantic import BaseModel, Field
 from app.core.ingestion_status import IngestionJobStatus
 from app.core.listing import OffsetPage
 from app.schemas.bioprocess import ResolutionStatus
-from app.schemas.upload_destination import BoundUploadDestination
+from app.schemas.common import ResponseModel
 from app.schemas.data_revision import DataRevision
+from app.schemas.upload_destination import BoundUploadDestination
 
 
-class IngestionJobSummary(BaseModel):
+class IngestionJobSummary(ResponseModel):
     """Brief ingestion job info for list views."""
 
     id: str
@@ -23,7 +24,7 @@ class IngestionJobSummary(BaseModel):
     completed_at: Optional[datetime] = None
 
 
-class IngestionJobDetail(BaseModel):
+class IngestionJobDetail(ResponseModel):
     """Full ingestion job details including per-step info."""
 
     id: str
@@ -48,7 +49,7 @@ class IngestionJobDetail(BaseModel):
     updated_at: datetime
 
 
-class IngestionResult(BaseModel):
+class IngestionResult(ResponseModel):
     """Terminal scientific result published atomically by the ingestion worker."""
 
     file_id: Optional[str] = None
@@ -70,7 +71,7 @@ class IngestionAcceptedResponse(IngestionJobSummary):
     run_id: str
 
 
-class IngestionJobListItem(IngestionJobSummary):
+class IngestionJobListItem(IngestionJobSummary, ResponseModel):
     """Ingestion job with its run identity; filename is null when no uploaded file remains."""
 
     run_id: str

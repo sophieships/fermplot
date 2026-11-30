@@ -8,18 +8,24 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 
 from app.api.endpoints import access_requests as access_requests_endpoint
-from app.db.database import SessionLocal
 from app.core.demo_access import DEMO_WORKSPACE_SLUG
+from app.db.database import SessionLocal
 from app.models.domain import AccessRequest, AuditLog, Role, User, Workspace, WorkspaceMembership
 from app.schemas.auth import Principal
 from tests.factories.access_requests import (
     APPROVE,
     DECLINE,
-    admin as admin,
-    admin_client as admin_client,
     commit_access_request,
     commit_workspace,
     decision_state,
+)
+from tests.factories.access_requests import (
+    admin as admin,
+)
+from tests.factories.access_requests import (
+    admin_client as admin_client,
+)
+from tests.factories.access_requests import (
     mail as mail,
 )
 from tests.platform_route_support import before_call, refusal, wait_for_a_lock_waiter
@@ -63,18 +69,33 @@ def test_approve_creates_the_account_its_workspace_and_an_invite(admin, admin_cl
         decided = db.get(AccessRequest, request_id)
         assert (decided.decided_by_user_id, decided.user_id) == (admin.id, user.id)
         assert decided.decided_at is not None
-        workspace = db.scalars(select(Workspace).where(Workspace.slug == "analytical-engines")).one()
+        workspace = db.scalars(
+            select(Workspace).where(Workspace.slug == "analytical-engines")
+        ).one()
         assert workspace.name == "Analytical Engines"
-        assert len(db.scalars(select(WorkspaceMembership).where(
-            WorkspaceMembership.user_id == user.id, WorkspaceMembership.is_active
-        )).all()) == 2
+        assert (
+            len(
+                db.scalars(
+                    select(WorkspaceMembership).where(
+                        WorkspaceMembership.user_id == user.id, WorkspaceMembership.is_active
+                    )
+                ).all()
+            )
+            == 2
+        )
         created, review, invited = db.scalars(select(AuditLog).order_by(AuditLog.id)).all()
     assert {row.workspace_id for row in (created, review, invited)} == {None}
-    assert (created.action, created.target_type, created.target_id) == ("create", "user", str(user.id))
+    assert (created.action, created.target_type, created.target_id) == (
+        "create",
+        "user",
+        str(user.id),
+    )
     assert created.after_json["via"] == "access_request_approval"
     assert created.after_json["password_set"] is False
     assert (review.action, review.target_type, review.target_id) == (
-        "review", "access_request", str(request_id)
+        "review",
+        "access_request",
+        str(request_id),
     )
     assert review.after_json["status"] == "approved"
     assert review.after_json["workspace_slug"] == "analytical-engines"
@@ -91,7 +112,11 @@ def test_approve_options_grant_platform_admin_and_skip_the_demo(admin_client, ma
 
     response = admin_client.post(
         APPROVE.format(request_id),
-        json={"platform_admin": True, "grant_demo_workspace": False, "workspace_name": "Babbage Works"},
+        json={
+            "platform_admin": True,
+            "grant_demo_workspace": False,
+            "workspace_name": "Babbage Works",
+        },
     )
 
     assert response.status_code == 200, response.text
@@ -116,9 +141,11 @@ def test_approve_admits_a_viewer_to_the_configured_example_workspace(
     assert approved.status_code == 200, approved.text
     assert _memberships(approved) == {"analytical-engines": "admin", "alpha-studies": "viewer"}
     user = _account()
-    member = api_client(principal=Principal(
-        id=user.id, display_name=user.display_name, principal_type="user", roles=[]
-    ))
+    member = api_client(
+        principal=Principal(
+            id=user.id, display_name=user.display_name, principal_type="user", roles=[]
+        )
+    )
     upload = member.post(
         "/api/upload",
         headers={"X-Workspace-ID": str(example)},
@@ -246,11 +273,17 @@ def test_decline_marks_the_request_and_tells_no_one(admin, admin_client, mail):
     after = decision_state(request_id)
     assert after.request == ("declined", admin.id, None)
     assert (after.users, after.workspaces, after.audit_rows) == (
-        before.users, before.workspaces, before.audit_rows + 1
+        before.users,
+        before.workspaces,
+        before.audit_rows + 1,
     )
     with SessionLocal() as db:
         row = db.scalars(select(AuditLog)).one()
-    assert (row.action, row.target_type, row.target_id) == ("review", "access_request", str(request_id))
+    assert (row.action, row.target_type, row.target_id) == (
+        "review",
+        "access_request",
+        str(request_id),
+    )
     assert row.before_json == {"status": "pending"}
     assert row.after_json["status"] == "declined"
     assert row.after_json["email"] == "ada@example.com"

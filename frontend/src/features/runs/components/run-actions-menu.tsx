@@ -1,6 +1,6 @@
 'use client';
 
-import { IconArchive, IconDots, IconPencil } from '@tabler/icons-react';
+import { IconArchive, IconDna, IconDots, IconPencil } from '@tabler/icons-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -21,11 +21,13 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import type { RunDetail } from '@/lib/validation/runs.schema';
-import { useRunCommand } from '../hooks/use-run-command';
-import { ARCHIVE_DENIED, RENAME_DENIED } from '../lib/run-write';
-import { permitsWorkspaceWrite } from '../lib/workspace-role';
+import type { RunDetail } from '@/lib/api/endpoints/runs';
+import { getApiErrorMessage } from '@/lib/error-utils';
 import { RunStatus } from '@/lib/run-status';
+import { useRunCommand } from '../hooks/use-run-command';
+import { ARCHIVE_DENIED, ORGANISM_DENIED, RENAME_DENIED } from '../lib/run-write';
+import { permitsWorkspaceWrite } from '../lib/workspace-role';
+import { RunOrganismDialog } from './run-organism-dialog';
 
 interface RunActionsMenuProps {
   run: RunDetail;
@@ -41,6 +43,7 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState<string | null>(null);
   const [renameOpen, setRenameOpen] = useState(false);
+  const [organismOpen, setOrganismOpen] = useState(false);
   const [name, setName] = useState(run.name);
   const [description, setDescription] = useState(run.description ?? '');
   const [nameError, setNameError] = useState<string | null>(null);
@@ -66,32 +69,40 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
     setRenameOpen(true);
   }
 
-  async function submitRename() {
+  function submitRename() {
     const trimmed = name.trim();
     if (!trimmed) {
       setNameError('Name must not be blank.');
       return;
     }
     setNameError(null);
-    // null, not "": the server stores what it is sent and `""` fails RunDetailSchema's `min(1)`.
-    const receipt = await rename.update({ name: trimmed, description: description.trim() || null });
-    if (!receipt) return;
-    setRenameOpen(false);
-    toast.success(`Renamed to "${trimmed}".`);
+    // null, not "": the server stores "" as an empty description, not as none.
+    rename
+      .update({ name: trimmed, description: description.trim() || null })
+      .then((receipt) => {
+        if (!receipt) return;
+        setRenameOpen(false);
+        toast.success(`Renamed to "${trimmed}".`);
+      })
+      .catch((failure: unknown) => toast.error(getApiErrorMessage(failure)));
   }
 
-  async function submitArchive() {
+  function submitArchive() {
     const trimmed = reason.trim();
     if (!trimmed) {
       setReasonError('A reason is required.');
       return;
     }
     setReasonError(null);
-    const receipt = await archive.archive(trimmed);
-    if (!receipt) return;
-    closeMenu();
-    toast.success(`Archived "${run.name}".`);
-    onArchived();
+    archive
+      .archive(trimmed)
+      .then((receipt) => {
+        if (!receipt) return;
+        closeMenu();
+        toast.success(`Archived "${run.name}".`);
+        onArchived();
+      })
+      .catch((failure: unknown) => toast.error(getApiErrorMessage(failure)));
   }
 
   return (
@@ -133,7 +144,10 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
               <p className="mt-1 text-xs text-muted-foreground">
                 It stays in Compare and exports until it is restored. Reason is required.
               </p>
-              <Label htmlFor="run-archive-reason" className="mt-2.5 mb-1 text-xs font-normal text-muted-foreground">
+              <Label
+                htmlFor="run-archive-reason"
+                className="mt-2.5 mb-1 text-xs font-normal text-muted-foreground"
+              >
                 Reason
               </Label>
               <Input
@@ -164,6 +178,10 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
               <IconPencil aria-hidden="true" />
               Rename run
             </DropdownMenuItem>
+            <DropdownMenuItem disabled={!canRename} onSelect={() => setOrganismOpen(true)}>
+              <IconDna aria-hidden="true" />
+              Set organism
+            </DropdownMenuItem>
             {canArchive && (
               <DropdownMenuItem
                 // The default select behaviour would close the menu.
@@ -179,9 +197,14 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
             {!canRename && (
               // Not hung off the disabled item: a disabled menu item takes no pointer events, so a
               // tooltip or `title` on it never appears.
-              <DropdownMenuLabel className="max-w-64 font-normal text-xs text-muted-foreground">
-                {RENAME_DENIED}
-              </DropdownMenuLabel>
+              <>
+                <DropdownMenuLabel className="max-w-64 font-normal text-xs text-muted-foreground">
+                  {RENAME_DENIED}
+                </DropdownMenuLabel>
+                <DropdownMenuLabel className="max-w-64 font-normal text-xs text-muted-foreground">
+                  {ORGANISM_DENIED}
+                </DropdownMenuLabel>
+              </>
             )}
           </DropdownMenuContent>
         )}
@@ -229,6 +252,8 @@ export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMen
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <RunOrganismDialog run={run} open={organismOpen} onOpenChange={setOrganismOpen} />
     </>
   );
 }

@@ -13,32 +13,16 @@ from sqlalchemy.orm import Session
 
 from app.api.command_routes import run_platform_command
 from app.api.invites import InviteEmail, invite_email, invite_response
+from app.api.refusals import coded_refusal, refusal_responses
 from app.core.authorization import require_platform_admin
 from app.core.demo_access import is_demo_address
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
-from app.models.domain import CredentialRevocationReason, SessionRevocationReason, User
 from app.kernel.wire import NO_STORE
+from app.models.domain import CredentialRevocationReason, SessionRevocationReason, User
 from app.schemas.access_requests import InviteIssued
-from app.schemas.delegated_credentials import DelegatedCredentialSummary
 from app.schemas.auth import Principal
-from app.services.access_requests import reissue_invite
-from app.services.audit_context import AuditContext
-from app.services.identity_audit import (
-    record_invite_issued,
-    record_membership_changed,
-    record_user_created,
-    record_user_updated,
-    user_snapshot,
-)
-from app.services.delegated_credentials import (
-    revoke_credential,
-    revoke_ended_credentials,
-    summarize,
-)
-from app.services.sessions import (
-    revoke_all_sessions_for_user,
-)
+from app.schemas.delegated_credentials import DelegatedCredentialSummary
 from app.schemas.users import (
     MembershipAssignRequest,
     UserCreateRequest,
@@ -46,6 +30,23 @@ from app.schemas.users import (
     UserMembershipRead,
     UserRead,
     UserUpdateRequest,
+)
+from app.services.access_requests import reissue_invite
+from app.services.audit_context import AuditContext
+from app.services.delegated_credentials import (
+    revoke_credential,
+    revoke_ended_credentials,
+    summarize,
+)
+from app.services.identity_audit import (
+    record_invite_issued,
+    record_membership_changed,
+    record_user_created,
+    record_user_updated,
+    user_snapshot,
+)
+from app.services.sessions import (
+    revoke_all_sessions_for_user,
 )
 from app.services.users import (
     DuplicateEmailError,
@@ -368,7 +369,9 @@ def revoke_user_membership(
 @router.post(
     "/users/{user_id}/api-tokens/{token_id}/revoke",
     response_model=DelegatedCredentialSummary,
-    responses={404: {"description": "The account holds no credential with this id"}},
+    responses=refusal_responses(
+        404, "The account holds no credential with this id", coded_refusal("not_found")
+    ),
 )
 @limiter.limit(WRITE_LIMIT)
 def revoke_user_api_token(

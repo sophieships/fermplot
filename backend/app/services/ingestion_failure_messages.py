@@ -13,6 +13,7 @@ from typing import Mapping
 
 from app.core.layout_profile.refusal import listed_rows
 from app.services.ambr_failure_messages import AMBR_FAILURE_MESSAGES
+from app.services.assay_failure_messages import assay_message
 from app.services.bio_ht_failure_messages import bio_ht_message
 from app.services.block_failure_messages import BLOCK_FAILURE_MESSAGES, block_message
 from app.services.report_failure_messages import REPORT_FAILURE_MESSAGES, report_message
@@ -45,6 +46,7 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
         "assay_header_empty": "The assay file has a blank column heading.",
         "assay_duplicate_result": "The file repeats a result for one sample and analyte.",
         "assay_sample_metadata_conflict": "A sample conflicts with existing source metadata.",
+        "time_inconsistent": "A sample's hours and timestamp disagree.",
         "attempt_lease_expired": "The worker running this ingestion stopped.",
         "scientific_catalogue_changed": (
             "Metric or unit definitions changed during ingestion. The attempt can be retried."
@@ -73,9 +75,7 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
         "layout_cell_type_mismatch": (
             "The workbook has a cell whose type does not fit its column."
         ),
-        "layout_container_mismatch": (
-            "The file's type is not the one its layout profile reads."
-        ),
+        "layout_container_mismatch": ("The file's type is not the one its layout profile reads."),
         "layout_display_scaled": "The workbook shows a number in a format that scales it.",
         "layout_elapsed_hms_invalid": "The file has an elapsed time that is not h:mm:ss.",
         "layout_formula_uncached": "The workbook has a formula with no saved result.",
@@ -156,20 +156,6 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
 QUOTED_TEXT_LIMIT = 60
 
 
-def _assay_unit_incompatible_message(detail: Mapping[str, object]) -> str:
-    """Name the row a dimension refusal came from, so the file can be corrected."""
-    row = detail.get("row")
-    analyte = detail.get("analyte")
-    unit = detail.get("unit")
-    canonical = detail.get("canonical_unit")
-    if not all(value is not None for value in (row, analyte, unit, canonical)):
-        return "A row reports a unit that cannot be converted to its analyte's unit."
-    return (
-        f"Row {row} reports {analyte} in {unit}, which cannot be converted to "
-        f"{canonical}. Correct the unit and upload the file again."
-    )
-
-
 def _quoted(text: object) -> str:
     """Quote a cell or header from the file, cut to ``QUOTED_TEXT_LIMIT`` characters."""
     value = str(text)
@@ -226,6 +212,11 @@ def _named_refusal_message(code: str, detail: Mapping[str, object]) -> str | Non
         return (
             f"{where}: time {_quoted(detail.get('value'))} is earlier than "
             f"{_quoted(detail.get('previous_value'))} in row {detail['previous_row']}."
+        )
+    if code == "time_inconsistent":
+        return (
+            f"{where}: {detail.get('value')} h, but its timestamp is "
+            f"{detail.get('timestamp_hours')} h after the run origin."
         )
     return _layout_cell_message(code, where, detail)
 
@@ -363,20 +354,6 @@ def safe_failure_message(code: str | None, detail: Mapping[str, object]) -> str:
         named = _named_refusal_message(code, detail)
         if named is not None:
             return named
-    if code == "assay_unit_incompatible":
-        return _assay_unit_incompatible_message(detail)
-    if code == "assay_duplicate_result" and detail.get("previous_row") is not None:
-        return (
-            f"Rows {detail.get('previous_row')} and {detail.get('row')} repeat "
-            f"{detail.get('analyte')} for sample {detail.get('sample_code')}. "
-            "Only one result per sample/analyte is supported, including different methods."
-        )
-    if code == "assay_sample_metadata_conflict" and detail.get("row") is not None:
-        sources = detail.get("existing_source_ids") or ["manual metadata"]
-        return (
-            f"Row {detail.get('row')}: sample {detail.get('sample_code')} conflicts on "
-            f"{detail.get('field')} between source {detail.get('data_source_id')} "
-            f"and {', '.join(str(source) for source in sources)}. "
-            "Reconcile the sample metadata before retrying."
-        )
-    return SAFE_FAILURE_MESSAGES.get(code or "", GENERIC_FAILURE_MESSAGE)
+    return assay_message(code, detail) or SAFE_FAILURE_MESSAGES.get(
+        code or "", GENERIC_FAILURE_MESSAGE
+    )

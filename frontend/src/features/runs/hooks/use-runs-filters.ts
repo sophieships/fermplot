@@ -3,6 +3,7 @@
 import { useCallback, useMemo } from 'react';
 import { useDebounce } from 'use-debounce';
 import { FIRST_PAGE, pageFromQuery, useUrlQueryState } from '@/hooks/use-url-query-state';
+import { RunStatus } from '@/lib/run-status';
 import { UuidSchema } from '@/lib/validation/common.schema';
 import {
   type RunSortField,
@@ -20,7 +21,6 @@ import {
 } from '../lib/metric-columns';
 import { hasActiveFilters as computeHasActiveFilters } from '../lib/run-filters';
 import type { RunsFilterState } from '../types';
-import { RunStatus } from '@/lib/run-status';
 import { EMPTY_RUN_FILTERS } from '../types';
 
 export type RunSortState = { field: RunSortField; order: RunSortOrder } | null;

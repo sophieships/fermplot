@@ -11,7 +11,8 @@ from sqlalchemy.orm import Session
 
 from app.models.domain import RetainedStorageCapacity, ScientificStorageReservation
 from app.schemas.retained_storage_configuration import RetainedStoragePlan
-from app.services import retained_storage as storage, retained_storage_operations as operations
+from app.services import retained_storage as storage
+from app.services import retained_storage_operations as operations
 from app.services.retained_storage import RetainedStorageError
 from app.services.retained_storage_operations import document_digest, plan_template
 from tests.factories.access_requests import commit_access_request
@@ -56,10 +57,15 @@ def approval(guarded_database, tmp_path, monkeypatch, api_client):
 
 def _configure_capacity(fixture):
     with Session(fixture.engine) as db:
-        db.add(RetainedStorageCapacity(
-            id=1, volume_device=fixture.root.stat().st_dev, minimum_free_bytes=0,
-            reserved_bytes=0, measurement_digest=DIGEST,
-        ))
+        db.add(
+            RetainedStorageCapacity(
+                id=1,
+                volume_device=fixture.root.stat().st_dev,
+                minimum_free_bytes=0,
+                reserved_bytes=0,
+                measurement_digest=DIGEST,
+            )
+        )
         db.commit()
 
 
@@ -80,12 +86,20 @@ def _reserve_scalar(fixture, user_id: UUID, workspace_id: UUID) -> UUID:
     from app.schemas.auth import Principal, WorkspaceAccess
 
     member = Principal(
-        id=user_id, display_name="Ada Lovelace", principal_type="user", roles=[],
-        registered=True, active_workspace=WorkspaceAccess(id=workspace_id, slug="lab", name="Lab", role="admin"),
+        id=user_id,
+        display_name="Ada Lovelace",
+        principal_type="user",
+        roles=[],
+        registered=True,
+        active_workspace=WorkspaceAccess(id=workspace_id, slug="lab", name="Lab", role="admin"),
     )
     return storage.reserve_scientific_storage(
-        fixture.engine, member, request_id=uuid4(), attempt_id=uuid4(),
-        max_bytes=storage.MAX_RETAINED_BYTES, storage_root=fixture.root,
+        fixture.engine,
+        member,
+        request_id=uuid4(),
+        attempt_id=uuid4(),
+        max_bytes=storage.MAX_RETAINED_BYTES,
+        storage_root=fixture.root,
     )
 
 
@@ -93,11 +107,13 @@ def _budget_audits(fixture, workspace_id: UUID):
     from app.models.domain import AuditLog
 
     with Session(fixture.engine) as db:
-        return list(db.scalars(
-            select(AuditLog)
-            .where(AuditLog.target_id == f"budget:{workspace_id}")
-            .order_by(AuditLog.id)
-        ))
+        return list(
+            db.scalars(
+                select(AuditLog)
+                .where(AuditLog.target_id == f"budget:{workspace_id}")
+                .order_by(AuditLog.id)
+            )
+        )
 
 
 def _apply_operator_plan(fixture, workspace_id: UUID, *, limit: int):
@@ -107,15 +123,20 @@ def _apply_operator_plan(fixture, workspace_id: UUID, *, limit: int):
         )
     template = plan_template(measurement)
     template.update(
-        minimum_free_bytes=GIB, retained_limit_bytes=limit,
+        minimum_free_bytes=GIB,
+        retained_limit_bytes=limit,
         rationale="Explicit synthetic test allowance, not deployment approval",
     )
     plan = RetainedStoragePlan.model_validate_json(json.dumps(template))
     with storage.retained_file_exclusion(fixture.root, whole_volume=True):
         with Session(fixture.engine) as db, db.begin():
             return operations.apply_plan(
-                db, plan, storage_root=fixture.root, expected_digest=document_digest(plan),
-                actor="Synthetic operator", reason=plan.rationale,
+                db,
+                plan,
+                storage_root=fixture.root,
+                expected_digest=document_digest(plan),
+                actor="Synthetic operator",
+                reason=plan.rationale,
             )
 
 

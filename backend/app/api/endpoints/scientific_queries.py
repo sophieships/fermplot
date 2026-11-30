@@ -1,15 +1,15 @@
 """Typed bounded scientific queries over series, retained responses and study tables."""
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response
 from sqlalchemy.orm import Session
 
-from app.api.command_routes import no_store_route
 from app.api.admission import PreparationSlot, admitted_preparation
+from app.api.command_routes import no_store_route
 from app.core.authorization import require_workspace_viewer
 from app.core.delegated_credentials import assert_workspace_resource_mode
-from app.kernel.wire import NO_STORE
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_scientific_db
+from app.kernel.wire import NO_STORE
 from app.schemas.auth import Principal
 from app.schemas.scientific_queries import (
     REQUEST_BYTES,
@@ -19,7 +19,6 @@ from app.schemas.scientific_queries import (
     ScientificQueryResult,
 )
 from app.services.scientific_queries import estimate_query, run_query
-
 
 router = APIRouter(route_class=no_store_route("invalid_scientific_query"))
 
@@ -66,7 +65,7 @@ def post_estimate(
     query: ScientificQuery = Body(),
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db, scope="function"),
-):
+) -> QueryEstimateResponse:
     """Report the effective ceilings and bounded counts without extracting observations."""
     _assert_query_within_grant(actor, query)
     return estimate_query(db, actor, query)
@@ -85,7 +84,7 @@ def post_query(
     actor: Principal = Depends(require_workspace_viewer),
     slot: PreparationSlot = Depends(admitted_preparation),
     db: Session = Depends(get_scientific_db, scope="function"),
-):
+) -> Response:
     """Run one typed query, or refuse the whole selection with structured diagnostics."""
     _assert_query_within_grant(actor, query)
     return run_query(db, actor, query)

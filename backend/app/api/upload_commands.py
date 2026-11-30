@@ -6,7 +6,7 @@ from collections.abc import Callable
 from functools import cache
 from pathlib import Path
 
-from fastapi import HTTPException, Request, Response, status
+from fastapi import HTTPException, Request, Response
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -35,6 +35,7 @@ from app.api.upload_sources import (
 )
 from app.core.authorization import active_workspace, workspace_not_found
 from app.core.commands import apply_receipt_headers
+from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import CommandReceipt, DataSource, IngestionJob, Run
 from app.schemas.auth import Principal
 from app.schemas.bioprocess import FileUploadAcceptedResponse, FileUploadResponse
@@ -191,9 +192,10 @@ def queue_plain_upload(
                 savepoint.rollback()
                 job = active_ingestion_job(db, source.id)
                 if job is None:
-                    raise HTTPException(
-                        status.HTTP_409_CONFLICT,
-                        "Cannot queue reprocessing due to an integrity conflict",
+                    raise Refusal(
+                        RefusalKind.CONFLICT,
+                        "reprocess_conflict",
+                        message="Cannot queue reprocessing due to an integrity conflict",
                     ) from exc
         return queued_duplicate(source, run, job)
 
@@ -271,9 +273,10 @@ def queue_plain_upload(
                 db, str(run.id), checksum, interpretation.fingerprint
             )
             if duplicate is None:
-                raise HTTPException(
-                    status.HTTP_409_CONFLICT,
-                    "Upload conflicted with a concurrent duplicate, but no existing "
+                raise Refusal(
+                    RefusalKind.CONFLICT,
+                    "duplicate_source_unresolved",
+                    message="Upload conflicted with a concurrent duplicate, but no existing "
                     "data source could be resolved.",
                 ) from exc
             return completed_duplicate(

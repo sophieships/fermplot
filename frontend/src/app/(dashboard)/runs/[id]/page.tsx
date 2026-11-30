@@ -2,12 +2,11 @@
 
 import { useParams, useRouter } from 'next/navigation';
 import { Suspense } from 'react';
-import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
-import { getApiErrorMessage } from '@/lib/error-utils';
 import { usePublishBreadcrumbTitle } from '@/components/breadcrumb-title-provider';
 import { LoadError } from '@/components/load-error';
 import { PageContainer } from '@/components/page-container';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
 import { ArchivedRunBanner } from '@/features/runs/components/archived-run-banner';
 import { RunDetailSkeleton, RunNotFound } from '@/features/runs/components/run-detail-states';
 import { RunHeader } from '@/features/runs/components/run-header';
@@ -16,6 +15,7 @@ import { useRunDetail } from '@/features/runs/hooks/use-run-detail';
 import { useRunEvents } from '@/features/runs/hooks/use-run-events';
 import { useRunTab } from '@/features/runs/hooks/use-run-tab';
 import { landingRunTab } from '@/features/runs/lib/run-detail-tabs';
+import { getApiErrorMessage } from '@/lib/error-utils';
 import { RunStatus } from '@/lib/run-status';
 import { useCurrentUser } from '@/providers/auth-provider';
 
@@ -70,11 +70,7 @@ function RunDetailContent() {
 
   return (
     <PageContainer className="min-w-0 space-y-4" data-testid="run-detail-page">
-      <RunHeader
-        run={run}
-        workspaceRole={workspaceRole}
-        onArchived={() => router.push('/runs')}
-      />
+      <RunHeader run={run} workspaceRole={workspaceRole} onArchived={() => router.push('/runs')} />
 
       {run.status === RunStatus.ARCHIVED && (
         <ArchivedRunBanner run={run} workspaceRole={workspaceRole} />

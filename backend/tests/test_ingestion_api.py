@@ -69,9 +69,7 @@ def _matches(row: dict, criterion) -> bool:
     column = criterion.left
     expected = criterion.right.value
     actual = (
-        row[column.key]
-        if column.table.name == "data_sources"
-        else getattr(row["job"], column.key)
+        row[column.key] if column.table.name == "data_sources" else getattr(row["job"], column.key)
     )
     if criterion.operator is operators.in_op:
         return actual in expected
@@ -268,7 +266,11 @@ def test_list_ingestions_reports_what_each_job_landed():
     jobs = {job.id: job for job in response.jobs}
     assert [jobs[str(row["job"].id)].row_count for row in rows] == [1204, 17, 0, None, None]
     assay_job = jobs[str(assay["job"].id)]
-    assert (assay_job.samples_created, assay_job.assay_results_created, assay_job.rows_processed) == (3, 8, 8)
+    assert (
+        assay_job.samples_created,
+        assay_job.assay_results_created,
+        assay_job.rows_processed,
+    ) == (3, 8, 8)
 
 
 def test_list_ingestions_counts_a_job_without_a_worker_result(api_client):
@@ -303,10 +305,7 @@ def test_list_ingestions_counts_a_job_without_a_worker_result(api_client):
 
 def test_list_ingestions_paginates_newest_first():
     workspace_id = uuid4()
-    rows = [
-        _row(workspace_id, created_at=BASE_TIME - timedelta(hours=index))
-        for index in range(3)
-    ]
+    rows = [_row(workspace_id, created_at=BASE_TIME - timedelta(hours=index)) for index in range(3)]
     db = _FakeIngestionListDB(rows)
     principal = _viewer(workspace_id)
 
@@ -379,7 +378,9 @@ def test_list_ingestions_filters_by_since_and_status():
 def test_list_ingestions_accepts_several_statuses():
     workspace_id = uuid4()
     failed = _row(workspace_id, status="failed")
-    dead_letter = _row(workspace_id, status="dead_letter", created_at=BASE_TIME - timedelta(hours=1))
+    dead_letter = _row(
+        workspace_id, status="dead_letter", created_at=BASE_TIME - timedelta(hours=1)
+    )
     completed = _row(workspace_id, status="completed")
 
     response = _list_ingestions(

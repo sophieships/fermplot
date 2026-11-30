@@ -5,8 +5,8 @@ from uuid import UUID
 
 from pydantic import Field, field_validator, model_validator
 
-from app.core.timezone import validate_iana_timezone
 from app.core.ingestion_status import IngestionJobStatus
+from app.core.timezone import validate_iana_timezone
 from app.schemas.common import Closed, CommandReceiptRead
 from app.schemas.source_files import PREVIEW_BODY_BYTES, TIMEZONE_CHARS
 from app.schemas.upload_destination import UploadDestination

@@ -221,9 +221,7 @@ def test_anomaly_profiles_behave_as_the_corpus_contract_says():
         assert under["titer_g_per_L"] < 3.5
         assert under["final_viability_percent"] < 70.0
 
-        development_run = run(
-            seed=seed, program=MAB_411, anomaly_profile="process_development"
-        )
+        development_run = run(seed=seed, program=MAB_411, anomaly_profile="process_development")
         development = development_run.signatures
         assert campaign_titer.range_low <= development["titer_g_per_L"] <= campaign_titer.range_high
         assert development_run.recorded_conditions["temperature_shift_h"] == (

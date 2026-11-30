@@ -147,9 +147,7 @@ def test_crash_boundaries_replay_to_one_complete_generation(
                     self._crash("curated")
                     log_event(
                         self.db,
-                        ctx=AuditContext.from_worker(
-                            "recovery-worker", job_id=current_job.id
-                        ),
+                        ctx=AuditContext.from_worker("recovery-worker", job_id=current_job.id),
                         action=AuditAction.INGEST,
                         target_type=TargetType.INGESTION_JOB,
                         target_id=str(current_job.id),
@@ -181,22 +179,28 @@ def test_crash_boundaries_replay_to_one_complete_generation(
             assert failed_attempt.status == "pending"
             assert failed_attempt.failure_kind == "transient"
             assert failed_attempt.job_attempt == 1
-            assert db.scalars(
-                select(MeasurementRaw).where(MeasurementRaw.job_id == job_id)
-            ).all() == []
-            assert db.scalars(
-                select(MeasurementNormalized).where(
-                    MeasurementNormalized.job_id == job_id
-                )
-            ).all() == []
-            assert db.scalars(
-                select(Measurement).where(Measurement.ingestion_job_id == job_id)
-            ).all() == []
-            assert db.scalars(
-                select(AuditLog).where(
-                    AuditLog.idempotency_key == f"{job_id}:generation-complete"
-                )
-            ).all() == []
+            assert (
+                db.scalars(select(MeasurementRaw).where(MeasurementRaw.job_id == job_id)).all()
+                == []
+            )
+            assert (
+                db.scalars(
+                    select(MeasurementNormalized).where(MeasurementNormalized.job_id == job_id)
+                ).all()
+                == []
+            )
+            assert (
+                db.scalars(select(Measurement).where(Measurement.ingestion_job_id == job_id)).all()
+                == []
+            )
+            assert (
+                db.scalars(
+                    select(AuditLog).where(
+                        AuditLog.idempotency_key == f"{job_id}:generation-complete"
+                    )
+                ).all()
+                == []
+            )
             failed_attempt.available_at = func.statement_timestamp() - timedelta(seconds=1)
             db.commit()
             CrashPipeline.boundary = None
@@ -212,28 +216,29 @@ def test_crash_boundaries_replay_to_one_complete_generation(
             assert recovered is not None
             assert recovered.status == "completed"
             assert recovered.job_attempt == 2
-            assert len(
-                db.scalars(
-                    select(MeasurementRaw).where(MeasurementRaw.job_id == job_id)
-                ).all()
-            ) == 1
-            assert len(
-                db.scalars(
-                    select(MeasurementNormalized).where(
-                        MeasurementNormalized.job_id == job_id
-                    )
-                ).all()
-            ) == 1
-            assert len(
-                db.scalars(
-                    select(Measurement).where(Measurement.ingestion_job_id == job_id)
-                ).all()
-            ) == 1
+            assert (
+                len(db.scalars(select(MeasurementRaw).where(MeasurementRaw.job_id == job_id)).all())
+                == 1
+            )
+            assert (
+                len(
+                    db.scalars(
+                        select(MeasurementNormalized).where(MeasurementNormalized.job_id == job_id)
+                    ).all()
+                )
+                == 1
+            )
+            assert (
+                len(
+                    db.scalars(
+                        select(Measurement).where(Measurement.ingestion_job_id == job_id)
+                    ).all()
+                )
+                == 1
+            )
             audit_rows = db.scalars(select(AuditLog).order_by(AuditLog.id)).all()
             logical_events = [
-                row
-                for row in audit_rows
-                if row.idempotency_key == f"{job_id}:generation-complete"
+                row for row in audit_rows if row.idempotency_key == f"{job_id}:generation-complete"
             ]
             assert len(logical_events) == 1
     finally:
@@ -332,9 +337,7 @@ def test_an_exhausted_lease_dead_letters_with_its_code_on_both_surfaces(
     """#650: the reaper's own cause reaches the job resource and the upload."""
     engine = create_engine(guarded_database.database_url)
     try:
-        workspace_id, job_id, uploaded_file_id = _seed_leased_job(
-            engine, attempt=3, max_attempts=3
-        )
+        workspace_id, job_id, uploaded_file_id = _seed_leased_job(engine, attempt=3, max_attempts=3)
 
         with Session(engine) as db:
             assert IngestionWorker(db).reap_expired_leases() == 1

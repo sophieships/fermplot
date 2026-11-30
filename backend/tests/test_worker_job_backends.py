@@ -39,11 +39,11 @@ from tests.response_fixtures import (
     response_job,
     response_job_loop,
     response_kind,
+    settled_moves,
     started_thread,
     wait_until,
 )
 from tests.response_fixtures import responses as responses
-from tests.response_fixtures import settled_moves
 
 pytestmark = pytest.mark.integration
 
@@ -102,8 +102,14 @@ def _response_sql_work(connection, registered: Event):
 
 
 def _blocked_sql_work(
-    guard_for, connection, registered: Event, refused, failed_code: str, ended: list,
-    *, cancel_sent: Event | None = None,
+    guard_for,
+    connection,
+    registered: Event,
+    refused,
+    failed_code: str,
+    ended: list,
+    *,
+    cancel_sent: Event | None = None,
 ):
     """Return a body that registers ``connection`` and blocks in one 30-second statement.
 
@@ -137,7 +143,12 @@ def _blocked_sql_work(
 
 def _blocked_response_work(connection, registered: Event, ended: list, **options):
     return _blocked_sql_work(
-        _response_guard, connection, registered, _job_refused, "internal_error", ended,
+        _response_guard,
+        connection,
+        registered,
+        _job_refused,
+        "internal_error",
+        ended,
         **options,
     )
 
@@ -155,9 +166,12 @@ def _backend_pid(connection) -> int:
 def _wait_until_sleeping(engine, pid: int) -> None:
     def sleeping() -> bool:
         with Session(engine) as db:
-            return db.scalar(
-                text("SELECT wait_event FROM pg_stat_activity WHERE pid = :pid"), {"pid": pid}
-            ) == "PgSleep"
+            return (
+                db.scalar(
+                    text("SELECT wait_event FROM pg_stat_activity WHERE pid = :pid"), {"pid": pid}
+                )
+                == "PgSleep"
+            )
 
     wait_until(sleeping)
 
@@ -303,7 +317,9 @@ def test_cancelling_a_job_proves_its_backend_absent_before_release(
     _prove_absence_before_release(monkeypatch, engine, seen)
     with engine.connect() as connection:
         loop = response_job_loop(
-            engine, tmp_path, _response_sql_work(connection, registered),
+            engine,
+            tmp_path,
+            _response_sql_work(connection, registered),
             kind=response_kind(heartbeat_seconds=0.2),
         )
         running = started_thread(loop.run_once)
@@ -357,7 +373,9 @@ def test_cancelling_a_job_blocked_in_one_statement_cancels_that_statement(
     with engine.connect() as connection:
         pid = _backend_pid(connection)
         loop = response_job_loop(
-            engine, tmp_path, _blocked_response_work(connection, registered, ended),
+            engine,
+            tmp_path,
+            _blocked_response_work(connection, registered, ended),
             kind=response_kind(heartbeat_seconds=0.2),
         )
         running = started_thread(loop.run_once)
@@ -438,7 +456,8 @@ def test_a_statement_started_after_the_cancel_ends_with_its_backend_after_the_gr
     _signal_sent_cancels(monkeypatch, cancel_sent)
     with engine.connect() as connection:
         loop = response_job_loop(
-            engine, tmp_path,
+            engine,
+            tmp_path,
             _blocked_response_work(connection, registered, ended, cancel_sent=cancel_sent),
             kind=response_kind(heartbeat_seconds=0.2),
         )

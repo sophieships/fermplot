@@ -22,9 +22,7 @@ def admin_client(requires_postgres, api_client):
 def _setting_audit_rows():
     with SessionLocal() as db:
         return db.scalars(
-            select(AuditLog)
-            .where(AuditLog.target_type == "system_setting")
-            .order_by(AuditLog.id)
+            select(AuditLog).where(AuditLog.target_type == "system_setting").order_by(AuditLog.id)
         ).all()
 
 
@@ -98,7 +96,9 @@ def test_update_to_an_equal_value_of_another_json_type_is_a_change(admin_client)
         assert response.status_code == 200, response.text
 
     assert [row.after_json for row in _setting_audit_rows()] == [
-        {"value": 1}, {"value": True}, {"value": 1.0}
+        {"value": 1},
+        {"value": True},
+        {"value": 1.0},
     ]
 
 
@@ -117,9 +117,11 @@ def test_unknown_setting_is_refused_with_setting_not_found(admin_client, method)
 def test_registered_non_admin_cannot_update_setting(requires_postgres, api_client):
     service = commit_platform_admin("Former Admin")
     with SessionLocal() as db:
-        db.execute(delete(ServicePrincipalRole).where(
-            ServicePrincipalRole.service_principal_id == service.id
-        ))
+        db.execute(
+            delete(ServicePrincipalRole).where(
+                ServicePrincipalRole.service_principal_id == service.id
+            )
+        )
         db.commit()
     non_admin = service.model_copy(update={"roles": [], "platform_roles": []})
 

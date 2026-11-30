@@ -40,15 +40,21 @@ def unit(requires_postgres):
         (True, "grant_removed", ADMIN_REQUIRED),
     ],
     ids=[
-        "service-deactivated", "service-grant_removed", "service-key_rotated",
-        "human-deactivated", "human-session_revoked", "human-grant_removed",
+        "service-deactivated",
+        "service-grant_removed",
+        "service-key_rotated",
+        "human-deactivated",
+        "human-session_revoked",
+        "human-grant_removed",
     ],
 )
 def test_unit_update_is_refused_when_platform_authority_is_lost_before_commit(
     unit, api_client, human, kind, expected
 ):
     admin = commit_platform_admin("Platform Admin", human=human)
-    client = api_client(principal=admin, overrides={require_platform_admin: admit_then_revoke(kind)})
+    client = api_client(
+        principal=admin, overrides={require_platform_admin: admit_then_revoke(kind)}
+    )
     before = unit_state(unit)
 
     response = client.put(f"/api/units/{unit}", json={"conversion_factor": "1/100"})
@@ -58,7 +64,9 @@ def test_unit_update_is_refused_when_platform_authority_is_lost_before_commit(
 
 
 @pytest.mark.parametrize(
-    "kind", ["deactivated", "session_revoked", "grant_removed"], ids=["identity", "session", "grant"]
+    "kind",
+    ["deactivated", "session_revoked", "grant_removed"],
+    ids=["identity", "session", "grant"],
 )
 def test_unit_update_authority_is_locked_until_commit(unit, api_client, monkeypatch, kind):
     admin = commit_platform_admin("Platform Admin", human=True)
