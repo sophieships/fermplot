@@ -38,7 +38,9 @@ needs from it:
 - `OffsetPage` carries `total`, `limit` and `offset`, and every offset list response
   extends it. A response that lists its rows before the window sets `paging_after` to the
   field the window follows, so the JSON key order is fixed by the response. A response
-  whose bounds are narrower (`ge=1`, a maximum `limit`) redeclares only those fields.
+  whose bounds are narrower (`ge=1`, a maximum `limit`) redeclares only those fields. A
+  frozen response extends `OffsetPaging` instead, which fixes the same key order but
+  declares no fields, and declares all three itself.
 
 ## Service refusals (2026-09-11)
 
@@ -108,8 +110,9 @@ builds the document:
   this, `404` for a workspace or object the caller cannot see, `409` for a request that
   names no workspace;
 - `require_platform_admin`: `403 platform_admin_required`;
-- `require_idempotency_key` or `optional_idempotency_key` (every command): `409`, with
-  the optional `Retry-After` header that `command_busy` sets.
+- `require_idempotency_key` or `optional_idempotency_key` (every command), or
+  `require_platform_admin` on any method but `GET` and `HEAD` (every platform command):
+  `409`, with the optional `Retry-After` header that `command_busy` sets.
 
 Each declared status is the `Refused` body (`CodedRefusal`) beside any details the route
 declares itself. A route that lists its own refusals for one of these statuses keeps

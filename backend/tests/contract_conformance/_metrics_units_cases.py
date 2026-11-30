@@ -33,93 +33,25 @@ def missing_catalogue(case, response, missing_ids):
     return False
 
 
-KNOWN = (("undeclared-status", missing_catalogue),)
+def missing_target(series_study, missing_ids):
+    """Accept a 404 only for a request that names a missing catalogue row."""
 
-
-def known_conditions(series_study, missing_ids):
-    """Bind precise exclusions to the catalogue state used by this lane."""
-
-    def known_missing(case, response):
-        return missing_catalogue(case, response, missing_ids)
-
-    def missing_unit_reference(case, response):
-        if not isinstance(case.body, dict):
+    def not_found(case, response):
+        if missing_catalogue(case, response, missing_ids):
+            return True
+        if operation_key(case.operation) != "PUT /api/units/{unit_id}":
             return False
-        key = operation_key(case.operation)
-        if key == "PUT /api/metrics/{code}" and response.status_code == 409:
-            field = "default_unit_id"
-            expected = {
-                "detail": {
-                    "code": "metric_catalog_conflict",
-                    "message": "Concurrent metric update detected; please retry",
-                }
-            }
-        elif key == "PUT /api/units/{unit_id}" and response.status_code == 404:
-            field = "base_unit_id"
-            expected = {"detail": {"code": "base_unit_not_found"}}
-        else:
-            return False
-        reference = case.body.get(field)
-        if not reference or response.json() != expected:
+        reference = case.body.get("base_unit_id") if isinstance(case.body, dict) else None
+        if not reference or response.json() != {"detail": {"code": "base_unit_not_found"}}:
             return False
         with Session(series_study.engine) as db:
             return db.get(Unit, reference) is None
 
-    def duplicate_metric(case, response):
-        if operation_key(case.operation) != "POST /api/metrics" or response.status_code != 409:
-            return False
-        detail = response.json().get("detail", {})
-        message = detail.get("message", "") if detail.get("code") == "metric_code_taken" else ""
-        prefix, suffix = "Metric with code '", "' already exists"
-        if not message.startswith(prefix) or not message.endswith(suffix):
-            return False
-        with Session(series_study.engine) as db:
-            return (
-                db.query(MeasurementType)
-                .filter_by(code=message[len(prefix) : -len(suffix)])
-                .first()
-                is not None
-            )
+    return not_found
 
-    def null_display_name(case, response):
-        return (
-            operation_key(case.operation) == "PUT /api/metrics/{code}"
-            and response.status_code == 409
-            and isinstance(case.body, dict)
-            and any(
-                field in case.body and case.body[field] is None
-                for field in ("display_name", "is_timeseries")
-            )
-            and response.json()
-            == {
-                "detail": {
-                    "code": "metric_catalog_conflict",
-                    "message": "Concurrent metric update detected; please retry",
-                }
-            }
-        )
 
-    def create_missing_unit(case, response):
-        if (
-            operation_key(case.operation) != "POST /api/metrics"
-            or response.status_code != 409
-            or not isinstance(case.body, dict)
-            or not case.body.get("default_unit_id")
-        ):
-            return False
-        detail = response.json().get("detail", {})
-        message = detail.get("message", "") if detail.get("code") == "metric_code_taken" else ""
-        prefix, suffix = "Metric with code '", "' already exists"
-        if not message.startswith(prefix) or not message.endswith(suffix):
-            return False
-        with Session(series_study.engine) as db:
-            return (
-                db.get(Unit, case.body["default_unit_id"]) is None
-                and db.query(MeasurementType)
-                .filter_by(code=message[len(prefix) : -len(suffix)])
-                .first()
-                is None
-            )
+def known_conditions():
+    """The pinned server errors this lane still excuses."""
 
     def numeric_overflow(case, response):
         return (
@@ -134,31 +66,10 @@ def known_conditions(series_study, missing_ids):
             )
         )
 
-    return tuple(
-        (cls, known_missing if predicate is missing_catalogue else predicate)
-        for cls, predicate in KNOWN
-    ) + (
-        ("undeclared-status", missing_unit_reference),
-        ("undeclared-status", duplicate_metric),
-        ("undeclared-status", null_display_name),
-        ("undeclared-status", create_missing_unit),
+    return (
         ("server-error", numeric_overflow),
         ("undeclared-status", numeric_overflow),
     )
-
-
-MISSING_ISSUES = {
-    "GET /api/metric-types/selected": 1608,
-    "GET /api/metric-types/{metric_id}/quality-rules": 1609,
-    "PUT /api/metric-types/{metric_id}/quality-rules": 1609,
-    "DELETE /api/metrics/{code}": 1610,
-    "GET /api/metrics/{code}": 1610,
-    "PUT /api/metrics/{code}": 1610,
-    "GET /api/metrics/{code}/history": 1610,
-    "POST /api/metrics/{code}/review": 1610,
-    "GET /api/units/{unit_id}": 1611,
-    "PUT /api/units/{unit_id}": 1611,
-}
 
 
 def _disposable_target(study, operation):
