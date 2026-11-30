@@ -1,8 +1,8 @@
 'use client';
 
-import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback } from 'react';
 import type { HistoryMode } from '@/hooks/use-url-query-state';
+import { useRouter, useSearchParams } from '@/lib/navigation';
 
 export type QueryChanges = Record<string, string | null>;
 

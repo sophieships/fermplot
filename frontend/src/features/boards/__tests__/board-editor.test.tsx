@@ -64,7 +64,7 @@ vi.mock('@/hooks/use-session-capabilities', () => ({
     error: null,
   }),
 }));
-vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
+vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
   default: ({ width }: { width: number }) => <div data-testid="chart">{width}</div>,

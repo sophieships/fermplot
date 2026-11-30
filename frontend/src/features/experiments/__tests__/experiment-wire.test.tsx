@@ -13,7 +13,7 @@ import type { components } from '@/lib/api/generated/openapi';
 import { ExperimentDesignExport } from '../components/experiment-design-export';
 import { ExperimentDuplicate } from '../components/experiment-duplicate';
 
-vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
+vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
 vi.mock('@/hooks/use-session-capabilities', () => ({
   useSessionCapabilities: () => ({ can: () => true, retains: () => true }),

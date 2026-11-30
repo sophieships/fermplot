@@ -18,7 +18,7 @@ const state = vi.hoisted(() => ({
   listAnalysisRuns: vi.fn(),
 }));
 
-vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
+vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 
 vi.mock(
   '@/lib/api/endpoints/runs',

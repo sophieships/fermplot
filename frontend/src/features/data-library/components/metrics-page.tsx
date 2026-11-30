@@ -1,7 +1,6 @@
 'use client';
 
 import { IconAlertCircle, IconPlus } from '@tabler/icons-react';
-import Link from 'next/link';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { PageContainer } from '@/components/page-container';
@@ -21,6 +20,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type { Metric } from '@/lib/api/endpoints/metrics';
 import { isNetworkError } from '@/lib/api/errors';
 import { getApiErrorMessage } from '@/lib/error-utils';
+import { Link } from '@/lib/navigation';
 import { useMetricMutations } from '../hooks/use-metric-mutations';
 import { useMetrics } from '../hooks/use-metrics';
 import { useMetricsAdmin } from '../hooks/use-metrics-admin';

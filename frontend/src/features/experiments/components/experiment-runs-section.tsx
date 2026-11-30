@@ -1,8 +1,6 @@
 'use client';
 
 import { IconArrowsLeftRight } from '@tabler/icons-react';
-import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -13,6 +11,7 @@ import { isAccessRefusal } from '@/lib/api/errors';
 import { countLabel } from '@/lib/count-label';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatCount } from '@/lib/format-number';
+import { Link, useRouter } from '@/lib/navigation';
 import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { EXPERIMENT_RUNS_PAGE_SIZE, useExperimentRuns } from '../hooks/use-experiment-runs';

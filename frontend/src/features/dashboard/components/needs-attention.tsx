@@ -1,13 +1,13 @@
 'use client';
 
 import { IconAlertTriangle, IconFileAlert } from '@tabler/icons-react';
-import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useNeedsAttention } from '@/features/dashboard/hooks/use-dashboard-data';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatCount } from '@/lib/format-number';
+import { Link } from '@/lib/navigation';
 
 interface AttentionRow {
   id: string;

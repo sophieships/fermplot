@@ -1,5 +1,5 @@
-import Link from 'next/link';
 import { formatCount } from '@/lib/format-number';
+import { Link } from '@/lib/navigation';
 import type { IngestionJobListItem } from '@/lib/validation/ingestion.schema';
 
 /** Job-owned outcomes remain meaningful after a newer generation supersedes them. */

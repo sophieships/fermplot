@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
@@ -18,6 +17,7 @@ import { isOpenRequest, useArtifactRequests } from '@/features/artifacts/hooks/u
 import type { EvidenceHandoff } from '@/features/artifacts/lib/save-evidence';
 import { AddToBoard } from '@/features/boards/components/add-to-board';
 import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
+import { Link } from '@/lib/navigation';
 import { cn } from '@/lib/utils';
 import { useCurrentUser } from '@/providers/auth-provider';
 

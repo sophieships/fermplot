@@ -1,7 +1,5 @@
 'use client';
 
-import Link from 'next/link';
-
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -16,6 +14,7 @@ import {
 import { useRecentAnalyses } from '@/features/analytics/hooks/use-recent-analyses';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatTimestamp } from '@/lib/format-timestamp';
+import { Link } from '@/lib/navigation';
 
 export function RecentAnalyses(): React.ReactElement {
   const { analyses, runNames, runNamesError, isLoading, isError, error, refetch } =

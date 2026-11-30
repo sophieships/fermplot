@@ -19,7 +19,7 @@ vi.mock(
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'principal:workspace' }),
 }));
-vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
+vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 
 const { ingestionsAPI } = await import('@/lib/api/endpoints/ingestions');
 const listIngestions = vi.mocked(ingestionsAPI.list);

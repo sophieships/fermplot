@@ -20,7 +20,7 @@ vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: vi.fn(),
 }));
 
-vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
+vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 
 const principal = principalFixture();
 const preview = { email: 'ada@example.com', display_name: 'Ada' };

@@ -1,6 +1,5 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
 import { useCallback, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
@@ -18,6 +17,7 @@ import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import type { ExperimentDetail } from '@/lib/api/endpoints/experiments';
 import { experimentEtag } from '@/lib/api/entity-tag';
 import { isAccessRefusal } from '@/lib/api/errors';
+import { useRouter } from '@/lib/navigation';
 import { humanizeCode } from '@/lib/status';
 import {
   type ExperimentDuplicate,

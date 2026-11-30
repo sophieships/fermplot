@@ -42,7 +42,7 @@ vi.mock('@/lib/dev-auth', async (importOriginal) => ({
 
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
-vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
+vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 
 describe('AuthProvider transitions', () => {
   beforeEach(() => {
