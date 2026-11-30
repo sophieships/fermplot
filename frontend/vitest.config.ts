@@ -34,11 +34,6 @@ export default defineConfig({
     maxWorkers,
     setupFiles: ['./src/features/runs/__tests__/setup.ts'],
   },
-  // Tests that import main.tsx pull in `globals.css`, and Vite cannot load the project's
-  // `@tailwindcss/postcss` plugin; no test asserts on compiled CSS.
-  css: {
-    postcss: { plugins: [] },
-  },
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
