@@ -102,9 +102,10 @@ def test_frontend_source_change_selects_transitive_importers():
 
 def test_frontend_global_inputs_and_assets_fail_open():
     for path in (
-        "frontend/vitest.config.ts",
+        "frontend/vite.config.ts",
+        "frontend/index.html",
         "frontend/package.json",
-        "frontend/src/app/globals.css",
+        "frontend/src/index.css",
     ):
         assert test_changed.select_frontend_tests([path], FRONTEND_GRAPH) == ([], True), path
 
@@ -398,7 +399,7 @@ def test_an_unbounded_frontend_selection_runs_static_checks_only():
     assert len(notes) == 1
 
 
-@pytest.mark.parametrize("path", ["frontend/package.json", "frontend/src/app/globals.css"])
+@pytest.mark.parametrize("path", ["frontend/package.json", "frontend/src/index.css"])
 def test_an_unclassifiable_frontend_change_runs_static_checks_only(path):
     lanes, _, frontend_tests, notes = test_changed.gate_plan([path], {}, FRONTEND_GRAPH)
 
@@ -410,7 +411,7 @@ def test_an_unclassifiable_frontend_change_runs_static_checks_only(path):
 
 @pytest.mark.parametrize(
     "path",
-    ["docker/frontend/Dockerfile", "scripts/check-next-public-args.sh", ".env.publish.example"],
+    ["docker/frontend/Dockerfile", "docker/frontend/nginx.conf"],
 )
 def test_a_frontend_build_input_outside_frontend_runs_the_frontend_static_checks(path):
     lanes, _, frontend_tests, notes = test_changed.gate_plan([path], {}, {})

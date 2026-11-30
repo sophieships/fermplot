@@ -68,25 +68,24 @@ services:
       target: development
     ports:
       - "3100:3000"
-    # Without a ceiling the Next dev server grows until Docker Desktop reclaims it (a full cold
-    # recompile). memswap_limit equal to mem_limit: Docker otherwise allows 2x in swap, which turns
-    # the bound into thrashing. Raise both with max-old-space-size (#439) rather than dropping the bound.
+    # memswap_limit equal to mem_limit: Docker otherwise allows 2x in swap, which turns the
+    # bound into thrashing. Raise both with max-old-space-size (#439) rather than dropping the bound.
     mem_limit: 2g
     memswap_limit: 2g
     environment:
       - NODE_ENV=development
-      - NEXT_PUBLIC_AUTH_MODE=disabled
-      - NEXT_PUBLIC_DOCS_URL=${NEXT_PUBLIC_DOCS_URL:-}
-      # Required with mem_limit: Next otherwise sizes its heap at os.totalmem()/2, which is the whole
-      # VM inside a container, and gets killed reaching it. Per Node process (the CLI forks), so well
-      # under mem_limit. Bun's JavaScriptCore ignores the flag, hence the node command below.
+      - DOCKER_ENV=true
+      # Required with mem_limit: Node otherwise sizes its heap from the whole VM inside a
+      # container, and gets killed reaching it.
       - NODE_OPTIONS=--max-old-space-size=1536
+    # The development stage has Node and no wget.
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))"]
     volumes:
       # No node_modules mount: native binaries must match the container.
       - ./frontend/src:/app/src
       - ./frontend/public:/app/public
-      - ./frontend/next.config.ts:/app/next.config.ts
-      - ./frontend/postcss.config.mjs:/app/postcss.config.mjs
+      - ./frontend/index.html:/app/index.html
+      - ./frontend/vite.config.ts:/app/vite.config.ts
       - ./frontend/tsconfig.json:/app/tsconfig.json
-    command: ["node", "node_modules/next/dist/bin/next", "dev", "--turbopack"]
     restart: unless-stopped

@@ -17,7 +17,13 @@ SPEC.loader.exec_module(ci_changed)
 
 
 @pytest.mark.parametrize(
-    "path", ["frontend/src/app/runs/page.tsx", "frontend/src/components/ui/button.tsx"]
+    "path",
+    [
+        "frontend/vite.config.ts",
+        "frontend/index.html",
+        "frontend/src/components/ui/button.tsx",
+        "docker/frontend/nginx.conf",
+    ],
 )
 def test_frontend_only_selects_only_the_frontend_lane(path):
     lanes, unknown = ci_changed.classify_paths([path])
@@ -75,7 +81,7 @@ def test_repository_prose_selects_no_lane():
         ("sample-data/company/manifest.json", True),
         ("backend/uv.lock", True),
         ("backend/app/services/boards.py", True),
-        ("frontend/src/app/runs/page.tsx", False),
+        ("frontend/src/components/ui/button.tsx", False),
         ("frontend/vitest.config.ts", False),
         ("docs/verification-commands.md", False),
     ],
@@ -183,14 +189,13 @@ def test_a_path_no_lane_reads_selects_no_test_lane(path):
         (".env.prod.example", False),
         ("docker-compose.prod.yml", False),
         ("docker/db/init-app-role.sql", False),
-        (".env.publish.example", True),
     ],
 )
 def test_a_file_a_test_reads_selects_the_lane_that_reads_it(path, frontend):
     lanes, unknown = ci_changed.classify_paths([path])
 
     assert unknown == []
-    assert lanes.backend != (path == ".env.publish.example")
+    assert lanes.backend
     assert lanes.frontend == frontend
 
 
@@ -201,13 +206,6 @@ def test_a_new_root_script_fails_open():
     assert lanes == ci_changed.LaneSelection(
         backend=True, frontend=True, docstyle=True, docs_models=True
     )
-
-
-def test_the_frontend_build_arg_guard_selects_only_the_frontend_lane():
-    lanes, unknown = ci_changed.classify_paths(["scripts/check-next-public-args.sh"])
-
-    assert unknown == []
-    assert lanes.make_targets() == "ci-frontend"
 
 
 def test_uncommitted_and_untracked_changes_join_the_committed_diff(tmp_path):
@@ -266,7 +264,7 @@ def test_every_event_but_a_pull_request_runs_every_lane(tmp_path, event):
     ("event", "path", "expected"),
     [
         ("pull_request", "backend/uv.lock", "dependencies=true"),
-        ("pull_request", "frontend/src/app/page.tsx", "dependencies=false"),
+        ("pull_request", "frontend/src/main.tsx", "dependencies=false"),
         ("push", "backend/uv.lock", "dependencies=false"),
     ],
 )
