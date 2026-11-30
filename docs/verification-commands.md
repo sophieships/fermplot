@@ -169,19 +169,20 @@ input until the train's `targeted-input` setting names it.
 
 ### CI runner selection
 
-All `pull_request` jobs for Dependabot and fork PRs run on GitHub's `ubuntu-24.04`
-runners, the Ubuntu release of the self-hosted runners (`ubuntu-latest` is 26.04, where
-`pygraphviz` 1.14 does not build). Maintainer approval still applies to a new contributor's first workflow run.
-Same-repository agent PRs, pushes, merge-train batches of agent changes, and scheduled
-jobs default to self-hosted runners on the runner host. Only Sophie sets or deletes
+All `pull_request` jobs for fork PRs run on GitHub's `ubuntu-24.04` runners, the
+Ubuntu release of the self-hosted runners (`ubuntu-latest` is 26.04, where `pygraphviz`
+1.14 does not build). Maintainer approval still applies to a new contributor's first workflow run.
+Same-repository PRs, Dependabot's included, pushes, merge-train batches and scheduled
+jobs default to self-hosted runners on the runner host. Those runners run as a user with
+no sudo, no `docker` group and no credentials; jobs use that user's rootless Docker.
+Dependabot's 7-day cooldown in `.github/dependabot.yml` holds each version update until
+the release is a week old. Only Sophie sets or deletes
 `CI_HOSTED`, which selects GitHub-hosted runners for all jobs when set to `true`
 (`ubuntu-24.04` in `ci.yml`, `ubuntu-latest` elsewhere).
 
-The merge train accepts only branches in this repository. Its `repo-gates` action
-sets CI's `use_hosted` input for batches that include a Dependabot PR, including
-redispatches of the same batch. If the train dispatches recovery CI on the default
-branch after a partial landing, it uses the authors of the members that landed.
-Every CI job uses `ubuntu-24.04` when the input is true.
+The merge train accepts only branches in this repository and runs every batch on the
+self-hosted runners. A manual `workflow_dispatch` of CI with `use_hosted` set runs every
+job on `ubuntu-24.04`.
 
 On self-hosted runners, the Backend and Browser journey lanes use `fermplot-full`.
 They wait for one of the host's two heavy-command slots (`ci-slot`) before backend
