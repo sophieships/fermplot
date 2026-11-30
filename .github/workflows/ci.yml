@@ -518,6 +518,7 @@ jobs:
         uses: ./.github/actions/toolchain
         with:
           bun: "true"
+          node: "true"
 
       # knip counts an import of the gitignored generated API types as unresolved until they
       # exist, as `make metrics-ratchet` notes.
