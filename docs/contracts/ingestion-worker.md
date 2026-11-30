@@ -44,7 +44,7 @@ An uploaded file has its own status. `UPLOADED_FILE` declares these moves:
 A `completed` upload keeps that status. A guard trigger on `uploaded_files` and
 the ORM refuse other moves, as they do for a job.
 
-## Claim and lease
+## Lease and claim
 
 A lease is the right of one attempt to work on one job until a deadline.
 
@@ -100,11 +100,8 @@ A person who watches an upload sees its current step change while the attempt wo
 - When the lease check of a progress write or of the final write matches no row, the
   write raises `LeaseLostError`. The whole attempt rolls back, and none of its
   scientific rows reaches the database.
-- The lineage triggers `fermplot_check_raw_measurement_lineage` and
-  `fermplot_check_normalized_measurement_lineage` take `FOR KEY SHARE` on the job row.
-  A heartbeat's `UPDATE` therefore does not wait for the scientific transaction.
-- That lock still stops a delete of the job row during the insert. The trigger
-  `trg_ingestion_jobs_immutable_source` refuses any change of `data_source_id`.
+- The database blocks deletion of a job until any transaction inserting its raw or
+  normalized measurements ends. It refuses changes to the job's source.
 
 ## Retry and terminal states
 
@@ -161,6 +158,8 @@ An operator retry restarts one terminal generation:
 - In the same transaction it returns a `failed` upload to `processing` and drops the
   recorded cause. A `completed` upload stays `completed`.
 
+### Remap jobs
+
 A metric remap or a remap reversal runs once:
 
 - `enqueue_remap_metric_job` and `enqueue_reverse_remap_job` queue the job with
@@ -170,11 +169,12 @@ A metric remap or a remap reversal runs once:
   operator retry refuses both.
 - A failure inside the remap handler's savepoint commits the failed curation action with
   the job. The job records the action ID as `curation_action_id`.
-- A database error outside the savepoint rolls the attempt back. The worker then records
-  the failure with the audit key `<job>:<attempt>:failed`.
+- A database error outside the savepoint rolls the attempt back. The worker then
+  attempts the audit entry with key `<job>:<attempt>:failed`.
+  If the insert fails and `AUDIT_STRICT` is false, the dead letter can still commit.
+  See the remap failure rule in the [measurement contract](measurement-rw.md).
 - The curation action records the person who asked for the remap (`job.actor`), not the
   worker.
-- `measurement-rw.md` holds the rules of the remap itself.
 
 ## Failure record and the upload status
 
@@ -207,10 +207,12 @@ The worker writes the upload in the same transaction as the failure:
 - A duplicate upload of a failed file returns the recorded cause as a warning.
 
 If a worker crashes after rolling back a missing-file attempt, the reaper returns
-the job to the queue. The next attempt dead-letters with `source_file_missing`
-at `intake`. Its failure record carries
-the pipeline's message and omits the server path. The upload reads `failed`
-with the same code in its metadata.
+the job to the queue if attempts remain. If the file is still missing on
+retry, the worker dead-letters the job with `source_file_missing` at `intake`.
+Its failure record carries the pipeline's message and omits the server path.
+The upload reads `failed` with the same code in its metadata.
+If the worker crashed on the final attempt, the reaper dead-letters the job with
+`attempt_lease_expired`.
 
 ## Replay and visibility
 
@@ -299,7 +301,8 @@ After an empty first ingestion:
 - The audit entry of each such move records `ingestion_incomplete` before and after,
   beside the status.
 
-A later attempt that curates rows for the same source clears the flag:
+A job that completes ingestion on the same run can clear the flag. The job can
+come from another source and can complete with zero curated rows.
 
 - When the run is `draft`, the move to `completed` clears it.
 - When the run is already `completed`, the attempt clears it with its own audit entry.
@@ -307,6 +310,8 @@ A later attempt that curates rows for the same source clears the flag:
   to false.
 - In any other status, such as `archived`, the flag stays and the worker logs a warning.
 - A `PATCH` of the run status leaves the flag as it is.
+
+<a name="stable-assay-generations-amendment-2026-09-05"></a>
 
 ## Assay generations
 
@@ -330,16 +335,13 @@ A sample is one physical sample of a run:
   database allows one row for each sample and ingestion job. New imports leave the
   legacy source and job fields on `samples` empty.
 - Ingestion locks sample resolution on the run. It fills an absent name, time, timestamp
-  or phase of an existing sample, with an audit entry of action `update` on the sample.
+  or phase of an existing sample and attempts an audit entry of action `update`.
+  See [Samples and assay results](measurement-rw.md#samples-and-assay-results) for
+  the audit failure rule.
 - A conflicting value fails the job with `assay_sample_metadata_conflict`. The detail
   names the row and the IDs of the sources that already report the sample, or "manual".
-- A sample at the same absolute time stays the same sample after the time origin of the
-  run moves. A reprocess keeps the stored elapsed hours of such a sample.
-- With a declared run origin, ingestion checks elapsed hours against the timestamp
-  for a new sample or when it fills an existing sample's time. A difference
-  greater than 0.001 h fails with `time_inconsistent`. With a timestamp and an
-  origin, ingestion uses the timestamp to place the sample. Without either one
-  it uses the supplied hours.
+- See [Assay sample time](source-interpretation.md#run-origin-delivery-amendment-2026-09-03)
+  for how ingestion reconciles timestamps and elapsed hours.
 
 An assay generation writes one audit entry for the generation:
 
@@ -493,8 +495,9 @@ The upload page follows jobs it queues. On load it also follows up to 200
 of the caller's pending or running upload-origin jobs in the current workspace.
 
 - After an upload, the page polls `GET /ingestions/{job_id}`.
-- Successful reads back off from one second to a five-second cap. Failed reads
-  back off to a 30-second cap and vary the delay even at that cap.
+- With successful reads, the waits are one, two, four, and five seconds, then
+  five seconds each. Failed reads back off to a 30-second cap and vary the delay
+  even at that cap.
 - It stops at a terminal status. Moving to the run stays an action of the person, after
   completion.
 - A `401`, `403` or `404` stops automatic reads until the person retries.
@@ -507,9 +510,9 @@ of the caller's pending or running upload-origin jobs in the current workspace.
   the retry button during a read.
 
 Recent uploads and Data Library poll their list while it contains a nonterminal
-job. List reads use the same failure backoff and limit. The status pollers own
-these retry schedules. Recent uploads omits its warning when an upload tracker
-already shows one.
+job. List reads use the same delays and failure limit. The status pollers own
+these schedules. Recent uploads omits its warning when an upload tracker already
+shows one.
 
 ## Rejected parse values
 
@@ -517,13 +520,14 @@ The plain CSV parser refuses malformed cells that contain readings or their
 required times. See "Plain CSV reading" in `source-interpretation.md`.
 
 - A cell refusal fails the job with the rule's code before the parse stores rows.
-- For a specific plain CSV cell, `error_detail` gives its row number. The header is
-  row 1, and blank lines do not count. The detail includes the zero-based data
-  `row_index`, `column`, `field` and cell `value`.
+- For malformed reading values, malformed elapsed hours, `clock_restart` and
+  `time_missing`, `error_detail` gives the `row`, zero-based data `row_index`,
+  `column`, `field` and cell `value`. The header is row 1, and blank lines do not count.
 - A file-level refusal gives context for its rule, such as the headers when the time
   column is missing.
-- A timestamp refusal names the `row`, the `column`, the trimmed `value` and the `rule`
-  from "Timestamp interpretation" in `source-interpretation.md`.
+- For a refusal by the timestamp parser, `error_detail` gives the `row`, `column`,
+  trimmed `value` and `rule`. See
+  [Timestamp interpretation](source-interpretation.md#timestamp-interpretation).
 - A `clock_restart` refusal also names `previous_row` and `previous_value`. A
   `time_missing` refusal names the `value_column` of the reading.
 - The public `time_missing` message names the row, time column and reading column.
@@ -583,9 +587,8 @@ A finite value can become too large for a binary64 float in the canonical unit. 
 
 ## Time-series normalization and quality
 
-When a metric has no canonical unit, normalization keeps the resolved source
-unit and value. If the catalog names a canonical unit that is missing,
-normalization also marks the row `suspect`.
+See [Dimensional compatibility](metric-identity.md#dimensional-compatibility)
+for the normalization rule when a metric lacks a canonical unit.
 
 Quality rules evaluate numeric readings within each acquisition, metric, unit
 and time frame. A warning or error from a rule marks the affected row `suspect`.

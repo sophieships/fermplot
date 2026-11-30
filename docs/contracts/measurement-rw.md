@@ -271,6 +271,8 @@ Its reversal still pairs each target identity with its before-state by position.
 Replay records the orphan and does not refuse: one unreadable ledger row must not fail
 every later reprocess of its source.
 
+<a name="samples-and-assay-results"></a>
+
 ## Sample and assay immutability amendment (2026-10-14)
 
 Decided 2026-10-14 for issue #383. No user command edits or deletes an individual
@@ -278,10 +280,11 @@ Decided 2026-10-14 for issue #383. No user command edits or deletes an individua
 them, and the curation path (`CurationAction`, `CorrectionService`) covers curated
 measurements only. Three system behaviours that change these rows stay as
 "Assay generations" and "Replay and visibility" in
-`docs/contracts/ingestion-worker.md` define them: ingestion fills absent sample
-metadata with an audit event and rejects conflicting values; generation reset and
-canonical replacement delete generation-owned assay results and import associations,
-never physical samples; and the run-origin projection recomputes the derived
+`docs/contracts/ingestion-worker.md` define them. Ingestion fills absent sample
+metadata and attempts an audit entry. If the insert fails and `AUDIT_STRICT` is
+false, the update can still commit. Ingestion rejects conflicting values. Generation
+reset and canonical replacement delete generation-owned assay results and import
+associations, never physical samples. The run-origin projection recomputes the derived
 `sample_time_hours` from `sample_ts_utc` when a run's origin changes.
 
 Reopen this decision when a user needs to correct an entered assay value. The
