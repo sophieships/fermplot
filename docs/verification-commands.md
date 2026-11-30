@@ -154,6 +154,12 @@ pull request removes its label and comments with the run; with several it labels
 is removed with a comment. A run that was cancelled, or failed only in jobs no runner
 picked up, rebuilds the train, as does a push to main or to a member while it ran.
 
+`ci.yml` also takes a `test_files` input, a JSON array of test files, for the train's
+targeted search after a red run (repo-gates#49). A run with it is a probe: it runs only
+the named files that exist in its tree, through the pull-request gate's path-scoped lanes
+(`Merge train probe (named test files)`), and skips every other lane. Nothing sends the
+input until the train's `targeted-input` setting names it.
+
 ### CI runner selection
 
 All `pull_request` jobs for Dependabot and fork PRs run on GitHub's `ubuntu-24.04`
