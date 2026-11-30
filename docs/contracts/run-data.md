@@ -686,8 +686,9 @@ positive observations in time order.
   within a relative 1e-9 of it, it selects the earliest.
 - There is no minimum rate and no fallback. With no qualifying candidate, or fewer than
   three positive observations, there is no window and no number.
-- The search stops at a budget of 33,554,432 window checks. The budget counts checks
-  for the given observations. Exhaustion leaves the existence of a window unknown.
+- The search stops before it would make more than 33,554,432 window checks. Each window
+  whose sums the search reads costs one check. Each pruning bound reads sums for two
+  windows and costs two checks. Exhaustion leaves the existence of a window unknown.
 
 **The number.** The rate is `rate:v1` with `fit=log_linear` (`scientific-specifications.md`)
 over the chosen window as one closed interval.
