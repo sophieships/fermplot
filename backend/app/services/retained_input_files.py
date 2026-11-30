@@ -10,14 +10,23 @@ import zlib
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid4
 
+from sqlalchemy import Engine, select
+
+from app.core.authorization import active_workspace, assert_live_workspace_authority
 from app.core.digests import Sha256Stream, sha256_hex
+from app.models.domain import ScientificBlob
+from app.schemas.auth import Principal
 from app.services.retained_storage import (
     RetainedStorageError,
     _open_descriptor,
     _safe_path,
+    _uncommitted_chunk_installs,
     fsync_directory,
+    lock_scientific_reservation,
+    retained_file_exclusion,
+    storage_transaction,
 )
 
 MAX_CHUNK_BYTES = 4 * 1024**2
@@ -218,3 +227,65 @@ def install_retained_chunk(
             temporary.unlink()
             fsync_directory(directory)
     return verify_retained_file(storage_root, key, digest, checkpoint=checkpoint)
+
+
+def store_scientific_chunk(
+    bind: Engine,
+    actor: Principal,
+    reservation_id: UUID,
+    records: bytes,
+    *,
+    storage_root: Path,
+    checkpoint: Callable[[], None],
+) -> tuple[UUID, RetainedFile]:
+    """Encode and durably install one chunk while its reservation protects its stored bytes."""
+    if not 0 < len(records) <= MAX_CHUNK_BYTES:
+        raise RetainedStorageError("retained_record_limit")
+    format_version, payload = encode_chunk(records)
+    if len(payload) > MAX_CHUNK_BYTES:
+        raise RetainedStorageError("retained_chunk_limit")
+    workspace_id = active_workspace(actor).id
+    namespace = storage_root / ".scientific-inputs"
+    digest = sha256_hex(payload)
+    with retained_file_exclusion(storage_root, (namespace,)), storage_transaction(bind) as db:
+        checkpoint()
+        assert_live_workspace_authority(db, actor, "scientist")
+        capacity, budget, reservation = lock_scientific_reservation(
+            db, workspace_id, reservation_id, storage_root=storage_root
+        )
+        existing = db.scalar(
+            select(ScientificBlob).where(
+                ScientificBlob.workspace_id == workspace_id,
+                ScientificBlob.sha256 == digest,
+            )
+        )
+        if existing is None:
+            if reservation.remaining_bytes < len(payload):
+                raise RetainedStorageError("retained_reservation_exhausted")
+            _uncommitted_chunk_installs.add((reservation_id, digest))
+        proof = install_retained_chunk(storage_root, workspace_id, payload, checkpoint=checkpoint)
+        if existing is not None:
+            if (
+                existing.byte_length != proof.byte_length
+                or existing.storage_key != proof.storage_key
+            ):
+                raise RetainedStorageError("retained_blob_identity_mismatch")
+            return existing.id, proof
+        blob_id = uuid4()
+        db.add(
+            ScientificBlob(
+                id=blob_id,
+                workspace_id=workspace_id,
+                sha256=digest,
+                byte_length=len(payload),
+                storage_key=proof.storage_key,
+                format_version=format_version,
+                creating_reservation_id=reservation_id,
+            )
+        )
+        reservation.remaining_bytes -= len(payload)
+        capacity.reserved_bytes -= len(payload)
+        budget.reserved_bytes -= len(payload)
+        budget.accounted_bytes += len(payload)
+    _uncommitted_chunk_installs.discard((reservation_id, digest))
+    return blob_id, proof

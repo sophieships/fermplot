@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 from time import monotonic, sleep
-from typing import TYPE_CHECKING, Literal
+from typing import Literal
 from uuid import UUID, uuid4
 
 from sqlalchemy import Connection, Engine, exists, literal, or_, select
@@ -27,7 +27,6 @@ from app.db.transaction_budget import transaction_budget
 from app.models.domain import (
     DataSource,
     RetainedStorageCapacity,
-    ScientificBlob,
     ScientificStorageBudget,
     ScientificStorageReservation,
     StagedSourceFile,
@@ -35,9 +34,6 @@ from app.models.domain import (
     UploadedFile,
 )
 from app.schemas.auth import Principal
-
-if TYPE_CHECKING:
-    from app.services.retained_input_files import RetainedFile
 
 MAX_RETAINED_BYTES = 2 * 1024**3
 LOCK_WAIT_SECONDS = 0.250
@@ -314,74 +310,6 @@ def lock_scientific_reservation(
     if reservation.purpose != "scalar" or reservation.state != "active":
         raise RetainedStorageError("retained_reservation_inactive")
     return capacity, budget, reservation
-
-
-def store_scientific_chunk(
-    bind: Engine,
-    actor: Principal,
-    reservation_id: UUID,
-    records: bytes,
-    *,
-    storage_root: Path,
-    checkpoint: Callable[[], None],
-) -> tuple[UUID, RetainedFile]:
-    """Encode and durably install one chunk while its reservation protects its stored bytes."""
-    from app.services.retained_input_files import (
-        MAX_CHUNK_BYTES,
-        encode_chunk,
-        install_retained_chunk,
-    )
-
-    if not 0 < len(records) <= MAX_CHUNK_BYTES:
-        raise RetainedStorageError("retained_record_limit")
-    format_version, payload = encode_chunk(records)
-    if len(payload) > MAX_CHUNK_BYTES:
-        raise RetainedStorageError("retained_chunk_limit")
-    workspace_id = active_workspace(actor).id
-    namespace = storage_root / ".scientific-inputs"
-    digest = sha256_hex(payload)
-    with retained_file_exclusion(storage_root, (namespace,)), storage_transaction(bind) as db:
-        checkpoint()
-        assert_live_workspace_authority(db, actor, "scientist")
-        capacity, budget, reservation = lock_scientific_reservation(
-            db, workspace_id, reservation_id, storage_root=storage_root
-        )
-        existing = db.scalar(
-            select(ScientificBlob).where(
-                ScientificBlob.workspace_id == workspace_id,
-                ScientificBlob.sha256 == digest,
-            )
-        )
-        if existing is None:
-            if reservation.remaining_bytes < len(payload):
-                raise RetainedStorageError("retained_reservation_exhausted")
-            _uncommitted_chunk_installs.add((reservation_id, digest))
-        proof = install_retained_chunk(storage_root, workspace_id, payload, checkpoint=checkpoint)
-        if existing is not None:
-            if (
-                existing.byte_length != proof.byte_length
-                or existing.storage_key != proof.storage_key
-            ):
-                raise RetainedStorageError("retained_blob_identity_mismatch")
-            return existing.id, proof
-        blob_id = uuid4()
-        db.add(
-            ScientificBlob(
-                id=blob_id,
-                workspace_id=workspace_id,
-                sha256=digest,
-                byte_length=len(payload),
-                storage_key=proof.storage_key,
-                format_version=format_version,
-                creating_reservation_id=reservation_id,
-            )
-        )
-        reservation.remaining_bytes -= len(payload)
-        capacity.reserved_bytes -= len(payload)
-        budget.reserved_bytes -= len(payload)
-        budget.accounted_bytes += len(payload)
-    _uncommitted_chunk_installs.discard((reservation_id, digest))
-    return blob_id, proof
 
 
 def _upload_reservation(
@@ -827,8 +755,9 @@ def release_scientific_reserve(
 ) -> None:
     """Abandon an active scalar reservation, returning only its unwritten reserve.
 
-    It takes the locks ``store_scientific_chunk`` holds, so it cannot interleave with a
-    chunk write, and a later write finds the reservation inactive.
+    It takes the locks ``retained_input_files.store_scientific_chunk`` holds,
+    so it cannot interleave with a chunk write, and a later write finds the
+    reservation inactive.
     """
     namespace = storage_root / ".scientific-inputs"
     with retained_file_exclusion(storage_root, (namespace,)), storage_transaction(bind) as db:
