@@ -1,4 +1,5 @@
 import { fireEvent, screen } from '@testing-library/react';
+import { runListItemFixture } from '@/__tests__/fixtures/run';
 import type { SourceFileBatch } from '@/lib/validation/source-file-batches.schema';
 import type { LayoutFields } from '@/lib/validation/source-files.schema';
 
@@ -29,7 +30,7 @@ export const staged = (names: string[], duplicate: string[] = []) => ({
   })),
   next_cursor: null,
 });
-export const run = (id: string, name: string) => ({ id, name, experiment_name: null });
+export const run = (id: string, name: string) => runListItemFixture({ id, name });
 
 export function batchRead(over: Partial<SourceFileBatch> = {}): SourceFileBatch {
   return {
