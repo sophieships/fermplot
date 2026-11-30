@@ -14,9 +14,6 @@ Create Date: 2026-11-27
 import sqlalchemy as sa
 from alembic import op
 
-from app.services.platform_commands import lock_catalog
-from app.services.species import CATALOG_LOCK
-
 revision = "quantity_kinds_20261127_01"
 down_revision = "mapping_unit_origin_20261129_01"
 branch_labels = None
@@ -148,7 +145,8 @@ def upgrade() -> None:
     """Add quantity kinds and argon and classify metrics that already exist."""
     bind = op.get_bind()
     op.execute("SET LOCAL lock_timeout = '5s'")
-    lock_catalog(bind, CATALOG_LOCK)
+    # Freeze the species_catalog writer key so revision discovery needs no app imports.
+    op.execute("SELECT pg_advisory_xact_lock(2374217051594127590)")
     op.execute("LOCK TABLE measurement_types IN ACCESS EXCLUSIVE MODE")
     op.execute("""
         ALTER TABLE measurement_types

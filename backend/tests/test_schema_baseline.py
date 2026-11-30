@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -59,6 +61,20 @@ def test_history_is_a_single_line_rooted_at_the_frozen_baseline():
         current = down
     assert chain[-1] == FROZEN_BASELINE_REVISION
     assert set(chain) == all_revisions and len(chain) == len(all_revisions)
+
+
+def test_alembic_heads_loads_without_the_application_or_database_url(monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    heads = subprocess.run(
+        [sys.executable, "-I", "-m", "alembic", "heads"],
+        cwd=BACKEND_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert heads.returncode == 0, heads.stderr
+    assert len(heads.stdout.splitlines()) == 1
 
 
 def test_seeded_unit_symbols_fit_the_modelled_column():
