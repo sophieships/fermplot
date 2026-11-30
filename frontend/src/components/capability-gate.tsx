@@ -7,7 +7,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import type { CapabilityName } from '@/lib/validation/capabilities.schema';
 
-export const CAPABILITY_SURFACES: Record<CapabilityName, string> = {
+const CAPABILITY_SURFACES: Record<CapabilityName, string> = {
   planning: 'Experiments',
   responses: 'Experiment responses',
   artifacts: 'Artifacts, boards and templates',
@@ -16,11 +16,7 @@ export const CAPABILITY_SURFACES: Record<CapabilityName, string> = {
 };
 
 /** The page shown in place of a surface whose capability this workspace does not run. */
-export function CapabilityUnavailable({
-  capability,
-}: {
-  capability: CapabilityName;
-}): React.ReactElement {
+function CapabilityUnavailable({ capability }: { capability: CapabilityName }): React.ReactElement {
   return (
     <PageContainer>
       <Alert variant="warning" data-testid="capability-unavailable">

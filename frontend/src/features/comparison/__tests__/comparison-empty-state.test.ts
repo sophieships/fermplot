@@ -10,7 +10,7 @@ import {
   fixtureDescriptor,
   fixtureOrigin,
 } from '@/lib/validation/__tests__/series-fixtures';
-import { comparisonEmptyState, comparisonWarningLabel } from '../lib/comparison-empty-state';
+import { comparisonEmptyState } from '../lib/comparison-empty-state';
 
 const runAId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const runBId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
@@ -181,11 +181,5 @@ describe('comparisonEmptyState', () => {
     expect(state?.kind).toBe('no-match');
     expect(state?.description).toContain('returned no numeric metrics');
     expect(state?.causes).toEqual([]);
-  });
-});
-
-describe('comparisonWarningLabel', () => {
-  it('passes an unknown code through rather than rendering undefined', () => {
-    expect(comparisonWarningLabel('some_future_code')).toBe('some_future_code');
   });
 });

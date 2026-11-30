@@ -1,7 +1,7 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -219,10 +219,7 @@ function ReferenceSession({
     retry: false,
   });
   const denied = isAccessRefusal(query.error);
-  useEffect(() => {
-    if (denied) setEditor(null);
-  }, [denied]);
-  if (denied) return <DesignUnavailable />;
+  if (denied) return <DesignUnavailable onDenied={close} />;
   const reason =
     designReadOnlyReason(experiment, principal?.active_workspace?.role) ??
     (capabilities.can('experiments.reference.write') ? null : capabilities.writeUnavailableReason);

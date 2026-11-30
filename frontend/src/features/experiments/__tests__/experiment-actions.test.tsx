@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { act, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
@@ -20,6 +20,7 @@ import type {
 } from '@/lib/validation/experiment-actions.schema';
 import type { PlannedUnit } from '@/lib/validation/experiment-design.schema';
 import type { ExperimentDetail, ExperimentReceipt } from '@/lib/validation/experiments.schema';
+import { BindingRunSelection } from '../components/binding-selection';
 import { CompletionEvidence } from '../components/experiment-completions';
 import { ExperimentDesignExport } from '../components/experiment-design-export';
 import { ExperimentDuplicate } from '../components/experiment-duplicate';
@@ -614,4 +615,42 @@ it('sends one action when the same render submits twice', async () => {
     await submission;
   });
   expect(result.current.busy).toBe(false);
+});
+
+it('notifies once per refused run read and recovers on a later successful read', async () => {
+  const list = vi.mocked(runsAPI.list);
+  list.mockRejectedValue(new APIError(403, 'Forbidden'));
+  const client = createTestQueryClient();
+  const onDenied = vi.fn();
+  function renderSelection(notify: () => void) {
+    return (
+      <QueryClientProvider client={client}>
+        <BindingRunSelection
+          selectedIds={[]}
+          disabled={false}
+          onSelect={vi.fn()}
+          onDenied={notify}
+        />
+      </QueryClientProvider>
+    );
+  }
+
+  const { rerender } = render(renderSelection(onDenied), { reactStrictMode: true });
+  const unavailable = await screen.findByText(/This experiment design is unavailable/);
+  expect(unavailable).toBeVisible();
+  expect(onDenied).toHaveBeenCalledTimes(1);
+
+  rerender(renderSelection(() => onDenied()));
+  expect(onDenied).toHaveBeenCalledTimes(1);
+
+  list.mockResolvedValue({ runs: [], total: 0, offset: 0, limit: 20 });
+  await act(() => client.refetchQueries());
+  expect(await screen.findByText('No unassigned runs are available.')).toBeVisible();
+  expect(unavailable).not.toBeInTheDocument();
+  expect(onDenied).toHaveBeenCalledTimes(1);
+
+  list.mockRejectedValue(new APIError(403, 'Forbidden'));
+  await act(() => client.refetchQueries());
+  expect(await screen.findByText(/This experiment design is unavailable/)).toBeVisible();
+  expect(onDenied).toHaveBeenCalledTimes(2);
 });

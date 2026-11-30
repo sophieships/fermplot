@@ -4,7 +4,7 @@ version = "54cac5050f00a8a2bae07c2655c6a42b97e36362"
 ".github/workflows/ci.yml" = 37000
 
 [file_size.ceilings]
-"Makefile" = 29872
+"Makefile" = 25574
 "backend/app/api/endpoints/experiment_responses.py" = 23766
 "backend/app/api/endpoints/runs.py" = 43687
 "backend/app/core/csv_processor.py" = 27380
@@ -159,8 +159,16 @@ target = 0
 tool = "vulture"
 paths = ["app"]
 whitelist = "vulture_whitelist.py"
-ignore_decorators = ["@cli.command", "@*router.*", "@field_validator", "@model_validator", "@validates"]
-ignore_field_bases = ["BaseModel", "TypedDict"]
+ignore_decorators = [
+  "@app.get",
+  "@cli.command",
+  "@*router.*",
+  "@field_validator",
+  "@model_serializer",
+  "@model_validator",
+  "@validates",
+]
+ignore_field_bases = ["BaseModel", "TypedDict", "Base"]
 cwd = "backend"
 target = 0
 
@@ -177,6 +185,10 @@ target = 0
 tool = "pattern"
 paths = ["frontend/scripts/fixtures/dependency-cruiser-known-violations.json"]
 pattern = '^\s*"from":'
+target = 0
+
+[metrics.metric."frontend.set_state_in_effect_suppressions"]
+tool = "recorded"
 target = 0
 
 [metrics.metric."repo.over_cap_files"]

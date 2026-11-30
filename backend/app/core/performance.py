@@ -123,7 +123,7 @@ class PhaseTimer:
         self,
         exc_type: type[BaseException] | None,
         exc_value: BaseException | None,
-        traceback: TracebackType | None,
+        _traceback: TracebackType | None,
     ) -> None:
         """Finish the timer whether the measured block succeeds or fails."""
         self.finish()
@@ -148,7 +148,7 @@ class _NoOpPhase:
         self,
         exc_type: type[BaseException] | None,
         exc_value: BaseException | None,
-        traceback: TracebackType | None,
+        _traceback: TracebackType | None,
     ) -> None:
         """Leave the disabled phase inert when its context exits."""
 

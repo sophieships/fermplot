@@ -14,7 +14,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from fractions import Fraction
-from typing import Literal, Protocol
+from typing import Literal, Protocol, TypedDict
 from uuid import UUID
 
 import numpy as np
@@ -22,17 +22,14 @@ import numpy as np
 from app.core.digests import sha256_hex
 from app.core.quality import QUALITY_VALUES, MeasurementQuality, classify_reading
 from app.schemas.scientific_specs import (
-    AllWindow,
     EmptyParameters,
-    EventSelection,
     EventValueParameters,
     ExplicitAcquisitions,
     ExplicitEvents,
     ExplicitPhases,
-    IntervalWindow,
     MethodName,
-    PhaseWindow,
     RateParameters,
+    RunPhaseBinding,
     ScientificSpecV1,
     SourceKind,
     SpecInput,
@@ -381,7 +378,7 @@ class _Best:
 
 
 class _Reducer(Protocol):
-    def observe(self, observation: Observation) -> None: ...
+    def observe(self, observation: Observation, value: float, time: float, /) -> None: ...
 
     def finish(self) -> _Reduced: ...
 
@@ -391,8 +388,8 @@ class _Extremum:
         self.sign = sign
         self.best = _Best()
 
-    def observe(self, observation: Observation) -> None:
-        self.best.offer(self.sign * observation.value, observation)
+    def observe(self, observation: Observation, value: float, _time: float | None = None) -> None:
+        self.best.offer(self.sign * value, observation)
 
     def finish(self) -> _Reduced:
         return _Reduced(
@@ -410,8 +407,8 @@ class _SampleMean:
         self.total = Fraction(0)
         self.count = 0
 
-    def observe(self, observation: Observation) -> None:
-        self.total += Fraction(observation.value)
+    def observe(self, _observation: Observation, value: float, _time: float | None = None) -> None:
+        self.total += Fraction(value)
         self.count += 1
 
     def finish(self) -> _Reduced:
@@ -440,10 +437,8 @@ class RateFit:
         self.time_ordered = True
         self.time_scale = self.value_scale = 1
 
-    def observe(self, observation: Observation) -> None:
+    def observe(self, _observation: Observation, value: float, time: float) -> None:
         """Add one timed observation to the sums."""
-        time, value = observation.time_hours, observation.value
-        assert time is not None and value is not None, "only timed values are included"
         self.add(float(time), math.log(value) if self.logarithmic else float(value))
 
     def add(self, time: float, value: float) -> None:
@@ -537,8 +532,8 @@ class _Last:
     def __init__(self) -> None:
         self.best = _Best()
 
-    def observe(self, observation: Observation) -> None:
-        self.best.offer(-observation.time_hours, observation)
+    def observe(self, observation: Observation, _value: float, time: float) -> None:
+        self.best.offer(-time, observation)
 
     def finish(self) -> _Reduced:
         winner = self.best.winner()
@@ -552,24 +547,19 @@ class _Last:
 
 
 class _EventValue:
-    def __init__(self, selection: EventSelection, event_time_hours: float) -> None:
-        self.selection = selection
+    def __init__(self, parameters: EventValueParameters, event_time_hours: float) -> None:
         self.event_time_hours = event_time_hours
+        # Exact bounds keep rounded subtraction from deciding inclusion at an event edge.
         self.event_time = Fraction(event_time_hours)
+        tolerance = Fraction(parameters.tolerance_hours)
+        self.bounds = (
+            self.event_time if parameters.selection == "next" else self.event_time - tolerance,
+            self.event_time if parameters.selection == "prior" else self.event_time + tolerance,
+        )
         self.best = _Best()
 
-    def observe(self, observation: Observation) -> None:
-        time = Fraction(observation.time_hours)
-        match self.selection:
-            case "exact":
-                key: Fraction | int = 0
-            case "prior":
-                key = -time
-            case "next":
-                key = time
-            case "nearest":
-                key = abs(time - self.event_time)
-        self.best.offer(key, observation)
+    def observe(self, observation: Observation, _value: float, time: float) -> None:
+        self.best.offer(abs(Fraction(time) - self.event_time), observation)
 
     def finish(self) -> _Reduced:
         winner = self.best.winner()
@@ -580,7 +570,7 @@ class _EventValue:
             tie_count=self.best.tie_count,
             time_hours=winner.time_hours,
             event_time_hours=self.event_time_hours,
-            distance_hours=float(abs(Fraction(winner.time_hours) - self.event_time)),
+            distance_hours=float(self.best.key),
         )
 
 
@@ -607,7 +597,6 @@ class MethodDefinition:
 
     name: MethodName
     version: int
-    requires_native_time: bool
     empty_reason: ReasonCode
     reducer: Callable[[ScientificSpecV1, ResolvedEventInstant | None], _Reducer]
     parameter_schema: type[EmptyParameters] | type[EventValueParameters] | type[RateParameters]
@@ -628,15 +617,16 @@ def _rate_reducer(spec: ScientificSpecV1, event: ResolvedEventInstant | None) ->
 
 
 def _event_reducer(spec: ScientificSpecV1, event: ResolvedEventInstant | None) -> _Reducer:
-    assert event is not None, "event_value:v1 is only reduced with a resolved event instant"
-    return _EventValue(spec.calculation.parameters.selection, event.time_hours)
+    calculation = spec.calculation
+    if calculation.method != "event_value:v1" or event is None:
+        raise ValueError("event_value:v1 requires event parameters and a resolved instant")
+    return _EventValue(calculation.parameters, event.time_hours)
 
 
 METHOD_REGISTRY: Mapping[MethodName, MethodDefinition] = {
     "rate:v1": MethodDefinition(
         name="rate:v1",
         version=1,
-        requires_native_time=True,
         empty_reason=ReasonCode.INSUFFICIENT_RATE_OBSERVATIONS,
         reducer=_rate_reducer,
         parameter_schema=RateParameters,
@@ -646,7 +636,6 @@ METHOD_REGISTRY: Mapping[MethodName, MethodDefinition] = {
     "min:v1": MethodDefinition(
         name="min:v1",
         version=1,
-        requires_native_time=False,
         empty_reason=ReasonCode.NO_ELIGIBLE_OBSERVATIONS,
         reducer=lambda spec, event: _Extremum(1),
         parameter_schema=EmptyParameters,
@@ -657,7 +646,6 @@ METHOD_REGISTRY: Mapping[MethodName, MethodDefinition] = {
     "max:v1": MethodDefinition(
         name="max:v1",
         version=1,
-        requires_native_time=False,
         empty_reason=ReasonCode.NO_ELIGIBLE_OBSERVATIONS,
         reducer=lambda spec, event: _Extremum(-1),
         parameter_schema=EmptyParameters,
@@ -668,7 +656,6 @@ METHOD_REGISTRY: Mapping[MethodName, MethodDefinition] = {
     "sample_mean:v1": MethodDefinition(
         name="sample_mean:v1",
         version=1,
-        requires_native_time=False,
         empty_reason=ReasonCode.NO_ELIGIBLE_OBSERVATIONS,
         reducer=lambda spec, event: _SampleMean(),
         parameter_schema=EmptyParameters,
@@ -682,7 +669,6 @@ METHOD_REGISTRY: Mapping[MethodName, MethodDefinition] = {
     "last:v1": MethodDefinition(
         name="last:v1",
         version=1,
-        requires_native_time=True,
         empty_reason=ReasonCode.NO_ELIGIBLE_OBSERVATIONS,
         reducer=lambda spec, event: _Last(),
         parameter_schema=EmptyParameters,
@@ -692,7 +678,6 @@ METHOD_REGISTRY: Mapping[MethodName, MethodDefinition] = {
     "event_value:v1": MethodDefinition(
         name="event_value:v1",
         version=1,
-        requires_native_time=True,
         empty_reason=ReasonCode.NO_CANDIDATE_WITHIN_TOLERANCE,
         reducer=_event_reducer,
         parameter_schema=EventValueParameters,
@@ -710,22 +695,18 @@ def _slot_reason(unresolved: Unresolved, allowed: frozenset[ReasonCode], slot: s
     return unresolved.reason
 
 
-def _context_reason(
-    spec: ScientificSpecV1, run_input: RunEvaluationInput, definition: MethodDefinition
-) -> ReasonCode | None:
-    """The first unresolved piece of context, checking unit, acquisition, then window."""
-    if spec.input.source_kind not in definition.allowed_source_kinds:
-        raise ValueError(f"{definition.name} does not accept {spec.input.source_kind}")
-    unit_reason = definition.output_unit_rule(spec, run_input)
-    if unit_reason is not None:
-        return unit_reason
-    return input_context_reason(spec.input, spec.selection.window, run_input)
-
-
 def input_context_reason(
     spec_input: SpecInput, window: Window, run_input: RunEvaluationInput
 ) -> ReasonCode | None:
     """Return the first unresolved acquisition or window context of one input."""
+    context = _input_context(spec_input, window, run_input)
+    return context if isinstance(context, ReasonCode) else None
+
+
+def _input_context(
+    spec_input: SpecInput, window: Window, run_input: RunEvaluationInput
+) -> tuple[UUID, ResolvedInterval | ResolvedEventInstant | None] | ReasonCode:
+    acquisition = run_input.acquisition
     acquisition_selection = spec_input.acquisition_selection
     if isinstance(acquisition_selection, ExplicitAcquisitions):
         binding = next(
@@ -735,21 +716,21 @@ def input_context_reason(
         if binding is None:
             return ReasonCode.ACQUISITION_BINDING_MISSING
         if (
-            isinstance(run_input.acquisition, ResolvedAcquisition)
-            and run_input.acquisition.acquisition_id != binding.acquisition_id
+            isinstance(acquisition, ResolvedAcquisition)
+            and acquisition.acquisition_id != binding.acquisition_id
         ):
             raise ValueError("resolved acquisition contradicts the explicit binding")
-    if isinstance(run_input.acquisition, Unresolved):
-        return _slot_reason(run_input.acquisition, ACQUISITION_REASONS, "acquisition")
+    if isinstance(acquisition, Unresolved):
+        return _slot_reason(acquisition, ACQUISITION_REASONS, "acquisition")
 
     window_kind = window.kind
     instance = run_input.window_instance
-    if isinstance(window, (AllWindow, IntervalWindow)):
+    if window.kind == "all" or window.kind == "interval":
         if instance is not None:
             raise ValueError(f"a window of kind {window_kind!r} takes no window_instance")
-        return None
-    selector = window.phase if isinstance(window, PhaseWindow) else window.event
-    binding = None
+        return acquisition.acquisition_id, None
+    selector = window.phase if window.kind == "phase" else window.event
+    bound_id = None
     if isinstance(selector, (ExplicitPhases, ExplicitEvents)):
         binding = next(
             (item for item in selector.bindings if item.run_id == run_input.run_id), None
@@ -760,47 +741,40 @@ def input_context_reason(
                 if window_kind == "phase"
                 else ReasonCode.EVENT_BINDING_MISSING
             )
+        bound_id = binding.phase_id if isinstance(binding, RunPhaseBinding) else binding.event_id
     if isinstance(instance, Unresolved):
         allowed = PHASE_REASONS if window_kind == "phase" else EVENT_REASONS
         return _slot_reason(instance, allowed, "window_instance")
     expected = ResolvedInterval if window_kind == "phase" else ResolvedEventInstant
     if not isinstance(instance, expected):
         raise ValueError(f"a window of kind {window_kind!r} needs a {expected.__name__}")
-    if binding is not None:
-        if isinstance(instance, ResolvedInterval) and instance.phase_id != binding.phase_id:
-            raise ValueError("resolved phase contradicts the explicit binding")
-        if isinstance(instance, ResolvedEventInstant) and instance.event_id != binding.event_id:
-            raise ValueError("resolved event contradicts the explicit binding")
-    return None
+    instance_id = instance.phase_id if isinstance(instance, ResolvedInterval) else instance.event_id
+    if bound_id is not None and instance_id != bound_id:
+        raise ValueError(f"resolved {window_kind} contradicts the explicit binding")
+    return acquisition.acquisition_id, instance
 
 
 def _window_bounds(
-    spec: ScientificSpecV1, instance: ResolvedInterval | ResolvedEventInstant | None
+    window: Window, instance: ResolvedInterval | ResolvedEventInstant | None, reducer: _Reducer
 ) -> tuple[Fraction, Fraction] | None:
-    """Closed bounds a candidate's native time must lie in, or None for ``all``.
-
-    Bounds are exact rationals of the given binary64 values, so an inclusive boundary is
-    decided by the numbers themselves and not by a rounded subtraction.
-    """
-    window = spec.selection.window
-    if window.kind == "all":
-        return None
-    if window.kind == "interval":
-        return Fraction(window.start_hours), Fraction(window.end_hours)
+    if isinstance(reducer, _EventValue):
+        return reducer.bounds
     if isinstance(instance, ResolvedInterval):
         return Fraction(instance.start_hours), Fraction(instance.end_hours)
-    assert isinstance(instance, ResolvedEventInstant), "checked by _context_reason"
-    event = Fraction(instance.time_hours)
-    parameters = spec.calculation.parameters
-    tolerance = Fraction(parameters.tolerance_hours)
-    match parameters.selection:
-        case "exact":
-            return event, event
-        case "prior":
-            return event - tolerance, event
-        case "next":
-            return event, event + tolerance
-    return event - tolerance, event + tolerance
+    if window.kind == "interval":
+        return Fraction(window.start_hours), Fraction(window.end_hours)
+    return None
+
+
+class _ResultFields(TypedDict):
+    value: float | None
+    reason: ReasonCode | None
+    origin_ids: tuple[str, ...]
+    tie_count: int | None
+    time_hours: float | None
+    event_time_hours: float | None
+    distance_hours: float | None
+    implementation_digest: str
 
 
 def evaluate(spec: ScientificSpecV1, run_input: RunEvaluationInput) -> ScalarResult:
@@ -812,25 +786,32 @@ def evaluate(spec: ScientificSpecV1, run_input: RunEvaluationInput) -> ScalarRes
             values declared in a unit other than the spec's output unit, a window
             instance that does not fit the window kind, or a reason in the wrong slot.
     """
-    definition = METHOD_REGISTRY[spec.calculation.method]
-    is_rate = spec.calculation.method == "rate:v1"
-    reason = _context_reason(spec, run_input, definition)
-    if reason is not None:
+    method = spec.calculation.method
+    definition = METHOD_REGISTRY[method]
+    is_rate = method == "rate:v1"
+    if spec.input.source_kind not in definition.allowed_source_kinds:
+        raise ValueError(f"{definition.name} does not accept {spec.input.source_kind}")
+    window = spec.selection.window
+    context = definition.output_unit_rule(spec, run_input) or _input_context(
+        spec.input, window, run_input
+    )
+    if isinstance(context, ReasonCode):
         return _non_value(
             spec,
             run_input,
-            reason,
+            context,
             RateObservationAccounting() if is_rate else ObservationAccounting(),
         )
 
-    acquisition_id = run_input.acquisition.acquisition_id
-    instance = run_input.window_instance
-    bounds = _window_bounds(spec, instance)
+    acquisition_id, instance = context
     allowed_quality = set(spec.selection.quality)
-    time_required = bounds is not None or definition.requires_native_time
     reducer = definition.reducer(
         spec, instance if isinstance(instance, ResolvedEventInstant) else None
     )
+    bounds = _window_bounds(window, instance, reducer)
+    untimed = reducer if bounds is None and isinstance(reducer, (_Extremum, _SampleMean)) else None
+    rate = reducer if isinstance(reducer, RateFit) else None
+    log_fit = rate is not None and rate.logarithmic
     counts = dict.fromkeys(ObservationAccounting.__dataclass_fields__, 0)
     if is_rate:
         counts["nonpositive"] = 0
@@ -844,22 +825,30 @@ def evaluate(spec: ScientificSpecV1, run_input: RunEvaluationInput) -> ScalarRes
         value, time = observation.value, observation.time_hours
         if observation.quality not in allowed_quality:
             counts["quality_excluded"] += 1
-        elif classify_reading(value) == "missing":
+            continue
+        reading = classify_reading(value)
+        if value is None or reading == "missing":
             counts["missing_value"] += 1
-        elif time is None and time_required:
-            counts["untimed"] += 1
-        elif bounds is not None and not (bounds[0] <= Fraction(time) <= bounds[1]):
+        elif time is None:
+            if untimed is None:
+                counts["untimed"] += 1
+            elif reading == "nonfinite":
+                counts["non_finite"] += 1
+            else:
+                untimed.observe(observation, value)
+                counts["included"] += 1
+        elif bounds is not None and not bounds[0] <= Fraction(time) <= bounds[1]:
             counts["outside_window"] += 1
-        elif math.isinf(value):
+        elif reading == "nonfinite":
             counts["non_finite"] += 1
-        elif is_rate and spec.calculation.parameters.fit == "log_linear" and value <= 0:
+        elif log_fit and value <= 0:
             counts["nonpositive"] += 1
         else:
+            reducer.observe(observation, value, time)
             counts["included"] += 1
-            reducer.observe(observation)
 
     accounting = (RateObservationAccounting if is_rate else ObservationAccounting)(**counts)
-    fit = reducer.unavailable() if isinstance(reducer, RateFit) else None
+    fit = rate.unavailable() if rate is not None else None
     if accounting.non_finite:
         return _non_value(spec, run_input, ReasonCode.NON_FINITE_VALUE, accounting, fit)
     if accounting.untimed and bounds is None and not is_rate:
@@ -869,11 +858,8 @@ def evaluate(spec: ScientificSpecV1, run_input: RunEvaluationInput) -> ScalarRes
 
     reduced = reducer.finish()
     tie_reason = definition.tie_reason if (reduced.tie_count or 0) > 1 else None
-    return (RateScalarResult if is_rate else ScalarResult)(
-        run_id=run_input.run_id,
-        method=spec.calculation.method,
-        outcome=Outcome.AMBIGUOUS if tie_reason is not None else reduced.outcome,
-        accounting=accounting,
+    outcome = Outcome.AMBIGUOUS if tie_reason is not None else reduced.outcome
+    fields = _ResultFields(
         value=None if tie_reason is not None else reduced.value,
         reason=tie_reason or reduced.reason,
         origin_ids=reduced.origin_ids,
@@ -882,8 +868,11 @@ def evaluate(spec: ScientificSpecV1, run_input: RunEvaluationInput) -> ScalarRes
         event_time_hours=reduced.event_time_hours,
         distance_hours=reduced.distance_hours,
         implementation_digest=definition.implementation_digest,
-        **({"fit": reduced.fit} if is_rate else {}),
     )
+    args = (run_input.run_id, method, outcome, accounting)
+    if reduced.fit is not None:
+        return RateScalarResult(*args, **fields, fit=reduced.fit)
+    return ScalarResult(*args, **fields)
 
 
 def _non_value(
@@ -893,12 +882,8 @@ def _non_value(
     accounting: ObservationAccounting,
     fit: RateFitEvidence | None = None,
 ) -> ScalarResult:
-    is_rate = spec.calculation.method == "rate:v1"
-    return (RateScalarResult if is_rate else ScalarResult)(
-        run_id=run_input.run_id,
-        method=spec.calculation.method,
-        outcome=REASON_OUTCOME[reason],
-        accounting=accounting,
-        reason=reason,
-        **({"fit": fit or RateFitEvidence()} if is_rate else {}),
-    )
+    method = spec.calculation.method
+    args = (run_input.run_id, method, REASON_OUTCOME[reason], accounting)
+    if method == "rate:v1":
+        return RateScalarResult(*args, reason=reason, fit=fit or RateFitEvidence())
+    return ScalarResult(*args, reason=reason)

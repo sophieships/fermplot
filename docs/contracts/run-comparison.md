@@ -16,7 +16,7 @@ backend schema, and the fixtures in `docs/contracts/fixtures/`.
   safely. When omitted, all returned numeric metrics are included. Entries are
   trimmed and deduplicated in first-occurrence order; a blank entry, including one
   beside nonblank entries, or an empty list is `422 invalid_metric_filter`, the
-  same rule as run data (`run-data.md`, "Additive filters and validation").
+  same rule as [run data](run-data.md#request-parameters).
 - `quality` is optional and uses the locked `good`, `suspect`, `bad` vocabulary.
 - `event_anchor` is optional. Under `alignment=relative` it resolves matching
   `event_anchors` for each run and returns `times` measured from that anchor;
@@ -216,7 +216,7 @@ diagnostic request, and `"quality": []` is a `422` rather than an unfiltered
 read. `RunComparisonResponse.quality_filter` is the applied set in canonical
 vocabulary order, always present: the echoed `request.quality` is `null` on a
 default read, so it is not what a client reads to tell a default read from a
-diagnostic one. See "Delivered quality semantics (2026-09-04)" in
+diagnostic one. See "Quality selection" in
 `docs/contracts/run-data.md`.
 
 ## Amendment — 2026-09-04: delivered single-frame alignment
@@ -262,22 +262,26 @@ they are computed with.
   anchor is a property of the run; the `missing_series` entries name the metrics it
   cost. `missing_absolute_timestamps` is per series and carries both.
 
-## Amendment — 2026-09-05: pinned scientific inputs and freshness
+## Pinned scientific inputs and freshness
 
-The ordered input revision map remains the transparent run identity. A response
-also carries a deterministic `fingerprint` combining that map, the normalized
-scientific request parameters, the catalog fingerprint, and representation
-version `scientific-dataset-v2`. This supplements the ordered map with a checksum
-of the full comparison configuration; it does not replace or conceal the map.
-This extends the 2026-08-29 statement that no separate hash was needed for the run
-sequence alone.
+A comparison response includes the normalized request, `input_revisions`,
+`catalog_fingerprint` and `fingerprint`. The ordered input revisions identify the runs.
+The fingerprint is the SHA-256 of the canonical JSON containing the protocol
+`scientific-dataset-v2`, the series representation, the normalized request without
+its pins, the ordered input revisions and the catalog fingerprint.
 
-Optional ordered `expected_revisions` and `expected_catalog_fingerprint` pin a
-request. Mismatches return `409` with the complete current visible map and catalog
-fingerprint before selecting measurements. Interactive comparisons always pin
-both, discard superseded responses, mark broadcast changes stale immediately,
-and revalidate on focus/reconnect. A discovery race is retried once with a new
-identity; repeated change stays visibly stale and requires refresh.
+The optional `expected_revisions` gives a `run_id` and `expected_data_revision` for
+each run. The schema requires the same order as `run_ids`. The optional
+`expected_catalog_fingerprint` names the expected catalog. The server checks any
+supplied pins before selecting points. A mismatch returns
+`409 comparison_revision_mismatch` with `current_revisions` and
+`current_catalog_fingerprint`. A request without pins reads the current snapshot.
+
+The interactive comparison always pins both inputs and discards superseded responses,
+even when an abort fails. A broadcast revision change marks a displayed comparison
+stale if it includes the changed run. The client revalidates on focus and reconnect.
+The client retries a discovery race once with a new identity. Repeated change stays
+visibly stale and requires refresh.
 
 Event bands come from the comparison response's per-run `events` map, read in
 the same transaction as its curves. Metric classification used to render offline
