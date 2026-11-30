@@ -1,9 +1,9 @@
 {
- "commit": "1dd1b81c9a3fc902462a676a5370ddfd134da2cc",
+ "commit": "5ec991b01bb606fcc7e49fee923765572521a62a",
  "measured": "2026-10-24",
  "metrics": {
-  "backend.import_cycles": 4,
-  "backend.modules_in_cycles": 12,
+  "backend.import_cycles": 3,
+  "backend.modules_in_cycles": 9,
   "frontend.import_cycles": 3,
   "backend.vulture_findings": 188,
   "frontend.knip_findings": 139,
