@@ -30,4 +30,17 @@ export default defineConfig(({ isPreview }) => ({
     proxy: { '/api': { target: backend, changeOrigin: true } },
   },
   preview: isPreview ? { headers: imageHeaders() } : undefined,
+  build: {
+    rolldownOptions: {
+      output: {
+        // A chunk that builds a schema runs after Zod's chunk, not after the entry, so
+        // zod-config.ts must live in Zod's chunk to run first.
+        codeSplitting: {
+          groups: [
+            { name: 'zod', test: /[\\/](node_modules[\\/]zod[\\/]|src[\\/]zod-config\.ts$)/ },
+          ],
+        },
+      },
+    },
+  },
 }));
