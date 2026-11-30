@@ -726,6 +726,58 @@
         "title": "AmbiguousResolution",
         "type": "object"
       },
+      "AmbrInterval": {
+        "additionalProperties": false,
+        "description": "A half-open ``[start, end)`` window of naive times in the declared clock.",
+        "properties": {
+          "end": {
+            "title": "End",
+            "type": "string"
+          },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end"
+        ],
+        "title": "AmbrInterval",
+        "type": "object"
+      },
+      "AmbrUploadOptions": {
+        "additionalProperties": false,
+        "description": "The ``ambr_options`` form field of an ambr250 station upload.",
+        "properties": {
+          "channels": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channels"
+          },
+          "interval": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AmbrInterval"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "AmbrUploadOptions",
+        "type": "object"
+      },
       "AnalysisResultRead": {
         "description": "Persisted output from one analysis calculation.",
         "properties": {
@@ -4384,6 +4436,10 @@
           "ambr_options": {
             "anyOf": [
               {
+                "contentMediaType": "application/json",
+                "contentSchema": {
+                  "$ref": "#/components/schemas/AmbrUploadOptions"
+                },
                 "type": "string"
               },
               {
@@ -4395,6 +4451,28 @@
           "assay_reader": {
             "anyOf": [
               {
+                "contentMediaType": "application/json",
+                "contentSchema": {
+                  "discriminator": {
+                    "mapping": {
+                      "cedex_bio_ht": "#/components/schemas/CedexBioHtOptions",
+                      "nucleoview": "#/components/schemas/NucleoViewOptions",
+                      "vi_cell_xr": "#/components/schemas/ViCellXrOptions"
+                    },
+                    "propertyName": "reader"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/CedexBioHtOptions"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ViCellXrOptions"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NucleoViewOptions"
+                    }
+                  ]
+                },
                 "type": "string"
               },
               {
@@ -4751,6 +4829,45 @@
           "stale"
         ],
         "title": "CatalogueStatus",
+        "type": "object"
+      },
+      "CedexBioHtOptions": {
+        "additionalProperties": false,
+        "description": "The ``assay_reader`` form field that selects this reader.\n\n``analytes`` maps each test code the file may hold to the metric code its results\nbecome, or to null for a test whose results are not read.",
+        "properties": {
+          "analytes": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "maxLength": 50,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "maxProperties": 1000,
+            "minProperties": 1,
+            "propertyNames": {
+              "maxLength": 100,
+              "minLength": 1
+            },
+            "title": "Analytes",
+            "type": "object"
+          },
+          "reader": {
+            "const": "cedex_bio_ht",
+            "title": "Reader",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reader",
+          "analytes"
+        ],
+        "title": "CedexBioHtOptions",
         "type": "object"
       },
       "ChannelBindingRead": {
@@ -13879,6 +13996,40 @@
         "required": [
           "detail"
         ],
+        "type": "object"
+      },
+      "NucleoViewOptions": {
+        "additionalProperties": false,
+        "description": "The ``assay_reader`` form field that selects this reader.",
+        "properties": {
+          "analytes": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "maxLength": 50,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "minProperties": 1,
+            "title": "Analytes",
+            "type": "object"
+          },
+          "reader": {
+            "const": "nucleoview",
+            "title": "Reader",
+            "type": "string"
+          }
+        },
+        "required": [
+          "analytes",
+          "reader"
+        ],
+        "title": "NucleoViewOptions",
         "type": "object"
       },
       "NulCharacterRefusal": {
@@ -33213,6 +33364,40 @@
           "params"
         ],
         "title": "ValidationFlagResponse",
+        "type": "object"
+      },
+      "ViCellXrOptions": {
+        "additionalProperties": false,
+        "description": "The ``assay_reader`` form field that selects this reader.",
+        "properties": {
+          "analytes": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "maxLength": 50,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "minProperties": 1,
+            "title": "Analytes",
+            "type": "object"
+          },
+          "reader": {
+            "const": "vi_cell_xr",
+            "title": "Reader",
+            "type": "string"
+          }
+        },
+        "required": [
+          "analytes",
+          "reader"
+        ],
+        "title": "ViCellXrOptions",
         "type": "object"
       },
       "WorkbookContainer": {

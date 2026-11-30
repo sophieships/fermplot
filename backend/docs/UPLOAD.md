@@ -23,7 +23,8 @@ signature and a readable central directory, `validate_zip_upload`) instead of li
 answers `415` when it is not a ZIP. `timezone` is required and names the IANA zone of the
 station's naive clock; without it the upload is `422 ambr_timezone_required`, and a name
 that is not an IANA zone is `422 upload_timezone_invalid`, as for any upload. The optional
-`ambr_options` form field is a JSON object of at most 64 KiB:
+`ambr_options` form field is a JSON object of at most 64 KiB, the `AmbrUploadOptions`
+schema in the OpenAPI document:
 
 ```json
 {"channels": ["pH (pH)", "Temperature (°C)"],
@@ -66,7 +67,8 @@ plain CSV code naming the cell. The same bytes under another profile on the same
 "Profiled table adapter"). `GET /api/upload/limits` reports the profiled extensions,
 media types and field bound beside the plain ones.
 
-An `assay` upload with an `assay_reader` form field,
+An `assay` upload with an `assay_reader` form field (one of the `CedexBioHtOptions`,
+`ViCellXrOptions` and `NucleoViewOptions` schemas),
 `{"reader": "cedex_bio_ht", "analytes": {"GLN2B": "glutamine_conc", "LDH2B": null}}`, reads
 a `.txt` Roche Cedex Bio HT export (software 5.0.0.1206, 6.0.0.1905 or 7.0.0.2410) into
 samples and assay results. Each test code in the file must be a key of `analytes`; a

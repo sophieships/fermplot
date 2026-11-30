@@ -1,10 +1,20 @@
 """The upload route's option form fields, parsed and refused before a file is stored."""
 
+from dataclasses import dataclass
 from typing import IO, Annotated, Any, NamedTuple
 from uuid import UUID
 
 from fastapi import Depends, Form, HTTPException, status
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    GetCoreSchemaHandler,
+    Json,
+    TypeAdapter,
+    ValidationError,
+)
+from pydantic_core import CoreSchema, core_schema
 from sqlalchemy.orm import Session
 
 from app.api import refusals
@@ -134,11 +144,27 @@ STATION_REFUSALS = (
         "ambr_record_invalid", message=TEXT, member=TEXT, line_number=INTEGER, limit=INTEGER
     ),
 )
-_ASSAY_READERS = TypeAdapter(
-    Annotated[
-        CedexBioHtOptions | ViCellXrOptions | NucleoViewOptions, Field(discriminator="reader")
-    ]
-)
+AssayReader = Annotated[
+    CedexBioHtOptions | ViCellXrOptions | NucleoViewOptions, Field(discriminator="reader")
+]
+_ASSAY_READERS = TypeAdapter(AssayReader)
+
+
+@dataclass(frozen=True)
+class JsonText:
+    """Declare a form field's text as a JSON document that ``content`` describes."""
+
+    content: Any
+
+    def __get_pydantic_core_schema__(
+        self, source: type[Any], handler: GetCoreSchemaHandler
+    ) -> CoreSchema:
+        """Validate the field as text, and describe it with the schema of its JSON."""
+        # FastAPI validates form fields in Python mode, so only the schema reads the JSON branch.
+        return core_schema.json_or_python_schema(
+            json_schema=handler.generate_schema(Json[self.content]),
+            python_schema=handler(source),
+        )
 
 
 class AmbrInterval(BaseModel):
@@ -157,6 +183,10 @@ class AmbrUploadOptions(BaseModel):
 
     channels: list[str] | None = None
     interval: AmbrInterval | None = None
+
+
+AmbrOptionsField = Annotated[str, JsonText(AmbrUploadOptions)] | None
+AssayReaderField = Annotated[str, JsonText(AssayReader)] | None
 
 
 def coded_refusal(exc: CodedError) -> HTTPException:
