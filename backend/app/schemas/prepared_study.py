@@ -247,7 +247,7 @@ class PreparedCondition(ClosedStrict):
 
 
 class PreparedUnit(ClosedStrict, ResponseModel):
-    """Current planned-unit declarations; absent units remain unplanned runs."""
+    """Planned-unit declarations, including the spellings retained in frozen matrices."""
 
     id: UUID
     label: str | None
@@ -256,9 +256,18 @@ class PreparedUnit(ClosedStrict, ResponseModel):
     design_role: DesignRoleInput
     block_label: str | None
     replicate_group: str | None
-    replicate_kind: ReplicateKindInput
+    replicate_kind: ReplicateKindInput | Literal["biological", "technical"]
     placement: str | None
     conditions: list[PreparedCondition] = Field(default_factory=list)
+
+    @property
+    def current_replicate_kind(self) -> ReplicateKindInput:
+        """Return the current label without changing the retained payload's hash."""
+        if self.replicate_kind == "biological":
+            return "independent"
+        if self.replicate_kind == "technical":
+            return "grouped"
+        return self.replicate_kind
 
 
 class PreparedJob(ClosedStrict):

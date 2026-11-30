@@ -119,7 +119,7 @@ export function groupData(
     case 'program':
     case 'site':
       return groupByMetadata(runs, expandedGroups, groupBy);
-    default:
+    case 'none':
       return runs.map((run, index) => ({
         rowType: 'data' as const,
         data: run,

@@ -94,7 +94,7 @@ def test_unit_roles_replicates_blanks_and_references_follow_the_contract():
     ecoli = studies["ecoli-induction-doe"]
     assert {unit.block_label for unit in ecoli.units} == {"1", "2"}
     assert sum(unit.design_role == "center_point" for unit in ecoli.units) == 4
-    assert all(unit.replicate_kind == "biological" for unit in ecoli.units)
+    assert all(unit.replicate_kind == "independent" for unit in ecoli.units)
     corners = [u for u in ecoli.units if u.replicate_group in {"T25-I0.1", "T37-I1"}]
     assert len(corners) == 8
     bacillus = studies["bacillus-medium-ph"]

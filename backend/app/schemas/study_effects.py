@@ -76,7 +76,7 @@ class EffectsUnit(ClosedStrict):
     unit_name: str
     run_ids: list[UUID]
     response: FiniteFloat
-    technical_replicates: int
+    value_count: int
     standardised_residual: FiniteFloat | None
 
 

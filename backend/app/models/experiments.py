@@ -207,8 +207,8 @@ class DesignRole(StrEnum):
 class ReplicateKind(StrEnum):
     """Declared replicate kind of a planned unit; a declaration, not proof of independence."""
 
-    BIOLOGICAL = "biological"
-    TECHNICAL = "technical"
+    INDEPENDENT = "independent"
+    GROUPED = "grouped"
     UNSPECIFIED = "unspecified"
 
 

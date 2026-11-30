@@ -113,7 +113,7 @@ def _design(study: PreparedStudy, factors: Sequence[ActiveFactor]) -> _Design:
         if reason is not None:
             design.exclusions[reason] += 1
         elif (unit := run.unit) is not None:
-            group = unit.replicate_group if unit.replicate_kind == "technical" else None
+            group = unit.replicate_group if unit.replicate_kind == "grouped" else None
             key = ("group", group) if group is not None else ("unit", str(unit.id))
             members.setdefault(key, []).append((run, unit))
     units = []
@@ -135,7 +135,7 @@ def _design(study: PreparedStudy, factors: Sequence[ActiveFactor]) -> _Design:
             runs=tuple(sorted((run for run, _ in pairs), key=lambda run: run.id)),
             block=block,
             levels=levels,
-            declared=kind == "group" or pairs[0][1].replicate_kind == "biological",
+            declared=kind == "group" or pairs[0][1].replicate_kind == "independent",
             centre=all(unit.design_role == "center_point" for _, unit in pairs),
         ))
     if design.refusal is not None:
@@ -209,7 +209,7 @@ def _fit(effects: StudyEffects, units: list[_Unit]) -> EffectsFit:
             unit_name=names[fitted.unit_id],
             run_ids=runs[fitted.unit_id],
             response=fitted.response,
-            technical_replicates=fitted.technical_replicates,
+            value_count=fitted.value_count,
             standardised_residual=fitted.standardised_residual,
         )
 
