@@ -12,6 +12,7 @@ pytestmark = pytest.mark.integration
 
 ADMIN = "Catalog Admin"
 UNKNOWN = UUID("00000000-0000-4000-8000-0000000000aa")
+UNKNOWN_UNIT = {"code": "metric_default_unit_unknown", "field": "default_unit_id"}
 RULES = [{"rule": "warmup", "params": {"duration_hours": 0.5}, "severity": "info"}]
 
 
@@ -92,13 +93,7 @@ def test_create_stores_qualifiers_and_sub_metrics_without_a_revision(client):
             "post",
             "/api/metrics",
             {"display_name": "Cw Fresh", "default_unit_id": str(UNKNOWN)},
-            (
-                409,
-                {
-                    "code": "metric_code_taken",
-                    "message": "Metric with code 'cw_fresh' already exists",
-                },
-            ),
+            (422, UNKNOWN_UNIT),
         ),
         (
             "post",
@@ -140,25 +135,13 @@ def test_create_stores_qualifiers_and_sub_metrics_without_a_revision(client):
             "put",
             "/api/metrics/cw_existing",
             {"default_unit_id": str(UNKNOWN)},
-            (
-                409,
-                {
-                    "code": "metric_catalog_conflict",
-                    "message": "Concurrent metric update detected; please retry",
-                },
-            ),
+            (422, UNKNOWN_UNIT),
         ),
         (
             "put",
             "/api/metrics/cw_existing",
             {"default_unit_id": str(UNKNOWN), "sub_metrics": [{"code": "cw_child"}]},
-            (
-                409,
-                {
-                    "code": "metric_catalog_conflict",
-                    "message": "Failed to update sub-metrics. Please refresh and try again.",
-                },
-            ),
+            (422, UNKNOWN_UNIT),
         ),
         ("put", "/api/metrics/cw_none", {"display_name": "X"}, (404, {"code": "metric_not_found"})),
         ("delete", "/api/metrics/cw_none", None, (404, {"code": "metric_not_found"})),

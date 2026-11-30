@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.api.command_routes import run_platform_command
 from app.api.endpoints.metric_reads import (
+    METRIC_MISSING,
     build_metric_response,
     get_metric_by_id_or_404,
     get_metric_or_404,
@@ -31,6 +32,7 @@ from app.models.domain import (
     MetricHierarchy,
     Species,
     TargetType,
+    Unit,
 )
 from app.schemas.auth import Principal
 from app.schemas.metrics import (
@@ -117,6 +119,11 @@ _SPECIES_REFUSALS = tuple(
         "metric_reported_as_not_allowed", field={"type": "string", "const": "reported_as"}
     ),
 )
+_UNIT_UNKNOWN = "metric_default_unit_unknown"
+_CATALOGUE_REFUSALS = (
+    *_SPECIES_REFUSALS,
+    coded_refusal(_UNIT_UNKNOWN, field={"type": "string", "const": "default_unit_id"}),
+)
 
 
 def _require_species_pairing(quantity_kind: str | None, species: str | None) -> None:
@@ -145,6 +152,12 @@ def _require_catalogue_species(db: Session, species: str | None, reported_as: st
                 raise Refusal(
                     RefusalKind.INVALID, "metric_species_unknown", field=field, species=code
                 )
+
+
+def _require_catalogue_unit(db: Session, unit_id: UUID | None) -> None:
+    with db.no_autoflush:
+        if unit_id is not None and db.get(Unit, unit_id) is None:
+            raise Refusal(RefusalKind.INVALID, _UNIT_UNKNOWN, field="default_unit_id")
 
 
 @contextmanager
@@ -274,6 +287,7 @@ def _apply_sub_metrics(
 @router.put(
     "/metric-types/{metric_id}/quality-rules",
     response_model=QualityRuleConfigList,
+    responses=METRIC_MISSING,
     dependencies=[Depends(require_platform_admin)],
 )
 @limiter.limit(WRITE_LIMIT)
@@ -319,7 +333,7 @@ def update_metric_quality_rules(
     responses=validation_responses(
         coded_refusal("metric_code_empty"),
         coded_refusal("metric_code_too_long", limit={"type": "integer", "const": CODE_LENGTH}),
-        *_SPECIES_REFUSALS,
+        *_CATALOGUE_REFUSALS,
     ),
     dependencies=[Depends(require_platform_admin)],
 )
@@ -346,6 +360,7 @@ def create_metric(
         if db.query(MeasurementType).filter(MeasurementType.code == code).first():
             raise Refusal(RefusalKind.CONFLICT, _CODE_TAKEN, message=duplicate)
         _require_catalogue_species(db, metric_data.species, metric_data.reported_as)
+        _require_catalogue_unit(db, metric_data.default_unit_id)
         metric = MeasurementType(
             code=code,
             name=metric_data.display_name,
@@ -424,6 +439,7 @@ def _stage_metric_update(
 
     _require_species_pairing(metric.quantity_kind, metric.species)
     _require_catalogue_species(db, metric.species, metric.reported_as)
+    _require_catalogue_unit(db, metric.default_unit_id)
     has_changes = db.is_modified(metric)
     if metric_data.sub_metrics is not None:
         has_changes = _apply_sub_metrics(db, metric, metric_data.sub_metrics) or has_changes
@@ -437,7 +453,7 @@ def _stage_metric_update(
     "/metrics/{code}",
     response_model=MetricResponse,
     response_model_by_alias=False,
-    responses=validation_responses(*_SPECIES_REFUSALS),
+    responses={**validation_responses(*_CATALOGUE_REFUSALS), **METRIC_MISSING},
     dependencies=[Depends(require_platform_admin)],
 )
 @limiter.limit(WRITE_LIMIT)
@@ -458,6 +474,7 @@ def update_metric(
 @router.delete(
     "/metrics/{code}",
     status_code=status.HTTP_204_NO_CONTENT,
+    responses=METRIC_MISSING,
     dependencies=[Depends(require_platform_admin)],
 )
 @limiter.limit(WRITE_LIMIT)
@@ -494,6 +511,7 @@ def delete_metric(
     "/metrics/{code}/review",
     response_model=MetricResponse,
     response_model_by_alias=False,
+    responses=METRIC_MISSING,
     dependencies=[Depends(require_platform_admin)],
 )
 @limiter.limit(WRITE_LIMIT)

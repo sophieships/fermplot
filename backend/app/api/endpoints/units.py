@@ -13,7 +13,7 @@ from sqlalchemy.exc import DataError, IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.api.command_routes import run_platform_command
-from app.api.refusals import coded_validation_responses
+from app.api.refusals import coded_refusal, coded_validation_responses, refusal_responses
 from app.core.auth import require_auth
 from app.core.authorization import require_platform_admin
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
@@ -36,6 +36,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 _FACTOR_NOT_POSITIVE = "conversion_factor_not_positive"
+_UNIT_MISSING = refusal_responses(404, "No such unit", coded_refusal("unit_not_found"))
 
 
 def _build_base_unit_chain(unit: Unit) -> list[UnitChainItem]:
@@ -144,7 +145,7 @@ def list_units(
     return [UnitResponse.model_validate(unit) for unit in units]
 
 
-@router.get("/units/{unit_id}", response_model=UnitDetailResponse)
+@router.get("/units/{unit_id}", response_model=UnitDetailResponse, responses=_UNIT_MISSING)
 @limiter.limit(DATA_LIMIT)
 def get_unit(
     request: Request,
@@ -242,9 +243,17 @@ def _stage_unit_update(
 @router.put(
     "/units/{unit_id}",
     response_model=UnitDetailResponse,
-    responses=coded_validation_responses(
-        _FACTOR_NOT_POSITIVE, field={"type": "string", "const": "conversion_factor"}
-    ),
+    responses={
+        **coded_validation_responses(
+            _FACTOR_NOT_POSITIVE, field={"type": "string", "const": "conversion_factor"}
+        ),
+        **refusal_responses(
+            404,
+            "No such unit, or no such base unit",
+            coded_refusal("unit_not_found"),
+            coded_refusal("base_unit_not_found"),
+        ),
+    },
     dependencies=[Depends(require_platform_admin)],
 )
 @limiter.limit(WRITE_LIMIT)
