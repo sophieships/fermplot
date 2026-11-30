@@ -333,9 +333,16 @@ focus/reconnect revalidates the small run-detail record so an external writer
 cannot leave a tab permanently stale. Window reads keep the last successful
 chart visible, debounce zoom changes, and abort superseded requests.
 
-`GET /api/runs/{run_id}` answers `private, no-cache` with an ETag derived from the
-run id, `data_revision`, `updated_at` and the scientific catalog fingerprint. A request
-whose `If-None-Match` equals that ETag answers `304` with no body. The frontend keys
+`GET /api/runs/{run_id}` answers `private, no-cache` with an opaque ETag for that run.
+A client compares it only for equality. The ETag changes when any of these changes:
+
+- the representation version (`RUN_DETAIL_REPRESENTATION`);
+- the run's `data_revision` or `updated_at`;
+- the scientific catalog fingerprint;
+- the running server release;
+- the `updated_at` of the run's organism.
+
+A request whose `If-None-Match` equals the current ETag answers `304` with no body. The frontend keys
 the run record by principal, workspace and run id only, and sends the cached ETag on
 each read. A record read that returns an older `data_revision` than the cached one does
 not replace it. A detail read can advance the current revision while reading entries remain

@@ -279,11 +279,10 @@ crash boundary.
   worker redesign is designing.
 - **During rollback** (initial ingest of a missing file; killed after the
   worker's rollback and before the failure is persisted): the reaper returns
-  the attempt to the queue and the retry dead-letters permanently. This case
-  is a strict expected failure linked to `#650`. The retry's dead letter
-  currently carries the generic worker snapshot (`ingestion_worker_failed`,
-  step `claimed`) and leaves the upload in `processing`, instead of the
-  pipeline's `source_file_missing` envelope, failing step, and failed upload.
+  the attempt to the queue and the retry dead-letters permanently. The dead
+  letter carries the pipeline's `source_file_missing` envelope and the failing
+  step `intake`, and the upload reads `failed`. The 2026-09-05 amendment's
+  [rollback barrier](#rollback-barrier-coverage) lists what the test checks.
   Those fields are not claimed as a present guarantee until that expected
   failure is removed.
 
@@ -480,10 +479,6 @@ owner: the run's data revision advances exactly once.
 
 ## Failure envelope and retry policy amendment (2026-09-05)
 
-The "During rollback" bullet of the "Production fault-injection proof amendment"
-of 2026-08-31 records the earlier crash test. The current crash test checks the failure
-envelope and upload status described in [Fault-injection coverage](#fault-injection-coverage).
-
 ### The failure envelope
 
 An attempt captures a sanitized failure envelope from the in-memory job before it
@@ -596,7 +591,7 @@ path too.
 the violation and the read that names it. The source has no active generation at that
 point, so the caller may retry immediately.
 
-### Fault-injection coverage
+### Rollback barrier coverage
 
 The suite still has four crash barriers. The "during rollback" barrier now proves
 the envelope rather than recording its absence: after the kill and the reaper's

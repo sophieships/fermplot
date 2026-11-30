@@ -26,8 +26,8 @@ A database check refuses a wrong move. It cannot make a missing move happen.
   program writes it. The application refuses the same move before it writes. Only the
   application checks who makes the move.
 - A program changes a status only if the status is still the one that it read.
-- A status column that already had its own trigger, such as the status of a response
-  job, keeps it. fermPlot declares only these five columns.
+- A status column with its own hand-written trigger keeps it. A response job's status
+  is `jobs.state`, under the jobs declaration. fermPlot declares only these five columns.
 - A session and a delegated credential have no declared list of moves. Shared database
   conditions define when each credential is live.
 - Each status that waits for something names its owner: the program or the person that
