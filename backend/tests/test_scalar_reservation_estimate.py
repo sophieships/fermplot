@@ -1,8 +1,5 @@
 """A scalar attempt reserves what its snapshot will write, never less, capped at the limit."""
 
-from concurrent.futures import ThreadPoolExecutor
-from dataclasses import replace
-from threading import Barrier
 from uuid import uuid4
 
 import pytest
@@ -15,7 +12,6 @@ from app.models.domain import (
     DataSource,
     MeasurementChannel,
     MeasurementType,
-    RetainedStorageCapacity,
     Run,
     Sample,
     ScientificBlob,
@@ -30,11 +26,8 @@ from app.services.retained_reservation import ScalarReservation
 from app.services.retained_storage import MAX_RETAINED_BYTES
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_eligibility import record_assay_unit_evidence
-from app.workers import response_control
-from app.workers.response_control import RESPONSE_KIND
-from tests.response_fixtures import _queued_jobs, claim_response, release_claim, run_claimed
-from tests.response_fixtures import responses as responses
-from tests.retained_execution_fixtures import prepare
+from tests.response_fixtures import claim_response, release_claim, run_claimed
+from tests.retained_execution_fixtures import prepare, publish
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 from tests.test_response_history import _admit
 from tests.test_response_history import history_fixture as history_fixture
@@ -124,58 +117,21 @@ def test_an_assay_attempt_reserves_no_less_than_its_chunks_store(scalar_fixture)
     assert stored <= reserved < 8 * 1024**2
 
 
-def test_five_concurrent_small_attempts_fit_one_workspace_allowance(
-    responses, monkeypatch, tmp_path
-):
-    client, engine, _actor, catalogue = responses
-    _queued_jobs(client, engine, catalogue, runs=5)
-    with Session(engine) as db:
-        db.add(
-            RetainedStorageCapacity(
-                id=1,
-                volume_device=tmp_path.stat().st_dev,
-                minimum_free_bytes=0,
-                reserved_bytes=0,
-                measurement_digest="a" * 64,
-            )
-        )
-        db.add(
-            ScientificStorageBudget(
-                workspace_id=DEVELOPMENT_SANDBOX_ID,
-                retained_limit_bytes=8 * 1024**3,
-                accounted_bytes=0,
-                reserved_bytes=0,
-                measurement_digest="a" * 64,
-            )
-        )
-        db.commit()
-    claims = [
-        claim_response(engine, replace(RESPONSE_KIND, slots_per_workspace=5)) for _ in range(5)
-    ]
-    holding = Barrier(5, timeout=60)
-    exclusion = response_control.retained_file_exclusion
+def test_five_concurrent_small_attempts_fit_one_workspace_allowance(scalar_fixture):
+    fixture = scalar_fixture
+    attempts = [prepare(fixture, limit_bytes=MAX_RETAINED_BYTES) for _ in range(5)]
+    states = select(ScientificStorageReservation.state).where(
+        ScientificStorageReservation.workspace_id == DEVELOPMENT_SANDBOX_ID
+    )
+    with Session(fixture.engine) as db:
+        assert db.scalars(states).all() == ["active"] * 5
 
-    def once_all_have_reserved(*args, **kwargs):
-        holding.wait()
-        return exclusion(*args, **kwargs)
+    for prepared, guard in attempts:
+        publish(fixture, prepared, guard)
 
-    monkeypatch.setattr(response_control, "retained_file_exclusion", once_all_have_reserved)
-    url = engine.url.render_as_string(hide_password=False)
-
-    def attempt(claim):
-        refused = run_claimed(
-            claim, database_url=url, storage_root=tmp_path, max_retained_bytes=MAX_RETAINED_BYTES
-        )
-        if refused is not None:
-            holding.abort()
-        return refused
-
-    with ThreadPoolExecutor(5) as pool:
-        refusals = list(pool.map(attempt, claims))
-
-    assert refusals == [None] * 5
-    with Session(engine) as db:
-        assert db.scalar(select(ScientificStorageBudget.reserved_bytes)) == 0
+    with Session(fixture.engine) as db:
+        assert db.scalars(states).all() == ["published"] * 5
+        assert db.get(ScientificStorageBudget, DEVELOPMENT_SANDBOX_ID).reserved_bytes == 0
 
 
 def _run(fixture, limit_bytes=8 * 1024**2):

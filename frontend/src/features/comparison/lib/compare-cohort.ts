@@ -9,6 +9,7 @@ import { formatCount } from '@/lib/format-number';
 import { numericExtent } from '@/lib/numeric-extent';
 import {
   acquisitionDetailLabel,
+  frameAxisName,
   type SeriesDescriptor,
   seriesCanUseRunAnnotations,
   seriesCoordinateKey,
@@ -297,6 +298,11 @@ export function cohortXDomain(panels: readonly CohortPanel[]): [number, number] 
     panel.series.flatMap((entry) => entry.samples.map((sample) => sample.hours))
   );
   return numericExtent(hours);
+}
+
+export function cohortPanelXAxisName(panel: CohortPanel | undefined): string | undefined {
+  const view = panel?.series[0]?.descriptor.view;
+  return view ? frameAxisName(view.frame, view.anchor_event_type) : undefined;
 }
 
 /** How many points the chart kept when the server thinned the panel; null when every point is drawn. */

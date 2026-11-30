@@ -37,8 +37,7 @@ import {
   numericExtent,
 } from '@/lib/numeric-extent';
 import { formatUnitSymbol } from '@/lib/units';
-import { cohortPanelXAxisName } from './compare-alignment';
-import { type CohortPanel, cohortXDomain } from './compare-cohort';
+import { type CohortPanel, cohortPanelXAxisName, cohortXDomain } from './compare-cohort';
 import { bandsNarrowerThanHalf } from './compare-events';
 
 export type CompareOverlayOption = ComposeOption<

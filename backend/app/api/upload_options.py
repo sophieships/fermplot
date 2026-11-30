@@ -1,10 +1,20 @@
 """The upload route's option form fields, parsed and refused before a file is stored."""
 
-from typing import IO, Annotated, Any, NamedTuple
+from dataclasses import dataclass
+from typing import IO, Annotated, Any, NamedTuple, get_args
 from uuid import UUID
 
 from fastapi import Depends, Form, HTTPException, status
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    GetCoreSchemaHandler,
+    Json,
+    TypeAdapter,
+    ValidationError,
+)
+from pydantic_core import CoreSchema, core_schema
 from sqlalchemy.orm import Session
 
 from app.api import refusals
@@ -33,7 +43,7 @@ AMBR_OPTIONS_MAX_BYTES = 64 * 1024
 LAYOUT_PROFILE_MAX_BYTES = 512 * 1024
 ASSAY_READER_MAX_BYTES = 64 * 1024
 LAYOUT_CONFLICT = "upload_layout_conflict"
-_EXTENSIONS: dict[str, object] = {"type": "array", "items": TEXT}
+_TEXTS: dict[str, object] = {"type": "array", "items": TEXT}
 LAYOUT_FIELD_REFUSALS = (
     refusals.coded_refusal(LAYOUT_PROFILE_INVALID, message=TEXT, limit=INTEGER),
     refusals.coded_refusal(
@@ -55,20 +65,123 @@ LAYOUT_DOCUMENT_REFUSALS = (
     *LAYOUT_FIELD_REFUSALS,
 )
 CONTAINER_MISMATCH = refusals.coded_refusal(
-    LAYOUT_CONTAINER_MISMATCH, message=TEXT, container=TEXT, extensions=_EXTENSIONS
+    LAYOUT_CONTAINER_MISMATCH, message=TEXT, container=TEXT, extensions=_TEXTS
 )
 ASSAY_READER_REFUSALS = (
     refusals.coded_refusal("assay_reader_invalid", message=TEXT, file_kind=TEXT),
     refusals.coded_refusal("assay_reader_invalid", message=TEXT, limit=INTEGER),
+    refusals.coded_refusal("assay_reader_invalid", message=TEXT, errors=_TEXTS),
+)
+_REFUSED_CHANNELS: dict[str, object] = {
+    "type": "array",
+    "items": {
+        "type": "object",
+        "required": ["variable_key", "code"],
+        "properties": {"variable_key": TEXT, "code": TEXT},
+    },
+}
+_CHANNEL_CODES = (
+    "ambr_channel_definition_conflict",
+    "ambr_channel_not_in_catalog",
+    "ambr_channel_property",
+    "ambr_channel_setpoint",
+    "ambr_channel_not_present_value",
+    "ambr_channel_text_payload",
+    "ambr_channel_not_numeric",
+    "ambr_channel_extend_points_forward",
+    "ambr_channel_mode_unsupported",
+    "ambr_channel_unitless",
+    "ambr_channel_not_in_package",
+)
+_MEMBER_CODES = (
+    "ambr_zip_member_path_invalid",
+    "ambr_zip_member_symlink",
+    "ambr_zip_member_encrypted",
+    "ambr_zip_member_duplicate",
+)
+STATION_REFUSALS = (
+    refusals.coded_refusal("upload_timezone_invalid", message=TEXT),
+    refusals.coded_refusal("ambr_timezone_required", message=TEXT),
+    refusals.coded_refusal("ambr_options_invalid", message=TEXT),
+    refusals.coded_refusal("ambr_options_invalid", message=TEXT, errors=_TEXTS),
+    *(
+        refusals.coded_refusal(code, message=TEXT, refused_channels=_REFUSED_CHANNELS)
+        for code in _CHANNEL_CODES
+    ),
+    refusals.coded_refusal("ambr_no_channels", message=TEXT),
+    refusals.coded_refusal("ambr_no_channels", message=TEXT, refused_channels=_REFUSED_CHANNELS),
+    refusals.coded_refusal("ambr_channel_duplicate", message=TEXT, duplicates=_TEXTS),
+    refusals.coded_refusal("ambr_interval_invalid", message=TEXT, start=TEXT, end=TEXT),
+    refusals.coded_refusal("ambr_required_member_missing", message=TEXT, basename=TEXT),
     refusals.coded_refusal(
-        "assay_reader_invalid", message=TEXT, errors={"type": "array", "items": TEXT}
+        "ambr_required_member_duplicate", message=TEXT, basename=TEXT, members=_TEXTS
+    ),
+    *(refusals.coded_refusal(code, message=TEXT, member=TEXT) for code in _MEMBER_CODES),
+    refusals.coded_refusal("ambr_zip_invalid", message=TEXT),
+    refusals.coded_refusal("ambr_zip_invalid", message=TEXT, member=TEXT),
+    refusals.coded_refusal(
+        "ambr_zip_too_many_members", message=TEXT, members=INTEGER, limit=INTEGER
+    ),
+    refusals.coded_refusal(
+        "ambr_zip_too_large", message=TEXT, expanded_bytes=INTEGER, limit=INTEGER
+    ),
+    refusals.coded_refusal("ambr_zip_too_large", message=TEXT, member=TEXT, limit=INTEGER),
+    refusals.coded_refusal(
+        "ambr_station_mismatch",
+        message=TEXT,
+        stations={"type": "object", "additionalProperties": _TEXTS},
+    ),
+    refusals.coded_refusal("ambr_catalog_format_unsupported", message=TEXT, header=TEXT),
+    refusals.coded_refusal("ambr_catalog_invalid", message=TEXT),
+    refusals.coded_refusal(
+        "ambr_experiment_format_unsupported", message=TEXT, member=TEXT, header=TEXT
+    ),
+    refusals.coded_refusal(
+        "ambr_history_format_unsupported", message=TEXT, member=TEXT, header=_TEXTS
+    ),
+    refusals.coded_refusal("ambr_history_invalid", message=TEXT, member=TEXT, offset=INTEGER),
+    refusals.coded_refusal(
+        "ambr_record_invalid", message=TEXT, member=TEXT, line_number=INTEGER, limit=INTEGER
     ),
 )
-_ASSAY_READERS = TypeAdapter(
-    Annotated[
-        CedexBioHtOptions | ViCellXrOptions | NucleoViewOptions, Field(discriminator="reader")
+_ReaderOptions = CedexBioHtOptions | ViCellXrOptions | NucleoViewOptions
+AssayReader = Annotated[_ReaderOptions, Field(discriminator="reader")]
+_ASSAY_READERS = TypeAdapter(AssayReader)
+
+
+@dataclass(frozen=True)
+class JsonText:
+    """Declare a form field's text as a JSON document that ``content`` describes."""
+
+    content: Any
+
+    def __get_pydantic_core_schema__(
+        self, source: type[Any], handler: GetCoreSchemaHandler
+    ) -> CoreSchema:
+        """Validate the field as text, and describe it with the schema of its JSON."""
+        # FastAPI validates form fields in Python mode, so only the schema reads the JSON branch.
+        return core_schema.json_or_python_schema(
+            json_schema=handler.generate_schema(Json[self.content]),
+            python_schema=handler(source),
+        )
+
+
+class AssayReaderFormat(BaseModel):
+    """An analyser reader the ``assay_reader`` field can name, and the extensions it reads."""
+
+    reader: str
+    extensions: list[str]
+
+
+def assay_reader_formats() -> list[AssayReaderFormat]:
+    """Return each analyser reader's name and extensions, as its options class declares them."""
+    return [
+        AssayReaderFormat(
+            reader=get_args(options.model_fields["reader"].annotation)[0],
+            extensions=list(options.extensions),
+        )
+        for options in get_args(_ReaderOptions)
     ]
-)
 
 
 class AmbrInterval(BaseModel):
@@ -87,6 +200,10 @@ class AmbrUploadOptions(BaseModel):
 
     channels: list[str] | None = None
     interval: AmbrInterval | None = None
+
+
+AmbrOptionsField = Annotated[str, JsonText(AmbrUploadOptions)] | None
+AssayReaderField = Annotated[str, JsonText(AssayReader)] | None
 
 
 def coded_refusal(exc: CodedError) -> HTTPException:

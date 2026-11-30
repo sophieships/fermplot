@@ -1,6 +1,6 @@
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { pollingFailureMessage } from '../ingestion-polling';
+import { pollingFailureMessage } from '@/lib/ingestion-polling';
 
 export function StatusUnavailable({
   error,

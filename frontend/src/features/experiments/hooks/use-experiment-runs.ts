@@ -1,10 +1,10 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { experimentKeys } from '@/features/experiments/lib/query-keys';
 import { DEFAULT_RUNS_SORT } from '@/features/runs/lib/run-sort';
 import { type RunsListParams, runsAPI } from '@/lib/api/endpoints/runs';
 import { isAccessRefusal } from '@/lib/api/errors';
+import { experimentKeys } from '@/lib/experiment-query-keys';
 import { retryUnlessRefused } from '@/lib/query-client';
 import { useCurrentUser } from '@/providers/auth-provider';
 

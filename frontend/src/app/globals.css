@@ -262,8 +262,8 @@
 
   /* Type: Geist for UI + display (600), JetBrains Mono for IDs/hashes/units.
      Use font-feature-settings 'tnum' (or tabular-nums) on all numeric columns. */
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-jetbrains-mono);
+  --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
 
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);

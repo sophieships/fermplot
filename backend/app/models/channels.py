@@ -21,11 +21,11 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB, TIMESTAMP, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import text
 
-from app.core.quality import QUALITY_VALUES
+from app.core.quality import QUALITY_VALUES, MeasurementQuality
 from app.models.base import Base
 from app.models.core import ValueCondition, unit_resolution_check, vocabulary_check
 
-CHANNEL_QUALITY_CODES: tuple[str, ...] = QUALITY_VALUES
+CHANNEL_QUALITY_CODES: tuple[MeasurementQuality, ...] = QUALITY_VALUES
 CHANNEL_VALUE_CONDITION_CODES: tuple[str, ...] = tuple(ValueCondition)
 
 

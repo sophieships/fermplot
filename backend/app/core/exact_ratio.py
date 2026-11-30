@@ -42,9 +42,9 @@ def ratio_to_columns(ratio: Fraction | None) -> tuple[int | None, int | None]:
 def parse_ratio(value: str | int | float | Fraction) -> Fraction:
     """Interpret API input as an exact ratio.
 
-    A string is a ratio (``"5/9"``) or decimal text (``"0.001"``, ``"1e-3"``). A JSON
-    number arrives as a float and is read as the shortest decimal that round-trips to
-    it, so ``0.1`` means 1/10 rather than the binary64 expansion of 0.1.
+    A string is a ratio (``"5/9"``) or decimal text (``"0.001"``, ``"1e-3"``). An integer
+    stays exact. A float uses the shortest decimal that round-trips to it, so ``0.1``
+    means 1/10.
 
     Raises:
         ValueError: If the text is not a finite ratio or number.

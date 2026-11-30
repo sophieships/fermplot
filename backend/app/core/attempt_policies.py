@@ -9,7 +9,7 @@ Nothing classifies a failure by exception class (#661).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import timedelta
 from types import MappingProxyType
 from typing import Mapping
@@ -55,6 +55,13 @@ class FamilyPolicy:
     backoff_cap_seconds: int = 0
 
 
+@dataclass(frozen=True, kw_only=True)
+class PreviewPolicy(FamilyPolicy):
+    """Attempt policy with a required wall deadline for preview admission."""
+
+    wall_deadline_seconds: int = field()
+
+
 def capped_backoff(attempt: int, *, base: int, factor: int, cap: int) -> int:
     """Return the delay before the attempt after ``attempt``."""
     return min(base * factor ** max(attempt - 1, 0), cap)
@@ -62,6 +69,9 @@ def capped_backoff(attempt: int, *, base: int, factor: int, cap: int) -> int:
 
 # The lease is renewed every third of its length, so ingestion has no heartbeat of
 # its own. A preview's heartbeat is short because it is also how its cancellation is seen.
+PREVIEW_POLICY = PreviewPolicy(
+    max_attempts=1, lease_seconds=5, heartbeat_seconds=0.5, wall_deadline_seconds=10
+)
 FAMILY_POLICIES: Mapping[str, FamilyPolicy] = MappingProxyType(
     {
         "ingestion": FamilyPolicy(
@@ -85,9 +95,7 @@ FAMILY_POLICIES: Mapping[str, FamilyPolicy] = MappingProxyType(
             sql_deadline_seconds=300,
             wall_deadline_seconds=600,
         ),
-        "preview": FamilyPolicy(
-            max_attempts=1, lease_seconds=5, heartbeat_seconds=0.5, wall_deadline_seconds=10
-        ),
+        "preview": PREVIEW_POLICY,
     }
 )
 

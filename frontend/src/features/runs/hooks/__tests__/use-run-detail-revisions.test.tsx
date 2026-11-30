@@ -3,7 +3,10 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { runDetailFixture } from '@/__tests__/fixtures/run';
 import { createTestQueryClient } from '@/__tests__/query-client';
+import type { ConditionalGetResult } from '@/lib/api/client';
+import type { RunDetail } from '@/lib/api/endpoints/runs';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
 import { runKeys } from '../../lib/query-keys';
@@ -28,16 +31,10 @@ vi.mock(
 const RUN_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 
 function run(dataRevision: string) {
-  return {
+  return runDetailFixture({
     id: RUN_ID,
-    name: 'Run A',
-    status: 'completed',
-    catalog_fingerprint: 'a'.repeat(64),
     data_revision: dataRevision,
-    created_at: '2026-08-01T00:00:00Z',
-    updated_at: '2026-08-02T00:00:00Z',
-    metadata: null,
-  } as never;
+  });
 }
 
 class FakeBroadcastChannel {
@@ -87,11 +84,11 @@ describe('useRunDetail revision freshness', () => {
     const { result } = renderHook(() => useRunDetail(RUN_ID), { wrapper: wrapperFor(client) });
 
     await waitFor(() => expect(result.current.run?.data_revision).toBe('7'));
-    expect(client.getQueryData(runKeys.detail('workspace-1', RUN_ID))).toEqual({
-      run: run('7'),
+    expect(client.getQueryData(runKeys.detail('workspace-1', RUN_ID))).toMatchObject({
+      run: { id: RUN_ID, name: 'Run A', data_revision: '7' },
       etag: '"run-7"',
     });
-    act(() => result.current.refreshData('8' as never));
+    act(() => result.current.refreshData('8'));
 
     await waitFor(() => expect(result.current.run?.data_revision).toBe('8'));
     await waitFor(() => expect(client.getQueryData(oldKey)).toBeUndefined());
@@ -170,14 +167,14 @@ describe('useRunDetail revision freshness', () => {
   });
 
   it('keeps the installed revision and its ETag when an older read resolves late', async () => {
-    let finishRefresh: ((value: unknown) => void) | undefined;
+    let finishRefresh: ((value: ConditionalGetResult<RunDetail>) => void) | undefined;
     vi.mocked(runsAPI.getConditional)
       .mockResolvedValueOnce({ notModified: false, data: run('7'), etag: '"run-7"' })
       .mockImplementationOnce(
         () =>
           new Promise((resolve) => {
             finishRefresh = resolve;
-          }) as never
+          })
       )
       .mockResolvedValueOnce({ notModified: true, etag: '"run-7"' });
     const client = createTestQueryClient();

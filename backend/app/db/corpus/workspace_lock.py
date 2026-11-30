@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from uuid import UUID
 
@@ -19,7 +19,7 @@ def workspace_lock_key(workspace_id: UUID) -> int:
 
 
 @contextmanager
-def workspace_corpus_lock(db: Session, workspace_id: UUID) -> Iterator[None]:
+def workspace_corpus_lock(db: Session, workspace_id: UUID) -> Generator[None]:
     """Serialize corpus loads and resets for one PostgreSQL workspace."""
     if db.get_bind().dialect.name != "postgresql":
         yield

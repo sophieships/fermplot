@@ -26,6 +26,7 @@ from app.core.tokens import (
     issue_invite_token,
 )
 from app.kernel.refusals import Refusal, RefusalKind
+from app.models.core import AccessRequestStatus
 from app.models.domain import (
     AccessRequest,
     Role,
@@ -189,7 +190,7 @@ def _workspace_name_for(request: AccessRequest, workspace_name: str | None) -> s
 
 
 def _claim_pending(
-    db: Session, request: AccessRequest, *, status: str, decided_by: UUID
+    db: Session, request: AccessRequest, *, status: AccessRequestStatus, decided_by: UUID
 ) -> datetime:
     """Flip ``pending`` to ``status`` atomically, so concurrent decisions cannot both succeed.
 

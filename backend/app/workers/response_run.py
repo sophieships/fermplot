@@ -28,14 +28,13 @@ def response_run_state(db: Session, job: ResponseJob) -> tuple[bool, bool]:
         ).scalar_one_or_none()
         is not None
     )
-    editable = experiment_editable(
-        db.scalar(
-            select(Experiment.status).where(
-                Experiment.id == job.experiment_id,
-                Experiment.workspace_id == job.workspace_id,
-            )
+    status = db.scalar(
+        select(Experiment.status).where(
+            Experiment.id == job.experiment_id,
+            Experiment.workspace_id == job.workspace_id,
         )
     )
+    editable = status is not None and experiment_editable(status)
     member = run.status != ARCHIVED_RUN_STATUS and (
         run.experiment_id == job.experiment_id or referenced
     )

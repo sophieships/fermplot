@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
+import {
+  comparisonRequestFixture,
+  comparisonResponseFixture,
+  runListItemFixture,
+} from '@/__tests__/fixtures/run';
+import type { RunComparisonResponse, RunComparisonSeries } from '@/lib/api/endpoints/runs';
 import {
   FIXTURE_ACQUISITION_ID,
   type FixtureReading,
@@ -33,7 +38,7 @@ function series(
     gapAfter?: boolean[];
     medianInterval?: number | null;
   } = {}
-) {
+): RunComparisonSeries {
   const points = overrides.points ?? [
     { time_hours: 0, value: 1 },
     { time_hours: 12, value: 5 },
@@ -53,26 +58,36 @@ function series(
     gap_after: overrides.gapAfter ?? points.map(() => false),
     original_point_count: overrides.original ?? points.length,
     downsampled: overrides.downsampled ?? false,
+    frame: 'run_relative',
+    anchor_event_type: null,
   };
 }
 
 function comparisonOf(entries: ReturnType<typeof series>[]): RunComparisonResponse {
-  return {
+  return comparisonResponseFixture({
     eligibility_exclusions: [],
-    request: {
+    request: comparisonRequestFixture({
       run_ids: [...new Set(entries.map((entry) => entry.run_id))],
       alignment: 'relative',
       max_points_per_series: 10,
-    },
-    runs: [...new Set(entries.map((entry) => entry.run_id))].map((id) => ({ id, name: id })),
+    }),
+    runs: [...new Set(entries.map((entry) => entry.run_id))].map((id) =>
+      runListItemFixture({ id, name: id })
+    ),
     metrics: [
-      { variable_name: 'titer', variable_display_name: 'Titer (g/L)', units: ['g/L'], run_ids: [] },
+      {
+        variable_name: 'titer',
+        variable_display_name: 'Titer (g/L)',
+        units: ['g/L'],
+        run_ids: [],
+        measurement_category: null,
+      },
     ],
     series: entries,
     alignment: { mode: 'relative', x_field: 'times', sparse: true, interpolation: 'none' },
     missing_series: [],
     warnings: [],
-  } as unknown as RunComparisonResponse;
+  });
 }
 
 const NAMES = new Map([

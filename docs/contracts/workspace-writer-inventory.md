@@ -137,10 +137,10 @@ transaction under the same command budget it:
 - re-checks live platform-admin authority (`assert_live_platform_admin`): it share-locks
   the caller's live credential and then the `admin` grant, and never locks the `roles`
   row;
-- runs the handler, which stages the change and one global audit row with `strict=True`,
+- runs the handler, which stages its changes and any global audit rows with `strict=True`,
   then flushes, checks the credential is still current and commits once.
 
-It writes no receipt, so its audit row carries the caller's `principal_id` and a null
+It writes no receipt, so each audit row carries the caller's `principal_id` and a null
 `receipt_id`. A delegated, revoked, expired or deactivated credential answers
 `401 credential_revoked`, a missing grant `403 platform_admin_required`, and contention
 `409 command_busy` with `Retry-After: 1`. The runner's own refusals are never a `404`; a
@@ -262,8 +262,18 @@ the receipt. Artifact materialization is the first kind: `enqueue_request`
 The ingestion worker owns the transaction that writes raw, normalized, curated and channel
 rows, through `IngestionPipeline` (`app/services/ingestion_pipeline.py`); the corpus loader and
 `db/reprocess_uploads.py` call the same pipeline. Curation commands write point overrides
-through `app/services/correction_service.py` and change no measurement row. ADR-0004, ADR-0005 and
-`docs/contracts/measurement-rw.md` hold the storage rules.
+through `app/services/correction_service.py` and change no measurement row.
+`docs/contracts/measurement-rw.md`, "Channel rows" and "Point overrides", holds the storage
+rules.
+
+After a generation commits, three writers update its channel rows, and no other writer
+does:
+
+- a change of the run's time origin (`app/services/run_temporal_boundaries.py`) rewrites
+  `time_hours` and its summary columns, and marks the rows of a relative source projected;
+- the unit-evidence operator command (`app/services/unit_evidence_restamp.py`) rewrites
+  `unit_evidence`;
+- the readiness command (`app/services/scientific_readiness.py`) writes `unit_review`.
 
 ## Identity and credential writers
 
@@ -310,10 +320,25 @@ through `app/services/correction_service.py` and change no measurement row. ADR-
 - `db/operator_database.py` only reads; `db/test_database.py` manages disposable test
   databases.
 
+## Audit trail
+
+- A command stages its audit rows in the transaction that commits its change. The
+  operation determines the `before` and `after` snapshots. A snapshot over the size
+  limit holds a preview and its original length. A settings or run edit that leaves its
+  target unchanged stages no audit row.
+- The application role holds `SELECT` and `INSERT` on `audit_logs`, its partitions and
+  `audit_idempotency_keys`, and no `UPDATE` or `DELETE`
+  (`_revoke_audit_mutation_privileges`, `app/db/app_role.py`, applied at each role repair).
+- Audit inserts use no chain-wide lock. A duplicate audit key can wait for the original
+  insert.
+- The global audit list allows platform admins to read entries across workspaces. A
+  workspace admin can read their workspace's entries in its audit list and run export.
+  The audit writer reads the existing entry for a duplicate key. Receipt replay reads
+  the receipt.
+
 ## Enforced elsewhere
 
 - Schema changes and the frozen baseline: `docs/pre-v0-1-migration-policy.md`.
-- No-op commands writing no audit row, and the append-only ledger: ADR-0009.
 - The run status vocabulary and archive as a status: ADR-0006 and `chk_runs_status`.
 - Session revocation reasons, the finality of a revocation and of an access-request
   decision, one pending request per address, and link generations only moving forward:
