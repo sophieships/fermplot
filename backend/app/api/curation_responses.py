@@ -5,11 +5,14 @@ from __future__ import annotations
 from collections.abc import Sequence
 from uuid import UUID
 
+from pydantic import TypeAdapter
 from sqlalchemy.orm import Session
 
 from app.models.domain import CurationAction, Run
 from app.schemas.curation import (
     CurationActionResponse,
+    CurationActionStatus,
+    CurationActionType,
     CurationMutationResponse,
     CurationReplayOutcomeRead,
 )
@@ -18,41 +21,43 @@ from app.services.curation_replay_outcomes import SourceOutcome, replay_outcomes
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.run_temporal_boundaries import refresh_run_temporal_boundaries
 
+# The columns are plain strings that CHECK constraints limit to these vocabularies.
+_ACTION_TYPES = TypeAdapter(CurationActionType)
+_STATUSES = TypeAdapter(CurationActionStatus)
+
 
 def action_response(
     action: CurationAction,
     outcomes: Sequence[SourceOutcome] = (),
 ) -> CurationActionResponse:
     """Build the public response shape for one curation action."""
-    return CurationActionResponse.model_validate(
-        {
-            "id": action.id,
-            "action_type": action.action_type,
-            "status": action.status,
-            "replay_outcomes": [
-                CurationReplayOutcomeRead(
-                    data_source_id=outcome.data_source_id,
-                    outcome=outcome.outcome,
-                    orphan_reason=outcome.orphan_reason,
-                )
-                for outcome in outcomes
-            ],
-            "actor": action.actor,
-            "reason": action.reason,
-            "note": action.note,
-            "affected_count": sum(
-                identity.get("kind") == "measurement" for identity in action.target_identity or []
-            ),
-            "target_identity": action.target_identity,
-            "selection_query": action.selection_query,
-            "before_state": action.before_state,
-            "after_state": action.after_state,
-            "audit_target_metadata": action.audit_target_metadata,
-            "reversed_action_id": action.reversed_action_id,
-            "reversed_by_action_id": action.reversed_by_action_id,
-            "created_at": action.created_at,
-            "updated_at": action.updated_at,
-        }
+    return CurationActionResponse(
+        id=action.id,
+        action_type=_ACTION_TYPES.validate_python(action.action_type),
+        status=_STATUSES.validate_python(action.status),
+        replay_outcomes=[
+            CurationReplayOutcomeRead(
+                data_source_id=outcome.data_source_id,
+                outcome=outcome.outcome,
+                orphan_reason=outcome.orphan_reason,
+            )
+            for outcome in outcomes
+        ],
+        actor=action.actor,
+        reason=action.reason,
+        note=action.note,
+        affected_count=sum(
+            identity.get("kind") == "measurement" for identity in action.target_identity or []
+        ),
+        target_identity=action.target_identity,
+        selection_query=action.selection_query,
+        before_state=action.before_state,
+        after_state=action.after_state,
+        audit_target_metadata=action.audit_target_metadata,
+        reversed_action_id=action.reversed_action_id,
+        reversed_by_action_id=action.reversed_by_action_id,
+        created_at=action.created_at,
+        updated_at=action.updated_at,
     )
 
 
