@@ -599,14 +599,6 @@
         "lineCount": 1
       }
     ],
-    "app/db/adapt_demo_studies.py": [
-      {
-        "rule": "possibly-unresolved-reference",
-        "startColumn": 53,
-        "endColumn": 60,
-        "lineCount": 1
-      }
-    ],
     "app/db/adopt_canonical_units.py": [
       {
         "rule": "invalid-argument-type",
@@ -618,110 +610,6 @@
         "rule": "invalid-argument-type",
         "startColumn": 21,
         "endColumn": 28,
-        "lineCount": 1
-      }
-    ],
-    "app/db/bulk.py": [
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 13,
-        "endColumn": 30,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-context-manager",
-        "startColumn": 13,
-        "endColumn": 32,
-        "lineCount": 1
-      }
-    ],
-    "app/db/corpus/loader.py": [
-      {
-        "rule": "no-matching-overload",
-        "startColumn": 11,
-        "endColumn": 22,
-        "lineCount": 1
-      }
-    ],
-    "app/db/corpus/replace.py": [
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 8,
-        "endColumn": 77,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 8,
-        "endColumn": 77,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 8,
-        "endColumn": 77,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 8,
-        "endColumn": 77,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 8,
-        "endColumn": 77,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 8,
-        "endColumn": 77,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 8,
-        "endColumn": 77,
-        "lineCount": 1
-      }
-    ],
-    "app/db/corpus/studies.py": [
-      {
-        "rule": "invalid-assignment",
-        "startColumn": 39,
-        "endColumn": 78,
-        "lineCount": 1
-      },
-      {
-        "rule": "unsupported-operator",
-        "startColumn": 11,
-        "endColumn": 62,
-        "lineCount": 1
-      }
-    ],
-    "app/db/corpus/workspace_lock.py": [
-      {
-        "rule": "deprecated",
-        "startColumn": 1,
-        "endColumn": 15,
-        "lineCount": 1
-      }
-    ],
-    "app/db/database.py": [
-      {
-        "rule": "deprecated",
-        "startColumn": 1,
-        "endColumn": 15,
-        "lineCount": 1
-      }
-    ],
-    "app/db/load_demo_corpus.py": [
-      {
-        "rule": "no-matching-overload",
-        "startColumn": 80,
-        "endColumn": 91,
         "lineCount": 1
       }
     ],
@@ -751,53 +639,11 @@
         "lineCount": 1
       }
     ],
-    "app/db/operator_read.py": [
-      {
-        "rule": "deprecated",
-        "startColumn": 1,
-        "endColumn": 15,
-        "lineCount": 1
-      }
-    ],
     "app/db/pilot_catalogue.py": [
       {
         "rule": "invalid-argument-type",
         "startColumn": 30,
         "endColumn": 34,
-        "lineCount": 1
-      }
-    ],
-    "app/db/reprocess_uploads.py": [
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 20,
-        "endColumn": 55,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 20,
-        "endColumn": 43,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 16,
-        "endColumn": 39,
-        "lineCount": 1
-      }
-    ],
-    "app/db/retained_linux.py": [
-      {
-        "rule": "no-matching-overload",
-        "startColumn": 37,
-        "endColumn": 29,
-        "lineCount": 6
-      },
-      {
-        "rule": "invalid-assignment",
-        "startColumn": 28,
-        "endColumn": 65,
         "lineCount": 1
       }
     ],
@@ -821,40 +667,6 @@
         "lineCount": 1
       }
     ],
-    "app/db/test_database.py": [
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 23,
-        "endColumn": 27,
-        "lineCount": 4
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 19,
-        "endColumn": 27,
-        "lineCount": 7
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 23,
-        "endColumn": 27,
-        "lineCount": 4
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 18,
-        "endColumn": 23,
-        "lineCount": 3
-      }
-    ],
-    "app/db/transaction_budget.py": [
-      {
-        "rule": "deprecated",
-        "startColumn": 1,
-        "endColumn": 15,
-        "lineCount": 1
-      }
-    ],
     "app/db/worker_diagnostics.py": [
       {
         "rule": "no-matching-overload",
@@ -867,20 +679,6 @@
         "startColumn": 40,
         "endColumn": 90,
         "lineCount": 1
-      }
-    ],
-    "app/db/workspace_readiness.py": [
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 8,
-        "endColumn": 15,
-        "lineCount": 12
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 8,
-        "endColumn": 15,
-        "lineCount": 11
       }
     ],
     "app/main.py": [

@@ -3,6 +3,7 @@
 from collections import defaultdict
 from typing import Any, TypeVar
 
+from psycopg import Connection
 from psycopg.types.json import Jsonb
 from sqlalchemy import inspect
 from sqlalchemy.dialects.postgresql import JSONB
@@ -40,7 +41,9 @@ def insert_models_in_batches(db: Session, rows: list[ModelT]) -> None:
         grouped[tuple(values)].append(values)
 
     # The session's own DBAPI connection, so the COPY joins the open transaction.
-    connection = db.connection().connection.dbapi_connection
+    connection = db.connection().connection.driver_connection
+    if not isinstance(connection, Connection):
+        raise TypeError("Bulk inserts require a psycopg connection")
     quoted_table = f'"{table.schema}"."{table.name}"' if table.schema else f'"{table.name}"'
     for names, mappings in grouped.items():
         column_list = ", ".join(f'"{name}"' for name in names)

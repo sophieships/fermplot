@@ -166,26 +166,48 @@ def test_linux_operator_mounts_shared_lock_parent_and_host_private_evidence(
     assert popen.call_args.kwargs["env"].get("IMAGE_DIGEST") == digest
 
 
-def test_a_failed_invocation_terminates_the_coordinator_it_started(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    ("request_fields", "url", "message"),
+    [
+        ({"id": "x"}, URL, "invalid retained client request"),
+        (
+            {"id": "x", "action": "restore", "directory": "staging", "snapshot": ""},
+            "postgresql+psycopg://owner@localhost:5532/fermplot_test_fs",
+            "MIGRATION_DATABASE_URL must include a password",
+        ),
+    ],
+    ids=["invalid-request", "missing-password"],
+)
+def test_a_failed_invocation_terminates_the_coordinator_it_started(
+    tmp_path, monkeypatch, request_fields, url, message
+):
     import io
     import os
 
     tmp_path.chmod(0o700)
+    staging = tmp_path / "staging"
+    staging.mkdir()
+    (tmp_path / "bundle").mkdir()
+    (staging / "bundle-key").write_text("/evidence/bundle")
+    (staging / "restore.list").touch()
     reader, writer = os.pipe()
-    os.write(writer, f"{retained_client.PREFIX}{json.dumps({'id': 'x'})}\n".encode())
+    os.write(writer, f"{retained_client.PREFIX}{json.dumps(request_fields)}\n".encode())
     os.close(writer)
     process = Mock(stdin=io.BytesIO(), stdout=os.fdopen(reader, "rb"), returncode=None)
     process.poll.return_value = None
-    monkeypatch.setattr(retained_linux.subprocess, "Popen", Mock(return_value=process))
+    popen = Mock(
+        side_effect=[process, pytest.fail.Exception("unexpected client launch", pytrace=False)]
+    )
+    monkeypatch.setattr(retained_linux.subprocess, "Popen", popen)
     monkeypatch.setattr(retained_linux, "image_identity", lambda _: "sha256:" + "a" * 64)
     monkeypatch.setattr(retained_linux, "registry_digest", lambda _: None)
     monkeypatch.setattr(retained_linux, "remove_owned_container", Mock())
     try:
-        with pytest.raises(ValueError, match="invalid retained client request"):
+        with pytest.raises(ValueError, match=message):
             retained_linux.run_linux(
-                module="app.db.retained_backup",
+                module="app.db.retained_restore",
                 arguments=[],
-                environment={"MIGRATION_DATABASE_URL": URL},
+                environment={"MIGRATION_DATABASE_URL": url},
                 evidence=tmp_path,
                 storage_volume="owned",
                 tmpfs=False,
@@ -196,6 +218,7 @@ def test_a_failed_invocation_terminates_the_coordinator_it_started(tmp_path, mon
             )
     finally:
         process.stdout.close()
+    popen.assert_called_once()
     process.terminate.assert_called_once_with()
     process.wait.assert_called_once_with(timeout=5)
 

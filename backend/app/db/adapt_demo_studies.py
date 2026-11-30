@@ -894,47 +894,44 @@ def main() -> None:
         args.base_url, {key: credentials[key] for key in ("email", "password")}, args.workspace
     )
     try:
-        if args.verify:
-            sidecar = load_sidecar(args.studies)
-            print(json.dumps(verify_studies(api, sidecar)))
+        studies_path: Path | None = args.studies
+        if studies_path is not None:
+            sidecar = load_sidecar(studies_path)
+            if args.verify:
+                print(json.dumps(verify_studies(api, sidecar)))
             corpus_runs = resolve_corpus_runs(
-                api, sidecar, manifest_run_keys(args.studies, sidecar)
+                api, sidecar, manifest_run_keys(studies_path, sidecar)
             )
-            aligned = verify_clock_alignments(api, corpus_runs)
-            print(json.dumps({"clock_alignments": aligned}))
-            return
-        declarations: list[dict] = []
-        corpus_runs: dict[str, dict] = {}
-        if args.studies is not None:
-            sidecar = load_sidecar(args.studies)
-            corpus_runs = resolve_corpus_runs(
-                api, sidecar, manifest_run_keys(args.studies, sidecar)
-            )
+            if args.verify:
+                aligned = verify_clock_alignments(api, corpus_runs)
+                print(json.dumps({"clock_alignments": aligned}))
+                return
             plan = build_study_plan(sidecar, corpus_runs, load_catalog(api))
             declarations = plan_clock_alignments(api, corpus_runs)
-            mode = "studies"
         else:
+            sidecar = None
+            declarations = []
+            corpus_runs = {}
             entries = read_manifest(args.manifest)
             plan = build_plan(
                 entries, api.page("/api/runs", "runs"), json.loads(args.responses.read_text())
             )
-            mode = "retrospective"
         identity = {
             "base_url": api.base_url,
             "workspace_id": api.workspace_id,
             "principal_id": api.principal_id,
             "plan_digest": canonical_digest(plan, ASCII_COMPACT),
         }
-        if mode == "studies":
+        if sidecar is not None:
             # Retrospective journals predate this key; leave their identity unchanged.
-            identity["mode"] = mode
+            identity["mode"] = "studies"
         output = {**identity, "studies": plan}
-        if mode == "studies":
+        if sidecar is not None:
             output["clock_alignments"] = declarations
         args.output.write_text(json.dumps(output, indent=2) + "\n")
         if args.apply:
             journal = Journal(args.journal, identity)
-            if mode == "studies":
+            if sidecar is not None:
                 apply_clock_alignments(api, declarations, journal)
                 apply_study_plan(api, plan, journal)
                 print(json.dumps(verify_studies(api, sidecar)))

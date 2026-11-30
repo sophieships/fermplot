@@ -160,7 +160,9 @@ class StudyResponse(_Closed):
     window: ResponseWindow = Field(default_factory=AllWindow)
     # The frozen sidecar cannot express a rate input basis or fit parameters.
     method: Literal["min:v1", "max:v1", "sample_mean:v1", "last:v1", "event_value:v1"]
-    quality: list[SelectableQuality] = Field(default_factory=lambda: ["good"])
+    quality: list[SelectableQuality] = Field(
+        default_factory=lambda: list[SelectableQuality](("good",))
+    )
 
     @model_validator(mode="after")
     def _consistent(self) -> StudyResponse:
@@ -376,8 +378,9 @@ def _check_value(
             raise ValueError(f"study {key!r} unit {label!r}: {kind} {factor.name!r} must be text")
     elif isinstance(value, str) or isinstance(value, bool):
         raise ValueError(f"study {key!r} unit {label!r}: {kind} {factor.name!r} must be numeric")
-    if kind == "planned" and factor.levels is not None:
-        if condition_text(value) not in factor.level_strings():
+    if kind == "planned":
+        levels = factor.level_strings()
+        if levels is not None and condition_text(value) not in levels:
             raise ValueError(
                 f"study {key!r} unit {label!r}: planned {factor.name!r}={value!r} "
                 f"is not one of the declared levels {factor.levels}"
