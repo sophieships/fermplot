@@ -4,18 +4,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { openRun, renderPage } from '@/__tests__/run-detail-page';
 import { chooseOption } from '@/__tests__/select-option';
-import type { RunDetail, RunReceipt } from '@/lib/api/endpoints/runs';
+import type { RunDetail, RunReceipt, runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
-import type { RequestConfig } from '@/lib/api/types';
 import { RunStatus } from '@/lib/run-status';
 import type { Organism, OrganismListResponse } from '@/lib/validation/organisms.schema';
 
 const runId = 'run-a';
 
 const state = vi.hoisted(() => ({
-  get: vi.fn(),
-  getEvents: vi.fn(),
-  update: vi.fn(),
+  get: vi.fn<typeof runsAPI.get>(),
+  getEvents: vi.fn<typeof runsAPI.getEvents>(),
+  update: vi.fn<typeof runsAPI.update>(),
   listOrganisms: vi.fn(),
   listAnalysisRuns: vi.fn(),
   role: 'scientist' as string | undefined,
@@ -29,8 +28,8 @@ vi.mock(
     ({
       runsAPI: {
         get: state.get,
-        getConditional: vi.fn(async (id: string, _etag?: string, config?: RequestConfig) => ({
-          notModified: false as const,
+        getConditional: vi.fn<typeof runsAPI.getConditional>(async (id, _etag, config) => ({
+          notModified: false,
           data: await state.get(id, config),
           etag: null,
         })),
