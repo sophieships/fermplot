@@ -1,7 +1,7 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { AssayReaderName } from '@/lib/api/endpoints/source-files';
 import { type UploadLimits, uploadAPI } from '@/lib/api/endpoints/upload';
 import { logError } from '@/lib/error-utils';
@@ -55,30 +55,36 @@ export function useReadChoices(file: File | null) {
     () => (file ? readChoices(file, data ?? UNREAD_LIMITS) : []),
     [file, data]
   );
-  // Null until the header is read or the person picks: a kind picks the parser, `layout` the review.
-  const [readAs, setReadAs] = useState<ReadAs | null>(null);
-  const [inferring, setInferring] = useState(false);
+  const [picked, setPicked] = useState<{ file: File; readAs: ReadAs } | null>(null);
+  const [inferred, setInferred] = useState<{ file: File; readAs: ReadAs | null } | null>(null);
+  const infers = choices.includes('timeseries');
 
   useEffect(() => {
-    setReadAs(null);
-    if (!file) return;
-    if (!choices.includes('timeseries')) {
-      if (choices.length === 1) setReadAs(choices[0] ?? 'layout');
-      return;
-    }
+    if (!file || !infers) return;
     const controller = new AbortController();
-    setInferring(true);
     uploadAPI
       .inferFileKind(file, { signal: controller.signal })
-      .then((inference) => setReadAs((chosen) => chosen ?? inference.file_kind ?? 'layout'))
+      .then((inference) => setInferred({ file, readAs: inference.file_kind ?? 'layout' }))
       .catch((error: unknown) => {
-        if (!controller.signal.aborted) logError(error, { operation: 'inferFileKind' });
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setInferring(false);
+        if (controller.signal.aborted) return;
+        logError(error, { operation: 'inferFileKind' });
+        setInferred({ file, readAs: null });
       });
     return () => controller.abort();
-  }, [file, choices]);
+  }, [file, infers]);
+
+  const setReadAs = useCallback(
+    (readAs: ReadAs) => {
+      if (file) setPicked({ file, readAs });
+    },
+    [file]
+  );
+  const only = choices.length === 1 ? choices[0] : null;
+  const readAs =
+    (picked?.file === file ? picked.readAs : null) ??
+    only ??
+    (inferred?.file === file ? inferred.readAs : null);
+  const inferring = file !== null && infers && inferred?.file !== file;
 
   return { choices, readAs, setReadAs, inferring };
 }
