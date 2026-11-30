@@ -5,9 +5,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import type { Experiment } from '@/lib/api/endpoints/experiments';
 import { type ExperimentsListParams, experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { APIError } from '@/lib/api/errors';
-import type { Experiment } from '@/lib/validation/experiments.schema';
 import ExperimentsView from '../experiments-view';
 
 vi.mock(
@@ -18,7 +18,7 @@ vi.mock(
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>
 );
 
-vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
+vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({

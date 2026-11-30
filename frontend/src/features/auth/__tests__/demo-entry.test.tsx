@@ -45,7 +45,7 @@ vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: vi.fn(),
 }));
 
-vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
+vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 
 const principal = principalFixture({
   id: '00000000-0000-0000-0000-000000000300',

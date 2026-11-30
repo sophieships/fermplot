@@ -160,7 +160,9 @@ def test_the_diffs_own_frontend_test_files_run_when_the_selection_falls_back(pat
     assert {"ci-frontend-static", "test-frontend"} <= set(lanes)
 
 
-def test_a_changed_test_file_runs_in_full_beside_core_when_the_selection_falls_back(monkeypatch):
+def test_a_changed_test_file_runs_in_full_beside_core_when_the_selection_falls_back(
+    monkeypatch, use_cached_selection_graphs
+):
     calls = []
     monkeypatch.setattr(
         test_changed, "run", lambda command, **kwargs: calls.append((command, kwargs)) or 0

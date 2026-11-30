@@ -16,11 +16,14 @@ from app.models.domain import (
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_eligibility import EVIDENCE_KEY, UnitFingerprints
 from app.services.stored_channel_eligibility import stored_channel_ineligibility
+from app.workers.ingestion import IngestionWorker
 from tests.channel_eligibility_fixtures import point_reasons, rewrite_run_channels
 from tests.unit_resolution_support import (
     activate_ph_plan,
     create_run,
     ingest,
+    keyed,
+    mapping_for,
     normalized_rows,
     prepare_ingest_env,
 )
@@ -191,6 +194,45 @@ def test_an_ingested_metric_default_reads_the_same_from_the_channel_and_its_rows
     assert list(withheld_rows.values()) == ["reported_unit_missing"] * 2
     assert adopted == adopted_rows
     assert list(adopted_rows.values()) == [None] * 2
+
+
+def test_reprocess_records_a_new_default_for_a_confirmed_unitless_mapping(
+    requires_postgres, monkeypatch, tmp_path, client
+):
+    api_key = prepare_ingest_env(monkeypatch, tmp_path / "uploads")
+    with SessionLocal() as db:
+        ph = db.scalars(select(MeasurementType).where(MeasurementType.code == "ph")).one()
+        ph.default_unit_id = None
+        ph.is_reviewed = True
+        db.commit()
+    run = create_run("adopted-after-confirmation")
+    detail = ingest(client, api_key, "ph.csv", "Time (h),pH\n0,6.8\n1,6.9\n", run)
+    headers = {"X-Api-Key": api_key}
+    mapping = mapping_for(run, "pH")
+    response = client.patch(
+        f"/api/metric-mappings/{mapping.id}", json={"confirm": True}, headers=keyed(headers)
+    )
+    assert response.status_code == 200, response.text
+
+    with SessionLocal() as db:
+        ph = db.scalars(select(MeasurementType).where(MeasurementType.code == "ph")).one()
+        ph.default_unit_id = db.scalar(select(Unit.id).where(Unit.symbol == "pH"))
+        db.commit()
+    activate_ph_plan("adopt_canonical")
+    response = client.post(
+        f"/api/ingestions/{detail['data_source_id']}/reprocess", headers=keyed(headers)
+    )
+    assert response.status_code == 202, response.text
+    with SessionLocal() as db:
+        job = IngestionWorker(db, heartbeat_session_factory=None).run_once()
+        assert job is not None and job.status == "completed", job
+
+    mapping = mapping_for(run, "pH")
+    assert (mapping.unit_id, mapping.unit_resolution, mapping.unit_origin) == (None, "absent", None)
+    with SessionLocal() as db:
+        stored, rows = point_reasons(db, UUID(run), unit_evidence_fingerprints(db))
+    assert list(stored.values()) == [None, None]
+    assert list(rows.values()) == [None, None]
 
 
 def test_a_channel_names_only_the_points_whose_review_changes_their_reason(run_id):

@@ -3,15 +3,13 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
+import type { ExperimentActionReceipt } from '@/lib/api/endpoints/experiment-actions';
+import type { ExperimentDetail } from '@/lib/api/endpoints/experiments';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
 import { newIdempotencyKey } from '@/lib/api/idempotency';
 import { problemDetail, SHARED_REFUSALS } from '@/lib/api/problem';
-import type { ExperimentActionReceipt } from '@/lib/validation/experiment-actions.schema';
-import {
-  type ExperimentDetail,
-  isKnownExperimentStatus,
-} from '@/lib/validation/experiments.schema';
+import { isKnownExperimentStatus } from '@/lib/validation/experiments.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 function committedStudyIds(result: ExperimentActionReceipt['result']): string[] | null {

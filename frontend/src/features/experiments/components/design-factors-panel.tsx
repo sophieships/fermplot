@@ -2,15 +2,11 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import type { DesignCatalogUnit, Factor, FactorPage } from '@/lib/api/endpoints/experiment-design';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { humanizeCode } from '@/lib/status';
-import {
-  type DesignCatalogUnit,
-  type Factor,
-  type FactorBatch,
-  type FactorPage,
-} from '@/lib/validation/experiment-design.schema';
+import { type FactorBatch } from '@/lib/validation/experiment-design.schema';
 import { useDesignBatchEditor } from '../hooks/use-design-batch-editor';
 import { useDesignCatalog, useDesignFactors } from '../hooks/use-design-pages';
 import { useStudyCommand } from '../hooks/use-study-command';
@@ -134,13 +130,6 @@ export function DesignFactorsPanel({
   const editor = useDesignBatchEditor(command, setEditing);
   const denied =
     isAccessRefusal(query.error) || isAccessRefusal(count.error) || isAccessRefusal(catalog.error);
-  const reset = command.reset;
-  useEffect(() => {
-    if (denied) {
-      onDenied();
-      reset();
-    }
-  }, [denied, onDenied, reset]);
   useEffect(() => {
     if (query.data && offset >= query.data.data.total && offset)
       setOffset(
@@ -184,7 +173,16 @@ export function DesignFactorsPanel({
     editor.close();
     if (!command.pending) setDrafts(null);
   }
-  if (denied) return <DesignUnavailable />;
+  if (denied) {
+    return (
+      <DesignUnavailable
+        onDenied={() => {
+          onDenied();
+          command.reset();
+        }}
+      />
+    );
+  }
   return (
     <section aria-label="Experiment factors" className="min-w-0 space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">

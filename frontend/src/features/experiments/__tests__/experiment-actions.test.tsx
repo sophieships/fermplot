@@ -8,14 +8,14 @@ import { navigation } from '@/__tests__/navigation-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { downloadBlob } from '@/features/runs/lib/export';
+import type { CompletionSnapshotDetail } from '@/lib/api/endpoints/experiment-actions';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
+import type { ExperimentDetail, ExperimentReceipt } from '@/lib/api/endpoints/experiments';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { type RunListItem, runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError, NetworkError } from '@/lib/api/errors';
 import { RunStatus } from '@/lib/run-status';
-import type { CompletionSnapshotDetail } from '@/lib/validation/experiment-actions.schema';
-import type { ExperimentDetail, ExperimentReceipt } from '@/lib/validation/experiments.schema';
 import { CompletionEvidence } from '../components/experiment-completions';
 import { ExperimentDesignExport } from '../components/experiment-design-export';
 import { ExperimentDuplicate } from '../components/experiment-duplicate';
@@ -28,7 +28,7 @@ import { transitionAvailable } from '../lib/lifecycle';
 import { type MoveDraft, prepareMoves } from '../lib/move-drafts';
 
 const auth = vi.hoisted(() => ({ scopeKey: 'person:workspace', unavailable: false }));
-vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
+vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
     scopeKey: auth.scopeKey,

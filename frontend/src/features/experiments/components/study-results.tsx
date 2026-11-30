@@ -10,11 +10,11 @@ import {
 } from '@/features/artifacts/lib/save-evidence';
 import { SaveEvidenceDialog } from '@/features/boards/components/save-evidence-dialog';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
+import type { Experiment } from '@/lib/api/endpoints/experiments';
 import { experimentEtag } from '@/lib/api/entity-tag';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { countLabel } from '@/lib/count-label';
 import type { ConditionKind } from '@/lib/validation/experiment-design.schema';
-import type { Experiment } from '@/lib/validation/experiments.schema';
 import { MATRIX_PAGE_SIZE, type MatrixSort } from '@/lib/validation/prepared-study.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useDesignCatalog, useDesignFactors } from '../hooks/use-design-pages';

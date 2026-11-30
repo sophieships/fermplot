@@ -12,7 +12,6 @@ import {
   IconUpload,
 } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
-import { useRouter } from 'next/navigation';
 import * as React from 'react';
 import { useDebounce } from 'use-debounce';
 import { z } from 'zod';
@@ -28,6 +27,7 @@ import { Input } from '@/components/ui/input';
 import { type RunFacets, runsAPI } from '@/lib/api/endpoints/runs';
 import { countLabel } from '@/lib/count-label';
 import { logError } from '@/lib/error-utils';
+import { useRouter } from '@/lib/navigation';
 import { readStoredJson, signedInStorageKey, writeStoredJson } from '@/lib/storage';
 import { cn } from '@/lib/utils';
 import { useCurrentUser } from '@/providers/auth-provider';

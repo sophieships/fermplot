@@ -3,7 +3,6 @@ import { experimentEtag } from '@/lib/api/entity-tag';
 import {
   COMPLETION_PIN_PAGE_SIZE,
   CompletionDocumentsSchema,
-  type CompletionSnapshotDetail,
   type ExecutionMoveBatch,
   type ExperimentDuplicate,
   ExperimentExportSchema,
@@ -12,9 +11,27 @@ import {
 } from '@/lib/validation/experiment-actions.schema';
 import { apiClient } from '../client';
 import { ValidationError } from '../errors';
+import type { components } from '../generated/openapi';
 import { openapiConditional, openapiRequest } from '../openapi-client';
 import type { RequestConfig } from '../types';
 import { requireVersionedPage } from './experiment-design';
+
+type Schemas = components['schemas'];
+type CompletionDocuments = Pick<
+  z.output<typeof CompletionDocumentsSchema>,
+  'context' | 'response_manifest'
+>;
+export type ReferenceRun = Schemas['ReferenceRunRead'];
+export type CompletionSnapshotDetail = Omit<
+  Schemas['CompletionSnapshotDetail'],
+  keyof CompletionDocuments
+> &
+  CompletionDocuments;
+export type CompletionScalarPin = Schemas['CompletionScalarPinRead'];
+export type CompletionScalarPinPage = Schemas['CompletionScalarPinPage'];
+export type ExperimentActionReceipt =
+  | Schemas['CommandReceiptRead']
+  | Schemas['MoveCommandReceiptRead'];
 
 export type ExperimentExportParams = {
   limit?: number;

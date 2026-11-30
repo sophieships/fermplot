@@ -1,11 +1,11 @@
 'use client';
 
-import Link from 'next/link';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import type { IngestionJobDetail } from '@/lib/api/endpoints/ingestions';
 import type { BoundUploadDestination } from '@/lib/api/endpoints/upload';
 import { SHARED_REFUSALS } from '@/lib/api/problem';
+import { Link } from '@/lib/navigation';
 import type { DestinationUploadFailure } from '../lib/upload-destination';
 
 export function DestinationUploadFailureAlert({

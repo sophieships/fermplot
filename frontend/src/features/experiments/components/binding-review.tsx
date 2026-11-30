@@ -1,8 +1,8 @@
 'use client';
 
-import Link from 'next/link';
 import { useState } from 'react';
 import { StatusBadge } from '@/components/ui/badge';
+import { Link } from '@/lib/navigation';
 import { isKnownExperimentStatus } from '@/lib/validation/experiments.schema';
 import type { MembershipReview } from '../hooks/use-binding-reads';
 import { runBindingLabel } from '../lib/binding-drafts';

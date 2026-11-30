@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Fails when a NEXT_PUBLIC_* name frontend/src reads is missing from the builder-stage ARGs
-# in docker/frontend/Dockerfile, PUBLISH_ENV_VARS in the Makefile, or .env.publish.example.
+# in docker/frontend/Dockerfile, PUBLISH_ENV_VARS in make/publish.mk, or .env.publish.example.
 # Next inlines these at compile time, so a name missing from any one of the three is compiled
 # in with the source default and nothing reports it (#491).
 
@@ -13,7 +13,7 @@ export LC_ALL=C
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 src_dir="$repo_root/frontend/src"
 dockerfile="$repo_root/docker/frontend/Dockerfile"
-makefile="$repo_root/Makefile"
+publish_mk="$repo_root/make/publish.mk"
 publish_env_example="$repo_root/.env.publish.example"
 
 # grep exit 1 is "no matches" and is inspected; exit 2 or worse is a broken scan and must
@@ -84,9 +84,9 @@ publish_recipe="$(awk '
   /^publish-images:/ { in_target = 1; next }
   in_target && /^[^[:space:]#]/ { exit }
   in_target
-' "$makefile")"
+' "$publish_mk")"
 if [ -z "$publish_recipe" ]; then
-  echo "check-next-public-args: no publish-images recipe found in ${makefile#"$repo_root"/}." >&2
+  echo "check-next-public-args: no publish-images recipe found in ${publish_mk#"$repo_root"/}." >&2
   echo "The target was renamed or removed; this check can no longer verify anything." >&2
   exit 1
 fi
@@ -100,9 +100,9 @@ publish_vars="$(awk '
     print line
     if (line !~ /\\$/) exit
   }
-' "$makefile")"
+' "$publish_mk")"
 if [ -z "$publish_vars" ]; then
-  echo "check-next-public-args: no PUBLISH_ENV_VARS assignment in ${makefile#"$repo_root"/}." >&2
+  echo "check-next-public-args: no PUBLISH_ENV_VARS assignment in ${publish_mk#"$repo_root"/}." >&2
   echo "The list was renamed or removed; this check can no longer verify anything." >&2
   exit 1
 fi
@@ -197,7 +197,7 @@ status=0
 fail_missing "$(comm -23 <(printf '%s\n' "$used") <(printf '%s\n' "$declared"))" \
   "declared as a builder-stage ARG in ${dockerfile#"$repo_root"/}" || status=1
 fail_missing "$(comm -23 <(printf '%s\n' "$used") <(printf '%s\n' "$published"))" \
-  "listed in PUBLISH_ENV_VARS in ${makefile#"$repo_root"/}" || status=1
+  "listed in PUBLISH_ENV_VARS in ${publish_mk#"$repo_root"/}" || status=1
 fail_missing "$(comm -23 <(printf '%s\n' "$used") <(printf '%s\n' "$supplied"))" \
   "given a value to copy in ${publish_env_example#"$repo_root"/}" || status=1
 if [ "$status" -ne 0 ]; then

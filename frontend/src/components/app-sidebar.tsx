@@ -19,8 +19,6 @@ import {
   IconUpload,
   IconUserPlus,
 } from '@tabler/icons-react';
-import Link from 'next/link';
-import { usePathname } from 'next/navigation';
 import type * as React from 'react';
 import { FermplotMark } from '@/components/brand/fermplot-mark';
 import { useKeyboardShortcuts } from '@/components/keyboard-shortcuts-provider';
@@ -40,6 +38,7 @@ import { usePendingAccessRequestCount } from '@/hooks/use-pending-access-request
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import type { ModalId } from '@/lib/keyboard-shortcuts';
 import { activeNavUrl } from '@/lib/nav-active';
+import { Link, usePathname } from '@/lib/navigation';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 interface NavSecondaryItem {

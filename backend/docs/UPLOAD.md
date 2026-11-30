@@ -50,6 +50,17 @@ permanently with that code as its `error_code`. The same ZIP with the same optio
 same run is a duplicate (`is_duplicate: true`); the same ZIP with different options is
 `409 source_interpretation_conflict`.
 
+`GET /api/source-files/{source_file_id}/ambr-channels` reads a staged station ZIP
+(`POST /api/source-files`) the way the upload plans it and writes nothing. It answers the
+`station` and one row per channel: each `CORE_CHANNELS` key in that order, present or not,
+then each other VariableKey a history member names. A row holds `variable_key`, the
+catalog's `name`, `units`, `role`, `mode` and `datatype` (null when the catalog has no
+single definition), `code`, the `ambr_channel_*` code an upload naming the channel is
+refused with (null when it imports), and `default`, true for the channels an upload
+without `channels` takes. A file that is not a station ZIP is refused `422` with the
+package and catalog codes the upload gives it, and a staged file the caller's workspace
+does not hold is the generic `404`. It needs the technician role.
+
 A `timeseries` upload with a `layout_profile` form field, a grammar 1 profile of at most
 512 KiB (`docs/contracts/layout-profiles.md`) whose `target` is `timeseries`, is read under
 that profile instead of the plain CSV parser; an `assay` upload with a `samples` profile
@@ -93,6 +104,19 @@ must name every result the report holds. The unit is the one the key states; no 
 scaled. A file the reader refuses fails the ingestion job permanently with a `report_*`,
 `value_not_numeric`, `timestamp_*` or plain CSV code naming the line
 (`docs/contracts/source-interpretation.md`, "Analyser report readers").
+
+`GET /api/source-files/{source_file_id}/assay-reader-keys?reader=cedex_bio_ht|vi_cell_xr|nucleoview`
+lists the keys a staged file holds that an upload with that reader must name in
+`analytes`, so a form can map them all before the job runs. It answers
+`{"schema_version": 1, "id", "reader", "keys": [{"key", "unit"}]}` in file order: for a
+Cedex Bio HT export, each distinct test code with the unit of its first row; for a Vi-CELL
+XR or NucleoView report, each result line with the unit the reader states for it, or `null`.
+It is a technician read of the active workspace with no write; a staged file the caller
+cannot see is the generic `404`, and a file over the preview's byte bound is
+`413 preview_bound_exceeded`. A file not in the reader's format is `422` with the
+reader's refusal and the row it names: `bio_ht_title_invalid`, `bio_ht_version_unsupported`
+or `bio_ht_field_count`, `report_format_unknown` or `report_line_invalid`, or
+`csv_parse_invalid` for text that is not UTF-8 or holds NUL.
 
 `POST /api/upload/file-kind` (multipart `file`, the first 64 KiB of a CSV is enough) answers
 `{"file_kind": "timeseries" | "assay" | null}`: the kind whose parser the header fits, or

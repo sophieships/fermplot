@@ -1,4 +1,4 @@
-import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
+import type { ExperimentDetail } from '@/lib/api/endpoints/experiments';
 
 export function experimentFixture(overrides: Partial<ExperimentDetail> = {}): ExperimentDetail {
   return {

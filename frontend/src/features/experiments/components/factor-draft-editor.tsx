@@ -3,8 +3,8 @@
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import type { DesignCatalogUnit } from '@/lib/api/endpoints/experiment-design';
 import { textareaClass } from '@/lib/textarea-class';
-import type { DesignCatalogUnit } from '@/lib/validation/experiment-design.schema';
 import type { FactorDraft } from '../lib/design-drafts';
 import { designSelectClass } from '../lib/design-utils';
 

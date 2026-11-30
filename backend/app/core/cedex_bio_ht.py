@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Annotated, ClassVar, Literal
 
 from pydantic import AfterValidator, Field, StringConstraints
 
 from app.core.assay_reader_options import MAX_ANALYTES, MetricCode, ReaderOptions, stored_options
-from app.core.assay_rows import AssayRead, ParsedAssayRow
+from app.core.assay_rows import AssayRead, ParsedAssayRow, ReaderKey
 from app.core.layout_profile.cells import CellRejected, read_result
 from app.core.layout_profile.container import NUL, decode, nul_refusal, split_lines
 from app.core.layout_profile.executor import MAX_RECORDS
@@ -226,6 +227,19 @@ def _check_width(cells: list[str], index: int, width: int) -> None:
         )
 
 
+def _result_rows(data: bytes) -> tuple[_Layout, Iterator[tuple[int, list[str]]]]:
+    lines = split_lines(decode(data, "utf-8"))
+    if any(NUL in line for line in lines):
+        refusal = nul_refusal(((i, line.split("\t")) for i, line in enumerate(lines)), ())
+        if refusal is not None:
+            raise refusal
+    layout = _layout(lines)
+    rows = (
+        (index, line.split("\t")) for index, line in enumerate(lines[1:], start=1) if line.strip()
+    )
+    return layout, rows
+
+
 class _Read:
     """One pass over the result rows of a file whose title row named its layout."""
 
@@ -415,17 +429,26 @@ class CedexBioHtReader:
                 first rule the file breaks.
         """
         options = stored_options(cls.options, interpretation)
-        lines = split_lines(decode(data, "utf-8"))
-        if any(NUL in line for line in lines):
-            refusal = nul_refusal(((i, line.split("\t")) for i, line in enumerate(lines)), ())
-            if refusal is not None:
-                raise refusal
-        layout = _layout(lines)
+        layout, rows = _result_rows(data)
         read = _Read(layout, options, interpretation.timezone, censored=cls.censored)
-        for index, line in enumerate(lines[1:], start=1):
-            if line.strip():
-                read.row(index, line.split("\t"))
+        for index, cells in rows:
+            read.row(index, cells)
         return AssayRead(columns=layout.fields, rows=read.rows)
+
+    @classmethod
+    def keys(cls, data: bytes) -> list[ReaderKey]:
+        """Return each test code the file holds, in file order, with the unit of its first row.
+
+        Raises:
+            LayoutRefusal: The file is not a Cedex Bio HT export this reader supports, or a
+                result row does not have its layout's fields.
+        """
+        layout, rows = _result_rows(data)
+        units: dict[str, str | None] = {}
+        for index, cells in rows:
+            _check_width(cells, index, len(layout.fields))
+            units.setdefault(cells[layout.test].strip(), cells[layout.unit].strip() or None)
+        return [ReaderKey(key, unit) for key, unit in units.items()]
 
 
 class CedexBioHtV1Reader(CedexBioHtReader):

@@ -1,25 +1,25 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { useSelectedMetrics } from '@/hooks/use-metric-search';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
+import type { DesignCatalogUnit } from '@/lib/api/endpoints/experiment-design';
 import {
   experimentResponsesAPI,
   type ResponseDefinition,
   type ResponsePage,
 } from '@/lib/api/endpoints/experiment-responses';
+import type { Experiment } from '@/lib/api/endpoints/experiments';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { countLabel } from '@/lib/count-label';
 import { METHOD_LABELS } from '@/lib/response-method-labels';
-import type { DesignCatalogUnit } from '@/lib/validation/experiment-design.schema';
 import {
   AnalysisScaleSchema,
   type ResponseBatch,
   ResponseObjectiveSchema,
   ScientificSpecV1Schema,
 } from '@/lib/validation/experiment-responses.schema';
-import type { Experiment } from '@/lib/validation/experiments.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useDesignCatalog } from '../hooks/use-design-pages';
 import { useResponseDefinitions } from '../hooks/use-response-definitions';
@@ -230,13 +230,6 @@ function ResponsesPanel({
     void metrics.refetch();
   }, [catalog, metrics, query]);
   const denied = isAccessRefusal(query.error) || isAccessRefusal(activeQuery.error);
-  const reset = command.reset;
-  useEffect(() => {
-    if (denied) {
-      onDenied();
-      reset();
-    }
-  }, [denied, onDenied, reset]);
   const snapshot = query.data;
   const activeRows = activeQuery.data?.data.responses ?? [];
   const activeCount = activeQuery.data?.data.total;
@@ -282,7 +275,16 @@ function ResponsesPanel({
     setEditing(false);
     if (!command.pending) setDrafts(null);
   }
-  if (denied) return <DesignUnavailable />;
+  if (denied) {
+    return (
+      <DesignUnavailable
+        onDenied={() => {
+          onDenied();
+          command.reset();
+        }}
+      />
+    );
+  }
   return (
     <section aria-label="Responses" className="min-w-0 space-y-4">
       <h2 className="text-base font-medium">Responses</h2>

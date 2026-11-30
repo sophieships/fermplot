@@ -83,6 +83,13 @@ export function DataTab({
   const [selection, setSelection] = useState<Omit<RunDataSelection, 'rev'>>({});
   const [showInvalidated, setShowInvalidated] = useState(false);
   const [visibleWindow, setVisibleWindow] = useState<ChartWindow | null>(null);
+  const [previousRunId, setPreviousRunId] = useState(runId);
+  if (previousRunId !== runId) {
+    setPreviousRunId(runId);
+    setSelection({});
+    setShowInvalidated(false);
+    setVisibleWindow(null);
+  }
   // Derived, not stored in `selection`: an effect that writes it back leaves the first
   // render after a toggle holding the previous quality, which reads the wrong cache entry.
   const read = useMemo(
@@ -112,12 +119,6 @@ export function DataTab({
   const plot = useRunPlotParams(runId);
   const [exportError, setExportError] = useState<string | null>(null);
   const [tableSlot, setTableSlot] = useState<number | null>(null);
-
-  useEffect(() => {
-    setSelection({});
-    setShowInvalidated(false);
-    setVisibleWindow(null);
-  }, [runId]);
 
   const metrics = useMemo(() => {
     // A metric with no good or suspect point is absent from every default read, so the

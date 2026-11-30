@@ -11,7 +11,8 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
-import { type ExperimentDetail, isExperimentEditable } from '@/lib/validation/experiments.schema';
+import type { ExperimentDetail } from '@/lib/api/endpoints/experiments';
+import { isExperimentEditable } from '@/lib/validation/experiments.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { type EditorRecovery, ExperimentMetadataForm } from './experiment-metadata-form';
 

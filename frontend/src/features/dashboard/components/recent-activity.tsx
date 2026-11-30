@@ -1,7 +1,6 @@
 'use client';
 
 import { IconActivity, IconChartLine, IconRoute2 } from '@tabler/icons-react';
-import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -10,6 +9,7 @@ import type { ActivityEvent } from '@/lib/api/endpoints/activity';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatCount } from '@/lib/format-number';
 import { formatZonelessTimestamp, localZoneName } from '@/lib/format-timestamp';
+import { Link } from '@/lib/navigation';
 import { humanizeCode } from '@/lib/status';
 
 const KIND_ICONS = {

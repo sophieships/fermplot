@@ -1,13 +1,11 @@
 import { z } from 'zod';
+import type { Condition, Factor, PlannedUnit } from '@/lib/api/endpoints/experiment-design';
 import {
-  type Condition,
   type ConditionBatch,
   ConditionBatchSchema,
   type ConditionKind,
-  type Factor,
   type FactorBatch,
   FactorBatchSchema,
-  type PlannedUnit,
   type UnitBatch,
   UnitBatchSchema,
 } from '@/lib/validation/experiment-design.schema';

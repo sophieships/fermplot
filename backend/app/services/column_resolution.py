@@ -37,6 +37,7 @@ class ColumnResolution:
         unit_id: The unit the channel's symbol names, or the metric's default unit when
             the source gave none.
         unit_state: How the unit was settled.
+        unit_origin: What supplied the unit.
         ignore_reason: Why a channel rule ignores the channel, which then binds nothing.
     """
 
@@ -46,6 +47,7 @@ class ColumnResolution:
     candidates: list[str] | None
     unit_id: UUID | None
     unit_state: UnitResolutionState
+    unit_origin: str | None
     ignore_reason: ChannelIgnoreReason | None = None
 
 
@@ -77,6 +79,7 @@ def resolve_column(
     resolution = units.resolve_stated(unit_symbol)
     unit_state = resolution.state
     unit_id = resolution.unit.id if resolution.unit is not None else None
+    unit_origin = "header" if resolution.unit is not None else None
     # A default is adopted only when the header supplied no unit at all; an
     # unresolved symbol never inherits one (#634).
     if (
@@ -86,6 +89,7 @@ def resolve_column(
     ):
         unit_id = metric.default_unit_id
         unit_state = UnitResolutionState.ABSENT_DEFAULT
+        unit_origin = "metric_default"
     return ColumnResolution(
         metric=metric,
         method=_METHODS.get(status, "fallback"),
@@ -93,4 +97,5 @@ def resolve_column(
         candidates=candidates or None,
         unit_id=unit_id,
         unit_state=unit_state,
+        unit_origin=unit_origin,
     )

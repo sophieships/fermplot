@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -9,6 +8,7 @@ import { ExperimentStatusBadge } from '@/features/experiments/components/experim
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatCount } from '@/lib/format-number';
 import { formatDate } from '@/lib/format-timestamp';
+import { Link } from '@/lib/navigation';
 
 function runCount(count: number): string {
   return count === 1 ? '1 run' : `${formatCount(count)} runs`;

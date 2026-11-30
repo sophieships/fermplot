@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   Table,
@@ -10,6 +9,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { Link } from '@/lib/navigation';
 import { humanizeCode } from '@/lib/status';
 import type { LayoutSplit } from '../hooks/use-layout-split';
 import { IngestionStatus } from './ingestion-status';

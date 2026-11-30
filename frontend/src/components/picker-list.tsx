@@ -60,9 +60,7 @@ export function PickerList({
   }, [items, query, serverMatched]);
 
   // A shrinking list must not leave the highlight past its end, where Enter selects nothing.
-  useEffect(() => {
-    setActiveIndex((index) => (index < matches.length ? index : 0));
-  }, [matches.length]);
+  if (activeIndex !== 0 && activeIndex >= matches.length) setActiveIndex(0);
 
   useEffect(() => {
     listRef.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: 'nearest' });

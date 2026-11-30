@@ -4,8 +4,8 @@ import {
   levelKey,
   levelOrder,
 } from '@/features/experiments/lib/summary-plot-option';
+import type { Condition } from '@/lib/api/endpoints/experiment-design';
 import type { SummaryPlotCondition } from '@/lib/api/endpoints/study-results';
-import type { Condition } from '@/lib/validation/experiment-design.schema';
 import type { RunCondition } from './run-color-slots';
 
 export interface RunUnitAssignments {

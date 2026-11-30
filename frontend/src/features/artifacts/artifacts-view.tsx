@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { OptionSelect, type SelectOption } from '@/components/option-select';
 import { PageContainer } from '@/components/page-container';
@@ -20,6 +19,7 @@ import {
 import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
 import type { ArtifactRead, ArtifactState, DataState } from '@/lib/api/endpoints/artifacts';
 import { formatDate, timestampTitle } from '@/lib/format-timestamp';
+import { Link } from '@/lib/navigation';
 import type { ArtifactKindName } from '@/lib/validation/artifacts.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { ArtifactAuthoring } from './components/artifact-authoring';

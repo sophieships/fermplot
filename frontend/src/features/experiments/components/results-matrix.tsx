@@ -1,7 +1,7 @@
 'use client';
 
 import { IconDots } from '@tabler/icons-react';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -12,6 +12,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Label } from '@/components/ui/label';
+import type { ReferenceRun } from '@/lib/api/endpoints/experiment-actions';
 import type { ResponseDefinition } from '@/lib/api/endpoints/experiment-responses';
 import type {
   PreparedCell,
@@ -30,7 +31,6 @@ import {
   SAMPLE_ROLE_LABELS,
 } from '@/lib/results-display';
 import { processStatusMeta } from '@/lib/status';
-import type { ReferenceRun } from '@/lib/validation/experiment-actions.schema';
 import type { MatrixSort, MatrixValueFilter } from '@/lib/validation/prepared-study.schema';
 import {
   MATRIX_MAX_COLUMNS,
@@ -239,21 +239,19 @@ export function MatrixControls({
   onChange: (next: Partial<MatrixSelection>) => void;
 }) {
   const sourceKey = `${selection.conditionKind}:${selection.referenceRunIds.join(',')}`;
-  const [catalogue, setCatalogue] = useState<{ key: string; columns: PreparedFactorColumn[] }>({
+  const factorColumns = study?.factor_columns;
+  const [catalogue, setCatalogue] = useState({
     key: sourceKey,
-    columns: study?.factor_columns ?? [],
+    columns: factorColumns,
   });
-  useEffect(() => {
-    if (study?.selection.condition_kind !== selection.conditionKind) return;
-    setCatalogue((current) => ({
-      key: sourceKey,
-      columns:
-        selection.factorVersionIds === null || current.key !== sourceKey
-          ? (study?.factor_columns ?? [])
-          : current.columns,
-    }));
-  }, [study, sourceKey, selection.conditionKind, selection.factorVersionIds]);
-  const columns = catalogue.key === sourceKey ? catalogue.columns : [];
+  if (
+    study?.selection.condition_kind === selection.conditionKind &&
+    (catalogue.key !== sourceKey ||
+      (selection.factorVersionIds === null && catalogue.columns !== factorColumns))
+  ) {
+    setCatalogue({ key: sourceKey, columns: factorColumns });
+  }
+  const columns = (catalogue.key === sourceKey ? catalogue.columns : undefined) ?? [];
   const chosen =
     selection.factorVersionIds ??
     (study?.factor_columns ?? []).map((column) => column.factor_version_id);

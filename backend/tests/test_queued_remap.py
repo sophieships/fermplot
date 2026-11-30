@@ -17,14 +17,26 @@ from app.models.domain import (
     CurationAction,
     IngestionJob,
     Measurement,
+    MeasurementChannel,
     MeasurementType,
     MetricMapping,
     Run,
+    Unit,
+    UnitAlias,
 )
+from app.services import audit_snapshots, metric_mapping_commands
 from app.services.curation_errors import RemapMetricError
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.workers.ingestion import IngestionWorker
-from tests.unit_resolution_support import create_run, ingest, keyed, prepare_ingest_env
+from tests.unit_resolution_support import (
+    create_run,
+    curated_codes,
+    ingest,
+    keyed,
+    mapping_for,
+    normalized_rows,
+    prepare_ingest_env,
+)
 
 pytestmark = [pytest.mark.integration, pytest.mark.core]
 
@@ -32,14 +44,20 @@ REMAP = {"column_name": "pH", "measurement_type_code": "temperature", "reason": 
 
 
 @pytest.fixture
-def remap_env(requires_postgres, client, monkeypatch, tmp_path):
+def remap_env(requires_postgres, client, monkeypatch, tmp_path, request):
     api_key = prepare_ingest_env(monkeypatch, tmp_path)
+    glucose_unit = getattr(request, "param", "g/L")
+    if glucose_unit != "g/L":
+        with SessionLocal() as db:
+            unit = db.query(Unit).filter_by(symbol="g/L").one()
+            db.add(UnitAlias(alias=glucose_unit, unit_id=unit.id))
+            db.commit()
     run_id = create_run("Queued remap")
     detail = ingest(
         client,
         api_key,
         "queued-remap.csv",
-        "Time (h),Glucose (g/L),pH\n0,13.0,7.0\n2,15.0,6.8\n",
+        f"Time (h),Glucose ({glucose_unit}),pH\n0,13.0,7.0\n2,15.0,6.8\n",
         run_id,
     )
     source_id = detail["data_source_id"]
@@ -104,8 +122,21 @@ def _accepted(response) -> UUID:
     return UUID(body["result"]["id"])
 
 
-def _applied_remap(env) -> dict:
-    response = env.client.post(env.remap_path, json=REMAP, headers=keyed(env.headers))
+def _applied_remap(env, **changes) -> dict:
+    response = env.client.post(
+        env.remap_path, json={**REMAP, **changes}, headers=keyed(env.headers)
+    )
+    _accepted(response)
+    _run_worker()
+    return _job(env, response)
+
+
+def _reverse_remap(env, action_id) -> dict:
+    response = env.client.post(
+        f"/api/curation/actions/{action_id}/reverse",
+        json={"reason": "Restore the prior mapping"},
+        headers=keyed(env.headers),
+    )
     _accepted(response)
     _run_worker()
     return _job(env, response)
@@ -154,6 +185,111 @@ def test_a_remap_and_its_reversal_change_nothing_until_the_worker_applies_each_o
         assert reversal.actor == remap_job["actor"]
         remap = db.get(CurationAction, UUID(remap_job["curation_action_id"]))
         assert remap.reversed_by_action_id == reversal.id
+
+
+@pytest.mark.parametrize("remap_env", ["gram per liter"], indirect=True)
+def test_reversing_a_legacy_remap_returns_a_deleted_header_alias_to_review(remap_env):
+    env = remap_env
+    column = "Glucose (gram per liter)"
+    mapping = mapping_for(env.run_id, column)
+    assert mapping.unit_origin == "header"
+    response = env.client.patch(
+        f"/api/metric-mappings/{mapping.id}", json={"confirm": True}, headers=keyed(env.headers)
+    )
+    assert response.status_code == 200, response.text
+    remap = _applied_remap(
+        env, column_name=column, measurement_type_code="glucose", unit_symbol="g/L"
+    )
+    assert remap["status"] == "completed", remap
+    action_id = UUID(remap["curation_action_id"])
+    with SessionLocal() as db:
+        action = db.get(CurationAction, action_id)
+        before = dict(action.before_state["mapping"])
+        del before["unit_origin"]
+        action.before_state = {**action.before_state, "mapping": before}
+        db.query(UnitAlias).filter_by(alias="gram per liter").delete()
+        db.commit()
+
+    job = _reverse_remap(env, action_id)
+    assert job["status"] == "completed", job
+    mapping = mapping_for(env.run_id, column)
+    assert (mapping.unit_id, mapping.unit_resolution, mapping.unit_origin) == (
+        None,
+        "explicit_unresolved",
+        None,
+    )
+    assert "glucose" not in curated_codes(env.run_id)
+
+
+@pytest.mark.parametrize(
+    ("selection", "reversals", "has_unit_resolution"),
+    [
+        ("patch", 1, True),
+        ("remap", 1, True),
+        ("patch", 2, True),
+        ("remap", 2, False),
+    ],
+)
+def test_a_legacy_reversal_restores_the_audited_operator_unit(
+    remap_env, monkeypatch, selection, reversals, has_unit_resolution
+):
+    env = remap_env
+    column = "Glucose (g/L)"
+    snapshot = audit_snapshots.mapping_snapshot
+
+    def legacy_snapshot(*args, **kwargs):
+        state = snapshot(*args, **kwargs)
+        del state["unit_origin"]
+        if not has_unit_resolution:
+            del state["unit_resolution"]
+        return state
+
+    with monkeypatch.context() as legacy:
+        legacy.setattr(audit_snapshots, "mapping_snapshot", legacy_snapshot)
+        legacy.setattr(metric_mapping_commands, "mapping_snapshot", legacy_snapshot)
+        if selection == "patch":
+            response = env.client.patch(
+                f"/api/metric-mappings/{mapping_for(env.run_id, column).id}",
+                json={"unit_symbol": "mg/L", "confirm": True},
+                headers=keyed(env.headers),
+            )
+            assert response.status_code == 200, response.text
+        else:
+            selected = _applied_remap(
+                env, column_name=column, measurement_type_code="glucose", unit_symbol="mg/L"
+            )
+            assert selected["status"] == "completed", selected
+    if selection == "patch":
+        response = env.client.post(
+            f"/api/ingestions/{env.source_id}/reprocess", headers=keyed(env.headers)
+        )
+        assert response.status_code == 202, response.text
+        _run_worker()
+
+    monkeypatch.setattr(audit_snapshots, "mapping_snapshot", legacy_snapshot)
+    for _ in range(reversals):
+        remap = _applied_remap(
+            env, column_name=column, measurement_type_code="glucose", unit_symbol="g/L"
+        )
+        assert remap["status"] == "completed", remap
+        assert [row.value_numeric for row in normalized_rows(env.run_id, column)] == [13.0, 15.0]
+        with SessionLocal() as db:
+            channels = db.query(MeasurementChannel).filter_by(
+                data_source_id=env.source_id, column_name=column
+            )
+            assert {str(row.ingestion_job_id) for row in channels} == {remap["id"]}
+        assert _reverse_remap(env, remap["curation_action_id"])["status"] == "completed"
+
+    mapping = mapping_for(env.run_id, column)
+    assert (mapping.unit_resolution, mapping.unit_origin) == ("resolved", "mapping")
+    with SessionLocal() as db:
+        assert db.get(Unit, mapping.unit_id).symbol == "mg/L"
+    rows = normalized_rows(env.run_id, column)
+    assert [row.value_numeric for row in rows] == [0.013, 0.015]
+    assert [row.norm_metadata["scientific_unit_evidence"]["unit_origin"] for row in rows] == [
+        "mapping",
+        "mapping",
+    ]
 
 
 _NAME_MAPPINGS = text(

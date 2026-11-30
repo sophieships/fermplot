@@ -72,7 +72,7 @@ const eslintConfig = [
   {
     rules: {
       'react-hooks/refs': 'off', // Chart callbacks and workspace recovery need separate lifecycle changes.
-      'react-hooks/set-state-in-effect': 'off', // Form resets and hydration need separate render and interaction checks.
+      'react-hooks/set-state-in-effect': 'error',
       'react-hooks/immutability': 'off', // Polling cadence and request refs need separate cancellation checks.
       'array-callback-return': 'error',
       'no-empty-character-class': 'error',
@@ -108,6 +108,24 @@ const eslintConfig = [
     files: ['src/lib/api/**/*.{js,jsx,ts,tsx}'],
     ignores: ['**/*.test.*', '**/__tests__/**'],
     rules: { 'fermplot/no-handwritten-response-schema': 'error' },
+  },
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/app/**', 'src/lib/navigation.tsx', 'src/proxy.ts', 'src/__tests__/proxy.test.ts'],
+    rules: {
+      // The base no-restricted-imports below holds the feature boundary; a second one would replace it.
+      '@typescript-eslint/no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['next', 'next/*'],
+              message: "Import Link, dynamic and the router hooks from '@/lib/navigation' (#2684).",
+            },
+          ],
+        },
+      ],
+    },
   },
   keyFactoryRule('runs', 'runKeys'),
   keyFactoryRule('reports', 'reportKeys'),
