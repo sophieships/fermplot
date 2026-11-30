@@ -127,6 +127,7 @@ describe('Descriptive study summary', () => {
     expect(block).toHaveTextContent('Treatment');
     expect(block).toHaveTextContent('Control');
     expect(within(block).getAllByText('Median').length).toBe(3);
+    expect(within(block).getAllByText('Mean of runs').length).toBe(3);
   });
 
   it('marks equal dense ranks as tied', async () => {

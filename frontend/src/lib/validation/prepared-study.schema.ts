@@ -333,7 +333,9 @@ const PreparedUnitSchema = z.object({
   design_role: DesignRoleSchema,
   block_label: z.string().nullable(),
   replicate_group: z.string().nullable(),
-  replicate_kind: ReplicateKindSchema,
+  replicate_kind: ReplicateKindSchema
+    .or(z.literal('biological').transform(() => 'independent' as const))
+    .or(z.literal('technical').transform(() => 'grouped' as const)),
   placement: z.string().nullable(),
   conditions: z.array(PreparedConditionSchema),
 });

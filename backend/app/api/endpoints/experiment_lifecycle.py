@@ -1,11 +1,9 @@
 """Scoped lifecycle commands and immutable completion milestone discovery."""
 
-import json
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from sqlalchemy.orm import Session, load_only
-from pydantic import TypeAdapter
 
 from app.api.command_routes import batch_validation_route
 from app.api.experiment_commands import experiment_command_response, experiment_read_headers
@@ -24,13 +22,13 @@ from app.db.database import get_db, get_scientific_db
 from app.models.domain import ExperimentCompletionScalarPin, ExperimentCompletionSnapshot
 from app.schemas.auth import Principal
 from app.schemas.experiment_lifecycle import (
-    CompletionResponseManifest,
     CompletionScalarPinPage,
     CompletionScalarPinRead,
     CompletionSnapshotDetail,
     CompletionSnapshotList,
     CompletionSnapshotRead,
     ExperimentTransition,
+    read_completion_manifest,
 )
 from app.schemas.experiments import CommandReceiptRead
 from app.services.command_receipts import CommandRequest
@@ -201,9 +199,7 @@ def get_completion_snapshot(
     return CompletionSnapshotDetail(
         **_snapshot_read(row).model_dump(),
         context=row.context_snapshot,
-        response_manifest=TypeAdapter(CompletionResponseManifest).validate_json(
-            json.dumps(row.response_manifest)
-        ),
+        response_manifest=read_completion_manifest(row.response_manifest),
         scalar_pins=CompletionScalarPinPage(
             pins=[CompletionScalarPinRead.model_validate(pin) for pin in pin_rows],
             total=pin_total, limit=pin_limit, offset=pin_offset,

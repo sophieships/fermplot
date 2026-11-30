@@ -212,15 +212,7 @@ Decision: ADR-0002.
 
 ## Platform writes have their own runner
 
-Platform data belongs to no workspace, so the workspace runner cannot serve its writes: it
-has no workspace to lock or to own the receipt. A second, smaller runner does the same work
-without a receipt. It checks live platform admin
-authority, runs the handler, which stages the change and one audit row, and commits.
-
-Credential writes, such as sign-in and password reset, run on a third runner with the
-same bounded transaction and no authority check, receipt or idempotency key.
-
-Decision: ADR-0003.
+See [platform and credential writes](agents/write-path.md#platform-and-credential-writes).
 
 ## Observations live in three layers
 

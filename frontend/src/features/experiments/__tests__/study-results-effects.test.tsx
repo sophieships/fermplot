@@ -93,10 +93,29 @@ describe('Study effects', () => {
 
     expect(panel).toHaveTextContent('Raw scale');
     expect(panel).toHaveTextContent('Runs not in the model: 1 blank, 3 validation');
-    expect(panel).toHaveTextContent('Residual standard deviation 0.2345 on 11 df · 16 units used');
+    expect(panel).toHaveTextContent('Residual standard deviation 0.2345 on 11 df · 16 independent values from 16 runs used');
     expect(panel).toHaveTextContent('Left out for no value: Flask 17');
     expect(panel).toHaveTextContent('Largest standardized residual: Flask 15 (-1.8)');
     expect(screen.getByRole('tabpanel')).not.toHaveTextContent(/significan/i);
+  });
+
+  it.each([
+    [2, '15 independent values from 16 runs used'],
+    [1, '15 independent values from 15 runs used'],
+  ])('counts runs used when a grouped unit has %i contributing values', async (valueCount, expected) => {
+    const effects = read();
+    const responses = effects.responses.map((response) => {
+      if (response.outcome !== 'fitted' || response.fit.scale !== 'raw') return response;
+      const [first, second, ...rest] = response.fit.units;
+      const grouped = {
+        ...first,
+        run_ids: [...first.run_ids, ...second.run_ids],
+        value_count: valueCount,
+      };
+      return { ...response, fit: { ...response.fit, units: [grouped, ...rest] } };
+    });
+    const panel = await openEffects({ ...effects, responses });
+    expect(panel).toHaveTextContent(expected);
   });
 
   it('shows log-scale effects as ratios', async () => {
@@ -126,7 +145,7 @@ describe('Study effects', () => {
     );
     await openEffects({ ...effects, responses });
     expect(screen.getByRole('region', { name: 'Effects of Acetate' })).toHaveTextContent(
-      'Flask 9 does not say whether its replicates are biological or technical. In Experiment design, Units, set its Replicate kind to Biological, or to Technical with a Replicate group.'
+      'Run Flask 9 has no replicate kind, or is Grouped with no replicate group. In Experiment design, Units, set the Replicate kind of its unit to Independent, or to Grouped with a Replicate group.'
     );
   });
 
