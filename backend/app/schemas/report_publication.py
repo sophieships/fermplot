@@ -14,6 +14,7 @@ from uuid import UUID
 from pydantic import Field, model_validator
 
 from app.core.digests import ARTIFACT_V1, canonical_bytes, canonical_digest, payload_digest
+from app.core.payload_limits import ArtifactKindName
 from app.models.domain import (
     REPORT_CHART_PANEL_LIMIT,
     REPORT_ITEM_LIMIT,
@@ -22,7 +23,6 @@ from app.models.domain import (
 from app.schemas.artifacts import (
     TITLE_MAX,
     ArtifactAttribution,
-    ArtifactKindName,
     ArtifactPayload,
     KpiPayload,
     ResponseTablePayload,
@@ -38,7 +38,7 @@ CAPTION_MAX = 500
 ITEM_KEY_PATTERN = r"^[A-Za-z0-9_-]{1,64}$"
 
 AcknowledgementSubject = Literal["narrative", "sources_and_quality", "warnings", "pins"]
-REQUIRED_ACKNOWLEDGEMENTS: frozenset[str] = frozenset(
+REQUIRED_ACKNOWLEDGEMENTS: frozenset[AcknowledgementSubject] = frozenset(
     {"narrative", "sources_and_quality", "warnings", "pins"}
 )
 

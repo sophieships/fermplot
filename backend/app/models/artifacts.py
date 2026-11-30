@@ -20,7 +20,7 @@ from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import text
 
-from app.core.payload_limits import ARTIFACT_SPEC_BYTES
+from app.core.payload_limits import ARTIFACT_SPEC_BYTES, ArtifactKindName
 from app.core.payload_limits import SCIENTIFIC_PAYLOAD_BYTES as ARTIFACT_PAYLOAD_BYTES
 from app.models.base import Base
 from app.models.core import vocabulary_check
@@ -215,7 +215,7 @@ class Artifact(Base):
     workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
     )
-    kind: Mapped[str] = mapped_column(String(24), nullable=False)
+    kind: Mapped[ArtifactKindName] = mapped_column(String(24), nullable=False)
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     state: Mapped[str] = mapped_column(String(10), nullable=False, server_default=text("'active'"))
     record_revision: Mapped[int] = mapped_column(

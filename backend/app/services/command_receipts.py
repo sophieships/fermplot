@@ -304,7 +304,7 @@ def replay_command(
     minimum_role: str,
     capability: CapabilityName | None,
     request: CommandRequest,
-    check_visibility: Callable[[], None] = lambda: None,
+    check_visibility: Callable[[], object] = lambda: None,
 ) -> CommandOutcome | None:
     """Return an already-committed outcome for this scoped key, before any preparation.
 
@@ -350,7 +350,7 @@ def replay_retry(
     operation: str,
     idempotency_key: str,
     request: Callable[[], CommandRequest],
-    check_visibility: Callable[[], None] = lambda: None,
+    check_visibility: Callable[[], object] = lambda: None,
 ) -> CommandOutcome | None:
     """Return the committed outcome of a retry before a preparation its request depends on.
 
@@ -432,7 +432,7 @@ def _execute_command(
     capability: CapabilityName | None,
     request: CommandRequest,
     handler: Callable[[CommandContext], CommandResult],
-    check_visibility: Callable[[], None],
+    check_visibility: Callable[[], object],
 ) -> CommandOutcome:
     """Run ``handler`` exactly once per scoped key and commit it with its receipt.
 

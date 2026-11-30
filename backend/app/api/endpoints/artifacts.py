@@ -25,6 +25,7 @@ from app.core.commands import (
     require_idempotency_key,
 )
 from app.core.delegated_credentials import assert_inline_preparation
+from app.core.payload_limits import ArtifactKindName
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
 from app.kernel.wire import NO_STORE, versioned_etag
@@ -33,7 +34,6 @@ from app.schemas.artifacts import (
     ARTIFACT_PAGE_MAX,
     ArtifactCreate,
     ArtifactDetail,
-    ArtifactKindName,
     ArtifactKindRead,
     ArtifactKindsRead,
     ArtifactMaterializationRead,
@@ -392,7 +392,7 @@ def post_artifact_refresh(
     artifact = _editable(db, active_workspace(actor).id, artifact_id)
     if artifact.head_version_id is None:
         raise HTTPException(409, detail={"code": "artifact_has_no_definition"})
-    version = db.get(ArtifactVersion, artifact.head_version_id)
+    version = db.get_one(ArtifactVersion, artifact.head_version_id)
     spec = _spec_of(version)
     _assert_preparation_admitted(actor, spec, body.preparation)
     command = CommandRequest(

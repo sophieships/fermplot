@@ -6,19 +6,21 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
-from app.core.board_limits import BOARD_ITEM_LIMIT
+from app.core.board_limits import (
+    BOARD_ITEM_LIMIT,
+    BoardItemBinding,
+    BoardItemOrigin,
+    BoardMode,
+    BoardState,
+)
+from app.core.payload_limits import ArtifactKindName
 from app.schemas.artifacts import (
     TITLE_MAX,
     ArtifactAttribution,
     ArtifactFreshness,
-    ArtifactKindName,
 )
 from app.schemas.common import Closed, CommandReceiptRead, Digest, ResponseModel, Revision
 
-BoardMode = Literal["grid", "document"]
-BoardState = Literal["active", "archived"]
-BoardItemBinding = Literal["current", "pinned"]
-BoardItemOrigin = Literal["manual", "template", "detached"]
 CitationState = Literal["current", "older"]
 BOARD_PAGE_MAX = 100
 CAPTION_MAX = 500
