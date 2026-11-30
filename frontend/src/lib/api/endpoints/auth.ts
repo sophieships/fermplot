@@ -1,114 +1,102 @@
+import { z } from 'zod';
 import {
   type AcceptInviteRequest,
   AcceptInviteRequestSchema,
-  type DemoAvailability,
-  DemoAvailabilitySchema,
   type ForgotPassword,
-  ForgotPasswordResponseSchema,
   ForgotPasswordSchema,
-  type InvitePreview,
-  InvitePreviewSchema,
   type LoginRequest,
   LoginRequestSchema,
-  type PasswordResetPreview,
-  PasswordResetPreviewSchema,
   type PasswordResetRequest,
   PasswordResetRequestSchema,
-  type Principal,
-  PrincipalSchema,
   type RequestAccess,
-  RequestAccessResponseSchema,
   RequestAccessSchema,
 } from '@/lib/validation/auth.schema';
-import { apiClient } from '../client';
-import { ValidationError } from '../errors';
+import { UuidSchema } from '@/lib/validation/common.schema';
 import type { components } from '../generated/openapi';
+import { openapiRequest } from '../openapi-client';
+import { parseRequest } from '../parse-request';
 import type { RequestConfig } from '../types';
 
-function parseRequest<T>(schema: { parse: (value: unknown) => T }, data: unknown): T {
-  try {
-    return schema.parse(data);
-  } catch (error) {
-    throw new ValidationError('Request validation failed', error);
-  }
-}
+export type Principal = components['schemas']['Principal'];
+export type WorkspaceAccess = components['schemas']['WorkspaceAccess'];
+
+const ActiveWorkspaceIdSchema = z.looseObject({
+  active_workspace: z.looseObject({ id: UuidSchema }).nullable(),
+});
 
 // `workspaceId: null`: a sign-in or refresh must not carry a stale `X-Workspace-ID`.
 const noWorkspace = { workspaceId: null } as const;
+const principalConfig = { ...noWorkspace, schema: ActiveWorkspaceIdSchema };
 
 export const authAPI = {
-  mode: () => apiClient.get<components['schemas']['AuthModeResponse']>('/auth/mode', noWorkspace),
+  mode: () => openapiRequest('get', '/api/auth/mode', {}, noWorkspace),
 
   me: (workspaceId: string | null = null, config: RequestConfig = {}) =>
-    apiClient.get<Principal>('/auth/me', {
-      ...config,
-      workspaceId,
-      schema: PrincipalSchema,
-    }),
-
-  login: (credentials: LoginRequest) =>
-    apiClient.post<Principal>('/auth/login', parseRequest(LoginRequestSchema, credentials), {
-      ...noWorkspace,
-      schema: PrincipalSchema,
-    }),
-
-  demoAvailability: () =>
-    apiClient.get<DemoAvailability>('/auth/demo', {
-      ...noWorkspace,
-      schema: DemoAvailabilitySchema,
-    }),
-
-  startDemo: () =>
-    apiClient.post<Principal>('/auth/demo', undefined, {
-      ...noWorkspace,
-      schema: PrincipalSchema,
-    }),
-
-  logout: () => apiClient.post<null>('/auth/logout', undefined, noWorkspace),
-
-  requestAccess: (data: RequestAccess) =>
-    apiClient.post('/auth/request-access', parseRequest(RequestAccessSchema, data), {
-      ...noWorkspace,
-      schema: RequestAccessResponseSchema,
-    }),
-
-  invitePreview: (token: string) =>
-    apiClient.get<InvitePreview>('/auth/invite', {
-      ...noWorkspace,
-      params: { token },
-      schema: InvitePreviewSchema,
-    }),
-
-  acceptInvite: (data: AcceptInviteRequest) =>
-    apiClient.post<Principal>(
-      '/auth/accept-invite',
-      parseRequest(AcceptInviteRequestSchema, data),
+    openapiRequest(
+      'get',
+      '/api/auth/me',
+      {},
       {
-        ...noWorkspace,
-        schema: PrincipalSchema,
+        ...config,
+        workspaceId,
+        schema: ActiveWorkspaceIdSchema,
       }
     ),
 
+  login: (credentials: LoginRequest) =>
+    openapiRequest(
+      'post',
+      '/api/auth/login',
+      { body: parseRequest(LoginRequestSchema, credentials) },
+      principalConfig
+    ),
+
+  demoAvailability: () => openapiRequest('get', '/api/auth/demo', {}, noWorkspace),
+
+  startDemo: () => openapiRequest('post', '/api/auth/demo', {}, principalConfig),
+
+  logout: (): Promise<null> => openapiRequest('post', '/api/auth/logout', {}, noWorkspace),
+
+  requestAccess: (data: RequestAccess) =>
+    openapiRequest(
+      'post',
+      '/api/auth/request-access',
+      { body: parseRequest(RequestAccessSchema, data) },
+      noWorkspace
+    ),
+
+  invitePreview: (token: string) =>
+    openapiRequest('get', '/api/auth/invite', { params: { query: { token } } }, noWorkspace),
+
+  acceptInvite: (data: AcceptInviteRequest) =>
+    openapiRequest(
+      'post',
+      '/api/auth/accept-invite',
+      { body: parseRequest(AcceptInviteRequestSchema, data) },
+      principalConfig
+    ),
+
   forgotPassword: (data: ForgotPassword) =>
-    apiClient.post('/auth/forgot-password', parseRequest(ForgotPasswordSchema, data), {
-      ...noWorkspace,
-      schema: ForgotPasswordResponseSchema,
-    }),
+    openapiRequest(
+      'post',
+      '/api/auth/forgot-password',
+      { body: parseRequest(ForgotPasswordSchema, data) },
+      noWorkspace
+    ),
 
   passwordResetPreview: (token: string) =>
-    apiClient.get<PasswordResetPreview>('/auth/password-reset', {
-      ...noWorkspace,
-      params: { token },
-      schema: PasswordResetPreviewSchema,
-    }),
+    openapiRequest(
+      'get',
+      '/api/auth/password-reset',
+      { params: { query: { token } } },
+      noWorkspace
+    ),
 
   resetPassword: (data: PasswordResetRequest) =>
-    apiClient.post<Principal>(
-      '/auth/password-reset',
-      parseRequest(PasswordResetRequestSchema, data),
-      {
-        ...noWorkspace,
-        schema: PrincipalSchema,
-      }
+    openapiRequest(
+      'post',
+      '/api/auth/password-reset',
+      { body: parseRequest(PasswordResetRequestSchema, data) },
+      principalConfig
     ),
 };

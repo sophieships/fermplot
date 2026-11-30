@@ -8,10 +8,9 @@ import { createTestQueryClient } from '@/__tests__/query-client';
 import { SessionBoundary } from '@/components/session-boundary';
 import { LoginForm } from '@/features/auth/components/login-form';
 import { apiClient } from '@/lib/api/client';
-import { authAPI } from '@/lib/api/endpoints/auth';
+import { authAPI, type Principal, type WorkspaceAccess } from '@/lib/api/endpoints/auth';
 import { APIError } from '@/lib/api/errors';
 import { setAuthMode } from '@/lib/auth-mode';
-import type { Principal, WorkspaceAccess } from '@/lib/validation/auth.schema';
 import { AuthProvider, useCurrentUser } from '@/providers/auth-provider';
 
 vi.mock(

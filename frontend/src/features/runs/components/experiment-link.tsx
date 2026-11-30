@@ -1,8 +1,8 @@
 'use client';
 
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { useExperiment } from '@/features/experiments/hooks/use-experiment';
 import { experimentIdLabel } from '@/features/runs/lib/run-utils';
+import { useExperiment } from '@/hooks/use-experiment';
 import { countLabel } from '@/lib/count-label';
 import { Link } from '@/lib/navigation';
 

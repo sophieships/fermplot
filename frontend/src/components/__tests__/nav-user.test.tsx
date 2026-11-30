@@ -5,8 +5,8 @@ import { principalFixture } from '@/__tests__/fixtures/principal';
 import { toast } from '@/__tests__/toast-mock';
 import { NavUser } from '@/components/nav-user';
 import { SidebarProvider } from '@/components/ui/sidebar';
+import type { Principal } from '@/lib/api/endpoints/auth';
 import { setAuthMode } from '@/lib/auth-mode';
-import type { Principal } from '@/lib/validation/auth.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 vi.mock('@/providers/auth-provider', () => ({

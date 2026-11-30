@@ -91,4 +91,4 @@ function QualityBadge({
   );
 }
 
-export { Badge, badgeVariants, QualityBadge, StatusBadge, StatusMetaBadge };
+export { Badge, QualityBadge, StatusBadge, StatusMetaBadge };

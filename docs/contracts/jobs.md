@@ -123,10 +123,11 @@ at a time and calls the kind's body in the worker process, with a watch thread b
 - The watch renews the lease every heartbeat interval. A refusal (`cancelled`,
   `lease_lost`, `lease_expired`, `deadline_exceeded`) sets the body's stop event and
   becomes the code of a body that did not publish.
-- When the worker stops, the watch sets the stop event with `worker_stopped`, and the
-  loop cancels and then terminates the registered backend. A kind that lists
-  `worker_stopped` as retryable returns to the queue. A kind with `finishes_on_stop` is
-  left to finish its claim.
+- When the worker stops, the watch refuses with `worker_stopped` unless the kind sets
+  `finishes_on_stop`. A kind that lists `worker_stopped` as retryable returns to the queue.
+- On refusal, the watch immediately cancels the registered backend's statement.
+  If the body keeps running, the watch tries to terminate the backend after five seconds.
+  It retries every five seconds until it confirms the backend is gone or the body returns.
 - Once the lease or the wall deadline has run out by the database clock, `release` ends
   the job as `reap` would: the bound that ran out first replaces the body's code. A lapsed
   lease requeues the job whatever the kind lists, and a passed wall deadline fails it with

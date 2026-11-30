@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from uuid import UUID
 
@@ -158,7 +158,7 @@ def get_unit(
 
 
 @contextmanager
-def _persistence_errors(unit_id: UUID) -> Iterator[None]:
+def _persistence_errors(unit_id: UUID) -> Generator[None]:
     try:
         yield
     except IntegrityError as exc:

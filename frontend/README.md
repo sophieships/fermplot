@@ -31,11 +31,15 @@ environment variables: the app asks `GET /api/auth/mode` for the auth mode befor
 | `bun run dev` | Vite dev server |
 | `bun run build` | Static build into `dist/`; it does not typecheck |
 | `bun run preview` | Serve `dist/` with the same `/api` proxy |
-| `bun run lint`, `bun run typecheck` | ESLint (zero warnings allowed), `tsc --noEmit` |
+| `bun run lint`, `bun run typecheck` | ESLint and feature import checks, `tsc --noEmit` |
 | `bun run check`, `bun run format` | Check formatting and import order with Biome; apply both |
 | `bun run test`, `bun run test:run`, `bun run test:ui` | Vitest watch; once; with UI |
 
 From the repo root, `make ci-frontend` runs the static, test and build lanes the way CI does.
+Imports between features go through the target feature's root `index.ts`. Run
+`make metrics-baseline` from the repo root after removing a known deep import, and commit
+the updated baseline files with the change. Repo-gates compares the generated edge list
+with the merge base, so new exceptions require `ratchet-loosen`.
 
 ## Layout
 

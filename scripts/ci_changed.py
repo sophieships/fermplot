@@ -5,12 +5,14 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 LANE_NAMES = ("backend", "frontend", "docstyle", "docs_models")
+FRONTEND_SOURCE_SUFFIXES = (".ts", ".tsx", ".js", ".jsx")
 
 # The files that decide what CI runs: a change to one runs every lane.
 GATE_DEFINITION = (
@@ -42,6 +44,18 @@ BACKEND_SCRIPTS = (
     "scripts/ops/undo-migration.sh",
     "infra/alpha/bootstrap-host.sh",
 )
+
+# Files outside backend/ that backend tests read; a change to one runs Backend.
+BACKEND_TEST_INPUTS = {
+    ".gitignore",
+    "docs/ops/canonical-unit-plan-20260905.json",
+    "docs/ops/canonical-unit-plan-20261027.json",
+    "scripts/check-conflict-markers.sh",
+    "scripts/check_doc_style.py",
+    "scripts/ops/stuck-states-to-cloudwatch.sh",
+    "scripts/ops/stuck_states_metrics.py",
+    "scripts/reformat-branch",
+}
 
 # Contract files the backend tests read; the rest of docs/ is prose no test reads.
 TESTED_CONTRACTS = ("docs/contracts/mcp/", "docs/contracts/delegated-credentials.md")
@@ -159,7 +173,8 @@ def classify_paths(paths: list[str]) -> tuple[LaneSelection, list[str]]:
     lanes = LaneSelection()
     unknown: list[str] = []
     for raw_path in paths:
-        path = PurePosixPath(raw_path.strip()).as_posix()
+        repo_path = PurePosixPath(raw_path.strip())
+        path = repo_path.as_posix()
         if not path or path == ".":
             continue
         # Backend integration runs the scientific profile and verifies it complete.
@@ -177,10 +192,28 @@ def classify_paths(paths: list[str]) -> tuple[LaneSelection, list[str]]:
             path.startswith("docs/contracts/") and path.endswith(".json")
         ):
             lanes.enable("backend")
+        elif path in BACKEND_TEST_INPUTS or (
+            path.startswith(".github/actions/")
+            and repo_path.name in {"action.yml", "action.yaml"}
+        ):
+            lanes.enable("backend")
         elif is_inert(path) or path.startswith("sample-data/"):
             continue
         elif path.startswith(("frontend/", "docker/frontend/")):
             lanes.enable("frontend")
+            # test_test_changed.py and test_golden_fixture_selection.py build the real
+            # frontend import graph, and test_changed_test_file_selection.py names an ESLint test.
+            if (
+                path in {
+                    "frontend/eslint-rules/no-swallowed-errors.test.mjs",
+                    "frontend/src/globals.css",
+                }
+                or (
+                    path.startswith("frontend/src/")
+                    and repo_path.suffix in FRONTEND_SOURCE_SUFFIXES
+                )
+            ):
+                lanes.enable("backend")
         elif path.startswith("backend/app/models/"):
             lanes.enable("backend", "docstyle", "docs_models")
         elif path.startswith((
@@ -204,6 +237,8 @@ def _git_changed_files(start: str, end: str) -> list[str] | None:
                 "core.quotepath=off",
                 "diff",
                 "--name-only",
+                # A rename can remove a path a test still reads.
+                "--no-renames",
                 f"{start}...{end}",
             ],
             check=True,
@@ -226,7 +261,7 @@ def worktree_changed_files(base_ref: str, cwd: Path | None = None) -> list[str] 
             text=True,
         ).stdout.strip()
         committed = subprocess.run(
-            ["git", "-c", "core.quotepath=off", "diff", "--name-only", base],
+            ["git", "-c", "core.quotepath=off", "diff", "--name-only", "--no-renames", base],
             cwd=cwd,
             check=True,
             capture_output=True,
@@ -245,8 +280,12 @@ def worktree_changed_files(base_ref: str, cwd: Path | None = None) -> list[str] 
 
 
 def github_paths() -> list[str] | None:
-    """Return a pull request's changed paths, or None so every other event runs every lane."""
-    if os.environ.get("EVENT_NAME") != "pull_request":
+    """Return changed paths for a pull request or train batch, failing open to None."""
+    event = os.environ.get("EVENT_NAME")
+    if event == "workflow_dispatch":
+        train = re.fullmatch(r"train/([0-9a-f]{40})", os.environ.get("GITHUB_REF_NAME", ""))
+        return _git_changed_files(train[1], "HEAD") if train else None
+    if event != "pull_request":
         return None
     base = os.environ.get("PR_BASE_SHA", "")
     head = os.environ.get("PR_HEAD_SHA", "")

@@ -19,9 +19,10 @@ SPEC.loader.exec_module(ci_changed)
 @pytest.mark.parametrize(
     "path",
     [
+        "frontend/package.json",
+        "frontend/vitest.config.ts",
         "frontend/vite.config.ts",
         "frontend/index.html",
-        "frontend/src/components/ui/button.tsx",
         "docker/frontend/nginx.conf",
     ],
 )
@@ -81,7 +82,7 @@ def test_repository_prose_selects_no_lane():
         ("sample-data/company/manifest.json", True),
         ("backend/uv.lock", True),
         ("backend/app/services/boards.py", True),
-        ("frontend/src/components/ui/button.tsx", False),
+        ("frontend/package.json", False),
         ("frontend/vitest.config.ts", False),
         ("docs/verification-commands.md", False),
     ],
@@ -153,7 +154,6 @@ def test_an_untested_operations_script_selects_no_test_lane():
         ".github/CODEOWNERS",
         ".github/dependabot.yml",
         ".githooks/pre-commit",
-        ".gitignore",
         "infra/alpha/.gitignore",
         ".editorconfig",
         ".gitleaks.toml",
@@ -186,6 +186,10 @@ def test_a_path_no_lane_reads_selects_no_test_lane(path):
         ("docs/contracts/delegated-credentials.md", False),
         ("docs/contracts/workspace-route-permissions.json", False),
         ("docs/contracts/fixtures/report-publications/manifest.json", True),
+        (".gitignore", False),
+        (".github/actions/toolchain/action.yml", False),
+        ("frontend/src/router.tsx", True),
+        ("frontend/src/globals.css", True),
         (".env.prod.example", False),
         ("docker-compose.prod.yml", False),
         ("docker/db/init-app-role.sql", False),
@@ -208,36 +212,120 @@ def test_a_new_root_script_fails_open():
     )
 
 
-def test_uncommitted_and_untracked_changes_join_the_committed_diff(tmp_path):
+@pytest.fixture
+def git_repo(tmp_path):
     def git(*args):
-        subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
+        return subprocess.run(
+            ["git", *args], cwd=tmp_path, check=True, capture_output=True, text=True
+        ).stdout.strip()
 
     git("init", "-q", "-b", "main")
     git("config", "user.email", "ci@example.test")
     git("config", "user.name", "ci")
-    (tmp_path / "base.txt").write_text("base\n")
-    (tmp_path / "edited.txt").write_text("before\n")
+    (tmp_path / "README.md").write_text("base\n")
     git("add", ".")
     git("commit", "-q", "-m", "base")
+    return git
+
+
+@pytest.fixture
+def github_diff(tmp_path, git_repo):
+    def commit(path):
+        base = git_repo("rev-parse", "HEAD")
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text("changed\n")
+        git_repo("add", ".")
+        git_repo("commit", "-q", "-m", "head")
+        return base, git_repo("rev-parse", "HEAD")
+
+    return commit
+
+
+def test_uncommitted_and_untracked_changes_join_the_committed_diff(tmp_path, git_repo):
+    git = git_repo
     git("checkout", "-q", "-b", "feature")
     (tmp_path / "committed.txt").write_text("committed\n")
     git("add", ".")
     git("commit", "-q", "-m", "feature")
-    (tmp_path / "edited.txt").write_text("after\n")
+    (tmp_path / "README.md").write_text("after\n")
     (tmp_path / "untracked.txt").write_text("new\n")
 
     assert ci_changed.worktree_changed_files("main", tmp_path) == [
+        "README.md",
         "committed.txt",
-        "edited.txt",
         "untracked.txt",
     ]
 
 
-@pytest.mark.parametrize("event", ["push", "workflow_dispatch"])
-def test_every_event_but_a_pull_request_runs_every_lane(tmp_path, event):
-    subprocess.run(["git", "init", "-qb", "main"], cwd=tmp_path, check=True)
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        (
+            "frontend/vitest.config.ts",
+            "backend=false\nfrontend=true\ndocstyle=false\ndocs_models=false",
+        ),
+        (
+            "backend/app/db/test_database.py",
+            "backend=true\nfrontend=false\ndocstyle=true\ndocs_models=false",
+        ),
+        (
+            "frontend/eslint-rules/no-swallowed-errors.test.mjs",
+            "backend=true\nfrontend=true\ndocstyle=false\ndocs_models=false",
+        ),
+    ],
+    ids=["frontend-only", "backend-only", "shared-test-input"],
+)
+def test_train_dispatch_selects_lanes_from_the_batch_diff(
+    github_diff, tmp_path, monkeypatch, capsys, path, expected
+):
+    base, _ = github_diff(path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("EVENT_NAME", "workflow_dispatch")
+    monkeypatch.setenv("GITHUB_REF_NAME", f"train/{base}")
+    monkeypatch.setattr(sys, "argv", [str(SCRIPT_PATH), "--github"])
+
+    assert ci_changed.main() == 0
+    assert capsys.readouterr().out.strip() == expected
+
+
+def test_train_dispatch_runs_backend_when_a_shared_test_file_is_renamed(
+    github_diff, git_repo, tmp_path, monkeypatch
+):
+    _, base = github_diff("frontend/eslint-rules/no-swallowed-errors.test.mjs")
+    git_repo(
+        "mv",
+        "frontend/eslint-rules/no-swallowed-errors.test.mjs",
+        "frontend/eslint-rules/moved.test.mjs",
+    )
+    git_repo("commit", "-q", "-m", "rename test")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("EVENT_NAME", "workflow_dispatch")
+    monkeypatch.setenv("GITHUB_REF_NAME", f"train/{base}")
+
+    paths = ci_changed.github_paths()
+    assert paths is not None
+    lanes, _ = ci_changed.classify_paths(paths)
+
+    assert lanes.backend
+    assert lanes.frontend
+
+
+@pytest.mark.parametrize(
+    ("event", "ref"),
+    [
+        ("push", "main"),
+        ("schedule", "main"),
+        ("workflow_dispatch", "main"),
+        ("workflow_dispatch", "train/probe/{base}/1"),
+        ("workflow_dispatch", "train/{base}f"),
+        ("workflow_dispatch", "train/0000000000000000000000000000000000000000"),
+    ],
+    ids=["push", "schedule", "dispatch", "probe", "malformed-base", "missing-base"],
+)
+def test_other_events_and_unusable_train_bases_run_every_lane(tmp_path, github_diff, event, ref):
+    base, _ = github_diff("frontend/vitest.config.ts")
     env = {k: v for k, v in os.environ.items() if not k.startswith(("GITHUB_", "PR_"))}
-    env["EVENT_NAME"] = event
+    env.update(EVENT_NAME=event, GITHUB_REF_NAME=ref.format(base=base))
 
     result = subprocess.run(
         [sys.executable, str(SCRIPT_PATH), "--github"],
@@ -256,7 +344,7 @@ def test_every_event_but_a_pull_request_runs_every_lane(tmp_path, event):
         check=True,
     )
 
-    assert {line.split("=")[1] for line in result.stdout.splitlines()} == {"true"}
+    assert result.stdout.strip() == "backend=true\nfrontend=true\ndocstyle=true\ndocs_models=true"
     assert mode.stdout.strip() == "mode=full"
 
 
@@ -269,26 +357,11 @@ def test_every_event_but_a_pull_request_runs_every_lane(tmp_path, event):
     ],
 )
 def test_only_a_pull_request_that_changes_backend_dependencies_runs_the_audit(
-    tmp_path, event, path, expected
+    tmp_path, github_diff, event, path, expected
 ):
-    def git(*args):
-        return subprocess.run(
-            ["git", *args], cwd=tmp_path, check=True, capture_output=True, text=True
-        ).stdout.strip()
-
-    git("init", "-q", "-b", "main")
-    git("config", "user.email", "ci@example.test")
-    git("config", "user.name", "ci")
-    (tmp_path / "README.md").write_text("base\n")
-    git("add", ".")
-    git("commit", "-q", "-m", "base")
-    base = git("rev-parse", "HEAD")
-    (tmp_path / path).parent.mkdir(parents=True)
-    (tmp_path / path).write_text("changed\n")
-    git("add", ".")
-    git("commit", "-q", "-m", "head")
+    base, head = github_diff(path)
     env = {k: v for k, v in os.environ.items() if not k.startswith(("GITHUB_", "PR_"))}
-    env.update(EVENT_NAME=event, PR_BASE_SHA=base, PR_HEAD_SHA=git("rev-parse", "HEAD"))
+    env.update(EVENT_NAME=event, PR_BASE_SHA=base, PR_HEAD_SHA=head)
 
     result = subprocess.run(
         [sys.executable, str(SCRIPT_PATH), "--github", "--format", "dependencies"],
