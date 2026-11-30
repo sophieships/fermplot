@@ -26,7 +26,7 @@ from app.models.domain import (
     TargetType,
     experiment_editable,
 )
-from app.schemas.scientific_specs import MethodName, ScientificSpecV1
+from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.audit import stage_required_audit
 from app.services.command_receipts import (
     CommandContext,
@@ -202,7 +202,6 @@ def _admit_jobs(
         ).scalars()
     }
     ordered_versions = []
-    methods: dict[UUID, MethodName] = {}
     for index, version_id in enumerate(body["spec_version_ids"]):
         version = versions[version_id]
         definition = definitions[version.response_id]
@@ -210,12 +209,13 @@ def _admit_jobs(
             _selection_conflict(f"/spec_version_ids/{index}", "response_retired")
         if latest_spec_version(db, version.response_id).id != version.id:
             _selection_conflict(f"/spec_version_ids/{index}", "response_version_stale")
-        spec = ScientificSpecV1.model_validate(version.spec)
-        refusal = plan_admission_refusal(plan.registration.plan, spec=spec)
+        refusal = plan_admission_refusal(
+            plan.registration.plan,
+            spec=ScientificSpecV1.model_validate(version.spec),
+        )
         if refusal is not None:
             _selection_conflict(f"/spec_version_ids/{index}", refusal)
         ordered_versions.append(version)
-        methods[version.id] = spec.calculation.method
     dependencies = {
         (run_id, version.id): current_response_dependencies(
             workspace_id=context.workspace_id,
@@ -224,7 +224,7 @@ def _admit_jobs(
             response_id=version.response_id,
             spec_version_id=version.id,
             spec_digest=version.spec_digest,
-            method=methods[version.id],
+            method=version.method,
             run_data_revision=runs[run_id].data_revision,
             catalogue_epoch=epoch,
             plan_registration_id=plan.registration.id,
@@ -296,11 +296,11 @@ def _admit_jobs(
                 run_id=run_id,
                 spec_version_id=version.id,
                 spec_digest=version.spec_digest,
-                method=methods[version.id],
+                method=version.method,
                 implementation_digest=IMPLEMENTATION_DIGEST,
                 plan_digest=plan.registration.plan_digest,
             ),
-            method=methods[version.id],
+            method=version.method,
             implementation_digest=IMPLEMENTATION_DIGEST,
             plan_registration_id=plan.registration.id,
             plan_digest=plan.registration.plan_digest,
