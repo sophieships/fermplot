@@ -15,11 +15,11 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { useGrowthSuggestion } from '@/features/runs/hooks/use-growth-suggestion';
 import { useRunData } from '@/features/runs/hooks/use-run-data';
+import type { GrowthSuggestion } from '@/lib/api/endpoints/runs';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { acquisitionTitleSuffixes } from '@/lib/series-identity';
 import { formatUnitSymbol, metricNameWithoutUnit } from '@/lib/units';
 import type { DataRevision } from '@/lib/validation/common.schema';
-import type { GrowthSuggestion } from '@/lib/validation/growth-suggestion.schema';
 
 function rounded(value: number): string {
   // Number() drops the zeros toPrecision pads: 0.42 stays "0.42".
@@ -71,27 +71,43 @@ function Outcome({ suggestion }: { suggestion: GrowthSuggestion }): React.ReactE
       </div>
     );
   }
+  if (suggestion.outcome === 'log_unit_incompatible') {
+    return (
+      <p className="text-sm">
+        No log-linear rate of {seriesLabel(suggestion)}: its unit has an offset
+      </p>
+    );
+  }
+  if (suggestion.outcome === 'search_budget_exceeded') {
+    return <p className="text-sm">Series too long and noisy to search for a window</p>;
+  }
   if (suggestion.outcome === 'no_window' || !suggestion.window || !suggestion.rate) {
     return <p className="text-sm">No exponential window found</p>;
   }
   const { window, rate } = suggestion;
+  const name = suggestion.metric?.name ?? '';
   return (
-    <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3" data-testid="growth-suggestion-result">
-      <Fact term="Series">{seriesLabel(suggestion)}</Fact>
-      <Fact term="Window">
-        {rounded(window.start_hours)} to {rounded(window.end_hours)} h
-      </Fact>
-      <Fact term="Growth rate">
-        {rate.value === null
-          ? `No rate: ${rate.reason ?? rate.outcome}`
-          : `${rounded(rate.value)} 1/h`}
-      </Fact>
-      <Fact term="Doubling time">
-        {rate.doubling_time_hours === null ? '--' : `${rounded(rate.doubling_time_hours)} h`}
-      </Fact>
-      <Fact term="R²">{rate.r_squared === null ? '--' : rounded(rate.r_squared)}</Fact>
-      <Fact term="n">{rate.n}</Fact>
-    </dl>
+    <div className="space-y-2">
+      <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3" data-testid="growth-suggestion-result">
+        <Fact term="Series">{seriesLabel(suggestion)}</Fact>
+        <Fact term="Window">
+          {rounded(window.start_hours)} to {rounded(window.end_hours)} h
+        </Fact>
+        <Fact term={`Log-linear rate of ${name}`}>
+          {rate.value === null
+            ? `No rate: ${rate.reason ?? rate.outcome}`
+            : `${rounded(rate.value)} 1/h`}
+        </Fact>
+        <Fact term={`Doubling time of ${name}`}>
+          {rate.doubling_time_hours === null ? '--' : `${rounded(rate.doubling_time_hours)} h`}
+        </Fact>
+        <Fact term="R²">{rate.r_squared === null ? '--' : rounded(rate.r_squared)}</Fact>
+        <Fact term="n">{rate.n}</Fact>
+      </dl>
+      <p className="text-sm text-muted-foreground">
+        A concentration rate excludes dilution by feed.
+      </p>
+    </div>
   );
 }
 
@@ -146,7 +162,7 @@ export function GrowthSuggestionCard({
   return (
     <Card data-testid="growth-suggestion-card">
       <CardHeader>
-        <CardTitle>Suggested growth rate</CardTitle>
+        <CardTitle>Suggested growth window</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="flex flex-wrap items-center gap-4">

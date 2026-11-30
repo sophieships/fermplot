@@ -59,12 +59,28 @@ def test_a_spec_selects_every_good_observation_by_default_and_round_trips():
 @pytest.mark.parametrize(
     ("method", "roles"),
     [
-        ("net_formation:v1", {"volume": VOLUME, "sampled_volume": SAMPLED,
-                              "concentration": GLUCOSE, "delivered": GLUCOSE_FED}),
-        ("yield:v1", YIELD_ROLES | {"sampled_volume": SAMPLED, "formed_delivered": GLUCOSE_FED,
-                                    "consumed_delivered": GLUCOSE_FED}),
-        ("growth_rate_on_amounts:v1", {"volume": VOLUME, "sampled_volume": SAMPLED,
-                                       "concentration": ETHANOL}),
+        (
+            "net_formation:v1",
+            {
+                "volume": VOLUME,
+                "sampled_volume": SAMPLED,
+                "concentration": GLUCOSE,
+                "delivered": GLUCOSE_FED,
+            },
+        ),
+        (
+            "yield:v1",
+            YIELD_ROLES
+            | {
+                "sampled_volume": SAMPLED,
+                "formed_delivered": GLUCOSE_FED,
+                "consumed_delivered": GLUCOSE_FED,
+            },
+        ),
+        (
+            "growth_rate_on_amounts:v1",
+            {"volume": VOLUME, "sampled_volume": SAMPLED, "concentration": ETHANOL},
+        ),
         ("growth_rate_on_amounts:v1", {"volume": VOLUME, "concentration": ETHANOL}),
     ],
 )
@@ -75,17 +91,27 @@ def test_each_method_takes_its_required_and_optional_roles(method, roles):
 @pytest.mark.parametrize(
     ("method", "roles", "message"),
     [
-        ("yield:v1", {"volume": VOLUME, "formed_concentration": ETHANOL},
-         "needs the roles consumed_concentration"),
+        (
+            "yield:v1",
+            {"volume": VOLUME, "formed_concentration": ETHANOL},
+            "needs the roles consumed_concentration",
+        ),
         ("net_formation:v1", {"concentration": GLUCOSE}, "needs the roles volume"),
-        ("growth_rate_on_amounts:v1", {"volume": VOLUME, "concentration": ETHANOL,
-                                       "delivered": GLUCOSE_FED},
-         "does not read the roles delivered"),
-        ("net_formation:v1", {"volume": VOLUME, "concentration": GLUCOSE,
-                              "formed_concentration": ETHANOL},
-         "does not read the roles formed_concentration"),
-        ("net_formation:v1", {"volume": VOLUME, "concentration": GLUCOSE, "biomass": BIOMASS},
-         "biomass"),
+        (
+            "growth_rate_on_amounts:v1",
+            {"volume": VOLUME, "concentration": ETHANOL, "delivered": GLUCOSE_FED},
+            "does not read the roles delivered",
+        ),
+        (
+            "net_formation:v1",
+            {"volume": VOLUME, "concentration": GLUCOSE, "formed_concentration": ETHANOL},
+            "does not read the roles formed_concentration",
+        ),
+        (
+            "net_formation:v1",
+            {"volume": VOLUME, "concentration": GLUCOSE, "biomass": BIOMASS},
+            "biomass",
+        ),
     ],
 )
 def test_a_missing_or_unread_role_is_refused_by_name(method, roles, message):
@@ -143,8 +169,9 @@ def test_the_gap_has_no_default():
         pytest.param({"schema_version": True}, id="boolean-version"),
         pytest.param({"schema_version": "2"}, id="string-version"),
         pytest.param({"output": {"unit_id": str(VOLUME)}}, id="output"),
-        pytest.param({"input": {"metric_id": str(VOLUME), "source_kind": "measurements"}},
-                     id="single-input"),
+        pytest.param(
+            {"input": {"metric_id": str(VOLUME), "source_kind": "measurements"}}, id="single-input"
+        ),
     ],
 )
 def test_a_payload_that_is_not_exactly_version_2_is_refused(overrides):
@@ -167,8 +194,10 @@ def test_roles_whose_metrics_fit_have_no_problems():
 
 
 def test_a_metric_of_another_quantity_kind_does_not_fit_its_role():
-    spec = _spec("growth_rate_on_amounts:v1",
-                 {"volume": SAMPLED, "sampled_volume": UNCLASSIFIED, "concentration": BIOMASS})
+    spec = _spec(
+        "growth_rate_on_amounts:v1",
+        {"volume": SAMPLED, "sampled_volume": UNCLASSIFIED, "concentration": BIOMASS},
+    )
 
     problems = balance_role_problems(spec, CATALOGUE)
 
@@ -184,14 +213,16 @@ def test_a_delivered_metric_names_the_species_of_its_concentration():
     assert balance_role_problems(spec, CATALOGUE) == {
         "formed_delivered": "is species glucose, but formed_concentration is ethanol"
     }
-    net = _spec("net_formation:v1",
-                {"volume": VOLUME, "concentration": GLUCOSE, "delivered": GLUCOSE_FED})
+    net = _spec(
+        "net_formation:v1", {"volume": VOLUME, "concentration": GLUCOSE, "delivered": GLUCOSE_FED}
+    )
     assert balance_role_problems(net, CATALOGUE) == {}
 
 
 def test_a_yield_of_a_species_on_itself_does_not_fit():
-    spec = _spec(roles={"volume": VOLUME, "formed_concentration": GLUCOSE,
-                        "consumed_concentration": GLUCOSE})
+    spec = _spec(
+        roles={"volume": VOLUME, "formed_concentration": GLUCOSE, "consumed_concentration": GLUCOSE}
+    )
     assert balance_role_problems(spec, CATALOGUE) == {
         "consumed_concentration": "is species glucose, the species formed"
     }

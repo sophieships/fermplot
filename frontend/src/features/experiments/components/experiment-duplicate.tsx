@@ -1,13 +1,8 @@
 'use client';
 
-import { experimentEtag } from '@/lib/api/entity-tag';
-import { isAccessRefusal } from '@/lib/api/errors';
-import { humanizeCode } from '@/lib/status';
-import { useCallback, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { useCallback, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import {
   Dialog,
   DialogContent,
@@ -15,27 +10,32 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
+import { experimentEtag } from '@/lib/api/entity-tag';
+import { isAccessRefusal } from '@/lib/api/errors';
+import { humanizeCode } from '@/lib/status';
+import { unhandledKind } from '@/lib/unhandled-kind';
 import {
-  ExperimentDuplicateSchema,
   type ExperimentActionReceipt,
   type ExperimentDuplicate,
+  ExperimentDuplicateSchema,
 } from '@/lib/validation/experiment-actions.schema';
-import { unhandledKind } from '@/lib/unhandled-kind';
-import { ExperimentTypeSchema, type ExperimentDetail } from '@/lib/validation/experiments.schema';
 import { SampleRoleSchema } from '@/lib/validation/experiment-design.schema';
-import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
+import { type ExperimentDetail, ExperimentTypeSchema } from '@/lib/validation/experiments.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useExperimentAction } from '../hooks/use-experiment-action';
 import { useStudyUnitSelection } from '../hooks/use-study-unit-selection';
 import { designSelectClass, plannedUnitLabel } from '../lib/design-utils';
+import { DesignPageNav, DesignUnavailable } from './design-controls';
 import {
   ExperimentActionFeedback,
   ExperimentWriteAvailability,
 } from './experiment-action-feedback';
 import { ExperimentReferencePicker } from './experiment-reference-picker';
 import { StudyUnitSelection } from './study-unit-selection';
-import { DesignPageNav, DesignUnavailable } from './design-controls';
 
 function DuplicateSession({ experiment }: { experiment: ExperimentDetail }) {
   const router = useRouter();
@@ -327,7 +327,10 @@ function DuplicateSession({ experiment }: { experiment: ExperimentDetail }) {
                 Boolean(
                   latest &&
                     units.data?.etag ===
-                      experimentEtag({ id: experiment.id, record_revision: latest.record_revision }) &&
+                      experimentEtag({
+                        id: experiment.id,
+                        record_revision: latest.record_revision,
+                      }) &&
                     !units.error
                 )
               }

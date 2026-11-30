@@ -41,11 +41,10 @@ def _committed() -> tuple:
 
 
 @pytest.mark.parametrize("moment", ["between_statements", "at_commit"])
-def test_setting_update_past_the_total_budget_is_busy_and_commits_nothing(
-    admin_client, moment
-):
+def test_setting_update_past_the_total_budget_is_busy_and_commits_nothing(admin_client, moment):
     spent = (
-        budget_spent_after("FROM system_settings") if moment == "between_statements"
+        budget_spent_after("FROM system_settings")
+        if moment == "between_statements"
         else budget_spent_at_commit()
     )
     with spent:
@@ -100,4 +99,3 @@ def test_setting_update_waiting_on_a_concurrent_write_records_that_write_as_befo
     (row,) = _audit_rows()
     assert row.before_json == {"value": "America/New_York"}
     assert row.after_json == {"value": "Europe/Berlin"}
-

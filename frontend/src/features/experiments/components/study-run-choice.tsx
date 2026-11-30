@@ -2,13 +2,12 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
+import { StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { StatusBadge } from '@/components/ui/badge';
-import { runsAPI } from '@/lib/api/endpoints/runs';
+import { type RunSummary, runsAPI } from '@/lib/api/endpoints/runs';
 import { isAccessRefusal } from '@/lib/api/errors';
-import type { RunSummary } from '@/lib/validation/runs.schema';
 import { RunStatus } from '@/lib/run-status';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { runBindingLabel } from '../lib/binding-drafts';
@@ -118,9 +117,7 @@ export function StudyRunChoice({
                       <p className="break-words text-sm font-medium">{runBindingLabel(run)}</p>
                       <StatusBadge status={run.status} className="mt-1 text-xs" />
                       {home && (
-                        <p className="text-muted-foreground text-xs">
-                          Already in this experiment.
-                        </p>
+                        <p className="text-muted-foreground text-xs">Already in this experiment.</p>
                       )}
                     </div>
                     <Button

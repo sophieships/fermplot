@@ -64,9 +64,18 @@ needs fixing.
   Resolve overlapping edits against current main and rerun affected tests; keep
   independent work moving. When only CI or the train is running, end the turn; a
   comment from the train or a red `CI success` is yours to fix.
-- The self-hosted runners on the runner host are the only CI environment. Agents never
-  dispatch a workflow manually and never add a temporary workflow. The `CI_HOSTED`
-  repository variable moves CI to GitHub-hosted runners; only Sophie sets or deletes it.
+- Dependabot and fork pull-request CI and train batches containing Dependabot changes
+  run on GitHub-hosted runners. Same-repository agent pull requests, pushes, train
+  batches of agent changes, and scheduled jobs default to self-hosted runners on
+  the runner host. See [CI runner selection](docs/verification-commands.md#ci-runner-selection)
+  for train routing.
+  Only Sophie sets or deletes the `CI_HOSTED` repository variable.
+- To check a change to a workflow that PR CI does not run, an agent starts that workflow
+  by hand on its own PR branch, at most twice per change. Never on `main` or a `train/*`
+  branch, never a workflow that publishes, deploys or writes stored data, and never with
+  an input that selects GitHub-hosted runners. The merge check still comes from PR or
+  train CI. Every workflow file an agent adds is meant to merge; there are no temporary
+  workflows.
 - `scripts/metrics-baseline.json` only tightens (`make metrics-baseline`). CI refuses a
   pull request that loosens it unless it carries the `ratchet-loosen` label. The
   orchestrating session applies the label after reading the diff, never a sub-agent, and
@@ -80,6 +89,20 @@ needs fixing.
 - `make ci-scale` is not part of `make ci`. Run it before a release and after changing
   ingestion, corpus loading, reset or measurement lineage.
 
+## Migrations
+
+A migration replaces one form of code with another. Start one only when three things exist:
+a lint rule that rejects the old form in new and changed code; a count of the remaining old
+sites, kept by an ESLint suppressions file or a repo-gates metric, that can only fall; and a
+codemod or a finish date on the tracker. A pull request that removes old sites lowers the
+baseline in the same commit.
+
+For #1996, `fermplot/no-handwritten-response-schema` rejects response schemas supplied to
+the API client in `frontend/src/lib/api/`. After removing a site, run
+`cd frontend && bun run lint:prune-suppressions` and commit both updated baselines with the
+migration. Use the generated OpenAPI response type and keep checks for request data and
+stored documents.
+
 ## Invariants
 
 `docs/contracts/` holds the rules the code keeps. Read the relevant contract before work on
@@ -89,11 +112,12 @@ study and revision names, and timestamp column defaults.
 
 - A contract states the current rule. Change it in place, in the pull request that
   changes the behaviour; git is the history.
-- Workspaces own private product data; metrics, units, roles and settings are global.
+- Workspaces own private product data; metrics, units, organisms, roles and settings are global.
   `X-Workspace-ID` is the only workspace selector, and a request body never chooses an
   owner.
-- A workspace or object the caller cannot see is a generic `404`, so existence never
-  leaks. `403 workspace_permission_denied` is only for an object the caller can see.
+- A scoped lookup returns a generic `404` for a workspace or object the caller cannot
+  see. A route can return `403 workspace_permission_denied` for an insufficient role
+  before it looks up the object.
 - Same-workspace lineage is enforced in the database. App-level checks improve
   messages and are never the only enforcement.
 - Alpha's database is rebuildable until a first real user. A schema change is a new
@@ -134,7 +158,7 @@ study and revision names, and timestamp column defaults.
   `docs/agents/write-path.md` names the chain from hook to receipt row.
   The older pattern of an admission-time `Depends(require_workspace_*)` plus a bare
   `db.commit()` (as in `api/endpoints/response_preview.py`) is not copied into new code.
-  Global writes (settings, units, metrics, users, access requests) go through
+  Global writes (settings, units, metrics, organisms, users, access requests) go through
   `run_platform_command` and `execute_platform_command` (`services/platform_commands.py`)
   instead (`docs/contracts/workspace-writer-inventory.md`, "Platform commands").
   `make lint-session-commits` fails any other commit in `backend/app` that
@@ -142,8 +166,10 @@ study and revision names, and timestamp column defaults.
 - Tests assert behaviour through the public API, the database or rendered output. Do not
   assert constants, enum values, model field lists or generated SQL text. Put shared
   doubles and factories in `backend/tests/conftest.py` or an existing helper module.
-- TypeScript: no `any`, Zod-validate external data, Server Components by default. Name
-  files the way their neighbours are named.
+- TypeScript: no `any`, Server Components by default. Zod validates user input and data
+  that does not come from the project's own API. API responses take their types from
+  `frontend/src/lib/api/generated/openapi.d.ts`; a feature not yet moved still parses its
+  responses with Zod (ADR-0008). Name files the way their neighbours are named.
 - Plans and specs live in a GitHub issue labelled `spec`, or in a file on the feature
   branch that the last commit before merge deletes. `main` holds no plans; a delivered
   decision is recorded in the contract or guide it produced.

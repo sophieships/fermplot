@@ -56,12 +56,12 @@ from app.services.access_requests import (
 )
 from app.services.audit_context import AuditContext
 from app.services.command_receipts import canonical_request_hash
-from app.services.retained_storage_operations import grant_default_workspace_budget
 from app.services.identity_audit import (
     record_access_request_decided,
     record_invite_issued,
     record_user_created,
 )
+from app.services.retained_storage_operations import grant_default_workspace_budget
 from app.services.users import (
     DuplicateEmailError,
     UnknownRoleError,
@@ -151,7 +151,6 @@ def list_requests(
     "/access-requests/{request_id}/approve",
     response_model=AccessRequestApproved,
     responses=validation_responses(
-        coded_refusal("idempotency_key_invalid"),
         coded_refusal("unknown_role", message=TEXT),
     ),
 )

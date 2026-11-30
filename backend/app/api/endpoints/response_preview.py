@@ -6,6 +6,7 @@ from time import monotonic
 from uuid import UUID
 
 import anyio
+from anyio import to_thread
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
@@ -20,6 +21,7 @@ from app.core.clock import database_now
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
 from app.db.transaction_budget import TransactionBudgetExceeded, transaction_budget
+from app.kernel.database_waits import is_bounded_wait_error
 from app.kernel.refusals import Refusal
 from app.schemas.auth import Principal
 from app.schemas.response_preview import (
@@ -27,7 +29,6 @@ from app.schemas.response_preview import (
     ResponsePreview,
     ResponsePreviewRequest,
 )
-from app.kernel.database_waits import is_bounded_wait_error
 from app.services.response_preview import (
     PreviewBusy,
     admit_preview,
@@ -44,10 +45,12 @@ LOCK_TIMEOUT_MS = 250
 TRANSACTION_MS = 5_000
 
 
-router = APIRouter(route_class=no_store_route(
-    "preview_validation_failed",
-    max_body=BodyLimit(PREVIEW_REQUEST_BYTES, "preview_request_too_large"),
-))
+router = APIRouter(
+    route_class=no_store_route(
+        "preview_validation_failed",
+        max_body=BodyLimit(PREVIEW_REQUEST_BYTES, "preview_request_too_large"),
+    )
+)
 
 
 @contextmanager
@@ -89,9 +92,12 @@ def _preview_visibility(
     actor: Principal = Depends(get_authorization_context),
     db: Session = Depends(get_db),
 ) -> None:
-    _read(db, lambda: check_preview_visibility(
-        db, active_workspace(actor).id, experiment_id, body.run_id, body.spec
-    ))
+    _read(
+        db,
+        lambda: check_preview_visibility(
+            db, active_workspace(actor).id, experiment_id, body.run_id, body.spec
+        ),
+    )
 
 
 @router.post(
@@ -107,19 +113,19 @@ async def post_preview(
     body: ResponsePreviewRequest,
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
-):
+) -> ResponsePreview:
     """Evaluate an unsaved specification for one run without saving or publishing anything."""
     workspace_id = active_workspace(actor).id
-    job_id, stop = await anyio.to_thread.run_sync(
-        lambda: _admit(db, actor, experiment_id, body)
-    )
+    job_id, stop = await to_thread.run_sync(lambda: _admit(db, actor, experiment_id, body))
     reason = await _await_outcome(request, db, workspace_id, job_id, stop)
     if reason != "prepared":
         raise preview_refusal(reason)
-    return await anyio.to_thread.run_sync(lambda: _release(db, actor, job_id, stop))
+    return await to_thread.run_sync(lambda: _release(db, actor, job_id, stop))
 
 
-def _admit(db: Session, actor: Principal, experiment_id: UUID, body: ResponsePreviewRequest):
+def _admit(
+    db: Session, actor: Principal, experiment_id: UUID, body: ResponsePreviewRequest
+) -> tuple[UUID, float]:
     with _bounded(db, lock_timeout_ms=ADMIT_LOCK_TIMEOUT_MS):
         preview = admit_preview(db, actor, experiment_id, body)
         remaining = (preview.deadline_at - database_now(db)).total_seconds()
@@ -145,12 +151,14 @@ def _release(db: Session, actor: Principal, job_id: UUID, stop: float) -> Respon
     return released
 
 
-def _cancel(db: Session, workspace_id: UUID, job_id: UUID) -> None:
+def _cancel(db: Session, workspace_id: UUID, job_id: UUID) -> bool:
     # A cancel that cannot be written in its budget leaves the job to its own deadline;
     # the caller still gets the refusal it was owed.
+    claimed = False
     with suppress(PreviewBusy), _bounded(db):
-        cancel_preview(db, workspace_id, job_id)
+        claimed = cancel_preview(db, workspace_id, job_id)
         db.commit()
+    return claimed
 
 
 async def _await_outcome(
@@ -167,18 +175,18 @@ async def _await_outcome(
     """
     while True:
         if await request.is_disconnected():
-            await anyio.to_thread.run_sync(lambda: _cancel(db, workspace_id, job_id))
+            await to_thread.run_sync(lambda: _cancel(db, workspace_id, job_id))
             return "preview_cancelled"
         try:
-            reason = await anyio.to_thread.run_sync(
+            reason = await to_thread.run_sync(
                 lambda: _read(db, lambda: preview_outcome(db, workspace_id, job_id))
             )
         except PreviewBusy:
-            await anyio.to_thread.run_sync(lambda: _cancel(db, workspace_id, job_id))
+            await to_thread.run_sync(lambda: _cancel(db, workspace_id, job_id))
             raise
         if reason is not None:
             return reason
         if monotonic() >= stop:
-            await anyio.to_thread.run_sync(lambda: _cancel(db, workspace_id, job_id))
-            return "preview_runtime_unavailable"
+            claimed = await to_thread.run_sync(lambda: _cancel(db, workspace_id, job_id))
+            return "preview_deadline_exceeded" if claimed else "preview_runtime_unavailable"
         await anyio.sleep(POLL_SECONDS)

@@ -7,9 +7,10 @@ from uuid import UUID
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 from pydantic.experimental.missing_sentinel import MISSING
 
-from app.core.listing import OffsetPage
 from app.core.experiment_status import ExperimentStatus
-from app.schemas.common import CommandReceiptRead as CommonCommandReceiptRead, Revision
+from app.core.listing import OffsetPage
+from app.schemas.common import CommandReceiptRead as CommonCommandReceiptRead
+from app.schemas.common import ResponseModel, Revision
 
 ExperimentTypeInput = Literal[
     "process_development", "optimization", "characterization", "comparison", "other"
@@ -78,7 +79,7 @@ class ExperimentPredecessor(BaseModel):
     status: ExperimentStatus
 
 
-class ExperimentRead(BaseModel):
+class ExperimentRead(ResponseModel):
     """Workspace experiment with bounded counts and authoring revisions."""
 
     id: UUID
@@ -160,7 +161,7 @@ class CommandReceiptRead(CommonCommandReceiptRead[CommandResultRead]):
     """Uniform success representation for first execution and retained replay."""
 
 
-class ExperimentOwnerOption(BaseModel):
+class ExperimentOwnerOption(ResponseModel):
     """An active human membership available for optional study ownership."""
 
     membership_id: UUID

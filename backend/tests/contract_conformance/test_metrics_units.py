@@ -13,7 +13,13 @@ from tests.contract_conformance._harness import (
     registered,
     settings,
 )
-from tests.contract_conformance._metrics_units_cases import MISSING_ISSUES, OPERATIONS, _disposable_target, catalogue_admin_fixture, known_conditions  # noqa: F401
+from tests.contract_conformance._metrics_units_cases import (  # noqa: F401
+    MISSING_ISSUES,
+    OPERATIONS,
+    _disposable_target,
+    catalogue_admin_fixture,
+    known_conditions,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -62,47 +68,84 @@ def test_metrics_units(operation, series_study, catalogue_admin, authed_client, 
         invalid()
 
 
-
-MISSING_OPERATIONS = [op for op in OPERATIONS if op.path_parameters or op.path == "/api/metric-types/selected"]
-
-
-
+MISSING_OPERATIONS = [
+    op for op in OPERATIONS if op.path_parameters or op.path == "/api/metric-types/selected"
+]
 
 
-@pytest.mark.parametrize("operation", [registered(op, marks=pytest.mark.xfail(
-    strict=True, reason=f"#{MISSING_ISSUES[operation_key(op)]}: undeclared catalogue 404"
-)) for op in MISSING_OPERATIONS])
+@pytest.mark.parametrize(
+    "operation",
+    [
+        registered(
+            op,
+            marks=pytest.mark.xfail(
+                strict=True,
+                reason=f"#{MISSING_ISSUES[operation_key(op)]}: undeclared catalogue 404",
+            ),
+        )
+        for op in MISSING_OPERATIONS
+    ],
+)
 def test_pin_missing_catalogue(operation, series_study, catalogue_admin, authed_client):
-    parameters = {parameter.name: "contract_nonexistent_metric" if parameter.name == "code"
-                  else "00000000-0000-0000-0000-000000000001" for parameter in operation.path_parameters}
+    parameters = {
+        parameter.name: "contract_nonexistent_metric"
+        if parameter.name == "code"
+        else "00000000-0000-0000-0000-000000000001"
+        for parameter in operation.path_parameters
+    }
     kwargs = {"path_parameters": parameters, "headers": authorized_headers(catalogue_admin)}
     if operation.path == "/api/metric-types/selected":
         kwargs["query"] = {"ids": ["00000000-0000-0000-0000-000000000001"]}
     if operation.method.upper() == "PUT":
-        kwargs.update(body={"quality_rules": []} if "metric-types" in operation.path
-                      else {"conversion_offset": 0} if "units" in operation.path else {},
-                      media_type="application/json")
+        kwargs.update(
+            body={"quality_rules": []}
+            if "metric-types" in operation.path
+            else {"conversion_offset": 0}
+            if "units" in operation.path
+            else {},
+            media_type="application/json",
+        )
     check_case(operation.Case(**kwargs), authed_client(series_study, catalogue_admin))
 
 
-@pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS
-                                       if operation_key(op) in {"GET /api/metrics", "GET /api/metrics/{code}/history"}])
+@pytest.mark.parametrize(
+    "operation",
+    [
+        registered(op)
+        for op in OPERATIONS
+        if operation_key(op) in {"GET /api/metrics", "GET /api/metrics/{code}/history"}
+    ],
+)
 def test_pin_pagination_overflow(operation, series_study, catalogue_admin, authed_client):
     kwargs = {"headers": authorized_headers(catalogue_admin)}
     if operation.path.endswith("history"):
-        kwargs.update(path_parameters={"code": "synthetic_artifact_titer"}, query={"page": 461168601842738792})
+        kwargs.update(
+            path_parameters={"code": "synthetic_artifact_titer"}, query={"page": 461168601842738792}
+        )
     else:
         kwargs["query"] = {"offset": 9223372036854775808}
     response = check_case(operation.Case(**kwargs), authed_client(series_study, catalogue_admin))
     assert response.status_code == 422
-    assert response.json()["detail"][0]["loc"] == ["query", "page" if operation.path.endswith("history") else "offset"]
+    assert response.json()["detail"][0]["loc"] == [
+        "query",
+        "page" if operation.path.endswith("history") else "offset",
+    ]
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: empty metric slug 400; #1614")
 def test_pin_empty_metric_slug(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "POST /api/metrics")
-    check_case(operation.Case(body={"display_name": ""}, media_type="application/json",
-                              headers=authorized_headers(catalogue_admin)), authed_client(series_study, catalogue_admin))
+    response = check_case(
+        operation.Case(
+            body={"display_name": ""},
+            media_type="application/json",
+            headers=authorized_headers(catalogue_admin),
+        ),
+        authed_client(series_study, catalogue_admin),
+    )
+    assert (response.status_code, response.json()) == (
+        422,
+        {"detail": {"code": "metric_code_empty"}},
+    )
 
 
 def test_pin_nullable_names(series_study, catalogue_admin, authed_client):
@@ -110,11 +153,21 @@ def test_pin_nullable_names(series_study, catalogue_admin, authed_client):
     name, value = _disposable_target(series_study, operation)
     client = authed_client(series_study, catalogue_admin)
     headers = authorized_headers(catalogue_admin)
-    response = check_case(operation.Case(path_parameters={name: value}, body={"alternative_names": None},
-                              media_type="application/json", headers=headers), client)
+    response = check_case(
+        operation.Case(
+            path_parameters={name: value},
+            body={"alternative_names": None},
+            media_type="application/json",
+            headers=headers,
+        ),
+        client,
+    )
     assert response.status_code == 422
-    response = client.put(f"/api/metrics/{value}", headers=headers,
-                          json={"alternative_names": ["Alias"], "is_timeseries": False})
+    response = client.put(
+        f"/api/metrics/{value}",
+        headers=headers,
+        json={"alternative_names": ["Alias"], "is_timeseries": False},
+    )
     assert response.status_code == 200, response.text
     response = client.put(f"/api/metrics/{value}", headers=headers, json={"description": "Updated"})
     assert response.status_code == 200, response.text
@@ -122,60 +175,112 @@ def test_pin_nullable_names(series_study, catalogue_admin, authed_client):
     assert response.json()["is_timeseries"] is False
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: duplicate metric code 409; #1616")
+@pytest.mark.xfail(
+    strict=True, reason="contract-conformance undeclared-status: duplicate metric code 409; #1616"
+)
 def test_pin_duplicate_metric_code(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "POST /api/metrics")
     client = authed_client(series_study, catalogue_admin)
     headers = authorized_headers(catalogue_admin)
-    response = client.post("/api/metrics", json={"display_name": "Contract duplicate metric"}, headers=headers)
+    response = client.post(
+        "/api/metrics", json={"display_name": "Contract duplicate metric"}, headers=headers
+    )
     assert response.status_code == 201
-    check_case(operation.Case(body={"display_name": "Contract duplicate metric"}, media_type="application/json",
-                              headers=headers), client)
+    check_case(
+        operation.Case(
+            body={"display_name": "Contract duplicate metric"},
+            media_type="application/json",
+            headers=headers,
+        ),
+        client,
+    )
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: nonexistent metric default unit 409; #1616")
+@pytest.mark.xfail(
+    strict=True,
+    reason="contract-conformance undeclared-status: nonexistent metric default unit 409; #1616",
+)
 def test_pin_missing_default_unit(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/metrics/{code}")
     name, value = _disposable_target(series_study, operation)
-    check_case(operation.Case(path_parameters={name: value}, body={"alternative_names": [],
-                              "default_unit_id": "00000000-0000-0000-0000-000000000001"},
-                              media_type="application/json", headers=authorized_headers(catalogue_admin)),
-               authed_client(series_study, catalogue_admin))
+    check_case(
+        operation.Case(
+            path_parameters={name: value},
+            body={
+                "alternative_names": [],
+                "default_unit_id": "00000000-0000-0000-0000-000000000001",
+            },
+            media_type="application/json",
+            headers=authorized_headers(catalogue_admin),
+        ),
+        authed_client(series_study, catalogue_admin),
+    )
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: nonexistent base unit 404; #1611")
+@pytest.mark.xfail(
+    strict=True, reason="contract-conformance undeclared-status: nonexistent base unit 404; #1611"
+)
 def test_pin_missing_base_unit(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/units/{unit_id}")
     name, value = _disposable_target(series_study, operation)
-    check_case(operation.Case(path_parameters={name: value},
-                              body={"base_unit_id": "00000000-0000-0000-0000-000000000001"},
-                              media_type="application/json", headers=authorized_headers(catalogue_admin)),
-               authed_client(series_study, catalogue_admin))
+    check_case(
+        operation.Case(
+            path_parameters={name: value},
+            body={"base_unit_id": "00000000-0000-0000-0000-000000000001"},
+            media_type="application/json",
+            headers=authorized_headers(catalogue_admin),
+        ),
+        authed_client(series_study, catalogue_admin),
+    )
 
 
 def test_pin_null_display_name(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/metrics/{code}")
     name, value = _disposable_target(series_study, operation)
-    check_case(operation.Case(path_parameters={name: value}, body={"alternative_names": [], "display_name": None},
-                              media_type="application/json", headers=authorized_headers(catalogue_admin)),
-               authed_client(series_study, catalogue_admin))
+    check_case(
+        operation.Case(
+            path_parameters={name: value},
+            body={"alternative_names": [], "display_name": None},
+            media_type="application/json",
+            headers=authorized_headers(catalogue_admin),
+        ),
+        authed_client(series_study, catalogue_admin),
+    )
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: missing unit reported as duplicate metric 409; #1616")
+@pytest.mark.xfail(
+    strict=True,
+    reason="contract-conformance undeclared-status: missing unit reported as duplicate metric 409; #1616",
+)
 def test_pin_create_missing_unit(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "POST /api/metrics")
     with Session(series_study.engine) as db:
-        assert db.query(MeasurementType).filter_by(code="contract_missing_unit_create").first() is None
+        assert (
+            db.query(MeasurementType).filter_by(code="contract_missing_unit_create").first() is None
+        )
         assert db.get(Unit, "00000000-0000-0000-0000-000000000001") is None
-    check_case(operation.Case(body={"display_name": "Contract missing unit create",
-                              "default_unit_id": "00000000-0000-0000-0000-000000000001"},
-                              media_type="application/json", headers=authorized_headers(catalogue_admin)),
-               authed_client(series_study, catalogue_admin))
+    check_case(
+        operation.Case(
+            body={
+                "display_name": "Contract missing unit create",
+                "default_unit_id": "00000000-0000-0000-0000-000000000001",
+            },
+            media_type="application/json",
+            headers=authorized_headers(catalogue_admin),
+        ),
+        authed_client(series_study, catalogue_admin),
+    )
 
 
 def test_pin_null_timeseries(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/metrics/{code}")
     name, value = _disposable_target(series_study, operation)
-    check_case(operation.Case(path_parameters={name: value}, body={"is_timeseries": None},
-                              media_type="application/json", headers=authorized_headers(catalogue_admin)),
-               authed_client(series_study, catalogue_admin))
+    check_case(
+        operation.Case(
+            path_parameters={name: value},
+            body={"is_timeseries": None},
+            media_type="application/json",
+            headers=authorized_headers(catalogue_admin),
+        ),
+        authed_client(series_study, catalogue_admin),
+    )

@@ -178,7 +178,7 @@ def split_source_file(
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
     idempotency_key: str = Depends(require_idempotency_key),
-):
+) -> SourceFileSplitReceiptRead:
     """Promote a staged file into one source and ingestion job per row, in one command.
 
     The file is read under an inline profile or an approved revision the file matches
@@ -214,7 +214,7 @@ def split_source_file(
         )
         file_id = str(staged_source.id)
 
-        def queue(streamed: StreamedUpload):
+        def queue(streamed: StreamedUpload) -> tuple[SourceFileSplitReceiptRead, Path | None]:
             staged = StagedUpload(
                 file_id=file_id,
                 safe_name=Path(staged_source.name).name,
@@ -267,6 +267,6 @@ def get_source_file_split(
     split_id: UUID,
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-):
+) -> SourceFileSplitRead:
     """Read each series of a split: its run, its latest job, and failures grouped by code."""
     return split_outcome(db, active_workspace(actor).id, split_id)

@@ -9,7 +9,8 @@ from app.db.database import engine
 from app.models.domain import MeasurementRaw
 from tests.layout_profile_fixtures import HOURS, profile, value
 from tests.unit_resolution_support import create_run
-from tests.upload_fixtures import _ingest, _previewed, _promoted, _staged, previewing as previewing
+from tests.upload_fixtures import _ingest, _previewed, _promoted, _staged
+from tests.upload_fixtures import previewing as previewing
 from tests.workbook_fixtures import one_sheet, sheet_profile
 
 pytestmark = pytest.mark.integration

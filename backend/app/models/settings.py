@@ -5,8 +5,8 @@ from typing import Any
 
 from sqlalchemy import String, Text
 from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP
-from sqlalchemy.sql import text
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.sql import text
 
 from app.models.base import Base
 

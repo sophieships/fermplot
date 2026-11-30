@@ -1,6 +1,6 @@
+import type { RunEligibilityExclusion } from '@/lib/api/endpoints/runs';
 import { formatCount } from '@/lib/format-number';
 import { humanizeCode } from '@/lib/status';
-import type { RunEligibilityExclusion } from '@/lib/validation/runs.schema';
 
 export function EligibilityExclusionNotice({
   exclusions,

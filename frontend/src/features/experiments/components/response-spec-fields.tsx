@@ -19,10 +19,10 @@ import {
   EVENT_SELECTION_LABELS,
   METHOD_LABELS,
   type MetricChoice,
+  rateChoiceMatches,
   SOURCE_LABELS,
   type SpecDraft,
   type WindowKind,
-  rateChoiceMatches,
 } from '../lib/response-drafts';
 import { ResponseBindingsEditor } from './response-bindings-editor';
 
@@ -274,16 +274,13 @@ export function ResponseSpecFields({
             onChange={(event) => set('outputChoice', event.target.value)}
           >
             <option value="">Choose a unit</option>
-            {!isRate && <option value="dimensionless">Dimensionless</option>}
-            {draft.outputChoice &&
-              draft.outputChoice !== 'dimensionless' &&
-              !outputUnits.some((unit) => unit.id === draft.outputChoice) && (
-                <option value={draft.outputChoice}>
-                  {units.find((unit) => unit.id === draft.outputChoice)?.symbol ??
-                    'Saved unit unavailable'}{' '}
-                  · {draft.outputChoice}
-                </option>
-              )}
+            {draft.outputChoice && !outputUnits.some((unit) => unit.id === draft.outputChoice) && (
+              <option value={draft.outputChoice}>
+                {units.find((unit) => unit.id === draft.outputChoice)?.symbol ??
+                  'Saved unit unavailable'}{' '}
+                · {draft.outputChoice}
+              </option>
+            )}
             {outputUnits.map((unit) => (
               <option key={unit.id} value={unit.id}>
                 {unit.symbol} — {unit.name}

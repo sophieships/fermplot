@@ -39,14 +39,13 @@ def _unconfirmed_fuzzy(run_id: str, column: str) -> None:
         ):
             channel.unit_evidence = {
                 **channel.unit_evidence,
-                "mapping_resolution_method": "fuzzy", "mapping_confirmed": False,
+                "mapping_resolution_method": "fuzzy",
+                "mapping_confirmed": False,
             }
         db.commit()
 
 
-def test_a_blank_ph_unit_with_an_exact_mapping_is_admitted_when_the_plan_adopts_ph(
-    api_key, client
-):
+def test_a_blank_ph_unit_with_an_exact_mapping_is_admitted_when_the_plan_adopts_ph(api_key, client):
     run_id = create_run("blank-ph-adopted")
     ingest(client, api_key, "ph.csv", "Time (h),pH\n0,6.8\n1,6.9\n", run_id)
     assert run_data_admission(client, api_key, run_id) == ({}, [("ph", "reported_unit_missing", 2)])

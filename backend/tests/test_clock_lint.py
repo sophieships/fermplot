@@ -17,8 +17,12 @@ BANNED = [
     *(
         f"from sqlalchemy import func\nx = func.{name}()"
         for name in (
-            "now", "current_timestamp", "localtimestamp",
-            "statement_timestamp", "clock_timestamp", "transaction_timestamp",
+            "now",
+            "current_timestamp",
+            "localtimestamp",
+            "statement_timestamp",
+            "clock_timestamp",
+            "transaction_timestamp",
         )
     ),
     "import sqlalchemy as sa\nx = sa.func.now()",
@@ -33,9 +37,21 @@ def _lint(tmp_path: Path, source: str) -> subprocess.CompletedProcess:
     module = tmp_path / "module.py"
     module.write_text(source + "\n")
     return subprocess.run(
-        [sys.executable, "-m", "ruff", "check", "--no-cache", "--config", str(CONFIG),
-         "--output-format", "concise", str(module)],
-        capture_output=True, text=True, check=False,
+        [
+            sys.executable,
+            "-m",
+            "ruff",
+            "check",
+            "--no-cache",
+            "--config",
+            str(CONFIG),
+            "--output-format",
+            "concise",
+            str(module),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
     )
 
 

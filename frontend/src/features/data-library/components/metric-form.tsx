@@ -28,7 +28,7 @@ interface MetricFormProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   editingMetric?: Metric;
-  onSuccess?: () => void;
+  onSuccess: () => void;
 }
 
 const CATEGORY_OPTIONS = [
@@ -55,7 +55,6 @@ function getInitialFormState(metric?: Metric) {
       displayName: metric.display_name,
       description: metric.description ?? '',
       category: metric.measurement_category ?? ('' as MeasurementCategory | ''),
-      molarMass: metric.molar_mass?.toString() ?? '',
       quantityKind: metric.quantity_kind ?? ('' as QuantityKind | ''),
       species: metric.species ?? '',
       isTimeseries: metric.is_timeseries,
@@ -69,7 +68,6 @@ function getInitialFormState(metric?: Metric) {
     displayName: '',
     description: '',
     category: '' as MeasurementCategory | '',
-    molarMass: '',
     quantityKind: '' as QuantityKind | '',
     species: '',
     isTimeseries: true,
@@ -81,13 +79,12 @@ function getInitialFormState(metric?: Metric) {
 }
 
 export function MetricForm({ open, onOpenChange, editingMetric, onSuccess }: MetricFormProps) {
-  const { create, update, isLoading } = useMetricMutations();
+  const { create, update, isLoading } = useMetricMutations(onSuccess);
   const isEditing = !!editingMetric;
 
   const [displayName, setDisplayName] = useState('');
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState<MeasurementCategory | ''>('');
-  const [molarMass, setMolarMass] = useState('');
   const [quantityKind, setQuantityKind] = useState<QuantityKind | ''>('');
   const [species, setSpecies] = useState('');
   const [isTimeseries, setIsTimeseries] = useState(true);
@@ -103,7 +100,6 @@ export function MetricForm({ open, onOpenChange, editingMetric, onSuccess }: Met
     setDisplayName(initial.displayName);
     setDescription(initial.description);
     setCategory(initial.category);
-    setMolarMass(initial.molarMass);
     setQuantityKind(initial.quantityKind);
     setSpecies(initial.species);
     setIsTimeseries(initial.isTimeseries);
@@ -122,12 +118,6 @@ export function MetricForm({ open, onOpenChange, editingMetric, onSuccess }: Met
     }
     if (description.length > 500) {
       newErrors.description = 'Description must be 500 characters or less';
-    }
-
-    const molarValue = parseFiniteNumber(molarMass);
-    if (molarMass.trim() && (molarValue === null || molarValue <= 0)) {
-      newErrors.molarMass =
-        molarValue === null ? 'Molar mass must be a number' : 'Molar mass must be greater than 0';
     }
 
     if (takesSpecies(quantityKind) && !SPECIES_CODE.test(species.trim())) {
@@ -152,7 +142,7 @@ export function MetricForm({ open, onOpenChange, editingMetric, onSuccess }: Met
     return Object.keys(newErrors).length === 0;
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!validate()) return;
 
@@ -160,7 +150,6 @@ export function MetricForm({ open, onOpenChange, editingMetric, onSuccess }: Met
       display_name: displayName.trim(),
       description: description.trim() || null,
       measurement_category: category || null,
-      molar_mass: parseFiniteNumber(molarMass),
       quantity_kind: quantityKind || null,
       species: takesSpecies(quantityKind) ? species.trim() : null,
       is_timeseries: isTimeseries,
@@ -171,12 +160,10 @@ export function MetricForm({ open, onOpenChange, editingMetric, onSuccess }: Met
     };
 
     if (isEditing) {
-      await update.mutateAsync({ code: editingMetric.code, data });
+      update.mutate({ code: editingMetric.code, data });
     } else {
-      await create.mutateAsync(data);
+      create.mutate(data);
     }
-    onOpenChange(false);
-    onSuccess?.();
   };
 
   return (
@@ -223,39 +210,23 @@ export function MetricForm({ open, onOpenChange, editingMetric, onSuccess }: Met
             {errors.description && <p className="text-sm text-destructive">{errors.description}</p>}
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="category">Measurement category</Label>
-              <Select
-                value={category}
-                onValueChange={(value) => setCategory(value as MeasurementCategory)}
-              >
-                <SelectTrigger id="category">
-                  <SelectValue placeholder="Select category..." />
-                </SelectTrigger>
-                <SelectContent>
-                  {CATEGORY_OPTIONS.map((option) => (
-                    <SelectItem key={option.value} value={option.value}>
-                      {option.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="molarMass">Molar Mass (g/mol)</Label>
-              <Input
-                id="molarMass"
-                type="number"
-                step="0.01"
-                value={molarMass}
-                onChange={(e) => setMolarMass(e.target.value)}
-                placeholder="e.g., 180.16"
-                className={errors.molarMass ? 'border-destructive' : ''}
-              />
-              {errors.molarMass && <p className="text-sm text-destructive">{errors.molarMass}</p>}
-            </div>
+          <div className="space-y-2">
+            <Label htmlFor="category">Measurement category</Label>
+            <Select
+              value={category}
+              onValueChange={(value) => setCategory(value as MeasurementCategory)}
+            >
+              <SelectTrigger id="category">
+                <SelectValue placeholder="Select category..." />
+              </SelectTrigger>
+              <SelectContent>
+                {CATEGORY_OPTIONS.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
 
           <div className="grid grid-cols-2 gap-4">

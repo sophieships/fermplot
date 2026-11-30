@@ -23,8 +23,8 @@ from app.services import artifact_requests
 from app.workers import artifact_control, job_queue
 from app.workers.artifact_control import ARTIFACT_KIND, run_attempt
 from app.workers.attempt_updates import control_engine
-from app.workers.job_queue import JobRefused, transact
 from app.workers.job_loop import KindLoop
+from app.workers.job_queue import JobRefused, transact
 from tests.artifact_fixtures import (
     _async_refresh,
     _created_artifact,
@@ -268,12 +268,15 @@ def test_a_claim_holds_its_preparation_slot_until_an_unconfirmed_backend_is_gone
     assert _read(series_study, request_id)["state"] == "queued"
     assert _slots(engine) == []
     with engine.connect() as reader:
-        assert reader.execute(
-            text(
-                "SELECT count(*) FROM pg_stat_activity"
-                " WHERE application_name = 'fermplot-artifact-unconfirmed'"
-            )
-        ).scalar_one() == 0
+        assert (
+            reader.execute(
+                text(
+                    "SELECT count(*) FROM pg_stat_activity"
+                    " WHERE application_name = 'fermplot-artifact-unconfirmed'"
+                )
+            ).scalar_one()
+            == 0
+        )
 
 
 def test_a_request_command_that_rolls_back_leaves_neither_request_nor_job(

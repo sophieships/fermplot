@@ -17,10 +17,10 @@ from sqlalchemy import create_engine, event, select, text
 from app.api.session_cookies import JWT_REFRESH_COOKIE
 from app.core.auth import JWT_ACCESS_COOKIE
 from app.db.database import SessionLocal, engine
+from app.db.ensure_demo_user import ensure_demo_user
 from app.models.domain import AccessRequest, AuditLog, User, UserSession
 from app.services.access_requests import issue_invite
 from app.services.password_reset import issue_password_reset
-from app.db.ensure_demo_user import ensure_demo_user
 from tests.factories.access_requests import commit_workspace
 from tests.factories.users import IdentityState, commit_user, identity_state
 from tests.platform_route_support import wait_for_a_lock_waiter
@@ -49,7 +49,9 @@ class Recovery:
 
 
 RECOVERY = {
-    "invite": Recovery("/api/auth/accept-invite", "invalid_invite", "invite_accepted", issue_invite),
+    "invite": Recovery(
+        "/api/auth/accept-invite", "invalid_invite", "invite_accepted", issue_invite
+    ),
     "password_reset": Recovery(
         "/api/auth/password-reset", "invalid_password_reset", "password_reset", issue_password_reset
     ),
@@ -167,9 +169,7 @@ def audit_events(user_id: UUID) -> list[str]:
 
 def cookie_headers(response) -> dict[str, str]:
     """Return each Set-Cookie header keyed by cookie name."""
-    return {
-        header.split("=", 1)[0]: header for header in response.headers.get_list("set-cookie")
-    }
+    return {header.split("=", 1)[0]: header for header in response.headers.get_list("set-cookie")}
 
 
 def assert_session_cookies(response) -> str:
@@ -206,8 +206,10 @@ def prepared_request(client: TestClient, route: str, user_id: UUID) -> Callable[
         )
     if route in {"refresh", "logout"}:
         token = assert_session_cookies(sign_in(client))
-        return (lambda: refresh_with(client, token)) if route == "refresh" else (
-            lambda: client.post(LOGOUT)
+        return (
+            (lambda: refresh_with(client, token))
+            if route == "refresh"
+            else (lambda: client.post(LOGOUT))
         )
     token = recovery_token(route, user_id)
     return lambda: redeem(client, route, token)

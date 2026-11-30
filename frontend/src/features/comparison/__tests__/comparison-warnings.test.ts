@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { RunComparisonResponse, RunComparisonWarning } from '@/lib/validation/runs.schema';
+import type { RunComparisonResponse, RunComparisonWarning } from '@/lib/api/endpoints/runs';
 import { groupComparisonWarnings, withRunNames } from '../lib/comparison-warnings';
 
 const runAId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';

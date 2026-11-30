@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from typing import Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Request, status
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -18,14 +18,20 @@ from app.api.endpoints.metric_reads import (
     get_metric_by_id_or_404,
     get_metric_or_404,
 )
-from app.api.refusals import coded_refusal, validation_responses
+from app.api.refusals import TEXT, coded_refusal, validation_responses
 from app.core.auth import require_auth
 from app.core.authorization import require_platform_admin
 from app.core.digests import UTF8_COMPACT, canonical_bytes
 from app.core.rate_limit import WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.kernel.refusals import Refusal, RefusalKind
-from app.models.domain import AuditAction, MeasurementType, MetricHierarchy, TargetType
+from app.models.domain import (
+    AuditAction,
+    MeasurementType,
+    MetricHierarchy,
+    Species,
+    TargetType,
+)
 from app.schemas.auth import Principal
 from app.schemas.metrics import (
     SPECIES_KINDS,
@@ -44,7 +50,9 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 _CATALOG_LOCK = advisory_lock_key("metric_catalog")
-_CONCURRENT_UPDATE = "Concurrent metric update detected; please retry"
+_CATALOG_CONFLICT = "metric_catalog_conflict"
+_CODE_TAKEN = "metric_code_taken"
+_CONCURRENT_UPDATE = (_CATALOG_CONFLICT, "Concurrent metric update detected; please retry")
 
 
 def _slugify_code_part(value: str) -> str:
@@ -86,7 +94,7 @@ def _generate_code(
 
     code = "_".join(part for part in code_parts if part)
     if not code:
-        raise ValueError("Cannot generate metric code: display_name produced an empty slug")
+        raise Refusal(RefusalKind.INVALID, "metric_code_empty")
     if len(code) > CODE_LENGTH:
         raise Refusal(RefusalKind.INVALID, "metric_code_too_long", limit=CODE_LENGTH)
     return code
@@ -99,29 +107,53 @@ _SPECIES_REFUSALS = tuple(
         quantity_kind={"type": ["string", "null"]},
     )
     for code in ("metric_species_required", "metric_species_not_allowed")
+) + (
+    coded_refusal(
+        "metric_species_unknown",
+        field={"type": "string", "enum": ["species", "reported_as"]},
+        species=TEXT,
+    ),
+    coded_refusal(
+        "metric_reported_as_not_allowed", field={"type": "string", "const": "reported_as"}
+    ),
 )
 
 
 def _require_species_pairing(quantity_kind: str | None, species: str | None) -> None:
     if quantity_kind in SPECIES_KINDS and species is None:
         raise Refusal(
-            RefusalKind.INVALID, "metric_species_required",
-            field="species", quantity_kind=quantity_kind,
+            RefusalKind.INVALID,
+            "metric_species_required",
+            field="species",
+            quantity_kind=quantity_kind,
         )
     if quantity_kind not in SPECIES_KINDS and species is not None:
         raise Refusal(
-            RefusalKind.INVALID, "metric_species_not_allowed",
-            field="species", quantity_kind=quantity_kind,
+            RefusalKind.INVALID,
+            "metric_species_not_allowed",
+            field="species",
+            quantity_kind=quantity_kind,
         )
 
 
+def _require_catalogue_species(db: Session, species: str | None, reported_as: str | None) -> None:
+    if reported_as is not None and (species is None or reported_as == species):
+        raise Refusal(RefusalKind.INVALID, "metric_reported_as_not_allowed", field="reported_as")
+    with db.no_autoflush:
+        for field, code in (("species", species), ("reported_as", reported_as)):
+            if code is not None and db.get(Species, code) is None:
+                raise Refusal(
+                    RefusalKind.INVALID, "metric_species_unknown", field=field, species=code
+                )
+
+
 @contextmanager
-def _integrity_conflict(detail: str) -> Iterator[None]:
+def _integrity_conflict(code: str, message: str) -> Iterator[None]:
     try:
         yield
     except IntegrityError as exc:
         logger.warning("Integrity error in a metric catalog write: %s", exc)
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail) from exc
+        raise Refusal(RefusalKind.CONFLICT, code, message=message) from exc
 
 
 def _run_catalog_command[ResultT](
@@ -129,7 +161,7 @@ def _run_catalog_command[ResultT](
     actor: Principal,
     stage: Callable[[], ResultT],
     *,
-    conflict: str = _CONCURRENT_UPDATE,
+    conflict: tuple[str, str] = _CONCURRENT_UPDATE,
 ) -> ResultT:
     return run_platform_command(
         db,
@@ -138,7 +170,7 @@ def _run_catalog_command[ResultT](
         serializer=lambda: db.execute(
             text("SELECT pg_advisory_xact_lock(:key)"), {"key": _CATALOG_LOCK}
         ),
-        errors=_integrity_conflict(conflict),
+        errors=_integrity_conflict(*conflict),
     )
 
 
@@ -173,13 +205,15 @@ def _apply_sub_metrics(
     codes = [sub_metric.code for sub_metric in sub_metrics]
     if len(codes) != len(set(codes)):
         raise Refusal(
-            RefusalKind.INVALID, "sub_metric_codes_not_unique",
+            RefusalKind.INVALID,
+            "sub_metric_codes_not_unique",
             message="Sub-metric codes must be unique.",
         )
 
     if parent_code in codes:
         raise Refusal(
-            RefusalKind.INVALID, "sub_metric_self_reference",
+            RefusalKind.INVALID,
+            "sub_metric_self_reference",
             message="A metric cannot be its own sub-metric.",
         )
 
@@ -195,7 +229,8 @@ def _apply_sub_metrics(
     missing = [code for code in codes if code not in child_metric_by_code]
     if missing:
         raise Refusal(
-            RefusalKind.INVALID, "sub_metric_unknown",
+            RefusalKind.INVALID,
+            "sub_metric_unknown",
             message=f"Unknown or inactive sub-metric codes: {', '.join(sorted(set(missing)))}",
         )
 
@@ -228,9 +263,10 @@ def _apply_sub_metrics(
             parent_code,
             e,
         )
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Failed to update sub-metrics. Please refresh and try again.",
+        raise Refusal(
+            RefusalKind.CONFLICT,
+            _CATALOG_CONFLICT,
+            message="Failed to update sub-metrics. Please refresh and try again.",
         ) from e
     return True
 
@@ -247,7 +283,7 @@ def update_metric_quality_rules(
     payload: QualityRuleConfigList,
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
-):
+) -> QualityRuleConfigList:
     """Replace quality-rule configuration for a metric type."""
     audit = AuditContext.from_request(request, actor)
     rules = [rule.model_dump() for rule in payload.quality_rules]
@@ -281,6 +317,7 @@ def update_metric_quality_rules(
     response_model_by_alias=False,
     status_code=status.HTTP_201_CREATED,
     responses=validation_responses(
+        coded_refusal("metric_code_empty"),
         coded_refusal("metric_code_too_long", limit={"type": "integer", "const": CODE_LENGTH}),
         *_SPECIES_REFUSALS,
     ),
@@ -292,38 +329,36 @@ def create_metric(
     metric_data: MetricCreate,
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
-):
+) -> MetricResponse:
     """Create a new metric with auto-generated code from display_name and qualifier fields."""
-    try:
-        code = _generate_code(
-            metric_data.display_name,
-            method=metric_data.method,
-            basis=metric_data.basis,
-            wavelength=metric_data.wavelength,
-            assay_type=metric_data.assay_type,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    code = _generate_code(
+        metric_data.display_name,
+        method=metric_data.method,
+        basis=metric_data.basis,
+        wavelength=metric_data.wavelength,
+        assay_type=metric_data.assay_type,
+    )
     _require_species_pairing(metric_data.quantity_kind, metric_data.species)
     audit = AuditContext.from_request(request, actor)
     duplicate = f"Metric with code '{code}' already exists"
 
     def stage() -> MetricResponse:
         if db.query(MeasurementType).filter(MeasurementType.code == code).first():
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=duplicate)
+            raise Refusal(RefusalKind.CONFLICT, _CODE_TAKEN, message=duplicate)
+        _require_catalogue_species(db, metric_data.species, metric_data.reported_as)
         metric = MeasurementType(
             code=code,
             name=metric_data.display_name,
             description=metric_data.description,
             measurement_category=metric_data.measurement_category,
             default_unit_id=metric_data.default_unit_id,
-            molar_mass=metric_data.molar_mass,
             method=metric_data.method,
             basis=metric_data.basis,
             wavelength=metric_data.wavelength,
             assay_type=metric_data.assay_type,
             quantity_kind=metric_data.quantity_kind,
             species=metric_data.species,
+            reported_as=metric_data.reported_as,
             is_timeseries=metric_data.is_timeseries,
             alternative_names=metric_data.alternative_names,
             valid_range_min=metric_data.validation_min,
@@ -348,7 +383,7 @@ def create_metric(
         db.refresh(metric)
         return build_metric_response(db, metric)
 
-    return _run_catalog_command(db, actor, stage, conflict=duplicate)
+    return _run_catalog_command(db, actor, stage, conflict=(_CODE_TAKEN, duplicate))
 
 
 _PROTECTED_FIELDS = frozenset({"code", "is_active", "data_type", "created_at", "updated_at"})
@@ -388,6 +423,7 @@ def _stage_metric_update(
         raise Refusal(RefusalKind.INVALID, "metric_field_unmapped", message=message)
 
     _require_species_pairing(metric.quantity_kind, metric.species)
+    _require_catalogue_species(db, metric.species, metric.reported_as)
     has_changes = db.is_modified(metric)
     if metric_data.sub_metrics is not None:
         has_changes = _apply_sub_metrics(db, metric, metric_data.sub_metrics) or has_changes
@@ -411,7 +447,7 @@ def update_metric(
     metric_data: MetricUpdate,
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
-):
+) -> MetricResponse:
     """Update an existing metric."""
     audit = AuditContext.from_request(request, actor)
     return _run_catalog_command(
@@ -430,7 +466,7 @@ def delete_metric(
     code: str,
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
-):
+) -> None:
     """Soft delete a metric by setting is_active=False."""
     audit = AuditContext.from_request(request, actor)
 
@@ -441,7 +477,12 @@ def delete_metric(
         before = metric_snapshot(db, metric)
         metric.is_active = False
         _record_metric_change(
-            db, actor, audit, metric, before, AuditAction.DELETE,
+            db,
+            actor,
+            audit,
+            metric,
+            before,
+            AuditAction.DELETE,
             change_note="Soft-deleted (is_active=False)",
         )
 
@@ -461,7 +502,7 @@ def review_metric(
     code: str,
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
-):
+) -> MetricResponse:
     """Mark an auto-created metric as reviewed."""
     audit = AuditContext.from_request(request, actor)
 
@@ -471,7 +512,12 @@ def review_metric(
             before = metric_snapshot(db, metric)
             metric.is_reviewed = True
             _record_metric_change(
-                db, actor, audit, metric, before, AuditAction.REVIEW,
+                db,
+                actor,
+                audit,
+                metric,
+                before,
+                AuditAction.REVIEW,
                 change_note="Marked as reviewed",
             )
             db.refresh(metric)

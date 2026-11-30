@@ -37,16 +37,25 @@ def jwt_secret(monkeypatch):
         monkeypatch.delenv(f"JWT_{kind.value.upper()}_TTL_SECONDS", raising=False)
 
 
-@pytest.mark.parametrize("kind,default_seconds", [
-    (TokenType.ACCESS, 900), (TokenType.REFRESH, 1209600),
-    (TokenType.INVITE, 604800), (TokenType.PASSWORD_RESET, 3600),
-])
+@pytest.mark.parametrize(
+    "kind,default_seconds",
+    [
+        (TokenType.ACCESS, 900),
+        (TokenType.REFRESH, 1209600),
+        (TokenType.INVITE, 604800),
+        (TokenType.PASSWORD_RESET, 3600),
+    ],
+)
 def test_tokens_preserve_claims_ttl_and_type_boundary(monkeypatch, kind, default_seconds):
     principal_id, session_id = uuid4(), uuid4()
     fingerprint = "5f1c0e3a9b7d2c48"
-    extra = ({"session_id": session_id} if kind is TokenType.REFRESH else
-             {"password_fingerprint": fingerprint, "link_generation": 3} if kind in
-             (TokenType.INVITE, TokenType.PASSWORD_RESET) else {})
+    extra = (
+        {"session_id": session_id}
+        if kind is TokenType.REFRESH
+        else {"password_fingerprint": fingerprint, "link_generation": 3}
+        if kind in (TokenType.INVITE, TokenType.PASSWORD_RESET)
+        else {}
+    )
     issue = ISSUERS[kind]
     raw = issue(principal_id, **extra)
     claims = decode_token(raw, kind)
@@ -88,9 +97,11 @@ def test_invalid_access_tokens_are_rejected(damage):
     elif damage == "syntax":
         raw = "not-a-token"
     else:
-        payload = {"sub": str(uuid4()), "typ": "access"} if damage == "claims" else {
-            **payload, "sub": "not-a-uuid"
-        }
+        payload = (
+            {"sub": str(uuid4()), "typ": "access"}
+            if damage == "claims"
+            else {**payload, "sub": "not-a-uuid"}
+        )
         raw = jwt.encode(payload, SECRET, algorithm=ALGORITHM)
     with pytest.raises(InvalidToken):
         decode_token(raw, TokenType.ACCESS)
@@ -106,28 +117,42 @@ def test_unusable_secret_is_refused(monkeypatch, secret):
         issue_access_token(uuid4())
 
 
-@pytest.mark.parametrize("environment,expected", [
-    ({"JWT_SECRET": ""}, "JWT_SECRET"),
-    ({"JWT_SECRET": SECRET, "JWT_ACCESS_TTL_SECONDS": "15m"}, "JWT_ACCESS_TTL_SECONDS"),
-])
+@pytest.mark.parametrize(
+    "environment,expected",
+    [
+        ({"JWT_SECRET": ""}, "JWT_SECRET"),
+        ({"JWT_SECRET": SECRET, "JWT_ACCESS_TTL_SECONDS": "15m"}, "JWT_ACCESS_TTL_SECONDS"),
+    ],
+)
 def test_importing_in_jwt_mode_refuses_an_unusable_configuration(environment, expected):
     completed = subprocess.run(
         [sys.executable, "-c", "import app.core.tokens"],
         cwd=Path(__file__).resolve().parents[1],
-        env={**{k: v for k, v in os.environ.items() if not k.startswith("JWT_")},
-             "AUTH_MODE": "jwt", **environment},
-        capture_output=True, text=True, check=False,
+        env={
+            **{k: v for k, v in os.environ.items() if not k.startswith("JWT_")},
+            "AUTH_MODE": "jwt",
+            **environment,
+        },
+        capture_output=True,
+        text=True,
+        check=False,
     )
     assert completed.returncode != 0
     assert expected in completed.stderr
 
 
-@pytest.mark.parametrize("bound", [{}, {"pwf": "5f1c0e3a9b7d2c48"}, {"pwf": "5f1c0e3a9b7d2c48", "lgn": True}])
+@pytest.mark.parametrize(
+    "bound", [{}, {"pwf": "5f1c0e3a9b7d2c48"}, {"pwf": "5f1c0e3a9b7d2c48", "lgn": True}]
+)
 @pytest.mark.parametrize("kind", [TokenType.INVITE, TokenType.PASSWORD_RESET])
 def test_credential_bound_token_without_a_fingerprint_or_generation_is_rejected(kind, bound):
     payload = {
-        "sub": str(uuid4()), "typ": kind.value, "iat": datetime.now(UTC),
-        "exp": datetime.now(UTC) + timedelta(hours=1), "jti": "missing-binding", **bound,
+        "sub": str(uuid4()),
+        "typ": kind.value,
+        "iat": datetime.now(UTC),
+        "exp": datetime.now(UTC) + timedelta(hours=1),
+        "jti": "missing-binding",
+        **bound,
     }
     with pytest.raises(InvalidToken):
         decode_token(jwt.encode(payload, SECRET, algorithm=ALGORITHM), kind)

@@ -177,7 +177,11 @@ def test_decimation_keeps_the_unavailable_break_apart_from_a_cadence_gap(
 def test_unavailable_value_breaks_the_line_whatever_its_quality(client, monkeypatch, nan_producer):
     accepted = _ingest(client, monkeypatch, _csv([(0, 0.1), (1, UNAVAILABLE_SENTINEL), (2, 0.3)]))
     finite = [
-        {"data_source_id": accepted["data_source_id"], "column_name": "Glucose (g/L)", "row_index": row}
+        {
+            "data_source_id": accepted["data_source_id"],
+            "column_name": "Glucose (g/L)",
+            "row_index": row,
+        }
         for row in (0, 2)
     ]
     marked = client.post(

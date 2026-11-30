@@ -9,7 +9,7 @@ from uuid import UUID
 from pydantic import Field, StrictBool, StringConstraints, field_validator, model_validator
 
 from app.core.quality import SelectableQuality
-from app.schemas.common import Closed, FiniteNumber
+from app.schemas.common import Closed, FiniteNumber, ResponseModel
 
 MethodName = Literal["min:v1", "max:v1", "sample_mean:v1", "last:v1", "event_value:v1", "rate:v1"]
 BalanceMethodName = Literal["net_formation:v1", "yield:v1", "growth_rate_on_amounts:v1"]
@@ -67,7 +67,7 @@ class RunEventBinding(_RunBinding):
     event_id: UUID
 
 
-class UniqueEligibleAcquisition(Closed):
+class UniqueEligibleAcquisition(Closed, ResponseModel):
     """Take the single eligible acquisition per run; more than one is ambiguous."""
 
     policy: Literal["unique_eligible_acquisition:v1"] = "unique_eligible_acquisition:v1"
@@ -125,7 +125,7 @@ class ExplicitEvents(Closed):
 EventSelector = Annotated[UniqueEventType | ExplicitEvents, Field(discriminator="policy")]
 
 
-class AllWindow(Closed):
+class AllWindow(Closed, ResponseModel):
     """Every selected observation, timed or not."""
 
     kind: Literal["all"] = "all"
@@ -164,7 +164,7 @@ Window = Annotated[
 ]
 
 
-class SpecInput(Closed):
+class SpecInput(Closed, ResponseModel):
     """Which observations are candidates: metric, source kind, acquisition, assay method."""
 
     metric_id: UUID
@@ -179,7 +179,7 @@ class SpecInput(Closed):
         return self
 
 
-class SpecSelection(Closed):
+class SpecSelection(Closed, ResponseModel):
     """Window and quality that admit candidates, and what a run with none reports."""
 
     window: Window = Field(default_factory=AllWindow)
@@ -231,7 +231,7 @@ class EventValueParameters(Closed):
         return self
 
 
-class ParameterlessCalculation(Closed):
+class ParameterlessCalculation(Closed, ResponseModel):
     """One of the four methods that take no parameters."""
 
     method: Literal["min:v1", "max:v1", "sample_mean:v1", "last:v1"]
@@ -245,7 +245,7 @@ class EventValueCalculation(Closed):
     parameters: EventValueParameters
 
 
-class SpecOutput(Closed):
+class SpecOutput(Closed, ResponseModel):
     """The requested unit or explicit dimensionless identity of every reduced value."""
 
     unit_id: UUID | None
@@ -258,7 +258,7 @@ class SpecOutput(Closed):
         return self
 
 
-class RateParameters(Closed):
+class RateParameters(Closed, ResponseModel):
     """The reviewed numeric input basis and natural-log or linear fit."""
 
     fit: Literal["linear", "log_linear"] = "linear"
@@ -278,7 +278,7 @@ Calculation = Annotated[
 ]
 
 
-class ScientificSpecV1(Closed):
+class ScientificSpecV1(Closed, ResponseModel):
     """The complete effective specification of one scalar response."""
 
     schema_version: Literal[1] = 1
@@ -312,6 +312,22 @@ def evaluator_input_basis(spec: ScientificSpecV1) -> SpecOutput:
     if isinstance(spec.calculation, RateCalculation):
         return spec.calculation.parameters.input_basis
     return spec.output
+
+
+def dimensionless_pointer(spec: ScientificSpecV1) -> str | None:
+    """Return the pointer, inside the spec, of a dimensionless identity, or None.
+
+    No plan approval covers a dimensionless output or rate input basis, so a spec that
+    declares one can never be calculated. Stored specs that declare one stay readable.
+    """
+    if spec.output.dimensionless:
+        return "/output/dimensionless"
+    if (
+        isinstance(spec.calculation, RateCalculation)
+        and spec.calculation.parameters.input_basis.dimensionless
+    ):
+        return "/calculation/parameters/input_basis/dimensionless"
+    return None
 
 
 BalanceWindow = Annotated[AllWindow | IntervalWindow | PhaseWindow, Field(discriminator="kind")]
@@ -350,7 +366,7 @@ class BalanceSelection(SpecSelection):
 
 
 class BalanceParameters(Closed):
-    """The widest gap between the two online readings an observation is placed between."""
+    """The widest gap between consecutive online readings a value or an integral spans."""
 
     max_bracket_gap_hours: FiniteNumber
 

@@ -1,9 +1,11 @@
 """Generation-pinned source-unit evidence shared by scientific reads and inventory."""
 
+from collections.abc import Iterable, Mapping
 from uuid import UUID
 
 from sqlalchemy import String, and_, case, cast, func, literal, null
 from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.sql.elements import Case
 
 from app.models.domain import (
     AssayResult,
@@ -31,7 +33,11 @@ class UnitFingerprints(dict[str, str]):
     ``absent_unit: adopt_canonical`` to the canonical unit that approval names.
     """
 
-    def __init__(self, fingerprints=(), adopt_canonical: dict[str, str] | None = None):
+    def __init__(
+        self,
+        fingerprints: Mapping[str, str] | Iterable[tuple[str, str]] = (),
+        adopt_canonical: dict[str, str] | None = None,
+    ) -> None:
         super().__init__(fingerprints)
         self.adopt_canonical = dict(adopt_canonical or {})
 
@@ -57,15 +63,23 @@ def record_assay_unit_evidence(
         "source_unit_id": str(result.unit_id) if result.unit_id is not None else None,
         "canonical_unit_id": str(canonical_unit.id) if canonical_unit is not None else None,
         "unit_resolution": (
-            "absent" if source_unit is None else "canonical_missing" if canonical_unit is None
-            else "resolved" if units_share_dimension(source_unit, canonical_unit)
+            "absent"
+            if source_unit is None
+            else "canonical_missing"
+            if canonical_unit is None
+            else "resolved"
+            if units_share_dimension(source_unit, canonical_unit)
             else "incompatible"
         ),
     }
     result.result_metadata = metadata
 
 
-def assay_ineligibility_reason(result, *, unit_fingerprints: dict[str, str]):
+def assay_ineligibility_reason(
+    result: type[AssayResult],
+    *,
+    unit_fingerprints: dict[str, str],
+) -> Case[str | None]:
     """Return SQL unit exclusion independently of assay numeric availability or quality."""
     evidence = result.result_metadata[EVIDENCE_KEY]
     review = result.result_metadata[REVIEW_KEY]
@@ -113,7 +127,12 @@ def assay_ineligibility_reason(result, *, unit_fingerprints: dict[str, str]):
     )
 
 
-def run_assay_ineligibility_reason(result, metric, *, unit_fingerprints):
+def run_assay_ineligibility_reason(
+    result: type[AssayResult],
+    metric: type[MeasurementType],
+    *,
+    unit_fingerprints: dict[str, str],
+) -> Case[str | None]:
     """Return the assay exclusion run reads report, naming a metric with no canonical unit.
 
     Unit evidence recorded while the metric had no canonical unit never resolves, so the

@@ -200,20 +200,20 @@ export function MetricHoverCard({
           const detail = compact
             ? null
             : row.nearby
-            ? [
-                row.observation ?? null,
-                row.value !== null && observationTime !== `@ ${timeLabel(hours)}`
-                  ? observationTime
-                  : null,
-                reportedLabel,
-              ]
-                .filter((part) => part !== null)
-                .join(' · ')
-            : `no nearby observation · ${
-                observationTime === null
-                  ? 'no observations in series'
-                  : `nearest ${observationTime}`
-              }`;
+              ? [
+                  row.observation ?? null,
+                  row.value !== null && observationTime !== `@ ${timeLabel(hours)}`
+                    ? observationTime
+                    : null,
+                  reportedLabel,
+                ]
+                  .filter((part) => part !== null)
+                  .join(' · ')
+              : `no nearby observation · ${
+                  observationTime === null
+                    ? 'no observations in series'
+                    : `nearest ${observationTime}`
+                }`;
           return (
             <div key={row.code} className="contents">
               {heading && (

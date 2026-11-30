@@ -164,9 +164,7 @@ def test_edit_that_names_another_unit_than_the_point_has_is_refused(ingested):
     source_id = payload["data_source_id"]
     seen = seen_channel(source_id, GLUCOSE)
 
-    refused = curation.edit_as_read(
-        _point(source_id, GLUCOSE, 0), 14.0, {**seen, "unit": "mg/L"}
-    )
+    refused = curation.edit_as_read(_point(source_id, GLUCOSE, 0), 14.0, {**seen, "unit": "mg/L"})
 
     assert refused.status_code == 409, refused.text
     assert refused.json()["detail"]["code"] == "point_channel_changed"

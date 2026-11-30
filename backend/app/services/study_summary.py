@@ -1,8 +1,10 @@
 """Summarize retained scalar values with declared roles, blocks and exact conditions."""
 
 from collections import Counter, defaultdict
+from collections.abc import Sequence
 from decimal import Decimal, localcontext
 from statistics import mean
+from typing import cast
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -12,14 +14,16 @@ from sqlalchemy.orm import Session
 from app.core.authorization import workspace_not_found
 from app.core.study_limits import PREPARED_BYTES
 from app.models.domain import FactorDefinition
+from app.schemas.experiment_design import ConditionKindInput
 from app.schemas.prepared_study import (
     PreparedCell,
     PreparedResponse,
     PreparedRun,
     PreparedSelection,
     PreparedStudy,
+    PreparedUnit,
 )
-from app.schemas.retained_inputs import RetainedUnit
+from app.schemas.retained_inputs import RetainedScalarResult, RetainedUnit
 from app.schemas.study_summary import (
     BlockSummary,
     CohortExclusion,
@@ -71,11 +75,17 @@ def summary_exclusion(run: PreparedRun, cell: PreparedCell) -> ExclusionReason |
 
 def output_unit(study: PreparedStudy, response_id: UUID) -> RetainedUnit | None:
     """Return the output unit of the response's first eligible value, or none without one."""
-    return next((
-        cell.evidence.output_unit for run in study.rows for cell in run.cells
-        if cell.response_id == response_id and cell.evidence is not None
-        and summary_exclusion(run, cell) is None
-    ), None)
+    return next(
+        (
+            cell.evidence.output_unit
+            for run in study.rows
+            for cell in run.cells
+            if cell.response_id == response_id
+            and cell.evidence is not None
+            and summary_exclusion(run, cell) is None
+        ),
+        None,
+    )
 
 
 def _statistics(values: list[float]) -> RunStatistics:
@@ -90,22 +100,32 @@ def _statistics(values: list[float]) -> RunStatistics:
     )
 
 
-def _roles(entries):
+type _SummaryEntry = tuple[PreparedRun, PreparedCell, float]
+
+
+def _roles(entries: Sequence[_SummaryEntry]) -> list[RoleStatistics]:
     return [
         RoleStatistics(
             sample_role=role,
             statistics=_statistics(
-                [value for run, _, value in entries if run.unit.sample_role == role]
+                [
+                    value
+                    for run, _, value in entries
+                    if cast(PreparedUnit, run.unit).sample_role == role
+                ]
             ),
         )
         for role in ("treatment", "control")
     ]
 
 
-def _range_counts(response, entries):
+def _range_counts(
+    response: PreparedResponse,
+    entries: Sequence[_SummaryEntry],
+) -> RangeCounts | None:
     if response.objective != "within_range":
         return None
-    low, high = Decimal(response.range_low), Decimal(response.range_high)
+    low, high = Decimal(cast(str, response.range_low)), Decimal(cast(str, response.range_high))
     values = [Decimal(str(value)) for _, _, value in entries]
     return RangeCounts(
         below=sum(value < low for value in values),
@@ -114,15 +134,19 @@ def _range_counts(response, entries):
     )
 
 
-def _factor_summary(entries, options):
+def _factor_summary(
+    entries: Sequence[_SummaryEntry],
+    options: SummaryOptions,
+) -> FactorSummary | None:
     if options.factor_id is None:
         return None
     groups, conditions, missing = defaultdict(list), {}, 0
     for run, cell, value in entries:
+        unit = cast(PreparedUnit, run.unit)
         condition = next(
             (
                 item
-                for item in run.unit.conditions
+                for item in unit.conditions
                 if item.factor_id == options.factor_id and item.kind == options.condition_kind
             ),
             None,
@@ -132,7 +156,7 @@ def _factor_summary(entries, options):
             continue
         numeric = Decimal(condition.value_numeric) if condition.value_numeric is not None else None
         key = (
-            run.unit.block_label,
+            unit.block_label,
             condition.factor_version_id,
             numeric,
             condition.value_categorical,
@@ -167,15 +191,19 @@ def _factor_summary(entries, options):
         )
     return FactorSummary(
         factor_id=options.factor_id,
-        condition_kind=options.condition_kind,
+        condition_kind=cast(ConditionKindInput, options.condition_kind),
         missing_condition_count=missing,
         groups=result,
     )
 
 
-def _members(response, entries, selection):
+def _members(
+    response: PreparedResponse,
+    entries: Sequence[_SummaryEntry],
+    selection: PreparedSelection,
+) -> list[SummaryMember]:
     ranked = response.objective in ("maximize", "minimize", "target")
-    target = Decimal(response.target_value) if response.objective == "target" else None
+    target = Decimal(cast(str, response.target_value)) if response.objective == "target" else None
     scored = []
     # 400 digits cover finite JSON floats and the objective's bounded decimal precision.
     with localcontext() as context:
@@ -195,9 +223,9 @@ def _members(response, entries, selection):
             SummaryMember(
                 run_id=run.id,
                 value=value,
-                analysis_run_id=cell.analysis_run_id,
-                analysis_result_id=cell.analysis_result_id,
-                input_manifest_id=cell.input_manifest_id,
+                analysis_run_id=cast(UUID, cell.analysis_run_id),
+                analysis_result_id=cast(UUID, cell.analysis_result_id),
+                input_manifest_id=cast(UUID, cell.input_manifest_id),
                 rank=rank if ranked else None,
                 score=format(score, "f") if ranked else None,
                 tied=ranked and shared[order] > 1,
@@ -206,9 +234,20 @@ def _members(response, entries, selection):
     return members[selection.offset : selection.offset + selection.limit]
 
 
-def _plot_condition(run, factor_id, condition_kind):
-    condition = next((item for item in run.unit.conditions
-                      if item.factor_id == factor_id and item.kind == condition_kind), None)
+def _plot_condition(
+    run: PreparedRun,
+    factor_id: UUID | None,
+    condition_kind: ConditionKindInput | None,
+) -> SummaryPlotCondition | None:
+    unit = cast(PreparedUnit, run.unit)
+    condition = next(
+        (
+            item
+            for item in unit.conditions
+            if item.factor_id == factor_id and item.kind == condition_kind
+        ),
+        None,
+    )
     if condition is None:
         return None
     return SummaryPlotCondition(
@@ -221,24 +260,30 @@ def _plot_condition(run, factor_id, condition_kind):
     )
 
 
-def _plot(entries, options):
+def _plot(entries: Sequence[_SummaryEntry], options: SummaryOptions) -> SummaryPlot | None:
     if options.factor_id is None:
         return None
-    return SummaryPlot(points=[
-        SummaryPlotPoint(
-            run_id=run.id,
-            value=value,
-            analysis_run_id=cell.analysis_run_id,
-            analysis_result_id=cell.analysis_result_id,
-            input_manifest_id=cell.input_manifest_id,
-            primary=_plot_condition(run, options.factor_id, options.condition_kind),
-            secondary=_plot_condition(run, options.second_factor_id, options.condition_kind),
-        )
-        for run, cell, value in sorted(entries, key=lambda entry: entry[0].id)
-    ])
+    return SummaryPlot(
+        points=[
+            SummaryPlotPoint(
+                run_id=run.id,
+                value=value,
+                analysis_run_id=cast(UUID, cell.analysis_run_id),
+                analysis_result_id=cast(UUID, cell.analysis_result_id),
+                input_manifest_id=cast(UUID, cell.input_manifest_id),
+                primary=_plot_condition(run, options.factor_id, options.condition_kind),
+                secondary=_plot_condition(run, options.second_factor_id, options.condition_kind),
+            )
+            for run, cell, value in sorted(entries, key=lambda entry: entry[0].id)
+        ]
+    )
 
 
-def _response_summary(study: PreparedStudy, response: PreparedResponse, options: SummaryOptions):
+def _response_summary(
+    study: PreparedStudy,
+    response: PreparedResponse,
+    options: SummaryOptions,
+) -> ResponseSummary:
     excluded, entries, blocks = Counter(), [], defaultdict(list)
     block_counts, block_exclusions = Counter(), defaultdict(Counter)
     for run in study.rows:
@@ -250,7 +295,8 @@ def _response_summary(study: PreparedStudy, response: PreparedResponse, options:
             excluded[reason] += 1
             block_exclusions[label][reason] += 1
             continue
-        entry = (run, cell, cell.scalar.value)
+        scalar = cast(RetainedScalarResult, cell.scalar)
+        entry = (run, cell, cast(float, scalar.value))
         entries.append(entry)
         blocks[label].append(entry)
     return ResponseSummary(
@@ -304,7 +350,7 @@ def summarize_study(study: PreparedStudy, options: SummaryOptions) -> PreparedSu
                 sample_role=run.unit.sample_role if run.unit else None,
                 block_label=run.unit.block_label if run.unit else None,
                 replicate_group=run.unit.replicate_group if run.unit else None,
-                replicate_kind=run.unit.replicate_kind if run.unit else None,
+                replicate_kind=run.unit.current_replicate_kind if run.unit else None,
             )
             for run in study.rows
         ],

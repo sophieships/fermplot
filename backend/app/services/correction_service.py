@@ -6,6 +6,7 @@ from collections.abc import Iterable, Mapping
 from uuid import UUID
 
 from sqlalchemy.orm import Session
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.quality import validate_quality_value
 from app.models.domain import CurationAction, DataSource, IngestionJob, MetricMapping
@@ -26,14 +27,15 @@ from app.services.curation.points import (
 )
 from app.services.curation.remap_handler import RemapHandler, RemapTarget
 from app.services.curation.reversal_targets import reversal_targets
-from app.services.curation_target_identity import SourceCell
 from app.services.curation_errors import (
     CurationConflictError,
     CurationNotFoundError,
     CurationValidationError,
 )
+from app.services.curation_target_identity import SourceCell
 from app.services.point_overrides import sets_quality, sets_value, write_point_overrides
 from app.workers.ingestion import enqueue_remap_metric_job, enqueue_reverse_remap_job
+
 
 class CorrectionService:
     """Apply and journal user-facing corrections to stored points."""
@@ -43,7 +45,7 @@ class CorrectionService:
         db: Session,
         *,
         workspace_id: UUID | None = None,
-    ):
+    ) -> None:
         self._db = db
         if workspace_id is None:
             raise CurationValidationError("Workspace context is required for curation")
@@ -116,9 +118,7 @@ class CorrectionService:
         """Record a note on points without changing them."""
         points = self._load_points(cells)
         with savepoint(self._db):
-            state: MeasurementListState = {
-                "measurements": [point.snapshot() for point in points]
-            }
+            state: MeasurementListState = {"measurements": [point.snapshot() for point in points]}
             return record_curation_action(
                 self._db,
                 action_type="add_deviation_note",
@@ -222,9 +222,13 @@ class CorrectionService:
         """Reverse a prior correction, or queue the single-attempt job that reverses a remap."""
         action = self.load_action(action_id, for_update=True)
         if action.action_type == "reverse_action":
-            raise CurationConflictError("reverse_action records cannot be reversed")
+            raise CurationConflictError(
+                "reverse_action records cannot be reversed", "curation_action_not_reversible"
+            )
         if action.status != "applied":
-            raise CurationConflictError(f"CurationAction {action_id} is not applied")
+            raise CurationConflictError(
+                f"CurationAction {action_id} is not applied", "curation_action_not_applied"
+            )
         if action.action_type == "remap_metric":
             RemapHandler(self._db, workspace_id=self._workspace_id).reversal_target(action)
             return enqueue_reverse_remap_job(
@@ -327,9 +331,7 @@ class CorrectionService:
 
     def load_mapping(self, mapping_id: str | UUID) -> MetricMapping:
         """Return the workspace's metric mapping, or refuse it as not found."""
-        mapping = self._load_scoped_mapping(
-            MetricMapping.id == coerce_uuid(mapping_id)
-        )
+        mapping = self._load_scoped_mapping(MetricMapping.id == coerce_uuid(mapping_id))
         if mapping is None:
             raise CurationNotFoundError("MetricMapping", str(mapping_id))
         return mapping
@@ -362,7 +364,7 @@ class CorrectionService:
             raise CurationNotFoundError("Measurement", "selection")
         return [points[cell] for cell in targets]
 
-    def _load_scoped_mapping(self, *filters) -> MetricMapping | None:
+    def _load_scoped_mapping(self, *filters: ColumnElement[bool]) -> MetricMapping | None:
         return (
             self._db.query(MetricMapping)
             .join(DataSource, MetricMapping.data_source_id == DataSource.id)

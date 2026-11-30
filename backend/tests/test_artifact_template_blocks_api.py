@@ -12,8 +12,12 @@ from tests.artifact_fixtures import (
     _put,
     _review_bindings,
     prepare_artifact_study,
-    series_study as series_study,
+)
+from tests.artifact_fixtures import (
     artifact_study as artifact_study,
+)
+from tests.artifact_fixtures import (
+    series_study as series_study,
 )
 
 pytestmark = pytest.mark.integration
@@ -41,9 +45,9 @@ def _label_blocks(study, labels):
 
 
 def _payload(study, item):
-    return study.client.get(f"/api/artifacts/{item['artifact_id']}").json()[
-        "head_materialization"
-    ]["payload"]
+    return study.client.get(f"/api/artifacts/{item['artifact_id']}").json()["head_materialization"][
+        "payload"
+    ]
 
 
 def test_an_unblocked_study_keeps_one_full_width_indicator(artifact_study):

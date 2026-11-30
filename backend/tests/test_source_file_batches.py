@@ -20,10 +20,12 @@ from app.models.domain import (
 )
 from app.services.ingestion_pipeline import CodedIngestionInputError
 from app.workers.ingestion import IngestionWorker
-from tests.delegated_fixtures import _bearer, _mint, delegated as delegated
+from tests.delegated_fixtures import _bearer, _mint
+from tests.delegated_fixtures import delegated as delegated
 from tests.layout_profile_fixtures import HOURS, document, value
 from tests.migration_fixtures import _refused
-from tests.planning_fixtures import _design_seed, planning as planning
+from tests.planning_fixtures import _design_seed
+from tests.planning_fixtures import planning as planning
 from tests.unit_resolution_support import keyed
 from tests.upload_fixtures import (
     _approved_revision,
@@ -91,7 +93,9 @@ def _ingest(client, batch_id: str) -> dict:
 
 def _run(engine, name: str) -> str:
     with Session(engine) as db:
-        run = Run(workspace_id=DEVELOPMENT_SANDBOX_ID, name=name, status="completed", timezone="UTC")
+        run = Run(
+            workspace_id=DEVELOPMENT_SANDBOX_ID, name=name, status="completed", timezone="UTC"
+        )
         db.add(run)
         db.commit()
         return str(run.id)
@@ -150,9 +154,12 @@ def test_a_batch_ingests_each_file_to_a_run_a_new_run_or_a_planned_unit(batching
     assert plan.status_code == 201, plan.text
     batch_id = plan.json()["result"]["id"]
     assert plan.json()["operation"] == "source_files.batch"
-    assert _plan(client, revision_id, rows, key="batch-once", etags={experiment_id: etag}).json()[
-        "result"
-    ]["id"] == batch_id
+    assert (
+        _plan(client, revision_id, rows, key="batch-once", etags={experiment_id: etag}).json()[
+            "result"
+        ]["id"]
+        == batch_id
+    )
     assert _upload_receipts(engine) == 0
 
     stepped = _ingest(client, batch_id)
@@ -164,10 +171,17 @@ def test_a_batch_ingests_each_file_to_a_run_a_new_run_or_a_planned_unit(batching
 
     outcome = client.get(f"/api/source-file-batches/{batch_id}").json()
     assert [entry["status"] for entry in outcome["files"]] == [
-        "ingested", "ingested", "ingested", "failed", "skipped"
+        "ingested",
+        "ingested",
+        "ingested",
+        "failed",
+        "skipped",
     ]
     assert (outcome["ingested"], outcome["failed"], outcome["skipped"], outcome["pending"]) == (
-        3, 1, 1, 0
+        3,
+        1,
+        1,
+        0,
     )
     assert outcome["files"][0]["run"]["id"] == existing
     assert outcome["files"][1]["run"]["name"] == "Vessel 2"
@@ -269,7 +283,9 @@ def test_a_file_refused_at_ingest_is_recorded_and_the_others_go_on(batching):
 
     outcome = _ingest(client, plan.json()["result"]["id"])
 
-    assert [(entry["status"], (entry["reason"] or {}).get("code")) for entry in outcome["files"]] == [
+    assert [
+        (entry["status"], (entry["reason"] or {}).get("code")) for entry in outcome["files"]
+    ] == [
         ("failed", "staged_file_missing"),
         ("failed", "run_name_taken"),
         ("ingesting", None),
@@ -449,7 +465,11 @@ def test_the_batch_routes_are_denied_to_a_delegated_credential(delegated):
     batch = uuid4()
 
     for method, path, body in (
-        ("POST", "/api/source-file-batches", {"source_profile_revision_id": str(batch), "rows": []}),
+        (
+            "POST",
+            "/api/source-file-batches",
+            {"source_profile_revision_id": str(batch), "rows": []},
+        ),
         ("POST", f"/api/source-file-batches/{batch}/ingest", None),
         ("GET", f"/api/source-file-batches/{batch}", None),
     ):

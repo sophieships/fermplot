@@ -99,9 +99,7 @@ def decision_state(request_id: UUID | None) -> DecisionState:
             return db.scalar(select(func.count()).select_from(model))
 
         return DecisionState(
-            request=(
-                (row.status, row.decided_by_user_id, row.user_id) if row is not None else ()
-            ),
+            request=((row.status, row.decided_by_user_id, row.user_id) if row is not None else ()),
             users=count(User),
             workspaces=count(Workspace),
             memberships=count(WorkspaceMembership),

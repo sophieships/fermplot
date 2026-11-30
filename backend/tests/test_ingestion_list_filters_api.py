@@ -99,7 +99,11 @@ def test_the_upload_page_finds_only_the_open_uploads_the_caller_started(developm
         assert listed(recovery, TEAMMATE) == {ids["teammate"]}
         assert listed("&origin=curation" + OPEN) == {ids["remap"], ids["reversal"], ids["acted"]}
         assert listed("&origin=upload" + OPEN) == {
-            ids["mine"], ids["mine_assay"], ids["mine_reupload"], ids["unclaimed"], ids["teammate"]
+            ids["mine"],
+            ids["mine_assay"],
+            ids["mine_reupload"],
+            ids["unclaimed"],
+            ids["teammate"],
         }
         assert client.get("/api/ingestions?origin=import").status_code == 422
         assert client.get("/api/ingestions?started_by_me=maybe").status_code == 422

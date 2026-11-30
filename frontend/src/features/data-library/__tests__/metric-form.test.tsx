@@ -1,13 +1,21 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { MetricForm } from '../components/metric-form';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { toast } from '@/__tests__/toast-mock';
+import { APIError } from '@/lib/api/errors';
 import type { Metric } from '@/lib/validation/metrics.schema';
+import { MetricForm } from '../components/metric-form';
 
 const mocks = vi.hoisted(() => ({ create: vi.fn(), update: vi.fn() }));
-vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { create: mocks.create, update: mocks.update } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
+vi.mock(
+  '@/lib/api/endpoints/metrics',
+  () =>
+    ({ metricsAPI: { create: mocks.create, update: mocks.update } }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/metrics')
+    >
+);
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
 const glucose: Metric = {
@@ -17,7 +25,6 @@ const glucose: Metric = {
   description: null,
   measurement_category: 'offline_assay',
   default_unit_id: null,
-  molar_mass: null,
   quantity_kind: 'concentration',
   species: 'glucose',
   is_timeseries: true,
@@ -32,11 +39,13 @@ const glucose: Metric = {
 };
 
 function renderForm(editingMetric?: Metric) {
+  const onSuccess = vi.fn();
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <MetricForm open onOpenChange={vi.fn()} editingMetric={editingMetric} />
+      <MetricForm open onOpenChange={vi.fn()} editingMetric={editingMetric} onSuccess={onSuccess} />
     </QueryClientProvider>
   );
+  return onSuccess;
 }
 
 describe('MetricForm', () => {
@@ -45,33 +54,25 @@ describe('MetricForm', () => {
     mocks.update.mockReset().mockResolvedValue(glucose);
   });
 
-  it('rejects a molar mass of 0 without sending the metric', async () => {
-    renderForm();
-
-    await userEvent.type(screen.getByLabelText('Display name'), 'Titer');
-    await userEvent.type(screen.getByLabelText('Molar Mass (g/mol)'), '0');
-    await userEvent.click(screen.getByRole('button', { name: 'Create metric' }));
-
-    expect(screen.getByText('Molar mass must be greater than 0')).toBeInTheDocument();
-    expect(mocks.create).not.toHaveBeenCalled();
-  });
-
   it.each([
     ['', 'Species is required for this quantity kind'],
     [
       'Glucose',
       'Species must be a lower-case code of letters, digits and underscores, such as glucose',
     ],
-  ])('rejects the species "%s" on an amount kind without sending the metric', async (species, message) => {
-    renderForm(glucose);
+  ])(
+    'rejects the species "%s" on an amount kind without sending the metric',
+    async (species, message) => {
+      renderForm(glucose);
 
-    await userEvent.clear(screen.getByLabelText('Species'));
-    if (species) await userEvent.type(screen.getByLabelText('Species'), species);
-    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+      await userEvent.clear(screen.getByLabelText('Species'));
+      if (species) await userEvent.type(screen.getByLabelText('Species'), species);
+      await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
 
-    expect(screen.getByText(message)).toBeInTheDocument();
-    expect(mocks.update).not.toHaveBeenCalled();
-  });
+      expect(screen.getByText(message)).toBeInTheDocument();
+      expect(mocks.update).not.toHaveBeenCalled();
+    }
+  );
 
   it('sends the edited species with its quantity kind', async () => {
     renderForm(glucose);
@@ -84,6 +85,24 @@ describe('MetricForm', () => {
       'glucose',
       expect.objectContaining({ quantity_kind: 'concentration', species: 'fructose' })
     );
+  });
+
+  it('shows the failure toast and keeps the metric draft after a refused save', async () => {
+    mocks.create.mockRejectedValueOnce(new APIError(403, 'Forbidden'));
+    const onSuccess = renderForm();
+
+    await userEvent.type(screen.getByLabelText('Display name'), 'Titer');
+    await userEvent.click(screen.getByRole('button', { name: 'Create metric' }));
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+        'Only a platform administrator can change metrics.'
+      );
+      expect(screen.getByRole('button', { name: 'Create metric' })).toBeEnabled();
+    });
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: 'Create metric' })).toBeVisible();
+    expect(screen.getByLabelText('Display name')).toHaveValue('Titer');
   });
 
   it('takes no species for a volume and sends none', async () => {

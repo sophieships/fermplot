@@ -221,9 +221,7 @@ TEMPLATES: tuple[StarterTemplate, ...] = (
             "narrative written against both."
         ),
         mode="document",
-        slots=_COMPARISON_SLOTS
-        + (TemplateSlot("experiment_id", "experiment_id"),)
-        + _TITLE_SLOTS,
+        slots=_COMPARISON_SLOTS + (TemplateSlot("experiment_id", "experiment_id"),) + _TITLE_SLOTS,
         items=(
             TemplateItem(
                 "comparison",
@@ -299,4 +297,3 @@ def named_template(key: str) -> StarterTemplate:
     if template is None:
         raise HTTPException(404, detail={"code": "not_found"}, headers=NO_STORE)
     return template
-

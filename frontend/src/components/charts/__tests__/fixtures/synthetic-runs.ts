@@ -1,11 +1,11 @@
-import {
-  fixtureRunReadFields,
-  fixtureDescriptor,
-  FIXTURE_ACQUISITION_ID,
-  fixtureOrigin,
-} from '@/lib/validation/__tests__/series-fixtures';
 // Golden run inputs for the chart tests, one per axis shape.
-import type { RunDataResponse, RunDataVariable } from '@/lib/validation/runs.schema';
+import type { RunDataResponse, RunDataVariable } from '@/lib/api/endpoints/runs';
+import {
+  FIXTURE_ACQUISITION_ID,
+  fixtureDescriptor,
+  fixtureOrigin,
+  fixtureRunReadFields,
+} from '@/lib/validation/__tests__/series-fixtures';
 
 function ramp(count: number, start: number, step: number): RunDataVariable['values'] {
   return Array.from({ length: count }, (_, idx) => start + idx * step);
@@ -13,13 +13,26 @@ function ramp(count: number, start: number, step: number): RunDataVariable['valu
 
 /** Hourly cadence with no gaps: the server's cadence fields for a synthetic fixture. */
 function continuous(
-  variable: Omit<RunDataVariable, 'median_interval_hours' | 'gap_after' | 'qualities'>
+  variable: Omit<
+    RunDataVariable,
+    | 'median_interval_hours'
+    | 'gap_after'
+    | 'gap_reasons'
+    | 'qualities'
+    | 'original_point_count'
+    | 'downsampled'
+    | 'terminal_gap_reason'
+  >
 ): RunDataVariable {
   return {
     ...variable,
+    terminal_gap_reason: null,
     qualities: variable.times.map(() => 'good'),
     median_interval_hours: 1,
     gap_after: variable.times.map(() => false),
+    gap_reasons: variable.times.map(() => null),
+    original_point_count: variable.times.length,
+    downsampled: false,
   };
 }
 
@@ -32,6 +45,7 @@ export const fourUnitRun: RunDataResponse = {
   run_id: 'run-four-units',
   catalog_fingerprint: 'a'.repeat(64),
   data_revision: '0',
+  downsampled: false,
   origin_ts_utc: '2026-01-01T00:00:00Z',
   origin_kind: 'derived',
   samples: [],
@@ -134,6 +148,7 @@ export const sixUnitRun: RunDataResponse = {
   variables: [
     ...fourUnitRun.variables.map((variable) => ({
       ...variable,
+      terminal_gap_reason: null,
       times: hours(3),
       values: variable.variable_name === 'pH' ? [7, 6.9, 6.8] : variable.values.slice(0, 3),
       observation_origins: hours(3).map((_, index) => fixtureOrigin(index)),

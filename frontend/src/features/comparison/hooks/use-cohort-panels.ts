@@ -9,31 +9,24 @@ import {
   type MetricPresetId,
 } from '@/features/runs/lib/metric-presets';
 import type { PlottableMetric } from '@/features/runs/lib/plottable-metrics';
+import type { RunComparisonResponse, RunSummary } from '@/lib/api/endpoints/runs';
 import { seriesClockOriginMs } from '@/lib/series-identity';
-import type { RunComparisonResponse, RunSummary } from '@/lib/validation/runs.schema';
-import {
-  alignmentAxisMode,
-  type CompareAlignment,
-} from '../lib/compare-alignment';
+import { alignmentAxisMode, type CompareAlignment } from '../lib/compare-alignment';
 import { type CohortPanel, cohortPanels, cohortXDomain } from '../lib/compare-cohort';
-import { assignRunStyles } from '../lib/run-color-slots';
-import {
-  bandsInDomain,
-  bandsNarrowerThanHalf,
-  cohortEventBands,
-} from '../lib/compare-events';
+import { bandsInDomain, bandsNarrowerThanHalf, cohortEventBands } from '../lib/compare-events';
 import { type ComparisonEmptyState, comparisonEmptyState } from '../lib/comparison-empty-state';
 import {
   type ComparisonExclusionGroup,
   type ComparisonExclusionReason,
   comparisonExclusions,
 } from '../lib/comparison-exclusions';
-import { type ComparisonWarningGroup, groupComparisonWarnings } from '../lib/comparison-warnings';
-import { useCohortMetrics } from './use-cohort-metrics';
 import type { ComparisonSnapshot } from '../lib/comparison-provenance';
+import { type ComparisonWarningGroup, groupComparisonWarnings } from '../lib/comparison-warnings';
+import { assignRunStyles } from '../lib/run-color-slots';
+import { useCohortMetrics } from './use-cohort-metrics';
 import { useComparisonData } from './use-comparison-data';
-import { useRunConditions } from './use-run-conditions';
 import type { UnitReconciliation } from './use-comparison-params';
+import { useRunConditions } from './use-run-conditions';
 
 export interface CohortPanelsInput {
   snapshot?: ComparisonSnapshot;
@@ -102,7 +95,14 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
 
   // Only plotted metrics are requested; an unfiltered request asks for every metric of every run.
   const { comparison, loading, error, fallbackNotice, reload } = useComparisonData(
-    { runIds, metrics: plottedCodes, alignment, snapshot: input.snapshot, showInvalidated: input.showInvalidated, enabled: plottedCodes.length > 0 },
+    {
+      runIds,
+      metrics: plottedCodes,
+      alignment,
+      snapshot: input.snapshot,
+      showInvalidated: input.showInvalidated,
+      enabled: plottedCodes.length > 0,
+    },
     input.onAlignmentFallback
   );
 
@@ -159,9 +159,15 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
     [plottedCodes, metrics]
   );
 
-  const offlineCodes = useMemo(() => new Set((comparison?.metrics ?? [])
-    .filter((metric) => metric.measurement_category === 'offline_assay')
-    .map((metric) => metric.variable_name)), [comparison]);
+  const offlineCodes = useMemo(
+    () =>
+      new Set(
+        (comparison?.metrics ?? [])
+          .filter((metric) => metric.measurement_category === 'offline_assay')
+          .map((metric) => metric.variable_name)
+      ),
+    [comparison]
+  );
   const panels = useMemo(
     () =>
       comparison
@@ -182,7 +188,10 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
   // Memoised: a fresh tuple would rebuild every ECharts option on every cursor move.
   const xDomain = useMemo(() => cohortXDomain(panels), [panels]);
 
-  const cohortRunEvents = useMemo(() => new Map(Object.entries(comparison?.events ?? {})), [comparison]);
+  const cohortRunEvents = useMemo(
+    () => new Map(Object.entries(comparison?.events ?? {})),
+    [comparison]
+  );
 
   const eventBands = useMemo(() => {
     if (!comparison) return [];

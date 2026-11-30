@@ -1,8 +1,14 @@
-import '@testing-library/jest-dom';
+import '@testing-library/jest-dom/vitest';
+import { configure } from '@testing-library/react';
 import React from 'react';
 import { vi } from 'vitest';
 
 global.React = React;
+
+// findBy* and waitFor give up after 1 s by default, and the shared CI runners render up to 13x
+// slower than a laptop (see `testTimeout` in vitest.config.ts). 10 s leaves a hung wait
+// inside the 20 s test timeout, so it still fails with the query's own message.
+configure({ asyncUtilTimeout: 10_000 });
 
 global.fetch = vi.fn((input: RequestInfo | URL) => {
   const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;

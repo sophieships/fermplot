@@ -12,7 +12,6 @@ from app.db import stuck_states
 from app.db.corpus.loader import load_corpus, read_manifest
 from app.db.corpus.workspace_lock import workspace_lock_key
 from app.models.domain import CorpusLoad, CorpusLoadItem, Run
-
 from tests.corpus_loader_fixtures import _one_entry_manifest, _seed_workspace
 
 pytestmark = pytest.mark.integration
@@ -105,9 +104,7 @@ def test_a_failed_rerun_of_a_failed_item_keeps_no_field_from_the_earlier_attempt
     assert "simulated failure" in item.error_message
 
 
-def test_a_completed_item_whose_run_fails_adoption_keeps_no_completion_field(
-    database, tmp_path
-):
+def test_a_completed_item_whose_run_fails_adoption_keeps_no_completion_field(database, tmp_path):
     workspace = _seed_workspace(database, "ledger-failed-adoption")
     manifest_path = _one_entry_manifest(tmp_path / "corpus")
     entry = read_manifest(manifest_path)[0]

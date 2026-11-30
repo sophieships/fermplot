@@ -1,15 +1,5 @@
 'use client';
 
-import { isAccessRefusal } from '@/lib/api/errors';
-import { getApiErrorMessage } from '@/lib/error-utils';
-import { ExperimentDesignExport } from './components/experiment-design-export';
-import { ExperimentRunsSection } from './components/experiment-runs-section';
-import { ExperimentMove } from './components/experiment-move';
-import { ExperimentDuplicate } from './components/experiment-duplicate';
-import { ExperimentReferences } from './components/experiment-references';
-import { ExperimentLifecycle } from './components/experiment-lifecycle';
-import { ExperimentCompletions } from './components/experiment-completions';
-import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { IconRoute2 } from '@tabler/icons-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
@@ -19,19 +9,32 @@ import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { ExperimentDesign } from './components/experiment-design';
-import { ExperimentResponses } from './components/experiment-responses';
-import { StudyResults } from './components/study-results';
+import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
+import { isAccessRefusal } from '@/lib/api/errors';
+import { pluralize } from '@/lib/count-label';
+import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatCount } from '@/lib/format-number';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
+import { humanizeCode } from '@/lib/status';
 import { UuidSchema } from '@/lib/validation/common.schema';
 import type { Experiment } from '@/lib/validation/experiments.schema';
-import { pluralize } from '@/lib/count-label';
-import { humanizeCode } from '@/lib/status';
-import { ExperimentDetailSkeleton, ExperimentNotFound } from './components/experiment-detail-states';
-import { ExperimentStatusBadge } from './components/experiment-status-badge';
-import { ExperimentAuthoring } from './components/experiment-authoring';
 import { ExperimentActivity } from './components/experiment-activity';
+import { ExperimentAuthoring } from './components/experiment-authoring';
+import { ExperimentCompletions } from './components/experiment-completions';
+import { ExperimentDesign } from './components/experiment-design';
+import { ExperimentDesignExport } from './components/experiment-design-export';
+import {
+  ExperimentDetailSkeleton,
+  ExperimentNotFound,
+} from './components/experiment-detail-states';
+import { ExperimentDuplicate } from './components/experiment-duplicate';
+import { ExperimentLifecycle } from './components/experiment-lifecycle';
+import { ExperimentMove } from './components/experiment-move';
+import { ExperimentReferences } from './components/experiment-references';
+import { ExperimentResponses } from './components/experiment-responses';
+import { ExperimentRunsSection } from './components/experiment-runs-section';
+import { ExperimentStatusBadge } from './components/experiment-status-badge';
+import { StudyResults } from './components/study-results';
 import { isExperimentNotFound, useExperiment } from './hooks/use-experiment';
 import { experimentDisplayName, experimentRunsHref } from './lib/experiment-utils';
 
@@ -79,10 +82,7 @@ function ExperimentDetailContent({ experimentId }: { experimentId: string }) {
   }
   if (query.error) {
     return (
-      <LoadError
-        message={getApiErrorMessage(query.error)}
-        onRetry={() => void query.refetch()}
-      />
+      <LoadError message={getApiErrorMessage(query.error)} onRetry={() => void query.refetch()} />
     );
   }
   if (!experiment) return <ExperimentDetailSkeleton />;
@@ -140,9 +140,7 @@ function ExperimentDetailContent({ experimentId }: { experimentId: string }) {
           data-testid="experiment-detail-facts"
         >
           <span>
-            <span className="font-mono tabular-nums">
-              {formatCount(experiment.run_count)}
-            </span>{' '}
+            <span className="font-mono tabular-nums">{formatCount(experiment.run_count)}</span>{' '}
             {pluralize(experiment.run_count, 'run')}
           </span>
         </div>

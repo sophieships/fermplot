@@ -4,7 +4,11 @@ import { useState } from 'react';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { logError } from '@/lib/error-utils';
 import { unhandledKind } from '@/lib/unhandled-kind';
-import type { ArtifactReceipt, ArtifactSpec, PreparationMode } from '@/lib/validation/artifacts.schema';
+import type {
+  ArtifactReceipt,
+  ArtifactSpec,
+  PreparationMode,
+} from '@/lib/validation/artifacts.schema';
 import { useArtifactCommand } from './use-artifact-command';
 
 export interface SavedArtifact {

@@ -26,7 +26,12 @@ export interface DestinationPlace {
 
 export type UploadCompletion = Pick<
   FileUploadResponse,
-  'run_id' | 'is_duplicate' | 'rows_processed' | 'columns_detected' | 'time_ranges' | 'resolution_status'
+  | 'run_id'
+  | 'is_duplicate'
+  | 'rows_processed'
+  | 'columns_detected'
+  | 'time_ranges'
+  | 'resolution_status'
 >;
 
 export interface QueuedUpload {
@@ -126,7 +131,10 @@ export function useUploadIngestion({
           const result =
             job.status === 'completed' || job.status === 'superseded' ? (job.result ?? null) : null;
           if (result && !acceptedUpload.destination) {
-            setBackendResponse({ ...result, is_duplicate: acceptedUpload.run?.is_duplicate ?? false });
+            setBackendResponse({
+              ...result,
+              is_duplicate: acceptedUpload.run?.is_duplicate ?? false,
+            });
             setUploadMessage(null);
             onUploadCompleteRef.current?.(true, result.filename);
           } else if (result && acceptedUpload.destination) {

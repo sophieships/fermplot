@@ -1,18 +1,18 @@
 import type { FlaggedPoint } from '@/components/charts/flagged-markers';
 import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
+import type {
+  ProcessPhase,
+  RunComparisonMissingReason,
+  RunEventSummary,
+} from '@/lib/api/endpoints/runs';
 import { gapAwareSeries } from '@/lib/chart-rules';
 import { formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
 import { formatTimestampIn } from '@/lib/format-timestamp';
 import { frameAxisName } from '@/lib/series-identity';
 import { humanizeCode } from '@/lib/status';
 import { formatMetricLabel, formatUnitSymbol } from '@/lib/units';
-import type { Quality } from '@/lib/validation/common.schema';
 import type { SeriesEvidence, SeriesPayload } from '@/lib/validation/artifacts.schema';
-import type {
-  ProcessPhase,
-  RunComparisonMissingReason,
-  RunEventSummary,
-} from '@/lib/validation/runs.schema';
+import type { Quality } from '@/lib/validation/common.schema';
 import type {
   RenderChart,
   RenderChartSeries,
@@ -82,7 +82,10 @@ function domain(members: readonly SeriesEvidence[]): [number, number] {
   return low === high ? [low, low + 1] : [low, high];
 }
 
-/** Hour zero of one run's view: its anchor for an anchored frame, its origin otherwise. */
+/**
+ * Hour zero of one run's view: 0 in the absolute frame, else its anchor or its origin; null when the
+ * run or a parseable time is missing.
+ */
 function runZeroMs(payload: SeriesPayload, runId: string): number | null {
   const context = payload.runs.find((entry) => entry.run_id === runId);
   if (!context) return null;
@@ -169,9 +172,7 @@ function phaseBands(
       const known = spans.get(label);
       spans.set(
         label,
-        known
-          ? { from: Math.min(known.from, from), to: Math.max(known.to, to) }
-          : { from, to }
+        known ? { from: Math.min(known.from, from), to: Math.max(known.to, to) } : { from, to }
       );
     }
   }
@@ -244,9 +245,10 @@ function retainedPoints(
           key: `${series.series_id}:${index}`,
           runLabel: series.run_label,
           hours: time,
-          timestamp: timestamp === null
-            ? NO_VALUE
-            : formatTimestampIn(timestamp, options.timeZone, { seconds: true }),
+          timestamp:
+            timestamp === null
+              ? NO_VALUE
+              : formatTimestampIn(timestamp, options.timeZone, { seconds: true }),
           value: series.values[index],
           quality: series.qualities[index],
           gapAfter: series.gap_after[index],

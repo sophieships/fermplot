@@ -14,13 +14,11 @@ from tests.factories.credentials import (
     EACH_RECOVERY,
     account,
     assert_session_cookies,
-    audit_events,
     audit_appends_held,
+    audit_events,
     coded,
     cookie_headers,
-    credential_client as credential_client,
     credential_state,
-    demo_account as demo_account,
     families,
     lock_family_row,
     lock_user_row,
@@ -30,6 +28,12 @@ from tests.factories.credentials import (
     refresh_with,
     rejecting_inserts,
     sign_in,
+)
+from tests.factories.credentials import (
+    credential_client as credential_client,
+)
+from tests.factories.credentials import (
+    demo_account as demo_account,
 )
 from tests.factories.users import login_mode as login_mode
 from tests.platform_route_support import budget_spent_at_commit, wait_for_a_lock_waiter

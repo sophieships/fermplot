@@ -1,9 +1,10 @@
+import type { RunSummary } from '@/lib/api/endpoints/runs';
 import type { RunStatus } from '@/lib/run-status';
 
 export interface RunView {
   id: string;
   name: string;
-  status: RunStatus;
+  status: RunSummary['status'];
   timezone?: string;
   startTime?: Date;
   endTime?: Date;

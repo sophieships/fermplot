@@ -157,11 +157,7 @@ def test_naive_timestamps_persist_declared_zone_utc_instants(
     _set_api_key(monkeypatch, api_key)
     monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
     tmp_path.mkdir(exist_ok=True)
-    csv_content = (
-        "Timestamp,OD 600\n"
-        "2025-01-15T08:00:00,0.10\n"
-        "2025-07-15T08:00:00,0.25\n"
-    )
+    csv_content = "Timestamp,OD 600\n2025-01-15T08:00:00,0.10\n2025-07-15T08:00:00,0.25\n"
 
     response = _post_upload(
         client,
@@ -314,9 +310,7 @@ def test_upload_pipeline_failure_preserves_durable_file(
         # Still `processing`: the queue holds the job for another attempt, and
         # `failed` would tell the uploader the work is over (#650).
         assert uploaded_file.status == "processing"
-        assert uploaded_file.upload_metadata["ingestion_error_code"] == (
-            "ingestion_worker_failed"
-        )
+        assert uploaded_file.upload_metadata["ingestion_error_code"] == ("ingestion_worker_failed")
         ingestion_error = uploaded_file.upload_metadata["ingestion_error"]
         assert ingestion_error == (
             "Ingestion could not be completed. Retry later or contact an administrator."

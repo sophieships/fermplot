@@ -4,11 +4,19 @@ from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import select, text
 
 from app.db.database import SessionLocal
 from app.kernel.wire import RECEIPT_ID_HEADER, REPLAYED_HEADER
-from app.models.domain import AssayResult, AuditLog, CommandReceipt, Run, Sample, Workspace
+from app.models.domain import (
+    AssayResult,
+    AuditLog,
+    CommandReceipt,
+    MeasurementType,
+    Run,
+    Sample,
+    Workspace,
+)
 from app.services import sample_writes
 from tests.unit_resolution_support import (
     adopt_default_units,
@@ -181,6 +189,31 @@ def test_assay_create_stores_the_canonical_value_and_bumps_the_revision(client, 
     assert [row.target_id for row in _audits("assay_result", workspace_id)] == [
         receipt["result"]["id"]
     ]
+
+
+def test_an_assay_result_records_the_metric_version_current_at_the_write(client, headers):
+    run_id = create_run("manual assay version")
+    sample_id = _sample(client, headers, run_id)
+    path = f"/api/samples/{sample_id}/assay-results"
+    with SessionLocal() as db:
+        current = db.scalar(
+            select(MeasurementType.current_version).where(MeasurementType.code == "glucose")
+        )
+
+    created = client.post(
+        path,
+        json={
+            "measurement_type_code": "glucose",
+            "measurement_type_version": 999,
+            "unit_symbol": "g/L",
+            "value_numeric": 1,
+        },
+        headers=keyed(headers),
+    )
+
+    assert created.status_code == 201, created.text
+    (row,) = client.get(path, headers=headers).json()["assay_results"]
+    assert row["measurement_type_version"] == current
 
 
 @pytest.mark.parametrize(

@@ -4,13 +4,7 @@ import path from 'node:path';
 import puppeteer, { type Browser, type Page } from 'puppeteer';
 import type { PageTestResultWithMetrics, PerformanceMetrics } from './types.js';
 
-const TEST_PAGES = [
-  '/',
-  '/analytics',
-  '/data-library',
-  '/reports',
-  '/upload',
-] as const;
+const TEST_PAGES = ['/', '/analytics', '/data-library', '/reports', '/upload'] as const;
 
 function getVersionInfo(): {
   branch: string;

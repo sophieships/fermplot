@@ -8,11 +8,11 @@
     },
     {
       "path": "sample-data/v3/company_history_preview/run_300009_fp_bac_710_redwood_0009.truth.json",
-      "sha256": "db7c36a7ad4741630ad7027dbb0aa571f1b1e934aef7c47f0bc0f4567e2cb0bc"
+      "sha256": "dfc2a73974561367724551e007114578c5643f7d77a3ffcc704a320abf361c3d"
     },
     {
       "path": "sample-data/v3/company_history_preview/manifest.jsonl",
-      "sha256": "5c375887a3f755887b66a45578b21efe55cbfa94292a3651e3e11d300f42a401"
+      "sha256": "dd11275570f68e2352aadaffe3931691cbf9dad18ad5e3365bf998bc1d524923"
     }
   ],
   "ingestion": {
@@ -680,7 +680,6 @@
           "Product Concentration",
           "Product Concentration (g/L)"
         ],
-        "molar_mass": null,
         "method": null,
         "basis": null,
         "wavelength": null,
@@ -803,8 +802,8 @@
         },
         {
           "role": "synthetic_truth",
-          "sha256": "db7c36a7ad4741630ad7027dbb0aa571f1b1e934aef7c47f0bc0f4567e2cb0bc",
-          "byte_length": 8157,
+          "sha256": "dfc2a73974561367724551e007114578c5643f7d77a3ffcc704a320abf361c3d",
+          "byte_length": 15070,
           "data_source_id": "source:preview-0009:c12594cb8913e89fdcf86b00a72c9e3391389f7bd3bd1eb8f57b2ecae20a309c",
           "uploaded_file_id": "upload:preview-0009:c12594cb8913e89fdcf86b00a72c9e3391389f7bd3bd1eb8f57b2ecae20a309c"
         }
@@ -857,7 +856,6 @@
           "Product Concentration",
           "Product Concentration (g/L)"
         ],
-        "molar_mass": null,
         "method": null,
         "basis": null,
         "wavelength": null,
@@ -973,8 +971,8 @@
         },
         {
           "role": "synthetic_truth",
-          "sha256": "db7c36a7ad4741630ad7027dbb0aa571f1b1e934aef7c47f0bc0f4567e2cb0bc",
-          "byte_length": 8157,
+          "sha256": "dfc2a73974561367724551e007114578c5643f7d77a3ffcc704a320abf361c3d",
+          "byte_length": 15070,
           "data_source_id": "source:preview-0009:c12594cb8913e89fdcf86b00a72c9e3391389f7bd3bd1eb8f57b2ecae20a309c",
           "uploaded_file_id": "upload:preview-0009:c12594cb8913e89fdcf86b00a72c9e3391389f7bd3bd1eb8f57b2ecae20a309c"
         }
@@ -1027,7 +1025,6 @@
           "Product Concentration",
           "Product Concentration (g/L)"
         ],
-        "molar_mass": null,
         "method": null,
         "basis": null,
         "wavelength": null,
@@ -1153,8 +1150,8 @@
         },
         {
           "role": "synthetic_truth",
-          "sha256": "db7c36a7ad4741630ad7027dbb0aa571f1b1e934aef7c47f0bc0f4567e2cb0bc",
-          "byte_length": 8157,
+          "sha256": "dfc2a73974561367724551e007114578c5643f7d77a3ffcc704a320abf361c3d",
+          "byte_length": 15070,
           "data_source_id": "source:preview-0009:c12594cb8913e89fdcf86b00a72c9e3391389f7bd3bd1eb8f57b2ecae20a309c",
           "uploaded_file_id": "upload:preview-0009:c12594cb8913e89fdcf86b00a72c9e3391389f7bd3bd1eb8f57b2ecae20a309c"
         }

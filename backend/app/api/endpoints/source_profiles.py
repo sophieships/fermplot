@@ -18,10 +18,15 @@ from app.core.authorization import (
     require_workspace_technician,
     require_workspace_viewer,
 )
-from app.core.commands import apply_receipt_headers, require_idempotency_key, versioned_etag
+from app.core.commands import (
+    apply_receipt_headers,
+    optional_idempotency_key,
+    require_idempotency_key,
+)
 from app.core.layout_profile.grammar import LayoutProfile, profile_digest
 from app.core.rate_limit import DATA_LIMIT, QUERY_LIMIT, limiter
 from app.db.database import get_db
+from app.kernel.wire import versioned_etag
 from app.schemas.auth import Principal
 from app.schemas.source_files import PREVIEW_BODY_BYTES
 from app.schemas.source_profiles import (
@@ -48,15 +53,14 @@ from app.services.staged_source_files import visible_staged_file
 
 TOO_LARGE_CODE = "source_profile_request_too_large"
 
-router = APIRouter(route_class=no_store_route(
-    "invalid_source_profile_request", max_body=BodyLimit(PREVIEW_BODY_BYTES, TOO_LARGE_CODE)
-))
+router = APIRouter(
+    route_class=no_store_route(
+        "invalid_source_profile_request", max_body=BodyLimit(PREVIEW_BODY_BYTES, TOO_LARGE_CODE)
+    )
+)
 
-_CODED: dict[str, object] = {
-    "type": "object", "required": ["code"], "properties": {"code": TEXT}
-}
+_CODED: dict[str, object] = {"type": "object", "required": ["code"], "properties": {"code": TEXT}}
 _INVALID = coded_refusal("invalid_source_profile_request")
-_KEY = (coded_refusal("idempotency_key_required"), coded_refusal("idempotency_key_invalid"))
 _NOT_FOUND = refusal_responses(
     404,
     "No such profile, revision or staged file in the active workspace",
@@ -65,7 +69,7 @@ _NOT_FOUND = refusal_responses(
 _CONFLICT = refusal_responses(
     409, "The profile, revision or example refuses the command, or the key was reused", _CODED
 )
-_WRITE = {**_NOT_FOUND, **_CONFLICT, **validation_responses(_INVALID, *_KEY)}
+_WRITE = {**_NOT_FOUND, **_CONFLICT, **validation_responses(_INVALID)}
 
 
 def proposal_responses(*details: dict[str, object]) -> dict[int | str, dict[str, Any]]:
@@ -81,7 +85,6 @@ def proposal_responses(*details: dict[str, object]) -> dict[int | str, dict[str,
         ),
         **validation_responses(
             _INVALID,
-            *_KEY,
             *upload_options.LAYOUT_DOCUMENT_REFUSALS,
             RULE_REFUSED,
             *details,
@@ -212,7 +215,7 @@ def create_source_profile(
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
     idempotency_key: str = Depends(require_idempotency_key),
-):
+) -> SourceProfileReceiptRead:
     """Name a new profile and propose its first revision, previewed on a staged example file.
 
     A layout the preview refuses is still proposed; its revision cannot be approved. A
@@ -235,9 +238,7 @@ def create_source_profile(
             db,
             actor,
             command,
-            lambda context: service.create_profile(
-                db, context, body.name, layout, rules, example
-            ),
+            lambda context: service.create_profile(db, context, body.name, layout, rules, example),
         )
     return profile_receipt(
         response, outcome, location=lambda created: f"/api/source-profiles/{created}"
@@ -258,7 +259,7 @@ def list_source_profiles(
     cursor: str | None = Query(None, max_length=512),
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> SourceProfilePage:
     """List this workspace's source profiles newest first, retired ones included."""
     return service.read_profiles(db, active_workspace(actor).id, limit=limit, cursor=cursor)
 
@@ -277,7 +278,7 @@ def get_source_profile(
     profile_id: UUID,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> SourceProfileRead:
     """Read one profile with every revision and its latest approved revision."""
     profile = service.read_profile(db, active_workspace(actor).id, profile_id)
     response.headers["ETag"] = versioned_etag(
@@ -308,7 +309,7 @@ def propose_source_profile_revision(
     db: Session = Depends(get_db),
     idempotency_key: str = Depends(require_idempotency_key),
     if_match: str | None = Header(None, alias="If-Match"),
-):
+) -> SourceProfileReceiptRead:
     """Propose the profile's next revision, previewed on a staged example file.
 
     ``If-Match`` names the profile's current record revision. A layout the preview refuses
@@ -362,7 +363,7 @@ def get_source_profile_revision(
     revision_id: UUID,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> SourceProfileRevisionRead:
     """Read one revision with the layout and pinned channel rules its body holds."""
     return service.read_revision(db, active_workspace(actor).id, profile_id, revision_id)
 
@@ -387,8 +388,8 @@ def approve_source_profile_revision(
     body: SourceProfileApproval,
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-    idempotency_key: str = Depends(require_idempotency_key),
-):
+    idempotency_key: str | None = Depends(optional_idempotency_key),
+) -> SourceProfileReceiptRead:
     """Approve a proposed revision, bound to the digest of the preview the approver saw.
 
     ``source_file_id`` is a staged file holding the example's bytes, which may be staged
@@ -443,8 +444,8 @@ def reject_source_profile_revision(
     revision_id: UUID,
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-    idempotency_key: str = Depends(require_idempotency_key),
-):
+    idempotency_key: str | None = Depends(optional_idempotency_key),
+) -> SourceProfileReceiptRead:
     """Reject a proposed revision; it stays in the profile's history and is never approved."""
     workspace_id = active_workspace(actor).id
     outcome = run_profile_command(
@@ -477,8 +478,8 @@ def retire_source_profile(
     profile_id: UUID,
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-    idempotency_key: str = Depends(require_idempotency_key),
-):
+    idempotency_key: str | None = Depends(optional_idempotency_key),
+) -> SourceProfileReceiptRead:
     """Retire a profile for good: it takes no new revision, decision or upload after it."""
     workspace_id = active_workspace(actor).id
     outcome = run_profile_command(

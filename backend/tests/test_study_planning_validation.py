@@ -142,15 +142,19 @@ def test_binding_unit_append_and_reasoned_unassignment_contracts():
     assert ExecutionUnassign(reason=" Source correction ").reason == "Source correction"
 
 
-@pytest.mark.parametrize("body", [
-    {"action": "complete", "conclusion": " "},
-    {"action": "complete", "conclusion": "Recorded", "acknowledge_incomplete": "true"},
-    {"action": "reopen", "reason": " "},
-    {"action": "restore", "reason": "Reviewed", "restore_as": "completed"},
-    {"action": "start", "status": "completed"},
-])
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"action": "complete", "conclusion": " "},
+        {"action": "complete", "conclusion": "Recorded", "acknowledge_incomplete": "true"},
+        {"action": "reopen", "reason": " "},
+        {"action": "restore", "reason": "Reviewed", "restore_as": "completed"},
+        {"action": "start", "status": "completed"},
+    ],
+)
 def test_lifecycle_rejects_implicit_acknowledgment_and_invalid_authored_fields(body):
     from pydantic import TypeAdapter
+
     from app.schemas.experiment_lifecycle import ExperimentTransition
 
     with pytest.raises(ValidationError):
@@ -163,16 +167,24 @@ def test_move_requires_explicit_nullable_home_and_strict_reference_acknowledgmen
     fields = {"run_id": uuid4(), "experiment_id": uuid4(), "unit": {"sample_role": "blank"}}
     with pytest.raises(ValidationError):
         ExecutionMove(**fields)
-    assert ExecutionMove(**fields, expected_home_experiment_id=None).expected_home_experiment_id is None
+    assert (
+        ExecutionMove(**fields, expected_home_experiment_id=None).expected_home_experiment_id
+        is None
+    )
     with pytest.raises(ValidationError):
-        ExecutionMove(**fields, expected_home_experiment_id=None, acknowledge_reference_removal="true")
+        ExecutionMove(
+            **fields, expected_home_experiment_id=None, acknowledge_reference_removal="true"
+        )
 
 
 def test_duplicate_requires_name_and_explicit_boolean_reference_copy():
     from app.schemas.experiment_duplicate import ExperimentDuplicate
 
-    for body in ({"name": " "}, {"name": "Follow-up", "copy_references": "true"},
-                 {"name": "Follow-up", "unit_ids": []}):
+    for body in (
+        {"name": " "},
+        {"name": "Follow-up", "copy_references": "true"},
+        {"name": "Follow-up", "unit_ids": []},
+    ):
         with pytest.raises(ValidationError):
             ExperimentDuplicate(**body)
     assert ExperimentDuplicate(name=" Follow-up ").name == "Follow-up"

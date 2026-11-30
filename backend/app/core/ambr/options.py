@@ -188,8 +188,7 @@ def plan_station(
     if not first_line.startswith(EXPERIMENT_HEADER_PREFIX):
         raise AmbrRefusal(
             "ambr_experiment_format_unsupported",
-            f"{echo(package.experiment_path)!r} does not start with "
-            f"{EXPERIMENT_HEADER_PREFIX!r}",
+            f"{echo(package.experiment_path)!r} does not start with {EXPERIMENT_HEADER_PREFIX!r}",
             {"member": echo(package.experiment_path), "header": echo(first_line)},
         )
 

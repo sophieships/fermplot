@@ -40,8 +40,9 @@ class ResponseFailureCode(StrEnum):
     WORKER_STOPPED = "worker_stopped"
 
 
-RESPONSE_TRANSIENT_FAILURES = frozenset({
-    ResponseFailureCode.WORKER_STOPPED,
-    ResponseFailureCode.BUSY_CONTENTION,
-    ResponseFailureCode.CATALOGUE_CHANGED,
-})
+RESPONSE_TRANSIENT_FAILURES = frozenset(
+    {
+        ResponseFailureCode.WORKER_STOPPED,
+        ResponseFailureCode.BUSY_CONTENTION,
+    }
+)

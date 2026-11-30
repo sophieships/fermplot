@@ -25,7 +25,8 @@ from sqlalchemy.orm import Session
 PLACEHOLDER_DSN = "postgresql+psycopg://compile-only@127.0.0.1:1/compile-only"
 os.environ.setdefault("DATABASE_URL", PLACEHOLDER_DSN)
 
-from app.core.authorization import scope_workspace_query  # noqa: E402  (needs the DSN above at import time)
+# The imports below need the DSN above at import time.
+from app.core.authorization import scope_workspace_query  # noqa: E402
 from app.models.domain import Run  # noqa: E402
 from app.schemas.auth import Principal, WorkspaceAccess  # noqa: E402
 from app.services.channel_fetch import stored_channel_statement  # noqa: E402
@@ -59,10 +60,12 @@ _STAND_IN_RUN_ID_BASE = 0x100
 def _ordered(names) -> tuple[str, ...]:
     """Sort bind names so `run_id_1_2` precedes `run_id_1_10` (the suffixes are ordinals)."""
     return tuple(
-        sorted(names, key=lambda name: [
-            int(part) if part.isdigit() else part
-            for part in re.split(r"(\d+)", name)
-        ])
+        sorted(
+            names,
+            key=lambda name: [
+                int(part) if part.isdigit() else part for part in re.split(r"(\d+)", name)
+            ],
+        )
     )
 
 
@@ -80,9 +83,7 @@ class CompiledStatement:
     @property
     def identifier_parameters(self) -> tuple[str, ...]:
         """Bind names carrying a private workspace, run, or job identifier."""
-        return _ordered(
-            name for name, value in self.parameters.items() if isinstance(value, UUID)
-        )
+        return _ordered(name for name, value in self.parameters.items() if isinstance(value, UUID))
 
     @property
     def value_parameters(self) -> tuple[str, ...]:
@@ -221,9 +222,7 @@ def run_list_statement(
 
 def raw_job_read_statement() -> CompiledStatement:
     """The normalize step's read of one ingestion job's parsed raw rows."""
-    sql, parameters = _compile(
-        job_raw_measurements_query(Session(), _STAND_IN_JOB_ID).statement
-    )
+    sql, parameters = _compile(job_raw_measurements_query(Session(), _STAND_IN_JOB_ID).statement)
     return CompiledStatement(
         shape="raw-job-read",
         request="ingestion normalize step (POST /api/uploads/{upload_id}/ingest)",
@@ -343,10 +342,7 @@ def render_script(statement: CompiledStatement, *, wrap: str) -> str:
         "-- Identifiers are prompted for and are never written to this file.",
         "",
         *(_psql_prompt(name) for name in statement.identifier_parameters),
-        *(
-            _psql_set(name, statement.parameters[name])
-            for name in statement.value_parameters
-        ),
+        *(_psql_set(name, statement.parameters[name]) for name in statement.value_parameters),
         "",
     ]
     if wrap == "copy":

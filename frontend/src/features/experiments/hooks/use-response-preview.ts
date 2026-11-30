@@ -11,7 +11,7 @@ import {
   PreviewRefusalSchema,
   type ResponsePreview,
 } from '@/lib/validation/response-preview.schema';
-import { PREVIEW_CANCELLED, previewRefusal, type PreviewRefusal } from '../lib/preview-display';
+import { PREVIEW_CANCELLED, type PreviewRefusal, previewRefusal } from '../lib/preview-display';
 
 const PREVIEW_TICK_MS = 100;
 

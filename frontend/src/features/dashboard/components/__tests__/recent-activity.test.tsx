@@ -79,7 +79,9 @@ describe('RecentActivity', () => {
     ];
     render(<RecentActivity />);
 
-    const times = screen.getAllByRole('listitem').map((item) => item.querySelector('time')?.textContent);
+    const times = screen
+      .getAllByRole('listitem')
+      .map((item) => item.querySelector('time')?.textContent);
     expect(times[0]).toMatch(/^19 Feb 2025, \d{2}:\d{2}$/);
     expect(times[1]).toMatch(/^18 Feb 2025, \d{2}:\d{2}$/);
     expect(screen.getAllByText(/^Local time \(.+\)$/)).toHaveLength(1);

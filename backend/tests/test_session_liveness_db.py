@@ -19,18 +19,22 @@ from tests.factories.credentials import (
     account,
     assert_session_cookies,
     coded,
-    credential_client as credential_client,
     families,
     recovery_token,
     redeem,
     refresh_with,
     sign_in,
 )
+from tests.factories.credentials import (
+    credential_client as credential_client,
+)
 from tests.factories.users import (
     commit_membership,
     commit_session,
-    login_mode as login_mode,
     outlive_family,
+)
+from tests.factories.users import (
+    login_mode as login_mode,
 )
 
 pytestmark = [pytest.mark.core, pytest.mark.integration]
@@ -169,7 +173,6 @@ def test_an_access_token_without_its_own_live_family_is_refused(credential_clien
     access = issue_access_token(user_id, session_id=session_id)
 
     assert _refused(_read_runs(credential_client, access, workspace_id)) == EXPIRED_ACCESS
-
 
 
 @pytest.mark.parametrize("source", ["cookie", "bearer", "both"])

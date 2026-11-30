@@ -12,7 +12,6 @@ import pytest
 from app.kernel.wire import IDEMPOTENCY_KEY_HEADER, RECEIPT_ID_HEADER, REPLAYED_HEADER
 from app.mcp.journal import CommandJournal, DraftKeyReused
 from app.mcp.tools import build_server
-
 from tests.mcp_adapter_fixtures import (
     BINDINGS,
     BOARD,
@@ -106,7 +105,11 @@ def test_a_lost_response_is_recovered_through_the_same_key():
         ),
         httpx.Response(200, json=BOARD),
     )
-    arguments = {"template_key": "run-comparison:v1", "bindings": BINDINGS, "draft_key": "draft-0001"}
+    arguments = {
+        "template_key": "run-comparison:v1",
+        "bindings": BINDINGS,
+        "draft_key": "draft-0001",
+    }
 
     lost = _refusal(anyio.run(_call, server, "create_draft_evidence", arguments))
     recovered = anyio.run(_call, server, "get_operation", {"operation_id": "draft-0001"})

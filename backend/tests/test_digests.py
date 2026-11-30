@@ -33,8 +33,13 @@ WHEN = datetime(2026, 10, 22, 9, 30, tzinfo=UTC)
 NESTED = {"b": [1, {"d": None, "c": True}], "a": "x"}
 
 ALL = (
-    ARTIFACT_V1, ASCII_COMPACT, ASCII_COMPACT_STR, ASCII_COMPACT_FINITE,
-    ASCII_COMPACT_FINITE_STR, ASCII_SPACED, UTF8_COMPACT,
+    ARTIFACT_V1,
+    ASCII_COMPACT,
+    ASCII_COMPACT_STR,
+    ASCII_COMPACT_FINITE,
+    ASCII_COMPACT_FINITE_STR,
+    ASCII_SPACED,
+    UTF8_COMPACT,
 )
 ASCII = (ASCII_COMPACT, ASCII_COMPACT_STR, ASCII_COMPACT_FINITE, ASCII_COMPACT_FINITE_STR)
 WITHOUT_FALLBACK = (ASCII_COMPACT, ASCII_COMPACT_FINITE, ASCII_SPACED, UTF8_COMPACT)
@@ -43,8 +48,11 @@ WITH_STR_FALLBACK = (ASCII_COMPACT_STR, ASCII_COMPACT_FINITE_STR)
 
 @pytest.mark.parametrize(
     ("profile", "expected"),
-    [*((profile, b'"\\u00b5"') for profile in (*ASCII, ASCII_SPACED)),
-     (ARTIFACT_V1, b'"\xc2\xb5"'), (UTF8_COMPACT, b'"\xc2\xb5"')],
+    [
+        *((profile, b'"\\u00b5"') for profile in (*ASCII, ASCII_SPACED)),
+        (ARTIFACT_V1, b'"\xc2\xb5"'),
+        (UTF8_COMPACT, b'"\xc2\xb5"'),
+    ],
 )
 def test_micro_sign_is_escaped_only_by_ascii_profiles(profile, expected):
     assert canonical_bytes("µ", profile) == expected
@@ -66,8 +74,11 @@ def test_a_large_magnitude_is_plain_digits_only_in_the_artifact_profile(profile)
     ("value", "artifact", "as_string"),
     [
         (Decimal("1.20"), b'"1.2"', b'"1.20"'),
-        (IDENTITY, b'"3b1f6c1e-2d8e-4a6f-9c3a-0f5d8e7b6a51"',
-         b'"3b1f6c1e-2d8e-4a6f-9c3a-0f5d8e7b6a51"'),
+        (
+            IDENTITY,
+            b'"3b1f6c1e-2d8e-4a6f-9c3a-0f5d8e7b6a51"',
+            b'"3b1f6c1e-2d8e-4a6f-9c3a-0f5d8e7b6a51"',
+        ),
         (WHEN, b'"2026-10-22 09:30:00+00:00"', b'"2026-10-22 09:30:00+00:00"'),
     ],
 )

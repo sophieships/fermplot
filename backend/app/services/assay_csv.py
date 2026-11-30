@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from typing import SupportsIndex, overload
 
 from app.core.assay_rows import ParsedAssayRow
 from app.core.numeric_cells import CellReading, read_cell
@@ -32,7 +33,7 @@ class AssayParseResult:
     original_columns: tuple[str, ...]
     checksum: str
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[ParsedAssayRow]:
         """Iterate rows for compatibility with row-oriented consumers."""
         return iter(self.rows)
 
@@ -40,7 +41,15 @@ class AssayParseResult:
         """Return the number of parsed assay result rows."""
         return len(self.rows)
 
-    def __getitem__(self, index):
+    @overload
+    def __getitem__(self, index: SupportsIndex) -> ParsedAssayRow: ...
+
+    @overload
+    def __getitem__(self, index: slice) -> tuple[ParsedAssayRow, ...]: ...
+
+    def __getitem__(
+        self, index: SupportsIndex | slice
+    ) -> ParsedAssayRow | tuple[ParsedAssayRow, ...]:
         """Return one row or row slice."""
         return self.rows[index]
 
@@ -101,9 +110,7 @@ def _require_columns(columns: set[str]) -> None:
     if missing:
         raise AssayCSVError(f"Assay CSV missing required columns: {missing}")
     if not _has_time_anchor(columns):
-        raise AssayCSVError(
-            "Assay CSV requires a sample_time_hours or sample_timestamp column"
-        )
+        raise AssayCSVError("Assay CSV requires a sample_time_hours or sample_timestamp column")
 
 
 _REFUSED_CELL = {
@@ -165,9 +172,7 @@ def _parse_time_anchor(
             source_offset = parsed.source_offset
 
     if sample_time_hours is None and sample_ts_utc is None:
-        raise AssayCSVError(
-            f"Row {row_number}: provide sample_time_hours or sample_timestamp"
-        )
+        raise AssayCSVError(f"Row {row_number}: provide sample_time_hours or sample_timestamp")
     return (
         sample_time_hours,
         sample_ts_utc,
@@ -276,9 +281,7 @@ def _structure_error(exc: CsvStructureError) -> AssayCSVError:
             },
         )
     if exc.code == "header_empty":
-        return AssayCSVError(
-            message, code="assay_header_empty", context={"position": exc.position}
-        )
+        return AssayCSVError(message, code="assay_header_empty", context={"position": exc.position})
     return AssayCSVError(message, context={"row": exc.row} if exc.row is not None else {})
 
 
@@ -333,8 +336,12 @@ def _validate_results(rows: Sequence[ParsedAssayRow]) -> None:
                 f"repeats analyte {row.analyte!r}; only one result per sample/analyte "
                 "per generation is supported, including different methods or preparations",
                 code="assay_duplicate_result",
-                context={"row": row.row_number, "previous_row": previous_row,
-                         "sample_code": row.sample_code, "analyte": row.analyte},
+                context={
+                    "row": row.row_number,
+                    "previous_row": previous_row,
+                    "sample_code": row.sample_code,
+                    "analyte": row.analyte,
+                },
             )
         seen_results[identity] = row.row_number
     _validate_sample_metadata(rows)

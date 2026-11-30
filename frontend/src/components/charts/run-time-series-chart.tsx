@@ -13,17 +13,17 @@ import {
 import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import { useEffect, useRef, useState } from 'react';
+import type { RunAssayResult, RunDataResponse, RunEventSummary } from '@/lib/api/endpoints/runs';
 import { useChartTheme } from '@/lib/chart-theme';
 import type { AxisId, PlotLayout } from '@/lib/validation/plot-layout.schema';
-import type { RunDataResponse, RunEventSummary } from '@/lib/validation/runs.schema';
-import type { AssayResultRead, SampleRead } from '@/lib/validation/samples.schema';
+import type { SampleRead } from '@/lib/validation/samples.schema';
 import { type ChartWindow, type DataZoomEvent, dataZoomWindow } from './chart-window';
+import { EChart } from './echart';
 import type { YAxisScale } from './metric-panel-option';
 import { RUN_CHART_HEIGHT_CLASS } from './run-chart-height';
 import { drawnAxes } from './run-time-series-layout';
 import { buildRunTimeSeriesOption } from './run-time-series-option';
 import { hasRunTimeSeriesPoints, type RunAssayOverlay } from './run-time-series-options';
-import { EChart } from './echart';
 
 echarts.use([
   ToolboxComponent,
@@ -45,7 +45,7 @@ const WIDTH_STEP_PX = 50;
 interface RunTimeSeriesChartProps {
   data: RunDataResponse;
   layout: PlotLayout;
-  assayResults?: AssayResultRead[];
+  assayResults?: RunAssayResult[];
   samples?: SampleRead[];
   events?: readonly RunEventSummary[];
   onZoomChange?: (window: ChartWindow | null) => void;

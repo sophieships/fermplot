@@ -8,6 +8,7 @@ import {
   type PreviewRefusalSchema,
   type ScalarSourceEvidence,
 } from '@/lib/validation/response-preview.schema';
+import { DIMENSIONLESS_UNSUPPORTED } from './response-drafts';
 
 export type PreviewRefusal = { text: string; reload: boolean };
 export type PreviewRefusalDetail = z.infer<typeof PreviewRefusalSchema>['detail'];
@@ -39,6 +40,7 @@ const REFUSAL_TEXT: Record<string, string> = {
     'This metric is not covered by the approved plan, so it cannot be previewed. Reload the experiment.',
   output_conversion_not_approved:
     'This output unit or rate input basis is not covered by the approved plan, so it cannot be previewed. Reload the experiment.',
+  dimensionless_unsupported: DIMENSIONLESS_UNSUPPORTED,
 };
 
 const UNNAMED_REFUSAL = 'The preview returned no result. Nothing was computed or saved.';

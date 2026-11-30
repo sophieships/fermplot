@@ -11,8 +11,10 @@ from app.services.retained_storage import RetainedStorageError
 from tests.channel_eligibility_fixtures import rewrite_run_channels
 from tests.retained_execution_fixtures import (
     prepare,
-    scalar_fixture as scalar_fixture,
     shifted_column,
+)
+from tests.retained_execution_fixtures import (
+    scalar_fixture as scalar_fixture,
 )
 from tests.retained_replay import _chunk_records
 
@@ -85,9 +87,7 @@ def test_the_provenance_holds_the_acquisitions_and_mappings_of_the_channel_rows(
 
 
 def test_a_reading_in_its_own_unit_reports_the_value_ingestion_stored(scalar_fixture):
-    records = sorted(
-        _records(scalar_fixture), key=lambda record: record.native_time_hours.decode()
-    )
+    records = sorted(_records(scalar_fixture), key=lambda record: record.native_time_hours.decode())
 
     with Session(scalar_fixture.engine) as db:
         stored = db.scalars(

@@ -3,14 +3,14 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { useCurrentUser } from '@/providers/auth-provider';
 import type { SourceKind } from '@/lib/validation/experiment-responses.schema';
+import { useCurrentUser } from '@/providers/auth-provider';
 import {
+  type BindingKind,
   INPUT_PAGE_SIZE,
   runLabel,
   useResponseInputInstances,
   useResponseInputRuns,
-  type BindingKind,
 } from '../hooks/use-run-instances';
 import { designSelectClass } from '../lib/design-utils';
 import type { BindingDraft } from '../lib/response-drafts';

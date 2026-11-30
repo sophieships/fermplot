@@ -28,7 +28,8 @@ describe.each([
   ['password reset', PasswordResetRequestSchema, 'PasswordResetRequest'],
 ])('%s password', (_, schema, component) => {
   const transport = snapshotStringBounds({ schema: component, property: 'password' });
-  const parses = (length: number) => schema.safeParse({ token: 't', password: password(length) }).success;
+  const parses = (length: number) =>
+    schema.safeParse({ token: 't', password: password(length) }).success;
 
   it('refuses fewer characters than the account policy and more than the transport bound', () => {
     expect(parses(policy.min)).toBe(true);

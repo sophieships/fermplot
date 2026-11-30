@@ -9,7 +9,6 @@ import pytest
 
 from tests.downsample_reference import downsample_series, gap_after_flags
 
-
 _BOUNDED_SELECTION_FIXTURE = (
     Path(__file__).resolve().parents[2]
     / "docs"
@@ -67,10 +66,7 @@ def _fixture_value(value):
 )
 def test_bounded_selection_contract_fixture_matches_downsample_series(case):
     rows = _filtered_fixture_rows(case)
-    times = [
-        _MeasurementTime(row["time_hours"], row["measurement_id"])
-        for row in rows
-    ]
+    times = [_MeasurementTime(row["time_hours"], row["measurement_id"]) for row in rows]
     values = [_fixture_value(row["value_numeric"]) for row in rows]
 
     kept_times, _, original_count = downsample_series(times, values, case["max_points"])
@@ -94,11 +90,7 @@ def test_bounded_selection_contract_fixture_matches_downsample_series(case):
             if sum(candidate[1] == row[1] for candidate in case["rows"]) > 1
         }
         assert len(duplicate_times) == 1
-        inserted_duplicate_ids = [
-            row[0]
-            for row in case["rows"]
-            if row[1] in duplicate_times
-        ]
+        inserted_duplicate_ids = [row[0] for row in case["rows"] if row[1] in duplicate_times]
         assert inserted_duplicate_ids == sorted(inserted_duplicate_ids, key=UUID, reverse=True)
 
     if any(row[2] == "NaN" for row in case["rows"]):

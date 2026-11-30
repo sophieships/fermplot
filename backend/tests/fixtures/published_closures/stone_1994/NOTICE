@@ -1,0 +1,16 @@
+fixtures.toml holds numbers printed in
+
+  Stone, K. M. (1994). The use of off-line measurement information in on-line
+  estimation of fed-batch penicillin fermentations. PhD thesis, University
+  College London. https://discovery.ucl.ac.uk/id/eprint/10098705/
+
+Taken: Table 3.12 (p. 53), rows FERM08, FERM09 and FERM13, every column: the
+carbon of each source and product, the totals C_in and C_out, and the carbon
+recovery. Section 3.6 (p. 52) states the convention: final concentrations times
+the final broth volume, the total glucose and phenylacetic acid fed, the total
+carbon dioxide evolved and the carbon removed in samples, with the recovery as
+C_out over C_in. Table 3.11 (p. 51) holds the carbon contents the author used to
+express each species in grams of carbon.
+
+Only these printed numbers are in the repository, used as facts with this
+citation. No text, table image or file of the source is copied.

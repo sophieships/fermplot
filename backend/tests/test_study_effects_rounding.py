@@ -13,7 +13,9 @@ LEVELS = {"A": ("lo", "hi"), "B": ("x", "y", "z")}
 
 def _fit(value, scale=Scale.RAW) -> StudyEffects:
     units = [
-        StudyUnit(f"{block}-{a}-{b}-{copy}", block, {"A": a, "B": b}, [value(block, a, b, copy)], True)
+        StudyUnit(
+            f"{block}-{a}-{b}-{copy}", block, {"A": a, "B": b}, [value(block, a, b, copy)], True
+        )
         for block, a, b, copy in product("12", LEVELS["A"], LEVELS["B"], range(2))
     ]
     result = fit_study_effects(units, ("A", "B"), scale)

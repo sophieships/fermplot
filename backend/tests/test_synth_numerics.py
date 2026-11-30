@@ -404,9 +404,7 @@ def _bacillus_starved_window(monkeypatch, dt_h):
     recipe = _recipe("FP-BAC-720").model_copy(update={"feed_start_h": 18.0, "dt_h": dt_h})
     capture = _capture(monkeypatch, recipe)
     window = [
-        index
-        for index, (time, *_rest) in enumerate(capture["states"])
-        if 12.0 <= time <= 17.0
+        index for index, (time, *_rest) in enumerate(capture["states"]) if 12.0 <= time <= 17.0
     ]
     return capture, window
 
@@ -470,7 +468,8 @@ def test_bacillus_starved_window_converges_with_timestep(monkeypatch):
         return (
             _mean_our(rows, 12.0, 17.0),
             rows[window[0]]["Acetate (g/L)"] - rows[window[-1]]["Acetate (g/L)"],
-            capture["states"][window[0]][4]["acetoin"] - capture["states"][window[-1]][4]["acetoin"],
+            capture["states"][window[0]][4]["acetoin"]
+            - capture["states"][window[-1]][4]["acetoin"],
         )
 
     coarse, fine = summary(0.05), summary(0.025)

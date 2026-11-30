@@ -32,16 +32,21 @@ def _answer(operation, media_type, content_type):
     path_parameters = {parameter.name: "0" for parameter in operation.path_parameters}
     case = operation.Case(path_parameters=path_parameters, body=b"\x80", media_type=media_type)
     response = TestClient(app).request(
-        operation.method.upper(), operation.path.format(**path_parameters),
-        content=b"\x80", headers={"content-type": content_type},
+        operation.method.upper(),
+        operation.path.format(**path_parameters),
+        content=b"\x80",
+        headers={"content-type": content_type},
     )
     return case, response
 
 
-@pytest.mark.parametrize("operation,media_type", [
-    pytest.param(operation, media_type, id=f"{operation.method.upper()} {operation.path}")
-    for operation, media_type in OPERATIONS
-])
+@pytest.mark.parametrize(
+    "operation,media_type",
+    [
+        pytest.param(operation, media_type, id=f"{operation.method.upper()} {operation.path}")
+        for operation, media_type in OPERATIONS
+    ],
+)
 def test_an_unparseable_body_answers_the_declared_400(operation, media_type):
     case, response = _answer(operation, media_type, CONTENT_TYPES[media_type])
 
@@ -49,11 +54,14 @@ def test_an_unparseable_body_answers_the_declared_400(operation, media_type):
     case.validate_response(response, checks=CHECKS)
 
 
-@pytest.mark.parametrize("operation,media_type", [
-    pytest.param(operation, media_type, id=f"{operation.method.upper()} {operation.path}")
-    for operation, media_type in OPERATIONS
-    if media_type == "multipart/form-data"
-])
+@pytest.mark.parametrize(
+    "operation,media_type",
+    [
+        pytest.param(operation, media_type, id=f"{operation.method.upper()} {operation.path}")
+        for operation, media_type in OPERATIONS
+        if media_type == "multipart/form-data"
+    ],
+)
 def test_a_multipart_body_without_a_boundary_answers_the_declared_400(operation, media_type):
     case, response = _answer(operation, media_type, "multipart/form-data")
 

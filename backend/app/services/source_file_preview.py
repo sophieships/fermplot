@@ -188,7 +188,9 @@ def _preview_digest(
     metrics = unit_evidence_fingerprints(db)
     trees = unit_tree_fingerprints(db)
     channels = {
-        name: None if bound is None else {
+        name: None
+        if bound is None
+        else {
             "metric": None if bound.metric is None else str(bound.metric.id),
             "unit": None if bound.unit_id is None else str(bound.unit_id),
             "unit_resolution": bound.unit_state.value,
@@ -199,24 +201,27 @@ def _preview_digest(
         for name, bound in bindings.items()
     }
     pinned = [binding for binding in channels.values() if binding is not None]
-    return canonical_digest({
-        "profile": ARTIFACT_V1.name,
-        "kind": PREVIEW_KIND,
-        "file_sha256": sha256,
-        "profile_digest": profile_digest(profile),
-        "rules": rules_document(rules),
-        "grammar_version": profile.grammar_version,
-        "parser_version": PARSER_VERSION,
-        "timestamp_policy": TIMESTAMP_POLICY,
-        "timezone": timezone,
-        "channels": channels,
-        "metrics": {
-            b["metric"]: {"row": rows[b["metric"]], "unit_evidence": metrics[b["metric"]]}
-            for b in pinned
-            if b["metric"]
+    return canonical_digest(
+        {
+            "profile": ARTIFACT_V1.name,
+            "kind": PREVIEW_KIND,
+            "file_sha256": sha256,
+            "profile_digest": profile_digest(profile),
+            "rules": rules_document(rules),
+            "grammar_version": profile.grammar_version,
+            "parser_version": PARSER_VERSION,
+            "timestamp_policy": TIMESTAMP_POLICY,
+            "timezone": timezone,
+            "channels": channels,
+            "metrics": {
+                b["metric"]: {"row": rows[b["metric"]], "unit_evidence": metrics[b["metric"]]}
+                for b in pinned
+                if b["metric"]
+            },
+            "units": {b["unit"]: trees[b["unit"]] for b in pinned if b["unit"]},
         },
-        "units": {b["unit"]: trees[b["unit"]] for b in pinned if b["unit"]},
-    }, ARTIFACT_V1)
+        ARTIFACT_V1,
+    )
 
 
 def _empty_refusal(
@@ -441,9 +446,9 @@ def read_staged_file(
     """
     admit_size(row, profile.container.kind)
     interpretation = profiled_interpretation(profile, timezone)
-    result = ProfiledTableProducer(
-        None, interpretation, max_records=PREVIEW_RECORDS
-    ).parse_to_raw(str(path))
+    result = ProfiledTableProducer(None, interpretation, max_records=PREVIEW_RECORDS).parse_to_raw(
+        str(path)
+    )
     context = result.get("error_context") or {}
     if result.get("error_code") == LAYOUT_BOUND_EXCEEDED and context.get("bound") == "records":
         raise _past_bound("records", context["limit"], context["found"])

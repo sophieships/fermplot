@@ -2,6 +2,7 @@
 
 from collections.abc import Collection
 from decimal import Decimal
+from typing import cast
 from uuid import UUID, uuid4
 
 from sqlalchemy import Select, select
@@ -16,7 +17,7 @@ from app.models.domain import (
     MeasurementType,
     Unit,
 )
-from app.schemas.scientific_specs import ScientificSpecV1
+from app.schemas.scientific_specs import ScientificSpecV1, dimensionless_pointer
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.experiment_design import (
     _batch_error,
@@ -118,8 +119,10 @@ def _validate_spec_references(db: Session, index: int, spec: dict) -> None:
     if spec["calculation"]["method"] == "rate:v1":
         unit_id = spec["calculation"]["parameters"]["input_basis"]["unit_id"]
         if unit_id is not None and db.get(Unit, UUID(unit_id)) is None:
-            _batch_error(f"/responses/{index}/spec/calculation/parameters/input_basis/unit_id",
-                         "unit_unknown")
+            _batch_error(
+                f"/responses/{index}/spec/calculation/parameters/input_basis/unit_id",
+                "unit_unknown",
+            )
 
 
 def edit_responses(db: Session, context: CommandContext, experiment_id: UUID) -> CommandResult:
@@ -140,38 +143,44 @@ def edit_responses(db: Session, context: CommandContext, experiment_id: UUID) ->
     for index, item in enumerate(items):
         row = rows.get(item.get("id"))
         if item.get("retire"):
+            row = cast(ExperimentResponseDefinition, row)
             if row.retired_at is None:
                 before[str(row.id)] = {"retired_at": None, "is_primary": row.is_primary}
                 changes.append((row, None, None, None))
                 retired += 1
                 context_changed = True
             continue
-        if row is not None and row.retired_at is not None:
-            _batch_error(f"/responses/{index}/id", "response_retired", status=409)
-        previous = latest_spec_version(db, row.id) if row is not None else None
-        content = _definition_content(row) if row is not None else dict(_NEW_DEFAULTS)
-        content.update({field: item[field] for field in DEFINITION_FIELDS if field in item})
-        if row is not None and content["analysis_scale"] != row.analysis_scale:
-            _batch_error(f"/responses/{index}/analysis_scale", "response_scale_immutable")
-        _validate_objective(index, content)
-        # The command body is the unset-excluded request; the stored spec is the effective
-        # specification with every default applied.
-        spec = (
-            ScientificSpecV1.model_validate(item["spec"]).model_dump(mode="json")
-            if item.get("spec") is not None
-            else previous.spec
-        )
-        _validate_spec_references(db, index, spec)
-        digest = canonical_spec_digest(spec)
         if row is None:
             row = ExperimentResponseDefinition(
                 id=uuid4(), workspace_id=context.workspace_id, experiment_id=experiment_id
             )
+            previous, old = None, dict(_NEW_DEFAULTS)
+        elif row.retired_at is not None:
+            _batch_error(f"/responses/{index}/id", "response_retired", status=409)
+        else:
+            previous, old = latest_spec_version(db, row.id), _definition_content(row)
+        content = {**old, **{field: item[field] for field in DEFINITION_FIELDS if field in item}}
+        if previous is not None and content["analysis_scale"] != old["analysis_scale"]:
+            _batch_error(f"/responses/{index}/analysis_scale", "response_scale_immutable")
+        _validate_objective(index, content)
+        # The command body is the unset-excluded request; the stored spec is the effective
+        # specification with every default applied.
+        if item.get("spec") is not None:
+            parsed = ScientificSpecV1.model_validate(item["spec"])
+            pointer = dimensionless_pointer(parsed)
+            if pointer is not None:
+                _batch_error(f"/responses/{index}/spec{pointer}", "dimensionless_unsupported")
+            spec = parsed.model_dump(mode="json")
+        else:
+            assert previous is not None, "a new response carries its spec"
+            spec = previous.spec
+        _validate_spec_references(db, index, spec)
+        digest = canonical_spec_digest(spec)
+        if previous is None:
             added += 1
             before[str(row.id)] = None
             context_changed = True
         else:
-            old = _definition_content(row)
             if old == content and previous.spec_digest == digest:
                 continue
             before[str(row.id)] = {
@@ -229,8 +238,9 @@ def edit_responses(db: Session, context: CommandContext, experiment_id: UUID) ->
             setattr(row, field, value)
         db.add(row)
         db.flush()
-        version = previous
-        if previous is None or previous.spec_digest != digest:
+        if previous is not None and previous.spec_digest == digest:
+            version = previous
+        else:
             version = ExperimentResponseSpecVersion(
                 id=uuid4(),
                 workspace_id=context.workspace_id,

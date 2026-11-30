@@ -1,9 +1,8 @@
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-
+import { navigation } from '@/__tests__/navigation-mock';
 import type { RunTab } from '@/features/runs/lib/run-detail-tabs';
 import { useRunTab } from '../use-run-tab';
-import { navigation } from '@/__tests__/navigation-mock';
 
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 

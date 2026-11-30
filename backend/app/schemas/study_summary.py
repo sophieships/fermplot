@@ -1,11 +1,25 @@
 """Descriptive summaries of an explicitly resolved retained response cohort."""
 
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import Field, model_serializer, model_validator
+from pydantic import (
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+    model_validator,
+)
 
-from app.schemas.common import ClosedStrict, Digest, FiniteFloat, Revision
+from app.schemas.common import (
+    ClosedStrict,
+    Digest,
+    FiniteFloat,
+    ResponseModel,
+    Revision,
+    SerializedFields,
+    allow_omitted_response_fields,
+)
 from app.schemas.experiment_design import ConditionKindInput, ReplicateKindInput
 from app.schemas.prepared_study import (
     PreparedResponse,
@@ -28,15 +42,17 @@ ExclusionReason = Literal[
 ]
 
 
-class SummaryOptions(ClosedStrict):
+class SummaryOptions(ClosedStrict, ResponseModel):
     """Select an exact factor and its authored condition source together."""
+
+    model_config = ConfigDict(json_schema_extra=allow_omitted_response_fields("second_factor_id"))
 
     factor_id: UUID | None = None
     condition_kind: ConditionKindInput | None = None
     second_factor_id: UUID | None = None
 
     @model_validator(mode="after")
-    def require_condition_source(self):
+    def require_condition_source(self) -> Self:
         """Prevent implicit planned-to-recorded fallback or inferred factor selection."""
         if (self.factor_id is None) != (self.condition_kind is None):
             raise ValueError("factor_id and condition_kind must be supplied together")
@@ -47,7 +63,9 @@ class SummaryOptions(ClosedStrict):
         return self
 
     @model_serializer(mode="wrap")
-    def preserve_retained_field_presence(self, handler):
+    def preserve_retained_field_presence(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> SerializedFields:
         """Keep historical summary options unchanged when no second factor was stored."""
         value = handler(self)
         if "second_factor_id" not in self.model_fields_set:
@@ -170,7 +188,9 @@ class ResponseSummary(ClosedStrict):
     plot: SummaryPlot | None = None
 
     @model_serializer(mode="wrap")
-    def preserve_retained_field_presence(self, handler):
+    def preserve_retained_field_presence(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> SerializedFields:
         """Preserve historical summary payloads that did not contain a plot."""
         value = handler(self)
         if "plot" not in self.model_fields_set:
@@ -194,7 +214,7 @@ class SummaryRunContext(ClosedStrict):
     replicate_kind: ReplicateKindInput | None
 
 
-class PreparedSummary(ClosedStrict):
+class PreparedSummary(ClosedStrict, ResponseModel):
     """Descriptive response summaries from one complete coherent prepared study."""
 
     schema_version: Literal[1] = 1

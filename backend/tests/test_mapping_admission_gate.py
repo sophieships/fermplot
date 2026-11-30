@@ -6,8 +6,8 @@ from sqlalchemy import select
 from app.db.database import SessionLocal
 from app.models.domain import Measurement, MeasurementNormalized, MeasurementType
 from app.services.scientific_catalog import unit_evidence_fingerprints
-from tests.channel_eligibility_fixtures import measurement_ineligibility_reason
 from app.workers.ingestion import IngestionWorker
+from tests.channel_eligibility_fixtures import measurement_ineligibility_reason
 from tests.unit_resolution_support import (
     create_run,
     ingest,
@@ -79,7 +79,10 @@ def test_a_fuzzy_match_waits_for_confirmation_and_a_reprocess(api_key, client):
     with SessionLocal() as db:
         assert db.get(MeasurementType, mapping.measurement_type_id).code == "glucose"
     assert (mapping.resolution_method, mapping.is_confirmed) == ("fuzzy", False)
-    assert run_data_admission(client, api_key, run_id) == ({}, [("glucose", "mapping_unconfirmed", 1)])
+    assert run_data_admission(client, api_key, run_id) == (
+        {},
+        [("glucose", "mapping_unconfirmed", 1)],
+    )
 
     confirmed = client.post(
         f"/api/metric-mappings/{mapping.id}/confirm",
@@ -87,7 +90,10 @@ def test_a_fuzzy_match_waits_for_confirmation_and_a_reprocess(api_key, client):
         headers=keyed({"X-Api-Key": api_key}),
     )
     assert confirmed.status_code == 200, confirmed.text
-    assert run_data_admission(client, api_key, run_id) == ({}, [("glucose", "mapping_unconfirmed", 1)])
+    assert run_data_admission(client, api_key, run_id) == (
+        {},
+        [("glucose", "mapping_unconfirmed", 1)],
+    )
 
     _reprocess(client, api_key, detail["data_source_id"])
     assert run_data_admission(client, api_key, run_id) == ({"glucose": [1.0]}, [])

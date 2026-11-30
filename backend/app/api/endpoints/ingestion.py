@@ -4,7 +4,7 @@ from datetime import datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-from sqlalchemy import exists, func, or_
+from sqlalchemy import ColumnElement, Exists, exists, func, or_
 from sqlalchemy.orm import Session
 
 from app.api.ingestion_queue import (
@@ -20,11 +20,12 @@ from app.core.authorization import (
     scope_workspace_query,
     workspace_not_found,
 )
-from app.core.commands import require_idempotency_key
+from app.core.commands import optional_idempotency_key, require_idempotency_key
 from app.core.ingestion_status import INGESTION_FAILED, IngestionJobOrigin, IngestionJobStatus
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
+from app.kernel.roles import role_at_least
 from app.models.domain import (
     AuditAction,
     CommandReceipt,
@@ -34,7 +35,6 @@ from app.models.domain import (
     TargetType,
     UploadedFile,
 )
-from app.kernel.roles import role_at_least
 from app.schemas.auth import Principal
 from app.schemas.ingestion import (
     IngestionAcceptedResponse,
@@ -59,6 +59,7 @@ from app.workers.ingestion import (
 
 router = APIRouter(dependencies=[Depends(require_auth)])
 
+
 def _public_step_details(job: IngestionJob) -> dict[str, object]:
     """Remove worker payloads, file paths, and internal failure data from progress."""
     public: dict[str, object] = {}
@@ -66,9 +67,7 @@ def _public_step_details(job: IngestionJob) -> dict[str, object]:
         if step in {"worker", "result"} or not isinstance(raw_details, dict):
             continue
         public[step] = {
-            key: value
-            for key, value in raw_details.items()
-            if key not in PRIVATE_CONTEXT_KEYS
+            key: value for key, value in raw_details.items() if key not in PRIVATE_CONTEXT_KEYS
         }
     return public
 
@@ -149,7 +148,7 @@ def list_run_ingestions(
     kind: WorkerJobKind | None = Query(None),
     principal: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> RunIngestionHistoryResponse:
     """List a run's ingestion jobs newest first, optionally only of some statuses and one kind."""
     run_uuid = parse_id_or_not_found(run_id)
     run = (
@@ -198,8 +197,7 @@ def _job_counts(job: IngestionJob) -> dict[str, int | None]:
         "assay_results_created": ("assay_ingest", "assay_results_created"),
     }
     counts = {
-        field: details.get(step, {}).get(counter)
-        for field, (step, counter) in fields.items()
+        field: details.get(step, {}).get(counter) for field, (step, counter) in fields.items()
     }
     counts["rows_processed"] = processed_row_count(details)
     return counts
@@ -209,7 +207,7 @@ CURATION_JOB_KINDS = ("remap_metric", "reverse_remap")
 JOB_RECEIPT_KINDS = ("ingestion_job", "duplicate_ingestion_job")
 
 
-def _curation_job():
+def _curation_job() -> ColumnElement[bool]:
     worker = IngestionJob.step_details["worker"]
     # The worker records the action only once it runs, so a queued curation job is known by kind.
     return or_(
@@ -218,7 +216,7 @@ def _curation_job():
     )
 
 
-def _started_by(principal: Principal):
+def _started_by(principal: Principal) -> Exists:
     return exists().where(
         CommandReceipt.workspace_id == DataSource.workspace_id,
         CommandReceipt.principal_id == principal.id,
@@ -243,7 +241,7 @@ def list_ingestions(
     started_by_me: bool = Query(False),
     principal: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> IngestionJobListResponse:
     """List the workspace's ingestion jobs by creation time, newest first (via DataSource join)."""
     query = scope_workspace_query(
         db.query(
@@ -313,7 +311,7 @@ def get_ingestion_job(
     job_id: str,
     principal: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
-):
+) -> IngestionJobDetail:
     """Get detailed status of a single ingestion job."""
     job_uuid = parse_id_or_not_found(job_id)
     row = (
@@ -417,10 +415,10 @@ def retry_ingestion_job(
     request: Request,
     response: Response,
     job_id: str,
-    key: str = Depends(require_idempotency_key),
+    key: str | None = Depends(optional_idempotency_key),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-):
+) -> IngestionAcceptedResponse:
     """Retry one authorized terminal generation without replacing its workspace."""
     job_uuid = parse_id_or_not_found(job_id)
     return ingestion_command(
@@ -450,7 +448,7 @@ def reprocess_data_source(
     key: str = Depends(require_idempotency_key),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-):
+) -> IngestionAcceptedResponse:
     """Trigger reprocessing of a data source through the full pipeline."""
     source_uuid = parse_id_or_not_found(data_source_id)
     return ingestion_command(

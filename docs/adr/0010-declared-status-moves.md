@@ -1,4 +1,4 @@
-# ADR-0010: Each status column has a declared list of moves, and the database refuses any other move
+# ADR-0010: The database enforces the declared moves for five kinds of records
 
 ## Problem
 
@@ -26,10 +26,10 @@ A database check refuses a wrong move. It cannot make a missing move happen.
   program writes it. The application refuses the same move before it writes. Only the
   application checks who makes the move.
 - A program changes a status only if the status is still the one that it read.
-- A status column that already had its own trigger, such as the status of a response
-  job, keeps it. fermPlot declares only these five columns.
-- A session and a delegated credential have no list of moves. Each has one database
-  condition for "live", which every reader uses.
+- A status column with its own hand-written trigger keeps it. A response job's status
+  is `jobs.state`, under the jobs declaration. fermPlot declares only these five columns.
+- A session and a delegated credential have no declared list of moves. Shared database
+  conditions define when each credential is live.
 - Each status that waits for something names its owner: the program or the person that
   must move it on. A status that waits for a person has no time limit. When a status
   passes its time limit, only the program that owns it moves it on.
@@ -45,8 +45,8 @@ Rule: `docs/contracts/state-machine-inventory.md`, "Declared".
 ## Rejected options
 
 - **A state-machine library.** It checks only the code that calls it.
-- **Derive the status from the audit trail.** No product read uses the audit
-  trail (ADR-0009).
+- **Derive the status from the audit trail.** The product reads the status from the
+  row that owns it (ADR-0009).
 - **One trigger that reads a table of allowed moves.** The application can write that
   table, and the trigger would slow each update of the busiest tables.
 - **A move function that also writes an audit entry.** The command already adds the

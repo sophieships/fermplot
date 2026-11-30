@@ -152,9 +152,7 @@ class ProfiledTableProducer:
         """Build the producer for one stored layout interpretation and run origin."""
         return cls(db, interpretation, origin_ts_utc, origin_kind)
 
-    def parse_to_raw(
-        self, file_path: str, *, expected_checksum: str | None = None
-    ) -> ParseResult:
+    def parse_to_raw(self, file_path: str, *, expected_checksum: str | None = None) -> ParseResult:
         """Read the stored file under the stored profile into raw records.
 
         Returns:

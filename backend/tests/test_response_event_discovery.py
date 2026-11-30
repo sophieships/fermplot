@@ -7,8 +7,8 @@ import pytest
 from sqlalchemy.orm import Session
 
 from app.models.domain import RunEvent
-
-from tests.response_fixtures import _experiment_with_runs, responses as responses
+from tests.response_fixtures import _experiment_with_runs
+from tests.response_fixtures import responses as responses
 
 pytestmark = pytest.mark.integration
 

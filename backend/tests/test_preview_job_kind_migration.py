@@ -32,9 +32,7 @@ _OLD_PREVIEW = text(
     FROM active_pilot_catalogue_plan
     """
 )
-_UNFINISHED = text(
-    "SELECT id FROM scientific_preparation_admissions WHERE finished_at IS NULL"
-)
+_UNFINISHED = text("SELECT id FROM scientific_preparation_admissions WHERE finished_at IS NULL")
 _TABLES = text(
     "SELECT to_regclass('public.scientific_preview_attempts') IS NOT NULL,"
     " to_regclass('public.response_previews') IS NOT NULL"
@@ -43,10 +41,15 @@ _TABLES = text(
 
 def _admission(connection) -> object:
     identity = uuid4()
-    connection.execute(_ADMISSION, {
-        "id": identity, "workspace": DEVELOPMENT_SANDBOX_ID, "principal": DEVELOPER_USER_ID,
-        "token": uuid4(),
-    })
+    connection.execute(
+        _ADMISSION,
+        {
+            "id": identity,
+            "workspace": DEVELOPMENT_SANDBOX_ID,
+            "principal": DEVELOPER_USER_ID,
+            "token": uuid4(),
+        },
+    )
     return identity
 
 
@@ -57,11 +60,18 @@ def test_old_previews_go_their_admissions_finish_and_downgrade_restores_an_empty
     assert downgraded.returncode == 0, downgraded.stderr
     with migrated_engine.begin() as connection:
         held, free = _admission(connection), _admission(connection)
-        stored = connection.execute(_OLD_PREVIEW, {
-            "admission": held, "workspace": DEVELOPMENT_SANDBOX_ID,
-            "principal": DEVELOPER_USER_ID, "experiment": previewable.experiment_id,
-            "run": previewable.run_id, "token": uuid4(), "digest": DIGEST,
-        })
+        stored = connection.execute(
+            _OLD_PREVIEW,
+            {
+                "admission": held,
+                "workspace": DEVELOPMENT_SANDBOX_ID,
+                "principal": DEVELOPER_USER_ID,
+                "experiment": previewable.experiment_id,
+                "run": previewable.run_id,
+                "token": uuid4(),
+                "digest": DIGEST,
+            },
+        )
         assert stored.rowcount == 1
 
     upgraded = _alembic(guarded_database, "upgrade", "head")
@@ -79,24 +89,33 @@ def test_old_previews_go_their_admissions_finish_and_downgrade_restores_an_empty
     delivered = _post(previewable)
     assert delivered.status_code == 200, delivered.text
     with migrated_engine.connect() as connection:
-        assert connection.execute(
-            text("SELECT kind, state, receipt_id FROM jobs")
-        ).all() == [("preview", "succeeded", None)]
+        assert connection.execute(text("SELECT kind, state, receipt_id FROM jobs")).all() == [
+            ("preview", "succeeded", None)
+        ]
 
     downgraded = _alembic(guarded_database, "downgrade", PREVIOUS_REVISION)
     assert downgraded.returncode == 0, downgraded.stderr
     with migrated_engine.connect() as connection:
         assert connection.execute(_TABLES).one() == (True, False)
-        counts = connection.execute(text(
-            "SELECT (SELECT count(*) FROM jobs), (SELECT count(*) FROM scientific_preview_attempts),"
-            " (SELECT count(*) FROM scientific_preparation_admissions)"
-        )).one()
+        counts = connection.execute(
+            text(
+                "SELECT (SELECT count(*) FROM jobs), (SELECT count(*) FROM scientific_preview_attempts),"
+                " (SELECT count(*) FROM scientific_preparation_admissions)"
+            )
+        ).one()
     assert counts == (0, 0, 0)
     with migrated_engine.begin() as connection:
-        connection.execute(_OLD_PREVIEW, {
-            "admission": _admission(connection), "workspace": DEVELOPMENT_SANDBOX_ID,
-            "principal": DEVELOPER_USER_ID, "experiment": previewable.experiment_id,
-            "run": previewable.run_id, "token": uuid4(), "digest": DIGEST,
-        })
+        connection.execute(
+            _OLD_PREVIEW,
+            {
+                "admission": _admission(connection),
+                "workspace": DEVELOPMENT_SANDBOX_ID,
+                "principal": DEVELOPER_USER_ID,
+                "experiment": previewable.experiment_id,
+                "run": previewable.run_id,
+                "token": uuid4(),
+                "digest": DIGEST,
+            },
+        )
     restored = _alembic(guarded_database, "upgrade", "head")
     assert restored.returncode == 0, restored.stderr

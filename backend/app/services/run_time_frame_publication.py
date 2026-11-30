@@ -3,6 +3,7 @@
 import logging
 from dataclasses import dataclass
 from datetime import datetime
+from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -39,7 +40,7 @@ class RunOriginChanged(CodedError, RuntimeError):
 
 def publish_run_time_frame(
     session: Session,
-    run_id,
+    run_id: UUID,
     candidate_ts_utc: datetime | None,
     parsed_origin: tuple[datetime | None, str | None],
 ) -> RunTimeFramePublication:

@@ -6,12 +6,13 @@ import pytest
 from sqlalchemy import text
 
 from app.db.database import SessionLocal
-from app.models.domain import CurationAction
+from app.models.domain import CurationAction, MeasurementType
 from tests.unit_resolution_support import (
     INGEST_WORKSPACE_ID,
     create_run,
     ingest,
     keyed,
+    mapping_for,
     prepare_ingest_env,
 )
 
@@ -29,6 +30,37 @@ def _edit(row: dict, value: float) -> dict:
         "reason": "Transcription error",
         "value_numeric": value,
     }
+
+
+@pytest.mark.integration
+def test_quality_tab_keeps_readings_visible_for_a_deactivated_metric(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    api_key = prepare_ingest_env(monkeypatch, tmp_path)
+    run_id = create_run("Quality review after metric deactivation")
+    ingest(
+        client,
+        api_key,
+        "retired-glucose.csv",
+        "Time (h),Glucose (g/L)\n0,13.0\n2,15.0\n",
+        run_id,
+    )
+    metric_id = mapping_for(run_id, "Glucose (g/L)").measurement_type_id
+    with SessionLocal() as db:
+        metric = db.get(MeasurementType, metric_id)
+        metric.is_active = False
+        metric.is_reviewed = False
+        db.commit()
+
+    listing = client.get(
+        "/api/data/normalized",
+        params={"run_id": run_id, "measurement_type_id": str(metric_id)},
+        headers={"X-Api-Key": api_key},
+    )
+    assert listing.status_code == 200, listing.text
+    assert [
+        (row["variable_name"], row["value_numeric"]) for row in listing.json()["measurements"]
+    ] == [("glucose", 13.0), ("glucose", 15.0)]
 
 
 @pytest.mark.integration
@@ -145,7 +177,7 @@ def test_quality_tab_rows_show_the_curated_value_and_quality_after_an_edit(
 
 
 @pytest.mark.integration
-def test_quality_tab_rows_carry_what_ingestion_found_and_filter_on_it(
+def test_quality_tab_rows_carry_what_ingestion_found_and_filter_on_the_curated_quality(
     requires_postgres, client, monkeypatch, tmp_path
 ):
     api_key = prepare_ingest_env(monkeypatch, tmp_path)
@@ -177,9 +209,18 @@ def test_quality_tab_rows_carry_what_ingestion_found_and_filter_on_it(
     )
     assert restored.status_code == 200, restored.text
 
-    (flagged,) = listing(quality=out_of_range["quality"])
-    assert (flagged["row_index"], flagged["curated_quality"]) == (1, "good")
-    assert [row["row_index"] for row in listing(quality="good")] == [0]
+    marked = client.post(
+        "/api/curation/measurements/mark-invalid",
+        json={"points": [_point(in_range)], "reason": "Bubble on the probe"},
+        headers=keyed(headers),
+    )
+    assert marked.status_code == 200, marked.text
+
+    assert [
+        (row["row_index"], row["quality"], row["curated_quality"]) for row in listing(quality="bad")
+    ] == [(0, "good", "bad")]
+    assert [row["row_index"] for row in listing(quality="good")] == [1]
+    assert listing(quality="suspect") == []
 
 
 @pytest.mark.integration
@@ -288,4 +329,3 @@ def test_curation_history_pages_by_offset(requires_postgres, client, monkeypatch
     page = second.json()
     assert (page["total"], page["limit"], page["offset"]) == (51, 50, 50)
     assert [action["reason"] for action in page["actions"]] == ["action 0"]
-

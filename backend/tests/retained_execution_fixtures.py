@@ -35,7 +35,6 @@ from app.services.audit_context import AuditContext
 from app.services.catalogue_readiness import catalogue_snapshot
 from app.services.retained_reservation import ScalarReservation
 from app.services.retained_storage import retained_file_exclusion
-
 from tests.scientific_read_fixtures import curated_measurement, establish_scientific_read_fixture
 
 

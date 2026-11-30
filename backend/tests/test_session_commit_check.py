@@ -59,7 +59,11 @@ def test_a_new_unlisted_commit_fails(tmp_path, capsys):
 def test_a_second_commit_in_a_listed_function_fails(tmp_path):
     root = _tree(
         tmp_path,
-        {"backend/app/workers/fence.py": LISTED.replace("commit()", "commit()\n        self._db.commit()")},
+        {
+            "backend/app/workers/fence.py": LISTED.replace(
+                "commit()", "commit()\n        self._db.commit()"
+            )
+        },
         "backend/app/workers/fence.py::Worker.fence\n",
     )
 

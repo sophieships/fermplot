@@ -13,9 +13,11 @@ pytestmark = pytest.mark.integration
 
 
 def _mapping(db, source_id: str) -> MetricMapping:
-    return db.query(MetricMapping).filter(
-        MetricMapping.data_source_id == UUID(source_id), MetricMapping.column_name == "pH"
-    ).one()
+    return (
+        db.query(MetricMapping)
+        .filter(MetricMapping.data_source_id == UUID(source_id), MetricMapping.column_name == "pH")
+        .one()
+    )
 
 
 def _state(source_id: str, run_id: UUID) -> dict:
@@ -41,8 +43,12 @@ def _state(source_id: str, run_id: UUID) -> dict:
             },
             "normalized": sorted(
                 (
-                    row.time_hours, row.value_numeric, row.unit_id, row.unit_resolution,
-                    row.quality, row.validation_flags,
+                    row.time_hours,
+                    row.value_numeric,
+                    row.unit_id,
+                    row.unit_resolution,
+                    row.quality,
+                    row.validation_flags,
                 )
                 for row in normalized
             ),
@@ -73,7 +79,10 @@ def test_reversing_a_unit_remap_restores_a_confirmed_unitless_mapping_and_its_ro
     headers = {"X-Api-Key": api_key}
     run_id = create_run("Remap reversal units")
     source_id = ingest(
-        client, api_key, "remap-units.csv", "Time (h),Glucose (g/L),pH\n0,13.0,7.0\n2,15.0,6.8\n",
+        client,
+        api_key,
+        "remap-units.csv",
+        "Time (h),Glucose (g/L),pH\n0,13.0,7.0\n2,15.0,6.8\n",
         run_id,
     )["data_source_id"]
     with SessionLocal() as db:

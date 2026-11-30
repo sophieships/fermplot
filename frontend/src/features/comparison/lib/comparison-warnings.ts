@@ -1,10 +1,10 @@
-import { formatCount } from '@/lib/format-number';
 import type {
   RunComparisonResponse,
   RunComparisonWarning,
   RunComparisonWarningCode,
-} from '@/lib/validation/runs.schema';
+} from '@/lib/api/endpoints/runs';
 import { countLabel } from '@/lib/count-label';
+import { formatCount } from '@/lib/format-number';
 import { comparisonWarningLabel } from './comparison-empty-state';
 
 const UUID_PATTERN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
@@ -31,12 +31,12 @@ export type ComparisonWarningGroup = {
 };
 
 function detailString(warning: RunComparisonWarning, key: string): string | null {
-  const value = warning.detail?.[key];
+  const value = warning.detail[key];
   return typeof value === 'string' && value ? value : null;
 }
 
 function detailNumber(warning: RunComparisonWarning, key: string): number | null {
-  const value = warning.detail?.[key];
+  const value = warning.detail[key];
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 

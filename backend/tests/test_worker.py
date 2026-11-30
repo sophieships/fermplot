@@ -14,13 +14,13 @@ from app.services.attempt_lease import AttemptLease, LeaseLostError
 from app.services.audit_context import AuditContext
 from app.services.curation_errors import CurationValidationError
 from app.workers import ingestion as ingestion_module
-from tests.db_doubles import OwnedSourceLeaseDB
 from app.workers.ingestion import (
     WORKER_FATAL_EXIT_CODE,
     IngestionWorker,
     enqueue_ingestion_job,
     enqueue_reprocess_job,
 )
+from tests.db_doubles import OwnedSourceLeaseDB
 
 
 class _RecordingPipeline:
@@ -339,20 +339,12 @@ def test_a_lost_fence_stops_the_attempt_before_it_commits():
     db.fence_matches = False
     worker = IngestionWorker(db, pipeline_cls=_RecordingPipeline, worker_id="worker-a")
 
-    committed_after_claim = None
+    worker.claim_next()
+    committed_after_claim = db.commits
+    job = db.jobs[0]
+    lease = AttemptLease(job_id=job.id, owner="worker-a", token=job.lease_token)
     with pytest.raises(LeaseLostError):
-        worker.claim_next()
-        committed_after_claim = db.commits
-        worker.run_job(
-            db.jobs[0],
-            commit_lifecycle=True,
-            persist_failure=True,
-            lease=AttemptLease(
-                job_id=db.jobs[0].id,
-                owner="worker-a",
-                token=db.jobs[0].lease_token,
-            ),
-        )
+        worker.run_job(job, commit_lifecycle=True, persist_failure=True, lease=lease)
 
     assert db.commits == committed_after_claim
 
@@ -486,7 +478,11 @@ def test_empty_claim_ends_the_control_transaction():
 
 
 def test_worker_rollback_failure_stops_process():
-    child = subprocess.run([sys.executable, "-c", """
+    child = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """
 from unittest.mock import Mock
 from sqlalchemy.exc import SQLAlchemyError
 from tests.db_doubles import FakeLeaseDB
@@ -503,6 +499,12 @@ def fail():
 worker.reap_expired_leases = fail
 stops = iter([False, False, True])
 worker.run_until_stopped(lambda: next(stops), poll_seconds=0)
-"""], capture_output=True, check=False, text=True, timeout=30)
+""",
+        ],
+        capture_output=True,
+        check=False,
+        text=True,
+        timeout=30,
+    )
     assert child.returncode == WORKER_FATAL_EXIT_CODE, child.stderr
     assert child.stdout.splitlines() == ["iteration"]

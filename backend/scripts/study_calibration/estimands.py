@@ -75,8 +75,10 @@ def _fit(units: Sequence[DesignUnit], factors: tuple[str, ...], expected: Mappin
 def reported_effects(units: Sequence[DesignUnit], factors: tuple[str, ...]) -> list[EffectSpec]:
     """Every effect the model reports for this design, in its order."""
     fit = _fit(units, factors, dict.fromkeys((unit.kind for unit in units), 0.0))
-    return [EffectSpec(effect.factor, str(effect.level), str(effect.reference))
-            for effect in fit.effects]
+    return [
+        EffectSpec(effect.factor, str(effect.level), str(effect.reference))
+        for effect in fit.effects
+    ]
 
 
 def expected_estimate(

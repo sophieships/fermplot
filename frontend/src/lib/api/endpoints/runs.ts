@@ -1,44 +1,54 @@
-import { SERIES_REPRESENTATION } from '@/lib/validation/series.schema';
-import {
-  type RunAcquisitionPage,
-  RunAcquisitionPageSchema,
-} from '@/lib/validation/response-input-discovery.schema';
 import type { DataRevision } from '@/lib/validation/common.schema';
-import {
-  type GrowthSuggestion,
-  GrowthSuggestionSchema,
-} from '@/lib/validation/growth-suggestion.schema';
+import type { RunSummaryAggregation } from '@/lib/validation/run-summaries.schema';
 import {
   type ParsedRunComparisonRequest,
   type RunComparisonRequest,
   RunComparisonRequestSchema,
-  type RunComparisonResponse,
-  RunComparisonResponseSchema,
-  type RunDataResponse,
-  RunDataResponseSchema,
-  type RunDetail,
-  RunDetailSchema,
-  type RunEventsResponse,
-  RunEventsResponseSchema,
-  type RunFacetsResponse,
-  RunFacetsResponseSchema,
-  type RunListResponse,
-  RunListResponseSchema,
   type RunSortField,
   type RunSortOrder,
-  type RunReceipt,
-  RunReceiptSchema,
   type RunUpdate,
   RunUpdateSchema,
 } from '@/lib/validation/runs.schema';
-import {
-  type RunSummaryAggregation,
-  type RunSummaryResponse,
-  RunSummaryResponseSchema,
-} from '@/lib/validation/run-summaries.schema';
+import { SERIES_REPRESENTATION } from '@/lib/validation/series.schema';
 import { apiClient } from '../client';
 import { ValidationError } from '../errors';
+import type { components } from '../generated/openapi';
 import type { RequestConfig } from '../types';
+
+type Schemas = components['schemas'];
+
+export type RunSummary = Schemas['RunSummary'];
+export type RunListItem = Schemas['RunListItem'];
+export type RunListResponse = Schemas['RunListResponse'];
+export type RunDetail = Schemas['RunDetail'];
+export type RunFacetField = Schemas['RunFacetField'];
+export type RunFacets = Schemas['RunFacets'];
+export type RunFacetsResponse = Schemas['RunFacetsResponse'];
+export type RunSummaryResponse = Schemas['RunSummaryResponse'];
+export type RunSummaryEntry = Schemas['RunSummaryEntry'];
+export type RunSummarySparkline = Schemas['RunSummarySparkline'];
+export type RunSummaryUnavailableReason = NonNullable<
+  RunSummaryEntry['sparkline_unavailable_reason']
+>;
+export type RunComparisonResponse = Schemas['RunComparisonResponse'];
+export type RunComparisonSeries = Schemas['RunComparisonSeries'];
+export type RunComparisonMissingReason = Schemas['RunComparisonMissingSeries']['reason'];
+export type RunComparisonWarning = Schemas['RunComparisonWarning'];
+export type RunComparisonWarningCode = RunComparisonWarning['code'];
+export type RunQualityExclusion = Schemas['RunQualityExclusion'];
+export type RunEligibilityExclusion = Schemas['RunEligibilityExclusion'];
+export type RunEventSummary = Schemas['RunEventSummary'];
+export type RunEventsResponse = Schemas['RunEventsResponse'];
+export type ProcessPhase = Schemas['ProcessPhaseRead'];
+export type RunDataResponse = Schemas['RunDataResponse'];
+export type RunDataVariable = Schemas['RunDataVariable'];
+export type RunDataWarning = Schemas['RunDataWarning'];
+export type RunDataUnresolvedUnit = Schemas['RunDataUnresolvedUnit'];
+export type RunAssayResult = Schemas['AssayResultRead'];
+export type RunAcquisitionPage = Schemas['RunAcquisitionPage'];
+export type GrowthSuggestion = Schemas['GrowthSuggestionRead'];
+export type GrowthSuggestionCandidate = Schemas['SuggestionCandidate'];
+export type RunReceipt = Schemas['RunCommandReceiptRead'];
 
 function parseRequest<T>(schema: { parse: (value: unknown) => T }, data: unknown): T {
   try {
@@ -109,6 +119,7 @@ export interface RunDataParams {
   series_representation?: typeof SERIES_REPRESENTATION;
   catalog?: string;
   rev?: DataRevision;
+  release?: string;
   max_points?: number;
   quality?: string;
   metrics?: readonly [string, ...string[]];
@@ -117,7 +128,7 @@ export interface RunDataParams {
 }
 
 function command(key: string): RequestConfig {
-  return { headers: { 'Idempotency-Key': key }, schema: RunReceiptSchema };
+  return { headers: { 'Idempotency-Key': key } };
 }
 
 export const runsAPI = {
@@ -125,7 +136,6 @@ export const runsAPI = {
     apiClient.get<RunListResponse>('/runs', {
       ...config,
       params: params ? localDayBounds(params) : undefined,
-      schema: RunListResponseSchema,
     }),
 
   facets: (
@@ -135,7 +145,6 @@ export const runsAPI = {
     apiClient.get<RunFacetsResponse>('/runs/facets', {
       ...config,
       params: params ? localDayBounds(params) : undefined,
-      schema: RunFacetsResponseSchema,
     }),
 
   summary: (params: RunsSummaryParams, config: RequestConfig = {}) =>
@@ -146,7 +155,6 @@ export const runsAPI = {
         ...(params.columns?.length ? { columns: params.columns } : {}),
         ...(params.sparkline ? { sparkline: params.sparkline } : {}),
       },
-      schema: RunSummaryResponseSchema,
     }),
 
   compare: async (
@@ -157,17 +165,11 @@ export const runsAPI = {
       ...request,
       series_representation: SERIES_REPRESENTATION,
     });
-    return apiClient.post<RunComparisonResponse>('/runs/compare', body, {
-      ...config,
-      schema: RunComparisonResponseSchema,
-    });
+    return apiClient.post<RunComparisonResponse>('/runs/compare', body, config);
   },
 
   get: (runId: string, config: RequestConfig = {}) =>
-    apiClient.get<RunDetail>(`/runs/${encodeURIComponent(runId)}`, {
-      ...config,
-      schema: RunDetailSchema,
-    }),
+    apiClient.get<RunDetail>(`/runs/${encodeURIComponent(runId)}`, config),
 
   getConditional: (runId: string, etag?: string, config: RequestConfig = {}) => {
     const headers = new Headers(config.headers);
@@ -175,7 +177,6 @@ export const runsAPI = {
     return apiClient.getConditional<RunDetail>(`/runs/${encodeURIComponent(runId)}`, {
       ...config,
       headers,
-      schema: RunDetailSchema,
     });
   },
 
@@ -183,14 +184,10 @@ export const runsAPI = {
     apiClient.get<RunDataResponse>(`/runs/${encodeURIComponent(runId)}/data`, {
       ...config,
       params: { ...params, series_representation: SERIES_REPRESENTATION },
-      schema: RunDataResponseSchema,
     }),
 
   getEvents: (runId: string, config: RequestConfig = {}) =>
-    apiClient.get<RunEventsResponse>(`/runs/${encodeURIComponent(runId)}/events`, {
-      ...config,
-      schema: RunEventsResponseSchema,
-    }),
+    apiClient.get<RunEventsResponse>(`/runs/${encodeURIComponent(runId)}/events`, config),
 
   acquisitions: (
     runId: string,
@@ -201,7 +198,6 @@ export const runsAPI = {
       ...config,
       cache: 'no-store',
       params,
-      schema: RunAcquisitionPageSchema,
     }),
 
   growthSuggestion: (
@@ -213,7 +209,6 @@ export const runsAPI = {
       ...config,
       cache: 'no-store',
       params,
-      schema: GrowthSuggestionSchema,
     }),
 
   // `async`, like `compare`: a body `parseRequest` rejects must arrive as a rejection, not a

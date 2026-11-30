@@ -1,14 +1,15 @@
-import {
-  fixtureDescriptor,
-  FIXTURE_ACQUISITION_ID,
-  fixtureOrigin,
-} from '@/lib/validation/__tests__/series-fixtures';
 import type { LineSeriesOption, ScatterSeriesOption } from 'echarts/charts';
 import { describe, expect, it } from 'vitest';
-import { type MetricPanelEventBand, panelSlotColor } from '@/components/charts/metric-panel-option';
+import { seriesOf } from '@/__tests__/chart-series';
 import { TEST_CHART_THEME } from '@/components/charts/__tests__/fixtures/chart-theme';
+import { type MetricPanelEventBand, panelSlotColor } from '@/components/charts/metric-panel-option';
 import { GAP_SPAN_ALPHA } from '@/lib/chart-rules';
 import { withAlpha } from '@/lib/chart-theme';
+import {
+  FIXTURE_ACQUISITION_ID,
+  fixtureDescriptor,
+  fixtureOrigin,
+} from '@/lib/validation/__tests__/series-fixtures';
 import type { CohortPanel, CohortRunSeries } from '../lib/compare-cohort';
 import {
   buildCompareOverlayOption,
@@ -18,7 +19,6 @@ import {
   overlayMetricChoices,
   overlayPickerNote,
 } from '../lib/compare-overlay-option';
-import { seriesOf } from '@/__tests__/chart-series';
 
 function runSeries(overrides: Partial<CohortRunSeries> = {}): CohortRunSeries {
   const points: [number, number | null][] = overrides.points ?? [
@@ -100,16 +100,23 @@ function eventMarkLinesOf(option: ReturnType<typeof optionFor>) {
 }
 
 function runSeriesOf(option: ReturnType<typeof optionFor>) {
-  return seriesOf(option, { internal: false }).filter((entry): entry is LineSeriesOption => entry.type === 'line');
+  return seriesOf(option, { internal: false }).filter(
+    (entry): entry is LineSeriesOption => entry.type === 'line'
+  );
 }
 
 function flaggedSeriesOf(option: ReturnType<typeof optionFor>) {
-  return seriesOf(option, { internal: false }).filter((entry): entry is ScatterSeriesOption => entry.type === 'scatter');
+  return seriesOf(option, { internal: false }).filter(
+    (entry): entry is ScatterSeriesOption => entry.type === 'scatter'
+  );
 }
 
 describe('overlayAxisGroup', () => {
   it('puts two metrics of one unit on one axis', () => {
-    const axes = overlayAxisGroup([panel(), panel({ code: 'dcw', name: 'Dry Cell Weight', unit: 'g/L' })]);
+    const axes = overlayAxisGroup([
+      panel(),
+      panel({ code: 'dcw', name: 'Dry Cell Weight', unit: 'g/L' }),
+    ]);
 
     expect(axes.map((group) => group.map((entry) => entry.code))).toEqual([['titer', 'dcw']]);
   });
@@ -285,9 +292,7 @@ describe('buildCompareOverlayOption', () => {
       'b'
     );
 
-    expect(
-      runSeriesOf(option).map((entry) => [entry.name, entry.lineStyle?.opacity])
-    ).toEqual([
+    expect(runSeriesOf(option).map((entry) => [entry.name, entry.lineStyle?.opacity])).toEqual([
       ['run_a — Titer', 0.15],
       ['run_b — Titer', 1],
       ['run_a — Dry Cell Weight', 0.15],
@@ -302,9 +307,7 @@ describe('buildCompareOverlayOption', () => {
     ];
     const option = optionFor([panel({ series: runs })], TEST_CHART_THEME, [], null);
 
-    expect(
-      runSeriesOf(option).map((entry) => [entry.name, entry.lineStyle?.opacity])
-    ).toEqual([
+    expect(runSeriesOf(option).map((entry) => [entry.name, entry.lineStyle?.opacity])).toEqual([
       ['run_a — Titer', 1],
       ['run_b — Titer', 1],
     ]);
@@ -325,12 +328,7 @@ describe('buildCompareOverlayOption', () => {
       ],
       gapSpans: [{ from: 1, to: 7 }],
     });
-    const option = optionFor(
-      [panel({ series: [runSeries(), gapped] })],
-      TEST_CHART_THEME,
-      [],
-      'a'
-    );
+    const option = optionFor([panel({ series: [runSeries(), gapped] })], TEST_CHART_THEME, [], 'a');
 
     const band = runSeriesOf(option)[1].markArea?.data?.[0] as [
       { itemStyle?: { opacity?: number } },
@@ -478,7 +476,12 @@ describe('buildCompareOverlayOption', () => {
 
     expect(axes).toHaveLength(2);
     expect(axes[0]).toMatchObject({ min: 0, max: 5, interval: 1, splitLine: { show: true } });
-    expect(axes[1]).toMatchObject({ min: 6.4, max: 7.4, interval: 0.2, splitLine: { show: false } });
+    expect(axes[1]).toMatchObject({
+      min: 6.4,
+      max: 7.4,
+      interval: 0.2,
+      splitLine: { show: false },
+    });
   });
 
   it('names the x axis after the frame and each y axis after its unit', () => {

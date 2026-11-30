@@ -2,7 +2,6 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { useCurrentUser } from '@/providers/auth-provider';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -17,20 +16,21 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { runsAPI } from '@/lib/api/endpoints/runs';
-import { RESOURCE_MODE_LABELS, SCOPE_LABELS } from '../lib/credential-labels';
 import {
+  DEFAULT_TTL_DAYS,
   DELEGATED_RESOURCE_MODES,
   DELEGATED_ROLE_CEILINGS,
   DELEGATED_SCOPES,
-  DelegatedCredentialCreateSchema,
-  DEFAULT_TTL_DAYS,
-  FIXED_RUN_MAX,
-  MAXIMUM_TTL_DAYS,
   type DelegatedCredentialCreate,
+  DelegatedCredentialCreateSchema,
   type DelegatedResourceMode,
   type DelegatedRoleCeiling,
   type DelegatedScope,
+  FIXED_RUN_MAX,
+  MAXIMUM_TTL_DAYS,
 } from '@/lib/validation/delegated-credentials.schema';
+import { useCurrentUser } from '@/providers/auth-provider';
+import { RESOURCE_MODE_LABELS, SCOPE_LABELS } from '../lib/credential-labels';
 
 const CEILING_LABELS: Record<DelegatedRoleCeiling, string> = {
   viewer: 'Viewer',
@@ -216,7 +216,9 @@ export function CreateCredentialDialog({
                   <Button
                     type="button"
                     variant="outline"
-                    disabled={!runs.data || offset + 50 >= runs.data.total || runs.isFetching || isSwitching}
+                    disabled={
+                      !runs.data || offset + 50 >= runs.data.total || runs.isFetching || isSwitching
+                    }
                     onClick={() => setOffset(offset + 50)}
                   >
                     Next runs
@@ -240,9 +242,7 @@ export function CreateCredentialDialog({
                 value={days}
                 onChange={(event) => setDays(event.target.value)}
               />
-              <p className="text-muted-foreground text-xs">
-                At most {MAXIMUM_TTL_DAYS} days.
-              </p>
+              <p className="text-muted-foreground text-xs">At most {MAXIMUM_TTL_DAYS} days.</p>
             </div>
           </fieldset>
 
@@ -253,7 +253,12 @@ export function CreateCredentialDialog({
           )}
 
           <DialogFooter>
-            <Button type="button" variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => onOpenChange(false)}
+            >
               Cancel
             </Button>
             <Button type="submit" disabled={busy}>

@@ -58,16 +58,16 @@ class CommandReceipt(Base):
             name="uq_command_receipts_scope_key",
         ),
         UniqueConstraint(
-            "id", "experiment_id", "workspace_id",
+            "id",
+            "experiment_id",
+            "workspace_id",
             name="uq_command_receipts_id_experiment_workspace",
         ),
         UniqueConstraint("id", "workspace_id", name="uq_command_receipts_id_workspace"),
         CheckConstraint(
             "principal_type IN ('user', 'service')", name="chk_command_receipts_principal_type"
         ),
-        CheckConstraint(
-            "status_code BETWEEN 200 AND 299", name="chk_command_receipts_status_code"
-        ),
+        CheckConstraint("status_code BETWEEN 200 AND 299", name="chk_command_receipts_status_code"),
         CheckConstraint(
             "result_kind <> 'experiment' "
             "OR (experiment_id IS NOT NULL AND result_id = experiment_id)",

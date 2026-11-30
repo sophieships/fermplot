@@ -13,7 +13,8 @@ from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.sample_writes import create_assay_result, create_sample
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.unit_resolution import load_unit_resolver
-from tests.retained_execution_fixtures import prepare, scalar_fixture as scalar_fixture
+from tests.retained_execution_fixtures import prepare
+from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 
 pytestmark = pytest.mark.integration
 
@@ -54,7 +55,13 @@ def _imported_assay(db, fixture):
     create_assay_result(
         db,
         workspace_id=run.workspace_id,
-        sample=create_sample(db, run_id=run.id, sample_code="imported", sample_time_hours=1),
+        sample=create_sample(
+            db,
+            run_id=run.id,
+            run_origin=run.origin_ts_utc,
+            sample_code="imported",
+            sample_time_hours=1,
+        ),
         metric=metric,
         unit=db.get(Unit, metric.default_unit_id),
         resolver=load_unit_resolver(db),

@@ -29,8 +29,10 @@ from tests.response_fixtures import (
     _versions,
     claim_response,
     release_claim,
-    responses as responses,
     run_claimed,
+)
+from tests.response_fixtures import (
+    responses as responses,
 )
 
 pytestmark = pytest.mark.integration
@@ -40,9 +42,15 @@ def _setup(responses, *, runs=2):
     client, engine, _, catalogue = responses
     experiment_id, run_ids, _ = _experiment_with_runs(client, engine, runs=runs)
     _activate_plan(engine, catalogue)
-    written = _put_responses(client, experiment_id, {"responses": [
-        {"label": "Titer", "position": 1, "is_primary": True, "spec": _spec(catalogue)},
-    ]})
+    written = _put_responses(
+        client,
+        experiment_id,
+        {
+            "responses": [
+                {"label": "Titer", "position": 1, "is_primary": True, "spec": _spec(catalogue)},
+            ]
+        },
+    )
     assert written.status_code == 200, written.text
     definition = _versions(client, experiment_id)["Titer"]
     return experiment_id, run_ids, definition
@@ -52,8 +60,11 @@ def _refresh(client, experiment_id, run_ids, version_id, *, key=None, retry=Fals
     return client.post(
         f"/api/experiments/{experiment_id}/responses/refresh",
         headers={"Idempotency-Key": key or str(uuid4()), "If-Match": _etag(client, experiment_id)},
-        json={"run_ids": [str(run) for run in run_ids], "spec_version_ids": [version_id],
-              "retry_failed": retry},
+        json={
+            "run_ids": [str(run) for run in run_ids],
+            "spec_version_ids": [version_id],
+            "retry_failed": retry,
+        },
     )
 
 
@@ -80,8 +91,10 @@ def test_refresh_deduplicates_sparse_pairs_and_charges_only_new_queue_work(respo
     assert noop.status_code == 202, noop.text
     with Session(engine) as db:
         assert db.query(ResponseJob).count() == 2
-        assert [db.get(ResponseJobBatch, UUID(result.json()["result"]["id"])).job_count
-                for result in (first, full, noop)] == [1, 1, 0]
+        assert [
+            db.get(ResponseJobBatch, UUID(result.json()["result"]["id"])).job_count
+            for result in (first, full, noop)
+        ] == [1, 1, 0]
         for job in db.scalars(select(ResponseJob)):
             assert job.dependency_digest == before[job.run_id]["refresh"]["dependency_digest"]
         db.get(Run, run_ids[0]).data_revision += 1
@@ -93,9 +106,13 @@ def test_refresh_deduplicates_sparse_pairs_and_charges_only_new_queue_work(respo
     assert refused.status_code == 409 and refused.json()["detail"]["requested"] == 1
     with Session(engine) as db:
         assert db.query(ResponseJob).count() == 2 and db.query(ResponseJobBatch).count() == 3
-    relabeled = _put_responses(client, experiment_id, {
-        "responses": [{"id": definition["id"], "label": "New display label"}],
-    })
+    relabeled = _put_responses(
+        client,
+        experiment_id,
+        {
+            "responses": [{"id": definition["id"], "label": "New display label"}],
+        },
+    )
     assert relabeled.status_code == 200
     assert {key: value["refresh"] for key, value in _matrix(client, experiment_id).items()} == {
         key: value["refresh"] for key, value in changed.items()
@@ -116,10 +133,12 @@ def test_concurrent_refresh_keys_share_one_dependency_job(responses, monkeypatch
 
     monkeypatch.setattr(response_jobs, "lock_workspace_control", lock)
     with ThreadPoolExecutor(max_workers=2) as pool:
-        requests = list(pool.map(
-            lambda key: _refresh(client, experiment_id, run_ids, version, key=key),
-            ("refresh-one", "refresh-two"),
-        ))
+        requests = list(
+            pool.map(
+                lambda key: _refresh(client, experiment_id, run_ids, version, key=key),
+                ("refresh-one", "refresh-two"),
+            )
+        )
     assert [request.status_code for request in requests] == [202, 202], [r.text for r in requests]
     with Session(engine) as db:
         assert db.query(ResponseJob).count() == 1
@@ -131,7 +150,10 @@ def test_recompute_with_a_new_key_skips_live_pairs_and_requeues_finished_ones(re
 
     client, engine, _, _ = responses
     experiment_id, run_ids, definition = _setup(responses)
-    selection = {"run_ids": list(map(str, run_ids)), "spec_version_ids": [definition["active_spec"]["id"]]}
+    selection = {
+        "run_ids": list(map(str, run_ids)),
+        "spec_version_ids": [definition["active_spec"]["id"]],
+    }
     first = _recompute(client, experiment_id, selection, key="recompute-first")
     assert first.status_code == 202, first.text
     second = _recompute(client, experiment_id, selection, key="recompute-after-reload")
@@ -146,11 +168,15 @@ def test_recompute_with_a_new_key_skips_live_pairs_and_requeues_finished_ones(re
     third = _recompute(client, experiment_id, selection)
     assert third.status_code == 202, third.text
     with Session(engine) as db:
-        assert [db.get(ResponseJobBatch, UUID(result.json()["result"]["id"])).job_count
-                for result in (first, second, third)] == [2, 0, 1]
+        assert [
+            db.get(ResponseJobBatch, UUID(result.json()["result"]["id"])).job_count
+            for result in (first, second, third)
+        ] == [2, 0, 1]
     jobs = client.get(f"/api/experiments/{experiment_id}/response-jobs").json()["jobs"]
     assert sorted((job["run_id"] == str(run_ids[0]), job["state"]) for job in jobs) == [
-        (False, "queued"), (True, "cancelled"), (True, "queued"),
+        (False, "queued"),
+        (True, "cancelled"),
+        (True, "queued"),
     ]
 
 
@@ -165,7 +191,9 @@ def _sign_in(engine, actor, expires_at):
 
 
 def test_revoked_refresh_requires_explicit_resubmit_and_preserves_old_credential(
-    responses, guarded_database, tmp_path,
+    responses,
+    guarded_database,
+    tmp_path,
 ):
     client, engine, actor, _ = responses
     experiment_id, run_ids, definition = _setup(responses, runs=1)
@@ -177,10 +205,14 @@ def test_revoked_refresh_requires_explicit_resubmit_and_preserves_old_credential
     assert admitted.status_code == 202, admitted.text
     claimed = claim_response(engine)
     with Session(engine) as db:
-        assert revoke_session(db, old_session, user_id=actor.id, reason=SessionRevocationReason.LOGOUT)
+        assert revoke_session(
+            db, old_session, user_id=actor.id, reason=SessionRevocationReason.LOGOUT
+        )
         db.commit()
 
-    refused = run_claimed(claimed, database_url=guarded_database.database_url, storage_root=tmp_path)
+    refused = run_claimed(
+        claimed, database_url=guarded_database.database_url, storage_root=tmp_path
+    )
     assert refused.code == "authority_revoked"
     assert release_claim(engine, claimed, refused.code) == "failed"
     new_session = _sign_in(engine, actor, now + timedelta(minutes=40))
@@ -198,7 +230,8 @@ def test_revoked_refresh_requires_explicit_resubmit_and_preserves_old_credential
         assert old_job.state == "failed"
         assert (old_job.session_id, old_job.credential_expires_at) == (old_session, old_expiry)
         assert (new_job.session_id, new_job.credential_expires_at) == (
-            new_session, actor.credential_expires_at,
+            new_session,
+            actor.credential_expires_at,
         )
         assert new_subject.dependency_digest == old_subject.dependency_digest
         restored = initiating_actor(db, new_job)
@@ -213,7 +246,10 @@ def test_refresh_visibility_and_disabled_capability_do_not_enqueue(responses, mo
     assert hidden.status_code == 404 and hidden.json()["detail"]["code"] == "not_found"
     monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "false")
     disabled = _refresh(client, experiment_id, run_ids, version)
-    assert disabled.status_code == 404 and disabled.json()["detail"]["code"] == "capability_unavailable"
+    assert (
+        disabled.status_code == 404
+        and disabled.json()["detail"]["code"] == "capability_unavailable"
+    )
     with Session(engine) as db:
         assert db.query(ResponseJob).count() == db.query(ResponseJobBatch).count() == 0
 
@@ -222,22 +258,44 @@ def test_refresh_downgrade_without_admissions_drops_its_sequence_and_upgrades_ag
     responses, guarded_database
 ):
     from sqlalchemy import text
+
     from tests.migration_fixtures import _alembic
 
     engine = responses[1]
     _setup(responses, runs=1)
     with engine.connect() as connection:
-        versions = connection.execute(text(
-            "SELECT to_jsonb(v) FROM public.experiment_response_spec_versions v ORDER BY id"
-        )).scalars().all()
+        versions = (
+            connection.execute(
+                text(
+                    "SELECT to_jsonb(v) FROM public.experiment_response_spec_versions v ORDER BY id"
+                )
+            )
+            .scalars()
+            .all()
+        )
     downgraded = _alembic(guarded_database, "downgrade", "report_publication_20260906_01")
     assert downgraded.returncode == 0, downgraded.stderr
     with engine.connect() as connection:
-        assert connection.execute(text(
-            "SELECT to_jsonb(v) FROM public.experiment_response_spec_versions v ORDER BY id"
-        )).scalars().all() == versions
-        assert connection.execute(text("SELECT to_regclass('public.response_job_admission_order_seq')")).scalar() is None
-        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "report_publication_20260906_01"
+        assert (
+            connection.execute(
+                text(
+                    "SELECT to_jsonb(v) FROM public.experiment_response_spec_versions v ORDER BY id"
+                )
+            )
+            .scalars()
+            .all()
+            == versions
+        )
+        assert (
+            connection.execute(
+                text("SELECT to_regclass('public.response_job_admission_order_seq')")
+            ).scalar()
+            is None
+        )
+        assert (
+            connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
+            == "report_publication_20260906_01"
+        )
     upgraded = _alembic(guarded_database, "upgrade", "head")
     assert upgraded.returncode == 0, upgraded.stderr
     checked = _alembic(guarded_database, "check")

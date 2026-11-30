@@ -18,6 +18,7 @@ from typing import Any
 import numpy as np
 
 from scripts.synth_data.models import RunRecipe
+from scripts.synth_data.organisms.chemistry import COMPOUNDS
 from scripts.synth_data.organisms.core import (
     Context,
     FeedSolution,
@@ -25,8 +26,8 @@ from scripts.synth_data.organisms.core import (
     ReactorConfig,
     State,
     biomass_yields,
-    fit_exponential_phase,
     clean_trajectory_carbon_audit,
+    fit_exponential_phase,
     label_modifier,
     reporting_grid_rows,
     resolve_planned,
@@ -70,6 +71,7 @@ MEDIA: dict[str, tuple[float, float, float, float]] = {
 }
 CELL_DRY_MASS_G_PER_UNIT = 0.35  # g DCW per 10^6 cells/mL. source: docs/synthetic-corpus-sources.md
 GLUTAMINE_G_PER_MMOL = 0.146146
+AMMONIA_G_PER_MMOL = COMPOUNDS["ammonia"].molar_mass_g_per_mol / 1000.0
 # Concentrated bolus feed. Glucose is sized so a 5 %/day bolus roughly matches consumption at
 # peak cell density, which is what makes the daily sawtooth sit in the operating band, and the
 # amino-acid pool is sized so it does not accumulate over the run.
@@ -229,10 +231,12 @@ class ChoFamily:
         death += 0.004 * (1.0 - glc / (0.2 + glc))
         death += 0.003 * max(0.0, 1.0 - state.do_percent / 5.0)
         death *= self.death_sensitivity
-        ammonia_rate = (
+        ammonia_formed = (
             AMMONIA_YIELD_PER_GLUTAMINE * (q_gln * state.x + gln_decay) / GLUTAMINE_G_PER_MMOL
         )
-        ammonia_rate -= 0.02 * nh4 * mu * state.x / max(self.mu_max_ref, 1e-9)
+        ammonia_assimilated = 0.02 * nh4 * mu * state.x / max(self.mu_max_ref, 1e-9)
+        ammonia_rate = ammonia_formed
+        ammonia_rate -= ammonia_assimilated
         consumption = {
             "glucose": (q_glc + q_lac_prod) * state.x,
             "glutamine": q_gln * state.x + gln_decay,
@@ -260,8 +264,26 @@ class ChoFamily:
             consumption=consumption,
             production=production,
             proton_mmol_per_l_h=proton,
-            custom={"ammonia_mm": ammonia_rate, "ivcd": state.x / 24.0},
+            custom={
+                "ammonia_mm": ammonia_rate,
+                "ivcd": state.x / 24.0,
+                "ammonia_formed_g": ammonia_formed * state.v * AMMONIA_G_PER_MMOL,
+                "ammonia_consumed_g": ammonia_assimilated * state.v * AMMONIA_G_PER_MMOL,
+            },
         )
+
+    def ledger_pools(self, state: State) -> dict[str, float]:
+        """Return the ammonia pool in g/L, integrated as a concentration."""
+        return {"ammonia": state.custom.get("ammonia_mm", 0.0) * AMMONIA_G_PER_MMOL}
+
+    def ledger_flows(self, state: State) -> dict[str, dict[str, float]]:
+        """Return the ammonia formed from glutamine and assimilated by growth, in grams."""
+        return {
+            "ammonia": {
+                "formed": state.custom.get("ammonia_formed_g", 0.0),
+                "consumed": state.custom.get("ammonia_consumed_g", 0.0),
+            }
+        }
 
     def osmolality(self, state: State) -> float:
         """Return broth osmolality (mOsm/kg) from feed, base and metabolite loads."""
@@ -285,9 +307,11 @@ class ChoFamily:
             self.feed_start_volume_l = state.v
             self.next_bolus_h = self.feed_start_h
             self.next_glucose_h = self.feed_start_h
-        if state.time_h < self.next_bolus_h - 1e-9 or self.next_bolus_h > _last_bolus_h(
-            ctx.recipe.duration_h, self.bolus_interval_h
-        ) + 1e-9:
+        if (
+            state.time_h < self.next_bolus_h - 1e-9
+            or self.next_bolus_h
+            > _last_bolus_h(ctx.recipe.duration_h, self.bolus_interval_h) + 1e-9
+        ):
             # Glucose is trimmed three times a day even though nutrients go in once.
             if state.time_h >= self.next_glucose_h - 1e-9:
                 self.next_glucose_h += GLUCOSE_TRIM_INTERVAL_H

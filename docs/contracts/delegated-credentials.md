@@ -160,8 +160,11 @@ These are the only operations open to a delegated credential:
 | `GET /api/experiments/{experiment_id}/summary` | `experiments:read` | workspace |
 | `GET /api/metrics` | `data:read` | workspace, runs |
 | `GET /api/metrics/{code}` | `data:read` | workspace, runs |
+| `GET /api/organisms` | `data:read` | workspace, runs |
+| `GET /api/organisms/{organism_code}` | `data:read` | workspace, runs |
 | `GET /api/runs` | `data:read` | workspace, runs |
 | `GET /api/runs/{run_id}` | `data:read` | workspace, runs |
+| `GET /api/species` | `data:read` | workspace, runs |
 | `POST /api/scientific-queries` | `data:read` | workspace, runs |
 | `POST /api/scientific-queries/estimate` | `data:read` | workspace, runs |
 | `GET /api/templates` | `templates:read` | workspace, runs |
@@ -206,7 +209,7 @@ version or refresh is `403 delegated_deferred_preparation_denied`, because the i
 authority a queued command stores carries the credential kind and its expiry but no
 credential identity: `restore_initiating_authority` cannot hand the worker back the grant
 publication must still hold, so every deferred publication under a delegation would report
-`authorization_revoked` however live the credential is. A delegated draft is prepared and
+`authority_revoked` however live the credential is. A delegated draft is prepared and
 committed inside the request that presented the secret.
 
 Archive stays session-only, for artifacts and for boards. So do a materialization request's

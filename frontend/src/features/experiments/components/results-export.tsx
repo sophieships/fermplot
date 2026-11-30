@@ -4,13 +4,13 @@ import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
+import { downloadBlob } from '@/features/runs/lib/export';
 import type { BlobDownload } from '@/lib/api/client';
 import { studyResultsAPI } from '@/lib/api/endpoints/study-results';
 import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
 import { problemDetail, SHARED_REFUSALS } from '@/lib/api/problem';
-import { downloadBlob } from '@/features/runs/lib/export';
+import { type MatrixSelection, matrixParams } from '../hooks/use-study-results';
 import { designSelectClass } from '../lib/design-utils';
-import { matrixParams, type MatrixSelection } from '../hooks/use-study-results';
 
 type ExportFormat = 'csv' | 'json';
 

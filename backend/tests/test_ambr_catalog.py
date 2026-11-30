@@ -107,7 +107,9 @@ def test_a_key_whose_blocks_disagree_on_a_defining_field_is_a_conflict(changed, 
 
 
 def _block_lines(*lines: str) -> bytes:
-    return ("\r\n".join(["START_VARIABLE_ID_VERSION_1", *lines, "END_VARIABLE_ID"]) + "\r\n").encode()
+    return (
+        "\r\n".join(["START_VARIABLE_ID_VERSION_1", *lines, "END_VARIABLE_ID"]) + "\r\n"
+    ).encode()
 
 
 CER_FIELDS = (

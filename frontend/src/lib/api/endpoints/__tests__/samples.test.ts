@@ -1,15 +1,15 @@
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { commandReceipt } from '@/__tests__/command-receipt';
 import { jsonResponse } from '@/__tests__/json-response';
 import { requestUrl } from '@/__tests__/request-url';
 import {
   FIXTURE_ACQUISITION_ID,
-  fixtureOrigin,
   fixtureDescriptor,
+  fixtureOrigin,
 } from '@/lib/validation/__tests__/series-fixtures';
-// @vitest-environment happy-dom
-import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ValidationError } from '../../errors';
 import { assayResultsAPI, samplesAPI } from '../samples';
-import { commandReceipt } from '@/__tests__/command-receipt';
 
 global.fetch = vi.fn();
 
@@ -58,7 +58,7 @@ const assayResultRead = {
   measurement_type_id: METRIC_ID,
   metric_code: 'glucose',
   metric_display_name: 'Glucose',
-  canonical_status: 'no_canonical_unit',
+  canonical_status: 'canonical_unit_missing',
   measurement_type_version: null,
   unit_id: null,
   unit_symbol: 'g/L',

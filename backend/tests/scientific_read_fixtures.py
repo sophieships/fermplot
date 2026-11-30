@@ -3,10 +3,10 @@
 import math
 from collections import defaultdict
 from datetime import datetime, timezone
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from sqlalchemy import delete, insert, inspect, select
-from sqlalchemy.orm import defer, make_transient
+from sqlalchemy.orm import Session, defer, make_transient
 
 from app.db.bulk import insert_models_in_batches
 from app.models.domain import (
@@ -18,8 +18,12 @@ from app.models.domain import (
     MeasurementChannel,
     MeasurementNormalized,
     MeasurementRaw,
+    MeasurementType,
+    Run,
     Unit,
+    Workspace,
 )
+from app.schemas.auth import Principal, WorkspaceAccess
 from app.services.acquisitions import ensure_source_segment, source_cell_origin
 from app.services.measurement_channels import write_generation_channels
 from app.services.scientific_catalog import unit_evidence_fingerprints
@@ -92,15 +96,12 @@ def _rewrite_generation_channels(db, generations) -> None:
             )
         ).all()
         if len({point.measurement_type_version for point in curated}) > 1 or any(
-            point.value_numeric is not None and math.isinf(point.value_numeric)
-            for point in curated
+            point.value_numeric is not None and math.isinf(point.value_numeric) for point in curated
         ):
             continue
         normalized = db.scalars(
             select(MeasurementNormalized).where(
-                MeasurementNormalized.id.in_(
-                    [point.normalized_measurement_id for point in curated]
-                )
+                MeasurementNormalized.id.in_([point.normalized_measurement_id for point in curated])
             )
         ).all()
         write_generation_channels(db, job_id, curated, normalized)
@@ -341,4 +342,77 @@ def establish_scientific_read_fixture(
     insert_models_in_batches(db, rows)
     _rewrite_generation_channels(
         db, {(row.ingestion_job_id, row.acquisition_source_segment_id) for row in rows}
+    )
+
+
+def seed_revision_zero_run(engine) -> tuple[UUID, UUID, UUID]:
+    """Create one revision-zero run with one plot-visible measurement."""
+    workspace_id = uuid4()
+    run_id = uuid4()
+    metric_id = uuid4()
+    unit_id = uuid4()
+    with Session(engine) as db:
+        db.add(Unit(id=unit_id, symbol="race", name="Snapshot unit", unit_type="concentration"))
+        db.flush()
+        db.add_all(
+            [
+                Workspace(
+                    id=workspace_id,
+                    slug=f"snapshot-race-{workspace_id.hex}",
+                    name="Snapshot race tests",
+                ),
+                MeasurementType(
+                    id=metric_id,
+                    code="snapshot_race_metric",
+                    name="Snapshot race metric",
+                    default_unit_id=unit_id,
+                    current_version=1,
+                ),
+            ]
+        )
+        db.flush()
+        db.add(
+            Run(
+                id=run_id,
+                workspace_id=workspace_id,
+                name="Snapshot race run",
+                status="completed",
+                data_revision=0,
+            )
+        )
+        db.flush()
+        db.add(
+            Measurement(
+                id=uuid4(),
+                workspace_id=workspace_id,
+                run_id=run_id,
+                measurement_type_id=metric_id,
+                measurement_type_version=1,
+                unit_id=unit_id,
+                time_hours=0.0,
+                quality="good",
+                value_numeric=1.0,
+            )
+        )
+        db.flush()
+        establish_scientific_read_fixture(db, run_ids=[run_id])
+        db.commit()
+    return workspace_id, run_id, metric_id
+
+
+def revision_zero_viewer(workspace_id: UUID) -> Principal:
+    """Build a viewer whose active workspace owns the race fixture."""
+    workspace = WorkspaceAccess(
+        id=workspace_id,
+        slug=f"snapshot-race-{workspace_id.hex}",
+        name="Snapshot race tests",
+        role="viewer",
+    )
+    return Principal(
+        id=uuid4(),
+        display_name="Snapshot race viewer",
+        principal_type="user",
+        roles=["viewer"],
+        workspaces=[workspace],
+        active_workspace=workspace,
     )

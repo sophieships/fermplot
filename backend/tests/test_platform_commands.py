@@ -7,10 +7,10 @@ from threading import Event
 from time import monotonic, sleep
 from uuid import uuid4
 
+import pytest
 from fastapi import HTTPException
 from sqlalchemy import create_engine, delete, select, text, update
 from sqlalchemy.orm import Session
-import pytest
 
 from app.api.command_routes import run_platform_command
 from app.db.transaction_budget import TransactionBudgetExceeded
@@ -18,7 +18,6 @@ from app.kernel.refusals import Refusal
 from app.models.domain import ServicePrincipalRole, User, UserRole, UserSession
 from app.schemas.auth import DelegatedGrant
 from app.services.users import lock_user
-
 from tests.factories.platform_admins import create_platform_admin, create_platform_admin_service
 from tests.factories.users import lapse_family
 
@@ -97,9 +96,10 @@ def test_service_principal_admin_commits_through_its_own_grant(platform):
         )
     assert _name(engine, second.id) == "by-service"
 
-    _write(engine, delete(ServicePrincipalRole).where(
-        ServicePrincipalRole.service_principal_id == service.id
-    ))
+    _write(
+        engine,
+        delete(ServicePrincipalRole).where(ServicePrincipalRole.service_principal_id == service.id),
+    )
     with Session(engine) as db:
         assert _outcome(db, service, lambda deadline: _rename(db, second.id, "stale")) == (
             _ADMIN_REQUIRED
@@ -117,9 +117,12 @@ def test_actor_who_lost_the_grant_after_admission_is_refused_and_writes_nothing(
 
 
 def _revoke_session(engine, actor):
-    _write(engine, update(UserSession).where(UserSession.id == actor.session_id).values(
-        revoked_at=datetime.now(timezone.utc), revoked_reason="logout"
-    ))
+    _write(
+        engine,
+        update(UserSession)
+        .where(UserSession.id == actor.session_id)
+        .values(revoked_at=datetime.now(timezone.utc), revoked_reason="logout"),
+    )
     return actor
 
 
@@ -130,8 +133,13 @@ def _deactivate(engine, actor):
 
 def _delegate(engine, actor):
     grant = DelegatedGrant(
-        credential_id=uuid4(), fingerprint="fp", workspace_id=uuid4(), role_ceiling="admin",
-        resource_mode="workspace", scopes=frozenset(), run_ids=frozenset(),
+        credential_id=uuid4(),
+        fingerprint="fp",
+        workspace_id=uuid4(),
+        role_ceiling="admin",
+        resource_mode="workspace",
+        scopes=frozenset(),
+        run_ids=frozenset(),
         expires_at=actor.credential_expires_at,
     )
     return actor.model_copy(update={"credential_type": "delegated", "delegated": grant})
@@ -229,9 +237,7 @@ def test_error_policy_translates_after_the_rollback(platform):
         try:
             yield
         except LookupError as exc:
-            seen_by_policy.append(
-                db.scalar(select(User.display_name).where(User.id == second.id))
-            )
+            seen_by_policy.append(db.scalar(select(User.display_name).where(User.id == second.id)))
             raise HTTPException(404, detail={"code": "user_not_found"}) from exc
 
     def rename_then_fail(deadline):
@@ -246,9 +252,7 @@ def test_error_policy_translates_after_the_rollback(platform):
     assert _name(engine, second.id) == "second-admin"
 
 
-def test_a_lock_held_on_the_admin_role_does_not_block_a_platform_command(
-    platform, monkeypatch
-):
+def test_a_lock_held_on_the_admin_role_does_not_block_a_platform_command(platform, monkeypatch):
     engine, first, second = platform
     monkeypatch.setenv("COMMAND_LOCK_TIMEOUT_MS", "150")
     with Session(engine) as blocker, Session(engine) as db:
@@ -303,10 +307,15 @@ def test_two_admins_demoting_each_other_run_one_after_the_other(
         give_up = monotonic() + 10
         with probe_engine.connect() as probe:
             while not in_handler[peer.id].is_set():
-                waiting = peer.id in pids and probe.execute(
-                    text("SELECT EXISTS (SELECT 1 FROM pg_locks WHERE pid = :pid AND NOT granted)"),
-                    {"pid": pids[peer.id]},
-                ).scalar_one()
+                waiting = (
+                    peer.id in pids
+                    and probe.execute(
+                        text(
+                            "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE pid = :pid AND NOT granted)"
+                        ),
+                        {"pid": pids[peer.id]},
+                    ).scalar_one()
+                )
                 probe.rollback()
                 if waiting:
                     return

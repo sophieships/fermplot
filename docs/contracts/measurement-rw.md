@@ -23,7 +23,9 @@ The retained file holds the raw form of each reading. ADR-0004 records the layou
 other columns.
 
 - `time_hours`, `value` and `row_index` have one element for each reading. `value` is in
-  the canonical unit `unit_id`. The arrays hold numbers only.
+  the canonical unit `unit_id` when it holds a number. A NULL `value` means the
+  reading has no number. Its `value_condition` records why. NULL `value_condition`
+  means every reading has a finite value.
 - A reader derives the instant of each reading (`run-data.md`, "Channel read boundary").
 
 Curation never writes a channel row. Three programs change a channel row after
@@ -40,7 +42,7 @@ ingestion (`workspace-writer-inventory.md`, "Measurement writers"):
 Quality has three values: `good`, `suspect` and `bad` (`QUALITY_VALUES`,
 `core/quality.py`). A CHECK constraint keeps these three values on `measurements`,
 `measurements_normalized` and `measurement_point_overrides`. The channel row's `quality`
-codes index the same list.
+codes index the same list. NULL channel `quality` means every reading is `good`.
 
 Ingestion gives each reading `good` or `suspect`. It gives `suspect` when a unit
 conversion failed, or when a rule flags the reading with severity `warn` or `error`. The
@@ -73,8 +75,8 @@ The quality review listing, `GET /api/data/normalized`, returns the stored readi
 one run. It gives one entry, with its source cell, for each reading of each channel
 row. It leaves out a reading that does not pass the filters of the request.
 `value_numeric`, `quality` and `validation_flags` are the values that ingestion stored.
-The `quality` filter applies to that quality. `curated_value_numeric` and
-`curated_quality` give the same reading with its overrides applied. A curation target
+`curated_value_numeric` and `curated_quality` give the same reading with its overrides
+applied. The `quality` filter applies to `curated_quality`. A curation target
 picker labels each reading with its curated value and quality. A column without a
 channel row, such as one whose unit did not resolve, has no entry. A reading with no
 number has a null `value_numeric` and `curated_value_numeric`.
@@ -343,9 +345,8 @@ The curation history (`GET /api/runs/{run_id}/curation-actions`) reports the
 `replay_outcomes` of each curation. It gives one `{data_source_id, outcome,
 orphan_reason}` for each row, in `data_source_id` order. The list is empty when the curation has no outcome
 row. A curation whose only replay orphaned it has one row. The history shows an applied curation with an
-`orphaned` outcome as applied and orphaned. A reversal also reads these rows. The audit
-entries stay as evidence, and no product read uses them (`workspace-writer-inventory.md`,
-"Audit trail").
+`orphaned` outcome as applied and orphaned. A reversal also reads these rows. See the writer inventory's
+[Audit trail](workspace-writer-inventory.md#audit-trail) for audit access.
 
 The `workspace_id` of the row is part of its reference to the curation and to the source.
 Its job is one of the jobs of the source. So all four are in one workspace. Deleting the

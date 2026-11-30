@@ -135,7 +135,10 @@ BIOPROCESS_METRICS: list[dict] = [
         "measurement_category": "calculated",
         "is_timeseries": True,
         "alternative_names": [
-            "Product", "Product (kg)", "Cumulative Product", "Cumulative product mass",
+            "Product",
+            "Product (kg)",
+            "Cumulative Product",
+            "Cumulative product mass",
         ],
         "analysis_role": "product",
         "quantity_kind": "amount_in_vessel",

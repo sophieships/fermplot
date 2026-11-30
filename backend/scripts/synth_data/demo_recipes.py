@@ -6,8 +6,8 @@ import argparse
 from dataclasses import dataclass
 from pathlib import Path
 
-from app.core.digests import ASCII_COMPACT, canonical_digest, sha256_hex
 from app.core.csv_processor import CSVProcessor
+from app.core.digests import ASCII_COMPACT, canonical_digest, sha256_hex
 from scripts.synth_data.models import Event, Phase, SyntheticRunManifest
 from scripts.synth_data.simulator import _entry_fingerprint, _manifest_fingerprint_payload
 

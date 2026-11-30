@@ -188,9 +188,12 @@ def test_options_join_the_fingerprint_without_changing_existing_rows(guarded_dat
                 "station-subset.zip",
             )
         assert _fingerprint(engine, station_id) == STATION_PROFILE.fingerprint
-        assert STATION_PROFILE.fingerprint != SourceInterpretation(
-            kind="timeseries", timezone=None, parser_version=STATION_PROFILE.parser_version
-        ).fingerprint
+        assert (
+            STATION_PROFILE.fingerprint
+            != SourceInterpretation(
+                kind="timeseries", timezone=None, parser_version=STATION_PROFILE.parser_version
+            ).fingerprint
+        )
 
         duplicate = (
             "INSERT INTO data_sources (workspace_id, run_id, source_type, parser_version, "
@@ -200,27 +203,41 @@ def test_options_join_the_fingerprint_without_changing_existing_rows(guarded_dat
         assert _refused(
             engine,
             duplicate,
-            {**ids, "parser": STATION_PROFILE.parser_version, "options": OPTIONS,
-             "checksum": CHECKSUM},
+            {
+                **ids,
+                "parser": STATION_PROFILE.parser_version,
+                "options": OPTIONS,
+                "checksum": CHECKSUM,
+            },
         ) == ("23505", "ix_data_sources_run_checksum_interpretation")
         assert _refused(
             engine,
             duplicate,
-            {**ids, "parser": STATION_PROFILE.parser_version, "options": '["DO"]',
-             "checksum": None},
+            {
+                **ids,
+                "parser": STATION_PROFILE.parser_version,
+                "options": '["DO"]',
+                "checksum": None,
+            },
         ) == ("23514", "chk_data_sources_interpretation_options")
 
         immutable = ("23514", "data_source_interpretation_immutable")
-        assert _refused(
-            engine,
-            "UPDATE data_sources SET interpretation_options = :options WHERE id = :id",
-            {"options": OTHER_OPTIONS, "id": station_id},
-        ) == immutable
-        assert _refused(
-            engine,
-            "UPDATE data_sources SET interpretation_options = :options WHERE id = :id",
-            {"options": OPTIONS, "id": csv_id},
-        ) == immutable
+        assert (
+            _refused(
+                engine,
+                "UPDATE data_sources SET interpretation_options = :options WHERE id = :id",
+                {"options": OTHER_OPTIONS, "id": station_id},
+            )
+            == immutable
+        )
+        assert (
+            _refused(
+                engine,
+                "UPDATE data_sources SET interpretation_options = :options WHERE id = :id",
+                {"options": OPTIONS, "id": csv_id},
+            )
+            == immutable
+        )
 
         refused = _alembic(target, "downgrade", PREVIOUS_REVISION)
         assert refused.returncode != 0

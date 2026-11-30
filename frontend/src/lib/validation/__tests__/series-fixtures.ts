@@ -3,7 +3,7 @@ import type { ObservationOrigin, SeriesDescriptor } from '../series.schema';
 
 const FIXTURE_RUN_ID = '123e4567-e89b-42d3-a456-426614174000';
 export const FIXTURE_ACQUISITION_ID = '123e4567-e89b-42d3-a456-426614174001';
-export const FIXTURE_SOURCE_ID = '123e4567-e89b-42d3-a456-426614174002';
+const FIXTURE_SOURCE_ID = '123e4567-e89b-42d3-a456-426614174002';
 const FIXTURE_METRIC_ID = '123e4567-e89b-42d3-a456-426614174003';
 export const FIXTURE_SERIES_ID = `acquisition-v1:${'1'.repeat(64)}`;
 
@@ -79,7 +79,46 @@ export function fixtureDescriptor(
 export const fixtureRunReadFields = {
   series_representation: 'acquisition-v1' as const,
   eligibility_exclusions: [],
+  downsample_method: null,
   assay_projection_count: 0,
   assay_eligibility_exclusions: [],
   assay_quality_exclusions: [],
+};
+
+export const fixtureAssayReadFields = {
+  data_source_id: null,
+  measurement_type_version: null,
+  unit_id: null,
+  canonical_unit_id: null,
+  canonical_unit_symbol: null,
+  measurement_id: null,
+  censoring: null,
+  value_text: null,
+  value_json: null,
+  method: null,
+  preparation: null,
+  dilution_factor: null,
+  validation_flags: null,
+  metadata: null,
+};
+
+export const fixtureRunSummaryFields = {
+  timezone: null,
+  origin_ts_utc: null,
+  origin_kind: null,
+  run_start_ts_utc: null,
+  run_end_ts_utc: null,
+  experiment_id: null,
+  program: null,
+  site: null,
+  scale_l: null,
+  organism: null,
+  product: null,
+  model_key: null,
+  operation_mode: null,
+  anomaly_profile: null,
+  campaign: null,
+  seed: null,
+  tags: null,
+  duration_hours: null,
 };

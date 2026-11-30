@@ -1,7 +1,4 @@
 import { z } from 'zod';
-import { DatetimeSchema, UuidSchema } from './common.schema';
-import { RevisionSchema } from './experiments.schema';
-import { DigestSchema } from './prepared-study.schema';
 import {
   ArtifactAttributionSchema,
   ArtifactFreshnessSchema,
@@ -9,6 +6,9 @@ import {
   CAPTION_MAX,
   TITLE_MAX,
 } from './artifacts.schema';
+import { DatetimeSchema, UuidSchema } from './common.schema';
+import { RevisionSchema } from './experiments.schema';
+import { DigestSchema } from './prepared-study.schema';
 
 /**
  * A board holds arrangement, never evidence: every payload, hash and scientific value on this page comes from the artifact graph.
