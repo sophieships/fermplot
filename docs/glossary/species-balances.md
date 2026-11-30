@@ -5,24 +5,19 @@ What a balance counts, such as glucose, ethanol, ammonium, carbon dioxide or bio
 A metric that reports an amount can name the species it measures.
 
 **Ingredient**:
-What a lab weighs out, such as glucose monohydrate, ammonium sulfate or yeast extract.
-A formula gives the moles of a counted species per mole of ingredient. Glucose
-monohydrate gives one mole of glucose per mole. Ammonium sulfate gives two moles of
-ammonium per mole. An ingredient without a formula can have carbon and nitrogen
-fractions. A balance counts an ingredient that nobody assays as used up.
+What a lab weighs out, such as ammonium sulfate. One mole of ammonium sulfate gives two
+moles of ammonium. The main closure ratio counts an unassayed ingredient as used up only
+when `used_by_cells` is `yes`. A separate ratio also counts the known contributions of
+ingredients with `no` or `not_known` as used up. For example, yeast extract with unknown
+use adds its carbon only to the second ratio's input.
 
 **Composition**:
-A formula with its charge and ash fraction. An ingredient without a formula can
-give element fractions instead. A molecular formula uses whole-number counts and
-`·`, `*` or `.` before a part such as the water of a hydrate. An empirical formula,
-such as the formula for biomass, gives decimal counts per carbon mole.
-
-**Element fractions**:
-Grams of carbon and nitrogen per gram of an ingredient, as a certificate of analysis
-gives them.
-
-**Ash fraction**:
-The share of dry mass that the formula does not describe.
+A formula with its charge. Only an empirical formula can include an ash fraction.
+A molecular formula uses whole counts and `·`, `*` or `.` between parts, such as the water
+of a hydrate.
+An empirical formula uses decimal counts per carbon mole. Without a formula, a composition
+can give **element fractions**, such as grams of carbon or nitrogen per gram of ingredient.
+The **ash fraction** is the share of dry mass the formula does not describe.
 
 **Degree of reduction**:
 The moles of electrons one mole gives up during oxidation to CO2, H2O, NH3,
@@ -50,10 +45,11 @@ and oxygen uptake contribute to delivery. Sampling contributes to withdrawal.
 Carbon dioxide in the off-gas contributes to removal.
 
 **Closure**:
-The end, withdrawn and removed terms divided by the start and delivered terms.
-For carbon, nitrogen or electrons, each species contributes its share of that quantity.
-Electron closure counts oxygen uptake with what left, at four moles of electrons per
-mole of oxygen. A result near one means the measured totals agree.
+What stayed in the vessel and what left it, divided by what went in. For carbon, nitrogen
+or electrons, each species contributes its share of that quantity. Electron closure adds
+four moles of electrons to the output for each mole of signed net oxygen uptake.
+Net oxygen release makes this term negative.
+A result near one means the totals agree for the terms counted.
 
 **Broth**:
 The liquid and cells in a vessel, excluding gas.
