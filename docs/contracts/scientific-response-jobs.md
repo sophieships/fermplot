@@ -111,6 +111,9 @@ A scientist asks fermPlot to calculate selected responses for selected runs agai
 `run_ids` (1 to 512) and active `spec_version_ids` (1 to 12), so at most 6,144 pairs. A
 body outside those bounds gives `422 response_validation_failed`.
 
+For a new command, send an [idempotency key](conventions.md#idempotency-keys-2026-11-22)
+in `Idempotency-Key` and the study's exact ETag in `If-Match`.
+
 Unknown or foreign runs and versions give a generic 404 before the permission check and
 before replay. Admission stops at the first other selection fault. It gives
 `409 selection_ineligible` with the pointer and the code of that item:
@@ -124,6 +127,8 @@ before replay. Admission stops at the first other selection fault. It gives
 The study must be editable (`409 experiment_not_editable`). Without an active current plan
 the command refuses with `pilot_plan_inactive` or `pilot_plan_stale`. A plan switch
 during admission refuses with `pilot_plan_changed`.
+If the catalog changes during admission, fermPlot gives
+`409 scientific_catalogue_changed` with `Retry-After: 1` and saves no batch, jobs or receipt.
 
 Under the workspace control lock, admission skips a pair whose matching dependency job is
 `queued` or `running`, whatever the command key. It queues a pair whose matching job is
@@ -134,8 +139,8 @@ terminal or that has none, so recompute still replaces `succeeded`, `failed` and
 
 Success is a reference-only `202` receipt that names the immutable batch. The batch
 records how many jobs it queued, `0` when every selected pair has a live job. The receipt
-does not list skipped pairs. Replay returns the receipt before checking a now-stale
-`If-Match`.
+does not list skipped pairs. Replay of the same request with its original `If-Match`
+returns the receipt even if that ETag is now stale.
 
 Each response job stores the request hash, the method implementation digest and the plan
 registration. New jobs also store dependency pins. The job row stores the initiating
@@ -192,71 +197,30 @@ They accept requests without an `If-Match` header. A command outside
 `UNGATED_OPERATIONS` must name a capability. While the capability is off, the worker claims no response
 job, and queued jobs wait.
 
-A worker claims a job at most three times. A claim fixes the configured SQL and wall
-deadlines, 300 s and 600 s by default. Only `lease_expired`, `worker_stopped` and
-`busy_contention` can retry. The [runtime guide](../ops/response-runtime.md#what-it-needs)
-lists the lease and heartbeat settings. A workspace runs at most two response jobs at once.
-A job holds one of these slots
-while it is `running` or while the job row names its backend.
+A worker claims a job at most three times. The response SQL and wall deadlines default to
+300 s and 600 s. Only `lease_expired`, `worker_stopped` and `busy_contention` can retry.
+A workspace has two response [execution slots](jobs.md#slots).
 
 ## Execution
 
-The worker's response loop thread (`KindLoop`, `workers/job_loop.py`) claims a job under
-the workspace control row. It calls the kind's body (`workers/response_control.py`) in the
-worker process, with a watch thread (`workers/job_watch.py`) beside it. Each kind has one
-loop thread, which runs one job at a time.
+The jobs contract defines the [worker loop](jobs.md#the-worker-loop) and job
+[recovery](jobs.md#reaping). The [runtime guide](../ops/response-runtime.md#recovery)
+explains how to diagnose a lost claim and lists the
+[worker settings](../ops/response-runtime.md#what-it-needs).
 
-A cancellation, a lapsed lease or a worker stop ends the job's database work.
-
-A body still running 5 s after its wall deadline ends the worker process with exit code
-70. That timer is separate from the heartbeat, so a heartbeat blocked on its connection
-does not delay it. When the body returns, the thread terminates the registered backend by
-PID, start time and application name. It then releases the claim, with the backend's
-absence confirmed or not.
-
-Release and [reaping](jobs.md#reaping) follow the jobs contract. If a retryable attempt
-ends with an unconfirmed backend, its uncancelled job stays `running` while attempts remain.
-At the attempt limit the job fails and keeps the slot until the reaper confirms its backend is gone. For an
-uncancelled lost claim the reaper uses the first elapsed bound. It records `lease_expired`
-if the lease lapses first and `deadline_exceeded` if the wall deadline lapses first or ties.
-Release, recovery and result publishing serialize on the job.
-
-While the job row names a backend, the claim's SQL deadline applies at checkpoints and
-through cancellation and termination of that backend. Either way, the attempt fails with
-`sql_deadline_exceeded`. A lock timeout while publishing, after the science connection
-closed, is `busy_contention` and retries. The wall deadline alone bounds pure calculation
-after the science connection closes.
-
-The publishing transaction holds the job row from its check to its commit, for up to its
-60 s budget (`PUBLICATION_BUDGET_MS`). The worker refuses to start unless the
-lease is longer than the 60 s budget plus one heartbeat interval
-(`require_lease_outlasts_publication`).
-
-Response jobs, saved-output jobs and previews run in the worker process. The worker
-container's memory limit bounds them together with ingestion. A job that exhausts it ends
-the worker, and the reaper recovers its job like any job of a lost worker.
-
-### A worker stop
-
-SIGTERM or SIGINT lets the worker stop a running response attempt with
-`worker_stopped`. A cancellation request takes precedence. For an uncancelled claim,
-an earlier expired lease or deadline replaces the shutdown code. An already published
-job stays `succeeded`. The 75 s stop grace gives a normal redeploy time to release the
-claim. If the worker exits before release, the reaper settles the claim.
-
-A running preview can continue during shutdown. Its normal deadline and the worker's
-overrun limit still apply. The [jobs contract](jobs.md#the-worker-loop) describes
-heartbeat misses, worker stop and recovery.
+The wall deadline alone bounds pure calculation after the science connection closes.
+A lock timeout while the worker saves the result ends the attempt with `busy_contention`.
 
 ## Publishing a result
 
-A cell of the study's results table is one response for one run. A cell has a current
-pointer (`experiment_response_results`) once a result publishes to it. The pointer
-names the response result that the table shows.
+A cell of the study's results table is one response for one run. A cell gets a pointer
+(`experiment_response_results`) when a job first makes a result current. The pointer
+names the result that the table shows.
 
-The job body publishes in one transaction. It commits the result, the pointer move, the
-job's success and the RUN and RESPONSE_JOB audit entries together. Before the commit it
-rechecks authority, capability, session, run revision, catalog epoch and plan.
+The job commits the retained result, its success and the RUN and RESPONSE_JOB audit
+entries together. When the job can move the pointer, it commits that change in the same
+transaction. Before the commit it rechecks authority, capability, session, run revision,
+catalog epoch and plan.
 
 Before calculation the worker checks the pinned evaluator and any pinned resolver.
 A mismatch refuses the job with `implementation_changed`. Before publishing it checks
@@ -270,7 +234,10 @@ retired response refuses with `response_retired`, a newer version with
 
 A job creates or moves the pointer only while the study is editable. It also needs the
 newest version, the current plan, matching run and catalog generations and current
-membership. The worker sets the pointer's `published_at` from the database clock after
+membership. A job that finishes after the study completes can succeed and retain its
+result in history. The table keeps the previous pointer, if it has one.
+
+The worker sets the pointer's `published_at` from the database clock after
 it checks that the job can publish. The database trigger refuses a move to an older version, data
 revision, catalog epoch or `published_at`. Between jobs with the same dependency digest,
 it refuses a move to an earlier admission.
@@ -440,11 +407,11 @@ independence. The prepared payload and matrix CSV also carry placement. Each of 
 forms its own group with an ID derived from the selected source and the run UUID:
 
 - an unplanned row;
-- a reference run without its own factor values;
+- a row with no factor assignments from the selected source;
 - a row that lacks a value for a factor that the selected source uses anywhere in the
   cohort before the filter.
 
-An empty set of factor values makes no treatment group.
+With grouping on, two runs without assignments appear as two individual groups.
 
 The table filters first, then sorts. Grouping walks the sorted matching rows, orders the
 groups by their first row, and keeps that order inside each group. fermPlot flattens
