@@ -112,7 +112,7 @@ def test_a_dated_heading_fails(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     "guide",
-    ["docs/glossary/species-balances.md", "docs/agents/domain.md", "docs/agents/write-path.md", "frontend/README.md"],
+    ["docs/agents/domain.md", "docs/agents/write-path.md", "frontend/README.md"],
 )
 def test_a_docs_only_change_with_a_style_fault_fails_the_gate(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], guide: str

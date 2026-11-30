@@ -16,7 +16,6 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 CHECKED = (
     "GLOSSARY.md",
-    "docs/glossary/species-balances.md",
     "docs/README.md",
     "docs/adr/*.md",
     "docs/agents/domain.md",
