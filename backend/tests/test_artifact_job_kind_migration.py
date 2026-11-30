@@ -5,12 +5,11 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import create_engine, text
 
+from tests.artifact_graph_fixtures import _seed_domain, _write_graph
 from tests.migration_fixtures import (
     DIGEST,
     _alembic,
     _refused,
-    _seed_domain,
-    _write_graph,
     prepared_target,
 )
 
