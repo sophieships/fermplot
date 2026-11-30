@@ -182,12 +182,30 @@ def _served_classification(client) -> dict[str, tuple[str | None, str]]:
 
 
 def test_a_fresh_seed_serves_the_classification_and_leaves_the_rest_unclassified(seeded, client):
-    served = _served_classification(client)
-    assert {code: served[code] for code in CLASSIFIED} == CLASSIFIED
-    assert served["od_600"] == ("biomass", "optical_density")
-    assert served["inlet_ar_percent"] == ("argon", "inlet_gas_fraction")
-    assert served["base_bottle_mass"] == (None, "bottle_mass")
-    assert "yield" not in served
+    assert _served_classification(client) == CLASSIFIED | {
+        "od_600": ("biomass", "optical_density"),
+        "base_weight": (None, "cumulative_mass_delivered"),
+        "feed_delivered": (None, "cumulative_mass_delivered"),
+        "vessel_weight": (None, "vessel_mass"),
+        "inlet_o2_percent": ("oxygen", "inlet_gas_fraction"),
+        "inlet_co2_percent": ("carbon_dioxide", "inlet_gas_fraction"),
+        "inlet_n2_percent": ("dinitrogen", "inlet_gas_fraction"),
+        "inlet_ar_percent": ("argon", "inlet_gas_fraction"),
+        "inlet_h2o_percent": ("water", "inlet_gas_fraction"),
+        "o2_percent": ("oxygen", "outlet_gas_fraction"),
+        "co2_percent": ("carbon_dioxide", "outlet_gas_fraction"),
+        "n2_percent": ("dinitrogen", "outlet_gas_fraction"),
+        "ar_percent": ("argon", "outlet_gas_fraction"),
+        "h2o_percent": ("water", "outlet_gas_fraction"),
+        "our": ("oxygen", "volumetric_consumption_rate"),
+        "cer": ("carbon_dioxide", "volumetric_evolution_rate"),
+        "o2_uptake_total": ("oxygen", "cumulative_net_gas_exchange"),
+        "co2_release_total": ("carbon_dioxide", "cumulative_net_gas_exchange"),
+        "broth_density": (None, "density"),
+        "feed_bottle_mass": (None, "bottle_mass"),
+        "base_bottle_mass": (None, "bottle_mass"),
+        "acid_bottle_mass": (None, "bottle_mass"),
+    }
 
     product = client.get("/api/metrics/product").json()
     assert product["display_name"] == "Product mass in vessel"
