@@ -157,6 +157,14 @@
         "lineCount": 1
       }
     ],
+    "app/core/clock.py": [
+      {
+        "rule": "invalid-return-type",
+        "startColumn": 11,
+        "endColumn": 42,
+        "lineCount": 1
+      }
+    ],
     "app/db/adopt_canonical_units.py": [
       {
         "rule": "invalid-argument-type",
