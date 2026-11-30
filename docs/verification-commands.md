@@ -85,7 +85,11 @@ PostgreSQL 16 adds a random `\restrict` token to plain schema dumps; strip the `
 and `\unrestrict` lines before comparing schema fingerprints.
 
 `DEV_DATA_PROFILE=none|minimal|demo|scale` selects the Docker development corpus;
-`minimal` is the default and `scale` is never part of CI.
+`demo` is the default, also when the variable is empty, and `scale` is never part of CI.
+`.github/workflows/clean-clone.yml` starts the development stack from the tracked files
+alone, with no `.env`, and checks in Chromium that a demo run's page draws. It runs on
+pull requests that change the README, the compose files, `.env.example`, the Dockerfiles
+or the demo data loader, and by hand.
 
 ## Hosted CI
 
