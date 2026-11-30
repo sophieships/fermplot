@@ -54,7 +54,8 @@ A lease is the right of one attempt to work on one job until a deadline.
   claim time, the heartbeat and the expiry. It also clears the failure fields of the
   previous attempt. The worker commits the claim before any scientific work starts.
 - A claim and a new direct pipeline job record `IMAGE_TAG` as the job's release.
-  Without that setting, the release is null.
+  Without that setting, the release is null. The release records provenance.
+  A worker can claim an eligible job that records another release.
 - `lease_token` names one attempt. A restarted worker can reuse its old owner name, so
   each lease check matches the owner and the token together.
 - A lease is live while the job is `running` and `lease_expires_at` is in the future.
@@ -251,8 +252,12 @@ A reprocess replaces the canonical generation of a source in that transaction:
 - It moves each other job of the source in `completed`, `failed` or `dead_letter` to
   `superseded`. In the same statement it clears `error_message`, `error_detail`,
   `failure_kind` and `terminal_failure`. It leaves a job already `superseded` alone.
-- It deletes nothing before the new generation is complete. When the attempt fails or
-  crashes, the former generation stays complete and visible.
+- It deletes the prior generation's scientific rows only after the new generation is
+  ready to replace it. When the attempt fails or crashes, the former generation stays
+  complete and visible.
+- Before parsing, a time-series reprocess stages the deletion of unconfirmed, nonmanual
+  mappings. Rollback restores those mappings if the attempt fails.
+  See [Source values and the mapping on a channel row](measurement-rw.md#source-values-and-the-mapping-on-a-channel-row).
 - It increases the data revision of the run once.
 - If any corrected cell of an action is missing from the replacement, the worker
   reapplies none of that action's corrections for this source. The job reports the
@@ -340,8 +345,10 @@ A sample is one physical sample of a run:
   or phase of an existing sample and attempts an audit entry of action `update`.
   See [Samples and assay results](measurement-rw.md#samples-and-assay-results) for
   the audit failure rule.
-- A conflicting value fails the job with `assay_sample_metadata_conflict`. The detail
-  names the row and the IDs of the sources that already report the sample, or "manual".
+- When the timestamps match, ingestion keeps the stored elapsed hours even if the file
+  supplies different hours. Other conflicting values fail the job with
+  `assay_sample_metadata_conflict`. The detail names the row and the IDs of the sources
+  that already report the sample, or "manual".
 - See [Assay sample time](source-interpretation.md#run-origin-delivery-amendment-2026-09-03)
   for how ingestion reconciles timestamps and elapsed hours.
 
@@ -413,9 +420,9 @@ differs, the upload returns `409 source_kind_conflict`.
 - answer `404 {"code": "not_found"}` and commit nothing when the caller loses membership
   during the request.
 
-Each command commits three rows in one transaction:
+Each command commits its writes in one transaction:
 
-- the job write;
+- the job write and any upload update on retry;
 - one `command_receipts` row with `status_code` 202, `result_kind` `ingestion_job` and
   `result_id` the job;
 - one strict audit entry on the job.
@@ -424,10 +431,13 @@ The audit entry of a retry is an `update` with the `status`, `current_step` and
 `job_attempt` before and after. The audit entry of a reprocess is a `create`.
 A new reprocess notifies the worker when the queue transaction commits.
 
-- A failure before the commit, the audit entry included, leaves none of the three rows.
-- A repeat with the same key answers `202` with `Command-Replayed: true` and the same
+- A failure before commit, including a failed audit insert, rolls back all command
+  writes. A failed retry leaves the existing job and upload in their pre-request state.
+- A repeat with the same key replays a committed receipt if it acquires the command
+  lock within budget. It answers `202` with `Command-Replayed: true` and the same
   `Command-Receipt-ID`. It queues nothing and sends no `NOTIFY`.
-- That holds whether the first request already committed or is still running.
+- If the wait for the lock exceeds the budget, the repeat answers `409 command_busy`
+  with `Retry-After: 1`.
 - The body of a repeat is the job as it now stands, read again through the workspace
   scope.
 - The same key with another job or source is `409 idempotency_key_mismatch`.
@@ -439,9 +449,10 @@ A new reprocess notifies the worker when the queue transaction commits.
 The conflicts of these commands:
 
 - A reprocess of a source with an active job is `409 ingestion_already_active`, with the
-  `job_id` of that job. A repeat of the key that queued that job replays it instead.
+  `job_id` of that job. The runner looks for a committed receipt first.
 - A retry of a job whose source has another active job is the same `409`.
-- Retry locks and rereads the job row before it checks whether retry is allowed.
+- The retry lookup locks only the job row. It rereads that row before checking
+  whether retry is allowed.
 - A retry of a job that is no longer retryable is `409 ingestion_not_retryable`. That
   includes a job that the worker claimed in the meantime. The worker's status, attempt
   and lease stay as they were.
