@@ -1,5 +1,6 @@
 'use client';
 
+import { Link } from '@tanstack/react-router';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
@@ -7,7 +8,6 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { isAPIError } from '@/lib/api/errors';
 import { countLabel } from '@/lib/count-label';
 import { formatTimestamp, formatTimestampIn } from '@/lib/format-timestamp';
-import { Link } from '@/lib/navigation';
 import { humanizeCode } from '@/lib/status';
 import type { PublicationManifest } from '@/lib/validation/reports.schema';
 import { FrozenItem } from './components/frozen-item';
@@ -57,7 +57,7 @@ export default function ReportDetailView({ publicationId }: { publicationId: str
   return (
     <PageContainer>
       <div className="mx-auto min-w-0 max-w-5xl space-y-6">
-        <Link className="text-primary text-sm underline" href="/reports">
+        <Link className="text-primary text-sm underline" to="/reports">
           Back to reports
         </Link>
         <PageHeader
@@ -73,7 +73,11 @@ export default function ReportDetailView({ publicationId }: { publicationId: str
           </p>
           <p>
             Board{' '}
-            <Link className="text-primary underline" href={`/boards/${manifest.board_id}`}>
+            <Link
+              className="text-primary underline"
+              to="/boards/$id"
+              params={{ id: manifest.board_id }}
+            >
               {manifest.title}
             </Link>
           </p>

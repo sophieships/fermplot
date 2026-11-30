@@ -26,7 +26,7 @@ it('shows an honest empty state and a keyboard-reachable board link', async () =
   vi.mocked(reportsAPI.list).mockResolvedValue(
     ReportPublicationPageSchema.parse({ schema_version: 1, items: [], next_cursor: null })
   );
-  renderWithProviders(<ReportsView />);
+  await renderWithProviders(<ReportsView />);
   expect(
     await screen.findByText('No report has been published in this workspace yet.')
   ).toBeInTheDocument();
@@ -47,7 +47,7 @@ it('pages by the returned cursor, with board, publisher, time and source status 
     .mockResolvedValueOnce(
       ReportPublicationPageSchema.parse({ schema_version: 1, items: [next], next_cursor: null })
     );
-  renderWithProviders(<ReportsView />);
+  await renderWithProviders(<ReportsView />);
   const link = await screen.findByRole('link', { name: 'Titer study, edition 1 · edition 1' });
   expect(link).not.toHaveTextContent('Sources newer');
   expect(screen.getByRole('columnheader', { name: 'Source status' })).toBeInTheDocument();

@@ -1,10 +1,10 @@
 'use client';
 
+import { Link, type LinkOptions } from '@tanstack/react-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
 import { isAccessRefusal } from '@/lib/api/errors';
-import { Link } from '@/lib/navigation';
 import { humanizeCode } from '@/lib/status';
 import { type PlannedUnit, type PlannedUnitPage } from '@/lib/validation/experiment-design.schema';
 import { useDesignBatchEditor } from '../hooks/use-design-batch-editor';
@@ -25,11 +25,11 @@ import { UnitDraftEditor } from './unit-draft-editor';
 function UnitTable({
   units,
   onEdit,
-  uploadHref,
+  uploadLink,
 }: {
   units: readonly PlannedUnit[];
   onEdit?: (unit: PlannedUnit) => void;
-  uploadHref?: (unit: PlannedUnit) => string;
+  uploadLink?: (unit: PlannedUnit) => LinkOptions;
 }) {
   return (
     <div
@@ -81,16 +81,17 @@ function UnitTable({
                 {unit.current_run_id ? (
                   <Link
                     className="text-primary underline underline-offset-4"
-                    href={`/runs/${unit.current_run_id}`}
+                    to="/runs/$id"
+                    params={{ id: unit.current_run_id }}
                   >
                     View execution
                   </Link>
-                ) : uploadHref && !unit.retired_at ? (
+                ) : uploadLink && !unit.retired_at ? (
                   <span className="flex flex-wrap gap-x-3">
                     Not bound
                     <Link
+                      {...uploadLink(unit)}
                       className="text-primary underline underline-offset-4"
-                      href={uploadHref(unit)}
                       aria-label={`Upload a file into ${plannedUnitLabel(unit)}`}
                     >
                       Upload a file
@@ -126,13 +127,13 @@ export function DesignUnitsPanel({
   active,
   readOnlyReason,
   onAssignRuns,
-  uploadHref,
+  uploadLink,
 }: {
   experimentId: string;
   active: boolean;
   readOnlyReason: string | null;
   onAssignRuns?: () => void;
-  uploadHref?: (unit: PlannedUnit) => string;
+  uploadLink?: (unit: PlannedUnit) => LinkOptions;
 }) {
   const [offset, setOffset] = useState(0),
     [includeRetired, setIncludeRetired] = useState(false);
@@ -316,7 +317,7 @@ export function DesignUnitsPanel({
           {!editing &&
             (snapshot.data.units.length ? (
               <UnitTable
-                uploadHref={uploadHref}
+                uploadLink={uploadLink}
                 units={snapshot.data.units}
                 onEdit={
                   readOnlyReason || command.pending ? undefined : (unit) => begin([unitDraft(unit)])

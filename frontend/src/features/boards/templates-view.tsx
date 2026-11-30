@@ -1,5 +1,6 @@
 'use client';
 
+import { useNavigate } from '@tanstack/react-router';
 import { useCallback, useId, useMemo, useState } from 'react';
 import { PANEL_CHART_HEIGHT_PX } from '@/components/charts/metric-panel-option';
 import { PageContainer } from '@/components/page-container';
@@ -24,7 +25,6 @@ import { useMatchingPreview } from '@/hooks/use-matching-preview';
 import { templatesAPI } from '@/lib/api/endpoints/boards';
 import { useChartTheme } from '@/lib/chart-theme';
 import { getApiErrorMessage } from '@/lib/error-utils';
-import { useRouter } from '@/lib/navigation';
 import {
   DEFAULT_RENDER_TIME_ZONE,
   type EvidenceRenderOptions,
@@ -214,7 +214,7 @@ function PreviewItem({
 }
 
 function TemplateBinder({ template }: { template: TemplateRead }) {
-  const router = useRouter();
+  const navigate = useNavigate();
   const { principal } = useCurrentUser();
   const canCreate = permitsWorkspaceWrite(principal?.active_workspace?.role, 'technician');
   const command = useBoardCommand(null);
@@ -266,8 +266,8 @@ function TemplateBinder({ template }: { template: TemplateRead }) {
     setErrors([]);
     if (failure) discard();
     const receipt = await command.instantiate(template.key, built.bindings);
-    if (receipt) router.push(`/boards/${receipt.result.id}`);
-  }, [built, command, discard, failure, router, template.key]);
+    if (receipt) void navigate({ to: '/boards/$id', params: { id: receipt.result.id } });
+  }, [built, command, discard, failure, navigate, template.key]);
 
   return (
     <div className="space-y-4">

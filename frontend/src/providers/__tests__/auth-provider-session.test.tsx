@@ -1,9 +1,9 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { navigation } from '@/__tests__/navigation-mock';
+import { renderAt } from '@/__tests__/memory-router';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { withTabStorage } from '@/__tests__/session-storage';
 import { toast } from '@/__tests__/toast-mock';
@@ -25,8 +25,6 @@ vi.mock(
 );
 
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
-
-vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 
 const workspace = {
   id: '00000000-0000-0000-0000-000000000100',
@@ -74,17 +72,19 @@ function Probe(): React.ReactElement {
   );
 }
 
-function renderProvider() {
+async function renderProvider(url = '/runs') {
   const queryClient = createTestQueryClient();
   queryClient.setQueryData(['runs'], [{ id: 'cached' }]);
-  render(
+  const { router } = await renderAt(
+    url,
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <Probe />
       </AuthProvider>
-    </QueryClientProvider>
+    </QueryClientProvider>,
+    { route: '__root__' }
   );
-  return { queryClient };
+  return { queryClient, router };
 }
 
 describe('AuthProvider sessions', () => {
@@ -92,7 +92,6 @@ describe('AuthProvider sessions', () => {
     vi.clearAllMocks();
     signInPrincipal = principal();
     setAuthMode('jwt');
-    navigation.pathname = '/runs';
     apiClient.setActiveWorkspace(null);
   });
 
@@ -102,8 +101,7 @@ describe('AuthProvider sessions', () => {
 
   it('seeds the principal from signIn without another /auth/me call', async () => {
     vi.mocked(authAPI.me).mockRejectedValue(new APIError(401, 'Unauthorized'));
-    navigation.pathname = '/login';
-    renderProvider();
+    await renderProvider('/login');
     expect(await screen.findByText('anonymous')).toBeInTheDocument();
     vi.mocked(authAPI.me).mockClear();
 
@@ -124,7 +122,7 @@ describe('AuthProvider sessions', () => {
     vi.mocked(authAPI.me).mockResolvedValue(principal());
 
     await withTabStorage(tab, async () => {
-      renderProvider();
+      await renderProvider();
       expect(await screen.findByText('signed in as Ada')).toBeInTheDocument();
     });
 
@@ -137,10 +135,9 @@ describe('AuthProvider sessions', () => {
       ['other-tab-state', '1'],
     ]);
     vi.mocked(authAPI.me).mockRejectedValue(new APIError(401, 'Unauthorized'));
-    navigation.pathname = '/login';
 
     await withTabStorage(tab, async () => {
-      renderProvider();
+      await renderProvider('/login');
       expect(await screen.findByText('anonymous')).toBeInTheDocument();
     });
 
@@ -168,7 +165,7 @@ describe('AuthProvider sessions', () => {
     vi.mocked(authAPI.me).mockRejectedValue(new APIError(401, 'Unauthorized'));
     vi.mocked(authAPI.logout).mockResolvedValue(null);
     signInPrincipal = firstRunPrincipal();
-    renderProvider();
+    await renderProvider();
     await screen.findByText('anonymous');
 
     for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -187,7 +184,7 @@ describe('AuthProvider sessions', () => {
 
   it('selects the owned workspace when loading a session without a stored choice', async () => {
     vi.mocked(authAPI.me).mockResolvedValue(firstRunPrincipal());
-    renderProvider();
+    await renderProvider();
     await screen.findByText('signed in as Ada');
     expect(apiClient.getActiveWorkspace()).toBe(workspace.id);
   });
@@ -220,7 +217,7 @@ describe('AuthProvider sessions', () => {
     'preserves %s',
     async (_label, overrides, expected) => {
       vi.mocked(authAPI.me).mockResolvedValue({ ...firstRunPrincipal(), ...overrides });
-      renderProvider();
+      await renderProvider();
       await screen.findByText('signed in as Ada');
       expect(apiClient.getActiveWorkspace()).toBe(expected);
     }
@@ -229,7 +226,7 @@ describe('AuthProvider sessions', () => {
   it('signs out: logout, cache cleared, workspace forgotten, /login', async () => {
     vi.mocked(authAPI.me).mockResolvedValue(principal());
     vi.mocked(authAPI.logout).mockResolvedValue(null);
-    const { queryClient } = renderProvider();
+    const { queryClient, router } = await renderProvider();
     expect(await screen.findByText('signed in as Ada')).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
@@ -239,7 +236,8 @@ describe('AuthProvider sessions', () => {
     expect(queryClient.getQueryData(['runs'])).toBeUndefined();
     expect(apiClient.getActiveWorkspace()).toBeNull();
     expect(localStorage.removeItem).toHaveBeenCalledWith(`fermplot.workspace.${principal().id}`);
-    expect(navigation.replace).toHaveBeenCalledWith('/login');
+    await waitFor(() => expect(router.state.location.href).toBe('/login'));
+    expect(router.history.length).toBe(1);
   });
 
   it('removes the search and compare recents on sign-out, so the next user never sees them', async () => {
@@ -255,7 +253,7 @@ describe('AuthProvider sessions', () => {
     try {
       vi.mocked(authAPI.me).mockResolvedValue(principal());
       vi.mocked(authAPI.logout).mockResolvedValue(null);
-      renderProvider();
+      await renderProvider();
       expect(await screen.findByText('signed in as Ada')).toBeInTheDocument();
 
       await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
@@ -277,7 +275,7 @@ describe('AuthProvider sessions', () => {
     vi.mocked(authAPI.me).mockResolvedValue(principal());
     vi.mocked(authAPI.logout).mockRejectedValue(new APIError(503, 'Unavailable'));
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const { queryClient } = renderProvider();
+    const { queryClient, router } = await renderProvider();
     expect(await screen.findByText('signed in as Ada')).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
@@ -288,7 +286,7 @@ describe('AuthProvider sessions', () => {
     expect(screen.getByText('signed in as Ada')).toBeInTheDocument();
     expect(queryClient.getQueryData(['runs'])).toEqual([{ id: 'cached' }]);
     expect(apiClient.getActiveWorkspace()).toBe(workspace.id);
-    expect(navigation.replace).not.toHaveBeenCalled();
+    expect(router.state.location.href).toBe('/runs');
   });
 
   it('drops a late identity-load rejection that lands after signIn', async () => {
@@ -300,8 +298,7 @@ describe('AuthProvider sessions', () => {
           config?.signal?.addEventListener('abort', () => reject(config.signal?.reason));
         })
     );
-    navigation.pathname = '/login';
-    renderProvider();
+    const { router } = await renderProvider('/runs');
     expect(await screen.findByText('loading')).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Seed' }));
@@ -311,28 +308,27 @@ describe('AuthProvider sessions', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(screen.getByText('signed in as Ada')).toBeInTheDocument();
-    expect(navigation.replace).not.toHaveBeenCalled();
+    expect(router.state.location.href).toBe('/runs');
   });
 
   it('routes a 401 on a workspace route to /login under jwt mode', async () => {
     vi.mocked(authAPI.me).mockRejectedValue(new APIError(401, 'Unauthorized'));
-    navigation.pathname = '/runs';
-    navigation.search = 'tab=data';
 
-    renderProvider();
+    const { router } = await renderProvider('/runs?tab=data');
 
     await waitFor(() =>
-      expect(navigation.replace).toHaveBeenCalledWith('/login?next=%2Fruns%3Ftab%3Ddata')
+      expect(router.state.location.href).toBe('/login?next=%2Fruns%3Ftab%3Ddata')
     );
+    expect(router.history.length).toBe(1);
   });
 
   it('leaves the quiet unauthenticated state outside jwt mode', async () => {
     setAuthMode('disabled');
     vi.mocked(authAPI.me).mockRejectedValue(new APIError(401, 'Unauthorized'));
 
-    renderProvider();
+    const { router } = await renderProvider();
 
     expect(await screen.findByText('anonymous')).toBeInTheDocument();
-    expect(navigation.replace).not.toHaveBeenCalled();
+    expect(router.state.location.href).toBe('/runs');
   });
 });

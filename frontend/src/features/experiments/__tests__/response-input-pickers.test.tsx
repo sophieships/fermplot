@@ -134,7 +134,7 @@ describe('Response binding discovery', () => {
       selection_mode: 'page',
     }));
     vi.mocked(responseInputAPI.acquisitions).mockResolvedValue(acquisitionPage(reference));
-    const view = renderWithProviders(<ResponseBindingsEditor {...props} />);
+    const view = await renderWithProviders(<ResponseBindingsEditor {...props} />);
     await waitFor(() =>
       expect(responseInputAPI.runs).toHaveBeenCalledWith(
         study.experiment_id,
@@ -181,7 +181,7 @@ describe('Response binding discovery', () => {
       if (params.ids) throw new APIError(404, 'Not Found', { detail: { code: 'not_found' } });
       return { study, runs: [], total: 0, limit: 50, offset: 0, selection_mode: 'page' };
     });
-    renderWithProviders(
+    await renderWithProviders(
       <ResponseBindingsEditor
         {...props}
         bindings={[{ run_id: run.id, instance_id: acquisition.id }]}
@@ -211,7 +211,7 @@ describe('Response binding discovery', () => {
           settle = resolve;
         })
     );
-    const view = renderWithProviders(<ResponseBindingsEditor {...props} />);
+    const view = await renderWithProviders(<ResponseBindingsEditor {...props} />);
     await screen.findByRole('option', { name: /Fermenter A/ });
     await user.selectOptions(screen.getByLabelText('Run'), run.id);
     await waitFor(() => expect(responseInputAPI.acquisitions).toHaveBeenCalled());
@@ -251,7 +251,7 @@ describe('Response binding discovery', () => {
       offset: 0,
       selection_mode: 'explicit',
     });
-    renderWithProviders(
+    await renderWithProviders(
       <ResponseBindingsEditor
         {...props}
         kind="event"
@@ -288,7 +288,7 @@ describe('Event and phase choices', () => {
         { id: eventId(3), event_type: 'Harvest', event_ts_utc: null, time_source: 'unknown' },
       ],
     });
-    renderWithProviders(<ResponseBindingsEditor {...props} kind="event" />);
+    await renderWithProviders(<ResponseBindingsEditor {...props} kind="event" />);
     await screen.findByRole('option', { name: /Fermenter A/ });
     await user.selectOptions(screen.getByLabelText('Run'), run.id);
     await screen.findByRole('option', { name: 'Harvest · Untimed' });
@@ -316,7 +316,7 @@ describe('Event and phase choices', () => {
         { ...phase, id: eventId(6), end_time_hours: 72 },
       ],
     });
-    renderWithProviders(<ResponseBindingsEditor {...props} kind="phase" />);
+    await renderWithProviders(<ResponseBindingsEditor {...props} kind="phase" />);
     await screen.findByRole('option', { name: /Fermenter A/ });
     await user.selectOptions(screen.getByLabelText('Run'), run.id);
     await screen.findByRole('option', { name: 'Fed-batch · Event – 72 h (native)' });
@@ -332,7 +332,7 @@ describe('Event and phase choices', () => {
 describe('Response metric discovery', () => {
   it('keeps an inactive UUID label while browsing server pages and searching beyond the first page', async () => {
     const user = userEvent.setup();
-    renderWithProviders(<RateFields />);
+    await renderWithProviders(<RateFields />);
     await waitFor(() =>
       expect(screen.getByLabelText('Metric')).toHaveTextContent('Titer (titer) · Inactive')
     );
@@ -424,7 +424,7 @@ describe('Reviewed rate authoring', () => {
       catalogue_epoch: '10',
     });
     const user = userEvent.setup();
-    renderWithProviders(<RateFields />);
+    await renderWithProviders(<RateFields />);
     await screen.findByRole('option', { name: 'Rate' });
     await user.selectOptions(screen.getByLabelText('Calculation'), 'rate:v1');
     await user.selectOptions(screen.getByLabelText('Input basis'), basisId);
@@ -445,7 +445,7 @@ describe('Reviewed rate authoring', () => {
   });
 
   it('offers only catalog units as the output of a non-rate method', async () => {
-    renderWithProviders(<RateFields />);
+    await renderWithProviders(<RateFields />);
     await waitFor(() => expect(screen.getByLabelText('Metric')).toHaveTextContent(/Titer/));
     const output = screen.getByLabelText('Output unit');
     expect(within(output).queryByRole('option', { name: 'Dimensionless' })).toBeNull();
@@ -453,11 +453,11 @@ describe('Reviewed rate authoring', () => {
   });
 
   it('does not authorize rate from fallback metadata and preserves unavailable saved choices', async () => {
-    const view = renderWithProviders(<RateFields />);
+    const view = await renderWithProviders(<RateFields />);
     await waitFor(() => expect(screen.getByLabelText('Metric')).toHaveTextContent(/Titer/));
     expect(screen.queryByRole('option', { name: 'Rate' })).not.toBeInTheDocument();
     view.unmount();
-    renderWithProviders(
+    await renderWithProviders(
       <RateFields
         initial={{
           ...specDraft(),

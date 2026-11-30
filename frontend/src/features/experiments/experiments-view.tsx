@@ -152,7 +152,6 @@ function ExperimentsViewContent() {
 export default function ExperimentsView() {
   return (
     <PageContainer fill>
-      {/* useSearchParams needs a Suspense boundary above it. */}
       <Suspense fallback={<ExperimentsSkeleton />}>
         <ExperimentsViewContent />
       </Suspense>

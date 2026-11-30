@@ -1,8 +1,9 @@
 import { onlineManager, QueryClientProvider } from '@tanstack/react-query';
-import { type RenderResult, render, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { renderAt } from '@/__tests__/memory-router';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { AnalyticsSummary } from '@/features/analytics/components/analytics-summary';
 import type {
@@ -113,9 +114,10 @@ function analysis(overrides: Partial<AnalysisRunListItem> = {}): AnalysisRunList
   };
 }
 
-function renderSummary(): RenderResult {
+function renderSummary() {
   const client = createTestQueryClient();
-  return render(
+  return renderAt(
+    '/',
     <QueryClientProvider client={client}>
       <AnalyticsSummary />
     </QueryClientProvider>
@@ -172,7 +174,7 @@ beforeEach(() => {
 
 describe('analytics summary', () => {
   it('reports the workspace KPIs the dashboard reports', async () => {
-    renderSummary();
+    await renderSummary();
 
     await screen.findByText('42');
     expect(within(kpiCard('Runs in workspace')).getByText('42')).toBeInTheDocument();
@@ -197,7 +199,7 @@ describe('analytics summary', () => {
       offset: 0,
       has_more: false,
     });
-    renderSummary();
+    await renderSummary();
 
     const named = (await screen.findByText('Fermentation 12')).closest('tr');
     if (!named) throw new Error('The analysis row is not a table row');
@@ -226,7 +228,7 @@ describe('analytics summary', () => {
       offset: 0,
       has_more: false,
     });
-    renderSummary();
+    await renderSummary();
 
     expect(
       await screen.findByText(/No analyses in this workspace yet/, { exact: false })
@@ -243,7 +245,7 @@ describe('analytics summary', () => {
       offset: 0,
       has_more: false,
     });
-    renderSummary();
+    await renderSummary();
 
     const row = (await screen.findByText('Not linked to a run')).closest('tr');
     if (!row) throw new Error('The analysis row is not a table row');
@@ -251,7 +253,7 @@ describe('analytics summary', () => {
   });
 
   it('draws one facet bar per bucket, each scaled within its own facet', async () => {
-    const { container } = renderSummary();
+    const { container } = await renderSummary();
 
     expect(await screen.findByText('Upstream')).toBeInTheDocument();
     expect(screen.getByText('Basel')).toBeInTheDocument();
@@ -264,7 +266,7 @@ describe('analytics summary', () => {
   });
 
   it('offers a way to compare runs', async () => {
-    renderSummary();
+    await renderSummary();
 
     expect(await screen.findByRole('link', { name: /Compare runs/ })).toHaveAttribute(
       'href',
@@ -287,7 +289,7 @@ describe('analytics summary', () => {
         42
       )
     );
-    const { container } = renderSummary();
+    const { container } = await renderSummary();
 
     await screen.findByText('Downstream');
     await waitFor(() => {
@@ -298,7 +300,7 @@ describe('analytics summary', () => {
 
   it('reports a failed analyses list instead of claiming the workspace is empty', async () => {
     listAnalyses.mockRejectedValue(new Error('Analyses unreachable'));
-    renderSummary();
+    await renderSummary();
 
     expect(await screen.findByText('Recent analyses could not load.')).toBeInTheDocument();
     expect(screen.getByText('Analyses unreachable')).toBeInTheDocument();
@@ -311,7 +313,7 @@ describe('analytics summary', () => {
 
   it('falls back to run ids and says so when the run list fails, then recovers on retry', async () => {
     listRuns.mockRejectedValueOnce(new Error('Runs unreachable'));
-    renderSummary();
+    await renderSummary();
 
     expect(await screen.findByRole('link', { name: 'run-1' })).toHaveAttribute(
       'href',
@@ -327,7 +329,7 @@ describe('analytics summary', () => {
 
   it('offers a retry rather than an empty breakdown when facets fail', async () => {
     getFacets.mockRejectedValue(new Error('Facets unreachable'));
-    renderSummary();
+    await renderSummary();
 
     expect(await screen.findByText('Run breakdown could not load.')).toBeInTheDocument();
     expect(screen.queryByText('No program recorded')).not.toBeInTheDocument();
@@ -343,7 +345,7 @@ describe('analytics summary', () => {
 
   it('shows placeholders, not an empty workspace, while queries are paused offline', async () => {
     onlineManager.setOnline(false);
-    const { container } = renderSummary();
+    const { container } = await renderSummary();
 
     await waitFor(() => {
       expect(container.querySelectorAll('[data-slot="skeleton"]').length).toBeGreaterThan(0);

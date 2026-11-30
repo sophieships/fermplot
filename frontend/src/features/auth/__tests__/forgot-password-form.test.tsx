@@ -1,7 +1,8 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { renderAt } from '@/__tests__/memory-router';
 import { authAPI } from '@/lib/api/endpoints/auth';
 import { APIError, ValidationError } from '@/lib/api/errors';
 import { ForgotPasswordForm, RECEIVED_MESSAGE } from '../components/forgot-password-form';
@@ -30,7 +31,7 @@ describe('ForgotPasswordForm', () => {
 
   it('submits the address and shows the one acknowledgement on a 202', async () => {
     vi.mocked(authAPI.forgotPassword).mockResolvedValue({ status: 'received' });
-    render(<ForgotPasswordForm />);
+    await renderAt('/', <ForgotPasswordForm />);
 
     await submit();
 
@@ -44,7 +45,7 @@ describe('ForgotPasswordForm', () => {
     [503, 'Unavailable', /not available right now/i],
   ])('explains a %i and acknowledges nothing', async (status, statusText, message) => {
     vi.mocked(authAPI.forgotPassword).mockRejectedValue(new APIError(status, statusText));
-    render(<ForgotPasswordForm />);
+    await renderAt('/', <ForgotPasswordForm />);
 
     await submit();
 
@@ -56,15 +57,15 @@ describe('ForgotPasswordForm', () => {
     vi.mocked(authAPI.forgotPassword).mockImplementation(() => {
       throw new ValidationError('Request validation failed', null);
     });
-    render(<ForgotPasswordForm />);
+    await renderAt('/', <ForgotPasswordForm />);
 
     await submit('not-an-address');
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/valid email/i);
   });
 
-  it('links back to sign in from the form', () => {
-    render(<ForgotPasswordForm />);
+  it('links back to sign in from the form', async () => {
+    await renderAt('/', <ForgotPasswordForm />);
 
     expect(screen.getByLabelText('Email')).toHaveAttribute('type', 'email');
     expect(screen.getByRole('link', { name: 'Back to sign in' })).toHaveAttribute('href', '/login');
