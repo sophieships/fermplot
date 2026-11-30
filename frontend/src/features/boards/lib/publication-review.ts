@@ -1,12 +1,13 @@
-import { freshnessReasons } from '@/features/artifacts/lib/artifact-display';
-import { pinsDisagree } from '@/features/boards/lib/board-document';
-import { formatCount, formatFileSize } from '@/lib/format-number';
 import {
-  type ArtifactMaterializationRead,
-  type ArtifactPayload,
-  ArtifactPayloadSchema,
-} from '@/lib/validation/artifacts.schema';
-import type { BoardDetail } from '@/lib/validation/boards.schema';
+  DATA_STATE_LABELS,
+  DATA_STATE_REASON_LABELS,
+  freshnessReasons,
+} from '@/features/artifacts/lib/artifact-display';
+import { pinsDisagree } from '@/features/boards/lib/board-document';
+import type { ArtifactMaterializationRead } from '@/lib/api/endpoints/artifacts';
+import type { BoardDetail } from '@/lib/api/endpoints/boards';
+import { formatCount, formatFileSize } from '@/lib/format-number';
+import { type ArtifactPayload, ArtifactPayloadSchema } from '@/lib/validation/artifacts.schema';
 import {
   CHART_PANEL_MAX,
   PAYLOAD_BYTES_MAX,
@@ -104,6 +105,12 @@ export function itemProblems(
   const problems: PublicationProblem[] = [];
   const payload = ArtifactPayloadSchema.safeParse(materialization.payload);
   const { freshness } = materialization;
+  if (
+    !Object.hasOwn(DATA_STATE_LABELS, freshness.data_state) ||
+    freshness.reasons.some((reason) => !Object.hasOwn(DATA_STATE_REASON_LABELS, reason))
+  ) {
+    problems.push({ blocks: true, text: 'Freshness unknown' });
+  }
   const reasons = freshnessReasons(freshness);
   const because = reasons ? `: ${reasons}` : '';
   if (freshness.data_state === 'stale')

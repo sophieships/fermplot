@@ -1,8 +1,7 @@
-import {
-  type AnalysisRunListResponse,
-  AnalysisRunListResponseSchema,
-} from '@/lib/validation/analysis.schema';
-import { apiClient } from '../client';
+import { z } from 'zod';
+import type { components } from '../generated/openapi';
+import { openapiRequest } from '../openapi-client';
+import { type StoredWarnings, StoredWarningsSchema } from '../stored-warnings';
 import type { RequestConfig } from '../types';
 
 interface AnalysisRunsListParams {
@@ -11,11 +10,28 @@ interface AnalysisRunsListParams {
   offset?: number;
 }
 
+type WirePage = components['schemas']['AnalysisRunListResponse'];
+export type AnalysisRunListItem = Omit<WirePage['analysis_runs'][number], 'warnings'> & {
+  warnings: StoredWarnings | null;
+};
+type AnalysisRunList = Omit<WirePage, 'analysis_runs'> & {
+  analysis_runs: AnalysisRunListItem[];
+};
+
+const AnalysisWarnings = z.looseObject({
+  analysis_runs: z.array(
+    z.looseObject({
+      warnings: StoredWarningsSchema.nullish().transform((warnings) => warnings ?? null),
+    })
+  ),
+});
+
 export const analysisAPI = {
   list: (params?: AnalysisRunsListParams, config: RequestConfig = {}) =>
-    apiClient.get<AnalysisRunListResponse>('/analysis-runs', {
-      ...config,
-      params: params ? { ...params } : undefined,
-      schema: AnalysisRunListResponseSchema,
-    }),
+    openapiRequest(
+      'get',
+      '/api/analysis-runs',
+      { params: { query: params } },
+      { ...config, params: undefined, schema: AnalysisWarnings }
+    ) as Promise<AnalysisRunList>,
 };

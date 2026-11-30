@@ -5,8 +5,8 @@ import { useState } from 'react';
 import { MetricSearchList } from '@/components/metric-picker';
 import { PickerList } from '@/components/picker-list';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import type { MetricListItem } from '@/lib/api/endpoints/metrics';
 import { formatUnitSymbol, metricNameWithoutUnit } from '@/lib/units';
-import type { MetricListItem } from '@/lib/validation/metrics.schema';
 import {
   type RunSummaryAggregation,
   RunSummaryAggregationSchema,

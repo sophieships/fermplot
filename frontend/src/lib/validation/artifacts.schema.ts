@@ -47,10 +47,6 @@ export const ArtifactKindNameSchema = z.enum([
   'kpi:v1',
   'markdown:v1',
 ]);
-const ArtifactStateSchema = z.enum(['active', 'archived']);
-const DataStateSchema = z.enum(['fresh', 'stale', 'unavailable']);
-const DefinitionStateSchema = z.enum(['current', 'older_version']);
-const RenderStateSchema = z.enum(['supported', 'unsupported']);
 export const KpiStatisticSchema = z.enum([
   'run_count',
   'minimum',
@@ -62,20 +58,6 @@ export const KpiStatisticSchema = z.enum([
   'below_range_count',
   'within_range_count',
   'above_range_count',
-]);
-export const DataStateReasonSchema = z.enum([
-  'run_changed',
-  'catalogue_changed',
-  'context_changed',
-  'spec_changed',
-  'method_changed',
-  'resolver_changed',
-  'plan_changed',
-  'result_changed',
-  'run_archived',
-  'experiment_archived',
-  'source_removed',
-  'citation_removed',
 ]);
 
 const TEXT_MAX = 2000;
@@ -408,13 +390,6 @@ export const KpiPayloadSchema = z
   })
   .strict();
 
-/** One diagnostic the capture recorded, as `artifact_kinds` writes it. */
-const ArtifactWarningSchema = z.object({
-  code: z.string().min(1),
-  message: z.string().min(1),
-  detail: z.record(z.string(), z.unknown()).nullish(),
-});
-
 const ResolvedCitationSchema = z
   .object({
     materialization_id: UuidSchema,
@@ -442,169 +417,11 @@ export const ArtifactPayloadSchema = z.discriminatedUnion('kind', [
   MarkdownPayloadSchema,
 ]);
 
-export const ArtifactFreshnessSchema = z.object({
-  data_state: DataStateSchema,
-  definition_state: DefinitionStateSchema,
-  render_state: RenderStateSchema,
-  reasons: z.array(DataStateReasonSchema).default([]),
-});
-
-const ArtifactKindReadSchema = z.object({
-  kind: ArtifactKindNameSchema,
-  title: z.string().min(1),
-  spec_schema_version: z.literal(1),
-  payload_schema_version: z.literal(1),
-  renderer_profile: z.string().min(1),
-  renderer_build: z.string().min(1),
-  supports_async_preparation: z.boolean(),
-  spec_schema: z.record(z.string(), z.unknown()),
-  payload_schema: z.record(z.string(), z.unknown()),
-});
-
-export const ArtifactKindsReadSchema = z.object({
-  schema_version: z.literal(1),
-  kinds: z.array(ArtifactKindReadSchema),
-});
-
 export const ArtifactAttributionSchema = z.object({
   principal_id: UuidSchema,
   principal_type: z.enum(['user', 'service']),
   actor_name: z.string(),
   credential_kind: z.enum(['session', 'api_key', 'development', 'delegated']),
-});
-
-const ArtifactVersionReadSchema = z.object({
-  id: UuidSchema,
-  artifact_id: UuidSchema,
-  kind: ArtifactKindNameSchema,
-  version_number: z.number().int().positive(),
-  title: z.string(),
-  definition_hash: DigestSchema,
-  spec: ArtifactSpecSchema,
-  author: ArtifactAttributionSchema,
-  created_at: DatetimeSchema,
-});
-
-export const ArtifactDependencyReadSchema = z.object({
-  edge_kind: z.enum([
-    'run',
-    'acquisition',
-    'data_source',
-    'experiment',
-    'response_result',
-    'materialization',
-  ]),
-  run_id: UuidSchema.nullable().default(null),
-  acquisition_id: UuidSchema.nullable().default(null),
-  data_source_id: UuidSchema.nullable().default(null),
-  source_sha256: DigestSchema.nullable().default(null),
-  experiment_id: UuidSchema.nullable().default(null),
-  response_id: UuidSchema.nullable().default(null),
-  spec_version_id: UuidSchema.nullable().default(null),
-  analysis_run_id: UuidSchema.nullable().default(null),
-  analysis_result_id: UuidSchema.nullable().default(null),
-  scientific_input_manifest_id: UuidSchema.nullable().default(null),
-  materialization_id: UuidSchema.nullable().default(null),
-  data_revision: z.number().int().nullable().default(null),
-  context_revision: z.number().int().nullable().default(null),
-  catalogue_epoch: z.number().int().nullable().default(null),
-  digest: z.string().nullable().default(null),
-});
-
-const ArtifactManifestReadSchema = z.object({
-  id: UuidSchema,
-  manifest_kind: z.enum(['series_selection:v1', 'prepared_study:v1', 'citations:v1']),
-  schema_version: z.literal(1),
-  root_sha256: DigestSchema,
-  selection: z.record(z.string(), z.unknown()),
-  catalog_fingerprint: DigestSchema.nullable(),
-  catalogue_epoch: z.number().int().nullable(),
-  discovered_series_count: z.number().int().nullable(),
-  original_point_count: z.number().int().nullable(),
-  retained_point_count: z.number().int().nullable(),
-  reduction_algorithm: z.string().nullable(),
-  reduction_version: z.number().int().nullable(),
-  dependencies: z.array(ArtifactDependencyReadSchema),
-});
-
-/**
- * `payload` stays an opaque record here and is parsed with {@link ArtifactPayloadSchema}
- * only when the renderer is asked for it: a payload the client cannot validate is the
- * `render_state=unsupported` case, which must still show its identity and provenance.
- */
-export const ArtifactMaterializationReadSchema = z.object({
-  id: UuidSchema,
-  artifact_id: UuidSchema,
-  version_id: UuidSchema,
-  payload: z.record(z.string(), z.unknown()),
-  payload_bytes: z.number().int().positive(),
-  payload_hash: DigestSchema,
-  presentation_hash: DigestSchema,
-  input_vector_hash: DigestSchema,
-  warnings: z.array(ArtifactWarningSchema),
-  renderer_profile: z.string().min(1),
-  renderer_build: z.string().min(1),
-  captured_at: DatetimeSchema,
-  created_at: DatetimeSchema,
-  input_manifest: ArtifactManifestReadSchema,
-  freshness: ArtifactFreshnessSchema,
-});
-
-const ScopeCount = z.number().int().positive().nullable();
-
-export const ArtifactScopeSchema = z.object({
-  run_count: ScopeCount,
-  metric_count: ScopeCount,
-  response_count: ScopeCount,
-  citation_count: ScopeCount,
-});
-
-export const ArtifactReadSchema = z.object({
-  id: UuidSchema,
-  kind: ArtifactKindNameSchema,
-  title: z.string(),
-  state: ArtifactStateSchema,
-  record_revision: z.number().int().positive(),
-  version_count: CountSchema,
-  head_version_id: UuidSchema.nullable(),
-  head_materialization_id: UuidSchema.nullable(),
-  creator: ArtifactAttributionSchema,
-  created_at: DatetimeSchema,
-  archived_at: DatetimeSchema.nullable(),
-  freshness: ArtifactFreshnessSchema.nullable(),
-  scope: ArtifactScopeSchema.nullable(),
-});
-
-export const ArtifactPageSchema = z.object({
-  schema_version: z.literal(1),
-  items: z.array(ArtifactReadSchema),
-  next_cursor: z.string().nullable(),
-});
-
-export const ArtifactVersionPageSchema = z.object({
-  schema_version: z.literal(1),
-  items: z.array(ArtifactVersionReadSchema),
-  next_cursor: z.string().nullable(),
-});
-
-export const ArtifactDetailSchema = z.object({
-  schema_version: z.literal(1),
-  artifact: ArtifactReadSchema,
-  head_version: ArtifactVersionReadSchema.nullable(),
-  head_materialization: ArtifactMaterializationReadSchema.nullable(),
-});
-
-export const ArtifactPreviewReadSchema = z.object({
-  schema_version: z.literal(1),
-  kind: ArtifactKindNameSchema,
-  definition_hash: DigestSchema,
-  input_vector_hash: DigestSchema,
-  payload: z.record(z.string(), z.unknown()),
-  payload_bytes: z.number().int().positive(),
-  warnings: z.array(ArtifactWarningSchema),
-  renderer_profile: z.string().min(1),
-  renderer_build: z.string().min(1),
-  captured_at: DatetimeSchema,
 });
 
 const ArtifactRequestStateSchema = z.enum([
@@ -624,44 +441,7 @@ export const TerminalArtifactRequestStateSchema = ArtifactRequestStateSchema.ext
   'cancelled',
 ]);
 
-export const ArtifactRequestReadSchema = z.object({
-  id: UuidSchema,
-  artifact_id: UuidSchema,
-  target_version_id: UuidSchema,
-  kind: ArtifactKindNameSchema,
-  state: ArtifactRequestStateSchema,
-  failure_code: z.string().nullable(),
-  attempt_count: z.number().int().min(0).max(3),
-  materialization_id: UuidSchema.nullable(),
-  control_revision: z.number().int().positive(),
-  cancel_requested_at: DatetimeSchema.nullable(),
-  created_at: DatetimeSchema,
-  finished_at: DatetimeSchema.nullable(),
-});
-
-export const ArtifactRequestPageSchema = z.object({
-  schema_version: z.literal(1),
-  items: z.array(ArtifactRequestReadSchema),
-  next_cursor: z.string().nullable(),
-});
-
-export const ArtifactReceiptSchema = z.object({
-  receipt_id: UuidSchema,
-  operation: z.string().min(1),
-  idempotency_key: z.string().min(1),
-  status_code: z.number().int(),
-  committed_at: DatetimeSchema,
-  result: z.object({
-    kind: z.enum(['artifact', 'artifact_request']),
-    id: UuidSchema,
-    record_revision: RevisionSchema,
-  }),
-});
-
 export type ArtifactKindName = z.infer<typeof ArtifactKindNameSchema>;
-export type ArtifactState = z.infer<typeof ArtifactStateSchema>;
-export type DataState = z.infer<typeof DataStateSchema>;
-export type DataStateReason = z.infer<typeof DataStateReasonSchema>;
 export type PreparationMode = 'inline' | 'async';
 export type KpiStatistic = z.infer<typeof KpiStatisticSchema>;
 export type NarrativeInline = z.infer<typeof NarrativeInlineSchema>;
@@ -673,18 +453,4 @@ export type ResponseTablePayload = z.infer<typeof ResponseTablePayloadSchema>;
 export type KpiPayload = z.infer<typeof KpiPayloadSchema>;
 export type ResolvedCitation = z.infer<typeof ResolvedCitationSchema>;
 export type ArtifactPayload = z.infer<typeof ArtifactPayloadSchema>;
-export type ArtifactFreshness = z.infer<typeof ArtifactFreshnessSchema>;
-export type ArtifactKindsRead = z.infer<typeof ArtifactKindsReadSchema>;
-export type ArtifactAttribution = z.infer<typeof ArtifactAttributionSchema>;
-export type ArtifactVersionRead = z.infer<typeof ArtifactVersionReadSchema>;
-export type ArtifactScope = z.infer<typeof ArtifactScopeSchema>;
-export type ArtifactMaterializationRead = z.infer<typeof ArtifactMaterializationReadSchema>;
-export type ArtifactRead = z.infer<typeof ArtifactReadSchema>;
-export type ArtifactPage = z.infer<typeof ArtifactPageSchema>;
-export type ArtifactVersionPage = z.infer<typeof ArtifactVersionPageSchema>;
-export type ArtifactDetail = z.infer<typeof ArtifactDetailSchema>;
-export type ArtifactPreviewRead = z.infer<typeof ArtifactPreviewReadSchema>;
 export type ArtifactRequestState = z.infer<typeof ArtifactRequestStateSchema>;
-export type ArtifactRequestRead = z.infer<typeof ArtifactRequestReadSchema>;
-export type ArtifactRequestPage = z.infer<typeof ArtifactRequestPageSchema>;
-export type ArtifactReceipt = z.infer<typeof ArtifactReceiptSchema>;

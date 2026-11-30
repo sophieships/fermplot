@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { TemplateBindingsSchema, TemplateReadSchema } from '../artifact-templates.schema';
+import { TemplateBindingsSchema } from '../artifact-templates.schema';
 import { BoardDocumentSchema, BoardItemWriteSchema } from '../boards.schema';
 
 const ARTIFACT = '11111111-1111-4111-8111-111111111111';
 const MATERIALIZATION = '33333333-3333-4333-8333-333333333333';
 const OTHER_MATERIALIZATION = '44444444-4444-4444-8444-444444444444';
-const HASH = 'a'.repeat(64);
 
 function item(overrides: Record<string, unknown> = {}) {
   return { item_key: 'comparison', artifact_id: ARTIFACT, ...overrides };
@@ -75,22 +74,6 @@ describe('board documents', () => {
 });
 
 describe('template bindings', () => {
-  it('accepts a template definition whose identities are all slots', () => {
-    const template = TemplateReadSchema.parse({
-      key: 'run-comparison:v1',
-      version: 1,
-      hash: HASH,
-      title: 'Run comparison with interpretation',
-      description: 'One chart and a narrative.',
-      mode: 'document',
-      slots: [{ name: 'run_ids', slot_type: 'run_ids', required: true, minimum: 2, maximum: 12 }],
-      items: [
-        { item_key: 'comparison', kind: 'timeseries:v1', position: 1, title: 'Chart', cites: [] },
-      ],
-    });
-    expect(template.slots.map((slot) => slot.slot_type)).toEqual(['run_ids']);
-  });
-
   it('refuses a slot the closed binding model does not declare', () => {
     const result = TemplateBindingsSchema.safeParse({
       run_ids: [ARTIFACT],

@@ -15,9 +15,9 @@ import {
   useRunAnalysisRuns,
 } from '@/features/runs/hooks/use-run-analysis';
 import { analysisRunLabel } from '@/features/runs/lib/analysis-kinds';
+import type { AnalysisRunListItem } from '@/lib/api/endpoints/analysis';
 import { countLabel } from '@/lib/count-label';
 import { formatTimestamp } from '@/lib/format-timestamp';
-import type { AnalysisWarning } from '@/lib/validation/analysis.schema';
 import type { DataRevision } from '@/lib/validation/common.schema';
 
 // Index keys: warnings carry no id and code+message can be byte-identical. The list is
@@ -26,7 +26,7 @@ function WarningDisclosure({
   warnings,
   idPrefix,
 }: {
-  warnings: readonly AnalysisWarning[];
+  warnings: NonNullable<AnalysisRunListItem['warnings']>;
   idPrefix: string;
 }): React.ReactElement {
   return (
@@ -98,7 +98,9 @@ export function AnalysisTab({
             <li key={analysisRun.id} className="space-y-1 py-3 first:pt-0 last:pb-0">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                 <span className="font-medium">{analysisRunLabel(analysisRun)}</span>
-                <Badge variant="outline">{analysisRun.status}</Badge>
+                <Badge variant="outline">
+                  {analysisRun.status === 'completed' ? 'completed' : 'Unknown status'}
+                </Badge>
                 <span className="text-muted-foreground">
                   {formatTimestamp(analysisRun.created_at)}
                 </span>

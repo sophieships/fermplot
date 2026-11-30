@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
@@ -6,6 +6,7 @@ import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { emptyRunFacets, runListItemFixture } from '@/__tests__/fixtures/run';
 import { navigation } from '@/__tests__/navigation-mock';
 import { preloadRunsTable } from '@/__tests__/runs-table-preload';
+import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { runsAPI } from '@/lib/api/endpoints/runs';
@@ -820,13 +821,7 @@ describe('RunsView metric columns across an external navigation', () => {
 });
 
 describe('RunsView taking a metric column away', () => {
-  const TITER = {
-    code: 'titer',
-    display_name: 'Titer',
-    is_active: true,
-    default_unit_id: null,
-    measurement_category: 'offline_assay',
-  };
+  const TITER = metricFixture('titer', 'Titer', { measurement_category: 'offline_assay' });
 
   function stubStorage(initial: [string, string][] = []) {
     const store = new Map<string, string>(initial);
@@ -848,9 +843,20 @@ describe('RunsView taking a metric column away', () => {
     vi.mocked(metricsAPI.list).mockResolvedValue({
       metrics: [TITER],
       total: 1,
-      limit: 200,
-      offset: 0,
-    } as never);
+    });
+  });
+
+  it('puts a metric with an unfamiliar category under Other in Add column', async () => {
+    vi.mocked(metricsAPI.list).mockResolvedValue({
+      metrics: [{ ...TITER, measurement_category: 'sensor' as typeof TITER.measurement_category }],
+      total: 1,
+    });
+    renderWithProviders(<RunsView />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Add column' }));
+
+    const group = await screen.findByText('Other', { exact: true });
+    expect(within(group.parentElement!).getByRole('option', { name: /^Titer/ })).toBeVisible();
   });
 
   it('unticks a column in the picker and drops it from the URL', async () => {
@@ -873,11 +879,8 @@ describe('RunsView taking a metric column away', () => {
   });
 
   it('searches the server for a column metric that is on no first page', async () => {
-    vi.mocked(metricsAPI.list).mockImplementation(
-      async (params) =>
-        (params?.search === 'tit'
-          ? { metrics: [TITER], total: 1 }
-          : { metrics: [], total: 201 }) as never
+    vi.mocked(metricsAPI.list).mockImplementation(async (params) =>
+      params?.search === 'tit' ? { metrics: [TITER], total: 1 } : { metrics: [], total: 201 }
     );
 
     renderWithProviders(<RunsView />);

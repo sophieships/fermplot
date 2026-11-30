@@ -7,9 +7,9 @@ import { type PickerItem, PickerList } from '@/components/picker-list';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { METRIC_PAGE_SIZE, useMetricPage } from '@/hooks/use-metric-search';
+import type { MetricListItem } from '@/lib/api/endpoints/metrics';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { cn } from '@/lib/utils';
-import type { MetricListItem } from '@/lib/validation/metrics.schema';
 
 interface MetricSearchListProps {
   /** Item ids must be the metric ids. */

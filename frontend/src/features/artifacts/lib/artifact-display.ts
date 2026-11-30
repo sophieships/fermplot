@@ -1,12 +1,7 @@
+import type { ArtifactFreshness, ArtifactScope, DataState } from '@/lib/api/endpoints/artifacts';
 import { countLabel } from '@/lib/count-label';
-import { CAUTION, type StatusMeta } from '@/lib/status';
-import type {
-  ArtifactFreshness,
-  ArtifactKindName,
-  ArtifactScope,
-  DataState,
-  DataStateReason,
-} from '@/lib/validation/artifacts.schema';
+import { CAUTION, NEUTRAL, type StatusMeta } from '@/lib/status';
+import type { ArtifactKindName } from '@/lib/validation/artifacts.schema';
 
 export const KIND_LABELS: Record<ArtifactKindName, string> = {
   'timeseries:v1': 'Time series',
@@ -25,7 +20,7 @@ export const OLDER_DEFINITION_LABEL = 'Shows an older version';
 export const UNSUPPORTED_LABEL = 'Cannot display';
 export const NOT_PREPARED_LABEL = 'No results yet';
 
-export const DATA_STATE_REASON_LABELS: Record<DataStateReason, string> = {
+export const DATA_STATE_REASON_LABELS: Record<ArtifactFreshness['reasons'][number], string> = {
   run_changed: 'a consumed run changed',
   catalogue_changed: 'the unit catalog changed',
   context_changed: 'the experiment context changed',
@@ -49,7 +44,13 @@ const BLOCKED: StatusMeta = {
 
 export function freshnessReasons(freshness: ArtifactFreshness): string {
   if (freshness.reasons.length === 0) return '';
-  return freshness.reasons.map((reason) => DATA_STATE_REASON_LABELS[reason]).join(', ');
+  return freshness.reasons
+    .map((reason) =>
+      Object.hasOwn(DATA_STATE_REASON_LABELS, reason)
+        ? DATA_STATE_REASON_LABELS[reason]
+        : 'An input changed'
+    )
+    .join(', ');
 }
 
 /**
@@ -65,15 +66,29 @@ export function freshnessBadges(
     problems.push({ meta: BLOCKED, label: UNSUPPORTED_LABEL, detail: UNSUPPORTED_LABEL });
   }
   if (freshness.data_state !== 'fresh') {
-    const label = DATA_STATE_LABELS[freshness.data_state];
+    const label = Object.hasOwn(DATA_STATE_LABELS, freshness.data_state)
+      ? DATA_STATE_LABELS[freshness.data_state]
+      : 'Data status unknown';
     problems.push({
-      meta: freshness.data_state === 'stale' ? CAUTION : BLOCKED,
+      meta:
+        freshness.data_state === 'stale'
+          ? CAUTION
+          : freshness.data_state === 'unavailable'
+            ? BLOCKED
+            : NEUTRAL,
       label,
       detail: reasons ? `${label}: ${reasons}` : label,
     });
   }
   if (freshness.definition_state === 'older_version') {
     problems.push({ meta: CAUTION, label: OLDER_DEFINITION_LABEL, detail: OLDER_DEFINITION_LABEL });
+  }
+  if (
+    (freshness.render_state !== 'supported' && freshness.render_state !== 'unsupported') ||
+    (freshness.definition_state !== 'current' && freshness.definition_state !== 'older_version')
+  ) {
+    const label = 'Evidence status unknown';
+    problems.push({ meta: NEUTRAL, label, detail: label });
   }
   const [first] = problems;
   if (!first) return [];

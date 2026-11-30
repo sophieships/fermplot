@@ -1,4 +1,6 @@
-export const logResponse = {
+import type { ResponseEffects } from '@/lib/api/endpoints/study-results';
+
+export const logResponse: ResponseEffects = {
   response_id: '00000000-0000-0000-0000-000000000002',
   label: 'Titer (log)',
   scale: 'log',

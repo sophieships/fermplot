@@ -4,7 +4,10 @@ import { useCallback, useMemo, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { resultsEvidenceDraft } from '@/features/artifacts/lib/save-evidence';
+import {
+  canSaveResultsSelection,
+  resultsEvidenceDraft,
+} from '@/features/artifacts/lib/save-evidence';
 import { SaveEvidenceDialog } from '@/features/boards/components/save-evidence-dialog';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { experimentEtag } from '@/lib/api/entity-tag';
@@ -297,7 +300,7 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
                 onChange={update}
               />
               <SaveEvidenceDialog
-                disabled={matrix.isFetching}
+                disabled={matrix.isFetching || !canSaveResultsSelection(study)}
                 build={() =>
                   resultsEvidenceDraft({
                     experimentId: experiment.id,
@@ -306,6 +309,12 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
                   })
                 }
               />
+              {!canSaveResultsSelection(study) && (
+                <p className="text-muted-foreground text-sm">
+                  This table uses a setting this version of the page cannot save. Reload the page to
+                  save it as an artifact.
+                </p>
+              )}
               {canRecompute && (
                 <section
                   aria-label="Recompute selection"

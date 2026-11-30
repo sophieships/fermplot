@@ -1,16 +1,18 @@
 'use client';
 
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import type {
+  ArtifactPage,
+  ArtifactRequestPage,
+  ArtifactRequestRead,
+  ArtifactState,
+  DataState,
+} from '@/lib/api/endpoints/artifacts';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { isAccessRefusal } from '@/lib/api/errors';
 import {
   type ArtifactKindName,
-  type ArtifactPage,
-  type ArtifactRequestPage,
-  type ArtifactRequestRead,
   type ArtifactRequestState,
-  type ArtifactState,
-  type DataState,
   OpenArtifactRequestStateSchema,
 } from '@/lib/validation/artifacts.schema';
 import { useCurrentUser } from '@/providers/auth-provider';

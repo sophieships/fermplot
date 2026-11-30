@@ -176,7 +176,6 @@ export type PlannedUnit = components['schemas']['PlannedUnitRead'];
 export type Condition = components['schemas']['ConditionRead'];
 export type FactorPage = components['schemas']['FactorListResponse'];
 export type PlannedUnitPage = components['schemas']['UnitListResponse'];
-export type ConditionPage = components['schemas']['ConditionListResponse'];
 export type DesignCatalogUnit = Pick<
   components['schemas']['UnitResponse'],
   'id' | 'name' | 'symbol' | 'unit_type' | 'base_unit_id'

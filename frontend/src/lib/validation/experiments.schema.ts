@@ -31,37 +31,6 @@ export const ExperimentLifecycleTimestampsSchema = z.looseObject({
 export const ExperimentListTimestampsSchema = z.looseObject({
   experiments: z.array(ExperimentLifecycleTimestampsSchema),
 });
-export const ExperimentReceiptSchema = z.object({
-  receipt_id: UuidSchema,
-  operation: z.enum([
-    'experiment.create',
-    'experiment.update',
-    'experiment.factors.edit',
-    'experiment.units.edit',
-    'experiment.conditions.edit',
-    'experiment.runs.bind',
-    'experiment.runs.unassign',
-    'experiment.start',
-    'experiment.complete',
-    'experiment.reopen',
-    'experiment.archive',
-    'experiment.restore',
-    'experiment.classify_legacy',
-    'experiment.references.add',
-    'experiment.references.remove',
-    'experiment.duplicate',
-    'experiment.responses.write',
-  ]),
-  idempotency_key: z.string(),
-  status_code: z.number().int(),
-  committed_at: z.string(),
-  result: z.object({
-    kind: z.literal('experiment'),
-    id: UuidSchema,
-    record_revision: RevisionSchema,
-    context_revision: RevisionSchema,
-  }),
-});
 const OptionalText = (max: number) =>
   z
     .string()
@@ -84,7 +53,6 @@ export type Experiment = components['schemas']['ExperimentRead'];
 export type ExperimentDetail = components['schemas']['ExperimentDetail'];
 export type ExperimentCreate = z.infer<typeof ExperimentCreateSchema>;
 export type ExperimentStatusFilter = z.infer<typeof ExperimentStatusFilterSchema>;
-export type ExperimentListResponse = components['schemas']['ExperimentListResponse'];
 
 export type ExperimentReceipt = components['schemas']['CommandReceiptRead'];
 

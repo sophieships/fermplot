@@ -10,6 +10,7 @@ import type {
   CompletionScalarPin,
   CompletionSnapshotDetail,
 } from '@/lib/validation/experiment-actions.schema';
+import { PreparedStudySchema } from '@/lib/validation/prepared-study.schema';
 import { ExperimentCompletions } from '../components/experiment-completions';
 import { ids, run, study } from './study-results-fixtures';
 
@@ -103,7 +104,7 @@ function prepared(pins: CompletionScalarPin[] = [pin()], total = pins.length) {
       availability: 'prepared',
       acknowledge_incomplete: true,
       incomplete_reasons: ['unexecuted_units', 'non_value_response'],
-      matrix: study({ rows: [run()] }),
+      matrix: PreparedStudySchema.parse(study({ rows: [run()] })),
     },
     { pins, total, limit: 50, offset: 0 }
   );

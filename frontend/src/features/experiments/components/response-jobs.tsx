@@ -4,13 +4,13 @@ import { useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
+import { type ResponseJob, type ResponseJobState } from '@/lib/api/endpoints/experiment-responses';
 import { jobFailureText } from '@/lib/results-display';
 import { processStatusMeta } from '@/lib/status';
-import type { ResponseJob, ResponseJobState } from '@/lib/validation/experiment-responses.schema';
-import { JOB_PAGE_SIZE } from '@/lib/validation/experiment-responses.schema';
 import type { PreparedResponse } from '@/lib/validation/prepared-study.schema';
 import {
   isJobActive,
+  JOB_PAGE_SIZE,
   useResponseJob,
   type useResponseJobCommand,
   useResponseJobs,

@@ -1,11 +1,10 @@
+import type { BoardDetail, BoardItemRead } from '@/lib/api/endpoints/boards';
 import type { ArtifactKindName, ResolvedCitation } from '@/lib/validation/artifacts.schema';
 import {
   BOARD_ITEM_LIMIT,
   type BoardCitationWrite,
-  type BoardDetail,
   type BoardDocument,
   type BoardItemBinding,
-  type BoardItemRead,
   type BoardMode,
 } from '@/lib/validation/boards.schema';
 

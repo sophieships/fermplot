@@ -19,6 +19,7 @@ import type {
   RunDataVariable,
   RunEventSummary,
 } from '@/lib/api/endpoints/runs';
+import type { SampleRead } from '@/lib/api/endpoints/samples';
 import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
 import { countLabel } from '@/lib/count-label';
 import {
@@ -28,7 +29,6 @@ import {
 } from '@/lib/series-identity';
 import { formatUnitSymbol, metricNameWithoutUnit } from '@/lib/units';
 import type { AxisId, PlotLayout } from '@/lib/validation/plot-layout.schema';
-import type { SampleRead } from '@/lib/validation/samples.schema';
 
 const RunTimeSeriesChart = dynamic(
   () =>

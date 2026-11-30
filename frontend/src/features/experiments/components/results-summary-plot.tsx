@@ -6,14 +6,14 @@ import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import { useMemo } from 'react';
 import { EChart } from '@/components/charts/echart';
-import { useChartTheme } from '@/lib/chart-theme';
-import { countLabel, pluralize } from '@/lib/count-label';
-import { blockLabel } from '@/lib/results-display';
 import type {
   ResponseSummary,
   SummaryOptions,
   SummaryRunContext,
-} from '@/lib/validation/study-summary.schema';
+} from '@/lib/api/endpoints/study-results';
+import { useChartTheme } from '@/lib/chart-theme';
+import { countLabel, pluralize } from '@/lib/count-label';
+import { blockLabel } from '@/lib/results-display';
 import type { FactorUnitLabels } from '../lib/factor-unit-label';
 import {
   conditionIdentity,

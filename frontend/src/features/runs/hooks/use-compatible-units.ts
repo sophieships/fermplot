@@ -3,7 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { metricQuery } from '@/hooks/use-metric-search';
-import type { UnitSummary } from '@/lib/validation/units.schema';
+import type { UnitSummary } from '@/lib/api/endpoints/units';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useUnitList } from './use-unit-symbols';
 

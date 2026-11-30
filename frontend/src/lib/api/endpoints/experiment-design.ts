@@ -1,4 +1,3 @@
-import type { z } from 'zod';
 import {
   type ConditionBatch,
   type ConditionKind,
@@ -31,21 +30,6 @@ export function requireVersionedPage<T>(
     throw new ValidationError(message, null);
   }
   return { data: response.data, etag: response.etag };
-}
-
-export async function readVersionedPage<T>(
-  id: string,
-  resource: 'responses',
-  schema: z.ZodSchema<T>,
-  config: RequestConfig
-): Promise<VersionedDesign<T>> {
-  const response = await openapiConditional(
-    `/api/experiments/{experiment_id}/${resource}`,
-    { params: { path: { experiment_id: id } } },
-    { ...config, schema }
-  );
-  // The transport applies the caller's schema before returning the page.
-  return requireVersionedPage(id, response as ConditionalGetResult<T>);
 }
 
 type SaveArgs = [

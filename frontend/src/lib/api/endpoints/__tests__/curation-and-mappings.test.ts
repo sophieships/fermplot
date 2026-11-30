@@ -1,9 +1,13 @@
 // @vitest-environment happy-dom
+
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { jsonResponse } from '@/__tests__/json-response';
+import { metricMapping } from '@/features/runs/__tests__/test-utils';
 import { ValidationError } from '../../errors';
+import type { components } from '../../generated/openapi';
 import { curationAPI } from '../curation';
-import { metricMappingsAPI } from '../metric-mappings';
+import { type MetricMapping, metricMappingsAPI } from '../metric-mappings';
+import { curationMutationFixture } from './curation-fixtures';
 
 global.fetch = vi.fn();
 
@@ -21,74 +25,21 @@ const point = {
   column_name: 'OD 600 (AU)',
   row_index: 3,
 };
-const actionId = 'dddddddd-dddd-dddd-dddd-dddddddddddd';
 
-const actionResponse = {
-  id: actionId,
-  action_type: 'mark_suspect',
-  status: 'applied',
-  replay_outcomes: [],
-  actor: 'curator',
-  reason: 'Review point',
-  note: null,
-  affected_count: 1,
-  selection_query: null,
-  before_state: { measurements: [] },
-  after_state: { measurements: [] },
-  audit_target_metadata: { run_ids: [runId] },
-  reversed_action_id: null,
-  reversed_by_action_id: null,
-  created_at: '2026-05-10T00:00:00Z',
-  updated_at: '2026-05-10T00:00:00Z',
+const actionResponse = curationMutationFixture(runId, {
   run_data_revisions: [{ run_id: runId, data_revision: '1' }],
-};
+});
 
 const mappingResponse = {
-  id: mappingId,
-  data_source_id: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',
-  run_id: runId,
-  original_column: 'OD 600 (AU)',
-  current_metric: {
-    id: 'ffffffff-ffff-ffff-ffff-ffffffffffff',
-    code: 'od_600',
-    display_name: 'OD 600',
-    version: 1,
-    is_reviewed: true,
-  },
-  unit: {
-    id: '11111111-1111-1111-1111-111111111111',
-    symbol: 'AU',
-    name: 'absorbance unit',
-    unit_type: 'signal',
-  },
-  unit_resolution: 'resolved',
-  unit_symbol_raw: 'AU',
-  resolution_method: 'auto_created',
-  confidence: 0,
-  candidates: [],
-  is_confirmed: false,
-  source_profile: null,
-  data_source: {
-    id: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',
-    run_id: runId,
-    source_type: 'csv_upload',
-    source_name: 'run.csv',
-    uploaded_file_id: null,
-    uploaded_filename: null,
-    checksum: null,
-    ingested_at: null,
-  },
+  ...metricMapping,
+  data_source: { ...metricMapping.data_source, source_name: 'run.csv' },
   source_data_context: {
-    raw_count: 2,
-    unit_raw_values: ['AU'],
+    ...metricMapping.source_data_context,
     time_hours_min: 0,
     time_hours_max: 1,
     value_numeric_min: 0.1,
     value_numeric_max: 0.5,
-    sample_values: [],
   },
-  created_at: '2026-05-10T00:00:00Z',
-  updated_at: '2026-05-10T00:00:00Z',
 };
 
 describe('curation and metric mapping API clients', () => {
@@ -117,7 +68,26 @@ describe('curation and metric mapping API clients', () => {
       'ui-curation-key'
     );
     expect(result.action_type).toBe('mark_suspect');
-    expect(result.run_data_revisions).toEqual([{ run_id: runId, data_revision: '1' }]);
+    expect(result.run_data_revisions).toEqual([
+      { run_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', data_revision: '1' },
+    ]);
+  });
+
+  it('rejects a noncanonical curation revision', async () => {
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse(
+        curationMutationFixture(runId, {
+          run_data_revisions: [{ run_id: runId, data_revision: '9223372036854775808' }],
+        })
+      )
+    );
+
+    await expect(
+      curationAPI.markSuspect({ points: [point], reason: 'Review point' }, 'ui-curation-key')
+    ).rejects.toMatchObject({
+      name: 'ValidationError',
+      errors: { issues: [{ path: ['run_data_revisions', 0, 'data_revision'] }] },
+    });
   });
 
   it("reads a run's stored points for curation selection", async () => {
@@ -129,6 +99,10 @@ describe('curation and metric mapping API clients', () => {
           {
             ...point,
             run_id: runId,
+            measurement_type_version: null,
+            unit_resolution: 'resolved',
+            ts_utc: null,
+            validation_flags: null,
             measurement_type_id: mappingResponse.current_metric.id,
             variable_name: 'od_600',
             unit: 'AU',
@@ -139,7 +113,7 @@ describe('curation and metric mapping API clients', () => {
             curated_quality: 'suspect',
           },
         ],
-      })
+      } satisfies components['schemas']['StoredPointsResponse'])
     );
 
     const result = await curationAPI.listMetricMeasurements(runId, {
@@ -202,7 +176,7 @@ describe('curation and metric mapping API clients', () => {
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
-  it('loads and confirms metric mappings with response schemas', async () => {
+  it('loads and confirms metric mappings', async () => {
     mockFetch
       .mockResolvedValueOnce(
         jsonResponse({
@@ -251,24 +225,26 @@ describe('curation and metric mapping API clients', () => {
     expect(result.mappings[0].source_data_context.raw_count).toBeNull();
   });
 
-  it.each(['resolved', 'absent', 'absent_default', 'explicit_unresolved'])(
-    'retains unit resolution %s and the reported symbol',
-    async (unitResolution) => {
-      mockFetch.mockResolvedValueOnce(
-        jsonResponse({
-          ...mappingResponse,
-          unit_resolution: unitResolution,
-          unit_symbol_raw: 'source symbol',
-        })
-      );
+  it('sends a keyed PATCH when clearing a mapping unit', async () => {
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse({
+        ...mappingResponse,
+        unit: null,
+        unit_resolution: 'explicit_unresolved',
+        unit_symbol_raw: 'source symbol',
+      } satisfies MetricMapping)
+    );
 
-      const result = await metricMappingsAPI.update(
-        mappingId,
-        { clear_unit: true },
-        'ui-update-key'
-      );
-      expect(result.unit_resolution).toBe(unitResolution);
-      expect(result.unit_symbol_raw).toBe('source symbol');
-    }
-  );
+    const result = await metricMappingsAPI.update(mappingId, { clear_unit: true }, 'ui-update-key');
+
+    expect(mockFetch).toHaveBeenCalledWith(
+      'http://localhost:3100/api/metric-mappings/bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+      expect.objectContaining({ method: 'PATCH', body: '{"clear_unit":true}' })
+    );
+    expect(new Headers(mockFetch.mock.lastCall![1].headers).get('Idempotency-Key')).toBe(
+      'ui-update-key'
+    );
+    expect(result.unit_resolution).toBe('explicit_unresolved');
+    expect(result.unit_symbol_raw).toBe('source symbol');
+  });
 });

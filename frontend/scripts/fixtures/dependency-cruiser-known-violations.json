@@ -91,15 +91,6 @@
   },
   {
     "type": "dependency",
-    "from": "src/features/auth/__tests__/demo-entry.test.tsx",
-    "to": "src/features/artifacts/__tests__/artifact-test-fixtures.ts",
-    "rule": {
-      "severity": "error",
-      "name": "no-cross-feature-internals"
-    }
-  },
-  {
-    "type": "dependency",
     "from": "src/features/auth/components/demo-entry.tsx",
     "to": "src/features/experiments/lib/experiment-utils.ts",
     "rule": {
@@ -118,6 +109,15 @@
   },
   {
     "type": "dependency",
+    "from": "src/features/boards/__tests__/board-add-item.test.tsx",
+    "to": "src/features/runs/__tests__/test-utils.tsx",
+    "rule": {
+      "severity": "error",
+      "name": "no-cross-feature-internals"
+    }
+  },
+  {
+    "type": "dependency",
     "from": "src/features/boards/__tests__/board-citations.test.tsx",
     "to": "src/features/runs/__tests__/test-utils.tsx",
     "rule": {
@@ -128,25 +128,7 @@
   {
     "type": "dependency",
     "from": "src/features/boards/__tests__/board-editor.test.tsx",
-    "to": "src/features/artifacts/__tests__/artifact-test-fixtures.ts",
-    "rule": {
-      "severity": "error",
-      "name": "no-cross-feature-internals"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/features/boards/__tests__/board-editor.test.tsx",
     "to": "src/features/runs/__tests__/test-utils.tsx",
-    "rule": {
-      "severity": "error",
-      "name": "no-cross-feature-internals"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/features/boards/__tests__/board-layout.test.tsx",
-    "to": "src/features/artifacts/__tests__/artifact-test-fixtures.ts",
     "rule": {
       "severity": "error",
       "name": "no-cross-feature-internals"
@@ -164,25 +146,7 @@
   {
     "type": "dependency",
     "from": "src/features/boards/__tests__/board-placement.test.tsx",
-    "to": "src/features/artifacts/__tests__/artifact-test-fixtures.ts",
-    "rule": {
-      "severity": "error",
-      "name": "no-cross-feature-internals"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/features/boards/__tests__/board-placement.test.tsx",
     "to": "src/features/runs/__tests__/test-utils.tsx",
-    "rule": {
-      "severity": "error",
-      "name": "no-cross-feature-internals"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/features/boards/__tests__/board-test-fixtures.ts",
-    "to": "src/features/artifacts/__tests__/artifact-test-fixtures.ts",
     "rule": {
       "severity": "error",
       "name": "no-cross-feature-internals"
@@ -200,6 +164,15 @@
   {
     "type": "dependency",
     "from": "src/features/boards/__tests__/boards-view.test.tsx",
+    "to": "src/features/runs/__tests__/test-utils.tsx",
+    "rule": {
+      "severity": "error",
+      "name": "no-cross-feature-internals"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/features/boards/__tests__/publication-freshness.test.tsx",
     "to": "src/features/runs/__tests__/test-utils.tsx",
     "rule": {
       "severity": "error",
@@ -453,15 +426,6 @@
     "type": "dependency",
     "from": "src/features/comparison/__tests__/entry-points.test.tsx",
     "to": "src/features/runs/runs-view.tsx",
-    "rule": {
-      "severity": "error",
-      "name": "no-cross-feature-internals"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/features/comparison/__tests__/save-evidence-dialog.test.tsx",
-    "to": "src/features/artifacts/__tests__/artifact-test-fixtures.ts",
     "rule": {
       "severity": "error",
       "name": "no-cross-feature-internals"
@@ -937,6 +901,15 @@
   },
   {
     "type": "dependency",
+    "from": "src/features/experiments/__tests__/response-rate-authoring.test.tsx",
+    "to": "src/features/runs/__tests__/test-utils.tsx",
+    "rule": {
+      "severity": "error",
+      "name": "no-cross-feature-internals"
+    }
+  },
+  {
+    "type": "dependency",
     "from": "src/features/experiments/__tests__/study-results-effects.test.tsx",
     "to": "src/features/runs/__tests__/test-utils.tsx",
     "rule": {
@@ -947,6 +920,15 @@
   {
     "type": "dependency",
     "from": "src/features/experiments/__tests__/study-results-matrix.test.tsx",
+    "to": "src/features/runs/__tests__/test-utils.tsx",
+    "rule": {
+      "severity": "error",
+      "name": "no-cross-feature-internals"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/features/experiments/__tests__/study-results-save-evidence.test.tsx",
     "to": "src/features/runs/__tests__/test-utils.tsx",
     "rule": {
       "severity": "error",
@@ -1029,24 +1011,6 @@
     "type": "dependency",
     "from": "src/features/reports/__tests__/frozen-edition.test.tsx",
     "to": "src/features/runs/__tests__/test-utils.tsx",
-    "rule": {
-      "severity": "error",
-      "name": "no-cross-feature-internals"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/features/reports/__tests__/publication-dialog.test.tsx",
-    "to": "src/features/artifacts/__tests__/artifact-test-fixtures.ts",
-    "rule": {
-      "severity": "error",
-      "name": "no-cross-feature-internals"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/features/reports/__tests__/publication-dialog.test.tsx",
-    "to": "src/features/boards/__tests__/board-test-fixtures.ts",
     "rule": {
       "severity": "error",
       "name": "no-cross-feature-internals"

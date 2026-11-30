@@ -1,9 +1,9 @@
 'use client';
 
 import { type CommandRefusal, useReceiptCommand } from '@/hooks/use-receipt-command';
+import type { ReportPublicationReceipt } from '@/lib/api/endpoints/reports';
 import { isAPIError, isUnsentRequest } from '@/lib/api/errors';
 import { reportKeys } from '@/lib/report-query-keys';
-import type { ReportPublicationReceipt } from '@/lib/validation/reports.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { reportRefusal, reportRefusalCode } from '../lib/report-refusals';
 

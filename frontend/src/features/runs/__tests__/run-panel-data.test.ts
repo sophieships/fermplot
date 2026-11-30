@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { runPhaseFixture as phase } from '@/__tests__/fixtures/run';
+import { makeSample, runPhaseFixture as phase } from '@/__tests__/fixtures/run';
 import { metricPanelLogOmissions } from '@/components/charts/metric-panel-option';
 import type { RunAssayResult, RunDataResponse, RunDataVariable } from '@/lib/api/endpoints/runs';
 import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
@@ -11,7 +11,6 @@ import {
   fixtureOrigin,
   fixtureRunReadFields,
 } from '@/lib/validation/__tests__/series-fixtures';
-import type { SampleRead } from '@/lib/validation/samples.schema';
 import {
   buildRunMetricPanels,
   formatHourRange,
@@ -143,7 +142,7 @@ describe('variableChartSeries', () => {
 });
 
 describe('assaySeriesForSnapshot', () => {
-  const sample = { id: 's1', sample_time_hours: 6 } as SampleRead;
+  const sample = makeSample({ id: 's1', sample_time_hours: 6 });
   function result(overrides: Partial<RunAssayResult> = {}): RunAssayResult {
     const descriptor = fixtureDescriptor('run-1', { unit_symbol: 'g/L' });
     descriptor.acquisition.source_kind = 'assay';
@@ -421,10 +420,15 @@ describe('manual assay entries (#1265)', () => {
     '223e4567-e89b-42d3-a456-426614174003',
   ];
   const samples = [
-    { id: 's24', sample_code: 'S-24', sample_name: null, sample_time_hours: 24 },
-    { id: 's12', sample_code: 'S-12', sample_name: 'Feed check', sample_time_hours: 12 },
-    { id: 's36', sample_code: 'S-36', sample_name: null, sample_time_hours: 36 },
-  ] as SampleRead[];
+    makeSample({ id: 's24', sample_code: 'S-24', sample_time_hours: 24 }),
+    makeSample({
+      id: 's12',
+      sample_code: 'S-12',
+      sample_name: 'Feed check',
+      sample_time_hours: 12,
+    }),
+    makeSample({ id: 's36', sample_code: 'S-36', sample_time_hours: 36 }),
+  ];
 
   function manualEntry(
     index: number,

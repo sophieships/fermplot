@@ -2,12 +2,12 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { artifactRead, freshness, ids, page } from '@/__tests__/fixtures/artifact-test-fixtures';
 import { chooseOption } from '@/__tests__/select-option';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { APIError } from '@/lib/api/errors';
 import ArtifactsView from '../artifacts-view';
-import { artifactRead, freshness, ids, page } from './artifact-test-fixtures';
 
 vi.mock(
   '@/lib/api/endpoints/artifacts',
@@ -95,6 +95,25 @@ describe('artifacts list', () => {
         'This page cursor belongs to a different search. Start the listing again.'
       )
     ).toBeInTheDocument();
+  });
+
+  it('shows neutral labels for unfamiliar artifact state, kind and freshness', async () => {
+    const artifactFreshness = freshness();
+    Reflect.set(artifactFreshness, 'data_state', '__proto__');
+    Reflect.set(artifactFreshness, 'reasons', ['constructor']);
+    const artifact = artifactRead({ freshness: artifactFreshness });
+    Reflect.set(artifact, 'state', 'paused');
+    Reflect.set(artifact, 'kind', '__proto__');
+    list.mockResolvedValue(page([artifact]));
+
+    renderWithProviders(<ArtifactsView />);
+
+    const row = await screen.findByRole('row', { name: /Synthetic titer/ });
+    expect(row).toHaveTextContent('Unknown artifact kind');
+    expect(row).toHaveTextContent('Unknown status');
+    expect(within(row).getByTitle('Data status unknown: An input changed')).toHaveTextContent(
+      'Data status unknown'
+    );
   });
 
   it('shows one status, the most severe, and lists every problem in its title', async () => {
