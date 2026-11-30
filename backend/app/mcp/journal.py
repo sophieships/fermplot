@@ -22,9 +22,7 @@ class DraftKeyReused(Exception):
 
 def command_identity(operation: str, arguments: dict[str, Any]) -> str:
     """Return the canonical JSON that identifies one draft command: its operation and body."""
-    return canonical_bytes(
-        {"operation": operation, "arguments": arguments}, ASCII_SPACED
-    ).decode()
+    return canonical_bytes({"operation": operation, "arguments": arguments}, ASCII_SPACED).decode()
 
 
 @dataclass

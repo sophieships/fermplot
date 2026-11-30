@@ -14,26 +14,60 @@ from tests.contract_conformance._harness import (
     authorized_headers,
     cases,
     check_case,
+    operation_key,
     operations,
     registered,
     schema,
-    operation_key,
     settings,
 )
-
 from tests.contract_conformance._runs_cases import PINS as RESPONSE_PINS
 from tests.contract_conformance._runs_invalid_cases import PINS as INVALID_BODY_PINS
+from tests.contract_conformance._runs_nul_cases import PINS as NUL_PINS
 
-PINS = sorted([
-    *RESPONSE_PINS, *INVALID_BODY_PINS,
-    {'id': 'runs-75', 'method': 'GET', 'path': '/api/runs/facets', 'query': [['scale_l_min', 1], ['scale_l_max', 0]], 'body': None, 'status': 422, 'response': {'detail': {'code': 'invalid_run_filter', 'message': 'scale_l_min must be less than or equal to scale_l_max'}}, 'missing': False},
-    {'id': 'runs-77', 'method': 'PUT', 'path': '/api/runs/{run_id}/phases/{phase_id}', 'query': [], 'body': {'metadata': {'\x00': None}}, 'location': ['body', 'metadata', '\x00'], 'missing': False},
-], key=lambda pin: int(pin["id"].split("-")[1]))
+PINS = sorted(
+    [
+        *RESPONSE_PINS,
+        *NUL_PINS,
+        *INVALID_BODY_PINS,
+        {
+            "id": "runs-75",
+            "method": "GET",
+            "path": "/api/runs/facets",
+            "query": [["scale_l_min", 1], ["scale_l_max", 0]],
+            "body": None,
+            "status": 422,
+            "response": {
+                "detail": {
+                    "code": "invalid_run_filter",
+                    "message": "scale_l_min must be less than or equal to scale_l_max",
+                }
+            },
+            "missing": False,
+        },
+        {
+            "id": "runs-77",
+            "method": "PUT",
+            "path": "/api/runs/{run_id}/phases/{phase_id}",
+            "query": [],
+            "body": {"metadata": {"\x00": None}},
+            "location": ["body", "metadata", "\x00"],
+            "missing": False,
+        },
+    ],
+    key=lambda pin: int(pin["id"].split("-")[1]),
+)
 
 pytestmark = pytest.mark.integration
 OPERATIONS = operations(tag="runs")
 VALIDATION_PINS = {
-    "runs-08", "runs-26", "runs-37", "runs-41", "runs-50", "runs-67", "runs-70", "runs-79",
+    "runs-08",
+    "runs-26",
+    "runs-37",
+    "runs-41",
+    "runs-50",
+    "runs-67",
+    "runs-70",
+    "runs-79",
     *(pin["id"] for pin in PINS if "location" in pin),
     *(pin["id"] for pin in INVALID_BODY_PINS),
 }
@@ -43,7 +77,9 @@ VALIDATION_PINS = {
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
 def test_runs(operation, series_study, authed_client, ids, principal_factory):
     actor = principal_factory(
-        "admin", id=WORKSPACE_ADMIN_USER_ID, principal_type="user",
+        "admin",
+        id=WORKSPACE_ADMIN_USER_ID,
+        principal_type="user",
         workspace_id=DEVELOPMENT_SANDBOX_ID,
     )
     client = authed_client(series_study, actor)
@@ -61,22 +97,38 @@ def test_runs(operation, series_study, authed_client, ids, principal_factory):
     acquisition_ids = set()
     if operation.path == "/api/runs/{run_id}/acquisitions":
         with Session(series_study.engine) as db:
-            acquisition_ids = {str(row.id) for row in db.query(Acquisition).filter(
-                Acquisition.run_id == series_study.run_ids[0],
-            )}
+            acquisition_ids = {
+                str(row.id)
+                for row in db.query(Acquisition).filter(
+                    Acquisition.run_id == series_study.run_ids[0],
+                )
+            }
     known = _known(identifiers, acquisition_ids)
 
     def not_found(case, response):
-        return any(_matches_pin(pin, case, response, identifiers["run_id"][1], identifiers["run_id"][0],
-                                acquisition_ids) for pin in PINS if pin.get("status") == 404)
+        return any(
+            _matches_pin(
+                pin,
+                case,
+                response,
+                identifiers["run_id"][1],
+                identifiers["run_id"][0],
+                acquisition_ids,
+            )
+            for pin in PINS
+            if pin.get("status") == 404
+        )
 
     def prepare(case, client):
         case.headers = {**(case.headers or {}), "Idempotency-Key": str(uuid4())}
         if case.method == "DELETE":
             with Session(series_study.engine) as db:
                 target = Run(
-                    id=uuid4(), workspace_id=DEVELOPMENT_SANDBOX_ID,
-                    name="Disposable conformance run", status="completed", timezone="UTC",
+                    id=uuid4(),
+                    workspace_id=DEVELOPMENT_SANDBOX_ID,
+                    name="Disposable conformance run",
+                    status="completed",
+                    timezone="UTC",
                 )
                 db.add(target)
                 db.commit()
@@ -96,15 +148,15 @@ def test_runs(operation, series_study, authed_client, ids, principal_factory):
     @settings
     @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
     def invalid(case):
-        check_case(case, client, invalid_body=True, prepare=prepare, known=known, not_found=not_found)
+        check_case(
+            case, client, invalid_body=True, prepare=prepare, known=known, not_found=not_found
+        )
 
     valid()
     if operation.path_parameters:
         missing()
     if any(body.is_negatable for body in operation.body):
         invalid()
-
-
 
 
 def _matches_pin(pin, case, response, missing_run_id, existing_run_id, acquisition_ids):
@@ -130,22 +182,43 @@ def _matches_pin(pin, case, response, missing_run_id, existing_run_id, acquisiti
 
 def _known(identifiers, acquisition_ids):
     return tuple(
-        (pin["failure_class"], lambda case, response, pin=pin: _matches_pin(
-            pin, case, response, identifiers["run_id"][1], identifiers["run_id"][0], acquisition_ids,
-        ))
+        (
+            pin["failure_class"],
+            lambda case, response, pin=pin: _matches_pin(
+                pin,
+                case,
+                response,
+                identifiers["run_id"][1],
+                identifiers["run_id"][0],
+                acquisition_ids,
+            ),
+        )
         for pin in PINS
         if "issue" in pin and pin["id"] not in VALIDATION_PINS
     )
 
 
-@pytest.mark.parametrize("pin", [
-    pytest.param(pin, id=pin["id"], marks=pytest.mark.xfail(
-        strict=True, reason=f"#{pin['issue']} contract-conformance {pin['failure_class']}: {pin['method']} {pin['path']}",
-    ) if "issue" in pin and pin["id"] not in VALIDATION_PINS else ()) for pin in PINS
-])
+@pytest.mark.parametrize(
+    "pin",
+    [
+        pytest.param(
+            pin,
+            id=pin["id"],
+            marks=pytest.mark.xfail(
+                strict=True,
+                reason=f"#{pin['issue']} contract-conformance {pin['failure_class']}: {pin['method']} {pin['path']}",
+            )
+            if "issue" in pin and pin["id"] not in VALIDATION_PINS
+            else (),
+        )
+        for pin in PINS
+    ],
+)
 def test_pin_runs(pin, series_study, authed_client, principal_factory):
     actor = principal_factory(
-        "admin", id=WORKSPACE_ADMIN_USER_ID, principal_type="user",
+        "admin",
+        id=WORKSPACE_ADMIN_USER_ID,
+        principal_type="user",
         workspace_id=DEVELOPMENT_SANDBOX_ID,
     )
     client = authed_client(series_study, actor)
@@ -155,14 +228,20 @@ def test_pin_runs(pin, series_study, authed_client, principal_factory):
         parameters["run_id"] = str(uuid4() if pin["missing"] else series_study.run_ids[0])
     if pin["method"] == "DELETE" and not pin["missing"]:
         with Session(series_study.engine) as db:
-            target = Run(id=uuid4(), workspace_id=DEVELOPMENT_SANDBOX_ID,
-                         name="Disposable pinned run", status="completed", timezone="UTC")
+            target = Run(
+                id=uuid4(),
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                name="Disposable pinned run",
+                status="completed",
+                timezone="UTC",
+            )
             db.add(target)
             db.commit()
             parameters["run_id"] = str(target.id)
     if "{phase_id}" in pin["path"]:
         created = client.post(
-            f"/api/runs/{series_study.run_ids[0]}/phases", headers=headers,
+            f"/api/runs/{series_study.run_ids[0]}/phases",
+            headers=headers,
             json={"phase_type": "production", "start_time_hours": 0, **pin.get("phase_seed", {})},
         )
         assert created.status_code == 201, created.text
@@ -178,9 +257,13 @@ def test_pin_runs(pin, series_study, authed_client, principal_factory):
     elif "issue" not in pin and pin["id"] == "runs-15":
         detail = response.json()["detail"]
         assert len(detail.pop("current_catalog_fingerprint")) == 64
-        assert (response.status_code, detail) == (409, {
-            "code": "run_data_revision_mismatch", "current_data_revision": "0",
-        })
+        assert (response.status_code, detail) == (
+            409,
+            {
+                "code": "run_data_revision_mismatch",
+                "current_data_revision": "0",
+            },
+        )
     elif "issue" not in pin:
         assert (response.status_code, response.json()) == (pin["status"], pin["response"])
     if "location" in pin:

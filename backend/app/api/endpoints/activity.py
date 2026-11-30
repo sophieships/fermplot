@@ -104,4 +104,3 @@ def get_activity(
     events = _bursts("runs", runs, limit) + _bursts("analyses", analyses, limit)
     events.sort(key=lambda event: event.latest_at, reverse=True)
     return ActivityResponse(events=events[:limit])
-

@@ -4,9 +4,15 @@ import pytest
 
 from tests.factories.access_requests import (
     APPROVE,
-    admin as admin,
-    admin_client as admin_client,
     commit_access_request,
+)
+from tests.factories.access_requests import (
+    admin as admin,
+)
+from tests.factories.access_requests import (
+    admin_client as admin_client,
+)
+from tests.factories.access_requests import (
     mail as mail,
 )
 from tests.factories.users import MEMBER_PASSWORD, commit_user, user_path

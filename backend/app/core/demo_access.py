@@ -76,10 +76,16 @@ def demo_session_lifetime() -> timedelta:
     Raises:
         RuntimeError: If ``DEMO_SESSION_HOURS`` is not a positive whole number.
     """
-    return timedelta(hours=env_int(
-        DEMO_SESSION_HOURS_ENV, default=DEFAULT_DEMO_SESSION_HOURS, minimum=0, blank="strip",
-        invalid="must be a positive whole number", below_minimum="must be a positive whole number",
-    ))
+    return timedelta(
+        hours=env_int(
+            DEMO_SESSION_HOURS_ENV,
+            default=DEFAULT_DEMO_SESSION_HOURS,
+            minimum=0,
+            blank="strip",
+            invalid="must be a positive whole number",
+            below_minimum="must be a positive whole number",
+        )
+    )
 
 
 def demo_account_problem(db: Session, user: User | None) -> str | None:

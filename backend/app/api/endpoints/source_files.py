@@ -9,6 +9,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile
 from sqlalchemy.orm import Session
 
+from app.api import upload_options
 from app.api.command_routes import command_receipt, no_store_route, run_scoped_command
 from app.api.endpoints import upload as upload_endpoint
 from app.api.refusals import TEXT, coded_refusal, refusal_responses, validation_responses
@@ -22,7 +23,6 @@ from app.api.upload_files import (
     validate_mime_type,
     validate_zip_upload,
 )
-from app.api import upload_options
 from app.core.authorization import active_workspace, require_workspace_technician
 from app.core.clock import transaction_time
 from app.core.commands import (
@@ -86,9 +86,7 @@ ARCHIVE_MEDIA_TYPES = {
 }
 STAGED_EXTENSIONS = (*DELIMITED_EXTENSIONS, *ARCHIVE_MEDIA_TYPES)
 
-_CODED: dict[str, object] = {
-    "type": "object", "required": ["code"], "properties": {"code": TEXT}
-}
+_CODED: dict[str, object] = {"type": "object", "required": ["code"], "properties": {"code": TEXT}}
 _INVALID = coded_refusal("invalid_source_file_request")
 _NOT_FOUND = refusal_responses(
     404, "No staged source file in the active workspace has this id", coded_refusal("not_found")
@@ -139,9 +137,7 @@ def _admitted(file: UploadFile) -> tuple[str, str]:
     return name, validate_mime_type(file, upload_endpoint.LAYOUT_PROFILE_MIME_TYPES)
 
 
-def _reads(
-    db: Session, workspace_id: UUID, rows: list[StagedSourceFile]
-) -> list[SourceFileRead]:
+def _reads(db: Session, workspace_id: UUID, rows: list[StagedSourceFile]) -> list[SourceFileRead]:
     duplicates = staged_duplicates(db, workspace_id, rows)
     return [
         SourceFileRead.model_validate(row).model_copy(update={"duplicate": duplicates.get(row.id)})

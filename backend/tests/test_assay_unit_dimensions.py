@@ -11,9 +11,9 @@ from app.services.scientific_eligibility import assay_ineligibility_reason
 from app.workers.ingestion import IngestionWorker
 from tests.unit_resolution_support import (
     adopt_default_units,
-    keyed,
     create_run,
     ingest,
+    keyed,
     prepare_ingest_env,
     upload,
 )
@@ -93,9 +93,7 @@ def test_assay_csv_with_a_wrong_dimension_unit_writes_nothing(ingest_env, client
 
 
 @pytest.mark.integration
-def test_assay_csv_with_a_value_too_large_for_the_canonical_unit_writes_nothing(
-    ingest_env, client
-):
+def test_assay_csv_with_a_value_too_large_for_the_canonical_unit_writes_nothing(ingest_env, client):
     adopt_default_units({"glucose": "mg/L"})
     run_id = create_run("assay-overflow-run")
     response = upload(
@@ -180,15 +178,20 @@ def test_assay_unit_meaning_is_pinned_separately_from_values(ingest_env, client,
     headers = {"X-Api-Key": ingest_env}
     sample = client.post(
         f"/api/runs/{run_id}/samples",
-        json={"sample_code": "S-1", "sample_time_hours": 8}, headers=keyed(headers),
+        json={"sample_code": "S-1", "sample_time_hours": 8},
+        headers=keyed(headers),
     )
     assert sample.status_code == 201, sample.text
     payload = {"measurement_type_code": "glucose", "unit_symbol": "mg/L"}
-    payload.update({"value_text": "Below detection"} if change == "text" else {"value_numeric": 1000})
+    payload.update(
+        {"value_text": "Below detection"} if change == "text" else {"value_numeric": 1000}
+    )
     if change == "bad_quality":
         payload["quality"] = "bad"
     response = client.post(
-        f"/api/samples/{sample.json()['result']['id']}/assay-results", json=payload, headers=keyed(headers),
+        f"/api/samples/{sample.json()['result']['id']}/assay-results",
+        json=payload,
+        headers=keyed(headers),
     )
     assert response.status_code == 201, response.text
     with SessionLocal() as db:
@@ -201,9 +204,11 @@ def test_assay_unit_meaning_is_pinned_separately_from_values(ingest_env, client,
         elif change == "legacy":
             result.result_metadata = {}
         db.flush()
-        reason = db.scalar(select(assay_ineligibility_reason(
-            AssayResult, unit_fingerprints=fingerprint
-        )).where(AssayResult.id == result.id))
+        reason = db.scalar(
+            select(assay_ineligibility_reason(AssayResult, unit_fingerprints=fingerprint)).where(
+                AssayResult.id == result.id
+            )
+        )
         assert reason == (None if change in {"text", "bad_quality"} else "unit_evidence_unreviewed")
         if change == "text":
             assert result.canonical_value_numeric is None
@@ -212,11 +217,14 @@ def test_assay_unit_meaning_is_pinned_separately_from_values(ingest_env, client,
 @pytest.mark.parametrize("key", ["scientific_unit_evidence", "scientific_unit_review"])
 def test_assay_client_cannot_supply_scientific_unit_evidence(key):
     from pydantic import ValidationError
+
     from app.schemas.samples import AssayResultCreateRequest
 
     with pytest.raises(ValidationError, match="server-owned"):
         AssayResultCreateRequest(
-            measurement_type_code="glucose", unit_symbol="g/L", value_numeric=1,
+            measurement_type_code="glucose",
+            unit_symbol="g/L",
+            value_numeric=1,
             metadata={key: {"decision": "safe"}},
         )
 
@@ -224,7 +232,10 @@ def test_assay_client_cannot_supply_scientific_unit_evidence(key):
 @pytest.mark.integration
 @pytest.mark.parametrize("kind", ["timeseries", "assay"])
 def test_catalogue_change_during_unit_evidence_rolls_back_the_generation(
-    ingest_env, client, monkeypatch, kind,
+    ingest_env,
+    client,
+    monkeypatch,
+    kind,
 ):
     from app.services import ingestion_pipeline, sample_writes
 
@@ -237,7 +248,11 @@ def test_catalogue_change_during_unit_evidence_rolls_back_the_generation(
     uploaded = upload(client, ingest_env, f"{kind}.csv", content, run_id, file_kind=kind)
     assert uploaded.status_code == 202, uploaded.text
     module = ingestion_pipeline if kind == "timeseries" else sample_writes
-    name = "record_normalization_unit_evidence" if kind == "timeseries" else "record_assay_unit_evidence"
+    name = (
+        "record_normalization_unit_evidence"
+        if kind == "timeseries"
+        else "record_assay_unit_evidence"
+    )
     original = getattr(module, name)
 
     def concurrent_catalogue_write(*args, **kwargs):
@@ -251,7 +266,8 @@ def test_catalogue_change_during_unit_evidence_rolls_back_the_generation(
         with pytest.raises(CatalogueEpochChanged):
             IngestionWorker(db, heartbeat_session_factory=None).run_once()
     detail = client.get(
-        f"/api/ingestions/{uploaded.json()['job_id']}", headers={"X-Api-Key": ingest_env},
+        f"/api/ingestions/{uploaded.json()['job_id']}",
+        headers={"X-Api-Key": ingest_env},
     ).json()
     assert detail["error_code"] == "scientific_catalogue_changed"
     with SessionLocal() as db:
@@ -266,6 +282,7 @@ def test_scientific_overlays_and_export_count_each_assay_origin_once(ingest_env,
     import json
     import zipfile
     from uuid import uuid4
+
     from app.models.domain import MeasurementType, Unit
 
     run_id = create_run("distinct-assay-observations")
@@ -408,7 +425,13 @@ def test_run_data_withholds_an_assay_under_its_own_unit_after_the_metric_default
     ingest_env, client
 ):
     from app.core.digests import sha256_hex
-    from app.models.domain import MeasurementType, Role, ServicePrincipal, ServicePrincipalRole, Unit
+    from app.models.domain import (
+        MeasurementType,
+        Role,
+        ServicePrincipal,
+        ServicePrincipalRole,
+        Unit,
+    )
 
     run_id = create_run("assay-unit-after-default-change")
     headers = {"X-Api-Key": ingest_env}
@@ -427,12 +450,16 @@ def test_run_data_withholds_an_assay_under_its_own_unit_after_the_metric_default
 
     with SessionLocal() as db:
         milligrams_per_liter = db.scalar(select(Unit.id).where(Unit.symbol == "mg/L"))
-        db.add(ServicePrincipalRole(
-            service_principal_id=db.scalar(select(ServicePrincipal.id).where(
-                ServicePrincipal.api_key_hash == sha256_hex(ingest_env.encode())
-            )),
-            role_id=db.scalar(select(Role.id).where(Role.name == "admin")),
-        ))
+        db.add(
+            ServicePrincipalRole(
+                service_principal_id=db.scalar(
+                    select(ServicePrincipal.id).where(
+                        ServicePrincipal.api_key_hash == sha256_hex(ingest_env.encode())
+                    )
+                ),
+                role_id=db.scalar(select(Role.id).where(Role.name == "admin")),
+            )
+        )
         db.commit()
     try:
         changed = client.put(

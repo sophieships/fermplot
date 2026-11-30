@@ -17,13 +17,12 @@ from sqlalchemy import (
     UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP, UUID
-from sqlalchemy.sql import text
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.sql import text
 
-from app.models.base import Base
 from app.models.artifacts import ArtifactKind
+from app.models.base import Base
 from app.models.core import vocabulary_check
-
 
 REPORT_ITEM_LIMIT = 24
 REPORT_CHART_PANEL_LIMIT = 24

@@ -33,7 +33,6 @@ from app.services.response_input_discovery import (
     selected_metrics,
 )
 
-
 router = APIRouter(route_class=no_store_route("invalid_response_input_selection"))
 metric_router = APIRouter(route_class=no_store_route("invalid_response_input_selection"))
 run_router = APIRouter(route_class=no_store_route("invalid_response_input_selection"))

@@ -8,12 +8,12 @@ from uuid import UUID
 from pydantic import Field, computed_field, model_validator
 
 from app.core.listing import MAX_OFFSET
-from app.core.quality import MeasurementQuality
 from app.core.payload_limits import SCIENTIFIC_PAYLOAD_BYTES as PAYLOAD_BYTES
+from app.core.quality import MeasurementQuality
 from app.schemas._series_coordinates import validate_series_coordinates
 from app.schemas.common import Closed, Digest, ResponseModel, StrictNumber
-from app.schemas.prepared_study import MatrixControls
 from app.schemas.prepared_study import (
+    MatrixControls,
     PreparedCell,
     PreparedResponse,
     PreparedSpec,
@@ -117,9 +117,7 @@ class PreparedQuery(Closed):
         default=None, min_length=1, max_length=SELECTION_MAX_RESPONSES
     )
     run_ids: list[UUID] | None = Field(default=None, min_length=1, max_length=SELECTION_MAX_RUNS)
-    reference_run_ids: list[UUID] = Field(
-        default_factory=list, max_length=SELECTION_MAX_RESPONSES
-    )
+    reference_run_ids: list[UUID] = Field(default_factory=list, max_length=SELECTION_MAX_RESPONSES)
     limit: int = PAGE_DEFAULT
     offset: int = Field(default=0, ge=0, le=MAX_OFFSET)
 

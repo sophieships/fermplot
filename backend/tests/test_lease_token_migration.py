@@ -66,14 +66,18 @@ def _seed_job(connection, label: str, **overrides) -> str:
 
 
 def _job_row(connection, job_id: str) -> dict[str, object]:
-    row = connection.execute(
-        text(
-            "SELECT status, completed_at, lease_owner, lease_token,"
-            " lease_expires_at, heartbeat_at, error_detail"
-            " FROM ingestion_jobs WHERE id = :id"
-        ),
-        {"id": job_id},
-    ).mappings().one()
+    row = (
+        connection.execute(
+            text(
+                "SELECT status, completed_at, lease_owner, lease_token,"
+                " lease_expires_at, heartbeat_at, error_detail"
+                " FROM ingestion_jobs WHERE id = :id"
+            ),
+            {"id": job_id},
+        )
+        .mappings()
+        .one()
+    )
     return dict(row)
 
 

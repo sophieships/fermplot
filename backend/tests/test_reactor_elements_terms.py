@@ -24,11 +24,15 @@ def test_oxygen_is_on_the_output_side_of_an_electron_closure():
         {"fed": _terms(delivered=262.315), "made": _terms(end=50.0, removed=27.594)},
         net_oxygen_uptake_mol=57.630,
     )
-    assert (totals.in_mol, totals.oxygen_mol, totals.out_mol) == pytest.approx((262.315, 230.52, 258.114))
+    assert (totals.in_mol, totals.oxygen_mol, totals.out_mol) == pytest.approx(
+        (262.315, 230.52, 258.114)
+    )
     assert totals.closure == pytest.approx(1.174595, abs=5e-7)
     assert totals.unaccounted_mol == pytest.approx(-45.799)
-    assert (totals.closure_if_used, totals.unaccounted_if_used_mol) == (totals.closure,
-                                                                        totals.unaccounted_mol)
+    assert (totals.closure_if_used, totals.unaccounted_if_used_mol) == (
+        totals.closure,
+        totals.unaccounted_mol,
+    )
 
 
 @pytest.mark.core

@@ -3,7 +3,7 @@
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
-from pydantic import Field, UUID4, field_validator
+from pydantic import UUID4, Field, field_validator
 from starlette.routing import compile_path
 
 from app.schemas.common import Closed, TimestampText

@@ -8,8 +8,14 @@ from app.db.database import SessionLocal
 from app.services.access_requests import resolve_invite
 from tests.factories.access_requests import (
     admin as admin,
+)
+from tests.factories.access_requests import (
     admin_client as admin_client,
+)
+from tests.factories.access_requests import (
     commit_workspace,
+)
+from tests.factories.access_requests import (
     mail as mail,
 )
 from tests.factories.users import (
@@ -79,7 +85,8 @@ def test_membership_changes_are_recorded_in_the_audit_log(admin_client):
     user_id, workspace = commit_user(), commit_workspace("lab", "Lab")
 
     granted = admin_client.post(
-        user_path(user_id, "/memberships"), json={"workspace_id": str(workspace), "role": "scientist"}
+        user_path(user_id, "/memberships"),
+        json={"workspace_id": str(workspace), "role": "scientist"},
     )
     assert granted.status_code == 200, granted.text
     revoked = admin_client.delete(user_path(user_id, f"/memberships/{workspace}"))

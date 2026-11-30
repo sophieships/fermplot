@@ -1,4 +1,4 @@
-.PHONY: test-contract-conformance ci-performance test-synth analysis-scoring intake-public-set proposer-score test-integration test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide layout-skeleton ci ci-serial ci-changed test-changed ci-fast ci-scale ci-scientific ci-scientific-case ci-scientific-unit ci-scientific-versions ci-scientific-candidate-verify ci-fault-injection backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-types types-baseline ci-backend-docs-validate ci-compose ci-conflict-markers ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune audit-contention-benchmark preview-cost-benchmark publish-images ci-retained-restore
+.PHONY: test-contract-conformance ci-performance test-synth analysis-scoring intake-public-set proposer-score test-integration test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide layout-skeleton ci ci-serial ci-changed test-changed ci-fast ci-scale ci-scientific ci-scientific-case ci-scientific-unit ci-scientific-versions ci-scientific-candidate-verify ci-fault-injection backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle format-backend ci-backend-types types-baseline ci-backend-docs-validate ci-compose ci-conflict-markers ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune audit-contention-benchmark preview-cost-benchmark publish-images ci-retained-restore
 
 help:
 	@echo "Local CI targets:"
@@ -19,7 +19,8 @@ help:
 	@echo "  make ci-fast               The no-services subset of ci (skips integration, security)"
 	@echo "  make ci-backend            Run backend unit/style/doc validation"
 	@echo "  make ci-backend-unit       Run backend non-integration tests"
-	@echo "  make ci-backend-docstyle   Run backend ruff checks and the type check"
+	@echo "  make ci-backend-docstyle   Run backend ruff checks, the format check and the type check"
+	@echo "  make format-backend        Sort imports and format backend Python with ruff"
 	@echo "  make ci-backend-types      Type-check backend/app against backend/ty-baseline.json"
 	@echo "  make types-baseline        Rewrite backend/ty-baseline.json after fixing type errors"
 	@echo "  make ci-backend-docs-validate Validate model docstrings"
@@ -203,13 +204,20 @@ test-unit:
 
 # Use the locked Ruff to prevent version drift.
 RUFF_CHECK := cd backend && UV_NO_SYNC=1 uv run ruff check
+RUFF_FORMAT := cd backend && UV_NO_SYNC=1 uv run ruff format
 TY_CHECK := cd backend && UV_NO_SYNC=1 uv run ty check --baseline ty-baseline.json
 ci-backend-docstyle:
 	$(BACKEND_SYNC)
 	$(RUFF_CHECK) app/ tests/ scripts/ alembic/
+	$(RUFF_FORMAT) --check app/ tests/ scripts/ alembic/
 	$(RUFF_CHECK) --config ruff-clock.toml app/
 	$(TY_CHECK)
 	python3 scripts/check_type_baseline.py
+
+format-backend:
+	$(BACKEND_SYNC)
+	$(RUFF_CHECK) --select I --fix app/ tests/ scripts/ alembic/
+	$(RUFF_FORMAT) app/ tests/ scripts/ alembic/
 
 ci-backend-types:
 	$(BACKEND_SYNC)

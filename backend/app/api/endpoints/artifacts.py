@@ -6,6 +6,7 @@ from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Requ
 from pydantic import TypeAdapter
 from sqlalchemy.orm import Session
 
+from app.api.admission import PreparationSlot, admitted_preparation
 from app.api.command_routes import (
     no_store_route,
     run_prepared_command,
@@ -18,22 +19,21 @@ from app.core.authorization import (
     require_workspace_technician,
     require_workspace_viewer,
 )
-from app.api.admission import PreparationSlot, admitted_preparation
 from app.core.commands import (
     assert_record_revision,
     optional_idempotency_key,
     require_idempotency_key,
 )
 from app.core.delegated_credentials import assert_inline_preparation
-from app.kernel.wire import NO_STORE, versioned_etag
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
+from app.kernel.wire import NO_STORE, versioned_etag
 from app.models.domain import Artifact, ArtifactVersion
 from app.schemas.artifacts import (
+    ARTIFACT_PAGE_MAX,
     ArtifactCreate,
-    ArtifactKindName,
-    ArtifactSpec,
     ArtifactDetail,
+    ArtifactKindName,
     ArtifactKindRead,
     ArtifactKindsRead,
     ArtifactMaterializationRead,
@@ -42,10 +42,10 @@ from app.schemas.artifacts import (
     ArtifactPreviewRequest,
     ArtifactReceiptRead,
     ArtifactRefresh,
+    ArtifactResultRead,
+    ArtifactSpec,
     ArtifactVersionCreate,
     ArtifactVersionPage,
-    ArtifactResultRead,
-    ARTIFACT_PAGE_MAX,
     DataState,
 )
 from app.schemas.auth import Principal
@@ -61,9 +61,7 @@ from app.services.command_receipts import (
 _SPECS = TypeAdapter(ArtifactSpec)
 
 
-router = APIRouter(
-    route_class=no_store_route("invalid_artifact_request")
-)
+router = APIRouter(route_class=no_store_route("invalid_artifact_request"))
 
 
 def _receipt(
@@ -74,9 +72,7 @@ def _receipt(
     )
 
 
-def _assert_preparation_admitted(
-    actor: Principal, spec: ArtifactSpec, preparation: str
-) -> None:
+def _assert_preparation_admitted(actor: Principal, spec: ArtifactSpec, preparation: str) -> None:
     """Refuse a durable request this kind or this credential cannot carry to publication.
 
     Raises:
@@ -205,16 +201,18 @@ def post_artifact(
         )
         return _receipt(response, outcome)
     outcome = run_prepared_command(
-        request, db, actor, command, slot,
+        request,
+        db,
+        actor,
+        command,
+        slot,
         prepare=lambda: service.prepare(actor, body.spec),
         handler=lambda context, prepared: service.create_artifact(db, context, body.spec, prepared),
         check_visibility=lambda: None,
         capability="artifacts",
         minimum_role="technician",
     )
-    return _receipt(
-        response, outcome, location=f"/api/artifacts/{outcome.receipt.result_id}"
-    )
+    return _receipt(response, outcome, location=f"/api/artifacts/{outcome.receipt.result_id}")
 
 
 @router.get(
@@ -356,7 +354,11 @@ def post_artifact_version(
         )
         return _receipt(response, outcome)
     outcome = run_prepared_command(
-        request, db, actor, command, slot,
+        request,
+        db,
+        actor,
+        command,
+        slot,
         prepare=lambda: service.prepare(actor, body.spec),
         handler=lambda context, prepared: service.add_version(
             db, context, _commanded(db, context, artifact_id, if_match), body.spec, prepared
@@ -424,7 +426,11 @@ def post_artifact_refresh(
         )
         return _receipt(response, outcome)
     outcome = run_prepared_command(
-        request, db, actor, command, slot,
+        request,
+        db,
+        actor,
+        command,
+        slot,
         prepare=lambda: service.prepare(actor, spec),
         handler=lambda context, prepared: service.refresh_artifact(
             db,
@@ -503,4 +509,3 @@ def get_artifact_materialization(
 ) -> ArtifactMaterializationRead:
     """Read exact saved evidence after its complete owning chain is authorized."""
     return service.read_materialization(db, actor, materialization_id)
-

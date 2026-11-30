@@ -127,14 +127,18 @@ def test_tally_counts_a_covered_and_an_uncovered_interval_and_a_refusal():
     }
 
     def fit(observed, scale=Scale.RAW):
-        units = [StudyUnit(u.label, u.block, u.levels, [observed[u.label]], True) for u in HAND_MADE]
+        units = [
+            StudyUnit(u.label, u.block, u.levels, [observed[u.label]], True) for u in HAND_MADE
+        ]
         return summarize(fit_study_effects(units, ("F",), scale))
 
     near, far = fit(values), fit(shifted)
     refused = fit({**values, "1a0": -1.0}, Scale.LOG)
     block_estimate = near["effects"][0][3]
     truth = {(None, "2"): Truth(block_estimate, 0.0), ("F", "b"): None}
-    truths = dict.fromkeys(("expected_estimate", "equal_weight_design", "equal_weight_normal"), truth)
+    truths = dict.fromkeys(
+        ("expected_estimate", "equal_weight_design", "equal_weight_normal"), truth
+    )
 
     counted = tally(Variant.NULL, [near, far, refused], truths)
 

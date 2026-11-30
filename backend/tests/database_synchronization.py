@@ -35,7 +35,9 @@ def wait_for_blocked_session(
     )
 
 
-def wait_for_lock_waiters(observer: Session, *, minimum_waiters: int, timeout: float = 10.0) -> None:
+def wait_for_lock_waiters(
+    observer: Session, *, minimum_waiters: int, timeout: float = 10.0
+) -> None:
     """Wait until the requested number of backends in this database wait on any lock."""
     _wait_for_waiters(
         observer,

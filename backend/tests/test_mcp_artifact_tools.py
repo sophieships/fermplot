@@ -11,7 +11,6 @@ import httpx2 as httpx
 
 from app.kernel.wire import IDEMPOTENCY_KEY_HEADER, RECEIPT_ID_HEADER, REPLAYED_HEADER
 from app.mcp.tools import build_server
-
 from tests.mcp_adapter_fixtures import (
     ARTIFACT,
     ARTIFACT_ID,

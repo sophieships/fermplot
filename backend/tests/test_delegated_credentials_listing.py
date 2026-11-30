@@ -16,6 +16,8 @@ from tests.delegated_fixtures import (
     _bearer,
     _mint,
     _sign_in,
+)
+from tests.delegated_fixtures import (
     delegated as delegated,
 )
 

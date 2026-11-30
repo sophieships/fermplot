@@ -5,6 +5,7 @@ import time
 
 import pytest
 
+from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 from tests.test_response_history import _admit
 from tests.test_response_history import history_fixture as history_fixture
 from tests.test_scalar_reservation_release import (
@@ -12,7 +13,6 @@ from tests.test_scalar_reservation_release import (
     _reconcile_now,
     interrupt_install,
 )
-from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 
 pytestmark = [pytest.mark.core, pytest.mark.integration]
 

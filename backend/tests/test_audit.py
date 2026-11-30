@@ -6,10 +6,12 @@ import hashlib
 import json
 import re
 from contextlib import contextmanager
-from unittest.mock import MagicMock
 from datetime import datetime, timedelta, timezone
+from unittest.mock import MagicMock
 from uuid import uuid4
 
+import psycopg
+import psycopg.sql
 import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
@@ -42,9 +44,6 @@ from app.services.audit import (
 )
 from app.services.audit_context import AuditContext
 from tests.unit_resolution_support import register_ingest_principal
-
-import psycopg
-import psycopg.sql
 
 requires_guarded_postgres = pytest.mark.integration
 

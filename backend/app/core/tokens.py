@@ -15,8 +15,8 @@ from uuid import UUID, uuid4
 
 import jwt
 
-from app.core.clock import utc_now
 from app.core.auth_config import AuthMode
+from app.core.clock import utc_now
 from app.core.env import env_int
 
 ALGORITHM = "HS256"
@@ -97,59 +97,80 @@ def _secret() -> str:
     """
     secret = os.getenv(SECRET_ENV, "")
     if not secret:
-        raise RuntimeError(
-            f"{SECRET_ENV} must be set to a random value when AUTH_MODE=jwt"
-        )
+        raise RuntimeError(f"{SECRET_ENV} must be set to a random value when AUTH_MODE=jwt")
     if len(secret) < MIN_SECRET_LENGTH:
-        raise RuntimeError(
-            f"{SECRET_ENV} must be at least {MIN_SECRET_LENGTH} characters"
-        )
+        raise RuntimeError(f"{SECRET_ENV} must be at least {MIN_SECRET_LENGTH} characters")
     return secret
 
 
 def access_ttl() -> timedelta:
     """Return ``JWT_ACCESS_TTL_SECONDS`` or the 15-minute default."""
-    return timedelta(seconds=env_int(
-        ACCESS_TTL_ENV, default=int(DEFAULT_ACCESS_TTL.total_seconds()), minimum=0, blank="default",
-        invalid="must be a whole number of seconds",
-        below_minimum="must be a positive number of seconds",
-    ))
+    return timedelta(
+        seconds=env_int(
+            ACCESS_TTL_ENV,
+            default=int(DEFAULT_ACCESS_TTL.total_seconds()),
+            minimum=0,
+            blank="default",
+            invalid="must be a whole number of seconds",
+            below_minimum="must be a positive number of seconds",
+        )
+    )
 
 
 def refresh_ttl() -> timedelta:
     """Return ``JWT_REFRESH_TTL_SECONDS`` or the 14-day default."""
-    return timedelta(seconds=env_int(
-        REFRESH_TTL_ENV, default=int(DEFAULT_REFRESH_TTL.total_seconds()), minimum=0,
-        blank="default", invalid="must be a whole number of seconds",
-        below_minimum="must be a positive number of seconds",
-    ))
+    return timedelta(
+        seconds=env_int(
+            REFRESH_TTL_ENV,
+            default=int(DEFAULT_REFRESH_TTL.total_seconds()),
+            minimum=0,
+            blank="default",
+            invalid="must be a whole number of seconds",
+            below_minimum="must be a positive number of seconds",
+        )
+    )
 
 
 def session_ttl() -> timedelta:
     """Return ``JWT_SESSION_TTL_SECONDS`` or the 30-day default."""
-    return timedelta(seconds=env_int(
-        SESSION_TTL_ENV, default=int(DEFAULT_SESSION_TTL.total_seconds()), minimum=0,
-        blank="default", invalid="must be a whole number of seconds",
-        below_minimum="must be a positive number of seconds",
-    ))
+    return timedelta(
+        seconds=env_int(
+            SESSION_TTL_ENV,
+            default=int(DEFAULT_SESSION_TTL.total_seconds()),
+            minimum=0,
+            blank="default",
+            invalid="must be a whole number of seconds",
+            below_minimum="must be a positive number of seconds",
+        )
+    )
 
 
 def invite_ttl() -> timedelta:
     """Return ``JWT_INVITE_TTL_SECONDS`` or the 7-day default."""
-    return timedelta(seconds=env_int(
-        INVITE_TTL_ENV, default=int(DEFAULT_INVITE_TTL.total_seconds()), minimum=0, blank="default",
-        invalid="must be a whole number of seconds",
-        below_minimum="must be a positive number of seconds",
-    ))
+    return timedelta(
+        seconds=env_int(
+            INVITE_TTL_ENV,
+            default=int(DEFAULT_INVITE_TTL.total_seconds()),
+            minimum=0,
+            blank="default",
+            invalid="must be a whole number of seconds",
+            below_minimum="must be a positive number of seconds",
+        )
+    )
 
 
 def password_reset_ttl() -> timedelta:
     """Return ``JWT_PASSWORD_RESET_TTL_SECONDS`` or the 1-hour default."""
-    return timedelta(seconds=env_int(
-        PASSWORD_RESET_TTL_ENV, default=int(DEFAULT_PASSWORD_RESET_TTL.total_seconds()),
-        minimum=0, blank="default", invalid="must be a whole number of seconds",
-        below_minimum="must be a positive number of seconds",
-    ))
+    return timedelta(
+        seconds=env_int(
+            PASSWORD_RESET_TTL_ENV,
+            default=int(DEFAULT_PASSWORD_RESET_TTL.total_seconds()),
+            minimum=0,
+            blank="default",
+            invalid="must be a whole number of seconds",
+            below_minimum="must be a positive number of seconds",
+        )
+    )
 
 
 def _issue(

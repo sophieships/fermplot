@@ -19,6 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.clock import utc_now
+from app.core.csv_processor import CSVProcessor
 from app.core.digests import (
     ASCII_COMPACT,
     ASCII_SPACED,
@@ -26,7 +27,6 @@ from app.core.digests import (
     canonical_digest,
     sha256_hex,
 )
-from app.core.csv_processor import CSVProcessor
 from app.core.run_status import RunStatus
 from app.db.bulk import insert_models_in_batches
 from app.db.corpus.assays import (
@@ -40,6 +40,8 @@ from app.db.corpus.assays import (
 from app.db.corpus.entry_run import build_corpus_run, validate_adopted_run
 from app.db.corpus.fingerprint import (
     entry_fingerprint as _entry_fingerprint,
+)
+from app.db.corpus.fingerprint import (
     manifest_fingerprint_payload as _manifest_fingerprint_payload,
 )
 from app.db.corpus.manifest import SyntheticRunManifest
@@ -55,8 +57,8 @@ from app.models.domain import (
     UploadedFile,
     Workspace,
 )
-from app.services.ingestion_pipeline import IngestionPipeline
 from app.services.audit_context import AuditContext
+from app.services.ingestion_pipeline import IngestionPipeline
 from app.services.metric_resolver import MetricResolver
 from app.services.retained_storage import (
     RetainedStorageError,
@@ -66,9 +68,9 @@ from app.services.retained_storage import (
     reserve_retained_upload,
     retained_file_exclusion,
 )
-from app.services.run_temporal_boundaries import declare_run_origin
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.run_status_moves import publish_run_status
+from app.services.run_temporal_boundaries import declare_run_origin
 from app.services.upload_storage import (
     build_durable_upload_path,
     resolve_upload_path,
@@ -455,9 +457,7 @@ def _initialize_load_ledger(
     elif ledger.expected_measurement_count != _expected_measurement_total(entries):
         raise RuntimeError("existing corpus ledger has a different measurement inventory")
     elif ledger.status == "running":
-        warnings.append(
-            f"took over corpus load {ledger.id} left running by {ledger.actor_label!r}"
-        )
+        warnings.append(f"took over corpus load {ledger.id} left running by {ledger.actor_label!r}")
     ledger.actor_label = actor
     ledger.status = "running"
     ledger.completed_at = None
@@ -1192,14 +1192,10 @@ def _create_events_and_phases(
                 start_ts_utc=run_start + timedelta(hours=float(start_h))
                 if start_h is not None
                 else None,
-                end_ts_utc=run_start + timedelta(hours=float(end_h))
-                if end_h is not None
-                else None,
+                end_ts_utc=run_start + timedelta(hours=float(end_h)) if end_h is not None else None,
                 description=f"Synthetic {phase['phase_type']} phase",
                 phase_metadata={"synthetic": True},
             )
         )
     insert_models_in_batches(db, events)
     insert_models_in_batches(db, phases)
-
-

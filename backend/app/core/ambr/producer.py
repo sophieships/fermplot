@@ -144,9 +144,7 @@ class Ambr250Producer:
         plan = plan_station(
             package,
             options["channels"],
-            None
-            if stored_interval is None
-            else (stored_interval["start"], stored_interval["end"]),
+            None if stored_interval is None else (stored_interval["start"], stored_interval["end"]),
         )
         if plan.options_text != self.interpretation.options:
             raise AmbrRefusal(
@@ -161,9 +159,7 @@ class Ambr250Producer:
             )
         return plan
 
-    def parse_to_raw(
-        self, file_path: str, *, expected_checksum: str | None = None
-    ) -> ParseResult:
+    def parse_to_raw(self, file_path: str, *, expected_checksum: str | None = None) -> ParseResult:
         """Parse the stored station ZIP into raw records, one channel per selected member.
 
         Returns:
@@ -228,9 +224,7 @@ class Ambr250Producer:
                         column_name=shown_key,
                         rule="does not match the ambr250 YYYY-MM-DDTHH:MM:SS.fffffff grammar",
                     )
-                if plan.interval is not None and not (
-                    plan.interval[0] <= tick < plan.interval[1]
-                ):
+                if plan.interval is not None and not (plan.interval[0] <= tick < plan.interval[1]):
                     summary["interval_excluded"] += 1
                     continue
                 ts_utc = localize_strict(
@@ -315,9 +309,7 @@ class Ambr250Producer:
                 )
                 instants.append(ts_utc)
 
-        base = elapsed_origin(
-            self.origin_ts_utc, instants, declared=self.origin_kind == "declared"
-        )
+        base = elapsed_origin(self.origin_ts_utc, instants, declared=self.origin_kind == "declared")
         by_token = {summary["column_name"]: summary for summary in variables}
         for raw in records:
             ts_utc = raw["ts_utc"]

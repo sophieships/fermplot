@@ -111,8 +111,12 @@ class CompletionUnavailableManifest(Closed, ResponseModel):
 
 
 CompletionIncompleteReason = Literal[
-    "no_response_definitions", "unexecuted_units", "uncomputed_response",
-    "unavailable_response", "stale_response", "non_value_response",
+    "no_response_definitions",
+    "unexecuted_units",
+    "uncomputed_response",
+    "unavailable_response",
+    "stale_response",
+    "non_value_response",
 ]
 
 

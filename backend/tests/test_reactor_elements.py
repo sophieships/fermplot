@@ -101,7 +101,9 @@ def test_an_anaerobic_batch_closes_carbon_and_electrons_with_their_unaccounted_m
     assert totals.closure == pytest.approx(0.983333, abs=SIX_PLACES)
     assert totals.unaccounted_mol == pytest.approx(0.1)
     totals = electrons.totals
-    assert (totals.in_mol, totals.oxygen_mol, totals.accumulated_mol) == pytest.approx((24, 0, 23.7))
+    assert (totals.in_mol, totals.oxygen_mol, totals.accumulated_mol) == pytest.approx(
+        (24, 0, 23.7)
+    )
     assert (totals.closure, totals.unaccounted_mol) == pytest.approx((0.9875, 0.3))
     assert (carbon.coverage, electrons.coverage) == (Coverage.COMPLETE, Coverage.COMPLETE)
     assert carbon.missing_terms == electrons.missing_terms == ()
@@ -115,15 +117,21 @@ def test_without_carbon_dioxide_the_carbon_closure_is_partial_and_electrons_do_n
         assert carbon.totals.unaccounted_mol == pytest.approx(1.9)
         assert (carbon.coverage, carbon.missing_terms) == (Coverage.PARTIAL, ("carbon_dioxide",))
     electrons = _value(_close(record, ANAEROBIC[:3], Element.ELECTRONS, absent={"oxygen"}))
-    assert (electrons.totals.closure, electrons.coverage) == (pytest.approx(0.9875), Coverage.COMPLETE)
+    assert (electrons.totals.closure, electrons.coverage) == (
+        pytest.approx(0.9875),
+        Coverage.COMPLETE,
+    )
 
 
 def test_an_oxygen_series_with_a_gap_refuses_electrons_and_leaves_carbon():
     record = _anaerobic(oxygen=Series([0, 2, 12], [0.0, 0.0, 0.0]))
     species = (*ANAEROBIC, "oxygen")
     assert _close(record, species, Element.ELECTRONS) == Refusal(
-        RefusalReason.BRACKET_TOO_WIDE, Channel.DELIVERED, "oxygen",
-        segment_start_hours=2, segment_end_hours=12,
+        RefusalReason.BRACKET_TOO_WIDE,
+        Channel.DELIVERED,
+        "oxygen",
+        segment_start_hours=2,
+        segment_end_hours=12,
     )
     carbon = _value(_close(record, species, Element.CARBON))
     assert carbon.totals.closure == pytest.approx(0.983333, abs=SIX_PLACES)
@@ -132,8 +140,9 @@ def test_an_oxygen_series_with_a_gap_refuses_electrons_and_leaves_carbon():
 def test_the_closure_reads_a_volume_of_any_source_and_names_it():
     measured = MeasuredVolume(Series([0, 5, 10], [1.0, 1.0, 1.0]), VolumeReading.UNGASSED_VOLUME)
     for volume, source in ((LITRE, VolumeSource.CONTROLLER), (measured, VolumeSource.MEASURED)):
-        carbon = _value(_close(_anaerobic(volume=volume), ANAEROBIC, Element.CARBON,
-                               absent={"oxygen"}))
+        carbon = _value(
+            _close(_anaerobic(volume=volume), ANAEROBIC, Element.CARBON, absent={"oxygen"})
+        )
         assert carbon.totals.closure == pytest.approx(0.983333, abs=SIX_PLACES)
         assert carbon.volume_source is source
 
@@ -149,8 +158,9 @@ def test_a_net_oxygen_release_enters_the_electron_closure_as_it_is():
 def test_a_species_without_the_element_neither_narrows_nor_refuses_its_closure():
     base = _anaerobic()
     ammonium = Series([0, 5], [1.0, 0.5])
-    record = replace(base, concentrations_g_per_l={**base.concentrations_g_per_l,
-                                                   "ammonium": ammonium})
+    record = replace(
+        base, concentrations_g_per_l={**base.concentrations_g_per_l, "ammonium": ammonium}
+    )
     species = (*ANAEROBIC, "ammonium")
     for element in (Element.CARBON, Element.ELECTRONS):
         closure = _value(_close(record, species, element, absent={"oxygen"}))
@@ -162,8 +172,12 @@ def test_a_species_without_the_element_neither_narrows_nor_refuses_its_closure()
 def test_each_species_names_its_basis_and_a_liquid_basis_is_read_as_given():
     record = replace(_anaerobic(), liquid_fractions={"ethanol": Series([0, 10], [0.9, 0.9])})
     carbon = _value(_close(record, ANAEROBIC, Element.CARBON, absent={"oxygen"}))
-    assert carbon.basis == {"glucose": Basis.BROTH, "ethanol": Basis.LIQUID,
-                            "biomass": Basis.BROTH, "carbon_dioxide": Basis.BROTH}
+    assert carbon.basis == {
+        "glucose": Basis.BROTH,
+        "ethanol": Basis.LIQUID,
+        "biomass": Basis.BROTH,
+        "carbon_dioxide": Basis.BROTH,
+    }
     assert carbon.totals.closure == pytest.approx((1.8 + 3.6 * 0.9 + 0.5) / 6)
 
 
@@ -192,7 +206,8 @@ def _fed_batch(*, gas=True, samples=True):
         delivered_g={name: _series(name, n) for name, n in DELIVERED_MOL.items()}
         | ({"oxygen": _series("oxygen", GAS_MOL["oxygen"])} if gas else {}),
         removed_g={"carbon_dioxide": _series("carbon_dioxide", GAS_MOL["carbon_dioxide"])}
-        if gas else {},
+        if gas
+        else {},
         sorts={"oxygen": FLOW_ONLY, "carbon_dioxide": FLOW_ONLY} if gas else {},
     )
 
@@ -202,11 +217,14 @@ def _closures(record=None, species=FED_BATCH):
     return {element: _value(_close(record, species, element, gap=4)) for element in Element}
 
 
-@pytest.mark.parametrize(("element", "terms", "closure"), [
-    (Element.CARBON, (4.22, 1.772, 2.448, 0), 1.0),
-    (Element.NITROGEN, (0.524, 0.0395, 0.496, -0.0115), 1.021947),
-    (Element.ELECTRONS, (16.884, 6.599, 10.368, -0.083), 1.004916),
-])
+@pytest.mark.parametrize(
+    ("element", "terms", "closure"),
+    [
+        (Element.CARBON, (4.22, 1.772, 2.448, 0), 1.0),
+        (Element.NITROGEN, (0.524, 0.0395, 0.496, -0.0115), 1.021947),
+        (Element.ELECTRONS, (16.884, 6.599, 10.368, -0.083), 1.004916),
+    ],
+)
 def test_a_fed_batch_closes_each_element_as_the_hand_calculation_does(element, terms, closure):
     result = _closures()[element]
     totals = result.totals
@@ -214,8 +232,10 @@ def test_a_fed_batch_closes_each_element_as_the_hand_calculation_does(element, t
         pytest.approx(terms, abs=1e-9)
     )
     assert totals.closure == pytest.approx(closure, abs=SIX_PLACES)
-    assert (result.coverage, result.withdrawal_source) == (Coverage.COMPLETE,
-                                                           WithdrawalSource.SAMPLES)
+    assert (result.coverage, result.withdrawal_source) == (
+        Coverage.COMPLETE,
+        WithdrawalSource.SAMPLES,
+    )
 
 
 def test_the_closure_is_reported_from_the_first_shared_time_to_each_later_one():
@@ -246,8 +266,10 @@ def test_leaving_the_samples_out_lowers_every_closure_and_is_reported():
         result = unsampled[element]
         assert result.totals.closure == pytest.approx(closure, abs=SIX_PLACES)
         assert result.totals.closure < full[element].totals.closure
-        assert (result.withdrawal_source, result.coverage) == (WithdrawalSource.NOT_SUPPLIED,
-                                                               Coverage.COMPLETE)
+        assert (result.withdrawal_source, result.coverage) == (
+            WithdrawalSource.NOT_SUPPLIED,
+            Coverage.COMPLETE,
+        )
 
 
 def test_a_run_with_no_gas_series_is_partial_below_one_by_the_share_the_gas_carried():
@@ -271,20 +293,25 @@ def _medium(**grams):
 def test_yeast_extract_in_the_batch_medium_counts_its_carbon_in_with_its_share():
     entries = _entries(*FED_BATCH)
     measured = ElementFractions({"C": 0.40, "N": 0.11})
-    closures = _closures(_medium(yeast_extract=2.0),
-                         entries | {"yeast_extract": ClosureEntry(measured, UsedByCells.YES)})
+    closures = _closures(
+        _medium(yeast_extract=2.0),
+        entries | {"yeast_extract": ClosureEntry(measured, UsedByCells.YES)},
+    )
     carbon, yeast = closures[Element.CARBON], 2.0 * 0.40 / 12.011
     assert carbon.totals.in_mol == pytest.approx(4.22 + yeast)
     assert carbon.unassayed_share == pytest.approx(0.015538, abs=SIX_PLACES)
     assert (carbon.terms["yeast_extract"].start_mol, carbon.terms["yeast_extract"].end_mol) == (
-        pytest.approx(yeast), 0
+        pytest.approx(yeast),
+        0,
     )
     assert closures[Element.NITROGEN].totals.in_mol == pytest.approx(0.524 + 2.0 * 0.11 / 14.007)
     assert closures[Element.ELECTRONS].not_counted == {"yeast_extract": 2.0}
     assert closures[Element.ELECTRONS].totals.in_mol == pytest.approx(16.884)
     printed = ElementFractions({"N": 0.11})
-    carbon = _closures(_medium(yeast_extract=2.0),
-                       entries | {"yeast_extract": ClosureEntry(printed, UsedByCells.YES)})
+    carbon = _closures(
+        _medium(yeast_extract=2.0),
+        entries | {"yeast_extract": ClosureEntry(printed, UsedByCells.YES)},
+    )
     assert carbon[Element.CARBON].not_counted == {"yeast_extract": 2.0}
     assert carbon[Element.CARBON].totals.closure == pytest.approx(1)
 
@@ -303,15 +330,19 @@ def test_an_ingredient_the_cells_may_not_use_is_left_out_and_the_closure_shown_b
     assert [(line.species, line.mass_g) for line in carbon.left_out] == [(("mops",), grams["mops"])]
     assert carbon.left_out[0].share_of_in == pytest.approx(0.28 / 4.22)
     minor = carbon.minor_ingredients
-    assert (minor.species, minor.mass_g) == (("citrate", "edta"),
-                                             pytest.approx(grams["citrate"] + grams["edta"]))
+    assert (minor.species, minor.mass_g) == (
+        ("citrate", "edta"),
+        pytest.approx(grams["citrate"] + grams["edta"]),
+    )
     assert (minor.amount_mol, minor.share_of_in) == pytest.approx((0.0022, 0.0022 / 4.22))
     assert carbon.unassayed_share == 0
     assert "mops" not in carbon.terms
 
 
 def test_a_closure_whose_species_bring_no_carbon_in_is_refused():
-    record = ReactorRecord(volume=LITRE, concentrations_g_per_l={"ethanol": Series([0, 10], [0.0, 5.0])})
+    record = ReactorRecord(
+        volume=LITRE, concentrations_g_per_l={"ethanol": Series([0, 10], [0.0, 5.0])}
+    )
     assert _close(record, ("ethanol",), Element.CARBON, absent={"carbon_dioxide"}) == Refusal(
         RefusalReason.NON_POSITIVE_INPUT
     )
@@ -324,8 +355,12 @@ def test_contradictory_closure_requests_are_the_callers_defect():
     for species, element, absent, reason in (
         (entries | {"mops": mops}, Element.CARBON, {"carbon_dioxide"}, "declared absent"),
         (entries | {"mops": ClosureEntry(FORMULAS["mops"])}, Element.CARBON, (), "unassayed.*mops"),
-        (entries | {"mops": mops, "oxygen": ClosureEntry(ElementFractions({"O": 1.0}))},
-         Element.ELECTRONS, (), "oxygen.*formula"),
+        (
+            entries | {"mops": mops, "oxygen": ClosureEntry(ElementFractions({"O": 1.0}))},
+            Element.ELECTRONS,
+            (),
+            "oxygen.*formula",
+        ),
     ):
         with pytest.raises(ValueError, match=reason):
             _close(record, species, element, absent=absent, gap=4)

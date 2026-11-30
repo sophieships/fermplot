@@ -54,9 +54,7 @@ def test_final_owner_columns_are_non_nullable(guarded_database):
                 ).all()
             )
 
-        assert nullable_by_table == {
-            table_name: "NO" for table_name in DIRECT_OWNER_TABLES
-        }
+        assert nullable_by_table == {table_name: "NO" for table_name in DIRECT_OWNER_TABLES}
     finally:
         engine.dispose()
 

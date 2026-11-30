@@ -6,9 +6,9 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
+from app.core.digests import ARTIFACT_V1, canonical_bytes
 from app.models.domain import REPORT_ITEM_LIMIT
 from app.schemas.report_publication import manifest_digest, parse_manifest
-from app.core.digests import ARTIFACT_V1, canonical_bytes
 from tests.report_fixtures import (
     build_manifest,
     fixture_payload,
@@ -34,9 +34,9 @@ def test_the_four_kind_document_validates_with_its_derived_totals():
     ]
     assert manifest.counts.items == 4
     assert manifest.counts.chart_panels == 1
-    assert manifest.counts.retained_points == fixture_payload("timeseries-v1")[
-        "retained_point_count"
-    ]
+    assert (
+        manifest.counts.retained_points == fixture_payload("timeseries-v1")["retained_point_count"]
+    )
     assert len(manifest.evidence.runs) >= 2
     assert manifest.evidence.catalogue_epoch == "45"
 
@@ -44,9 +44,7 @@ def test_the_four_kind_document_validates_with_its_derived_totals():
 def test_the_manifest_digest_is_canonical_over_key_order_and_whitespace():
     document = manifest_document()
     reordered = json.loads(json.dumps(document, sort_keys=True, indent=2))
-    reordered["items"] = [
-        dict(reversed(list(entry.items()))) for entry in reordered["items"]
-    ]
+    reordered["items"] = [dict(reversed(list(entry.items()))) for entry in reordered["items"]]
     first = manifest_digest(parse_manifest(document))
     second = manifest_digest(parse_manifest(reordered))
     assert first == second
@@ -178,10 +176,14 @@ def test_actual_coordinates_cannot_bypass_the_retained_point_ceiling():
     count = 96_001
     series.update(
         times=[float(index) for index in range(count)],
-        values=[1.0] * count, timestamps=[None] * count,
-        qualities=["good"] * count, gap_after=[False] * count,
+        values=[1.0] * count,
+        timestamps=[None] * count,
+        qualities=["good"] * count,
+        gap_after=[False] * count,
         observation_origins=[series["observation_origins"][0]] * count,
-        retained_point_count=count, original_point_count=count, excluded_point_count=0,
+        retained_point_count=count,
+        original_point_count=count,
+        excluded_point_count=0,
     )
     payload.update(
         series=[series], retained_point_count=1, original_point_count=1, excluded_point_count=0
@@ -195,7 +197,14 @@ def test_two_series_without_coordinates_block_publication():
     payload = fixture_payload("timeseries-v1")
     assert len(payload["series"]) == 2
     for series in payload["series"]:
-        for key in ("observation_origins", "times", "timestamps", "values", "qualities", "gap_after"):
+        for key in (
+            "observation_origins",
+            "times",
+            "timestamps",
+            "values",
+            "qualities",
+            "gap_after",
+        ):
             series[key] = []
         series.update(original_point_count=0, retained_point_count=0, excluded_point_count=0)
     payload.update(original_point_count=0, retained_point_count=0, excluded_point_count=0)
@@ -235,9 +244,12 @@ def test_pre_refresh_frozen_response_cells_keep_exact_payload_bytes_and_hashes()
     document = manifest_document()
     response = next(entry for entry in document["items"] if entry["kind"] == "response_table:v1")
     cells = [cell for row in response["payload"]["matrix"]["rows"] for cell in row["cells"]]
-    assert cells and all("refresh" not in cell and "resolver_implementation_digest" not in cell
-                         for cell in cells)
+    assert cells and all(
+        "refresh" not in cell and "resolver_implementation_digest" not in cell for cell in cells
+    )
     parsed = parse_manifest(document)
     restored = parsed.model_dump(mode="json")
-    assert canonical_bytes(restored["items"][1]["payload"], ARTIFACT_V1) == canonical_bytes(response["payload"], ARTIFACT_V1)
+    assert canonical_bytes(restored["items"][1]["payload"], ARTIFACT_V1) == canonical_bytes(
+        response["payload"], ARTIFACT_V1
+    )
     assert restored["items"][1]["payload_hash"] == response["payload_hash"]

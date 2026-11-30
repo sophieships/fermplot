@@ -46,8 +46,17 @@ def collect_worker_diagnostics(
             "lease_expired": expired,
             "lease_expires_at": expires.isoformat(),
         }
-        for job_id, step, attempt, owner, age, heartbeat_age, expired, expires, claimed
-        in cursor.fetchall()
+        for (
+            job_id,
+            step,
+            attempt,
+            owner,
+            age,
+            heartbeat_age,
+            expired,
+            expires,
+            claimed,
+        ) in cursor.fetchall()
     ]
     cursor.execute(
         """
@@ -76,8 +85,18 @@ def collect_worker_diagnostics(
             "wait_event": wait,
             "blocking_pids": blockers,
         }
-        for pid, backend_start, xact_start, query_start, state, age, query_age,
-        wait_type, wait, blockers in cursor.fetchall()
+        for (
+            pid,
+            backend_start,
+            xact_start,
+            query_start,
+            state,
+            age,
+            query_age,
+            wait_type,
+            wait,
+            blockers,
+        ) in cursor.fetchall()
     ]
     cursor.execute(
         """

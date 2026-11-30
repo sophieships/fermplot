@@ -128,9 +128,7 @@ def tally(
         fits += 1
         incomplete += summary["left_out"] > 0
         critical = float(stats.t.isf(TEST_LEVEL / 2, summary["df"]))
-        for factor, level, reference, estimate, low, high, smallest, resolved in summary[
-            "effects"
-        ]:
+        for factor, level, reference, estimate, low, high, smallest, resolved in summary["effects"]:
             count = effects.setdefault((factor, level), _EffectCount(reference))
             half_width = (high - low) / 2
             count.fits += 1
@@ -154,9 +152,7 @@ def tally(
         "fits": fits,
         "fits_with_units_left_out": incomplete,
         "refusals": dict(sorted(refusals.items())),
-        "effects": [
-            _effect_row(variant, key, count, truths) for key, count in effects.items()
-        ],
+        "effects": [_effect_row(variant, key, count, truths) for key, count in effects.items()],
         "terms": [
             {
                 "factors": list(factors),
@@ -179,11 +175,15 @@ def _effect_row(
     truth_rows: dict[str, Any] = {}
     for name in TRUTHS:
         truth = truths[name].get(key)
-        truth_rows[name] = None if truth is None else {
-            "value": truth.value,
-            "mc_se": truth.mc_se,
-            "covered": count.covered[name],
-        }
+        truth_rows[name] = (
+            None
+            if truth is None
+            else {
+                "value": truth.value,
+                "mc_se": truth.mc_se,
+                "covered": count.covered[name],
+            }
+        )
     return {
         "factor": factor,
         "level": level,

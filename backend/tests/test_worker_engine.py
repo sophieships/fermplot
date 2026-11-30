@@ -90,10 +90,7 @@ def test_worker_engine_defaults_without_pool_environment(monkeypatch: pytest.Mon
 
 def test_idle_timeout_clears_a_full_size_parse():
     megabytes = MAX_FILE_SIZE / (1024 * 1024)
-    assert (
-        WORKER_IDLE_IN_TRANSACTION_TIMEOUT_MS
-        >= megabytes * _PESSIMISTIC_PARSE_MS_PER_MB
-    )
+    assert WORKER_IDLE_IN_TRANSACTION_TIMEOUT_MS >= megabytes * _PESSIMISTIC_PARSE_MS_PER_MB
 
 
 def test_main_runs_the_worker_on_the_worker_engine(monkeypatch: pytest.MonkeyPatch):

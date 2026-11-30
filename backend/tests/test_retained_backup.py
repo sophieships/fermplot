@@ -60,12 +60,26 @@ def test_bundle_scope_is_admitted_against_explicit_bounds_before_materialising()
     assert admitted["projected_files"] == 10 + 5 + 3 * 2 + 4
 
     db.execute.return_value.scalar_one.side_effect = [
-        service.MAX_BUNDLE_FILES, 0, 0, 1, 0, 0, 0, 0,
+        service.MAX_BUNDLE_FILES,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
     ]
     with pytest.raises(RetainedBackupError, match="too_many_files"):
         admit_bundle_scope(db)
     db.execute.return_value.scalar_one.side_effect = [
-        0, 0, 0, 0, 0, 1, 1, service.MAX_CATALOGUE_BYTES + 1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1,
+        service.MAX_CATALOGUE_BYTES + 1,
     ]
     with pytest.raises(RetainedBackupError, match="catalogue_too_large"):
         admit_bundle_scope(db)

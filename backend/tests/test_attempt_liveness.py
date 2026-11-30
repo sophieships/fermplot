@@ -27,10 +27,10 @@ from tests.response_fixtures import (
     response_kind,
     retained_allowance,
     run_claimed,
+    settled_moves,
 )
 from tests.response_fixtures import backdate_attempt as backdate_attempt
 from tests.response_fixtures import responses as responses
-from tests.response_fixtures import settled_moves
 
 pytestmark = pytest.mark.integration
 
@@ -40,7 +40,11 @@ BOUNDS = {
     "deadline_first": dict(lease_seconds=300, sql_deadline_seconds=100, wall_deadline_seconds=200),
     "tie": dict(lease_seconds=200, sql_deadline_seconds=100, wall_deadline_seconds=200),
 }
-NAMED = {"lease_first": "lease_expired", "deadline_first": "deadline_exceeded", "tie": "deadline_exceeded"}
+NAMED = {
+    "lease_first": "lease_expired",
+    "deadline_first": "deadline_exceeded",
+    "tie": "deadline_exceeded",
+}
 RECOVERED = pytest.mark.parametrize(
     "order,reason,state",
     [
@@ -57,8 +61,13 @@ def _lapsed_artifact_claim(series_study, backdate_row, order):
     bounded = replace(ARTIFACT_KIND, policy=replace(ARTIFACT_KIND.policy, **BOUNDS[order]))
     claim = claim_materialization(series_study.engine, bounded)
     backdate_row(
-        "jobs", claim.job_id, CLAIMED_AGO,
-        "claimed_at", "lease_expires_at", "sql_deadline_at", "wall_deadline_at",
+        "jobs",
+        claim.job_id,
+        CLAIMED_AGO,
+        "claimed_at",
+        "lease_expires_at",
+        "sql_deadline_at",
+        "wall_deadline_at",
     )
     return series_study.engine, claim
 
@@ -72,7 +81,8 @@ def test_the_response_publication_fence_names_the_bound_that_ran_out_first(
     retained_allowance(engine, tmp_path)
 
     refused = run_claimed(
-        claim, database_url=engine.url.render_as_string(hide_password=False),
+        claim,
+        database_url=engine.url.render_as_string(hide_password=False),
         storage_root=tmp_path,
     )
 
@@ -100,14 +110,18 @@ def test_the_reaper_names_an_artifact_claims_first_lapse(
 
     with Session(engine) as db:
         job = db.get_one(Job, claim.job_id)
-        moved = db.execute(
-            text(
-                "SELECT after_json->>'attempt_outcome' FROM audit_logs"
-                " WHERE target_type = 'artifact_request' AND target_id = :id"
-                " AND actor = 'job-worker'"
-            ),
-            {"id": str(claim.job_id)},
-        ).scalars().all()
+        moved = (
+            db.execute(
+                text(
+                    "SELECT after_json->>'attempt_outcome' FROM audit_logs"
+                    " WHERE target_type = 'artifact_request' AND target_id = :id"
+                    " AND actor = 'job-worker'"
+                ),
+                {"id": str(claim.job_id)},
+            )
+            .scalars()
+            .all()
+        )
     assert (job.state, moved) == (state, [reason])
 
 

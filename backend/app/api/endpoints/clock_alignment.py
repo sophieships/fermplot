@@ -51,9 +51,7 @@ def get_run_data_sources(
     db: Session = Depends(get_db),
 ) -> RunDataSourceListResponse:
     """List the run's data sources, oldest first, each with its clock alignment."""
-    return list_run_data_sources(
-        db, active_workspace(actor).id, run_id, limit=limit, offset=offset
-    )
+    return list_run_data_sources(db, active_workspace(actor).id, run_id, limit=limit, offset=offset)
 
 
 @router.put(
@@ -77,7 +75,11 @@ def declare_data_source_clock_alignment(
 ) -> RunCommandReceiptRead:
     """Declare that the zero of the source's elapsed time is the run's zero."""
     return run_command(
-        request, response, db, actor, key,
+        request,
+        response,
+        db,
+        actor,
+        key,
         operation="data_source.clock_alignment.declare",
         target=("data_source_id", data_source_id),
         minimum_role="technician",
@@ -106,7 +108,11 @@ def withdraw_data_source_clock_alignment(
 ) -> RunCommandReceiptRead:
     """Withdraw the source's declared clock alignment."""
     return run_command(
-        request, response, db, actor, key,
+        request,
+        response,
+        db,
+        actor,
+        key,
         operation="data_source.clock_alignment.withdraw",
         target=("data_source_id", data_source_id),
         minimum_role="technician",

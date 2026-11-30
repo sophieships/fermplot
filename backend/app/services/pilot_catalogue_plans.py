@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.clock import utc_now
+from app.core.digests import ASCII_COMPACT_FINITE_STR, canonical_digest
 from app.models.domain import (
     ActivePilotCataloguePlan,
     AuditAction,
@@ -25,14 +26,13 @@ from app.schemas.catalogue_readiness import PLAN_SCHEMA_VERSION, PilotCatalogueP
 from app.schemas.scientific_specs import ScientificSpecV1, evaluator_input_basis
 from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
-from app.core.digests import ASCII_COMPACT_FINITE_STR, canonical_digest
-from app.services.scientific_rate_units import load_rate_units
 from app.services.catalogue_readiness import (
     CatalogueTooLarge,
     load_bounded_catalogue,
     validate_pilot_catalogue,
 )
 from app.services.scientific_catalog import fence_catalog_epoch, read_catalog_epoch
+from app.services.scientific_rate_units import load_rate_units
 
 
 class PlanRegistrationError(Exception):
@@ -85,8 +85,7 @@ def register_pilot_plan(
         raise PlanRegistrationError(
             {"ready": False, "issues": [{"code": "catalogue_too_large", "detail": str(exc)}]}
         ) from exc
-    report = validate_pilot_catalogue(plan, metrics, units, aliases,
-                                      rate_units=rate_units)
+    report = validate_pilot_catalogue(plan, metrics, units, aliases, rate_units=rate_units)
     if not report["ready"]:
         raise PlanRegistrationError(report)
     payload, digest = canonical_plan(plan)
@@ -199,20 +198,28 @@ def plan_admission_refusal(plan: dict, *, spec: ScientificSpecV1) -> str | None:
         return "metric_not_approved"
     basis = evaluator_input_basis(spec)
     if basis.dimensionless or str(basis.unit_id) not in {
-        approval["canonical_unit_id"], *approval["source_unit_ids"]
+        approval["canonical_unit_id"],
+        *approval["source_unit_ids"],
     }:
         return "output_conversion_not_approved"
     if spec.calculation.method == "rate:v1":
-        rate = next((rate for rate in approval.get("rate_approvals", ())
-                     if rate["fit"] == spec.calculation.parameters.fit
-                     and rate["input_basis"] == basis.model_dump(mode="json")
-                     and rate["output_unit_id"] == str(spec.output.unit_id)), None)
+        rate = next(
+            (
+                rate
+                for rate in approval.get("rate_approvals", ())
+                if rate["fit"] == spec.calculation.parameters.fit
+                and rate["input_basis"] == basis.model_dump(mode="json")
+                and rate["output_unit_id"] == str(spec.output.unit_id)
+            ),
+            None,
+        )
         if rate is None:
             return "rate_not_approved"
         pins = {pin["output_unit_id"]: pin for pin in plan.get("rate_units", ())}
         pin = pins.get(str(spec.output.unit_id))
-        numerator = (str(basis.unit_id)
-                     if basis.unit_id is not None and rate["fit"] == "linear" else None)
+        numerator = (
+            str(basis.unit_id) if basis.unit_id is not None and rate["fit"] == "linear" else None
+        )
         if pin is None or pin["numerator_unit_id"] != numerator:
             return "rate_unit_incompatible"
     return None

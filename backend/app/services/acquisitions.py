@@ -53,7 +53,9 @@ def source_cell_origin(source_id: UUID | str, row_index: int, column_name: str) 
 
 
 def assay_result_origin(
-    source_id: UUID | str, sample_id: UUID | str, measurement_type_id: UUID | str,
+    source_id: UUID | str,
+    sample_id: UUID | str,
+    measurement_type_id: UUID | str,
 ) -> dict:
     """Return the logical origin enforced by the long-assay parser's uniqueness rule."""
     return {
@@ -102,11 +104,13 @@ def ensure_source_segment(
     if (acquisition_id is None) != (declared_native_origin is None):
         raise ValueError("An explicit acquisition mapping requires its declared native origin")
 
-    existing = db.scalar(select(AcquisitionSourceSegment).where(
-        AcquisitionSourceSegment.data_source_id == source.id,
-        AcquisitionSourceSegment.channel_kind == channel_kind,
-        AcquisitionSourceSegment.channel_key == channel_key,
-    ))
+    existing = db.scalar(
+        select(AcquisitionSourceSegment).where(
+            AcquisitionSourceSegment.data_source_id == source.id,
+            AcquisitionSourceSegment.channel_kind == channel_kind,
+            AcquisitionSourceSegment.channel_key == channel_key,
+        )
+    )
     if existing is not None:
         stored_descriptor = (existing.segment_metadata or {}).get("channel_descriptor")
         if stored_descriptor != channel_descriptor:
@@ -128,19 +132,26 @@ def ensure_source_segment(
         if coordinate_frame == "source_relative":
             native_origin["data_source_id"] = str(source.id)
         acquisition = Acquisition(
-            id=uuid4(), workspace_id=source.workspace_id, run_id=source.run_id,
-            source_kind=source.source_kind, native_origin=native_origin,
+            id=uuid4(),
+            workspace_id=source.workspace_id,
+            run_id=source.run_id,
+            source_kind=source.source_kind,
+            native_origin=native_origin,
             identity_status="recorded",
         )
         db.add(acquisition)
         db.flush()
     else:
-        acquisition = db.scalar(select(Acquisition).where(
-            Acquisition.id == acquisition_id,
-            Acquisition.workspace_id == source.workspace_id,
-            Acquisition.run_id == source.run_id,
-            Acquisition.source_kind == source.source_kind,
-        ).with_for_update(read=True, key_share=True))
+        acquisition = db.scalar(
+            select(Acquisition)
+            .where(
+                Acquisition.id == acquisition_id,
+                Acquisition.workspace_id == source.workspace_id,
+                Acquisition.run_id == source.run_id,
+                Acquisition.source_kind == source.source_kind,
+            )
+            .with_for_update(read=True, key_share=True)
+        )
         if acquisition is None:
             raise ValueError("Acquisition is outside the source's run or source kind")
         if (
@@ -163,10 +174,14 @@ def ensure_source_segment(
         metadata["time_column_position"] = time_column_position
     if channel_descriptor is not None:
         metadata["channel_descriptor"] = channel_descriptor
-    segment =AcquisitionSourceSegment(
-        id=uuid4(), workspace_id=source.workspace_id, run_id=source.run_id,
-        acquisition_id=acquisition.id, data_source_id=source.id,
-        channel_key=channel_key, channel_kind=channel_kind,
+    segment = AcquisitionSourceSegment(
+        id=uuid4(),
+        workspace_id=source.workspace_id,
+        run_id=source.run_id,
+        acquisition_id=acquisition.id,
+        data_source_id=source.id,
+        channel_key=channel_key,
+        channel_kind=channel_kind,
         mapping_policy="explicit_segment" if acquisition_id is not None else "new_channel",
         segment_metadata=metadata,
     )
@@ -176,11 +191,17 @@ def ensure_source_segment(
 
 
 def create_manual_acquisition(
-    db: Session, *, run: Run, entry_id: UUID,
+    db: Session,
+    *,
+    run: Run,
+    entry_id: UUID,
 ) -> Acquisition:
     """Record one manual assay entry as its own acquisition without a fabricated source."""
     acquisition = Acquisition(
-        id=uuid4(), workspace_id=run.workspace_id, run_id=run.id, source_kind="assay",
+        id=uuid4(),
+        workspace_id=run.workspace_id,
+        run_id=run.id,
+        source_kind="assay",
         native_origin={"schema_version": 1, "kind": "manual_entry", "entry_id": str(entry_id)},
         identity_status="recorded",
     )

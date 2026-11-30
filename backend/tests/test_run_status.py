@@ -4,8 +4,8 @@ import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
-from app.schemas.runs import RunUpdate
 from app.api.run_discovery import run_discovery_filters
+from app.schemas.runs import RunUpdate
 from app.services.run_discovery import RunDiscoveryFilters
 
 

@@ -198,24 +198,29 @@ def main() -> int:
             catalogue = seed_catalogue(engine)
             with engine.connect() as connection:
                 postgres_version = connection.exec_driver_sql("SELECT version()").scalar_one()
-            print(_line({
-                "benchmark": "preview_cost",
-                "captured_at_utc": datetime.now(UTC).isoformat(),
-                "client_platform": platform.platform(),
-                "client_cpu_count": os.cpu_count(),
-                "python": platform.python_version(),
-                "postgres_version": postgres_version,
-                "preview_row_limit": PREVIEW_ROW_LIMIT,
-                "deadline_seconds": args.deadline_seconds,
-                "seed": {
-                    "metric": METRIC_CODE,
-                    "sampling_seconds": SAMPLING_SECONDS,
-                    "bad_every": BAD_EVERY,
-                    "suspect_every": SUSPECT_EVERY,
-                    "nan_every": NAN_EVERY,
-                },
-                "rss_high_water_before_first_preview_bytes": rss_high_water(),
-            }), flush=True)
+            print(
+                _line(
+                    {
+                        "benchmark": "preview_cost",
+                        "captured_at_utc": datetime.now(UTC).isoformat(),
+                        "client_platform": platform.platform(),
+                        "client_cpu_count": os.cpu_count(),
+                        "python": platform.python_version(),
+                        "postgres_version": postgres_version,
+                        "preview_row_limit": PREVIEW_ROW_LIMIT,
+                        "deadline_seconds": args.deadline_seconds,
+                        "seed": {
+                            "metric": METRIC_CODE,
+                            "sampling_seconds": SAMPLING_SECONDS,
+                            "bad_every": BAD_EVERY,
+                            "suspect_every": SUSPECT_EVERY,
+                            "nan_every": NAN_EVERY,
+                        },
+                        "rss_high_water_before_first_preview_bytes": rss_high_water(),
+                    }
+                ),
+                flush=True,
+            )
             for points in sorted(set(args.points)):
                 seeded = _seed(points, root)
                 for method in args.methods:

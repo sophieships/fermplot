@@ -89,9 +89,7 @@ def test_reactor_rejects_invalid_initial_volume(monkeypatch, initial):
 @pytest.mark.parametrize("family", [InertFamily(bolus=0.01), InertFamily(feed=0.01)])
 def test_reactor_rejects_transient_overflow_before_evaporation(monkeypatch, family):
     with pytest.raises(ValueError, match="within vessel capacity"):
-        run_inert(
-            monkeypatch, family=family, initial_volume_l=2.0, evaporation_fraction_per_h=0.1
-        )
+        run_inert(monkeypatch, family=family, initial_volume_l=2.0, evaporation_fraction_per_h=0.1)
 
 
 def test_reactor_evaporation_preserves_solute_and_balances(monkeypatch):
@@ -178,7 +176,10 @@ def test_sample_volume_ledger_survives_sensor_and_csv(tmp_path):
     assert [point.value for point in series] == [0.0, 0.05, 0.1, 0.15]
     path = tmp_path / "ledger.csv"
     group = SeriesGroup(
-        name="process", time_column="Time (h)", metrics=[metric], interval_h=0.25,
+        name="process",
+        time_column="Time (h)",
+        metrics=[metric],
+        interval_h=0.25,
         noise_fraction=0.0,
     )
     write_csv(path, {metric: series}, [group])

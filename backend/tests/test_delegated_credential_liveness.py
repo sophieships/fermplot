@@ -16,8 +16,10 @@ from tests.delegated_fixtures import (
     HUMAN,
     _bearer,
     borrowed_principal,
-    delegated as delegated,
     seed_credential,
+)
+from tests.delegated_fixtures import (
+    delegated as delegated,
 )
 
 pytestmark = [pytest.mark.core, pytest.mark.integration]

@@ -51,9 +51,7 @@ def test_range_rule_flags_both_below_and_above_range():
 
     evaluations = RuleEngine().evaluate(points, metric, [])
 
-    flagged = {
-        (evaluation["point"], evaluation["flag"]["rule"]) for evaluation in evaluations
-    }
+    flagged = {(evaluation["point"], evaluation["flag"]["rule"]) for evaluation in evaluations}
     assert flagged == {(0, "below_range"), (2, "above_range")}
 
 

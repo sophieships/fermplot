@@ -25,6 +25,7 @@ from app.core.ingestion_status import INGESTION_FAILED, IngestionJobOrigin, Inge
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
+from app.kernel.roles import role_at_least
 from app.models.domain import (
     AuditAction,
     CommandReceipt,
@@ -34,7 +35,6 @@ from app.models.domain import (
     TargetType,
     UploadedFile,
 )
-from app.kernel.roles import role_at_least
 from app.schemas.auth import Principal
 from app.schemas.ingestion import (
     IngestionAcceptedResponse,
@@ -59,6 +59,7 @@ from app.workers.ingestion import (
 
 router = APIRouter(dependencies=[Depends(require_auth)])
 
+
 def _public_step_details(job: IngestionJob) -> dict[str, object]:
     """Remove worker payloads, file paths, and internal failure data from progress."""
     public: dict[str, object] = {}
@@ -66,9 +67,7 @@ def _public_step_details(job: IngestionJob) -> dict[str, object]:
         if step in {"worker", "result"} or not isinstance(raw_details, dict):
             continue
         public[step] = {
-            key: value
-            for key, value in raw_details.items()
-            if key not in PRIVATE_CONTEXT_KEYS
+            key: value for key, value in raw_details.items() if key not in PRIVATE_CONTEXT_KEYS
         }
     return public
 
@@ -198,8 +197,7 @@ def _job_counts(job: IngestionJob) -> dict[str, int | None]:
         "assay_results_created": ("assay_ingest", "assay_results_created"),
     }
     counts = {
-        field: details.get(step, {}).get(counter)
-        for field, (step, counter) in fields.items()
+        field: details.get(step, {}).get(counter) for field, (step, counter) in fields.items()
     }
     counts["rows_processed"] = processed_row_count(details)
     return counts

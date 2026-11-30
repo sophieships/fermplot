@@ -19,10 +19,19 @@ pytestmark = pytest.mark.core
 
 def test_a_response_dependency_identity_is_unchanged():
     dependencies = ResponseDependencies(
-        workspace_id=IDENTITY, experiment_id=IDENTITY, run_id=IDENTITY, response_id=IDENTITY,
-        spec_version_id=IDENTITY, spec_digest="a" * 64, method="rate:v1", run_data_revision="7",
-        catalogue_epoch="3", plan_registration_id=IDENTITY, plan_digest="b" * 64,
-        evaluator_implementation_digest="c" * 64, resolver_implementation_digest="d" * 64,
+        workspace_id=IDENTITY,
+        experiment_id=IDENTITY,
+        run_id=IDENTITY,
+        response_id=IDENTITY,
+        spec_version_id=IDENTITY,
+        spec_digest="a" * 64,
+        method="rate:v1",
+        run_data_revision="7",
+        catalogue_epoch="3",
+        plan_registration_id=IDENTITY,
+        plan_digest="b" * 64,
+        evaluator_implementation_digest="c" * 64,
+        resolver_implementation_digest="d" * 64,
     )
     assert dependencies.digest == (
         "bc6c9d99a19c2986c032ef91a89e7364a0ae957b6f2041ab8508b546915c7bac"
@@ -31,8 +40,11 @@ def test_a_response_dependency_identity_is_unchanged():
 
 def test_response_preview_identities_are_unchanged():
     source = ScalarSourceEvidence(
-        data_source_id=IDENTITY, uploaded_file_id=IDENTITY, role="original_upload",
-        sha256="e" * 64, byte_length=12,
+        data_source_id=IDENTITY,
+        uploaded_file_id=IDENTITY,
+        role="original_upload",
+        sha256="e" * 64,
+        byte_length=12,
     )
     assert preview_input_digest(8, [source]) == (
         "b102a4b2a9315fcd0c55f8a59bcb8f384fbb2c05aed0bad8b4f9b46f3c628bdd"
@@ -44,11 +56,13 @@ def test_response_preview_identities_are_unchanged():
 
 
 def test_a_retained_observation_origin_id_is_unchanged():
-    record = _observation().model_copy(update={
-        "origin": SourceCellOrigin(
-            kind="source_cell", data_source_id=IDENTITY, row_index=4, column_name="OD µ"
-        ),
-    })
+    record = _observation().model_copy(
+        update={
+            "origin": SourceCellOrigin(
+                kind="source_cell", data_source_id=IDENTITY, row_index=4, column_name="OD µ"
+            ),
+        }
+    )
     assert observation_of(record).origin_id == (
         '{"column_name":"OD \\u00b5","data_source_id":"3b1f6c1e-2d8e-4a6f-9c3a-0f5d8e7b6a51",'
         '"kind":"source_cell","row_index":4}'
@@ -71,23 +85,45 @@ class _Parsed:
 def test_a_response_history_input_evidence_digest_is_unchanged(monkeypatch):
     scalar = _Parsed(run_id=IDENTITY, implementation_digest="c" * 64, method="max:v1")
     context = _Parsed(
-        workspace_id=IDENTITY, run_id=IDENTITY, result=scalar,
-        plan=_Parsed(plan_digest="b" * 64), spec=_Parsed(input=_Parsed()), metric={"name": "µ"},
+        workspace_id=IDENTITY,
+        run_id=IDENTITY,
+        result=scalar,
+        plan=_Parsed(plan_digest="b" * 64),
+        spec=_Parsed(input=_Parsed()),
+        metric={"name": "µ"},
     )
     parsed = {"context": context, "scalar": scalar}
     for name in ("RetainedManifestContext", "RetainedScalarResult"):
-        monkeypatch.setattr(response_history, name, SimpleNamespace(
-            model_validate_json=lambda text: parsed[json.loads(text)],
-        ))
-    for name in ("ResponseHistoryEntry", "ResponseHistoryScience",
-                 "ResponseHistoryDependencies", "ResponseHistoryMetadata"):
+        monkeypatch.setattr(
+            response_history,
+            name,
+            SimpleNamespace(
+                model_validate_json=lambda text: parsed[json.loads(text)],
+            ),
+        )
+    for name in (
+        "ResponseHistoryEntry",
+        "ResponseHistoryScience",
+        "ResponseHistoryDependencies",
+        "ResponseHistoryMetadata",
+    ):
         monkeypatch.setattr(response_history, name, dict)
     monkeypatch.setattr(response_history, "_consumed_units", lambda context: [])
     row = _Parsed(
-        context="context", scalar_outputs="scalar", implementation_digest="c" * 64,
-        method="max:v1", plan_digest="b" * 64, spec={},
-        input_chunks=[{"kind": "observations", "record_count": 3, "sha256": "a" * 64,
-                       "storage_key": "chunks/µ"}],
+        context="context",
+        scalar_outputs="scalar",
+        implementation_digest="c" * 64,
+        method="max:v1",
+        plan_digest="b" * 64,
+        spec={},
+        input_chunks=[
+            {
+                "kind": "observations",
+                "record_count": 3,
+                "sha256": "a" * 64,
+                "storage_key": "chunks/µ",
+            }
+        ],
         input_sources=[{"byte_length": 0, "value": -0.0, "huge": 1e20}],
     )
     entry = response_history._entry(row, workspace_id=IDENTITY, run_id=IDENTITY, published={})

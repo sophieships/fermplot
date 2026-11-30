@@ -26,9 +26,11 @@ def test_the_jobs_table_arrives_guarded_and_leaves_with_its_rows(guarded_databas
         with engine.begin() as connection:
             connection.execute(text(_JOB))
             connection.execute(text(_JOB))
-            orders = connection.execute(
-                text("SELECT enqueue_order FROM jobs ORDER BY enqueue_order")
-            ).scalars().all()
+            orders = (
+                connection.execute(text("SELECT enqueue_order FROM jobs ORDER BY enqueue_order"))
+                .scalars()
+                .all()
+            )
         assert orders[0] < orders[1]
         assert _refused(engine, "UPDATE jobs SET state = 'succeeded'")[0] == "23514"
 
@@ -36,9 +38,12 @@ def test_the_jobs_table_arrives_guarded_and_leaves_with_its_rows(guarded_databas
         assert downgrade.returncode == 0, downgrade.stderr
         with engine.connect() as connection:
             assert connection.execute(text("SELECT to_regclass('jobs')")).scalar_one() is None
-            assert connection.execute(
-                text("SELECT to_regclass('jobs_enqueue_order_seq')")
-            ).scalar_one() is None
+            assert (
+                connection.execute(
+                    text("SELECT to_regclass('jobs_enqueue_order_seq')")
+                ).scalar_one()
+                is None
+            )
         again = _alembic(target, "upgrade", JOBS_REVISION)
         assert again.returncode == 0, again.stderr
         with engine.connect() as connection:

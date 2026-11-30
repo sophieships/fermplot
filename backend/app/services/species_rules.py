@@ -154,7 +154,9 @@ def _refuse_parts(view: CatalogView, row: Species, formula: Formula | None, part
             species_fraction(formula, part, moles)
         except ValueError as error:
             raise Refusal(
-                RefusalKind.INVALID, "species_part_exceeds_ingredient", part=species,
+                RefusalKind.INVALID,
+                "species_part_exceeds_ingredient",
+                part=species,
                 message=str(error),
             ) from error
         given.append((part, moles))

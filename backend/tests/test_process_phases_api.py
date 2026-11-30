@@ -9,12 +9,12 @@ import pytest
 from app.api.endpoints import runs
 from app.kernel.refusals import Refusal
 from app.models.domain import ProcessPhase, Run, RunEvent
+from app.schemas.data_revision import RunDataRevision
 from app.schemas.runs import ProcessPhaseCreate, ProcessPhaseUpdate
 from app.services import run_commands
 from app.services.audit_context import AuditContext
 from app.services.command_receipts import CommandContext, CommandRequest
 from app.services.event_anchors import resolve_event_anchor_alignment_inputs
-from app.schemas.data_revision import RunDataRevision
 from tests.db_doubles import FakeQuery
 
 
@@ -99,7 +99,9 @@ def _event(run_id, event_type="induction", event_ts_utc=None):
     )
 
 
-def test_create_run_phase_accepts_event_and_time_anchors(monkeypatch, principal_factory, http_request):
+def test_create_run_phase_accepts_event_and_time_anchors(
+    monkeypatch, principal_factory, http_request
+):
     run = _run()
     start_event = _event(run.id, event_type="feed_start")
     db = FakePhaseDB(run, events=[start_event])
@@ -128,7 +130,11 @@ def test_create_run_phase_accepts_event_and_time_anchors(monkeypatch, principal_
     assert phase.start_event_id == start_event.id
     assert phase.start_time_hours == 12.0
     assert phase.phase_metadata == {"feed": "glucose"}
-    assert (result.status_code, result.result_kind, result.result_id) == (201, "process_phase", phase.id)
+    assert (result.status_code, result.result_kind, result.result_id) == (
+        201,
+        "process_phase",
+        phase.id,
+    )
     assert result.record_revision == 1
     assert db.committed is False
     assert audit_calls[0]["target_type"] == "process_phase"
@@ -199,7 +205,9 @@ def test_update_run_phase_hides_foreign_event_existence(
     }
 
 
-def test_update_run_phase_audits_description_and_metadata(monkeypatch, principal_factory, http_request):
+def test_update_run_phase_audits_description_and_metadata(
+    monkeypatch, principal_factory, http_request
+):
     run = _run()
     now = datetime.now(timezone.utc)
     phase = ProcessPhase(
@@ -275,4 +283,3 @@ def test_event_anchor_helper_reports_missing_anchors_deterministically():
         "missing_timestamp",
     ]
     assert resolved[0].event_ts_utc == anchor_time
-

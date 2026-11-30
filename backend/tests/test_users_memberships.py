@@ -9,7 +9,11 @@ from app.models.domain import Role
 from app.schemas.auth import Principal
 from tests.factories.access_requests import (
     admin as admin,
+)
+from tests.factories.access_requests import (
     admin_client as admin_client,
+)
+from tests.factories.access_requests import (
     commit_workspace,
 )
 from tests.factories.users import (
@@ -17,9 +21,11 @@ from tests.factories.users import (
     commit_user,
     identity_state,
     memberships,
-    two_accounts as two_accounts,
     user_audit_rows,
     user_path,
+)
+from tests.factories.users import (
+    two_accounts as two_accounts,
 )
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("jwt_session_mode")]

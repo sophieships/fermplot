@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
 import re
 import subprocess
+from pathlib import Path
 
 OPS = Path(__file__).resolve().parents[2] / "scripts" / "ops"
 DEPLOY_SCRIPT = OPS / "deploy.sh"

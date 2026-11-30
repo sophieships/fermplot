@@ -142,8 +142,7 @@ def build_server(
         search: ExperimentSearch | RunSearch | ArtifactSearch,
     ) -> dict[str, Any]:
         return {
-            key: value
-            for key, value in search.model_dump(mode="json", exclude_none=True).items()
+            key: value for key, value in search.model_dump(mode="json", exclude_none=True).items()
         }
 
     def get_capabilities(ctx: Context) -> dict[str, Any]:

@@ -16,7 +16,6 @@ from app.core.clock import utc_now
 from app.core.rate_limit import AUTH_LIMIT, LOGIN_LIMIT, limiter
 from app.db.ensure_demo_user import DemoUserError, deactivate_demo_user, ensure_demo_user
 from app.main import app
-from app.services import scientific_admission
 from app.models.domain import (
     Experiment,
     Role,
@@ -27,6 +26,7 @@ from app.models.domain import (
     Workspace,
     WorkspaceMembership,
 )
+from app.services import scientific_admission
 from app.workers.session_purge import purge_once
 from tests.password_fixtures import suite_password_hash
 
@@ -614,9 +614,7 @@ def test_deactivating_the_demo_account_ends_its_sessions_at_once(demo):
     assert client.get("/api/runs").status_code == 401
 
 
-def test_closing_the_demo_ends_open_sessions_even_after_the_setting_is_gone(
-    demo, monkeypatch
-):
+def test_closing_the_demo_ends_open_sessions_even_after_the_setting_is_gone(demo, monkeypatch):
     client, engine = demo
     assert _start(client).status_code == 200
     with Session(engine) as db:

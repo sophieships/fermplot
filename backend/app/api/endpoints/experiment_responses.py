@@ -28,11 +28,11 @@ from app.core.commands import (
     optional_idempotency_key,
     require_idempotency_key,
 )
-from app.kernel.wire import NO_STORE
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.core.response_job_status import ResponseJobState
 from app.db.database import get_db, get_scientific_db
+from app.kernel.wire import NO_STORE
 from app.models.domain import (
     ExperimentResponseDefinition,
     ExperimentResponseSpecVersion,
@@ -40,6 +40,7 @@ from app.models.domain import (
     ResponseJob,
 )
 from app.schemas.auth import Principal
+from app.schemas.experiment_design import ConditionKindInput
 from app.schemas.experiment_responses import (
     JobCommandReceiptRead,
     JobCommandResultRead,
@@ -54,21 +55,18 @@ from app.schemas.experiment_responses import (
     SpecVersionRead,
 )
 from app.schemas.experiments import CommandReceiptRead
-from app.schemas.prepared_study import matrix_query_controls, PreparedSelection, PreparedStudy
+from app.schemas.prepared_study import PreparedSelection, PreparedStudy, matrix_query_controls
 from app.schemas.scientific_specs import ScientificSpecV1
-from app.services.command_receipts import CommandOutcome, CommandRequest
-
-
 from app.schemas.study_effects import StudyEffectsRead
 from app.schemas.study_summary import PreparedSummary, SummaryOptions
-from app.schemas.experiment_design import ConditionKindInput
+from app.services.command_receipts import CommandOutcome, CommandRequest
 from app.services.experiment_responses import (
-    check_response_visibility, edit_responses, latest_spec_versions,
+    check_response_visibility,
+    edit_responses,
+    latest_spec_versions,
 )
 from app.services.experiments import visible_experiment
 from app.services.prepared_study import read_study_matrix
-from app.services.study_effects_read import read_study_effects
-from app.services.study_summary import read_study_summary
 from app.services.response_jobs import (
     admit_recompute,
     admit_refresh,
@@ -77,12 +75,15 @@ from app.services.response_jobs import (
     job_etag,
     visible_job,
 )
+from app.services.study_effects_read import read_study_effects
+from app.services.study_summary import read_study_summary
 
-
-router = APIRouter(route_class=batch_validation_route(
-    "response_validation_failed",
-    union_members=frozenset({"ResponseUpsert", "RetireDesignItem"}),
-))
+router = APIRouter(
+    route_class=batch_validation_route(
+        "response_validation_failed",
+        union_members=frozenset({"ResponseUpsert", "RetireDesignItem"}),
+    )
+)
 
 
 def _response_visibility(
@@ -110,7 +111,6 @@ def _recompute_visibility(
     )
 
 
-
 def _refresh_visibility(
     experiment_id: UUID,
     body: RefreshRequest,
@@ -118,7 +118,10 @@ def _refresh_visibility(
     db: Session = Depends(get_db),
 ) -> None:
     check_recompute_visibility(
-        db, active_workspace(actor).id, experiment_id, body.model_dump(mode="json"),
+        db,
+        active_workspace(actor).id,
+        experiment_id,
+        body.model_dump(mode="json"),
     )
 
 
@@ -303,7 +306,6 @@ def post_recompute(
     return _job_receipt(response, outcome)
 
 
-
 @router.post(
     "/experiments/{experiment_id}/responses/refresh",
     response_model=JobCommandReceiptRead,
@@ -325,18 +327,28 @@ def post_refresh(
     """Queue only needed selected dependencies, without replacing authority or failed evidence."""
     values = body.model_dump(mode="json")
     outcome = run_scoped_command(
-        request, db, actor,
+        request,
+        db,
+        actor,
         CommandRequest(
-            operation="experiment.responses.refresh", idempotency_key=key,
-            path={"experiment_id": str(experiment_id)}, body=values, precondition=if_match,
+            operation="experiment.responses.refresh",
+            idempotency_key=key,
+            path={"experiment_id": str(experiment_id)},
+            body=values,
+            precondition=if_match,
         ),
         handler=lambda context: admit_refresh(db, context, experiment_id),
         check_visibility=lambda: check_recompute_visibility(
-            db, active_workspace(actor).id, experiment_id, values,
+            db,
+            active_workspace(actor).id,
+            experiment_id,
+            values,
         ),
-        minimum_role="scientist", capability="responses",
+        minimum_role="scientist",
+        capability="responses",
     )
     return _job_receipt(response, outcome)
+
 
 def _job_read(subject: ResponseJob, job: Job) -> ResponseJobRead:
     return ResponseJobRead(
@@ -388,8 +400,10 @@ def get_response_jobs(
     workspace_id = active_workspace(actor).id
     visible_experiment(db, workspace_id, experiment_id)
     response.headers.update(NO_STORE)
-    query = select(ResponseJob, Job).join(Job, Job.id == ResponseJob.id).where(
-        ResponseJob.workspace_id == workspace_id, ResponseJob.experiment_id == experiment_id
+    query = (
+        select(ResponseJob, Job)
+        .join(Job, Job.id == ResponseJob.id)
+        .where(ResponseJob.workspace_id == workspace_id, ResponseJob.experiment_id == experiment_id)
     )
     if batch_id is not None:
         query = query.where(ResponseJob.batch_id == batch_id)
@@ -503,9 +517,13 @@ def get_experiment_matrix(
             offset=offset,
             sort_response_id=sort_response_id,
             direction=direction,
-            **matrix_query_controls(factor_version_ids=factor_version_ids,
-                                    condition_kind=condition_kind, sort=sort,
-                                    group_by=group_by, value_filter=value_filter),
+            **matrix_query_controls(
+                factor_version_ids=factor_version_ids,
+                condition_kind=condition_kind,
+                sort=sort,
+                group_by=group_by,
+                value_filter=value_filter,
+            ),
         )
     except ValidationError as exc:
         raise HTTPException(
@@ -543,15 +561,21 @@ def get_experiment_summary(
     response.headers.update(NO_STORE)
     try:
         selection = PreparedSelection(
-            run_ids=run_ids, reference_run_ids=reference_run_ids or [],
-            response_ids=response_ids, limit=limit, offset=offset,
+            run_ids=run_ids,
+            reference_run_ids=reference_run_ids or [],
+            response_ids=response_ids,
+            limit=limit,
+            offset=offset,
         )
         options = SummaryOptions(
-            factor_id=factor_id, condition_kind=condition_kind, second_factor_id=second_factor_id,
+            factor_id=factor_id,
+            condition_kind=condition_kind,
+            second_factor_id=second_factor_id,
         )
     except ValidationError as exc:
         raise HTTPException(
-            422, detail={"code": "invalid_summary_selection"},
+            422,
+            detail={"code": "invalid_summary_selection"},
             headers=NO_STORE,
         ) from exc
     with private_refusals():
@@ -565,16 +589,19 @@ def get_experiment_summary(
     dependencies=[Depends(require_workspace_viewer)],
     responses={
         **refusal_responses(
-            404, "The study or a selected response is not in the active workspace",
+            404,
+            "The study or a selected response is not in the active workspace",
             coded_refusal("not_found"),
         ),
         **refusal_responses(
-            409, "The study's cohort cannot be read whole",
+            409,
+            "The study's cohort cannot be read whole",
             coded_refusal("prepared_cohort_incomplete"),
             coded_refusal("prepared_cohort_over_capacity"),
         ),
         **refusal_responses(
-            413, "The effects are over the prepared-payload bound",
+            413,
+            "The effects are over the prepared-payload bound",
             coded_refusal("prepared_payload_too_large"),
         ),
         **coded_validation_responses("invalid_effects_selection"),
@@ -595,8 +622,9 @@ def get_experiment_effects(
         selection = PreparedSelection(response_ids=response_ids)
     except ValidationError as exc:
         raise HTTPException(
-            422, detail={"code": "invalid_effects_selection"}, headers=NO_STORE,
+            422,
+            detail={"code": "invalid_effects_selection"},
+            headers=NO_STORE,
         ) from exc
     with private_refusals():
         return read_study_effects(db, active_workspace(actor).id, experiment_id, selection)
-

@@ -6,8 +6,6 @@ from itertools import pairwise
 
 import pytest
 
-from tests.synth_runtime_budget import within_runtime_budget
-
 from scripts.synth_data.models import RunRecipe
 from scripts.synth_data.organisms.bacillus_secreted import (
     DEFAULTS,
@@ -18,6 +16,7 @@ from scripts.synth_data.organisms.bacillus_secreted import (
 )
 from scripts.synth_data.organisms.core import Context, State
 from scripts.synth_data.organisms.parametric import CleanSimulation
+from tests.synth_runtime_budget import within_runtime_budget
 
 pytestmark = pytest.mark.synth
 
@@ -64,7 +63,8 @@ def baseline() -> CleanSimulation:
 def test_baseline_is_deterministic_and_physical(baseline, assert_synthetic_baseline):
     assert baseline == run()
     assert_synthetic_baseline(
-        baseline, "bacillus_secreted",
+        baseline,
+        "bacillus_secreted",
         signed_columns={"Byproduct Carbon (mol)", "Specific Growth Rate (1/h)"},
     )
     assert baseline.balance["volume_closure_l"] < 0.01

@@ -27,10 +27,10 @@ from app.models.domain import (
     Unit,
     UploadedFile,
 )
+from app.services.audit_context import AuditContext
 from app.services.ingestion_pipeline import CodedIngestionInputError, IngestionPipeline
 from app.services.run_time_frame_publication import RunTimeFramePublication
 from app.services.unit_resolution import UnitResolver
-from app.services.audit_context import AuditContext
 
 
 def _make_data_source(run_id=None, checksum="abc123"):
@@ -153,8 +153,6 @@ class TestResetGeneration:
         assert pipeline._resolve_file_path_for_data_source(data_source) == file_path
 
 
-
-
 def _capture_bulk_inserts():
     """Patch the bulk seam and collect each batch of transient ORM rows it receives."""
     batches: list[list] = []
@@ -171,8 +169,11 @@ class TestStepParse:
         pipeline = IngestionPipeline(db)
         job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
         source = DataSource(
-            id=job.data_source_id, run_id=uuid4(), workspace_id=LEGACY_QUARANTINE_ID,
-            source_kind="timeseries", parser_version="fermplot_csv_v3",
+            id=job.data_source_id,
+            run_id=uuid4(),
+            workspace_id=LEGACY_QUARANTINE_ID,
+            source_kind="timeseries",
+            parser_version="fermplot_csv_v3",
             timestamp_policy="strict_iso8601_v1",
         )
         db.get.side_effect = lambda model, _id: (
@@ -199,9 +200,13 @@ class TestStepParse:
     def _source_and_pipeline(run_origin=None):
         db = MagicMock()
         source = DataSource(
-            id=uuid4(), run_id=uuid4(), workspace_id=LEGACY_QUARANTINE_ID,
-            source_kind="timeseries", interpretation_timezone="Europe/Berlin",
-            parser_version="fermplot_csv_v3", timestamp_policy="strict_iso8601_v1",
+            id=uuid4(),
+            run_id=uuid4(),
+            workspace_id=LEGACY_QUARANTINE_ID,
+            source_kind="timeseries",
+            interpretation_timezone="Europe/Berlin",
+            parser_version="fermplot_csv_v3",
+            timestamp_policy="strict_iso8601_v1",
         )
         run = Run(
             id=source.run_id,
@@ -309,9 +314,7 @@ class TestStepParse:
 
         batches, patcher = _capture_bulk_inserts()
         with patcher, pytest.raises(CodedIngestionInputError) as refused:
-            pipeline._step_parse(
-                job, write_csv("Time (h),OD 600\n0.0,0.1,7\n"), str(source.id)
-            )
+            pipeline._step_parse(job, write_csv("Time (h),OD 600\n0.0,0.1,7\n"), str(source.id))
 
         assert refused.value.code == "csv_parse_invalid"
         assert job.error_detail == {
@@ -344,18 +347,26 @@ class TestStepParse:
 class TestStepValidate:
     def test_interleaved_acquisitions_keep_independent_flatline_evaluations(self):
         metric = MeasurementType(
-            id=uuid4(), code="probe", name="Probe",
-            quality_rules=[{
-                "rule": "flatline", "params": {"min_consecutive": 3, "epsilon": 0},
-                "severity": "warn",
-            }],
+            id=uuid4(),
+            code="probe",
+            name="Probe",
+            quality_rules=[
+                {
+                    "rule": "flatline",
+                    "params": {"min_consecutive": 3, "epsilon": 0},
+                    "severity": "warn",
+                }
+            ],
         )
         acquisition_ids = [uuid4(), uuid4()]
         rows = [
             MeasurementNormalized(
-                id=uuid4(), acquisition_id=acquisition_ids[index % 2],
-                measurement_type_id=metric.id, time_hours=float(index),
-                value_numeric=1.0 if index % 2 == 0 else 100.0, quality="good",
+                id=uuid4(),
+                acquisition_id=acquisition_ids[index % 2],
+                measurement_type_id=metric.id,
+                time_hours=float(index),
+                value_numeric=1.0 if index % 2 == 0 else 100.0,
+                quality="good",
             )
             for index in range(6)
         ]
@@ -1142,8 +1153,6 @@ class TestRunWorkerJobShortCircuit:
         mock_log_event.assert_called_once()
 
 
-
-
 class TestCompleteJob:
     @patch("app.services.ingestion_pipeline.log_event")
     def test_worker_audit_uses_nested_workspace_snapshot(self, mock_log_event):
@@ -1292,8 +1301,6 @@ class TestEmptyIngestionFinalisation:
         assert uploaded_file.upload_metadata["ingestion_error_code"] == "no_rows_parsed"
 
 
-
-
 class TestHandlePipelineFailure:
     """Cover the flush and audit outcomes of _handle_pipeline_failure."""
 
@@ -1308,9 +1315,7 @@ class TestHandlePipelineFailure:
             status="failed",
             error_message="boom",
             step_details=(
-                {"worker": {"workspace_id": str(workspace_id)}}
-                if workspace_id is not None
-                else {}
+                {"worker": {"workspace_id": str(workspace_id)}} if workspace_id is not None else {}
             ),
         )
         snapshot = pipeline._job_audit_snapshot(job)

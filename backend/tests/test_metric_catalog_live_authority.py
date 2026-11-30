@@ -60,13 +60,20 @@ def _send(client, write: str, metric):
         (False, "key_rotated", REVOKED),
         (True, "session_revoked", REVOKED),
     ],
-    ids=["service-grant_removed", "service-deactivated", "service-key_rotated", "human-session_revoked"],
+    ids=[
+        "service-grant_removed",
+        "service-deactivated",
+        "service-key_rotated",
+        "human-session_revoked",
+    ],
 )
 def test_metric_write_is_refused_when_platform_admin_is_revoked_before_commit(
     metric, api_client, write, human, kind, expected
 ):
     admin = commit_platform_admin("Catalog Admin", human=human)
-    client = api_client(principal=admin, overrides={require_platform_admin: admit_then_revoke(kind)})
+    client = api_client(
+        principal=admin, overrides={require_platform_admin: admit_then_revoke(kind)}
+    )
     before = catalog_state()
 
     response = _send(client, write, metric)
@@ -76,7 +83,9 @@ def test_metric_write_is_refused_when_platform_admin_is_revoked_before_commit(
 
 
 @pytest.mark.parametrize(
-    "kind", ["deactivated", "session_revoked", "grant_removed"], ids=["identity", "session", "grant"]
+    "kind",
+    ["deactivated", "session_revoked", "grant_removed"],
+    ids=["identity", "session", "grant"],
 )
 def test_metric_write_holds_live_authority_until_commit(metric, api_client, monkeypatch, kind):
     admin = commit_platform_admin("Catalog Admin", human=True)
@@ -95,14 +104,15 @@ def test_metric_write_holds_live_authority_until_commit(metric, api_client, monk
     assert race.observed == "Edited"
 
 
-def test_metric_write_refused_by_a_signed_out_session_then_retried_changes_once(
-    metric, api_client
-):
+def test_metric_write_refused_by_a_signed_out_session_then_retried_changes_once(metric, api_client):
     admin = commit_platform_admin("Catalog Admin", human=True)
     before = catalog_state()
 
     signed_out = _send(
-        api_client(principal=admin, overrides={require_platform_admin: admit_then_revoke("session_revoked")}),
+        api_client(
+            principal=admin,
+            overrides={require_platform_admin: admit_then_revoke("session_revoked")},
+        ),
         "update",
         metric,
     )

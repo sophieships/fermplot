@@ -7,18 +7,19 @@ import sys
 from logging.config import fileConfig
 from pathlib import Path
 
-from alembic import context
 from alembic.script import ScriptDirectory
 from sqlalchemy import engine_from_config, inspect, pool, text
+
+from alembic import context
 
 # `import app...` must work when Alembic runs from the alembic/ directory.
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from app.models.base import Base  # noqa: E402
 import app.models.domain  # noqa: E402,F401
 import app.models.settings  # noqa: E402,F401
+from app.models.base import Base  # noqa: E402
 
 config = context.config
 

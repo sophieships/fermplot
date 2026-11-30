@@ -12,7 +12,10 @@ from pydantic import Field, JsonValue, field_validator, model_validator
 
 from app.core.quality import MeasurementQuality
 from app.schemas.catalogue_readiness import (
-    ConversionExpectation, PilotMetricApproval, RateApproval, RateUnitPin,
+    ConversionExpectation,
+    PilotMetricApproval,
+    RateApproval,
+    RateUnitPin,
 )
 from app.schemas.common import ClosedStrict, Digest, FiniteFloat, ResponseModel, Revision
 from app.schemas.scientific_specs import MethodName, ScientificSpecV1, evaluator_input_basis
@@ -295,8 +298,11 @@ class RetainedRateFitV1(_RetainedModel):
         if self.n == 0:
             if self.actual_start_hours is not None or self.actual_end_hours is not None:
                 raise ValueError("An empty fit has no included time bounds")
-        elif (self.actual_start_hours is None or self.actual_end_hours is None
-              or self.actual_start_hours > self.actual_end_hours):
+        elif (
+            self.actual_start_hours is None
+            or self.actual_end_hours is None
+            or self.actual_start_hours > self.actual_end_hours
+        ):
             raise ValueError("A consumed fit retains ordered actual time bounds")
         return self
 
@@ -421,11 +427,14 @@ class ScalarSnapshotContext(_RetainedModel, ResponseModel):
         relation = self.rate.relation
         basis = evaluator_input_basis(self.spec)
         numerator = basis.unit_id if rate.fit == "linear" else None
-        if (rate.input_basis != basis or rate.fit != self.spec.calculation.parameters.fit
-                or rate.output_unit_id != self.spec.output.unit_id
-                or relation.output_unit_id != rate.output_unit_id
-                or relation.numerator_unit_id != numerator
-                or rate not in (self.plan.consumed_approval.rate_approvals or ())):
+        if (
+            rate.input_basis != basis
+            or rate.fit != self.spec.calculation.parameters.fit
+            or rate.output_unit_id != self.spec.output.unit_id
+            or relation.output_unit_id != rate.output_unit_id
+            or relation.numerator_unit_id != numerator
+            or rate not in (self.plan.consumed_approval.rate_approvals or ())
+        ):
             raise ValueError("Frozen rate facts must match the spec and consumed approval")
         return self
 

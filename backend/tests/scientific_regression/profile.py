@@ -4,10 +4,11 @@ import hashlib
 import json
 from pathlib import Path
 from typing import Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, model_validator
+
 from app.schemas.scientific_specs import MethodName, ScientificSpecV1
-from uuid import UUID
 
 BACKEND = Path(__file__).resolve().parents[2]
 FIXTURES = BACKEND / "tests" / "fixtures" / "scientific_regression"
@@ -80,9 +81,19 @@ def validate_profile(profile: Profile, root: Path = BACKEND) -> Profile:
                         "source_kind": response.source_kind,
                         "assay_method": response.assay_method,
                     },
-                    "calculation": {"method": response.method, **({"parameters": {
-                        "fit": response.rate.fit, "input_basis": {"unit_id": UUID(int=3)}}}
-                        if response.rate is not None else {})},
+                    "calculation": {
+                        "method": response.method,
+                        **(
+                            {
+                                "parameters": {
+                                    "fit": response.rate.fit,
+                                    "input_basis": {"unit_id": UUID(int=3)},
+                                }
+                            }
+                            if response.rate is not None
+                            else {}
+                        ),
+                    },
                     "output": {"unit_id": UUID(int=2)},
                     **response.overrides,
                 }

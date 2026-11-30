@@ -85,13 +85,10 @@ def validate_development_database_environment(
     database_url = _required(values, "DATABASE_URL")
     migration_database_url = _required(values, "MIGRATION_DATABASE_URL")
     app_url, app_target = _parse_url("DATABASE_URL", database_url)
-    owner_url, owner_target = _parse_url(
-        "MIGRATION_DATABASE_URL", migration_database_url
-    )
+    owner_url, owner_target = _parse_url("MIGRATION_DATABASE_URL", migration_database_url)
     if app_target[:3] != owner_target[:3]:
         raise DevelopmentDatabaseSafetyError(
-            "DATABASE_URL and MIGRATION_DATABASE_URL must target the same host, "
-            "port, and database"
+            "DATABASE_URL and MIGRATION_DATABASE_URL must target the same host, port, and database"
         )
     host, port, database, _ = app_target
     if host not in _LOCAL_HOSTS:
@@ -311,9 +308,7 @@ def _parse_url(
         parsed.drivername in {"postgres", "postgresql"}
         or parsed.drivername.startswith("postgresql+")
     ):
-        raise DevelopmentDatabaseSafetyError(
-            f"{variable_name} must use a PostgreSQL driver"
-        )
+        raise DevelopmentDatabaseSafetyError(f"{variable_name} must use a PostgreSQL driver")
     if not parsed.host or not parsed.database or not parsed.username:
         raise DevelopmentDatabaseSafetyError(
             f"{variable_name} must include host, database, and role"
@@ -362,10 +357,7 @@ def _validate_upload_path(value: str | None) -> Path | None:
 
 def _clear_uploads(upload_path: Path | None) -> None:
     if upload_path is None:
-        print(
-            "UPLOAD_STORAGE_DIR is unset; database rebuild may leave unreferenced "
-            "local uploads."
-        )
+        print("UPLOAD_STORAGE_DIR is unset; database rebuild may leave unreferenced local uploads.")
         return
     upload_path.mkdir(parents=True, exist_ok=True)
     for entry in upload_path.iterdir():

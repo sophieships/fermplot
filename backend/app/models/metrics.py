@@ -115,9 +115,7 @@ class MeasurementType(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
     is_reviewed: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
     # 'biomass', 'product', 'substrate', 'peak'
-    analysis_role: Mapped[str | None] = mapped_column(
-        String(20), nullable=True
-    )
+    analysis_role: Mapped[str | None] = mapped_column(String(20), nullable=True)
     quantity_kind: Mapped[str | None] = mapped_column(String(40), nullable=True)
     species: Mapped[str | None] = mapped_column(
         String(50), ForeignKey("species.code", ondelete="RESTRICT"), nullable=True
