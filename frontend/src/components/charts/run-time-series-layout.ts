@@ -13,7 +13,7 @@ interface Breakpoint {
 }
 
 /** Verbatim copy of the legacy `WIDTH_BREAKPOINTS` (`app/src/update_graph/constants.py:8-30`). */
-export const WIDTH_BREAKPOINTS: readonly Breakpoint[] = [
+const WIDTH_BREAKPOINTS: readonly Breakpoint[] = [
   { width: 100, domains: [0.79, 0.58], position: 0.79 },
   { width: 200, domains: [0.8, 0.6], position: 0.8 },
   { width: 300, domains: [0.74, 0.56], position: 0.74 },
@@ -39,7 +39,7 @@ export const WIDTH_BREAKPOINTS: readonly Breakpoint[] = [
 
 export const UNMEASURED_WIDTH_PX = 800;
 
-export const MAX_MARKER_POINTS = 50;
+const MAX_MARKER_POINTS = 50;
 
 // The grid holds only its tick labels (`outerBoundsContain: 'axisLabel'`), so without this
 // reserve the axis names render off-canvas (y1 at x=-17, the outer right name past x=1200).
@@ -49,7 +49,7 @@ export const AXIS_NAME_ROOM_PX = 60;
 // right-aligned to the plot edge, so the margin only spaces the plot from the canvas edge.
 const RIGHT_EDGE_PX = 16;
 
-export const MAX_TITLE_NAMES = 3;
+const MAX_TITLE_NAMES = 3;
 
 /**
  * Colour by index in `data.variables` (all of them, not the drawn ones), so hiding one
@@ -61,7 +61,7 @@ export function seriesColorFor(variableIndex: number, theme: ChartTheme): string
 
 const MARKER_SYMBOLS = ['circle', 'rect', 'triangle', 'diamond', 'pin', 'arrow'] as const;
 
-export interface AxisPlacement {
+interface AxisPlacement {
   position: 'left' | 'right';
   offset: number;
 }
