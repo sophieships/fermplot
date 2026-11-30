@@ -352,8 +352,10 @@ def test_a_file_stating_a_unit_other_than_its_rules_is_refused_and_stores_nothin
     assert channels == 0
 
 
-@pytest.mark.parametrize("unit", ["°C", ""])
-def test_a_file_stating_its_rules_unit_or_no_unit_is_read_by_the_rule(profiling, client, unit):
+@pytest.mark.parametrize(("unit", "reported_unit"), [("°C", "°C"), ("", None)])
+def test_a_file_stating_its_rules_unit_or_no_unit_is_read_by_the_rule(
+    profiling, client, unit, reported_unit
+):
     headers = profiling.session()
     _, revision_id = _celsius_revision(client, headers)
 
@@ -364,6 +366,15 @@ def test_a_file_stating_its_rules_unit_or_no_unit_is_read_by_the_rule(profiling,
     assert source["job"] == ("completed", None, None)
     assert source["mappings"] == {TEMP: ("profile", "temperature", "C", False, None)}
     assert source["rows"]["curated"] == Counter({TEMP: 2})
+    response = client.get(
+        f"/api/data-sources/{source['source_id']}/metric-mappings", headers=headers
+    )
+    assert response.status_code == 200, response.text
+    (mapping,) = response.json()["mappings"]
+    assert mapping["unit_symbol_raw"] == reported_unit
+    context = mapping["source_data_context"]
+    assert context["unit_raw_values"] == ["C"]
+    assert [sample["unit_raw"] for sample in context["sample_values"]] == ["C", "C"]
 
 
 def test_a_next_revision_rebinds_a_channel_whose_unit_its_profile_rule_contradicts(

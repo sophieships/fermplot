@@ -158,7 +158,8 @@ Its code never changes. The API offers no delete.
 
 A row can have no formula. A write sets or changes `formula` and `formula_kind` together.
 A molecular formula counts atoms in one molecule. A dot can join the water of a hydrate.
-An empirical formula gives atom counts per carbon atom, for example `CH1.8O0.5N0.2`.
+An empirical formula gives atom counts per carbon atom and must contain exactly one
+carbon atom, as in `CH1.8O0.5N0.2`.
 An invalid formula returns `422 species_formula_invalid` with its formula, token,
 position and reason.
 
@@ -282,12 +283,17 @@ refuses a link to the unit itself or to a descendant. The errors are
 The canonical unit of a metric is its `default_unit_id`. Its dimension is the root of
 that unit. Ingestion and the assay writes read it through `UnitResolver.canonical_unit`.
 
-- Ingestion converts a numeric time-series reading when its resolved unit differs
-  from the canonical unit and shares its root.
+- Ingestion attempts conversion when a numeric time-series reading has a resolved
+  source unit that differs from the canonical unit and shares its root. If the result
+  overflows binary64, ingestion refuses the file with `non_finite_value` and identifies
+  the offending reading.
 - A metric with no canonical unit keeps the resolved source unit and value, with no
   conversion.
-- If the scientific catalog changes during normalization, the attempt fails with
-  `scientific_catalogue_changed` before it inserts normalized readings.
+- Ingestion reads the scientific catalog epoch before resolving definitions and after
+  building the normalized batch. A change between those reads fails the attempt with
+  `scientific_catalogue_changed` before ingestion inserts normalized readings.
+  Later edits can stale the saved fingerprint under the
+  [unit evidence rules](scientific-unit-evidence.md#assay-and-concurrent-catalogue-amendment-2026-09-05).
 - A converted reading keeps the number that the source reported and its resolved source
   unit beside the converted value and unit (`original_value`, `original_unit_id`; on a
   channel row, `source_value` and `source_unit_id`).
@@ -295,8 +301,7 @@ that unit. Ingestion and the assay writes read it through `UnitResolver.canonica
   chains as text, such as `"°F[5/9,-160/9]>°C|°C"`. The text identifies the ratios
   that produced the value.
 - A stored time-series reading keeps its unit until a reprocess of its source.
-  Editing any unit in the canonical unit's tree can stale the reading's evidence.
-  See the [unit evidence contract](scientific-unit-evidence.md) for fingerprint rules.
+  An edit anywhere in the canonical unit's tree can stale that reading's evidence.
 
 ## Rate units
 
@@ -304,14 +309,13 @@ that unit. Ingestion and the assay writes read it through `UnitResolver.canonica
 say that g/L/h is the change of g/L in one hour.
 
 - Each row has an `output_unit_id`, the key, and a nullable `numerator_unit_id`. Both
-  refer to `units` with `RESTRICT`.
+  refer to `units` with `RESTRICT`. The database rejects a numerator equal to the output.
 - A row means the numerator difference per one native hour. A null numerator means
   inverse hours. A unit with no row has no known rate.
-- The output is an existing root unit with factor one and offset zero. The numerator
-  differs from the output and has no rate row of its own (`validate_rate_units`,
-  `services/scientific_rate_units.py`).
-- No committed catalog holds a rate row that breaks these rules, even under concurrent
-  writes to the table and to units.
+- Catalog validation and guarded rate and unit writes require a root output with
+  factor one and offset zero. They reject a numerator that has a rate row of its own
+  (`validate_rate_units`, `services/scientific_rate_units.py`). Guarded writes serialize
+  with each other. Direct SQL can store a derived output or a numerator with its own rate row.
 - fermPlot never reads a rate from a unit symbol or from `unit_type`.
 - The table holds no conversion. Products, powers, a rate of a rate and other unit algebra
   are outside its scope.
@@ -350,7 +354,9 @@ The unit text is one of three outcomes:
 - `resolved`: the text matched a catalog symbol or an alias.
 - `explicit_unresolved`: the source gave unit text, and nothing matched it.
 
-Normalization keeps the source text of an `explicit_unresolved` reading and leaves its
+A [metric rule](source-profiles.md#channel-rules) refuses a file that gives an unknown
+unit or a unit that resolves to a different catalog entry. Without a rule,
+normalization keeps the source text of an `explicit_unresolved` reading and leaves its
 unit unset. Curation excludes the reading from plots and calculations.
 
 ### Where the state is persisted
@@ -622,9 +628,10 @@ overrides.
   source values. Otherwise they are the stored values. A reading with no finite value
   reports `null`. When the units differ and a chunk has no stored source values, the
   chunk contributes no bounds and its sample values are null.
-- `unit_raw_values` and the `unit_raw` of each sample give the symbol of the resolved
-  source unit, or none when the source gave no unit. The text of the file is the
-  `unit_symbol_raw` of the mapping.
+- Each sample's `unit_raw` gives the symbol of the stored channel's source unit, or
+  null if the channel has no source unit. `unit_raw_values` lists the distinct source
+  unit symbols across chunks. A profile rule can supply that unit when the file gives
+  none. The mapping's `unit_symbol_raw` keeps the file's unit text and is null for blank text.
 - `sample_values` are the first five readings of the column's first chunk, or all of
   that chunk if it has fewer. They appear in source row order. A sample carries no
   source text.

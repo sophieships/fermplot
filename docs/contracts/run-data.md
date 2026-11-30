@@ -637,11 +637,11 @@ cd frontend && bun run typecheck
 ## Unresolved unit warning amendment (2026-09-04)
 
 `RunDataResponse.warnings` carries a second code, `unit_unresolved`, under the
-same one-entry-per-code rule. A column whose header supplied a unit symbol that
-matched no unit, and a column whose unit is on another dimension than the metric,
-are both normalized with the reported symbol intact and never curated
-(`docs/contracts/metric-identity.md`, "Unit resolution"), so their readings are absent
-from the response. The entry's `count` is the number of such rows, and its `detail`
+same one-entry-per-code rule. When ingestion accepts a file, normalization keeps
+the reported symbols of its unresolved and incompatible readings. Curation excludes
+those readings from the response. See [unit resolution](metric-identity.md#unit-resolution)
+for the rules that apply before curation. The entry's `count` is the number of such
+rows, and its `detail`
 names each column as `{column_name, unit_symbol, row_count, reason}`, where
 `reason` is `unresolved` or `incompatible`. One code carries both because they are
 one thing to the reader: a column the plot does not show for a unit reason. Like the duplicate
