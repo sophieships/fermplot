@@ -3,7 +3,6 @@
 import { useCallback, useMemo } from 'react';
 import { useDebounce } from 'use-debounce';
 import { FIRST_PAGE, pageFromQuery, useUrlQueryState } from '@/hooks/use-url-query-state';
-import { RunStatus } from '@/lib/run-status';
 import { UuidSchema } from '@/lib/validation/common.schema';
 import {
   type RunSortField,
