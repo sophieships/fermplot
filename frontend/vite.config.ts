@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
@@ -9,7 +10,17 @@ const backend =
     ? 'http://backend:8000'
     : (process.env.BACKEND_URL ?? 'http://localhost:8100');
 
-export default defineConfig({
+// The browser journey serves the build with `vite preview` in place of the nginx image, so
+// preview reads the image's header file instead of keeping a copy that could drift.
+function imageHeaders(): Record<string, string> {
+  const file = path.resolve(__dirname, '../docker/frontend/security-headers.conf');
+  const lines = readFileSync(file, 'utf8').matchAll(/^add_header (\S+) "([^"]*)" always;$/gm);
+  const headers = Object.fromEntries(Array.from(lines, ([, name, value]) => [name, value]));
+  if (Object.keys(headers).length === 0) throw new Error(`No headers read from ${file}`);
+  return { ...headers, 'Referrer-Policy': 'strict-origin-when-cross-origin' };
+}
+
+export default defineConfig(({ isPreview }) => ({
   plugins: [react()],
   resolve: {
     alias: { '@': path.resolve(__dirname, './src') },
@@ -18,4 +29,5 @@ export default defineConfig({
     port: Number(process.env.PORT ?? 3000),
     proxy: { '/api': { target: backend, changeOrigin: true } },
   },
-});
+  preview: isPreview ? { headers: imageHeaders() } : undefined,
+}));
