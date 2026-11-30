@@ -39,21 +39,21 @@ vi.mock('@/hooks/use-session-capabilities', () => ({
     data: { delegated: null },
   }),
 }));
-vi.mock('next/dynamic', () => ({
-  default: () => () => <div data-testid="chart">Frozen chart</div>,
+vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
+  default: () => <div data-testid="chart" />,
 }));
 beforeEach(() => {
   vi.clearAllMocks();
 });
 
 describe.each(['four-kinds', 'twenty-four-items'])('shared %s document', (name) => {
-  it('renders all frozen items, retained values and narrative citations without live artifact reads', () => {
+  it('renders all frozen items, retained values and narrative citations without live artifact reads', async () => {
     const manifest = manifestFixture(name);
     renderWithProviders(<FrozenEdition manifest={manifest} />);
     expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(
       name === 'four-kinds' ? 4 : 24
     );
-    expect(screen.getAllByTestId('chart')).toHaveLength(name === 'four-kinds' ? 1 : 6);
+    expect(await screen.findAllByTestId('chart')).toHaveLength(name === 'four-kinds' ? 1 : 6);
     const kpi = screen.getByRole('region', { name: 'kpi-v1 1' });
     expect(within(kpi).getByRole('region', { name: 'Reported statistic' })).toHaveTextContent(
       '4.5'

@@ -1,7 +1,6 @@
 'use client';
 
 import { IconRefresh } from '@tabler/icons-react';
-import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { EligibilityExclusionNotice } from '@/components/charts/eligibility-exclusion-notice';
@@ -15,6 +14,7 @@ import { MetricChipBar } from '@/features/runs/components/metric-chip-bar';
 import { parseMetricPreset, presetForSelection } from '@/features/runs/lib/metric-presets';
 import { useSlotColor } from '@/lib/chart-theme';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
+import { dynamic } from '@/lib/navigation';
 import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { AddRunsSheet } from './components/add-runs-sheet';
@@ -51,7 +51,7 @@ import {
 // Loaded on demand: ECharts is the largest thing on this route and Overlay is the exception mode.
 const CompareOverlay = dynamic(
   () => import('./components/compare-overlay').then((m) => m.CompareOverlay),
-  { ssr: false, loading: () => <Skeleton className="h-[340px] w-full" /> }
+  { loading: () => <Skeleton className="h-[340px] w-full" /> }
 );
 
 export default function CompareView() {

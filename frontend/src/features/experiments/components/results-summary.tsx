@@ -1,6 +1,5 @@
 'use client';
 
-import dynamic from 'next/dynamic';
 import { Label } from '@/components/ui/label';
 import type {
   BlockSummary,
@@ -12,6 +11,7 @@ import type {
   SummaryRunContext,
 } from '@/lib/api/endpoints/study-results';
 import { formatMeasurement, NO_VALUE } from '@/lib/format-measurement';
+import { dynamic } from '@/lib/navigation';
 import {
   blockLabel,
   EXCLUSION_LABELS,
@@ -26,7 +26,6 @@ import { OBJECTIVE_LABELS } from '../lib/response-drafts';
 const ResultsSummaryPlot = dynamic(
   () => import('./results-summary-plot').then((module) => module.ResultsSummaryPlot),
   {
-    ssr: false,
     loading: () => (
       <p role="status" className="text-muted-foreground text-sm">
         Loading factor plot…

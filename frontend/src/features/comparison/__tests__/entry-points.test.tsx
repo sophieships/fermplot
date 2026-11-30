@@ -11,7 +11,7 @@ import RunDetailPage from '@/app/(dashboard)/runs/[id]/page';
 import RunsView from '@/features/runs/runs-view';
 import { RunStatus } from '@/lib/run-status';
 
-vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
+vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 
 preloadRunsTable();
 

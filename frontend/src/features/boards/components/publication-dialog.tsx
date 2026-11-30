@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { StatusMetaBadge } from '@/components/ui/badge';
@@ -22,6 +21,7 @@ import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { reportsAPI } from '@/lib/api/endpoints/reports';
 import { isValidationError } from '@/lib/api/errors';
 import { getApiErrorMessage } from '@/lib/error-utils';
+import { Link } from '@/lib/navigation';
 import type { StatusMeta } from '@/lib/status';
 import { PUBLICATION_RENDER_OPTIONS } from '@/lib/validation/reports.schema';
 import { useCurrentUser } from '@/providers/auth-provider';

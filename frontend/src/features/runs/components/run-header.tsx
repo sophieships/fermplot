@@ -1,7 +1,6 @@
 'use client';
 
 import { IconArrowsLeftRight } from '@tabler/icons-react';
-import { useRouter } from 'next/navigation';
 import type * as React from 'react';
 import { PageHeader } from '@/components/page-header';
 import { StatusBadge } from '@/components/ui/badge';
@@ -13,6 +12,7 @@ import { corpusValue } from '@/features/runs/lib/run-corpus';
 import { DAYS_FROM_HOURS, formatDuration } from '@/features/runs/lib/run-utils';
 import type { RunDetail } from '@/lib/api/endpoints/runs';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
+import { useRouter } from '@/lib/navigation';
 import { cn } from '@/lib/utils';
 
 interface RunHeaderProps {

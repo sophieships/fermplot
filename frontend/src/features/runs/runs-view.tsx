@@ -1,9 +1,6 @@
 'use client';
 
 import { IconUpload } from '@tabler/icons-react';
-import dynamic from 'next/dynamic';
-import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
@@ -22,6 +19,7 @@ import { countLabel } from '@/lib/count-label';
 import { switchableDemoWorkspace } from '@/lib/demo-workspace';
 import { getApiErrorMessage, getErrorMessage, logError } from '@/lib/error-utils';
 import { formatCount } from '@/lib/format-number';
+import { dynamic, Link, useRouter } from '@/lib/navigation';
 import { readStored, writeStored } from '@/lib/storage';
 import { MAX_COMPARISON_RUNS, MAX_SUMMARY_COLUMNS } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -51,7 +49,6 @@ import { permitsWorkspaceWrite } from './lib/workspace-role';
 import type { GroupingOption, RunsDensity, RunView } from './types';
 
 const RunsTable = dynamic(() => import('./components/runs-table').then((m) => m.RunsTable), {
-  ssr: false,
   loading: () => <RunsTableSkeleton />,
 });
 

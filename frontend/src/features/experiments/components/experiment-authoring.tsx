@@ -1,7 +1,6 @@
 'use client';
 
 import { useQueryClient } from '@tanstack/react-query';
-import { useRouter } from 'next/navigation';
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
@@ -19,6 +18,7 @@ import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
 import { newIdempotencyKey } from '@/lib/api/idempotency';
 import { problemCode, SHARED_REFUSALS } from '@/lib/api/problem';
+import { useRouter } from '@/lib/navigation';
 import { humanizeCode } from '@/lib/status';
 import {
   type ExperimentCreate,

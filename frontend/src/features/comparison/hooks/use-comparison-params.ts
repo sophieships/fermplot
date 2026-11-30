@@ -1,6 +1,5 @@
 'use client';
 
-import { useSearchParams } from 'next/navigation';
 import { useCallback, useMemo } from 'react';
 import {
   type CompareAlignment,
@@ -21,6 +20,7 @@ import {
   SHOW_ALL_PARAM,
 } from '@/features/runs/lib/metric-presets';
 import { type QueryChanges, useQueryWriter } from '@/hooks/use-query-writer';
+import { useSearchParams } from '@/lib/navigation';
 import { type ComparisonSnapshot, parseComparisonSnapshot } from '../lib/comparison-provenance';
 
 export type ComparisonViewMode = 'grid' | 'overlay';

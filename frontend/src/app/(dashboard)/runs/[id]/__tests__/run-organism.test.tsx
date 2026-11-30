@@ -20,7 +20,7 @@ const state = vi.hoisted(() => ({
   role: 'scientist' as string | undefined,
 }));
 
-vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
+vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 
 vi.mock(
   '@/lib/api/endpoints/runs',

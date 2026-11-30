@@ -1,11 +1,10 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
 import * as React from 'react';
-
 import { useSidebar } from '@/components/ui/sidebar';
 import type { KeyboardShortcutsContextValue, ModalId } from '@/lib/keyboard-shortcuts';
 import { getIsMac, isInputElement, KEYBOARD_SHORTCUTS } from '@/lib/keyboard-shortcuts';
+import { useRouter } from '@/lib/navigation';
 
 const KeyboardShortcutsContext = React.createContext<KeyboardShortcutsContextValue | null>(null);
 

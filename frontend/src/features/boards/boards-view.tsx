@@ -1,7 +1,5 @@
 'use client';
 
-import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import { OptionSelect } from '@/components/option-select';
 import { PageContainer } from '@/components/page-container';
@@ -30,6 +28,7 @@ import {
 import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
 import type { BoardRead, BoardState } from '@/lib/api/endpoints/boards';
 import { getApiErrorMessage } from '@/lib/error-utils';
+import { Link, useRouter } from '@/lib/navigation';
 import type { BoardMode } from '@/lib/validation/boards.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useBoardCommand } from './hooks/use-board-command';

@@ -1,10 +1,10 @@
 'use client';
 
 import { IconAlertTriangle, IconHome, IconRefresh } from '@tabler/icons-react';
-import { usePathname, useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { isChunkLoadError } from '@/lib/error-utils';
+import { usePathname, useRouter } from '@/lib/navigation';
 import { cn } from '@/lib/utils';
 import { ErrorBoundary } from './error-boundary';
 
