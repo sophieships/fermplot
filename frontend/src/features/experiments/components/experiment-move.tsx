@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -47,7 +47,12 @@ function MoveSession({ experiment }: { experiment: ExperimentDetail }) {
     [editingId, setEditingId] = useState<string | null>(null),
     [reason, setReason] = useState('');
   const [saved, setSaved] = useState(false);
-  useEffect(() => setSaved(false), [experiment.record_revision]);
+  const revision = experiment.record_revision;
+  const [previousRevision, setPreviousRevision] = useState(revision);
+  if (previousRevision !== revision) {
+    setPreviousRevision(revision);
+    setSaved(false);
+  }
   const revoke = useCallback(() => {
     setDenied(true);
     setOpen(false);

@@ -72,7 +72,7 @@ const eslintConfig = [
   {
     rules: {
       'react-hooks/refs': 'off', // Chart callbacks and workspace recovery need separate lifecycle changes.
-      'react-hooks/set-state-in-effect': 'off', // Form resets and hydration need separate render and interaction checks.
+      'react-hooks/set-state-in-effect': 'error',
       'react-hooks/immutability': 'off', // Polling cadence and request refs need separate cancellation checks.
       'array-callback-return': 'error',
       'no-empty-character-class': 'error',

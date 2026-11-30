@@ -20,7 +20,12 @@ from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import text
 
-from app.core.board_limits import BOARD_ITEM_LIMIT
+from app.core import board_limits
+from app.core.artifact_vocabulary import (
+    ArtifactKindName,
+    AttributionCredentialKind,
+    AttributionPrincipalType,
+)
 from app.models.artifacts import _ARTIFACT_AUTHORITY
 from app.models.base import Base
 from app.models.core import vocabulary_check
@@ -98,7 +103,7 @@ class Board(Base):
             name="chk_boards_state",
         ),
         CheckConstraint(
-            f"record_revision > 0 AND item_count BETWEEN 0 AND {BOARD_ITEM_LIMIT}",
+            f"record_revision > 0 AND item_count BETWEEN 0 AND {board_limits.BOARD_ITEM_LIMIT}",
             name="chk_boards_counters",
         ),
         CheckConstraint("length(title) BETWEEN 1 AND 200", name="chk_boards_title"),
@@ -126,8 +131,10 @@ class Board(Base):
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
     )
     title: Mapped[str] = mapped_column(String(200), nullable=False)
-    mode: Mapped[str] = mapped_column(String(10), nullable=False)
-    state: Mapped[str] = mapped_column(String(10), nullable=False, server_default=text("'active'"))
+    mode: Mapped[board_limits.BoardMode] = mapped_column(String(10), nullable=False)
+    state: Mapped[board_limits.BoardState] = mapped_column(
+        String(10), nullable=False, server_default=text("'active'")
+    )
     record_revision: Mapped[int] = mapped_column(
         BigInteger, nullable=False, server_default=text("1")
     )
@@ -137,9 +144,9 @@ class Board(Base):
     template_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     template_bindings: Mapped[Any | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
     principal_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
-    principal_type: Mapped[str] = mapped_column(String(10), nullable=False)
+    principal_type: Mapped[AttributionPrincipalType] = mapped_column(String(10), nullable=False)
     actor_name: Mapped[str] = mapped_column(String(255), nullable=False)
-    credential_kind: Mapped[str] = mapped_column(String(12), nullable=False)
+    credential_kind: Mapped[AttributionCredentialKind] = mapped_column(String(12), nullable=False)
     session_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     credential_expires_at: Mapped[datetime | None] = mapped_column(
         TIMESTAMP(timezone=True), nullable=True
@@ -204,7 +211,7 @@ class BoardItem(Base):
         ),
         CheckConstraint(
             "item_key ~ '^[a-z0-9][a-z0-9_-]{0,63}$' "
-            f"AND position BETWEEN 1 AND {BOARD_ITEM_LIMIT} "
+            f"AND position BETWEEN 1 AND {board_limits.BOARD_ITEM_LIMIT} "
             "AND (caption IS NULL OR length(caption) BETWEEN 1 AND 500)",
             name="chk_board_items_identity",
         ),
@@ -264,23 +271,23 @@ class BoardItem(Base):
     item_key: Mapped[str] = mapped_column(String(64), nullable=False)
     position: Mapped[int] = mapped_column(Integer, nullable=False)
     artifact_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
-    kind: Mapped[str] = mapped_column(String(24), nullable=False)
-    binding: Mapped[str] = mapped_column(String(8), nullable=False)
+    kind: Mapped[ArtifactKindName] = mapped_column(String(24), nullable=False)
+    binding: Mapped[board_limits.BoardItemBinding] = mapped_column(String(8), nullable=False)
     pinned_version_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     pinned_materialization_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), nullable=True
     )
     caption: Mapped[str | None] = mapped_column(String(500), nullable=True)
     layout: Mapped[Any] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
-    origin: Mapped[str] = mapped_column(String(10), nullable=False)
+    origin: Mapped[board_limits.BoardItemOrigin] = mapped_column(String(10), nullable=False)
     template_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
     template_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
     template_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     template_slot: Mapped[str | None] = mapped_column(String(64), nullable=True)
     principal_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
-    principal_type: Mapped[str] = mapped_column(String(10), nullable=False)
+    principal_type: Mapped[AttributionPrincipalType] = mapped_column(String(10), nullable=False)
     actor_name: Mapped[str] = mapped_column(String(255), nullable=False)
-    credential_kind: Mapped[str] = mapped_column(String(12), nullable=False)
+    credential_kind: Mapped[AttributionCredentialKind] = mapped_column(String(12), nullable=False)
     session_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     credential_expires_at: Mapped[datetime | None] = mapped_column(
         TIMESTAMP(timezone=True), nullable=True

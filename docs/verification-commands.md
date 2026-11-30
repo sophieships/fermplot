@@ -10,9 +10,9 @@ root prints the same target list with one-line descriptions.
 | Full local gate | root | `make ci` | Standard CI lanes scheduled as a dependency graph by `scripts/ci_gate.py` (`python3 scripts/ci_gate.py --list ci` prints lanes, CPU weights, dependencies) |
 | Full gate, serial | root | `make ci-serial` | The same lanes one after another |
 | No services | root | `make ci-fast` | The lanes that need neither the database nor the network |
-| Pull-request gate | root | `make ci-pr BASE_REF=origin/main` | Static checks, backend core and selected tests up to 30 backend and 25 frontend test files; backend fallback runs the full unit suite and bounded integration; migrations and the gate definition expand to full lanes |
+| Pull-request gate | root | `make ci-pr BASE_REF=origin/main` | Static checks, backend core and selected tests up to 30 backend and 25 frontend test files; backend fallback runs the full unit suite and bounded integration; gate-definition changes add the gate's own test files; migrations run their full lanes |
 | Diff-owned full lanes | root | `make ci-changed BASE_REF=origin/main` | Full lanes selected by the diff; unknown paths or an empty diff run everything, a diff no lane reads runs nothing |
-| Inner loop | root | `make test-changed BASE_REF=origin/main` | The pull-request gate's selection, caps and fallbacks for the diff, including uncommitted work (`scripts/test_changed.py`); migrations and the gate definition use the same plan. Not merge evidence |
+| Inner loop | root | `make test-changed BASE_REF=origin/main` | The pull-request gate's bounded selection, caps and fallbacks for the diff, including uncommitted work (`scripts/test_changed.py`). Migration diffs also use the bounded plan. Not merge evidence |
 | Backend | root | `make ci-backend` | Unit tests, ruff, model-docstring validation |
 | Backend unit | `backend` | `uv run pytest -m "not integration and not performance and not synth"` | Tests that need no PostgreSQL |
 | Synthetic data | root | `make test-synth` | The synthetic-data generator tests (`synth` marker); not part of `ci`, run nightly by `.github/workflows/synth-tests.yml` |
@@ -108,10 +108,10 @@ mounted router imports also runs the pins of the contract-conformance modules th
 cover that router's OpenAPI tags (`conformance_tests` in `scripts/test_sets.py`), so a
 strict-xfail pin the change fixes fails before merge. When more than 6 modules cover
 the changed routes, it runs every module in `backend/tests/contract_conformance/`.
-Only the `SENSITIVE` paths in
-`scripts/ci_changed.py` select full lanes: a migration, or a change to the files that
-define the gate (`GATE_DEFINITION`: the Makefile and its `make/` fragments, the workflows and the
-lane-selection scripts), which runs every lane. Other root scripts run the lane holding their tests,
+Migration diffs (`SENSITIVE` in `scripts/ci_changed.py`) run their full lanes on the pull
+request. Changes to the gate definition (`GATE_DEFINITION`) run the bounded gate plus the
+gate's own test files outside the cap. The merge train runs every lane for those diffs.
+Other root scripts run the lane holding their tests,
 and paths no lane reads (agent configuration, prose outside `backend/docs/`, `infra/`,
 untested operations scripts) run none. When the diff can change a scientific result,
 full execution selects the backend lane, whose integration run executes the scientific
@@ -160,6 +160,12 @@ picked up, rebuilds the train, as does a push to main or to a member while it ra
 The `queue-priority` label queues a pull request like `queue` and puts it ahead of the
 others, lowest number first among priority pull requests; a suspect still rides alone
 before them. The train removes both labels when it lands or removes a pull request.
+
+`ci.yml` also takes a `test_files` input, a JSON array of test files, for the train's
+targeted search after a red run (repo-gates#49). A run with it is a probe: it runs only
+the named files that exist in its tree, through the pull-request gate's path-scoped lanes
+(`Merge train probe (named test files)`), and skips every other lane. Nothing sends the
+input until the train's `targeted-input` setting names it.
 
 ### CI runner selection
 

@@ -174,6 +174,7 @@ def test_reverse_remap_metric_restores_previous_mapping_and_reprocesses():
     assert (job.max_attempts, job.step_details["worker"]["kind"]) == (1, "reverse_remap")
     assert fixture.mapping.measurement_type_id == fixture.old_metric.id
     assert fixture.mapping.unit_id is None
+    assert fixture.mapping.unit_origin is None
     assert fixture.mapping.resolution_method == "auto_created"
     assert fixture.mapping.is_confirmed is False
     assert remap_action.status == "reversed"
