@@ -287,7 +287,7 @@ function PublicationReview({
             <Button
               disabled={!ready || !confirmed || command.busy}
               onClick={() => {
-                if (!review) return;
+                if (!review || !ready || !confirmed || command.busy) return;
                 setReviewedAgain(false);
                 (async () => {
                   const request = publicationRequest(review.data, review.materials);

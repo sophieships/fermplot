@@ -227,6 +227,23 @@ describe('board access by workspace role', () => {
     }
   );
 
+  it('shows an unfamiliar mode as read-only for a technician', async () => {
+    const board = boardDetail();
+    Reflect.set(board.board, 'mode', '__proto__');
+    get.mockResolvedValue(versionedBoard(board));
+
+    await open();
+
+    expect(screen.getByText('Unknown mode')).toBeInTheDocument();
+    expect(screen.getByText('Treatment against control.')).toBeInTheDocument();
+    for (const name of [...writes, 'Save board']) {
+      expect(screen.queryByRole('button', { name })).toBeNull();
+    }
+    expect(screen.queryAllByRole('textbox')).toHaveLength(0);
+    expect(screen.queryAllByRole('combobox')).toHaveLength(0);
+    expect(boardsAPI.update).not.toHaveBeenCalled();
+  });
+
   it('gives a technician every board control', async () => {
     await open();
     await screen.findByTestId('chart');

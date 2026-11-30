@@ -70,6 +70,10 @@ export function BoardAddItem({
 
   const place = async (artifact: ArtifactRead) => {
     setFailure(null);
+    if (!Object.hasOwn(KIND_LABELS, artifact.kind)) {
+      setFailure('Unknown artifact kind');
+      return;
+    }
     if (artifact.head_materialization_id === null) return;
     if (artifact.kind !== NARRATIVE_KIND) {
       setOpen(false);
@@ -166,6 +170,7 @@ export function BoardAddItem({
 
         <ul className="space-y-2">
           {shown.map((artifact) => {
+            const knownKind = Object.hasOwn(KIND_LABELS, artifact.kind);
             const already = placed.has(artifact.id);
             const noEvidence = artifact.head_materialization_id === null;
             return (
@@ -181,10 +186,7 @@ export function BoardAddItem({
                 </Link>
                 <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
                   <span className="text-muted-foreground text-xs">
-                    {Object.hasOwn(KIND_LABELS, artifact.kind)
-                      ? KIND_LABELS[artifact.kind]
-                      : 'Unknown artifact kind'}{' '}
-                    ·{' '}
+                    {knownKind ? KIND_LABELS[artifact.kind] : 'Unknown artifact kind'} ·{' '}
                     <time dateTime={artifact.created_at}>
                       {formatDate(artifact.created_at, artifact.created_at)}
                     </time>{' '}
@@ -205,7 +207,7 @@ export function BoardAddItem({
                     size="sm"
                     variant="outline"
                     className="ml-auto"
-                    disabled={already || noEvidence || busy !== null}
+                    disabled={!knownKind || already || noEvidence || busy !== null}
                     onClick={() => void place(artifact)}
                   >
                     {busy === artifact.id ? 'Reading…' : 'Add'}
