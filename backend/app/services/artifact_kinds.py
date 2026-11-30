@@ -502,7 +502,7 @@ class _KpiScope:
     exclusions: dict[str, int]
 
 
-def _kpi_scope(study: PreparedStudy, response_id: UUID, spec: KpiSpec) -> _KpiScope:
+def _kpi_scope(study: PreparedStudy, summary: ResponseSummary, spec: KpiSpec) -> _KpiScope:
     """Return the candidates, eligible entries and exclusions the declared scope covers.
 
     ``block_label`` names exactly one block summary, and an unset one names the unblocked
@@ -510,10 +510,12 @@ def _kpi_scope(study: PreparedStudy, response_id: UUID, spec: KpiSpec) -> _KpiSc
     denominators here is what keeps them describing the same runs the contributors,
     the edges and the reported statistic do.
     """
+    # KPI summaries require the complete cohort, so paging retains every eligible member.
+    members = {member.run_id: member for member in summary.members}
     candidates, contributors, excluded = 0, [], Counter()
     for row in study.rows:
         for cell in row.cells:
-            if cell.response_id != response_id:
+            if cell.response_id != spec.response_id:
                 continue
             block = row.unit.block_label if row.unit is not None else None
             role = row.unit.sample_role if row.unit is not None else None
@@ -522,24 +524,21 @@ def _kpi_scope(study: PreparedStudy, response_id: UUID, spec: KpiSpec) -> _KpiSc
             if spec.sample_role is not None and role != spec.sample_role:
                 continue
             candidates += 1
-            scalar = cell.scalar
-            value = scalar.value if scalar is not None else None
             reason = summary_exclusion(row, cell)
             if reason is not None:
                 excluded[reason] += 1
                 continue
+            member = members[row.id]
             contributors.append(
-                KpiContributor.model_validate(
-                    {
-                        "run_id": row.id,
-                        "run_label": row.name,
-                        "sample_role": role,
-                        "block_label": block,
-                        "value": value,
-                        "analysis_run_id": cell.analysis_run_id,
-                        "analysis_result_id": cell.analysis_result_id,
-                        "input_manifest_id": cell.input_manifest_id,
-                    }
+                KpiContributor(
+                    run_id=row.id,
+                    run_label=row.name,
+                    sample_role=role,
+                    block_label=block,
+                    value=member.value,
+                    analysis_run_id=member.analysis_run_id,
+                    analysis_result_id=member.analysis_result_id,
+                    input_manifest_id=member.input_manifest_id,
                 )
             )
     return _KpiScope(candidates, contributors, dict(sorted(excluded.items())))
@@ -586,7 +585,7 @@ def _prepare_kpi(
     workspace_id = active_workspace(actor).id
     study, cohort = build_prepared_study_and_cohort(db, actor, spec.query)
     summary, response = _summary_for(study, spec.response_id)
-    scope = _kpi_scope(study, spec.response_id, spec)
+    scope = _kpi_scope(study, summary, spec)
     value = _kpi_value(summary, spec, scope)
     unit = summary.output_unit.symbol if summary.output_unit is not None else None
     payload = KpiPayload(

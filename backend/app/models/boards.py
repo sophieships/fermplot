@@ -20,6 +20,7 @@ from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import text
 
+from app.core.artifact_vocabulary import AttributionCredentialKind, AttributionPrincipalType
 from app.core.board_limits import BOARD_ITEM_LIMIT
 from app.models.artifacts import _ARTIFACT_AUTHORITY
 from app.models.base import Base
@@ -137,9 +138,9 @@ class Board(Base):
     template_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     template_bindings: Mapped[Any | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
     principal_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
-    principal_type: Mapped[str] = mapped_column(String(10), nullable=False)
+    principal_type: Mapped[AttributionPrincipalType] = mapped_column(String(10), nullable=False)
     actor_name: Mapped[str] = mapped_column(String(255), nullable=False)
-    credential_kind: Mapped[str] = mapped_column(String(12), nullable=False)
+    credential_kind: Mapped[AttributionCredentialKind] = mapped_column(String(12), nullable=False)
     session_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     credential_expires_at: Mapped[datetime | None] = mapped_column(
         TIMESTAMP(timezone=True), nullable=True
@@ -278,9 +279,9 @@ class BoardItem(Base):
     template_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     template_slot: Mapped[str | None] = mapped_column(String(64), nullable=True)
     principal_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
-    principal_type: Mapped[str] = mapped_column(String(10), nullable=False)
+    principal_type: Mapped[AttributionPrincipalType] = mapped_column(String(10), nullable=False)
     actor_name: Mapped[str] = mapped_column(String(255), nullable=False)
-    credential_kind: Mapped[str] = mapped_column(String(12), nullable=False)
+    credential_kind: Mapped[AttributionCredentialKind] = mapped_column(String(12), nullable=False)
     session_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     credential_expires_at: Mapped[datetime | None] = mapped_column(
         TIMESTAMP(timezone=True), nullable=True

@@ -20,6 +20,7 @@ from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import text
 
+from app.core.artifact_vocabulary import AttributionCredentialKind, AttributionPrincipalType
 from app.models.artifacts import ArtifactKind
 from app.models.base import Base
 from app.models.core import vocabulary_check
@@ -153,9 +154,9 @@ class ReportPublication(Base):
     acknowledged_warnings: Mapped[bool] = mapped_column(Boolean, nullable=False)
     acknowledged_pins: Mapped[bool] = mapped_column(Boolean, nullable=False)
     principal_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
-    principal_type: Mapped[str] = mapped_column(String(10), nullable=False)
+    principal_type: Mapped[AttributionPrincipalType] = mapped_column(String(10), nullable=False)
     actor_name: Mapped[str] = mapped_column(String(255), nullable=False)
-    credential_kind: Mapped[str] = mapped_column(String(12), nullable=False)
+    credential_kind: Mapped[AttributionCredentialKind] = mapped_column(String(12), nullable=False)
     session_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     credential_expires_at: Mapped[datetime | None] = mapped_column(
         TIMESTAMP(timezone=True), nullable=True

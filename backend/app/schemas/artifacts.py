@@ -6,6 +6,15 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
+from app.core.artifact_vocabulary import (
+    ArtifactEdgeKindName,
+    ArtifactManifestKindName,
+    ArtifactState,
+    AttributionCredentialKind,
+    AttributionPrincipalType,
+)
+from app.core.artifact_vocabulary import ArtifactKindName as ArtifactKindName
+from app.core.job_status import JobStateName
 from app.core.quality import MeasurementQuality
 from app.schemas._series_coordinates import validate_series_coordinates
 from app.schemas.common import (
@@ -32,8 +41,6 @@ from app.schemas.series import (
     SeriesRepresentation,
 )
 
-ArtifactKindName = Literal["timeseries:v1", "response_table:v1", "kpi:v1", "markdown:v1"]
-ArtifactState = Literal["active", "archived"]
 DataState = Literal["fresh", "stale", "unavailable"]
 DefinitionState = Literal["current", "older_version"]
 RenderState = Literal["supported", "unsupported"]
@@ -375,9 +382,9 @@ class ArtifactAttribution(Closed):
     """Safe identity of whoever authored a definition, never a credential."""
 
     principal_id: UUID
-    principal_type: Literal["user", "service"]
+    principal_type: AttributionPrincipalType
     actor_name: str
-    credential_kind: Literal["session", "api_key", "development", "delegated"]
+    credential_kind: AttributionCredentialKind
 
 
 class ArtifactVersionRead(Closed):
@@ -397,9 +404,7 @@ class ArtifactVersionRead(Closed):
 class ArtifactDependencyRead(Closed, ResponseModel):
     """One normalized dependency edge, exposed as safe identities and digests."""
 
-    edge_kind: Literal[
-        "run", "acquisition", "data_source", "experiment", "response_result", "materialization"
-    ]
+    edge_kind: ArtifactEdgeKindName
     run_id: UUID | None = None
     acquisition_id: UUID | None = None
     data_source_id: UUID | None = None
@@ -421,7 +426,7 @@ class ArtifactManifestRead(Closed, ResponseModel):
     """Frozen input identity of one materialization and its ordered edges."""
 
     id: UUID
-    manifest_kind: Literal["series_selection:v1", "prepared_study:v1", "citations:v1"]
+    manifest_kind: ArtifactManifestKindName
     schema_version: Literal[1] = 1
     root_sha256: Digest
     selection: dict
@@ -555,7 +560,7 @@ class ArtifactRequestRead(Closed):
     artifact_id: UUID
     target_version_id: UUID
     kind: ArtifactKindName
-    state: Literal["queued", "running", "succeeded", "failed", "cancelled"]
+    state: JobStateName
     failure_code: str | None
     attempt_count: int = Field(ge=0, le=3)
     materialization_id: UUID | None
