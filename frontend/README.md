@@ -27,7 +27,7 @@ needs no environment variables. `../.env.example` lists the `NEXT_PUBLIC_*` name
 
 | Script | What it does |
 | --- | --- |
-| `bun run generate:api-types` | Regenerate the checked-in `src/lib/api/generated/openapi.d.ts` from `../docs/contracts/fixtures/golden/openapi.json`. The `dev`, `build`, `typecheck`, ESLint, and test scripts run it first. |
+| `bun run generate:api-types` | Write `src/lib/api/generated/openapi.d.ts` (not checked in) from `../docs/contracts/fixtures/golden/openapi.json`; `dev`, `build`, `typecheck`, and the ESLint and test scripts run it first |
 | `bun run dev` | Dev server with Turbopack |
 | `node node_modules/next/dist/bin/next build` | Production build; it typechecks, so generate the API types first. CI and `docker/frontend/Dockerfile` use this form; `bun run build` compiles under Bun and does not match them (#440, #450) |
 | `bun run start` | Serve the production build |

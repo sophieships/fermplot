@@ -3,7 +3,6 @@
 
 backend/uv.lock linguist-generated
 frontend/bun.lock linguist-generated
-frontend/src/lib/api/generated/openapi.d.ts linguist-generated
 
 # pg_dump --schema-only output (alembic/versions/0001_pre_user_baseline.py).
 backend/alembic/baseline/schema.sql linguist-generated

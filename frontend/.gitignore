@@ -5,7 +5,7 @@ node_modules
 .next
 out
 dist
-src/lib/api/generated/*.tmp
+src/lib/api/generated
 
 # Testing
 coverage
