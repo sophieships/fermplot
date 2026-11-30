@@ -108,8 +108,8 @@ strict-xfail pin the change fixes fails before merge. When more than 6 modules c
 the changed routes, it runs every module in `backend/tests/contract_conformance/`.
 Only the `SENSITIVE` paths in
 `scripts/ci_changed.py` select full lanes: a migration, or a change to the files that
-define the gate (`GATE_DEFINITION`: the Makefile, the workflows and the lane-selection
-scripts), which runs every lane. Other root scripts run the lane holding their tests,
+define the gate (`GATE_DEFINITION`: the Makefile and its `make/` fragments, the workflows and the
+lane-selection scripts), which runs every lane. Other root scripts run the lane holding their tests,
 and paths no lane reads (agent configuration, prose outside `backend/docs/`, `infra/`,
 untested operations scripts) run none. When the diff can change a scientific result,
 full execution selects the backend lane, whose integration run executes the scientific
