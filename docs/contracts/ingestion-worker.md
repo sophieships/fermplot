@@ -610,8 +610,8 @@ A sample is a stable physical identity unique within its run by `sample_code`.
 `sample_imports` associates that identity with each source generation; the old
 sample source/job fields retain historical first-import provenance only. Migration
 preserves all existing sample and result identifiers and backfills associations.
-Ingestion serializes sample resolution on the run, fills compatible absent metadata
-with an audit event, and rejects conflicting name, time, timestamp, or phase with
+Ingestion serializes sample resolution on the run, fills compatible absent metadata,
+and rejects conflicting name, time, timestamp, or phase with
 `assay_sample_metadata_conflict`, identifying the row and existing source IDs.
 Manual sample metadata is identified as manual when no import source exists.
 Equal absolute sample instants remain the same physical sample after a supported
@@ -623,9 +623,11 @@ An assay generation writes one audit row: action `ingest` on target
 `ingestion_job`, keyed `<job-id>:<attempt>:assay_generation`, whose `after` holds
 the `data_source_id`, the `run_id`, `samples_created` and `assay_results_created`.
 The row is required: a failed insert fails the generation and commits nothing. The
-samples and results it creates have no row of their own. Filling an existing
-sample's metadata writes one `update` row on that sample. A sample or assay result
-created through the API writes one `create` row on it.
+samples and results it creates have no row of their own. Filling an existing sample's
+metadata attempts one `update` audit row on that sample. See
+[Samples and assay results](measurement-rw.md#samples-and-assay-results) for the effect
+of a failed insert. A sample or assay result created through the API writes one `create`
+row on it.
 
 Generation reset and canonical replacement delete generation-owned assay results
 and import associations, never physical samples. Replacement also removes legacy
@@ -813,8 +815,9 @@ with `max_attempts = 1`. Their first failure dead-letters them with
 job kind, so a remap job dead-lettered for `attempt_lease_expired` is not retryable
 either. A failure inside the remap handler's savepoint commits the failed curation
 action with the dead-lettered job and records its id as `curation_action_id`; a
-database error outside it rolls the attempt back and records the terminal failure with
-the audit event `<job>:<attempt>:failed`. The action records the requester in
+database error outside it rolls the attempt back and records the terminal failure.
+See [Metric remap](measurement-rw.md#metric-remap) for the failure audit rule.
+The action records the requester in
 `job.actor`, not the worker. This supersedes the "Synchronous remap retry amendment
 (2026-09-05)": the caller now received a queued receipt, and the job's status reports
 the failure. See `measurement-rw.md`, "Metric remap".
