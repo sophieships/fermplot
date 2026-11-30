@@ -19,22 +19,7 @@
       "count": 1
     }
   },
-  "src/features/comparison/components/add-runs-sheet.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
   "src/features/comparison/hooks/use-comparison-data.ts": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
-  "src/features/comparison/hooks/use-run-color-slots.ts": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
-  "src/features/comparison/hooks/use-run-highlight.ts": {
     "react-hooks/set-state-in-effect": {
       "count": 1
     }

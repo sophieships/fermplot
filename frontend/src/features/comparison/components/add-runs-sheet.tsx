@@ -1,7 +1,7 @@
 'use client';
 
 import { IconSearch } from '@tabler/icons-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { TablePagination } from '@/components/table-pagination';
 import { StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -89,13 +89,16 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
     [experiments]
   );
 
-  const cohortKey = cohortIds.join(',');
-  useEffect(() => {
-    if (!open) return;
-    setDraft(cohortKey === '' ? [] : cohortKey.split(','));
-    setPendingAdd(null);
-    setLeftOut(0);
-  }, [open, cohortKey]);
+  const draftKey = open ? cohortIds.join(',') : null;
+  const [previousDraftKey, setPreviousDraftKey] = useState(draftKey);
+  if (previousDraftKey !== draftKey) {
+    setPreviousDraftKey(draftKey);
+    if (open) {
+      setDraft(cohortIds);
+      setPendingAdd(null);
+      setLeftOut(0);
+    }
+  }
 
   const atCap = draft.length >= cap;
   const added = draft.filter((runId) => !cohortIds.includes(runId)).length;
