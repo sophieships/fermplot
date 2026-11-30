@@ -19,6 +19,12 @@ export const test = base.extend<{ expectResponseDuring: ExpectResponseDuring }>(
       const expectedResponses: ExpectedResponse[] = [];
       let expected: (ExpectedResponse & { remaining: number }) | undefined;
 
+      // Chromium does not log a refused `new Function` that the page catches.
+      await page.addInitScript(() => {
+        document.addEventListener('securitypolicyviolation', (event) => {
+          console.error(`CSP refused ${event.effectiveDirective} for ${event.blockedURI}`);
+        });
+      });
       page.on('console', (message) => {
         if (message.type() === 'error') consoleErrors.push(message);
       });
