@@ -31,30 +31,30 @@ for (const route of manifest[entryKey].dynamicImports ?? []) {
 }
 
 const budget = JSON.parse(readFileSync(budgetFile, 'utf8'));
-const sum = (routes) => Object.values(routes).reduce((total, bytes) => total + bytes, 0);
+const limit = (bytes) => Math.round(bytes * (1 + budget.margin));
+const allowed = (routes) => Object.values(routes).reduce((total, bytes) => total + limit(bytes), 0);
 const metrics = readFileSync(metricsFile, 'utf8');
 if (process.argv[2] === '--update') {
   const routes = Object.fromEntries(Object.entries(measured).sort(([a], [b]) => a.localeCompare(b)));
   writeFileSync(budgetFile, `${JSON.stringify({ ...budget, routes }, null, 2)}\n`);
   // A regex, not JSON.stringify: serialization respells the other metrics' numbers.
-  const updated = metrics.replace(new RegExp(`("${metric.replaceAll('.', '\\.')}"\\s*:\\s*)\\d+`), `$1${sum(routes)}`);
-  if (JSON.parse(updated).metrics[metric] !== sum(routes)) throw new Error(`Could not update ${metric}.`);
+  const updated = metrics.replace(new RegExp(`("${metric.replaceAll('.', '\\.')}"\\s*:\\s*)\\d+`), `$1${allowed(routes)}`);
+  if (JSON.parse(updated).metrics[metric] !== allowed(routes)) throw new Error(`Could not update ${metric}.`);
   writeFileSync(metricsFile, updated);
   process.exit(0);
 }
 
-if (JSON.parse(metrics).metrics[metric] !== sum(budget.routes)) {
-  console.error(`${metric} does not match the sum of ${budgetFile}. Run make frontend-bundle-budget.`);
+if (JSON.parse(metrics).metrics[metric] !== allowed(budget.routes)) {
+  console.error(`${metric} does not match the bytes ${budgetFile} allows. Run make frontend-bundle-budget.`);
   process.exit(1);
 }
 
 const failures = [];
 for (const [route, bytes] of Object.entries(measured)) {
   const recorded = budget.routes[route];
-  const limit = Math.round(recorded * (1 + budget.margin));
   const line = `${route}: ${bytes} B gzip, recorded ${recorded ?? 'none'}`;
   console.log(line);
-  if (recorded === undefined || bytes > limit) failures.push(line);
+  if (recorded === undefined || bytes > limit(recorded)) failures.push(line);
 }
 for (const route of Object.keys(budget.routes)) {
   if (!(route in measured)) failures.push(`${route}: recorded but no longer built`);
