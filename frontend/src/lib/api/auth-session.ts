@@ -1,9 +1,11 @@
 // Under the jwt auth mode a 401 usually means the access cookie expired: the client
 // refreshes once and retries, and goes to /login only when the refresh is refused.
 
+import { z } from 'zod';
 import { authMode } from '@/lib/auth-mode';
 import { removeSignedInStorage } from '@/lib/storage';
-import { NetworkError, TimeoutError } from './errors';
+import { type APIError, NetworkError, TimeoutError } from './errors';
+import { problemDetail } from './problem';
 
 const AUTH_ROUTE_PREFIXES = [
   '/login',
@@ -52,6 +54,14 @@ export function shouldAttemptRefresh(url: string): boolean {
   if (!URL.canParse(url, PLACEHOLDER_ORIGIN)) return false;
   const { pathname } = new URL(url, PLACEHOLDER_ORIGIN);
   return !NO_REFRESH_ENDPOINTS.some((endpoint) => pathname.endsWith(endpoint));
+}
+
+/**
+ * The request carried no access cookie. That cookie lives as long as the refresh cookie
+ * (`backend/app/api/session_cookies.py`), so a refresh would only be refused.
+ */
+export function sentNoSession(error: APIError): boolean {
+  return problemDetail(error.body, z.string()) === 'Missing session token';
 }
 
 export function loginHref(next: string | null): string {
