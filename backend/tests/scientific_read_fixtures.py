@@ -96,15 +96,12 @@ def _rewrite_generation_channels(db, generations) -> None:
             )
         ).all()
         if len({point.measurement_type_version for point in curated}) > 1 or any(
-            point.value_numeric is not None and math.isinf(point.value_numeric)
-            for point in curated
+            point.value_numeric is not None and math.isinf(point.value_numeric) for point in curated
         ):
             continue
         normalized = db.scalars(
             select(MeasurementNormalized).where(
-                MeasurementNormalized.id.in_(
-                    [point.normalized_measurement_id for point in curated]
-                )
+                MeasurementNormalized.id.in_([point.normalized_measurement_id for point in curated])
             )
         ).all()
         write_generation_channels(db, job_id, curated, normalized)

@@ -1,12 +1,11 @@
 """Uploads re-check live workspace authority before they commit."""
 
-from sqlalchemy.orm import Session
 import pytest
+from sqlalchemy.orm import Session
 
 from app.api import upload_files
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID, membership_id
 from app.models.domain import AuditLog, CommandReceipt, WorkspaceMembership
-
 from tests.planning_fixtures import _destination_fixture, _destination_upload
 from tests.planning_fixtures import planning as planning
 from tests.upload_fixtures import (

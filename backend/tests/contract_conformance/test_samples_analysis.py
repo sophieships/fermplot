@@ -8,7 +8,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.domain import AnalysisRun
-
 from tests.contract_conformance._harness import (
     assert_nul_refused,
     authorized_headers,
@@ -28,6 +27,7 @@ OPERATIONS = operations(tag="samples") + operations(tag="analysis")
 @pytest.fixture
 def lane_world(series_study, authed_client, ids, request):
     """Seed only the resources needed by the requested operation."""
+
     def build(operation):
         if "analysis" in operation.definition.raw["tags"]:
             study = request.getfixturevalue("artifact_study")
@@ -47,23 +47,27 @@ def lane_world(series_study, authed_client, ids, request):
             sample_id = _sample(client, headers, str(series_study.run_ids[0]))
             identifiers = ids(series_study, sample_id=sample_id)
         return client, headers, identifiers
+
     return build
 
 
 def _not_found(case, response, identifiers):
     if response.status_code != 404 or response.json() != {"detail": {"code": "not_found"}}:
         return False
-    return (operation_key(case.operation) in {operation_key(op) for op in OPERATIONS if op.path_parameters}
-            and any(value == identifiers[name][1]
-                    for name, value in (case.path_parameters or {}).items()))
+    return operation_key(case.operation) in {
+        operation_key(op) for op in OPERATIONS if op.path_parameters
+    } and any(value == identifiers[name][1] for name, value in (case.path_parameters or {}).items())
 
 
 def _sample_time_source_length(case, response):
-    return (operation_key(case.operation) == "POST /api/runs/{run_id}/samples"
-            and isinstance(case.body, dict)
-            and isinstance(case.body.get("time_source"), str)
-            and len(case.body["time_source"]) > 20
-            and response.status_code == 500 and response.text == "Internal Server Error")
+    return (
+        operation_key(case.operation) == "POST /api/runs/{run_id}/samples"
+        and isinstance(case.body, dict)
+        and isinstance(case.body.get("time_source"), str)
+        and len(case.body["time_source"]) > 20
+        and response.status_code == 500
+        and response.text == "Internal Server Error"
+    )
 
 
 KNOWN = (
@@ -77,7 +81,6 @@ KNOWN = (
 def test_samples_analysis(operation, lane_world):
     """Exercise schema-valid, schema-invalid and missing-resource requests."""
     client, headers, identifiers = lane_world(operation)
-
 
     def not_found(case, response):
         return _not_found(case, response, identifiers)
@@ -98,7 +101,9 @@ def test_samples_analysis(operation, lane_world):
     @settings
     @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
     def invalid(case):
-        check_case(case, client, invalid_body=True, known=KNOWN, not_found=not_found, prepare=prepare)
+        check_case(
+            case, client, invalid_body=True, known=KNOWN, not_found=not_found, prepare=prepare
+        )
 
     valid()
     if operation.path_parameters:
@@ -110,35 +115,86 @@ def test_samples_analysis(operation, lane_world):
 PIN_CASES = [
     ("sample-list-dates", "GET /api/runs/{run_id}/samples", {}, None),
     ("sample-dates", "GET /api/samples/{sample_id}", {}, None),
-    ("assay-cursor-error", "GET /api/runs/{run_id}/assay-results", {"after_id": str(uuid4())}, None),
+    (
+        "assay-cursor-error",
+        "GET /api/runs/{run_id}/assay-results",
+        {"after_id": str(uuid4())},
+        None,
+    ),
     ("sample-cursor-error", "GET /api/runs/{run_id}/samples", {"after_id": str(uuid4())}, None),
     ("assay-quality-error", "GET /api/runs/{run_id}/assay-results", {"quality": ""}, None),
-    ("assay-metric-error", "POST /api/samples/{sample_id}/assay-results", {},
-     {"measurement_type_code": "missing-conformance-metric", "unit_symbol": "g/L", "value_numeric": 1}),
-    ("duplicate-sample", "POST /api/runs/{run_id}/samples", {}, {"sample_code": "S-1", "sample_time_hours": 8}),
-    ("assay-offset-overflow", "GET /api/samples/{sample_id}/assay-results", {"offset": 9223372036854775808}, None),
+    (
+        "assay-metric-error",
+        "POST /api/samples/{sample_id}/assay-results",
+        {},
+        {
+            "measurement_type_code": "missing-conformance-metric",
+            "unit_symbol": "g/L",
+            "value_numeric": 1,
+        },
+    ),
+    (
+        "duplicate-sample",
+        "POST /api/runs/{run_id}/samples",
+        {},
+        {"sample_code": "S-1", "sample_time_hours": 8},
+    ),
+    (
+        "assay-offset-overflow",
+        "GET /api/samples/{sample_id}/assay-results",
+        {"offset": 9223372036854775808},
+        None,
+    ),
 ]
 PIN_CASES += [
-    ("sample-numeric-timestamp", "POST /api/runs/{run_id}/samples", {},
-     {"sample_code": "numeric-timestamp", "sample_ts_utc": 81}),
-    ("sample-name-nul", "POST /api/runs/{run_id}/samples", {},
-     {"sample_code": "nul-name", "sample_time_hours": 0, "sample_name": "\x00"}),
-    ("sample-metadata-key-nul", "POST /api/runs/{run_id}/samples", {},
-     {"sample_code": "nul-metadata", "sample_time_hours": 0, "metadata": {"\x00": None}}),
-    ("sample-time-source-length", "POST /api/runs/{run_id}/samples", {},
-     {"sample_code": "time-source-limit", "sample_time_hours": 0, "time_source": "a" * 21}),
-    ("sample-offset-overflow", "GET /api/runs/{run_id}/samples", {"offset": 9223372036854775808}, None),
+    (
+        "sample-numeric-timestamp",
+        "POST /api/runs/{run_id}/samples",
+        {},
+        {"sample_code": "numeric-timestamp", "sample_ts_utc": 81},
+    ),
+    (
+        "sample-name-nul",
+        "POST /api/runs/{run_id}/samples",
+        {},
+        {"sample_code": "nul-name", "sample_time_hours": 0, "sample_name": "\x00"},
+    ),
+    (
+        "sample-metadata-key-nul",
+        "POST /api/runs/{run_id}/samples",
+        {},
+        {"sample_code": "nul-metadata", "sample_time_hours": 0, "metadata": {"\x00": None}},
+    ),
+    (
+        "sample-time-source-length",
+        "POST /api/runs/{run_id}/samples",
+        {},
+        {"sample_code": "time-source-limit", "sample_time_hours": 0, "time_source": "a" * 21},
+    ),
+    (
+        "sample-offset-overflow",
+        "GET /api/runs/{run_id}/samples",
+        {"offset": 9223372036854775808},
+        None,
+    ),
     ("analysis-offset-overflow", "GET /api/analysis-runs", {"offset": 9223372036854775808}, None),
 ]
 
 PIN_CASES += [
-    ("missing-" + op.definition.raw["operationId"], operation_key(op), {},
-     {"sample_code": "missing-parent", "sample_time_hours": 1}
-     if operation_key(op) == "POST /api/runs/{run_id}/samples" else
-     {"measurement_type_code": "glucose", "unit_symbol": "g/L", "value_numeric": 1}
-     if operation_key(op) == "POST /api/samples/{sample_id}/assay-results" else
-     {} if op.method.upper() == "POST" else None)
-    for op in OPERATIONS if op.path_parameters
+    (
+        "missing-" + op.definition.raw["operationId"],
+        operation_key(op),
+        {},
+        {"sample_code": "missing-parent", "sample_time_hours": 1}
+        if operation_key(op) == "POST /api/runs/{run_id}/samples"
+        else {"measurement_type_code": "glucose", "unit_symbol": "g/L", "value_numeric": 1}
+        if operation_key(op) == "POST /api/samples/{sample_id}/assay-results"
+        else {}
+        if op.method.upper() == "POST"
+        else None,
+    )
+    for op in OPERATIONS
+    if op.path_parameters
 ]
 
 
@@ -148,15 +204,17 @@ NUL_LOCATIONS = {
 }
 
 
-@pytest.mark.parametrize("pin,key,query,body", [
-    pytest.param(*case, id=case[0]) for case in PIN_CASES
-])
+@pytest.mark.parametrize(
+    "pin,key,query,body", [pytest.param(*case, id=case[0]) for case in PIN_CASES]
+)
 def test_pin_samples_analysis(pin, key, query, body, lane_world):
     """Check one minimized request against the contract and its literal answer."""
     operation = next(op for op in OPERATIONS if operation_key(op) == key)
     client, headers, identifiers = lane_world(operation)
-    path_parameters = {parameter.name: identifiers[parameter.name][int(pin.startswith("missing-"))]
-                       for parameter in operation.path_parameters}
+    path_parameters = {
+        parameter.name: identifiers[parameter.name][int(pin.startswith("missing-"))]
+        for parameter in operation.path_parameters
+    }
     headers = {**headers, "Idempotency-Key": str(uuid4())}
     kwargs = {"path_parameters": path_parameters, "query": query, "headers": headers}
     if body is not None:
@@ -175,7 +233,13 @@ def test_pin_samples_analysis(pin, key, query, body, lane_world):
     elif pin.startswith("missing-"):
         assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
     elif pin == "duplicate-sample":
-        assert (response.status_code, response.json()) == (409, {"detail": {
-            "code": "sample_code_exists", "message": "Sample code 'S-1' already exists for this run",
-            "sample_code": "S-1",
-        }})
+        assert (response.status_code, response.json()) == (
+            409,
+            {
+                "detail": {
+                    "code": "sample_code_exists",
+                    "message": "Sample code 'S-1' already exists for this run",
+                    "sample_code": "S-1",
+                }
+            },
+        )

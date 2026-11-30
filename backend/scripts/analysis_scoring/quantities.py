@@ -164,9 +164,7 @@ def _balance(
 ) -> BalanceResult:
     spec = ScientificSpecV2(
         schema_version=2,
-        inputs={
-            role: SpecInput(metric_id=_SERIES, source_kind="measurements") for role in inputs
-        },
+        inputs={role: SpecInput(metric_id=_SERIES, source_kind="measurements") for role in inputs},
         selection=BalanceSelection(window=window),
         calculation=BalanceCalculation(
             method=method,
@@ -177,9 +175,7 @@ def _balance(
 
 
 def _vessel(run: CorpusRun) -> dict[BalanceRole, RunEvaluationInput]:
-    inputs: dict[BalanceRole, RunEvaluationInput] = {
-        "volume": _run_input(run.channels.get(VOLUME))
-    }
+    inputs: dict[BalanceRole, RunEvaluationInput] = {"volume": _run_input(run.channels.get(VOLUME))}
     if SAMPLED_VOLUME in run.channels:
         inputs["sampled_volume"] = _run_input(run.channels[SAMPLED_VOLUME])
     return inputs

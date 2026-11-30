@@ -15,7 +15,6 @@ from app.workers import __main__ as workers
 from app.workers import job_threads
 from tests.test_database import load_database_module
 
-
 INTEGER_INPUTS = (None, "", " \t ", " 2 ", "0", "-1", "nope", "1.5")
 FLOAT_INPUTS = (*INTEGER_INPUTS, "nan", "inf", "-inf", "0.25")
 
@@ -32,38 +31,151 @@ def _check(read, expected, name, error=RuntimeError):
             assert actual == expected
 
 
-@pytest.mark.parametrize("name,read,outcomes", [
-    ("JWT_ACCESS_TTL_SECONDS", tokens.access_ttl,
-     (900, 900, "must be a whole number of seconds", 2, "must be a positive number of seconds",
-      "must be a positive number of seconds", "must be a whole number of seconds", "must be a whole number of seconds")),
-    ("JWT_REFRESH_TTL_SECONDS", tokens.refresh_ttl,
-     (1209600, 1209600, "must be a whole number of seconds", 2, "must be a positive number of seconds",
-      "must be a positive number of seconds", "must be a whole number of seconds", "must be a whole number of seconds")),
-    ("JWT_SESSION_TTL_SECONDS", tokens.session_ttl,
-     (2592000, 2592000, "must be a whole number of seconds", 2, "must be a positive number of seconds",
-      "must be a positive number of seconds", "must be a whole number of seconds", "must be a whole number of seconds")),
-    ("JWT_INVITE_TTL_SECONDS", tokens.invite_ttl,
-     (604800, 604800, "must be a whole number of seconds", 2, "must be a positive number of seconds",
-      "must be a positive number of seconds", "must be a whole number of seconds", "must be a whole number of seconds")),
-    ("JWT_PASSWORD_RESET_TTL_SECONDS", tokens.password_reset_ttl,
-     (3600, 3600, "must be a whole number of seconds", 2, "must be a positive number of seconds",
-      "must be a positive number of seconds", "must be a whole number of seconds", "must be a whole number of seconds")),
-    ("DEMO_SESSION_HOURS", demo_access.demo_session_lifetime,
-     (14400, 14400, 14400, 7200, "must be a positive whole number",
-      "must be a positive whole number", "must be a positive whole number", "must be a positive whole number")),
-    ("DELEGATED_LAST_USE_INTERVAL_SECONDS", delegated_credentials.last_use_interval,
-     (3600, 3600, "must be an integer number of seconds", 2, "must be positive",
-      "must be positive", "must be an integer number of seconds", "must be an integer number of seconds")),
-    ("COMMAND_LOCK_TIMEOUT_MS", command_receipts.command_lock_timeout_ms,
-     (5000, 5000, "must be an integer number of milliseconds", 2, "must be positive",
-      "must be positive", "must be an integer number of milliseconds", "must be an integer number of milliseconds")),
-    ("COMMAND_STATEMENT_TIMEOUT_MS", command_receipts.command_statement_timeout_ms,
-     (15000, 15000, "must be an integer number of milliseconds", 2, "must be positive",
-      "must be positive", "must be an integer number of milliseconds", "must be an integer number of milliseconds")),
-    ("RETAINED_DEFAULT_WORKSPACE_ALLOWANCE_BYTES", retained_storage_operations.default_workspace_allowance_bytes,
-     (None, None, "must be a whole number of bytes", 2, "must be a positive number of bytes",
-      "must be a positive number of bytes", "must be a whole number of bytes", "must be a whole number of bytes")),
-])
+@pytest.mark.parametrize(
+    "name,read,outcomes",
+    [
+        (
+            "JWT_ACCESS_TTL_SECONDS",
+            tokens.access_ttl,
+            (
+                900,
+                900,
+                "must be a whole number of seconds",
+                2,
+                "must be a positive number of seconds",
+                "must be a positive number of seconds",
+                "must be a whole number of seconds",
+                "must be a whole number of seconds",
+            ),
+        ),
+        (
+            "JWT_REFRESH_TTL_SECONDS",
+            tokens.refresh_ttl,
+            (
+                1209600,
+                1209600,
+                "must be a whole number of seconds",
+                2,
+                "must be a positive number of seconds",
+                "must be a positive number of seconds",
+                "must be a whole number of seconds",
+                "must be a whole number of seconds",
+            ),
+        ),
+        (
+            "JWT_SESSION_TTL_SECONDS",
+            tokens.session_ttl,
+            (
+                2592000,
+                2592000,
+                "must be a whole number of seconds",
+                2,
+                "must be a positive number of seconds",
+                "must be a positive number of seconds",
+                "must be a whole number of seconds",
+                "must be a whole number of seconds",
+            ),
+        ),
+        (
+            "JWT_INVITE_TTL_SECONDS",
+            tokens.invite_ttl,
+            (
+                604800,
+                604800,
+                "must be a whole number of seconds",
+                2,
+                "must be a positive number of seconds",
+                "must be a positive number of seconds",
+                "must be a whole number of seconds",
+                "must be a whole number of seconds",
+            ),
+        ),
+        (
+            "JWT_PASSWORD_RESET_TTL_SECONDS",
+            tokens.password_reset_ttl,
+            (
+                3600,
+                3600,
+                "must be a whole number of seconds",
+                2,
+                "must be a positive number of seconds",
+                "must be a positive number of seconds",
+                "must be a whole number of seconds",
+                "must be a whole number of seconds",
+            ),
+        ),
+        (
+            "DEMO_SESSION_HOURS",
+            demo_access.demo_session_lifetime,
+            (
+                14400,
+                14400,
+                14400,
+                7200,
+                "must be a positive whole number",
+                "must be a positive whole number",
+                "must be a positive whole number",
+                "must be a positive whole number",
+            ),
+        ),
+        (
+            "DELEGATED_LAST_USE_INTERVAL_SECONDS",
+            delegated_credentials.last_use_interval,
+            (
+                3600,
+                3600,
+                "must be an integer number of seconds",
+                2,
+                "must be positive",
+                "must be positive",
+                "must be an integer number of seconds",
+                "must be an integer number of seconds",
+            ),
+        ),
+        (
+            "COMMAND_LOCK_TIMEOUT_MS",
+            command_receipts.command_lock_timeout_ms,
+            (
+                5000,
+                5000,
+                "must be an integer number of milliseconds",
+                2,
+                "must be positive",
+                "must be positive",
+                "must be an integer number of milliseconds",
+                "must be an integer number of milliseconds",
+            ),
+        ),
+        (
+            "COMMAND_STATEMENT_TIMEOUT_MS",
+            command_receipts.command_statement_timeout_ms,
+            (
+                15000,
+                15000,
+                "must be an integer number of milliseconds",
+                2,
+                "must be positive",
+                "must be positive",
+                "must be an integer number of milliseconds",
+                "must be an integer number of milliseconds",
+            ),
+        ),
+        (
+            "RETAINED_DEFAULT_WORKSPACE_ALLOWANCE_BYTES",
+            retained_storage_operations.default_workspace_allowance_bytes,
+            (
+                None,
+                None,
+                "must be a whole number of bytes",
+                2,
+                "must be a positive number of bytes",
+                "must be a positive number of bytes",
+                "must be a whole number of bytes",
+                "must be a whole number of bytes",
+            ),
+        ),
+    ],
+)
 @pytest.mark.parametrize("index,raw", enumerate(INTEGER_INPUTS))
 def test_integer_setting_policy(monkeypatch, name, read, outcomes, index, raw):
     if raw is None:
@@ -78,28 +190,58 @@ def test_integer_setting_policy(monkeypatch, name, read, outcomes, index, raw):
     _check(value, outcomes[index], name)
 
 
-@pytest.mark.parametrize("name,key,default", [
-    ("POOL_SIZE", "pool_size", 10),
-    ("POOL_MAX_OVERFLOW", "max_overflow", 20),
-    ("POOL_TIMEOUT", "pool_timeout", 30),
-])
-@pytest.mark.parametrize("raw,expected", zip(INTEGER_INPUTS, (None, "must be an integer", "must be an integer", 2, 0, -1, "must be an integer", "must be an integer"), strict=True))
+@pytest.mark.parametrize(
+    "name,key,default",
+    [
+        ("POOL_SIZE", "pool_size", 10),
+        ("POOL_MAX_OVERFLOW", "max_overflow", 20),
+        ("POOL_TIMEOUT", "pool_timeout", 30),
+    ],
+)
+@pytest.mark.parametrize(
+    "raw,expected",
+    zip(
+        INTEGER_INPUTS,
+        (
+            None,
+            "must be an integer",
+            "must be an integer",
+            2,
+            0,
+            -1,
+            "must be an integer",
+            "must be an integer",
+        ),
+        strict=True,
+    ),
+)
 def test_pool_setting_policy(monkeypatch, name, key, default, raw, expected):
     def read():
-        with load_database_module(monkeypatch, **({name: raw} if raw is not None else {})) as (_, _, captured):
+        with load_database_module(monkeypatch, **({name: raw} if raw is not None else {})) as (
+            _,
+            _,
+            captured,
+        ):
             return captured["kwargs"][key]
 
     _check(read, default if raw is None else expected, name)
 
 
-@pytest.mark.parametrize("name,default,integer", [
-    ("INGESTION_WORKER_POLL_SECONDS", 5.0, False),
-    ("INGESTION_WORKER_LEASE_SECONDS", 60, True),
-    ("SESSION_PURGE_INTERVAL_SECONDS", 3600.0, False),
-])
+@pytest.mark.parametrize(
+    "name,default,integer",
+    [
+        ("INGESTION_WORKER_POLL_SECONDS", 5.0, False),
+        ("INGESTION_WORKER_LEASE_SECONDS", 60, True),
+        ("SESSION_PURGE_INTERVAL_SECONDS", 3600.0, False),
+    ],
+)
 @pytest.mark.parametrize("raw", FLOAT_INPUTS)
 def test_import_worker_setting_policy(monkeypatch, name, default, integer, raw):
-    for variable in ("INGESTION_WORKER_POLL_SECONDS", "INGESTION_WORKER_LEASE_SECONDS", "SESSION_PURGE_INTERVAL_SECONDS"):
+    for variable in (
+        "INGESTION_WORKER_POLL_SECONDS",
+        "INGESTION_WORKER_LEASE_SECONDS",
+        "SESSION_PURGE_INTERVAL_SECONDS",
+    ):
         monkeypatch.delenv(variable, raising=False)
     if raw is not None:
         monkeypatch.setenv(name, raw)
@@ -122,9 +264,12 @@ def test_import_worker_setting_policy(monkeypatch, name, default, integer, raw):
         return worker.return_value.run_until_stopped.call_args.kwargs["poll_seconds"]
 
     expected = {
-        None: default, "": "must be an integer" if integer else "must be a number",
-        " \t ": "must be an integer" if integer else "must be a number", " 2 ": 2,
-        "0": "must be greater than zero", "-1": "must be greater than zero",
+        None: default,
+        "": "must be an integer" if integer else "must be a number",
+        " \t ": "must be an integer" if integer else "must be a number",
+        " 2 ": 2,
+        "0": "must be greater than zero",
+        "-1": "must be greater than zero",
         "nope": "must be an integer" if integer else "must be a number",
         "1.5": "must be an integer" if integer else 1.5,
         "nan": "must be an integer" if integer else "nan",
@@ -142,17 +287,20 @@ _LEASE_BOUND_REFUSALS = {
 }
 
 
-@pytest.mark.parametrize("name,family,key,default,integer", [
-    ("RESPONSE_MAX_RETAINED_BYTES", "response-jobs", "max_retained_bytes", 2147483648, True),
-    ("RESPONSE_JOB_LEASE_SECONDS", "response-jobs", "lease_seconds", 120, True),
-    ("RESPONSE_HEARTBEAT_SECONDS", "response-jobs", "heartbeat_seconds", 20, False),
-    ("RESPONSE_SQL_DEADLINE_SECONDS", "response-jobs", "sql_deadline_seconds", 300, True),
-    ("RESPONSE_WALL_DEADLINE_SECONDS", "response-jobs", "wall_deadline_seconds", 600, True),
-    ("RESPONSE_JOB_POLL_SECONDS", "response-jobs", "poll_seconds", 5.0, False),
-    ("PREVIEW_JOB_POLL_SECONDS", "preview-jobs", "poll_seconds", 0.2, False),
-    ("ARTIFACT_JOB_POLL_SECONDS", "artifact-materialization-jobs", "poll_seconds", 2.0, False),
-    ("JOB_REAPER_INTERVAL_SECONDS", "job-reaper", "interval", 5.0, False),
-])
+@pytest.mark.parametrize(
+    "name,family,key,default,integer",
+    [
+        ("RESPONSE_MAX_RETAINED_BYTES", "response-jobs", "max_retained_bytes", 2147483648, True),
+        ("RESPONSE_JOB_LEASE_SECONDS", "response-jobs", "lease_seconds", 120, True),
+        ("RESPONSE_HEARTBEAT_SECONDS", "response-jobs", "heartbeat_seconds", 20, False),
+        ("RESPONSE_SQL_DEADLINE_SECONDS", "response-jobs", "sql_deadline_seconds", 300, True),
+        ("RESPONSE_WALL_DEADLINE_SECONDS", "response-jobs", "wall_deadline_seconds", 600, True),
+        ("RESPONSE_JOB_POLL_SECONDS", "response-jobs", "poll_seconds", 5.0, False),
+        ("PREVIEW_JOB_POLL_SECONDS", "preview-jobs", "poll_seconds", 0.2, False),
+        ("ARTIFACT_JOB_POLL_SECONDS", "artifact-materialization-jobs", "poll_seconds", 2.0, False),
+        ("JOB_REAPER_INTERVAL_SECONDS", "job-reaper", "interval", 5.0, False),
+    ],
+)
 @pytest.mark.parametrize("raw", FLOAT_INPUTS)
 def test_worker_job_setting_policy(monkeypatch, tmp_path, name, family, key, default, integer, raw):
     for variable in tuple(os.environ):
@@ -166,9 +314,9 @@ def test_worker_job_setting_policy(monkeypatch, tmp_path, name, family, key, def
     kind_loop = MagicMock()
     monkeypatch.setattr(job_threads, "KindLoop", kind_loop)
     monkeypatch.setattr(
-        job_threads, "threading", SimpleNamespace(
-            Thread=lambda **kwargs: SimpleNamespace(**kwargs, start=lambda: None)
-        )
+        job_threads,
+        "threading",
+        SimpleNamespace(Thread=lambda **kwargs: SimpleNamespace(**kwargs, start=lambda: None)),
     )
 
     def read():
@@ -190,19 +338,43 @@ def test_worker_job_setting_policy(monkeypatch, tmp_path, name, family, key, def
         return
     invalid = "must be an integer" if integer else "must be a number"
     expected = {
-        None: default, "": default, " \t ": invalid, " 2 ": 2,
-        "0": "must be greater than zero", "-1": "must be greater than zero", "nope": invalid,
-        "1.5": invalid if integer else 1.5, "nan": invalid if integer else "nan",
+        None: default,
+        "": default,
+        " \t ": invalid,
+        " 2 ": 2,
+        "0": "must be greater than zero",
+        "-1": "must be greater than zero",
+        "nope": invalid,
+        "1.5": invalid if integer else 1.5,
+        "nan": invalid if integer else "nan",
         "inf": invalid if integer else math.inf,
-        "-inf": invalid if integer else "must be greater than zero", "0.25": invalid if integer else 0.25,
+        "-inf": invalid if integer else "must be greater than zero",
+        "0.25": invalid if integer else 0.25,
     }[raw]
     _check(read, expected, name)
 
 
-@pytest.mark.parametrize("raw,expected", zip(FLOAT_INPUTS, (
-    60.0, 60.0, "must be a number", 2.0, "must be positive", "must be positive",
-    "must be a number", 1.5, "nan", math.inf, "must be positive", 0.25,
-), strict=True))
+@pytest.mark.parametrize(
+    "raw,expected",
+    zip(
+        FLOAT_INPUTS,
+        (
+            60.0,
+            60.0,
+            "must be a number",
+            2.0,
+            "must be positive",
+            "must be positive",
+            "must be a number",
+            1.5,
+            "nan",
+            math.inf,
+            "must be positive",
+            0.25,
+        ),
+        strict=True,
+    ),
+)
 def test_adapter_timeout_policy(monkeypatch, raw, expected):
     environment = {
         "FERMPLOT_API_ORIGIN": "https://api.example.test",
@@ -211,18 +383,37 @@ def test_adapter_timeout_policy(monkeypatch, raw, expected):
     if raw is not None:
         environment["FERMPLOT_API_TIMEOUT_SECONDS"] = raw
     monkeypatch.setenv("FERMPLOT_API_TIMEOUT_SECONDS", "-99")
-    _check(lambda: AdapterSettings.from_environment(environment).timeout_seconds,
-           expected, "FERMPLOT_API_TIMEOUT_SECONDS", AdapterConfigurationError)
+    _check(
+        lambda: AdapterSettings.from_environment(environment).timeout_seconds,
+        expected,
+        "FERMPLOT_API_TIMEOUT_SECONDS",
+        AdapterConfigurationError,
+    )
 
 
 @pytest.mark.parametrize("name", ["planning", "responses", "artifacts", "agent_access", "reports"])
-@pytest.mark.parametrize("raw,expected", [
-    (None, False), ("", "must be true or false"), (" \t ", "must be true or false"),
-    ("true", True), ("TRUE", True), ("True", True), ("false", False), ("FALSE", False),
-    ("1", "must be true or false"), ("0", "must be true or false"), ("-1", "must be true or false"),
-    ("yes", "must be true or false"), ("on", "must be true or false"), ("no", "must be true or false"),
-    ("off", "must be true or false"), ("nope", "must be true or false"), (" true ", "must be true or false"),
-])
+@pytest.mark.parametrize(
+    "raw,expected",
+    [
+        (None, False),
+        ("", "must be true or false"),
+        (" \t ", "must be true or false"),
+        ("true", True),
+        ("TRUE", True),
+        ("True", True),
+        ("false", False),
+        ("FALSE", False),
+        ("1", "must be true or false"),
+        ("0", "must be true or false"),
+        ("-1", "must be true or false"),
+        ("yes", "must be true or false"),
+        ("on", "must be true or false"),
+        ("no", "must be true or false"),
+        ("off", "must be true or false"),
+        ("nope", "must be true or false"),
+        (" true ", "must be true or false"),
+    ],
+)
 def test_feature_flag_policy(monkeypatch, name, raw, expected):
     variable = f"FEATURE_{name.upper()}_ENABLED"
     for feature in ("planning", "responses", "artifacts", "agent_access", "reports"):
@@ -232,13 +423,30 @@ def test_feature_flag_policy(monkeypatch, name, raw, expected):
     _check(lambda: capabilities.configured_capabilities()[name], expected, variable)
 
 
-@pytest.mark.parametrize("raw,audit,timing", [
-    (None, True, False), ("", False, False), (" \t ", False, False),
-    ("true", True, True), ("TRUE", True, True), ("True", True, True),
-    ("1", True, True), ("yes", True, True), ("YES", True, True), ("on", False, True), ("ON", False, True),
-    ("false", False, False), ("FALSE", False, False), ("0", False, False), ("-1", False, False),
-    ("no", False, False), ("off", False, False), ("nope", False, False), (" true ", False, True),
-])
+@pytest.mark.parametrize(
+    "raw,audit,timing",
+    [
+        (None, True, False),
+        ("", False, False),
+        (" \t ", False, False),
+        ("true", True, True),
+        ("TRUE", True, True),
+        ("True", True, True),
+        ("1", True, True),
+        ("yes", True, True),
+        ("YES", True, True),
+        ("on", False, True),
+        ("ON", False, True),
+        ("false", False, False),
+        ("FALSE", False, False),
+        ("0", False, False),
+        ("-1", False, False),
+        ("no", False, False),
+        ("off", False, False),
+        ("nope", False, False),
+        (" true ", False, True),
+    ],
+)
 def test_audit_and_timing_flag_policy(monkeypatch, raw, audit, timing):
     for variable in ("AUDIT_STRICT", "PERFORMANCE_TIMING_ENABLED"):
         if raw is None:

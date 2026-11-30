@@ -31,9 +31,7 @@ def initiating_authority_fields(actor: Principal) -> dict:
         "session_id": actor.session_id,
         "credential_expires_at": actor.credential_expires_at,
         "api_key_fingerprint": (
-            sha256_hex(actor.api_key_hash.encode())
-            if actor.api_key_hash is not None
-            else None
+            sha256_hex(actor.api_key_hash.encode()) if actor.api_key_hash is not None else None
         ),
     }
 

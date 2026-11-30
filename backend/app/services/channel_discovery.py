@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Sequence, cast as type_cast
+from typing import Sequence
+from typing import cast as type_cast
 from uuid import UUID
 
 import numpy as np

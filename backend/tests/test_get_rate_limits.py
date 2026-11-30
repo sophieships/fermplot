@@ -52,9 +52,7 @@ def probe():
     application = FastAPI()
     application.include_router(app.router)
     application.state.limiter = limiter
-    application.add_exception_handler(
-        RateLimitExceeded, app.exception_handlers[RateLimitExceeded]
-    )
+    application.add_exception_handler(RateLimitExceeded, app.exception_handlers[RateLimitExceeded])
     application.add_exception_handler(
         HandlerReached, lambda request, error: JSONResponse({"reached": True})
     )
@@ -111,6 +109,7 @@ def test_get_route_rejects_the_request_after_its_budget(
         refused = client.get(path, headers=headers)
         assert refused.status_code == 429
         assert refused.json() == {
-            "detail": "Rate limit exceeded", "limit": f"{budget} per 1 minute",
+            "detail": "Rate limit exceeded",
+            "limit": f"{budget} per 1 minute",
         }
         assert refused.headers["retry-after"] == "60"

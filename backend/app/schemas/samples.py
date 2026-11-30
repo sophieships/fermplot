@@ -11,7 +11,6 @@ from app.schemas.common import FiniteNumber, ResponseModel, TimestampText
 from app.schemas.series import ObservationOrigin, SeriesDescriptor
 
 
-
 class SampleRead(ResponseModel):
     """Run-scoped sample record with time and source provenance."""
 

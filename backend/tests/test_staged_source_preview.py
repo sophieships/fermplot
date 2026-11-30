@@ -30,6 +30,8 @@ from tests.upload_fixtures import (
     _previewed,
     _promoted,
     _staged,
+)
+from tests.upload_fixtures import (
     previewing as previewing,
 )
 from tests.workbook_fixtures import one_sheet, sheet_profile
@@ -127,9 +129,7 @@ def _row_counts() -> dict[str, int]:
 
 
 @pytest.mark.parametrize("case", sorted(CASES))
-def test_a_preview_shows_the_series_the_ingestion_of_its_promotion_stores(
-    previewing, client, case
-):
+def test_a_preview_shows_the_series_the_ingestion_of_its_promotion_stores(previewing, client, case):
     filename, content, profile, timezone = CASES[case]
     staged_id = _staged(client, previewing, filename, content)
 
@@ -289,9 +289,7 @@ def test_inspecting_and_previewing_write_no_row(previewing, client):
     assert _row_counts() == before
 
 
-def test_an_inspection_drafts_the_profile_and_suggests_metrics_it_never_applies(
-    previewing, client
-):
+def test_an_inspection_drafts_the_profile_and_suggests_metrics_it_never_applies(previewing, client):
     filename, content, _, _ = CASES["csv"]
     staged_id = _staged(client, previewing, filename, content)
 
@@ -300,7 +298,11 @@ def test_an_inspection_drafts_the_profile_and_suggests_metrics_it_never_applies(
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["refusal"] is None
-    assert body["container"] == {"kind": "delimited", "encoding": "cp1252", "delimiter": "semicolon"}
+    assert body["container"] == {
+        "kind": "delimited",
+        "encoding": "cp1252",
+        "delimiter": "semicolon",
+    }
     assert body["sample"][:2] == [
         {"row": 1, "cells": ["Datum", "Temp (°C)", "pH", "DO (%)"]},
         {"row": 2, "cells": ["01.11.2026 13:00:00", "37,0", "7,02", "50,5"]},

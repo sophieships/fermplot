@@ -9,10 +9,9 @@ from sqlalchemy.orm import Session
 
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
-from tests.scientific_read_fixtures import establish_scientific_read_fixture
 from app.main import app
 from app.models.domain import Measurement, MeasurementType, Run
-
+from tests.scientific_read_fixtures import establish_scientific_read_fixture
 
 METRIC_CODE = "quality_default_alpha"
 INVALIDATED_METRIC_CODE = "quality_default_invalidated"

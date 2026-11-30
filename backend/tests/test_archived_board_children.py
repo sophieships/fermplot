@@ -9,10 +9,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from tests.artifact_fixtures import series_study as series_study
-from tests.database_synchronization import wait_for_blocked_session
-from tests.migration_fixtures import migrated_engine as migrated_engine
 from tests.artifact_graph_fixtures import _INSERT_ITEM
 from tests.artifact_graph_fixtures import populated as populated
+from tests.database_synchronization import wait_for_blocked_session
+from tests.migration_fixtures import migrated_engine as migrated_engine
 from tests.test_boards_api import _archive, _cited_board
 from tests.test_set_based_inputs_migration import _refusal as refusal
 
@@ -60,11 +60,14 @@ def test_an_archived_board_refuses_the_item_and_citation_edits_an_active_one_tak
     archived = ("23514", f"board {placement.board_id} is archived")
     for statement, parameters in writes:
         assert refusal(engine, statement, parameters) == archived
-    assert refusal(
-        engine,
-        "UPDATE board_citations SET evidence_item_key = 'narrative' WHERE id = :id",
-        {"id": placement.citation_id},
-    ) == archived
+    assert (
+        refusal(
+            engine,
+            "UPDATE board_citations SET evidence_item_key = 'narrative' WHERE id = :id",
+            {"id": placement.citation_id},
+        )
+        == archived
+    )
 
 
 def test_an_archived_board_refuses_an_item_joining_or_leaving_it_at_once(populated):
@@ -72,26 +75,30 @@ def test_an_archived_board_refuses_an_item_joining_or_leaving_it_at_once(populat
     archive(engine, placement.board_id)
     archived = ("23514", f"board {placement.board_id} is archived")
 
-    assert refusal(
-        engine, "DELETE FROM board_items WHERE id = :id", {"id": placement.chart_item_id}
-    ) == archived
-    assert refusal(
-        engine,
-        str(_INSERT_ITEM),
-        {
-            "id": uuid4(),
-            "board_id": placement.board_id,
-            "workspace_id": placement.workspace_id,
-            "item_key": "late",
-            "position": 3,
-            "artifact_id": placement.chart.artifact_id,
-            "kind": "timeseries:v1",
-            "binding": "current",
-            "pinned_version_id": None,
-            "pinned_materialization_id": None,
-            "principal_id": placement.principal_id,
-        },
-    ) == archived
+    assert (
+        refusal(engine, "DELETE FROM board_items WHERE id = :id", {"id": placement.chart_item_id})
+        == archived
+    )
+    assert (
+        refusal(
+            engine,
+            str(_INSERT_ITEM),
+            {
+                "id": uuid4(),
+                "board_id": placement.board_id,
+                "workspace_id": placement.workspace_id,
+                "item_key": "late",
+                "position": 3,
+                "artifact_id": placement.chart.artifact_id,
+                "kind": "timeseries:v1",
+                "binding": "current",
+                "pinned_version_id": None,
+                "pinned_materialization_id": None,
+                "principal_id": placement.principal_id,
+            },
+        )
+        == archived
+    )
 
 
 def test_an_item_edit_waiting_on_an_archive_is_refused_once_the_archive_commits(populated):
@@ -151,9 +158,12 @@ def test_the_archive_command_freezes_a_cited_board_it_preserves(series_study):
             text("SELECT id FROM board_items WHERE board_id = :id AND item_key = 'chart'"),
             {"id": board_id},
         ).scalar_one()
-        assert connection.execute(
-            text("SELECT count(*) FROM board_citations WHERE board_id = :id"), {"id": board_id}
-        ).scalar_one() == 1
+        assert (
+            connection.execute(
+                text("SELECT count(*) FROM board_citations WHERE board_id = :id"), {"id": board_id}
+            ).scalar_one()
+            == 1
+        )
     assert refusal(series_study.engine, CAPTION, {"id": item_id}) == (
         "23514",
         f"board {board_id} is archived",

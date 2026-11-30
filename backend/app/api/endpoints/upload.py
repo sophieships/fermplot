@@ -18,14 +18,25 @@ from fastapi import (
     UploadFile,
     status,
 )
+from pydantic import BaseModel, Field, ValidationError, WithJsonSchema
 from sqlalchemy.orm import Session
 
-from pydantic import BaseModel, Field, ValidationError, WithJsonSchema
-
+from app.api import refusals
+from app.api.refusals import TEXT, refusal_responses, validation_responses
 from app.api.upload_commands import PlainUploadResponse, queue_plain_upload, replay_plain_upload
 from app.api.upload_destination_commands import (
     queue_destination_upload,
     replay_destination_upload,
+)
+from app.api.upload_files import (
+    StagedUpload,
+    StreamedUpload,
+    UploadRequest,
+    open_staged_source,
+    promote_upload,
+    upload_checksum,
+    validate_mime_type,
+    validate_zip_upload,
 )
 from app.api.upload_options import (
     ASSAY_READER_REFUSALS,
@@ -40,18 +51,6 @@ from app.api.upload_options import (
     parse_assay_reader,
     upload_layout,
 )
-from app.api.upload_files import (
-    StagedUpload,
-    StreamedUpload,
-    UploadRequest,
-    open_staged_source,
-    promote_upload,
-    upload_checksum,
-    validate_mime_type,
-    validate_zip_upload,
-)
-from app.api import refusals
-from app.api.refusals import TEXT, refusal_responses, validation_responses
 from app.api.upload_sources import get_run_or_404
 from app.core.ambr.refusal import AmbrRefusal
 from app.core.auth import require_auth
@@ -85,14 +84,16 @@ from app.db.database import get_db
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import Run
 from app.schemas.auth import Principal
-from app.schemas.upload_destination import UploadDestination, UploadDestinationAccepted
 from app.schemas.bioprocess import FileUploadAcceptedResponse, FileUploadResponse
+from app.schemas.upload_destination import UploadDestination, UploadDestinationAccepted
 from app.services.audit import resolve_audit_actor_name
 from app.services.file_kind_inference import infer_file_kind
 from app.services.staged_source_files import StagedBytes, staged_bytes
 from app.services.upload_destination import check_destination_visibility
 from app.services.upload_storage import (
     resolve_upload_path as resolve_stored_upload_path,
+)
+from app.services.upload_storage import (
     resolve_upload_storage_dir,
 )
 from app.workers.ingestion import (
@@ -141,9 +142,7 @@ def _resolve_effective_timezone(
         try:
             validate_iana_timezone(requested_timezone)
         except ValueError as exc:
-            raise Refusal(
-                RefusalKind.INVALID, "upload_timezone_invalid", message=str(exc)
-            ) from exc
+            raise Refusal(RefusalKind.INVALID, "upload_timezone_invalid", message=str(exc)) from exc
     return requested_timezone
 
 

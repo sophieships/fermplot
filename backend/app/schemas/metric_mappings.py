@@ -169,4 +169,3 @@ class MetricMappingConfirmRequest(BaseModel):
     """Optional body for confirming a mapping."""
 
     note: Optional[str] = Field(None, max_length=500)
-

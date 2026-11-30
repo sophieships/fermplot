@@ -34,7 +34,6 @@ from app.models.domain import (
     MetricMapping,
     TargetType,
 )
-from app.services.audit import log_event
 from app.schemas.auth import Principal
 from app.schemas.curation import (
     CurationActionListResponse,
@@ -52,6 +51,7 @@ from app.schemas.curation import (
     PointAddress,
     ReverseActionRequest,
 )
+from app.services.audit import log_event
 from app.services.command_receipts import (
     CommandContext,
     CommandOutcome,
@@ -59,8 +59,8 @@ from app.services.command_receipts import (
     CommandResult,
 )
 from app.services.correction_service import CorrectionService
-from app.services.curation_replay_outcomes import replay_outcomes
 from app.services.curation.remap_handler import RemapTarget
+from app.services.curation_replay_outcomes import replay_outcomes
 from app.services.curation_target_identity import SourceCell
 
 router = APIRouter()
@@ -222,13 +222,22 @@ def mark_measurements_invalid(
 ) -> CurationMutationResponse:
     """Mark stored points as invalid through CorrectionService."""
     return _run_curation_command(
-        request, response, db, actor, key, "curation.mark_invalid", payload,
-        lambda context: mutation_response(db, _correction_service(db, actor).mark_invalid(
-            _cells(payload.points),
-            ctx=context.audit,
-            reason=payload.reason,
-            selection_query=payload.selection_query,
-        )),
+        request,
+        response,
+        db,
+        actor,
+        key,
+        "curation.mark_invalid",
+        payload,
+        lambda context: mutation_response(
+            db,
+            _correction_service(db, actor).mark_invalid(
+                _cells(payload.points),
+                ctx=context.audit,
+                reason=payload.reason,
+                selection_query=payload.selection_query,
+            ),
+        ),
     )
 
 
@@ -248,13 +257,22 @@ def mark_measurements_suspect(
 ) -> CurationMutationResponse:
     """Mark stored points as suspect through CorrectionService."""
     return _run_curation_command(
-        request, response, db, actor, key, "curation.mark_suspect", payload,
-        lambda context: mutation_response(db, _correction_service(db, actor).mark_suspect(
-            _cells(payload.points),
-            ctx=context.audit,
-            reason=payload.reason,
-            selection_query=payload.selection_query,
-        )),
+        request,
+        response,
+        db,
+        actor,
+        key,
+        "curation.mark_suspect",
+        payload,
+        lambda context: mutation_response(
+            db,
+            _correction_service(db, actor).mark_suspect(
+                _cells(payload.points),
+                ctx=context.audit,
+                reason=payload.reason,
+                selection_query=payload.selection_query,
+            ),
+        ),
     )
 
 
@@ -274,13 +292,22 @@ def restore_measurement_quality(
 ) -> CurationMutationResponse:
     """Restore stored points to good quality through CorrectionService."""
     return _run_curation_command(
-        request, response, db, actor, key, "curation.restore_quality", payload,
-        lambda context: mutation_response(db, _correction_service(db, actor).restore_quality(
-            _cells(payload.points),
-            ctx=context.audit,
-            reason=payload.reason,
-            selection_query=payload.selection_query,
-        )),
+        request,
+        response,
+        db,
+        actor,
+        key,
+        "curation.restore_quality",
+        payload,
+        lambda context: mutation_response(
+            db,
+            _correction_service(db, actor).restore_quality(
+                _cells(payload.points),
+                ctx=context.audit,
+                reason=payload.reason,
+                selection_query=payload.selection_query,
+            ),
+        ),
     )
 
 
@@ -300,14 +327,22 @@ def add_deviation_note(
 ) -> CurationActionResponse:
     """Record a ledger-only deviation note through CorrectionService."""
     return _run_curation_command(
-        request, response, db, actor, key, "curation.deviation_note", payload,
-        lambda context: action_response(_correction_service(db, actor).add_deviation_note(
-            _cells(payload.points),
-            ctx=context.audit,
-            note=payload.note,
-            reason=payload.reason,
-            selection_query=payload.selection_query,
-        )),
+        request,
+        response,
+        db,
+        actor,
+        key,
+        "curation.deviation_note",
+        payload,
+        lambda context: action_response(
+            _correction_service(db, actor).add_deviation_note(
+                _cells(payload.points),
+                ctx=context.audit,
+                note=payload.note,
+                reason=payload.reason,
+                selection_query=payload.selection_query,
+            )
+        ),
     )
 
 
@@ -341,15 +376,24 @@ def edit_measurement_value(
 ) -> CurationMutationResponse:
     """Edit the value of one stored point through CorrectionService."""
     return _run_curation_command(
-        request, response, db, actor, key, "curation.edit_value", payload,
-        lambda context: mutation_response(db, _correction_service(db, actor).edit_value(
-            _cells([payload.point])[0],
-            ctx=context.audit,
-            reason=payload.reason,
-            value_numeric=payload.value_numeric,
-            measurement_type_id=payload.measurement_type_id,
-            unit=payload.unit,
-        )),
+        request,
+        response,
+        db,
+        actor,
+        key,
+        "curation.edit_value",
+        payload,
+        lambda context: mutation_response(
+            db,
+            _correction_service(db, actor).edit_value(
+                _cells([payload.point])[0],
+                ctx=context.audit,
+                reason=payload.reason,
+                value_numeric=payload.value_numeric,
+                measurement_type_id=payload.measurement_type_id,
+                unit=payload.unit,
+            ),
+        ),
     )
 
 
@@ -371,7 +415,13 @@ def remap_metric_mapping(
 ) -> CurationJobReceiptRead:
     """Queue the remap of one persisted metric mapping."""
     return _remap_command(
-        request, response, db, actor, key, "curation.remap_mapping", payload,
+        request,
+        response,
+        db,
+        actor,
+        key,
+        "curation.remap_mapping",
+        payload,
         path={"mapping_id": str(mapping_id)},
         load=lambda: _correction_service(db, actor).load_mapping(mapping_id),
         selection_query={"metric_mapping_id": str(mapping_id)},
@@ -396,7 +446,13 @@ def remap_data_source_column_metric(
 ) -> CurationJobReceiptRead:
     """Queue the remap of the metric mapping for one data-source column."""
     return _remap_command(
-        request, response, db, actor, key, "curation.remap_column", payload,
+        request,
+        response,
+        db,
+        actor,
+        key,
+        "curation.remap_column",
+        payload,
         path={"data_source_id": str(data_source_id)},
         load=lambda: _correction_service(db, actor).load_column_mapping(
             data_source_id, payload.column_name
@@ -476,9 +532,7 @@ def list_run_curation_actions(
         db.query(CurationAction),
         CurationAction.workspace_id,
         actor,
-    ).filter(
-        CurationAction.audit_target_metadata.contains({"run_ids": [str(run_id)]})
-    )
+    ).filter(CurationAction.audit_target_metadata.contains({"run_ids": [str(run_id)]}))
     total = query.count()
     actions = (
         query.order_by(CurationAction.created_at.desc(), CurationAction.id.desc())

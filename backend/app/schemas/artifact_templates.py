@@ -6,7 +6,7 @@ from uuid import UUID
 
 from pydantic import Field
 
-from app.schemas.artifacts import ArtifactKindName, TITLE_MAX
+from app.schemas.artifacts import TITLE_MAX, ArtifactKindName
 from app.schemas.boards import BoardMode
 from app.schemas.common import Closed, Digest, ResponseModel
 from app.schemas.scientific_queries import SELECTION_MAX_RUNS, SERIES_RUN_LIMIT
@@ -114,4 +114,3 @@ class TemplatePreviewRead(Closed, ResponseModel):
     renderer_profile: str
     renderer_build: str
     captured_at: datetime
-

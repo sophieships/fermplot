@@ -44,13 +44,9 @@ def hash_password(raw: str) -> str:
             ``MAX_PASSWORD_LENGTH``.
     """
     if len(raw) < MIN_PASSWORD_LENGTH:
-        raise PasswordPolicyError(
-            f"Password must be at least {MIN_PASSWORD_LENGTH} characters"
-        )
+        raise PasswordPolicyError(f"Password must be at least {MIN_PASSWORD_LENGTH} characters")
     if len(raw) > MAX_PASSWORD_LENGTH:
-        raise PasswordPolicyError(
-            f"Password must be at most {MAX_PASSWORD_LENGTH} characters"
-        )
+        raise PasswordPolicyError(f"Password must be at most {MAX_PASSWORD_LENGTH} characters")
     return _context.hash(raw)
 
 

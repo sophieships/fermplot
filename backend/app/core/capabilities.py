@@ -91,8 +91,12 @@ def configured_capabilities() -> dict[CapabilityName, bool]:
     for name in get_args(CapabilityName):
         variable = f"FEATURE_{name.upper()}_ENABLED"
         configured[name] = env_bool(
-            variable, default=False, minimum=None, blank="parse",
-            true_values={"true"}, false_values={"false"},
+            variable,
+            default=False,
+            minimum=None,
+            blank="parse",
+            true_values={"true"},
+            false_values={"false"},
         )
     return configured
 
@@ -123,11 +127,7 @@ def session_capabilities(principal: Principal) -> SessionCapabilities:
     """Project effective operations from current server flags and workspace membership."""
     configured = configured_capabilities()
     workspace = principal.active_workspace
-    ready = bool(
-        principal.registered
-        and workspace
-        and not principal.context_required
-    )
+    ready = bool(principal.registered and workspace and not principal.context_required)
     role = workspace.role if ready else None
     states = {}
     for name, enabled in configured.items():
@@ -136,13 +136,15 @@ def session_capabilities(principal: Principal) -> SessionCapabilities:
             operations.extend(["experiments.read", "experiments.export"])
             if enabled:
                 operations.extend(
-                    operation for operation, floor in PLANNING_OPERATIONS.items()
+                    operation
+                    for operation, floor in PLANNING_OPERATIONS.items()
                     if role_at_least(role, floor)
                 )
         if name == "responses" and enabled and role_at_least(role, "viewer"):
             operations.extend(["responses.read", "response_jobs.read"])
             operations.extend(
-                operation for operation, floor in RESPONSE_OPERATIONS.items()
+                operation
+                for operation, floor in RESPONSE_OPERATIONS.items()
                 if role_at_least(role, floor)
             )
         if name == "artifacts" and role_at_least(role, "viewer"):
@@ -157,19 +159,22 @@ def session_capabilities(principal: Principal) -> SessionCapabilities:
             )
             if enabled:
                 operations.extend(
-                    operation for operation, floor in ARTIFACT_OPERATIONS.items()
+                    operation
+                    for operation, floor in ARTIFACT_OPERATIONS.items()
                     if role_at_least(role, floor)
                 )
         if name == "agent_access" and enabled:
             operations.extend(
-                operation for operation, floor in AGENT_ACCESS_OPERATIONS.items()
+                operation
+                for operation, floor in AGENT_ACCESS_OPERATIONS.items()
                 if role_at_least(role, floor)
             )
         if name == "reports" and role_at_least(role, "viewer"):
             operations.append("reports.read")
             if enabled and principal.principal_type == "user":
                 operations.extend(
-                    operation for operation, floor in REPORT_OPERATIONS.items()
+                    operation
+                    for operation, floor in REPORT_OPERATIONS.items()
                     if role_at_least(role, floor)
                 )
         states[name] = CapabilityState(enabled=enabled and ready, operations=sorted(operations))

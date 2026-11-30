@@ -14,13 +14,13 @@ import numpy as np
 import pytest
 
 from scripts.synth_data.models import RunRecipe
+from scripts.synth_data.organisms.parametric import CleanSimulation
 from scripts.synth_data.organisms.penicillium_penicillin import (
     DEFAULTS,
     broth_viscosity_cp,
     hydrolysis_rate_1_per_h,
     simulate_clean,
 )
-from scripts.synth_data.organisms.parametric import CleanSimulation
 
 pytestmark = pytest.mark.synth
 

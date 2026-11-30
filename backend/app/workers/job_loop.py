@@ -110,7 +110,10 @@ class KindLoop:
                     state = transact(
                         self._engine,
                         lambda db: job_queue.release(
-                            db, claimed, ended.code, detail=ended.detail,
+                            db,
+                            claimed,
+                            ended.code,
+                            detail=ended.detail,
                             backend_confirmed=confirmed,
                         ),
                     )

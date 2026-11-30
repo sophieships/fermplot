@@ -8,18 +8,18 @@ from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
 
 from app.core.attempt_policies import FAMILY_POLICIES
-from app.core.clock import database_now
 from app.core.authorization import (
     active_workspace,
     assert_command_credential_current,
     assert_live_workspace_authority,
 )
 from app.core.capabilities import require_capability_enabled
+from app.core.clock import database_now
 from app.core.job_status import JobRefusal, JobState
 from app.core.response_job_status import PREVIEW_JOB_KIND
+from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.kernel.wire import NO_STORE
-from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.models.domain import (
     Acquisition,
     ExperimentReferenceRun,
@@ -101,7 +101,10 @@ def _visible_run(db: Session, workspace_id: UUID, experiment_id: UUID, run_id: U
 
 
 def _visible_instance(
-    db: Session, model: type[Acquisition | ProcessPhase | RunEvent], identity: UUID, run_id: UUID,
+    db: Session,
+    model: type[Acquisition | ProcessPhase | RunEvent],
+    identity: UUID,
+    run_id: UUID,
 ) -> None:
     if db.scalar(select(model.id).where(model.id == identity, model.run_id == run_id)) is None:
         raise NotVisible()
@@ -163,7 +166,9 @@ def admit_preview(
     pointer = dimensionless_pointer(request.spec)
     if pointer is not None:
         raise Refusal(
-            RefusalKind.INVALID, "dimensionless_unsupported", headers=NO_STORE,
+            RefusalKind.INVALID,
+            "dimensionless_unsupported",
+            headers=NO_STORE,
             pointer=f"/spec{pointer}",
         )
     try:

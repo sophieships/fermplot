@@ -7,8 +7,8 @@ from uuid import UUID
 from app.schemas.retained_inputs import (
     RetainedManifestContext,
     RetainedObservation,
-    RetainedScalarResult,
     RetainedPlanIdentity,
+    RetainedScalarResult,
     RetainedSourceReference,
 )
 from tests.scientific_regression.profile import Closed
@@ -44,7 +44,13 @@ CLASSIFICATION = {
 
 # No retained result is computed from the classification, so it is not science here.
 METRIC_METADATA_FIELDS = {
-    "created_at", "updated_at", "name", "description", "quantity_kind", "species", "reported_as",
+    "created_at",
+    "updated_at",
+    "name",
+    "description",
+    "quantity_kind",
+    "species",
+    "reported_as",
 }
 METRIC_SCIENCE_FIELDS = set(
     "id code default_unit_id data_type valid_range_min valid_range_max quality_rules metadata_schema alternative_names method basis wavelength assay_type is_timeseries measurement_category is_active is_reviewed analysis_role current_version".split()
@@ -78,8 +84,11 @@ def check_classification(model, classification=None):
 
 def science_fields(model, record):
     optional = {RetainedManifestContext: {"rate"}, RetainedScalarResult: {"fit"}}.get(model, set())
-    return {key: record[key] for key in CLASSIFICATION[model]["science"].split()
-            if key not in optional or key in record}
+    return {
+        key: record[key]
+        for key in CLASSIFICATION[model]["science"].split()
+        if key not in optional or key in record
+    }
 
 
 class Identities:

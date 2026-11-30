@@ -22,7 +22,9 @@ from app.services.command_receipts import CommandRequest
 router = APIRouter(dependencies=[Depends(require_auth)])
 
 _CODED: dict[str, object] = {
-    "type": "object", "required": ["code"], "properties": {"code": {"type": "string"}}
+    "type": "object",
+    "required": ["code"],
+    "properties": {"code": {"type": "string"}},
 }
 _RESPONSES = {
     **refusal_responses(

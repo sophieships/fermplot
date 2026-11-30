@@ -122,19 +122,21 @@ _SPECIES_REFUSALS = tuple(
 def _require_species_pairing(quantity_kind: str | None, species: str | None) -> None:
     if quantity_kind in SPECIES_KINDS and species is None:
         raise Refusal(
-            RefusalKind.INVALID, "metric_species_required",
-            field="species", quantity_kind=quantity_kind,
+            RefusalKind.INVALID,
+            "metric_species_required",
+            field="species",
+            quantity_kind=quantity_kind,
         )
     if quantity_kind not in SPECIES_KINDS and species is not None:
         raise Refusal(
-            RefusalKind.INVALID, "metric_species_not_allowed",
-            field="species", quantity_kind=quantity_kind,
+            RefusalKind.INVALID,
+            "metric_species_not_allowed",
+            field="species",
+            quantity_kind=quantity_kind,
         )
 
 
-def _require_catalogue_species(
-    db: Session, species: str | None, reported_as: str | None
-) -> None:
+def _require_catalogue_species(db: Session, species: str | None, reported_as: str | None) -> None:
     if reported_as is not None and (species is None or reported_as == species):
         raise Refusal(RefusalKind.INVALID, "metric_reported_as_not_allowed", field="reported_as")
     with db.no_autoflush:
@@ -203,13 +205,15 @@ def _apply_sub_metrics(
     codes = [sub_metric.code for sub_metric in sub_metrics]
     if len(codes) != len(set(codes)):
         raise Refusal(
-            RefusalKind.INVALID, "sub_metric_codes_not_unique",
+            RefusalKind.INVALID,
+            "sub_metric_codes_not_unique",
             message="Sub-metric codes must be unique.",
         )
 
     if parent_code in codes:
         raise Refusal(
-            RefusalKind.INVALID, "sub_metric_self_reference",
+            RefusalKind.INVALID,
+            "sub_metric_self_reference",
             message="A metric cannot be its own sub-metric.",
         )
 
@@ -225,7 +229,8 @@ def _apply_sub_metrics(
     missing = [code for code in codes if code not in child_metric_by_code]
     if missing:
         raise Refusal(
-            RefusalKind.INVALID, "sub_metric_unknown",
+            RefusalKind.INVALID,
+            "sub_metric_unknown",
             message=f"Unknown or inactive sub-metric codes: {', '.join(sorted(set(missing)))}",
         )
 
@@ -472,7 +477,12 @@ def delete_metric(
         before = metric_snapshot(db, metric)
         metric.is_active = False
         _record_metric_change(
-            db, actor, audit, metric, before, AuditAction.DELETE,
+            db,
+            actor,
+            audit,
+            metric,
+            before,
+            AuditAction.DELETE,
             change_note="Soft-deleted (is_active=False)",
         )
 
@@ -502,7 +512,12 @@ def review_metric(
             before = metric_snapshot(db, metric)
             metric.is_reviewed = True
             _record_metric_change(
-                db, actor, audit, metric, before, AuditAction.REVIEW,
+                db,
+                actor,
+                audit,
+                metric,
+                before,
+                AuditAction.REVIEW,
                 change_note="Marked as reviewed",
             )
             db.refresh(metric)

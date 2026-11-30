@@ -159,13 +159,10 @@ def get_workspace_audit_logs(
         return StreamingResponse(
             iter([_serialize_csv(logs)]),
             media_type="text/csv; charset=utf-8",
-            headers={
-                "Content-Disposition": 'attachment; filename="workspace_audit_logs.csv"'
-            },
+            headers={"Content-Disposition": 'attachment; filename="workspace_audit_logs.csv"'},
         )
     return AuditLogListResponse(
         total=total,
         logs=[AuditLogEntry.model_validate(log) for log in logs],
         has_more=offset + len(logs) < total,
     )
-

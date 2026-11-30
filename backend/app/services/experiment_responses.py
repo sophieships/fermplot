@@ -119,8 +119,10 @@ def _validate_spec_references(db: Session, index: int, spec: dict) -> None:
     if spec["calculation"]["method"] == "rate:v1":
         unit_id = spec["calculation"]["parameters"]["input_basis"]["unit_id"]
         if unit_id is not None and db.get(Unit, UUID(unit_id)) is None:
-            _batch_error(f"/responses/{index}/spec/calculation/parameters/input_basis/unit_id",
-                         "unit_unknown")
+            _batch_error(
+                f"/responses/{index}/spec/calculation/parameters/input_basis/unit_id",
+                "unit_unknown",
+            )
 
 
 def edit_responses(db: Session, context: CommandContext, experiment_id: UUID) -> CommandResult:

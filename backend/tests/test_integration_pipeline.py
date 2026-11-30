@@ -196,9 +196,17 @@ class TestParseToRawIntegration:
     def test_parse_produces_expected_raw_fields(self, write_csv):
         db = MagicMock()
         pipeline = IngestionPipeline(db)
-        source = DataSource(id=uuid4(), workspace_id=LEGACY_QUARANTINE_ID, run_id=uuid4(),
-                            source_type="csv_upload", source_kind="timeseries")
-        db.get.side_effect = lambda model, id_: {DataSource: source, Run: Run(id=source.run_id, workspace_id=source.workspace_id, name="Parse run")}.get(model)
+        source = DataSource(
+            id=uuid4(),
+            workspace_id=LEGACY_QUARANTINE_ID,
+            run_id=uuid4(),
+            source_type="csv_upload",
+            source_kind="timeseries",
+        )
+        db.get.side_effect = lambda model, id_: {
+            DataSource: source,
+            Run: Run(id=source.run_id, workspace_id=source.workspace_id, name="Parse run"),
+        }.get(model)
         db.scalar.return_value = None
         job = IngestionJob(id=uuid4(), data_source_id=source.id, status="running", step_details={})
 

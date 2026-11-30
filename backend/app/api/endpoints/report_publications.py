@@ -12,9 +12,9 @@ from app.core.authorization import (
     require_workspace_viewer,
 )
 from app.core.commands import require_idempotency_key
-from app.kernel.wire import versioned_etag
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
+from app.kernel.wire import versioned_etag
 from app.schemas.auth import Principal
 from app.schemas.reports import (
     PUBLICATION_PAGE_MAX,
@@ -28,9 +28,7 @@ from app.services import report_publication as service
 from app.services.boards import visible_board
 from app.services.command_receipts import CommandRequest
 
-router = APIRouter(
-    route_class=no_store_route("invalid_publication_request")
-)
+router = APIRouter(route_class=no_store_route("invalid_publication_request"))
 
 
 @router.post(
@@ -72,7 +70,10 @@ def post_board_publish(
         capability="reports",
     )
     return versioned_command_response(
-        response, outcome, ReportPublicationReceiptRead, ReportPublicationResultRead,
+        response,
+        outcome,
+        ReportPublicationReceiptRead,
+        ReportPublicationResultRead,
         location=f"/api/report-publications/{outcome.receipt.result_id}",
     )
 
@@ -114,4 +115,3 @@ def get_report_publication(
     detail = service.read_publication(db, actor, publication_id)
     response.headers["ETag"] = versioned_etag("report_publication", detail.publication.id, 1)
     return detail
-

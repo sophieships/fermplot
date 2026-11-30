@@ -109,9 +109,7 @@ def _admitted(db: Session, kind: JobKind, workspace_id: UUID) -> Job | None:
     for _ in range(ADMIT_SCAN_LIMIT):
         job = db.execute(
             select(Job)
-            .where(
-                *_claimable(kind), Job.workspace_id == workspace_id, Job.enqueue_order > after
-            )
+            .where(*_claimable(kind), Job.workspace_id == workspace_id, Job.enqueue_order > after)
             .order_by(Job.enqueue_order)
             .limit(1)
             .with_for_update(skip_locked=True)
@@ -131,12 +129,16 @@ def claim(db: Session, kind: JobKind, *, owner: str) -> JobClaim | None:
     if kind.enabled is not None and not kind.enabled():
         return None
     bound_control_session(db)
-    workspaces = db.execute(
-        select(Job.workspace_id)
-        .where(*_claimable(kind))
-        .group_by(Job.workspace_id)
-        .order_by(func.min(Job.enqueue_order))
-    ).scalars().all()
+    workspaces = (
+        db.execute(
+            select(Job.workspace_id)
+            .where(*_claimable(kind))
+            .group_by(Job.workspace_id)
+            .order_by(func.min(Job.enqueue_order))
+        )
+        .scalars()
+        .all()
+    )
     policy = kind.policy
     for workspace_id in workspaces:
         # A savepoint, so passing a workspace over releases its control row and job locks.
@@ -284,9 +286,7 @@ class ClaimGuard:
         self._deadline = wall_deadline_monotonic
         self._sql_deadline = wall_deadline_monotonic
         if claim.sql_deadline_at is not None and claim.wall_deadline_at is not None:
-            self._sql_deadline -= (
-                claim.wall_deadline_at - claim.sql_deadline_at
-            ).total_seconds()
+            self._sql_deadline -= (claim.wall_deadline_at - claim.sql_deadline_at).total_seconds()
         self._application_name = f"{application_prefix}:{claim.token}"
         self._backend_registered = False
         self._backend_was_registered = False
@@ -532,21 +532,25 @@ def reap(db: Session, *, running: Container[UUID | None] = ()) -> int:
     """
     bound_control_session(db)
     now = database_now(db)
-    jobs = db.execute(
-        select(Job)
-        .where(
-            Job.kind.in_([kind.name for kind in registered_kinds()]),
-            _OCCUPIES_SLOT,
-            or_(
-                Job.state != JobState.RUNNING,
-                Job.lease_expires_at <= now,
-                Job.wall_deadline_at <= now,
-                and_(Job.sql_deadline_at <= now, Job.backend_pid.is_not(None)),
-            ),
+    jobs = (
+        db.execute(
+            select(Job)
+            .where(
+                Job.kind.in_([kind.name for kind in registered_kinds()]),
+                _OCCUPIES_SLOT,
+                or_(
+                    Job.state != JobState.RUNNING,
+                    Job.lease_expires_at <= now,
+                    Job.wall_deadline_at <= now,
+                    and_(Job.sql_deadline_at <= now, Job.backend_pid.is_not(None)),
+                ),
+            )
+            .order_by(Job.enqueue_order)
+            .with_for_update(skip_locked=True)
         )
-        .order_by(Job.enqueue_order)
-        .with_for_update(skip_locked=True)
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     recovered = 0
     for job in jobs:
         try:

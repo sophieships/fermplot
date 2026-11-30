@@ -1,10 +1,9 @@
 """Channel-array measurement storage: one row per channel per generation."""
 
 import uuid
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
-
-from collections.abc import Sequence
 
 from sqlalchemy import (
     CheckConstraint,
@@ -19,8 +18,8 @@ from sqlalchemy import (
     UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, TIMESTAMP, UUID
-from sqlalchemy.sql import text
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.sql import text
 
 from app.core.quality import QUALITY_VALUES
 from app.models.base import Base
@@ -40,9 +39,7 @@ def _no_null_elements(column: str) -> str:
 
 
 def _no_infinite_elements(column: str) -> str:
-    return (
-        f"NOT ('Infinity'::float8 = ANY({column}) OR '-Infinity'::float8 = ANY({column}))"
-    )
+    return f"NOT ('Infinity'::float8 = ANY({column}) OR '-Infinity'::float8 = ANY({column}))"
 
 
 def _sparse_codes(column: str, codes: Sequence[str]) -> str:
@@ -352,4 +349,3 @@ class MeasurementPointOverride(Base):
     row_index: Mapped[int] = mapped_column(Integer, primary_key=True)
     quality: Mapped[str | None] = mapped_column(String(20), nullable=True)
     value: Mapped[float | None] = mapped_column(Float, nullable=True)
-

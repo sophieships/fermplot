@@ -32,7 +32,9 @@ def _number(value):
 
 def _channel_points(db, run_id):
     points = {}
-    for channel in db.scalars(select(MeasurementChannel).where(MeasurementChannel.run_id == run_id)):
+    for channel in db.scalars(
+        select(MeasurementChannel).where(MeasurementChannel.run_id == run_id)
+    ):
         qualities = channel.quality or [0] * channel.point_count
         conditions = channel.value_condition or [0] * channel.point_count
         for position, row in enumerate(channel.row_index):
@@ -49,7 +51,9 @@ def _row_table_points(db, run_id):
     points = {}
     for curated, normalized, raw in db.execute(
         select(Measurement, MeasurementNormalized, MeasurementRaw)
-        .join(MeasurementNormalized, MeasurementNormalized.id == Measurement.normalized_measurement_id)
+        .join(
+            MeasurementNormalized, MeasurementNormalized.id == Measurement.normalized_measurement_id
+        )
         .join(MeasurementRaw, MeasurementRaw.id == MeasurementNormalized.raw_measurement_id)
         .where(Measurement.run_id == run_id)
     ):
@@ -73,7 +77,9 @@ def _row_table_points(db, run_id):
 
 def _reviewed_rows(db, run_id):
     reviewed = set()
-    for channel in db.scalars(select(MeasurementChannel).where(MeasurementChannel.run_id == run_id)):
+    for channel in db.scalars(
+        select(MeasurementChannel).where(MeasurementChannel.run_id == run_id)
+    ):
         for group in (channel.unit_review or {}).get("groups", []):
             for first, last in group["rows"]:
                 reviewed |= {

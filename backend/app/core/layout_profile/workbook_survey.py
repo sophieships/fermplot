@@ -16,8 +16,8 @@ from app.core.layout_profile.sniff import (
 )
 from app.core.layout_profile.time_typing import type_time
 from app.core.layout_profile.workbook import combine
-from app.core.layout_profile.xlsx_grid import Grid, Grids, Value
 from app.core.layout_profile.workbook_cells import shown
+from app.core.layout_profile.xlsx_grid import Grid, Grids, Value
 from app.core.layout_profile.xlsx_parts import SheetKind
 
 HEADER_ROWS_SEARCHED = 60

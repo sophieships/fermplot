@@ -161,8 +161,11 @@ class ClosureFixture:
         oxygen: list[ElementTerm] = []
         for term in self.terms:
             entry = ElementTerm(
-                term.name, term.amount, term.coefficients[recovery.element].value,
-                term.half_digit, term.unit,
+                term.name,
+                term.amount,
+                term.coefficients[recovery.element].value,
+                term.half_digit,
+                term.unit,
             )
             if term.role in GOING_IN_ROLES:
                 going_in.append(entry)
@@ -233,10 +236,20 @@ def parse_source(document: Mapping[str, object], origin: str) -> tuple[ClosureFi
 
 
 def _fixture(reader: _Reader, publication: str, link: str) -> ClosureFixture:
-    reader.only({
-        "id", "use", "organism", "condition", "locator", "sign", "not_covered",
-        "term", "total", "recovery",
-    })
+    reader.only(
+        {
+            "id",
+            "use",
+            "organism",
+            "condition",
+            "locator",
+            "sign",
+            "not_covered",
+            "term",
+            "total",
+            "recovery",
+        }
+    )
     use = reader.choice("use", USES)
     sign = reader.choice("sign", SIGNS)
     recoveries = tuple(_recovery(entry) for entry in reader.tables("recovery"))
@@ -299,10 +312,18 @@ def _term(reader: _Reader, sign: str, elements: set[str]) -> Term:
 
 
 def _recovery(reader: _Reader) -> Recovery:
-    reader.only({
-        "element", "printed", "unit", "stage", "locator",
-        "going_in", "carbon_dioxide", "oxygen",
-    })
+    reader.only(
+        {
+            "element",
+            "printed",
+            "unit",
+            "stage",
+            "locator",
+            "going_in",
+            "carbon_dioxide",
+            "oxygen",
+        }
+    )
     reader.number("printed")
     return Recovery(
         element=reader.choice("element", ELEMENTS),
@@ -331,7 +352,9 @@ def _total(reader: _Reader) -> Total:
 
 
 def _check_terms(
-    reader: _Reader, terms: Sequence[Term], recoveries: Sequence[Recovery],
+    reader: _Reader,
+    terms: Sequence[Term],
+    recoveries: Sequence[Recovery],
 ) -> None:
     names = [term.name for term in terms]
     for name in names:
@@ -349,7 +372,8 @@ def _check_terms(
             )
         if (convention.oxygen == "absent") == ("oxygen" in roles):
             raise reader.refuse(
-                "recovery.oxygen", f"{convention.oxygen!r} does not match the oxygen terms",
+                "recovery.oxygen",
+                f"{convention.oxygen!r} does not match the oxygen terms",
             )
 
 
@@ -360,7 +384,8 @@ def _check_conventions(reader: _Reader, recoveries: Sequence[Recovery]) -> None:
         }
         if len(conventions) < 2:
             raise reader.refuse(
-                "recovery", f"a convention check needs two conventions for {element}",
+                "recovery",
+                f"a convention check needs two conventions for {element}",
             )
 
 

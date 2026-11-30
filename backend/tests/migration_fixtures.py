@@ -16,9 +16,21 @@ from sqlalchemy.orm import Session
 from app.db.seeds.workspaces import DEVELOPER_USER_ID
 from app.db.test_database import reset_test_database
 from app.models.domain import (
-    AnalysisResult, AnalysisRun, CurationAction, DataSource, Experiment, IngestionJob,
-    Measurement, MeasurementRaw, MeasurementType, MetricMapping, Run, RunEvent,
-    Sample, UploadedFile, Workspace,
+    AnalysisResult,
+    AnalysisRun,
+    CurationAction,
+    DataSource,
+    Experiment,
+    IngestionJob,
+    Measurement,
+    MeasurementRaw,
+    MeasurementType,
+    MetricMapping,
+    Run,
+    RunEvent,
+    Sample,
+    UploadedFile,
+    Workspace,
 )
 from app.services import retained_input_files
 
@@ -66,9 +78,7 @@ def _psycopg_url(database_url: str, **changes: str) -> str:
 
 def prepared_target(guarded_database, suffix: str, revision: str):
     """Reset a sibling database named by `suffix` and upgrade it to `revision`."""
-    target = guarded_database.for_sibling_database(
-        f"{guarded_database.target.database}_{suffix}"
-    )
+    target = guarded_database.for_sibling_database(f"{guarded_database.target.database}_{suffix}")
     reset_test_database(target)
     previous = _alembic(target, "upgrade", revision)
     assert previous.returncode == 0, previous.stderr
@@ -86,54 +96,178 @@ def _insert(connection, statement: str, **parameters) -> None:
 
 
 def _seed_workspace_graph(engine: Engine) -> dict[str, UUID]:
-    owners = ("workspace", "experiment", "run", "file", "source", "job", "mapping",
-              "raw", "analysis", "result", "event", "measurement", "sample", "curation")
+    owners = (
+        "workspace",
+        "experiment",
+        "run",
+        "file",
+        "source",
+        "job",
+        "mapping",
+        "raw",
+        "analysis",
+        "result",
+        "event",
+        "measurement",
+        "sample",
+        "curation",
+    )
     ids = {f"{owner}_{suffix}": uuid4() for owner in owners for suffix in ("a", "b")}
     ids.update({f"{owner}_a2": uuid4() for owner in ("run", "source", "analysis", "result")})
     with Session(engine) as db:
-        ids["measurement_type"] = db.scalar(select(MeasurementType.id).order_by(MeasurementType.code).limit(1))
+        ids["measurement_type"] = db.scalar(
+            select(MeasurementType.id).order_by(MeasurementType.code).limit(1)
+        )
         metric = ids["measurement_type"]
         for suffix in ("a", "b"):
-            workspace, run, source = (ids[f"{owner}_{suffix}"] for owner in ("workspace", "run", "source"))
-            db.add(Workspace(id=workspace, slug=f"workspace-{suffix}", name=f"Workspace {suffix.upper()}"))
+            workspace, run, source = (
+                ids[f"{owner}_{suffix}"] for owner in ("workspace", "run", "source")
+            )
+            db.add(
+                Workspace(
+                    id=workspace, slug=f"workspace-{suffix}", name=f"Workspace {suffix.upper()}"
+                )
+            )
             db.flush()
-            db.add(Experiment(id=ids[f"experiment_{suffix}"], workspace_id=workspace, name=f"Experiment {suffix.upper()}"))
-            db.add(UploadedFile(id=ids[f"file_{suffix}"], workspace_id=workspace, filename=f"{suffix}.csv", file_size=1))
+            db.add(
+                Experiment(
+                    id=ids[f"experiment_{suffix}"],
+                    workspace_id=workspace,
+                    name=f"Experiment {suffix.upper()}",
+                )
+            )
+            db.add(
+                UploadedFile(
+                    id=ids[f"file_{suffix}"],
+                    workspace_id=workspace,
+                    filename=f"{suffix}.csv",
+                    file_size=1,
+                )
+            )
             db.flush()
-            db.add(Run(id=run, workspace_id=workspace, experiment_id=ids[f"experiment_{suffix}"], name=f"Run {suffix.upper()}"))
+            db.add(
+                Run(
+                    id=run,
+                    workspace_id=workspace,
+                    experiment_id=ids[f"experiment_{suffix}"],
+                    name=f"Run {suffix.upper()}",
+                )
+            )
             db.flush()
-            db.add(DataSource(id=source, workspace_id=workspace, run_id=run,
-                              uploaded_file_id=ids[f"file_{suffix}"], source_type="csv_upload", source_name=f"source-{suffix}"))
-            db.add(AnalysisRun(id=ids[f"analysis_{suffix}"], workspace_id=workspace, run_id=run,
-                               analysis_type="growth", method_version="v1"))
+            db.add(
+                DataSource(
+                    id=source,
+                    workspace_id=workspace,
+                    run_id=run,
+                    uploaded_file_id=ids[f"file_{suffix}"],
+                    source_type="csv_upload",
+                    source_name=f"source-{suffix}",
+                )
+            )
+            db.add(
+                AnalysisRun(
+                    id=ids[f"analysis_{suffix}"],
+                    workspace_id=workspace,
+                    run_id=run,
+                    analysis_type="growth",
+                    method_version="v1",
+                )
+            )
             db.add(RunEvent(id=ids[f"event_{suffix}"], run_id=run, event_type="sample"))
-            db.add(Measurement(id=ids[f"measurement_{suffix}"], workspace_id=workspace,
-                               run_id=run, file_id=ids[f"file_{suffix}"], measurement_type_id=metric,
-                               time_hours=0, value_numeric=1))
-            db.add(CurationAction(id=ids[f"curation_{suffix}"], workspace_id=workspace,
-                                  action_type="mark_invalid", actor="test"))
+            db.add(
+                Measurement(
+                    id=ids[f"measurement_{suffix}"],
+                    workspace_id=workspace,
+                    run_id=run,
+                    file_id=ids[f"file_{suffix}"],
+                    measurement_type_id=metric,
+                    time_hours=0,
+                    value_numeric=1,
+                )
+            )
+            db.add(
+                CurationAction(
+                    id=ids[f"curation_{suffix}"],
+                    workspace_id=workspace,
+                    action_type="mark_invalid",
+                    actor="test",
+                )
+            )
             db.flush()
             db.add(IngestionJob(id=ids[f"job_{suffix}"], data_source_id=source))
-            db.add(MetricMapping(id=ids[f"mapping_{suffix}"], data_source_id=source,
-                                 column_name=f"value-{suffix}", measurement_type_id=metric, resolution_method="exact"))
-            db.add(AnalysisResult(id=ids[f"result_{suffix}"], analysis_run_id=ids[f"analysis_{suffix}"],
-                                  result_type="scalar", measurement_type_id=metric))
-            db.add(Sample(id=ids[f"sample_{suffix}"], run_id=run, data_source_id=source,
-                          sample_code=f"sample-{suffix}", run_event_id=ids[f"event_{suffix}"]))
+            db.add(
+                MetricMapping(
+                    id=ids[f"mapping_{suffix}"],
+                    data_source_id=source,
+                    column_name=f"value-{suffix}",
+                    measurement_type_id=metric,
+                    resolution_method="exact",
+                )
+            )
+            db.add(
+                AnalysisResult(
+                    id=ids[f"result_{suffix}"],
+                    analysis_run_id=ids[f"analysis_{suffix}"],
+                    result_type="scalar",
+                    measurement_type_id=metric,
+                )
+            )
+            db.add(
+                Sample(
+                    id=ids[f"sample_{suffix}"],
+                    run_id=run,
+                    data_source_id=source,
+                    sample_code=f"sample-{suffix}",
+                    run_event_id=ids[f"event_{suffix}"],
+                )
+            )
             db.flush()
-            db.add(MeasurementRaw(id=ids[f"raw_{suffix}"], job_id=ids[f"job_{suffix}"],
-                                  data_source_id=source, row_index=0, column_name=f"value-{suffix}",
-                                  value_condition="blank"))
-        db.add(Run(id=ids["run_a2"], workspace_id=ids["workspace_a"],
-                   experiment_id=ids["experiment_a"], name="Run A2"))
+            db.add(
+                MeasurementRaw(
+                    id=ids[f"raw_{suffix}"],
+                    job_id=ids[f"job_{suffix}"],
+                    data_source_id=source,
+                    row_index=0,
+                    column_name=f"value-{suffix}",
+                    value_condition="blank",
+                )
+            )
+        db.add(
+            Run(
+                id=ids["run_a2"],
+                workspace_id=ids["workspace_a"],
+                experiment_id=ids["experiment_a"],
+                name="Run A2",
+            )
+        )
         db.flush()
-        db.add(DataSource(id=ids["source_a2"], workspace_id=ids["workspace_a"],
-                          run_id=ids["run_a2"], source_type="api_import", source_name="source-a2"))
-        db.add(AnalysisRun(id=ids["analysis_a2"], workspace_id=ids["workspace_a"],
-                           run_id=ids["run_a2"], analysis_type="growth", method_version="v1"))
+        db.add(
+            DataSource(
+                id=ids["source_a2"],
+                workspace_id=ids["workspace_a"],
+                run_id=ids["run_a2"],
+                source_type="api_import",
+                source_name="source-a2",
+            )
+        )
+        db.add(
+            AnalysisRun(
+                id=ids["analysis_a2"],
+                workspace_id=ids["workspace_a"],
+                run_id=ids["run_a2"],
+                analysis_type="growth",
+                method_version="v1",
+            )
+        )
         db.flush()
-        db.add(AnalysisResult(id=ids["result_a2"], analysis_run_id=ids["analysis_a2"],
-                              result_type="scalar", measurement_type_id=metric))
+        db.add(
+            AnalysisResult(
+                id=ids["result_a2"],
+                analysis_run_id=ids["analysis_a2"],
+                result_type="scalar",
+                measurement_type_id=metric,
+            )
+        )
         db.commit()
     return ids
 
@@ -157,9 +291,7 @@ def _audit_rows(engine):
 @pytest.fixture
 def migration_database(guarded_database):
     """Provide an empty sibling for tests that exercise historical revisions."""
-    target = guarded_database.for_sibling_database(
-        f"{guarded_database.target.database}_migration"
-    )
+    target = guarded_database.for_sibling_database(f"{guarded_database.target.database}_migration")
     reset_test_database(target)
     engine = create_engine(target.migration_database_url)
     try:
@@ -241,6 +373,8 @@ _STORED_JOB = """
         {cancelled}, {finished}
     )
 """
+
+
 def legacy_execution(connection, run_id) -> tuple[UUID, UUID]:
     """Insert a pre-scientific analysis run and its result on ``run_id``; return both ids."""
     execution_id = connection.execute(
@@ -262,8 +396,19 @@ def legacy_execution(connection, run_id) -> tuple[UUID, UUID]:
 
 
 def stored_response_job(
-    connection, *, version_id, run_id, admission_order, state="queued", attempts=0,
-    revision=0, failure=None, detail=None, cancelled=False, result=None, dependency=None,
+    connection,
+    *,
+    version_id,
+    run_id,
+    admission_order,
+    state="queued",
+    attempts=0,
+    revision=0,
+    failure=None,
+    detail=None,
+    cancelled=False,
+    result=None,
+    dependency=None,
 ) -> UUID:
     """Insert one response job with its batch and receipt into the schema before revision 0096.
 

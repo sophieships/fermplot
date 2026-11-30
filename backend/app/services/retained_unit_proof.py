@@ -59,8 +59,7 @@ def reported_values_explain_channel(
             dtype=np.float64,
         )
         if not (
-            (stored.stored_value == expected)
-            | (np.isnan(stored.stored_value) & np.isnan(expected))
+            (stored.stored_value == expected) | (np.isnan(stored.stored_value) & np.isnan(expected))
         ).all():
             return False
         witnessed = witnessed or bool((np.isfinite(values) & (values != 0)).any())

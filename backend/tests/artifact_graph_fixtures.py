@@ -7,7 +7,6 @@ from sqlalchemy import text
 
 from tests.migration_fixtures import DIGEST, OTHER_DIGEST
 
-
 _NATIVE_ORIGIN = '{"schema_version": 1, "kind": "absolute_utc"}'
 
 
@@ -184,7 +183,6 @@ def _write_graph(connection, graph, *, kind="timeseries:v1", dedup_key=DIGEST):
     return graph
 
 
-
 _INSERT_BOARD = text(
     """
     INSERT INTO boards (
@@ -310,4 +308,3 @@ def populated(migrated_engine):
         _write_graph(connection, narrative, kind="markdown:v1", dedup_key=OTHER_DIGEST)
         placement = _place(connection, Placement(chart, narrative))
     return engine, placement
-

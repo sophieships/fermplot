@@ -7,19 +7,19 @@ from pathlib import Path
 import pytest
 
 from tests.ops_host_fixtures import (
+    GENERATION,
+    OLD_COPY,
+    STACK,
+    UPGRADE,
     add_copy,
     calls,
     current,
     databases,
     deploy,
-    GENERATION,
-    OLD_COPY,
     registry_digest,
     running,
     set_revisions,
-    STACK,
     stub_host,
-    UPGRADE,
 )
 
 

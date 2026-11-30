@@ -11,14 +11,19 @@ from app.db.database import engine
 from app.models.domain import DataSource, IngestionJob, SourceProfileRevision
 from scripts.synth_data.layouts import Layout, answers, files
 from scripts.synth_data.run_table import RunTable
-from tests.synth_layout_fixtures import filename, preview as preview, twin_files
+from tests.synth_layout_fixtures import filename, twin_files
+from tests.synth_layout_fixtures import preview as preview
 from tests.unit_resolution_support import keyed
 from tests.upload_fixtures import (
     _approved_revision,
     _ingest,
     _staged,
     metric_rule,
+)
+from tests.upload_fixtures import (
     previewing as previewing,
+)
+from tests.upload_fixtures import (
     profiling as profiling,
 )
 

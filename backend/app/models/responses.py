@@ -5,7 +5,6 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any, Literal
 
-
 from sqlalchemy import (
     BigInteger,
     Boolean,
@@ -26,14 +25,13 @@ from sqlalchemy.dialects.postgresql import (
     TIMESTAMP,
     UUID,
 )
-from sqlalchemy.sql import text
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.sql import text
 
 from app.core.payload_limits import SCIENTIFIC_PAYLOAD_BYTES
 from app.core.response_objective import ResponseObjective
 from app.models.base import Base
 from app.models.core import vocabulary_check
-
 
 INITIATING_AUTHORITY_CHECK = (
     "(credential_kind = 'session' AND principal_type = 'user' AND session_id IS NOT NULL "
@@ -76,9 +74,7 @@ class PilotCatalogueRegistration(Base):
             "jsonb_typeof(plan) = 'object' AND octet_length(plan::text) <= 1048576",
             name="chk_pilot_catalogue_registrations_plan",
         ),
-        CheckConstraint(
-            "catalogue_epoch >= 0", name="chk_pilot_catalogue_registrations_epoch"
-        ),
+        CheckConstraint("catalogue_epoch >= 0", name="chk_pilot_catalogue_registrations_epoch"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -114,9 +110,7 @@ class ActivePilotCataloguePlan(Base):
     __tablename__ = "active_pilot_catalogue_plan"
     __table_args__ = (
         CheckConstraint("id = 1", name="chk_active_pilot_catalogue_plan_singleton"),
-        CheckConstraint(
-            "control_revision >= 0", name="chk_active_pilot_catalogue_plan_revision"
-        ),
+        CheckConstraint("control_revision >= 0", name="chk_active_pilot_catalogue_plan_revision"),
     )
 
     id: Mapped[int] = mapped_column(SmallInteger, primary_key=True, autoincrement=False)
@@ -465,7 +459,9 @@ class ResponseJobBatch(Base):
     __tablename__ = "response_job_batches"
     __table_args__ = (
         UniqueConstraint(
-            "id", "experiment_id", "workspace_id",
+            "id",
+            "experiment_id",
+            "workspace_id",
             name="uq_response_job_batches_id_experiment_workspace",
         ),
         CheckConstraint(
@@ -637,8 +633,7 @@ class ResponseJob(Base):
         ),
         Index("idx_response_jobs_experiment_created", "experiment_id", "created_at"),
         Index("idx_response_jobs_batch", "batch_id"),
-        Index("idx_response_jobs_dependency", "workspace_id", "experiment_id",
-              "dependency_digest"),
+        Index("idx_response_jobs_dependency", "workspace_id", "experiment_id", "dependency_digest"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -666,6 +661,7 @@ class ResponseJob(Base):
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
     )
+
 
 class ExperimentResponseResult(Base):
     """Current prepared pointer for one response and run; never the only copy of history.
@@ -788,4 +784,3 @@ class ExperimentResponseResult(Base):
     published_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
     )
-

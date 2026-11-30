@@ -16,14 +16,24 @@ from tests.upload_fixtures import ingested_channel_source, measurement_channel
 
 pytestmark = pytest.mark.integration
 
-_FIELDS = ("id", "code", "default_unit_id", "data_type", "method", "basis", "wavelength", "assay_type")
+_FIELDS = (
+    "id",
+    "code",
+    "default_unit_id",
+    "data_type",
+    "method",
+    "basis",
+    "wavelength",
+    "assay_type",
+)
 _STALE = "f" * 64
 
 
 def _revisions(target) -> tuple[str, str]:
     scripts = ScriptDirectory.from_config(alembic_config(target.migration_database_url))
     (script,) = [
-        script for script in scripts.walk_revisions()
+        script
+        for script in scripts.walk_revisions()
         if script.path.endswith("_drop_metric_molar_mass.py")
     ]
     return script.revision, script.down_revision
@@ -46,7 +56,9 @@ def _fingerprint_with_mass(db: Session, metric_id: str) -> str:
         db.execute(
             text(f"SELECT {', '.join(_FIELDS)}, molar_mass FROM measurement_types WHERE id = :id"),
             {"id": metric_id},
-        ).mappings().one()
+        )
+        .mappings()
+        .one()
     )
     tree = _conversion_trees(db)[row["default_unit_id"]]
     return canonical_digest({"measurement_types": [row], "units": tree}, ASCII_COMPACT_STR)
@@ -86,7 +98,8 @@ def test_upgrade_keeps_evidence_current_and_downgrade_restores_it(guarded_databa
             current = _fingerprint_with_mass(db, glucose)
             lineage = ingested_channel_source(db, workspace_id)
             channel = measurement_channel(
-                lineage, glucose,
+                lineage,
+                glucose,
                 unit_evidence={"schema_version": 1, "catalogue_fingerprint": current},
                 unit_review=_review(current),
             )
@@ -111,9 +124,12 @@ def test_upgrade_keeps_evidence_current_and_downgrade_restores_it(guarded_databa
         with Session(engine) as db:
             restored = _fingerprint_with_mass(db, glucose)
             assert _recorded(db, channel_id) == (restored, [restored, _STALE, "not a group"])
-            assert db.execute(
-                text("SELECT molar_mass FROM measurement_types WHERE id = :id"), {"id": glucose}
-            ).scalar_one() is None
+            assert (
+                db.execute(
+                    text("SELECT molar_mass FROM measurement_types WHERE id = :id"), {"id": glucose}
+                ).scalar_one()
+                is None
+            )
     finally:
         engine.dispose()
 
@@ -167,9 +183,15 @@ def test_assay_fingerprints_move_both_ways_and_other_shapes_pass_through(guarded
             rows = {}
             for name, metadata in shapes.items():
                 rows[name] = uuid4()
-                db.execute(text(_ASSAY), {
-                    **ids, "id": rows[name], "metric": metric, "metadata": json.dumps(metadata),
-                })
+                db.execute(
+                    text(_ASSAY),
+                    {
+                        **ids,
+                        "id": rows[name],
+                        "metric": metric,
+                        "metadata": json.dumps(metadata),
+                    },
+                )
             db.commit()
         untouched = {name: shapes[name] for name in shapes if name != "current"}
 

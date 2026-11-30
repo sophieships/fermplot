@@ -18,7 +18,11 @@ logger = logging.getLogger(__name__)
 def is_audit_strict() -> bool:
     """Read AUDIT_STRICT on each call so the escape hatch works without restart."""
     return env_bool(
-        "AUDIT_STRICT", default=True, minimum=None, blank="parse", true_values={"true", "1", "yes"},
+        "AUDIT_STRICT",
+        default=True,
+        minimum=None,
+        blank="parse",
+        true_values={"true", "1", "yes"},
     )
 
 

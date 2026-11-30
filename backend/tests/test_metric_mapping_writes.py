@@ -45,8 +45,7 @@ def _row(mapping_id: UUID) -> dict[str, object]:
     with SessionLocal() as db:
         mapping = db.get(MetricMapping, mapping_id)
         return {
-            column.name: getattr(mapping, column.key)
-            for column in MetricMapping.__table__.columns
+            column.name: getattr(mapping, column.key) for column in MetricMapping.__table__.columns
         }
 
 
@@ -93,7 +92,12 @@ def test_update_assigns_an_existing_metric_and_unit_and_confirms(client, headers
         client,
         headers,
         mapping_id,
-        {"measurement_type_code": "glucose", "unit_symbol": "g/L", "candidates": [], "confirm": True},
+        {
+            "measurement_type_code": "glucose",
+            "unit_symbol": "g/L",
+            "candidates": [],
+            "confirm": True,
+        },
     )
 
     assert response.status_code == 200, response.text
@@ -189,13 +193,20 @@ def test_noop_update_writes_no_audit_and_keeps_the_method(client, headers):
         candidates_json=[],
     )
     before = _row(mapping_id)
-    first = client.get(f"/api/data-sources/{before['data_source_id']}/metric-mappings", headers=headers)
+    first = client.get(
+        f"/api/data-sources/{before['data_source_id']}/metric-mappings", headers=headers
+    )
 
     response = _patch(
         client,
         headers,
         mapping_id,
-        {"measurement_type_code": "od_600", "unit_symbol": "g/L", "confidence": 100.0, "candidates": []},
+        {
+            "measurement_type_code": "od_600",
+            "unit_symbol": "g/L",
+            "confidence": 100.0,
+            "candidates": [],
+        },
     )
 
     assert response.status_code == 200, response.text
@@ -301,7 +312,9 @@ def _inactive_metric() -> str:
     ],
 )
 def test_update_refusals_write_nothing(client, headers, case, detail):
-    mapping_id = seed_mapping(measurement_type_id=None) if case == "confirm_unresolved" else seed_mapping()
+    mapping_id = (
+        seed_mapping(measurement_type_id=None) if case == "confirm_unresolved" else seed_mapping()
+    )
     missing_unit = uuid4()
     body = {
         "unknown_metric": {"measurement_type_code": "no_such_metric"},

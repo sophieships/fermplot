@@ -60,8 +60,9 @@ def test_options_are_canonical_json_pinning_each_selected_member(ambr_station_zi
 def test_repacking_identical_members_in_another_order_keeps_the_options(ambr_station_zip):
     first = plan_interpretation(ambr_station_zip(), "UTC")
     repacked = plan_interpretation(
-        ambr_station_zip(order=lambda names: sorted(names, reverse=True),
-                         compression=zipfile.ZIP_STORED),
+        ambr_station_zip(
+            order=lambda names: sorted(names, reverse=True), compression=zipfile.ZIP_STORED
+        ),
         "UTC",
     )
 
@@ -80,9 +81,10 @@ def test_a_changed_catalog_changes_the_manifest_digest(ambr_station_zip):
         ambr_station_zip({"VariableIdentifiers.txt": catalog_bytes + b"\r\n"}), "UTC"
     )
 
-    assert json.loads(changed.options)["member_manifest_digest"] != json.loads(
-        original.options
-    )["member_manifest_digest"]
+    assert (
+        json.loads(changed.options)["member_manifest_digest"]
+        != json.loads(original.options)["member_manifest_digest"]
+    )
 
 
 def test_a_different_channel_list_yields_a_different_fingerprint(ambr_station_zip):
@@ -177,8 +179,11 @@ def test_every_refused_channel_is_listed_and_the_first_sets_the_code(ambr_statio
 def test_no_eligible_default_channel_refuses_with_every_core_key(ambr_station_zip):
     refusal = _refusal(
         ambr_station_zip(
-            {PH_MEMBER: None, TEMPERATURE_MEMBER: None,
-             "01/DO (% air sat.) A3989317B910D16E95FF83D48979CF4B0286F75A.all.csv": None}
+            {
+                PH_MEMBER: None,
+                TEMPERATURE_MEMBER: None,
+                "01/DO (% air sat.) A3989317B910D16E95FF83D48979CF4B0286F75A.all.csv": None,
+            }
         )
     )
 
@@ -248,8 +253,11 @@ def test_an_interval_that_is_not_a_naive_increasing_pair_is_refused(ambr_station
 
 @pytest.mark.parametrize(
     ("timezone", "code"),
-    [(None, "ambr_timezone_required"), ("", "ambr_timezone_required"),
-     ("Mars/Olympus", "ambr_timezone_invalid")],
+    [
+        (None, "ambr_timezone_required"),
+        ("", "ambr_timezone_required"),
+        ("Mars/Olympus", "ambr_timezone_invalid"),
+    ],
 )
 def test_the_station_clock_must_be_declared_as_an_iana_zone(ambr_station_zip, timezone, code):
     assert _refusal(ambr_station_zip(), timezone=timezone).code == code

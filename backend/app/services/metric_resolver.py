@@ -117,8 +117,7 @@ class MetricResolver:
         scored = [
             (
                 metric,
-                100.0 if metric.code in exact
-                else self._get_best_fuzzy_score(normalized, metric),
+                100.0 if metric.code in exact else self._get_best_fuzzy_score(normalized, metric),
             )
             for metric in self._metrics
         ]

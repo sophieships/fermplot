@@ -27,8 +27,18 @@ from app.services.species_rules import (
 
 SPECIES_NOT_FOUND = "species_not_found"
 FIELDS = (
-    "code", "name", "formula", "formula_kind", "charge", "ash_fraction", "carbon_fraction",
-    "nitrogen_fraction", "fraction_source", "alternative_names", "inchikey", "pubchem_cid",
+    "code",
+    "name",
+    "formula",
+    "formula_kind",
+    "charge",
+    "ash_fraction",
+    "carbon_fraction",
+    "nitrogen_fraction",
+    "fraction_source",
+    "alternative_names",
+    "inchikey",
+    "pubchem_cid",
     "used_by_cells",
 )
 CATALOG_LOCK = advisory_lock_key("species_catalog")
@@ -75,9 +85,11 @@ def name_matches(name: str) -> ColumnElement[bool]:
     Both sides are case-folded in SQL, as the unique index on ``lower(name)`` is.
     """
     key = func.lower(name.strip())
-    alternative = func.jsonb_array_elements_text(Species.alternative_names).table_valued(
-        "value"
-    ).alias("alternative_name")
+    alternative = (
+        func.jsonb_array_elements_text(Species.alternative_names)
+        .table_valued("value")
+        .alias("alternative_name")
+    )
     return or_(
         Species.code == key,
         func.lower(Species.name) == key,
@@ -89,8 +101,9 @@ def load_catalog(db: Session) -> CatalogView:
     """Read the whole catalogue, with every row's parts, into one view."""
     parts: dict[str, list[tuple[str, float]]] = {}
     for code, species, moles in db.execute(
-        select(SpeciesPart.species_code, SpeciesPart.gives_species, SpeciesPart.gives_moles)
-        .order_by(SpeciesPart.species_code, SpeciesPart.gives_species)
+        select(
+            SpeciesPart.species_code, SpeciesPart.gives_species, SpeciesPart.gives_moles
+        ).order_by(SpeciesPart.species_code, SpeciesPart.gives_species)
     ):
         parts.setdefault(code, []).append((species, moles))
     view = CatalogView()
@@ -191,9 +204,7 @@ def numbers(db: Session, rows: Sequence[Species]) -> dict[str, SpeciesNumbers]:
             part.code: composition(part)
             for part in db.scalars(select(Species).where(Species.code.in_(missing)))
         }
-    return {
-        row.code: _numbers(formulas[row.code], parts[row.code], formulas) for row in rows
-    }
+    return {row.code: _numbers(formulas[row.code], parts[row.code], formulas) for row in rows}
 
 
 def _numbers(

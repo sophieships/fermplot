@@ -44,9 +44,7 @@ def _seed_runs(engine: Engine, revisions: list[int]) -> tuple[UUID, list[UUID]]:
                     "name": f"Revision run {index}",
                     "data_revision": revision,
                 }
-                for index, (run_id, revision) in enumerate(
-                    zip(run_ids, revisions, strict=True)
-                )
+                for index, (run_id, revision) in enumerate(zip(run_ids, revisions, strict=True))
             ],
         )
     return workspace_id, run_ids
@@ -125,9 +123,7 @@ def test_postgres_bumps_distinct_runs_once_in_canonical_order(guarded_database):
 
         by_id = {item.run_id: item.data_revision for item in revisions}
         update_statements = [
-            statement
-            for statement in statements
-            if "UPDATE runs SET" in statement
+            statement for statement in statements if "UPDATE runs SET" in statement
         ]
         assert [item.run_id for item in revisions] == sorted(set(requested))
         assert by_id == {run_ids[0]: 8, run_ids[1]: 1}

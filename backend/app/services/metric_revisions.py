@@ -47,14 +47,20 @@ def metric_snapshot(db: Session, metric: MeasurementType) -> dict[str, object]:
 
 
 def stage_metric_revision(
-    db: Session, metric: MeasurementType, actor: object, snapshot: dict[str, object],
-    *, change_note: str | None = None,
+    db: Session,
+    metric: MeasurementType,
+    actor: object,
+    snapshot: dict[str, object],
+    *,
+    change_note: str | None = None,
 ) -> MetricRevision:
     """Stage the pre-change state and increment its version in the caller's transaction."""
     revision = MetricRevision(
-        measurement_type_id=metric.id, version=metric.current_version,
+        measurement_type_id=metric.id,
+        version=metric.current_version,
         changed_by=resolve_audit_actor_name(actor, context="metric revision", strict=True),
-        snapshot=snapshot, change_note=change_note,
+        snapshot=snapshot,
+        change_note=change_note,
     )
     db.add(revision)
     metric.current_version += 1

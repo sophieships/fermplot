@@ -64,9 +64,7 @@ def test_only_the_start_of_the_file_is_read(api_client, principal_factory):
     assert response.json() == {"file_kind": "assay"}
 
 
-def test_a_header_cut_off_by_the_sample_limit_leaves_the_choice_open(
-    api_client, principal_factory
-):
+def test_a_header_cut_off_by_the_sample_limit_leaves_the_choice_open(api_client, principal_factory):
     header = b"x" * 65_527 + b",Time (h)_note,sample_code,sample_time_hours,analyte,value,unit\n"
 
     response = _infer(api_client, principal_factory, header + b"S-1,4,glucose,12.5,g/L\n")

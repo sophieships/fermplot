@@ -15,7 +15,8 @@ def elapsed_hours(instant: datetime, origin: datetime) -> float:
 
 
 def elapsed_hours_sql(
-    instant: SQLColumnExpression[datetime | None], origin: datetime,
+    instant: SQLColumnExpression[datetime | None],
+    origin: datetime,
 ) -> ColumnElement[float | None]:
     """Build the PostgreSQL expression for the hours from ``origin`` to ``instant``."""
     return func.extract("epoch", instant - origin) / 3600.0

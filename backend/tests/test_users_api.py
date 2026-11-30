@@ -7,7 +7,6 @@ from fastapi.testclient import TestClient
 from sqlalchemy.exc import IntegrityError
 
 from app.core.auth import require_auth
-from app.services.users import DuplicateEmailError, create_user
 from app.db.database import get_db
 from app.main import app
 from app.models.domain import (
@@ -17,7 +16,8 @@ from app.models.domain import (
     WorkspaceMembership,
 )
 from app.schemas.auth import Principal
-from tests.identity_doubles import FakeIdentityDB, ROLE_IDS, make_user, synthetic_principal
+from app.services.users import DuplicateEmailError, create_user
+from tests.identity_doubles import ROLE_IDS, FakeIdentityDB, make_user, synthetic_principal
 
 pytestmark = pytest.mark.usefixtures("jwt_session_mode")
 
@@ -146,7 +146,9 @@ def test_a_non_admin_is_refused(users_client: TestClient, request_kwargs: dict):
 
 def test_an_unregistered_principal_is_refused(users_client: TestClient):
     app.dependency_overrides[get_db] = lambda: FakeIdentityDB()
-    app.dependency_overrides[require_auth] = lambda: synthetic_principal(["admin"], registered=False)
+    app.dependency_overrides[require_auth] = lambda: synthetic_principal(
+        ["admin"], registered=False
+    )
 
     response = users_client.get("/api/users")
 
@@ -427,5 +429,3 @@ def test_any_other_integrity_violation_is_re_raised(constraint):
             password=ADMIN_PASSWORD,
             platform_roles=[],
         )
-
-

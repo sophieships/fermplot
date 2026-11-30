@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Generator
 from contextlib import contextmanager
-import os
 
 ROUTING_QUERY_KEYS = frozenset({"database", "dbname", "host", "hostaddr", "port", "service"})
 LIBPQ_ROUTING_ENVIRONMENT = frozenset(

@@ -67,11 +67,20 @@ def test_a_profiled_source_is_pinned_to_the_revision_it_was_read_under_and_no_ot
         upgrade = _alembic(target, "upgrade", RULES_REVISION)
         assert upgrade.returncode == 0, upgrade.stderr
         with engine.begin() as connection:
-            pins = dict(connection.execute(text(
-                "SELECT id, channel_rules_revision_id FROM data_sources WHERE id IN (:a, :b)"
-            ), {"a": source, "b": plain}).all())
+            pins = dict(
+                connection.execute(
+                    text(
+                        "SELECT id, channel_rules_revision_id FROM data_sources WHERE id IN (:a, :b)"
+                    ),
+                    {"a": source, "b": plain},
+                ).all()
+            )
             _approved(
-                connection, run, profile, same_layout, 2,
+                connection,
+                run,
+                profile,
+                same_layout,
+                2,
                 '{"channels": {"Temp.SP": {"action": "ignore", "reason": "setpoint"}}, '
                 '"layout": {"a": 1}}',
             )
@@ -90,9 +99,12 @@ def test_a_profiled_source_is_pinned_to_the_revision_it_was_read_under_and_no_ot
         again = _alembic(target, "upgrade", RULES_REVISION)
         assert again.returncode == 0, again.stderr
         with engine.connect() as connection:
-            assert connection.execute(
-                text("SELECT channel_rules_revision_id FROM data_sources WHERE id = :id"),
-                {"id": source},
-            ).scalar_one() == read
+            assert (
+                connection.execute(
+                    text("SELECT channel_rules_revision_id FROM data_sources WHERE id = :id"),
+                    {"id": source},
+                ).scalar_one()
+                == read
+            )
     finally:
         engine.dispose()

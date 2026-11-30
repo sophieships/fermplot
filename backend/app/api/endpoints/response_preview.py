@@ -21,6 +21,7 @@ from app.core.clock import database_now
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
 from app.db.transaction_budget import TransactionBudgetExceeded, transaction_budget
+from app.kernel.database_waits import is_bounded_wait_error
 from app.kernel.refusals import Refusal
 from app.schemas.auth import Principal
 from app.schemas.response_preview import (
@@ -28,7 +29,6 @@ from app.schemas.response_preview import (
     ResponsePreview,
     ResponsePreviewRequest,
 )
-from app.kernel.database_waits import is_bounded_wait_error
 from app.services.response_preview import (
     PreviewBusy,
     admit_preview,
@@ -45,10 +45,12 @@ LOCK_TIMEOUT_MS = 250
 TRANSACTION_MS = 5_000
 
 
-router = APIRouter(route_class=no_store_route(
-    "preview_validation_failed",
-    max_body=BodyLimit(PREVIEW_REQUEST_BYTES, "preview_request_too_large"),
-))
+router = APIRouter(
+    route_class=no_store_route(
+        "preview_validation_failed",
+        max_body=BodyLimit(PREVIEW_REQUEST_BYTES, "preview_request_too_large"),
+    )
+)
 
 
 @contextmanager
@@ -90,9 +92,12 @@ def _preview_visibility(
     actor: Principal = Depends(get_authorization_context),
     db: Session = Depends(get_db),
 ) -> None:
-    _read(db, lambda: check_preview_visibility(
-        db, active_workspace(actor).id, experiment_id, body.run_id, body.spec
-    ))
+    _read(
+        db,
+        lambda: check_preview_visibility(
+            db, active_workspace(actor).id, experiment_id, body.run_id, body.spec
+        ),
+    )
 
 
 @router.post(
@@ -111,9 +116,7 @@ async def post_preview(
 ) -> ResponsePreview:
     """Evaluate an unsaved specification for one run without saving or publishing anything."""
     workspace_id = active_workspace(actor).id
-    job_id, stop = await to_thread.run_sync(
-        lambda: _admit(db, actor, experiment_id, body)
-    )
+    job_id, stop = await to_thread.run_sync(lambda: _admit(db, actor, experiment_id, body))
     reason = await _await_outcome(request, db, workspace_id, job_id, stop)
     if reason != "prepared":
         raise preview_refusal(reason)

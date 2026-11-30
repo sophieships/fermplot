@@ -10,7 +10,6 @@ import httpx2 as httpx
 
 from app.kernel.wire import IDEMPOTENCY_KEY_HEADER, RECEIPT_ID_HEADER, REPLAYED_HEADER
 from app.mcp.tools import build_server
-
 from tests.mcp_adapter_fixtures import STUDY_ID, STUDY_RECEIPT, _api, _call, _refusal
 
 FACTOR_ID = UUID("00000000-0000-0000-0000-0000000fac70")
@@ -298,7 +297,9 @@ def test_a_study_input_outside_the_closed_schema_sends_nothing():
                 "draft_key": "draft-0001",
             },
         ),
-        anyio.run(_call, server, *_edit("edit_study_factors", {"factors": [factor]}, revision="01")),
+        anyio.run(
+            _call, server, *_edit("edit_study_factors", {"factors": [factor]}, revision="01")
+        ),
         anyio.run(
             _call,
             server,

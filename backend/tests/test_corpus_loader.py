@@ -16,7 +16,8 @@ from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine, event as sqlalchemy_event
+from sqlalchemy import create_engine
+from sqlalchemy import event as sqlalchemy_event
 from sqlalchemy.orm import sessionmaker
 
 from app.core.digests import ASCII_COMPACT, canonical_digest
@@ -29,6 +30,8 @@ from app.db.corpus.loader import (
     _validate_artifacts,
     corpus_timeline,
     load_corpus,
+)
+from app.db.corpus.loader import (
     read_manifest as _read_manifest,
 )
 from app.db.corpus.manifest import SyntheticRunManifest
@@ -64,7 +67,6 @@ from app.services.ingestion_pipeline import IngestionPipeline
 from app.services.retained_input_files import install_retained_chunk
 from app.services.retained_storage import RetainedStorageError, retained_file_exclusion
 from app.services.upload_storage import resolve_upload_path
-
 from tests.corpus_loader_fixtures import _one_entry_manifest, _seed_workspace, _source_kinds
 from tests.database_synchronization import wait_for_advisory_lock_waiter
 
@@ -88,7 +90,9 @@ def test_manifest_recomputes_each_entry_fingerprint(tmp_path):
     entry = json.loads(manifest_path.read_text())
     entry["program"] = "forged-program"
     model = SyntheticRunManifest.model_validate(entry)
-    entry["corpus_fingerprint"] = canonical_digest([_manifest_fingerprint_payload(model)], ASCII_COMPACT)
+    entry["corpus_fingerprint"] = canonical_digest(
+        [_manifest_fingerprint_payload(model)], ASCII_COMPACT
+    )
     manifest_path.write_text(json.dumps(entry) + "\n")
 
     with pytest.raises(ValueError, match="entry fingerprint mismatch"):
@@ -196,9 +200,11 @@ def test_failure_before_commit_rolls_back_and_retry_creates_once(
         assert db.query(Run).count() == 1
         run = db.query(Run).one()
         assert (run.status, run.data_revision) == ("completed", 1)
-        (move,) = db.query(AuditLog).filter(
-            AuditLog.target_type == "run", AuditLog.target_id == str(run.id)
-        ).all()
+        (move,) = (
+            db.query(AuditLog)
+            .filter(AuditLog.target_type == "run", AuditLog.target_id == str(run.id))
+            .all()
+        )
         assert (move.before_json["status"], move.after_json["status"]) == ("draft", "completed")
         assert len(list((tmp_path / "retained").glob("*/.fermplot-source.json"))) == 1
         db.refresh(item)
@@ -631,7 +637,10 @@ def test_loaded_run_carries_absolute_timestamps(requires_postgres, tmp_path):
         assert run.run_start_ts_utc is not None
         assert run.origin_ts_utc == run.run_start_ts_utc
         assert run.origin_kind == "declared"
-        assert db.query(DataSource).filter_by(source_kind="timeseries").one().origin_provenance == "relative_frame"
+        assert (
+            db.query(DataSource).filter_by(source_kind="timeseries").one().origin_provenance
+            == "relative_frame"
+        )
         assert run.run_end_ts_utc is not None
         assert run.run_end_ts_utc <= datetime.now(timezone.utc)
 
@@ -963,9 +972,17 @@ def test_committed_source_releases_exactly_its_admission(requires_postgres, tmp_
         assay_upload = db.get(UploadedFile, assay_source.uploaded_file_id)
         retained = sorted((storage_root / str(source.id)).iterdir())
         assert [path.name for path in retained] == sorted(
-            [SOURCE_IDENTITY_MARKER, Path(assay_upload.file_path).name, *(Path(p).name for p in (
-                json.loads(manifest_path.read_text())[key] for key in ("csv_path", "truth_path")
-            ))]
+            [
+                SOURCE_IDENTITY_MARKER,
+                Path(assay_upload.file_path).name,
+                *(
+                    Path(p).name
+                    for p in (
+                        json.loads(manifest_path.read_text())[key]
+                        for key in ("csv_path", "truth_path")
+                    )
+                ),
+            ]
         )
         assert reservation.byte_ceiling == sum(path.stat().st_size for path in retained)
         assert (reservation.state, reservation.remaining_bytes) == ("published", 0)
@@ -1023,9 +1040,7 @@ def test_reconciler_lists_a_committed_source_whose_admission_was_never_released(
 
 
 @pytest.mark.integration
-def test_failed_entry_abandons_its_admission_after_removing_its_files(
-    requires_postgres, tmp_path
-):
+def test_failed_entry_abandons_its_admission_after_removing_its_files(requires_postgres, tmp_path):
     session_factory, engine = _session_factory()
     db = session_factory()
     try:
@@ -1245,8 +1260,12 @@ def test_failed_item_is_recorded_before_orphan_sweep_refusal(
 
             with pytest.raises(RetainedStorageError, match="retained_path_invalid"):
                 load_corpus(
-                    db, manifest_path, workspace=workspace, actor="acceptance-test",
-                    storage_root=tmp_path / "retained", fault_hook=fail_before_commit,
+                    db,
+                    manifest_path,
+                    workspace=workspace,
+                    actor="acceptance-test",
+                    storage_root=tmp_path / "retained",
+                    fault_hook=fail_before_commit,
                 )
         with session_factory() as db:
             item = db.query(CorpusLoadItem).one()

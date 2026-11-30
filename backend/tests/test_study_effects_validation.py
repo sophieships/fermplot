@@ -26,7 +26,9 @@ REPEATED_UNITS = [*ONE, _unit("u", {"A": "b"}, 2.0)]
             lambda: fit_study_effects(ONE, (), Scale.RAW), "at least one name", id="no factor"
         ),
         pytest.param(
-            lambda: fit_study_effects(ONE, ("A", "A"), Scale.RAW), "named once", id="repeated factor"
+            lambda: fit_study_effects(ONE, ("A", "A"), Scale.RAW),
+            "named once",
+            id="repeated factor",
         ),
         pytest.param(lambda: _unit("u", {"A": "a"}, True), "response.*number", id="boolean"),
         pytest.param(lambda: _unit("u", {"A": "a"}, "1.0"), "response.*number", id="text"),

@@ -15,7 +15,9 @@ from tests.scientific_read_fixtures import revision_zero_viewer, seed_revision_z
 
 
 @pytest.mark.integration
-def test_immutable_dataset_ignores_descriptive_changes_and_addresses_catalog(guarded_database, monkeypatch):
+def test_immutable_dataset_ignores_descriptive_changes_and_addresses_catalog(
+    guarded_database, monkeypatch
+):
     monkeypatch.setenv("IMAGE_TAG", "sha-catalog")
     engine = create_engine(guarded_database.database_url)
     try:
@@ -25,16 +27,31 @@ def test_immutable_dataset_ignores_descriptive_changes_and_addresses_catalog(gua
         def read(catalog=None):
             with scientific_read_session(engine) as db:
                 wire = Response()
-                result = runs_endpoint.get_run_data(series_representation="acquisition-v1", request=MagicMock(spec=Request), run_id=str(run_id),
-                    response=wire, max_points=1000, quality=None, rev="0", catalog=catalog, release="sha-catalog", actor=actor, db=db)
+                result = runs_endpoint.get_run_data(
+                    series_representation="acquisition-v1",
+                    request=MagicMock(spec=Request),
+                    run_id=str(run_id),
+                    response=wire,
+                    max_points=1000,
+                    quality=None,
+                    rev="0",
+                    catalog=catalog,
+                    release="sha-catalog",
+                    actor=actor,
+                    db=db,
+                )
                 return result, wire
 
         first, unpinned = read()
         assert unpinned.headers["cache-control"] == "private, no-store"
         before, pinned = read(first.catalog_fingerprint)
         assert pinned.headers["cache-control"] == "private, max-age=31536000, immutable"
-        for field, value in [("name", "Renamed"), ("description", "Updated"), ("status", "archived"),
-                             ("run_metadata", {"incomplete": True, "archive_reason": "notes"})]:
+        for field, value in [
+            ("name", "Renamed"),
+            ("description", "Updated"),
+            ("status", "archived"),
+            ("run_metadata", {"incomplete": True, "archive_reason": "notes"}),
+        ]:
             with Session(engine) as writer:
                 setattr(writer.get(Run, run_id), field, value)
                 writer.commit()
@@ -62,16 +79,33 @@ def test_immutable_dataset_addresses_the_server_release(guarded_database, monkey
         def detail(if_none_match=None):
             with Session(engine) as db:
                 wire = Response()
-                result = runs_endpoint.get_run(request=MagicMock(spec=Request), run_id=str(run_id), response=wire,
-                    if_none_match=if_none_match, actor=actor, db=db)
+                result = runs_endpoint.get_run(
+                    request=MagicMock(spec=Request),
+                    run_id=str(run_id),
+                    response=wire,
+                    if_none_match=if_none_match,
+                    actor=actor,
+                    db=db,
+                )
                 headers = result.headers if isinstance(result, Response) else wire.headers
                 return result, headers["etag"]
 
         def read(catalog, release):
             with scientific_read_session(engine) as db:
                 wire = Response()
-                runs_endpoint.get_run_data(series_representation="acquisition-v1", request=MagicMock(spec=Request), run_id=str(run_id),
-                    response=wire, max_points=1000, quality=None, rev="0", catalog=catalog, release=release, actor=actor, db=db)
+                runs_endpoint.get_run_data(
+                    series_representation="acquisition-v1",
+                    request=MagicMock(spec=Request),
+                    run_id=str(run_id),
+                    response=wire,
+                    max_points=1000,
+                    quality=None,
+                    rev="0",
+                    catalog=catalog,
+                    release=release,
+                    actor=actor,
+                    db=db,
+                )
                 return wire.headers["cache-control"]
 
         monkeypatch.delenv("IMAGE_TAG", raising=False)
@@ -83,11 +117,15 @@ def test_immutable_dataset_addresses_the_server_release(guarded_database, monkey
         first, first_etag = detail()
         assert first.server_release == "sha-first"
         assert first_etag != untagged_etag
-        assert read(first.catalog_fingerprint, "sha-first") == "private, max-age=31536000, immutable"
+        assert (
+            read(first.catalog_fingerprint, "sha-first") == "private, max-age=31536000, immutable"
+        )
         unchanged, unchanged_etag = detail(first_etag)
         assert unchanged.status_code == 304
         assert unchanged_etag == first_etag
-        assert read(first.catalog_fingerprint, "sha-first") == "private, max-age=31536000, immutable"
+        assert (
+            read(first.catalog_fingerprint, "sha-first") == "private, max-age=31536000, immutable"
+        )
 
         monkeypatch.setenv("IMAGE_TAG", "sha-second")
         with pytest.raises(HTTPException) as mismatch:
@@ -102,6 +140,8 @@ def test_immutable_dataset_addresses_the_server_release(guarded_database, monkey
         second, second_etag = detail(first_etag)
         assert second.server_release == "sha-second"
         assert second_etag != first_etag
-        assert read(second.catalog_fingerprint, "sha-second") == "private, max-age=31536000, immutable"
+        assert (
+            read(second.catalog_fingerprint, "sha-second") == "private, max-age=31536000, immutable"
+        )
     finally:
         engine.dispose()

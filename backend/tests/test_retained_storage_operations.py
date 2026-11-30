@@ -20,7 +20,8 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.api.upload_files import cleanup_upload_file
-from app.db import retained_reconcile as reconcile_cli, retained_storage as cli
+from app.db import retained_reconcile as reconcile_cli
+from app.db import retained_storage as cli
 from app.models.domain import (
     RetainedStorageCapacity,
     ScientificStorageReservation,
@@ -38,7 +39,8 @@ from app.schemas.retained_storage_configuration import (
     RetainedStoragePlan,
     VolumeMeasurement,
 )
-from app.services import retained_storage as storage, retained_storage_operations as operations
+from app.services import retained_storage as storage
+from app.services import retained_storage_operations as operations
 from app.services.retained_storage import RetainedStorageError
 from app.services.retained_storage_operations import (
     AccountingState,
@@ -49,9 +51,7 @@ from app.services.retained_storage_operations import (
     plan_template,
     unledgered_chunk_bytes,
 )
-
 from tests.retained_graph_fixtures import retained_graph as retained_graph
-
 
 WORKSPACE = UUID("00000000-0000-4000-8000-00000000000a")
 DIGEST = "a" * 64
@@ -524,10 +524,15 @@ def upload_capacity(guarded_database, tmp_path, monkeypatch):
     workspace_id = uuid4()
     with Session(engine) as db:
         db.add(Workspace(id=workspace_id, slug=str(workspace_id), name="Upload accounting fixture"))
-        db.add(RetainedStorageCapacity(
-            id=1, volume_device=tmp_path.stat().st_dev, minimum_free_bytes=100,
-            reserved_bytes=0, measurement_digest=DIGEST,
-        ))
+        db.add(
+            RetainedStorageCapacity(
+                id=1,
+                volume_device=tmp_path.stat().st_dev,
+                minimum_free_bytes=100,
+                reserved_bytes=0,
+                measurement_digest=DIGEST,
+            )
+        )
         db.commit()
     monkeypatch.setattr(storage.os, "statvfs", lambda _: SimpleNamespace(f_bavail=1000, f_frsize=1))
     try:
@@ -539,8 +544,11 @@ def upload_capacity(guarded_database, tmp_path, monkeypatch):
 def _reserve_upload(fixture, *, max_bytes=200, request_id=None):
     engine, workspace_id, root = fixture
     return storage.reserve_retained_upload(
-        engine, workspace_id=workspace_id, request_id=request_id or uuid4(),
-        max_bytes=max_bytes, storage_root=root,
+        engine,
+        workspace_id=workspace_id,
+        request_id=request_id or uuid4(),
+        max_bytes=max_bytes,
+        storage_root=root,
     )
 
 
@@ -584,8 +592,11 @@ def test_same_volume_device_admits_and_a_different_device_is_refused(upload_capa
     assert isinstance(_reserve_upload(upload_capacity), UUID)
     with pytest.raises(RetainedStorageError) as refused:
         storage.reserve_retained_upload(
-            engine, workspace_id=workspace_id, request_id=uuid4(),
-            max_bytes=200, storage_root=other,
+            engine,
+            workspace_id=workspace_id,
+            request_id=uuid4(),
+            max_bytes=200,
+            storage_root=other,
         )
     assert refused.value.code == "retained_capacity_volume_mismatch"
     with Session(engine) as db:
@@ -599,19 +610,30 @@ def test_unconfigured_legacy_upload_only_when_responses_disabled(
     engine = create_engine(guarded_database.database_url)
     try:
         for enabled in (False, True):
-            monkeypatch.setattr(storage, "configured_capabilities", lambda enabled=enabled: {"responses": enabled})
+            monkeypatch.setattr(
+                storage, "configured_capabilities", lambda enabled=enabled: {"responses": enabled}
+            )
             if enabled:
                 with pytest.raises(RetainedStorageError) as refused:
                     storage.reserve_retained_upload(
-                        engine, workspace_id=uuid4(), request_id=uuid4(),
-                        max_bytes=200, storage_root=tmp_path,
+                        engine,
+                        workspace_id=uuid4(),
+                        request_id=uuid4(),
+                        max_bytes=200,
+                        storage_root=tmp_path,
                     )
                 assert refused.value.code == "retained_capacity_unconfigured"
             else:
-                assert storage.reserve_retained_upload(
-                    engine, workspace_id=uuid4(), request_id=uuid4(),
-                    max_bytes=200, storage_root=tmp_path,
-                ) is None
+                assert (
+                    storage.reserve_retained_upload(
+                        engine,
+                        workspace_id=uuid4(),
+                        request_id=uuid4(),
+                        max_bytes=200,
+                        storage_root=tmp_path,
+                    )
+                    is None
+                )
         with Session(engine) as db:
             assert db.query(ScientificStorageReservation).count() == 0
     finally:
@@ -627,7 +649,9 @@ def test_unknown_or_incomplete_cleanup_keeps_reservation(upload_capacity):
     path = root / "data.csv"
     path.write_bytes(b"retained")
     with pytest.raises(RetainedStorageError) as refused:
-        storage.abandon_retained_upload(engine, reservation, cleaned_paths=(path,), storage_root=root)
+        storage.abandon_retained_upload(
+            engine, reservation, cleaned_paths=(path,), storage_root=root
+        )
     assert refused.value.code == "retained_cleanup_incomplete"
     assert _upload_state(upload_capacity, reservation) == (200, 200, "active")
     path.unlink()
@@ -646,14 +670,23 @@ def test_cleanup_checks_absolute_and_relative_persisted_upload_paths(
     path = root / "source" / "data.csv"
     persisted = str(path) if absolute else str(path.relative_to(root))
     with Session(engine) as db:
-        db.add(UploadedFile(
-            id=uuid4(), workspace_id=workspace_id, filename="data.csv", file_size=1,
-            file_path=persisted if reference == "file_path" else "source/original.csv",
-            upload_metadata={"synthetic_truth_path": persisted} if reference != "file_path" else {},
-        ))
+        db.add(
+            UploadedFile(
+                id=uuid4(),
+                workspace_id=workspace_id,
+                filename="data.csv",
+                file_size=1,
+                file_path=persisted if reference == "file_path" else "source/original.csv",
+                upload_metadata={"synthetic_truth_path": persisted}
+                if reference != "file_path"
+                else {},
+            )
+        )
         db.commit()
     with pytest.raises(RetainedStorageError) as refused:
-        storage.abandon_retained_upload(engine, reservation, cleaned_paths=(path,), storage_root=root)
+        storage.abandon_retained_upload(
+            engine, reservation, cleaned_paths=(path,), storage_root=root
+        )
     assert refused.value.code == "retained_cleanup_referenced"
     assert _upload_state(upload_capacity, reservation) == (200, 200, "active")
 
@@ -683,7 +716,9 @@ def test_finish_checks_aggregate_artifacts_and_keeps_charge_when_one_is_missing(
     with monkeypatch.context() as patch:
         patch.setattr(storage.os, "fsync", failed_sync)
         with pytest.raises(OSError, match="durability unavailable"):
-            storage.finish_retained_upload(engine, reservation, retained_paths=paths, storage_root=root)
+            storage.finish_retained_upload(
+                engine, reservation, retained_paths=paths, storage_root=root
+            )
     assert _upload_state(upload_capacity, reservation) == (200, 200, "active")
     storage.finish_retained_upload(engine, reservation, retained_paths=paths, storage_root=root)
     assert _upload_state(upload_capacity, reservation) == (0, 0, "published")
@@ -700,7 +735,10 @@ def test_finish_rejects_symlinked_source_ancestor_before_accounting(upload_capac
     (root / "source").symlink_to(original, target_is_directory=True)
     with pytest.raises(RetainedStorageError) as refused:
         storage.finish_retained_upload(
-            engine, reservation, retained_paths=(root / "source" / "data.csv",), storage_root=root,
+            engine,
+            reservation,
+            retained_paths=(root / "source" / "data.csv",),
+            storage_root=root,
         )
     assert refused.value.code == "retained_path_invalid"
     assert _upload_state(upload_capacity, reservation) == (200, 200, "active")
@@ -715,8 +753,11 @@ def test_cleanup_acquires_file_exclusion_before_accounting(upload_capacity):
         with storage.retained_file_exclusion(root, whole_volume=True), Session(engine) as blocker:
             blocker.scalar(select(RetainedStorageCapacity).with_for_update())
             future = pool.submit(
-                storage.abandon_retained_upload, engine, reservation,
-                cleaned_paths=(), storage_root=root,
+                storage.abandon_retained_upload,
+                engine,
+                reservation,
+                cleaned_paths=(),
+                storage_root=root,
             )
             with pytest.raises(RetainedStorageError) as refused:
                 future.result(timeout=3)
@@ -753,10 +794,16 @@ def _reconcile(fixture, *, apply, older_than=timedelta(0)):
 def _committed_upload(fixture, request_id, *, file_path="source/data.csv", truth=None):
     engine, workspace_id, _ = fixture
     with Session(engine) as db:
-        db.add(UploadedFile(
-            id=request_id, workspace_id=workspace_id, filename="data.csv", file_size=1,
-            file_path=file_path, upload_metadata={"synthetic_truth_path": truth},
-        ))
+        db.add(
+            UploadedFile(
+                id=request_id,
+                workspace_id=workspace_id,
+                filename="data.csv",
+                file_size=1,
+                file_path=file_path,
+                upload_metadata={"synthetic_truth_path": truth},
+            )
+        )
         db.commit()
 
 
@@ -884,10 +931,16 @@ def test_reconciler_lists_what_it_cannot_prove_and_keeps_the_charge(
         if leftover == "absolute":
             recorded = f"/app/storage/uploads/{request_id}/data.csv"
         with Session(engine) as db:
-            db.add(UploadedFile(
-                id=uuid4(), workspace_id=workspace_id, filename="data.csv", file_size=4,
-                file_path=recorded, status="completed",
-            ))
+            db.add(
+                UploadedFile(
+                    id=uuid4(),
+                    workspace_id=workspace_id,
+                    filename="data.csv",
+                    file_size=4,
+                    file_path=recorded,
+                    status="completed",
+                )
+            )
             db.commit()
     elif leftover == "staged_symlink":
         (root / "kept.csv").write_bytes(b"kept")
@@ -1008,7 +1061,8 @@ def test_concurrent_identical_uploads_keep_the_committed_blob(upload_capacity):
     _committed_upload(upload_capacity, committed, file_path=f"{committed}/data.csv")
 
     assert sorted(_reconcile(upload_capacity, apply=True)) == [
-        ("abandoned", None), ("published", None)
+        ("abandoned", None),
+        ("published", None),
     ]
     assert (root / str(committed) / "data.csv").read_bytes() == b"identical rows"
     assert not (root / str(crashed)).exists()
@@ -1068,9 +1122,7 @@ def test_reconciler_leaves_files_alone_while_a_writer_holds_the_volume(upload_ca
 
 
 @pytest.mark.integration
-def test_a_directory_sync_failure_keeps_the_charge_and_the_run_going(
-    upload_capacity, monkeypatch
-):
+def test_a_directory_sync_failure_keeps_the_charge_and_the_run_going(upload_capacity, monkeypatch):
     _, _, root = upload_capacity
     failing, clean = uuid4(), uuid4()
     failing_reservation = _reserve_upload(upload_capacity, request_id=failing)
@@ -1084,7 +1136,8 @@ def test_a_directory_sync_failure_keeps_the_charge_and_the_run_going(
     monkeypatch.setattr(storage, "fsync_directory", fail_sync)
 
     assert sorted(_reconcile(upload_capacity, apply=True)) == [
-        ("abandoned", None), ("needs_operator", "retained_cleanup_incomplete")
+        ("abandoned", None),
+        ("needs_operator", "retained_cleanup_incomplete"),
     ]
     assert _upload_state(upload_capacity, failing_reservation)[2] == "active"
     assert _upload_state(upload_capacity, clean_reservation)[2] == "abandoned"
@@ -1099,11 +1152,16 @@ def test_a_relative_row_naming_a_different_file_with_the_same_name_does_not_bloc
     reservation = _reserve_upload(upload_capacity, request_id=request_id)
     (root / f"{request_id}_abc.csv.tmp").write_bytes(b"partial")
     with Session(engine) as db:
-        db.add(UploadedFile(
-            id=uuid4(), workspace_id=workspace_id, filename="x.csv", file_size=1,
-            file_path=f"{uuid4()}/{request_id}_abc.csv.tmp",
-            status="completed",
-        ))
+        db.add(
+            UploadedFile(
+                id=uuid4(),
+                workspace_id=workspace_id,
+                filename="x.csv",
+                file_size=1,
+                file_path=f"{uuid4()}/{request_id}_abc.csv.tmp",
+                status="completed",
+            )
+        )
         db.commit()
 
     assert _reconcile(upload_capacity, apply=True) == [("abandoned", None)]

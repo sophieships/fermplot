@@ -87,8 +87,7 @@ def check_case(case, actual):
         # Independent three-point normal equations; binary64 ln2/ln8 are pinned below.
         expected = {
             "linear-rate": ((2 / 7).hex(), (4 / 7).hex(), LINEAR_ERROR, "unit:g/L/h"),
-            "log-rate": (LN2, "0x1.0000000000000p+0", LOG_ERROR,
-                         "unit:fixture-1/h"),
+            "log-rate": (LN2, "0x1.0000000000000p+0", LOG_ERROR, "unit:fixture-1/h"),
         }
         for key, (slope, r_squared, standard_error, output) in expected.items():
             response = actual["responses"][key]
@@ -140,8 +139,14 @@ def check_aligned(case, actual):
         assert phase["window"]["kind"] == "phase", f"{case.key}/{key}"
         for field in ("start_hours", "end_hours"):
             assert phase["window"][field] == interval["window"][field], f"{case.key}/{key}"
-        for field in ("result", "rate", "selected_count", "resolver_exclusions",
-                      "prepared_input_digest", "prepared_input_count"):
+        for field in (
+            "result",
+            "rate",
+            "selected_count",
+            "resolver_exclusions",
+            "prepared_input_digest",
+            "prepared_input_count",
+        ):
             assert phase[field] == interval[field], (
                 f"{case.key}/{key}: {field} differs from the equivalent interval window"
             )
@@ -180,5 +185,7 @@ def check_profile(profile, actual_cases):
     assert len(previews) == 12 and len({case.model for case in previews}) == 6
     assert len([case for case in profile.cases if case.kind == "quality"]) == 6
     assert {case.run_origin for case in profile.cases if case.kind == "aligned"} == {
-        "declared", "derived", "none"
+        "declared",
+        "derived",
+        "none",
     }

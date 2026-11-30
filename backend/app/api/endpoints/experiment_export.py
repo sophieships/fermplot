@@ -11,15 +11,18 @@ from sqlalchemy.orm import Session
 from app.api.admission import demo_preparation
 from app.api.command_routes import private_refusals
 from app.core.authorization import active_workspace, require_workspace_viewer
-from app.kernel.wire import NO_STORE
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_scientific_db
+from app.kernel.wire import NO_STORE
 from app.schemas.auth import Principal
 from app.schemas.experiment_export import ExperimentExportManifest, ExperimentMatrixExport
-from app.schemas.prepared_study import matrix_query_controls, PreparedSelection
+from app.schemas.prepared_study import PreparedSelection, matrix_query_controls
 from app.services.experiment_export import (
-    design_csv, export_experiment, export_response_matrix, matrix_csv,
+    design_csv,
+    export_experiment,
+    export_response_matrix,
+    matrix_csv,
 )
 
 router = APIRouter()
@@ -63,28 +66,53 @@ def get_export(
                 raise HTTPException(422, detail={"code": "invalid_export_selection"})
             try:
                 selection = PreparedSelection(
-                    run_ids=run_ids, reference_run_ids=reference_run_ids or [],
-                    response_ids=response_ids, limit=limit, offset=offset,
-                    sort_response_id=sort_response_id, direction=direction,
-                    **matrix_query_controls(factor_version_ids=factor_version_ids,
-                                            condition_kind=condition_kind, sort=sort,
-                                            group_by=group_by, value_filter=value_filter),
+                    run_ids=run_ids,
+                    reference_run_ids=reference_run_ids or [],
+                    response_ids=response_ids,
+                    limit=limit,
+                    offset=offset,
+                    sort_response_id=sort_response_id,
+                    direction=direction,
+                    **matrix_query_controls(
+                        factor_version_ids=factor_version_ids,
+                        condition_kind=condition_kind,
+                        sort=sort,
+                        group_by=group_by,
+                        value_filter=value_filter,
+                    ),
                 )
             except ValidationError as exc:
                 raise HTTPException(422, detail={"code": "invalid_export_selection"}) from exc
             manifest = export_response_matrix(
-                db, active_workspace(actor).id, experiment_id, selection, completion_snapshot_id,
+                db,
+                active_workspace(actor).id,
+                experiment_id,
+                selection,
+                completion_snapshot_id,
             )
             serialize_csv = matrix_csv
         else:
-            if (run_ids is not None or reference_run_ids is not None or response_ids is not None
-                    or sort_response_id is not None or direction != "asc"
-                    or factor_version_ids is not None or condition_kind is not None
-                    or sort is not None or group_by is not None or value_filter is not None):
+            if (
+                run_ids is not None
+                or reference_run_ids is not None
+                or response_ids is not None
+                or sort_response_id is not None
+                or direction != "asc"
+                or factor_version_ids is not None
+                or condition_kind is not None
+                or sort is not None
+                or group_by is not None
+                or value_filter is not None
+            ):
                 raise HTTPException(422, detail={"code": "invalid_export_selection"})
             manifest = export_experiment(
-                db, active_workspace(actor).id, experiment_id,
-                unit_ids=unit_ids, limit=limit, offset=offset, include_retired=include_retired,
+                db,
+                active_workspace(actor).id,
+                experiment_id,
+                unit_ids=unit_ids,
+                limit=limit,
+                offset=offset,
+                include_retired=include_retired,
                 completion_snapshot_id=completion_snapshot_id,
             )
             serialize_csv = design_csv

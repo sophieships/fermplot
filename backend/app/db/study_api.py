@@ -27,7 +27,11 @@ class StudyApi:
         self.session.headers["X-Workspace-ID"] = self.workspace_id
 
     def request(
-        self, method: str, path: str, *, body: JsonValue = None,
+        self,
+        method: str,
+        path: str,
+        *,
+        body: JsonValue = None,
         headers: Mapping[str, str] | None = None,
     ) -> Any:
         """Return a successful JSON response or refuse with the server's bounded diagnostic."""

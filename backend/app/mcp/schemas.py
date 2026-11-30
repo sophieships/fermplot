@@ -73,8 +73,7 @@ class RunSearch(Closed):
         default=None,
         min_length=1,
         max_length=255,
-        description="Case-insensitive substring matched against each run's name and "
-        "description.",
+        description="Case-insensitive substring matched against each run's name and description.",
     )
     statuses: list[Literal[*RunStatus]] | None = Field(
         default=None,
@@ -97,8 +96,7 @@ class ArtifactSearch(Closed):
 
     artifact_id: UUID | None = Field(
         default=None,
-        description="Read this artifact with its head definition and head evidence. Give "
-        "it alone.",
+        description="Read this artifact with its head definition and head evidence. Give it alone.",
     )
     materialization_id: UUID | None = Field(
         default=None,
@@ -166,9 +164,7 @@ class StudyDesignSearch(Closed):
 
 DraftKey = Annotated[str, Field(pattern=IDEMPOTENCY_KEY_PATTERN.pattern)]
 TemplateKey = Annotated[str, Field(pattern=TEMPLATE_KEY_PATTERN, max_length=TEMPLATE_KEY_MAX)]
-MetricCode = Annotated[
-    str, Field(min_length=1, max_length=METRIC_CODE_MAX, pattern=r"^[^,]+$")
-]
+MetricCode = Annotated[str, Field(min_length=1, max_length=METRIC_CODE_MAX, pattern=r"^[^,]+$")]
 
 TEMPLATE_KEY_DESCRIPTION = (
     "Starter template key as list_templates reports it, for example `run-comparison:v1`."

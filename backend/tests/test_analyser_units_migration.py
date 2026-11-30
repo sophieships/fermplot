@@ -41,9 +41,7 @@ def _resolved(connection) -> dict[str, tuple[str, str | None, Fraction | None]]:
 
 def _counts(connection) -> tuple[int, int]:
     return connection.execute(
-        text(
-            "SELECT (SELECT count(*) FROM units), (SELECT count(*) FROM unit_aliases)"
-        )
+        text("SELECT (SELECT count(*) FROM units), (SELECT count(*) FROM unit_aliases)")
     ).one()
 
 
@@ -130,11 +128,14 @@ def test_rows_that_already_mean_the_same_are_reused(guarded_database):
                 "mmol/L": ("mmol/L", "mM", Fraction(1)),
             }
             assert _counts(connection) == (units + 1, aliases)
-            assert dict(
-                connection.execute(
-                    text("SELECT symbol, id FROM units WHERE symbol IN ('cells/mL', 'U/L')")
-                ).all()
-            ) == reused
+            assert (
+                dict(
+                    connection.execute(
+                        text("SELECT symbol, id FROM units WHERE symbol IN ('cells/mL', 'U/L')")
+                    ).all()
+                )
+                == reused
+            )
     finally:
         engine.dispose()
 
@@ -190,8 +191,13 @@ def test_rows_that_already_mean_the_same_are_reused(guarded_database):
         ),
     ],
     ids=[
-        "derived_factor", "derived_root", "root_converts", "padded_symbol", "alias_of_base",
-        "alias_elsewhere", "alias_spelling_unit",
+        "derived_factor",
+        "derived_root",
+        "root_converts",
+        "padded_symbol",
+        "alias_of_base",
+        "alias_elsewhere",
+        "alias_spelling_unit",
     ],
 )
 def test_a_spelling_the_catalogue_already_gives_another_meaning_refuses_the_upgrade(

@@ -5,6 +5,7 @@ from uuid import uuid4
 from app.models.domain import ServicePrincipal, User
 from app.schemas.auth import Principal
 
+
 def test_principal_schema_from_user_and_service_principal():
     user = User(
         id=uuid4(),

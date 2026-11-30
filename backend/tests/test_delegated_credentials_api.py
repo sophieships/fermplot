@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from concurrent.futures import ThreadPoolExecutor
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from time import monotonic
@@ -17,7 +17,6 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from app.core.digests import sha256_hex, short_fingerprint
 from app.core.auth import require_auth
 from app.core.authorization import assert_live_workspace_authority
 from app.core.delegated_credentials import LOCK_TIMEOUT_MS
@@ -26,6 +25,7 @@ from app.core.delegated_policy import (
     resolve_delegated_request,
     selects_delegated_authentication,
 )
+from app.core.digests import sha256_hex, short_fingerprint
 from app.core.rate_limit import _request_budget_key, budget_identity
 from app.db.seeds.workspaces import (
     COMPANY_HISTORY_ID,
@@ -48,15 +48,14 @@ from app.models.domain import (
 )
 from app.services import delegated_credentials as credential_service
 from app.services.initiating_authority import restore_initiating_authority
-
 from tests.database_synchronization import wait_for_blocked_session
 from tests.delegated_fixtures import (
     ADMIN,
     FIRST_RUN,
     HUMAN,
     METRIC,
-    METRIC_UNIT,
     METRIC_CODE,
+    METRIC_UNIT,
     SANDBOX,
     SECOND_RUN,
     STUDY,
@@ -64,11 +63,12 @@ from tests.delegated_fixtures import (
     _mint,
     _sign_in,
     borrowed_principal,
-    delegated as delegated,
     seed_credential,
 )
+from tests.delegated_fixtures import (
+    delegated as delegated,
+)
 from tests.response_fixtures import skewed_application_clock
-
 
 pytestmark = pytest.mark.integration
 
@@ -89,9 +89,7 @@ def _markdown_spec() -> dict:
     return {
         "kind": "markdown:v1",
         "title": "Interpretation",
-        "blocks": [
-            {"type": "paragraph", "content": [{"type": "text", "value": "Higher titre."}]}
-        ],
+        "blocks": [{"type": "paragraph", "content": [{"type": "text", "value": "Higher titre."}]}],
     }
 
 
@@ -299,12 +297,8 @@ def test_creation_shows_the_secret_once_and_a_replay_shows_none(delegated):
         "resource_mode": "workspace",
     }
 
-    first = client.post(
-        "/api/api-tokens", headers={**HUMAN, "Idempotency-Key": key}, json=body
-    )
-    replay = client.post(
-        "/api/api-tokens", headers={**HUMAN, "Idempotency-Key": key}, json=body
-    )
+    first = client.post("/api/api-tokens", headers={**HUMAN, "Idempotency-Key": key}, json=body)
+    replay = client.post("/api/api-tokens", headers={**HUMAN, "Idempotency-Key": key}, json=body)
 
     assert first.status_code == 201
     assert first.json()["secret_available"] is True
@@ -356,7 +350,9 @@ def test_only_the_digest_and_fingerprint_of_a_secret_are_ever_stored(delegated):
 
     assert credential.secret_hash == hashlib.sha256(secret.encode()).hexdigest()
     assert credential.fingerprint == payload["credential"]["fingerprint"]
-    assert credential.fingerprint == hashlib.sha256(credential.secret_hash.encode()).hexdigest()[:16]
+    assert (
+        credential.fingerprint == hashlib.sha256(credential.secret_hash.encode()).hexdigest()[:16]
+    )
     assert secret not in stored
     assert secret[3:] not in stored
     assert credential.secret_hash not in stored.replace(credential.secret_hash, "", 1)
@@ -423,9 +419,7 @@ def test_a_delegated_credential_can_never_mint_or_manage_a_credential(delegated)
             "resource_mode": "workspace",
         },
     )
-    revoking = client.post(
-        f"/api/api-tokens/{payload['credential']['id']}/revoke", headers=headers
-    )
+    revoking = client.post(f"/api/api-tokens/{payload['credential']['id']}/revoke", headers=headers)
 
     refresh = client.post("/api/auth/refresh", headers=headers)
     identity = client.get("/api/auth/me", headers=headers)
@@ -488,9 +482,7 @@ def test_a_fixed_run_credential_sees_only_its_runs_and_no_study_surface(delegate
 
 def test_a_fixed_run_credential_is_refused_a_study_shaped_scientific_query(delegated):
     client, _ = delegated
-    secret, _ = _mint(
-        client, scopes=["data:read"], resource_mode="runs", run_ids=[str(FIRST_RUN)]
-    )
+    secret, _ = _mint(client, scopes=["data:read"], resource_mode="runs", run_ids=[str(FIRST_RUN)])
 
     refused = client.post(
         "/api/scientific-queries/estimate",
@@ -595,9 +587,7 @@ def test_an_admin_session_may_manage_a_credential(delegated):
     assert minted.json()["credential"]["role_ceiling"] == "scientist"
 
 
-def test_a_principal_that_presented_no_session_may_not_manage_a_credential(
-    delegated, monkeypatch
-):
+def test_a_principal_that_presented_no_session_may_not_manage_a_credential(delegated, monkeypatch):
     """The development persona resolves a scientist with no credential of any kind."""
     client, _ = delegated
     monkeypatch.setenv("AUTH_MODE", "disabled")
@@ -626,9 +616,7 @@ def test_an_explicit_credential_never_falls_back_to_the_ambient_session(delegate
     client, _ = delegated
     secret, _ = _mint(client)
 
-    unknown = client.get(
-        "/api/runs", headers={**HUMAN, "Authorization": f"Bearer fp_{'z' * 43}"}
-    )
+    unknown = client.get("/api/runs", headers={**HUMAN, "Authorization": f"Bearer fp_{'z' * 43}"})
     denied = client.get("/api/audit-logs", headers={**HUMAN, **_bearer(secret)})
 
     assert unknown.status_code == 401
@@ -642,9 +630,7 @@ def test_conflicting_credential_headers_share_the_one_refusal(delegated):
     client, _ = delegated
     secret, _ = _mint(client)
 
-    ambiguous = client.get(
-        "/api/runs", headers={**_bearer(secret), "X-API-Key": f"fp_{'y' * 43}"}
-    )
+    ambiguous = client.get("/api/runs", headers={**_bearer(secret), "X-API-Key": f"fp_{'y' * 43}"})
     on_documentation = client.get(
         "/docs", headers={**_bearer(secret), "X-API-Key": "legacy-service-key"}
     )
@@ -803,9 +789,7 @@ def test_a_real_secret_reaches_a_read_through_the_guard_the_clamp_and_the_grant(
     assert str(used) == payload["credential"]["id"]
 
 
-def test_a_live_credential_is_an_unknown_secret_while_agent_access_is_off(
-    delegated, monkeypatch
-):
+def test_a_live_credential_is_an_unknown_secret_while_agent_access_is_off(delegated, monkeypatch):
     """Switching the capability off closes management and dispatch without a write."""
     client, engine = delegated
     secret, payload = _mint(client)
@@ -817,7 +801,8 @@ def test_a_live_credential_is_an_unknown_secret_while_agent_access_is_off(
 
     assert listed.status_code == 404
     assert listed.json()["detail"] == {
-        "code": "capability_unavailable", "capability": "agent_access"
+        "code": "capability_unavailable",
+        "capability": "agent_access",
     }
     for answered in (refused, unknown):
         assert answered.status_code == 401
@@ -837,9 +822,7 @@ def test_a_live_credential_is_an_unknown_secret_while_agent_access_is_off(
     assert str(used) == payload["credential"]["id"]
 
 
-def test_a_real_secret_commits_a_board_when_the_artifacts_capability_is_on(
-    delegated, monkeypatch
-):
+def test_a_real_secret_commits_a_board_when_the_artifacts_capability_is_on(delegated, monkeypatch):
     """The one positive command: enabled only here, because the build ships it off."""
     client, engine = delegated
     monkeypatch.setenv("FEATURE_ARTIFACTS_ENABLED", "true")
@@ -855,11 +838,7 @@ def test_a_real_secret_commits_a_board_when_the_artifacts_capability_is_on(
     assert created.headers["Cache-Control"] == "private, no-store"
     with Session(engine) as db:
         board = db.query(Board).one()
-        receipt = (
-            db.query(CommandReceipt)
-            .filter(CommandReceipt.operation == "boards.create")
-            .one()
-        )
+        receipt = db.query(CommandReceipt).filter(CommandReceipt.operation == "boards.create").one()
     assert board.workspace_id == DEVELOPMENT_SANDBOX_ID
     assert board.title == "Draft"
     assert receipt.principal_id == DEVELOPER_USER_ID
@@ -933,9 +912,7 @@ def test_deferred_preparation_is_refused_to_a_delegated_credential(delegated):
     )
 
     assert delegated_answer.status_code == 403
-    assert delegated_answer.json()["detail"] == {
-        "code": "delegated_deferred_preparation_denied"
-    }
+    assert delegated_answer.json()["detail"] == {"code": "delegated_deferred_preparation_denied"}
     assert delegated_answer.headers["Cache-Control"] == "private, no-store"
     assert human_answer.status_code == 404
     assert human_answer.json()["detail"]["code"] == "capability_unavailable"
@@ -1041,7 +1018,9 @@ def test_a_bearer_deactivated_after_issue_loses_the_credential(delegated):
     client, engine = delegated
     secret, _ = _mint(client)
     with Session(engine) as db:
-        db.execute(text("UPDATE users SET is_active = false WHERE id = :id"), {"id": DEVELOPER_USER_ID})
+        db.execute(
+            text("UPDATE users SET is_active = false WHERE id = :id"), {"id": DEVELOPER_USER_ID}
+        )
         db.commit()
 
     after = client.get("/api/runs", headers=_bearer(secret))
@@ -1076,9 +1055,7 @@ def test_a_membership_revoked_after_issue_hides_every_allowed_operation(delegate
 
 
 @pytest.mark.parametrize("operation", WORKSPACE_GUARD_OPERATIONS)
-def test_a_foreign_workspace_selection_is_refused_on_every_allowed_operation(
-    delegated, operation
-):
+def test_a_foreign_workspace_selection_is_refused_on_every_allowed_operation(delegated, operation):
     client, _ = delegated
     secret, _ = _mint(client, scopes=DRAFT_SCOPES, role_ceiling="scientist")
     probe = ALLOWED_REQUESTS[operation]
@@ -1107,9 +1084,7 @@ def test_the_grant_rows_record_the_scope_set_and_the_fixed_runs(delegated):
 
     with Session(engine) as db:
         credential = db.query(DelegatedCredential).one()
-        scopes = sorted(
-            scope for (scope,) in db.query(DelegatedCredentialScope.scope)
-        )
+        scopes = sorted(scope for (scope,) in db.query(DelegatedCredentialScope.scope))
         grants = db.query(DelegatedCredentialRun).all()
         receipt = db.query(CommandReceipt).one()
 
@@ -1244,21 +1219,28 @@ def test_two_concurrent_issuances_cannot_pass_the_active_ceiling(delegated):
         )
         db.commit()
     session = "; ".join(f"{name}={value}" for name, value in client.cookies.items())
+
     def mint():
         with TestClient(app) as agent:
             return agent.post(
                 "/api/api-tokens",
                 headers={**HUMAN, "Cookie": session, "Idempotency-Key": f"race-{uuid4()}"},
-                json={"name": "racing agent", "scopes": ["data:read"],
-                      "role_ceiling": "viewer", "resource_mode": "workspace"},
+                json={
+                    "name": "racing agent",
+                    "scopes": ["data:read"],
+                    "role_ceiling": "viewer",
+                    "resource_mode": "workspace",
+                },
             )
 
     with Session(engine) as blocker, ThreadPoolExecutor(max_workers=2) as pool:
         blocker.execute(
             text("SELECT pg_advisory_xact_lock(:key)"),
-            {"key": credential_service.advisory_lock_key(
-                DEVELOPMENT_SANDBOX_ID, DEVELOPER_USER_ID, credential_service.ISSUANCE_LOCK
-            )},
+            {
+                "key": credential_service.advisory_lock_key(
+                    DEVELOPMENT_SANDBOX_ID, DEVELOPER_USER_ID, credential_service.ISSUANCE_LOCK
+                )
+            },
         )
         attempts = [pool.submit(mint) for _ in range(2)]
         try:

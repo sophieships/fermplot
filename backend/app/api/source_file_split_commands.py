@@ -41,13 +41,13 @@ from app.models.domain import (
     SourceFileSplitSeries,
 )
 from app.schemas.auth import Principal
-from app.schemas.upload_destination import UploadDestination
 from app.schemas.source_file_split import (
     RUN_NAME_CHARS,
     SourceFileSplitReceiptRead,
     SourceFileSplitResultRead,
     SplitRow,
 )
+from app.schemas.upload_destination import UploadDestination
 from app.services.command_receipts import (
     CommandContext,
     CommandRequest,

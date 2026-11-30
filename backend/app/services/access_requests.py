@@ -14,17 +14,17 @@ from uuid import UUID
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.digests import short_fingerprint
 from app.core.clock import utc_now
+from app.core.demo_access import demo_workspace_slug
+from app.core.digests import short_fingerprint
 from app.core.tokens import (
+    InvalidToken,
     TokenClaims,
     TokenType,
     decode_token,
-    InvalidToken,
     invite_ttl,
     issue_invite_token,
 )
-from app.core.demo_access import demo_workspace_slug
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (
     AccessRequest,

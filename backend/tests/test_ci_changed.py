@@ -55,7 +55,9 @@ def test_unknown_path_fails_open_to_full_gate():
     lanes, unknown = ci_changed.classify_paths(["new-toolchain.toml"])
 
     assert unknown == ["new-toolchain.toml"]
-    assert lanes == ci_changed.LaneSelection(backend=True, frontend=True, docstyle=True, docs_models=True)
+    assert lanes == ci_changed.LaneSelection(
+        backend=True, frontend=True, docstyle=True, docs_models=True
+    )
 
 
 def test_repository_prose_selects_no_lane():
@@ -78,9 +80,7 @@ def test_repository_prose_selects_no_lane():
         ("docs/verification-commands.md", False),
     ],
 )
-def test_backend_integration_runs_the_scientific_profile_when_the_diff_can_change_it(
-    path, science
-):
+def test_backend_integration_runs_the_scientific_profile_when_the_diff_can_change_it(path, science):
     lanes, unknown = ci_changed.classify_paths([path])
 
     assert unknown == []
@@ -102,7 +102,9 @@ def test_backend_integration_runs_the_scientific_profile_when_the_diff_can_chang
 def test_the_files_that_define_the_gate_run_every_lane(path):
     lanes, _ = ci_changed.classify_paths([path])
 
-    assert lanes == ci_changed.LaneSelection(backend=True, frontend=True, docstyle=True, docs_models=True)
+    assert lanes == ci_changed.LaneSelection(
+        backend=True, frontend=True, docstyle=True, docs_models=True
+    )
     assert "ci-compose" in lanes.make_targets().split()
 
 
@@ -193,7 +195,9 @@ def test_a_new_root_script_fails_open():
     lanes, unknown = ci_changed.classify_paths(["scripts/new_tool.py"])
 
     assert unknown == ["scripts/new_tool.py"]
-    assert lanes == ci_changed.LaneSelection(backend=True, frontend=True, docstyle=True, docs_models=True)
+    assert lanes == ci_changed.LaneSelection(
+        backend=True, frontend=True, docstyle=True, docs_models=True
+    )
 
 
 def test_the_frontend_build_arg_guard_selects_only_the_frontend_lane():
@@ -236,11 +240,19 @@ def test_every_event_but_a_pull_request_runs_every_lane(tmp_path, event):
 
     result = subprocess.run(
         [sys.executable, str(SCRIPT_PATH), "--github"],
-        cwd=tmp_path, env=env, capture_output=True, text=True, check=True,
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
     )
     mode = subprocess.run(
         [sys.executable, str(SCRIPT_PATH.parent / "test_changed.py"), "--github", "--mode"],
-        cwd=tmp_path, env=env, capture_output=True, text=True, check=True,
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
     )
 
     assert {line.split("=")[1] for line in result.stdout.splitlines()} == {"true"}
@@ -279,7 +291,11 @@ def test_only_a_pull_request_that_changes_backend_dependencies_runs_the_audit(
 
     result = subprocess.run(
         [sys.executable, str(SCRIPT_PATH), "--github", "--format", "dependencies"],
-        cwd=tmp_path, env=env, capture_output=True, text=True, check=True,
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
     )
 
     assert result.stdout.strip() == expected

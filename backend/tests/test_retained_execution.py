@@ -23,6 +23,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
+from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes
 from app.db import transaction_budget as budget_module
 from app.db.database import scientific_read_session
 from app.db.seeds.workspaces import COMPANY_HISTORY_ID, DEVELOPMENT_SANDBOX_ID
@@ -58,14 +59,12 @@ from app.models.domain import (
 )
 from app.schemas.analysis_results import AnalysisResultRead
 from app.schemas.prepared_study import PreparedSelection
-from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes
 from app.schemas.retained_inputs import RetainedNumber, RetainedObservation, RetainedProvenance
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.schemas.series import ManualObservationOrigin
 from app.schemas.study_summary import SummaryOptions
-from app.services import completion_responses, prepared_study
+from app.services import channel_cells, completion_responses, prepared_study, retained_channels
 from app.services import retained_execution as execution
-from app.services import channel_cells, retained_channels
 from app.services.acquisitions import create_manual_acquisition
 from app.services.audit_context import AuditContext
 from app.services.catalogue_readiness import catalogue_snapshot
@@ -78,7 +77,10 @@ from app.services.retained_storage import (
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.run_temporal_boundaries import declare_run_origin
 from app.services.sample_writes import create_assay_result, create_sample
-from app.services.scientific_catalog import scientific_catalog_fingerprint, unit_evidence_fingerprints
+from app.services.scientific_catalog import (
+    scientific_catalog_fingerprint,
+    unit_evidence_fingerprints,
+)
 from app.services.scientific_eligibility import record_assay_unit_evidence
 from app.services.study_summary import read_study_summary
 from app.services.unit_resolution import load_unit_resolver
@@ -89,18 +91,23 @@ from tests.retained_execution_fixtures import (
     SyntheticAttemptGuard,
     prepare,
     publish,
-    scalar_fixture as scalar_fixture,
     shifted_column,
+)
+from tests.retained_execution_fixtures import (
+    scalar_fixture as scalar_fixture,
 )
 from tests.retained_replay import _chunk_records, replay_retained_scalar
 from tests.scientific_read_fixtures import establish_scientific_read_fixture
+
 
 @pytest.mark.parametrize(
     "value", [None, -0.0, 0.0, 1.2345678901234567, math.nan, math.inf, -math.inf]
 )
 def test_retained_binary64_round_trip_is_exact(value):
     encoded = RetainedNumber.encode(value)
-    restored = RetainedNumber.model_validate_json(canonical_bytes(encoded.model_dump(mode="json"), ASCII_COMPACT_FINITE)).decode()
+    restored = RetainedNumber.model_validate_json(
+        canonical_bytes(encoded.model_dump(mode="json"), ASCII_COMPACT_FINITE)
+    ).decode()
     if value is None:
         assert restored is None
     elif math.isnan(value):
@@ -363,7 +370,9 @@ def test_physical_windows_keep_original_native_and_evaluator_coordinates(scalar_
             assert (recorded.start_hours, recorded.end_hours) == (0.0, 1.0)
         if window["kind"] == "phase":
             assert (recorded.instance_id, recorded.start_hours, recorded.end_hours) == (
-                phase_id, 10.0, 11.0,
+                phase_id,
+                10.0,
+                11.0,
             )
         if window["kind"] == "event":
             assert (recorded.instance_id, recorded.event_hours) == (event_id, 11.0)
@@ -387,8 +396,13 @@ def test_an_interval_window_is_recorded_in_the_preview_and_the_stored_manifest(s
     prepared, guard = prepare(fixture)
     published = publish(fixture, prepared, guard)
     expected = {
-        "kind": "interval", "instance_id": None, "start_hours": 1.0, "end_hours": 3.0,
-        "event_hours": None, "reason": None, "evidence": {},
+        "kind": "interval",
+        "instance_id": None,
+        "start_hours": 1.0,
+        "end_hours": 3.0,
+        "event_hours": None,
+        "reason": None,
+        "evidence": {},
     }
     with Session(fixture.engine) as db:
         stored = db.get(ScientificInputManifest, published.manifest_id)
@@ -405,9 +419,7 @@ def test_an_interval_window_is_recorded_in_the_preview_and_the_stored_manifest(s
 
 @pytest.mark.integration
 def test_origin_the_python_adapter_rejects_aborts_the_snapshot(scalar_fixture, monkeypatch):
-    monkeypatch.setattr(
-        retained_channels, "ORIGIN_ADAPTER", TypeAdapter(ManualObservationOrigin)
-    )
+    monkeypatch.setattr(retained_channels, "ORIGIN_ADAPTER", TypeAdapter(ManualObservationOrigin))
 
     with pytest.raises(ValidationError):
         prepare(scalar_fixture)
@@ -592,8 +604,6 @@ def test_output_conversion_uses_frozen_exact_affine_chain(scalar_fixture, overfl
         assert first.normalized_value.decode() == 1
 
 
-
-
 @pytest.fixture
 def retained_matrix(scalar_fixture, monkeypatch):
     fixture = scalar_fixture
@@ -607,27 +617,47 @@ def retained_matrix(scalar_fixture, monkeypatch):
     app.dependency_overrides[require_auth] = lambda: fixture.actor
     try:
         with TestClient(app) as client:
-            created = client.post("/api/experiments",
-                                  json={"name": "Retained study", "experiment_type": "optimization"},
-                                  headers={"Idempotency-Key": str(uuid4())})
+            created = client.post(
+                "/api/experiments",
+                json={"name": "Retained study", "experiment_type": "optimization"},
+                headers={"Idempotency-Key": str(uuid4())},
+            )
             assert created.status_code == 201, created.text
             experiment_id = UUID(created.json()["result"]["id"])
             bound = client.post(
                 f"/api/experiments/{experiment_id}/runs",
-                json={"bindings": [{"run_id": str(fixture.run_id),
-                                    "unit": {"sample_role": "treatment", "block_label": "A"}}]},
+                json={
+                    "bindings": [
+                        {
+                            "run_id": str(fixture.run_id),
+                            "unit": {"sample_role": "treatment", "block_label": "A"},
+                        }
+                    ]
+                },
                 headers={"Idempotency-Key": str(uuid4()), "If-Match": _etag(client, experiment_id)},
             )
             assert bound.status_code == 200, bound.text
-            defined = _put_responses(client, experiment_id, {"responses": [
-                {"label": "Retained mean", "position": 1, "is_primary": True,
-                 "spec": fixture.spec.model_dump(mode="json")}
-            ]})
+            defined = _put_responses(
+                client,
+                experiment_id,
+                {
+                    "responses": [
+                        {
+                            "label": "Retained mean",
+                            "position": 1,
+                            "is_primary": True,
+                            "spec": fixture.spec.model_dump(mode="json"),
+                        }
+                    ]
+                },
+            )
             assert defined.status_code == 200, defined.text
             version = _versions(client, experiment_id)["Retained mean"]["active_spec"]
-            admitted = _recompute(client, experiment_id, {
-                "run_ids": [str(fixture.run_id)], "spec_version_ids": [version["id"]]
-            })
+            admitted = _recompute(
+                client,
+                experiment_id,
+                {"run_ids": [str(fixture.run_id)], "spec_version_ids": [version["id"]]},
+            )
             assert admitted.status_code == 202, admitted.text
     finally:
         app.dependency_overrides.clear()
@@ -635,16 +665,26 @@ def retained_matrix(scalar_fixture, monkeypatch):
     published = publish(fixture, prepared, guard)
     with Session(fixture.engine) as db:
         job = db.scalar(select(ResponseJob).where(ResponseJob.experiment_id == experiment_id))
-        db.add(ExperimentResponseResult(
-            workspace_id=job.workspace_id, experiment_id=experiment_id,
-            response_id=job.response_id, run_id=job.run_id,
-            spec_version_id=job.spec_version_id, spec_version=version["version"],
-            analysis_run_id=published.execution_id, analysis_result_id=published.result_id,
-            input_manifest_id=published.manifest_id, job_id=job.id, method=job.method,
-            implementation_digest=job.implementation_digest,
-            run_data_revision=published.run_revision, catalogue_epoch=published.catalog_epoch,
-            plan_registration_id=plan_id, plan_digest=job.plan_digest,
-        ))
+        db.add(
+            ExperimentResponseResult(
+                workspace_id=job.workspace_id,
+                experiment_id=experiment_id,
+                response_id=job.response_id,
+                run_id=job.run_id,
+                spec_version_id=job.spec_version_id,
+                spec_version=version["version"],
+                analysis_run_id=published.execution_id,
+                analysis_result_id=published.result_id,
+                input_manifest_id=published.manifest_id,
+                job_id=job.id,
+                method=job.method,
+                implementation_digest=job.implementation_digest,
+                run_data_revision=published.run_revision,
+                catalogue_epoch=published.catalog_epoch,
+                plan_registration_id=plan_id,
+                plan_digest=job.plan_digest,
+            )
+        )
         db.commit()
     alternate = publish(fixture, *prepare(fixture))
     contested, contested_guard = prepare(fixture)
@@ -658,10 +698,20 @@ def retained_matrix(scalar_fixture, monkeypatch):
             )
             assert other.status_code == 201, other.text
             other_id = UUID(other.json()["result"]["id"])
-            defined = _put_responses(client, other_id, {"responses": [
-                {"label": "Alternate mean", "position": 1, "is_primary": True,
-                 "spec": fixture.spec.model_dump(mode="json")}
-            ]})
+            defined = _put_responses(
+                client,
+                other_id,
+                {
+                    "responses": [
+                        {
+                            "label": "Alternate mean",
+                            "position": 1,
+                            "is_primary": True,
+                            "spec": fixture.spec.model_dump(mode="json"),
+                        }
+                    ]
+                },
+            )
             assert defined.status_code == 200, defined.text
             alternate_response = _versions(client, other_id)["Alternate mean"]
             alternate_response_id = UUID(alternate_response["id"])
@@ -672,10 +722,17 @@ def retained_matrix(scalar_fixture, monkeypatch):
 
     def reject_observations(_conn, _cursor, statement, *_args):
         lowered = statement.lower()
-        assert not any(f"from {table}" in lowered or f"join {table}" in lowered for table in (
-            "measurements", "measurements_raw", "measurements_normalized", "assay_results",
-            "scientific_manifest_chunks", "scientific_manifest_sources",
-        ))
+        assert not any(
+            f"from {table}" in lowered or f"join {table}" in lowered
+            for table in (
+                "measurements",
+                "measurements_raw",
+                "measurements_normalized",
+                "assay_results",
+                "scientific_manifest_chunks",
+                "scientific_manifest_sources",
+            )
+        )
         queries.append(lowered)
 
     def no_evaluation(*_args, **_kwargs):
@@ -690,8 +747,13 @@ def retained_matrix(scalar_fixture, monkeypatch):
         try:
             with scientific_read_session(fixture.engine) as db:
                 if summary:
-                    return read_study_summary(db, DEVELOPMENT_SANDBOX_ID, experiment_id,
-                                              PreparedSelection(), SummaryOptions())
+                    return read_study_summary(
+                        db,
+                        DEVELOPMENT_SANDBOX_ID,
+                        experiment_id,
+                        PreparedSelection(),
+                        SummaryOptions(),
+                    )
                 return prepared_study.read_study_matrix(
                     db, DEVELOPMENT_SANDBOX_ID, experiment_id, PreparedSelection()
                 )
@@ -726,10 +788,12 @@ def completed_retained_matrix(retained_matrix):
         study.context_revision += 1
         db.commit()
     with Session(fixture.engine) as db:
-        unit = db.scalar(select(ExperimentDesignUnit).where(
-            ExperimentDesignUnit.current_run_id == fixture.run_id,
-            ExperimentDesignUnit.experiment_id == experiment_id,
-        ))
+        unit = db.scalar(
+            select(ExperimentDesignUnit).where(
+                ExperimentDesignUnit.current_run_id == fixture.run_id,
+                ExperimentDesignUnit.experiment_id == experiment_id,
+            )
+        )
         unit.sample_role = "blank"
         study = db.get(Experiment, experiment_id)
         study.record_revision += 1
@@ -741,7 +805,9 @@ def completed_retained_matrix(retained_matrix):
             body = {"action": "complete", "conclusion": "All retained values are current."}
             completed = _transition(client, experiment_id, body)
             assert completed.status_code == 200, completed.text
-            snapshot_id = client.get(f"/api/experiments/{experiment_id}/completion-snapshots").json()["snapshots"][0]["id"]
+            snapshot_id = client.get(
+                f"/api/experiments/{experiment_id}/completion-snapshots"
+            ).json()["snapshots"][0]["id"]
             snapshot_path = f"/api/experiments/{experiment_id}/completion-snapshots/{snapshot_id}"
             frozen = client.get(snapshot_path).json()
             export_path = f"/api/experiments/{experiment_id}/export"
@@ -750,12 +816,21 @@ def completed_retained_matrix(retained_matrix):
             current_export = client.get(export_path, params=matrix_params)
             original_history = client.get(export_path, params=history_params)
             history_matrix = original_history.json()["matrix"]
-            original_history_csv = client.get(export_path, params={**history_params, "format": "csv"})
+            original_history_csv = client.get(
+                export_path, params={**history_params, "format": "csv"}
+            )
             yield SimpleNamespace(
-                client=client, body=body, snapshot_id=snapshot_id, snapshot_path=snapshot_path,
-                frozen=frozen, export_path=export_path, matrix_params=matrix_params,
-                history_params=history_params, current_export=current_export,
-                original_history=original_history, history_matrix=history_matrix,
+                client=client,
+                body=body,
+                snapshot_id=snapshot_id,
+                snapshot_path=snapshot_path,
+                frozen=frozen,
+                export_path=export_path,
+                matrix_params=matrix_params,
+                history_params=history_params,
+                current_export=current_export,
+                original_history=original_history,
+                history_matrix=history_matrix,
                 original_history_csv=original_history_csv,
             )
     finally:
@@ -763,7 +838,9 @@ def completed_retained_matrix(retained_matrix):
 
 
 @pytest.mark.integration
-def test_prepared_matrix_reads_real_retained_scalar_and_frozen_units_without_observations(retained_matrix):
+def test_prepared_matrix_reads_real_retained_scalar_and_frozen_units_without_observations(
+    retained_matrix,
+):
     read = retained_matrix.read
     published = retained_matrix.published
     first = read()
@@ -794,10 +871,12 @@ def test_prepared_context_changes_preserve_scalar_and_update_summary_eligibility
     assert renamed.record_revision != first.record_revision
     assert renamed.context_revision != first.context_revision
     with Session(fixture.engine) as db:
-        unit = db.scalar(select(ExperimentDesignUnit).where(
-            ExperimentDesignUnit.current_run_id == fixture.run_id,
-            ExperimentDesignUnit.experiment_id == experiment_id,
-        ))
+        unit = db.scalar(
+            select(ExperimentDesignUnit).where(
+                ExperimentDesignUnit.current_run_id == fixture.run_id,
+                ExperimentDesignUnit.experiment_id == experiment_id,
+            )
+        )
         unit.sample_role = "blank"
         study = db.get(Experiment, experiment_id)
         study.record_revision += 1
@@ -809,7 +888,9 @@ def test_prepared_context_changes_preserve_scalar_and_update_summary_eligibility
 
 
 @pytest.mark.integration
-def test_completion_fences_retained_publication_and_replays_pinned_snapshot(retained_matrix, monkeypatch):
+def test_completion_fences_retained_publication_and_replays_pinned_snapshot(
+    retained_matrix, monkeypatch
+):
     fixture = retained_matrix.fixture
     experiment_id = retained_matrix.experiment_id
     contested = retained_matrix.contested
@@ -843,22 +924,32 @@ def test_completion_fences_retained_publication_and_replays_pinned_snapshot(reta
             monkeypatch.setattr(completion_responses, "prepare_study", publish_while_freezing)
             event.listen(fixture.engine, "before_cursor_execute", reject_observations)
             try:
-                completed = _transition(client, experiment_id, body, key="scalar-complete", etag=etag)
+                completed = _transition(
+                    client, experiment_id, body, key="scalar-complete", etag=etag
+                )
             finally:
                 event.remove(fixture.engine, "before_cursor_execute", reject_observations)
                 monkeypatch.setattr(completion_responses, "prepare_study", frozen_prepare)
             assert completed.status_code == 200, completed.text
             assert refusals == ["55P03"]
             replay = _transition(client, experiment_id, body, key="scalar-complete", etag=etag)
-            assert replay.json() == completed.json() and replay.headers["Command-Replayed"] == "true"
-            snapshot_id = client.get(f"/api/experiments/{experiment_id}/completion-snapshots").json()["snapshots"][0]["id"]
+            assert (
+                replay.json() == completed.json() and replay.headers["Command-Replayed"] == "true"
+            )
+            snapshot_id = client.get(
+                f"/api/experiments/{experiment_id}/completion-snapshots"
+            ).json()["snapshots"][0]["id"]
             snapshot_path = f"/api/experiments/{experiment_id}/completion-snapshots/{snapshot_id}"
             frozen = client.get(snapshot_path).json()
             assert frozen["response_manifest"]["schema_version"] == 2
             assert frozen["response_manifest"]["incomplete_reasons"] == []
-            assert frozen["response_manifest"]["matrix"]["rows"][0]["cells"][0]["analysis_run_id"] == str(published.execution_id)
+            assert frozen["response_manifest"]["matrix"]["rows"][0]["cells"][0][
+                "analysis_run_id"
+            ] == str(published.execution_id)
             assert frozen["scalar_pins"]["total"] == 1
-            assert frozen["scalar_pins"]["pins"][0]["input_manifest_id"] == str(published.manifest_id)
+            assert frozen["scalar_pins"]["pins"][0]["input_manifest_id"] == str(
+                published.manifest_id
+            )
             page = client.get(snapshot_path, params={"pin_offset": 1, "pin_limit": 1}).json()
             assert page["scalar_pins"] == {"pins": [], "total": 1, "limit": 1, "offset": 1}
     finally:
@@ -866,7 +957,9 @@ def test_completion_fences_retained_publication_and_replays_pinned_snapshot(reta
 
 
 @pytest.mark.integration
-def test_retained_matrix_exports_match_live_and_completion_representations(completed_retained_matrix, retained_matrix):
+def test_retained_matrix_exports_match_live_and_completion_representations(
+    completed_retained_matrix, retained_matrix
+):
     experiment_id = retained_matrix.experiment_id
     client = completed_retained_matrix.client
     body = completed_retained_matrix.body
@@ -877,17 +970,30 @@ def test_retained_matrix_exports_match_live_and_completion_representations(compl
     history_params = completed_retained_matrix.history_params
 
     def json_cells(payload):
-        return [(run["id"], cell["response_id"], cell["freshness"],
-                 None if cell["scalar"] is None else cell["scalar"]["value"],
-                 cell["analysis_result_id"])
-                for run in payload["rows"] for cell in run["cells"]]
+        return [
+            (
+                run["id"],
+                cell["response_id"],
+                cell["freshness"],
+                None if cell["scalar"] is None else cell["scalar"]["value"],
+                cell["analysis_result_id"],
+            )
+            for run in payload["rows"]
+            for cell in run["cells"]
+        ]
 
     def csv_cells(body_text):
-        return [(row["run_id"], row["response_id"], row["freshness"],
-                 None if row["value"] == "" else float(row["value"]),
-                 row["analysis_result_id"] or None)
-                for row in csv.DictReader(io.StringIO(body_text))
-                if row["row_kind"] == "cell"]
+        return [
+            (
+                row["run_id"],
+                row["response_id"],
+                row["freshness"],
+                None if row["value"] == "" else float(row["value"]),
+                row["analysis_result_id"] or None,
+            )
+            for row in csv.DictReader(io.StringIO(body_text))
+            if row["row_kind"] == "cell"
+        ]
 
     live = client.get(f"/api/experiments/{experiment_id}/matrix")
     assert live.status_code == 200, live.text
@@ -903,23 +1009,28 @@ def test_retained_matrix_exports_match_live_and_completion_representations(compl
     assert original_history.status_code == 200, original_history.text
     history_matrix = original_history.json()["matrix"]
     assert original_history.json()["completion"] == {
-        "id": snapshot_id, "conclusion": body["conclusion"], "digest": frozen["digest"],
-        "created_at": frozen["created_at"], "change_id": frozen["change_id"],
-        "receipt_id": frozen["receipt_id"], "acknowledge_incomplete": False,
+        "id": snapshot_id,
+        "conclusion": body["conclusion"],
+        "digest": frozen["digest"],
+        "created_at": frozen["created_at"],
+        "change_id": frozen["change_id"],
+        "receipt_id": frozen["receipt_id"],
+        "acknowledge_incomplete": False,
         "incomplete_reasons": [],
     }
     revisions = ("record_revision", "context_revision")
     assert {key: value for key, value in history_matrix.items() if key not in revisions} == {
         key: value for key, value in live.json().items() if key not in revisions
     }
-    original_history_csv = client.get(export_path,
-                                      params={**history_params, "format": "csv"})
+    original_history_csv = client.get(export_path, params={**history_params, "format": "csv"})
     assert original_history_csv.status_code == 200, original_history_csv.text
     assert csv_cells(original_history_csv.text) == json_cells(history_matrix)
 
 
 @pytest.mark.integration
-def test_completion_scalar_pins_refuse_mutation_and_mixed_lineage(completed_retained_matrix, retained_matrix):
+def test_completion_scalar_pins_refuse_mutation_and_mixed_lineage(
+    completed_retained_matrix, retained_matrix
+):
     fixture = retained_matrix.fixture
     alternate = retained_matrix.alternate
     alternate_response_id = retained_matrix.alternate_response_id
@@ -927,8 +1038,10 @@ def test_completion_scalar_pins_refuse_mutation_and_mixed_lineage(completed_reta
     snapshot_id = completed_retained_matrix.snapshot_id
     with Session(fixture.engine) as db:
         pin = db.query(ExperimentCompletionScalarPin).one()
-        pin_values = {column.name: getattr(pin, column.name)
-                      for column in ExperimentCompletionScalarPin.__table__.columns}
+        pin_values = {
+            column.name: getattr(pin, column.name)
+            for column in ExperimentCompletionScalarPin.__table__.columns
+        }
         for statement in (
             "UPDATE experiment_completion_scalar_pins SET analysis_run_id=:id",
             "DELETE FROM experiment_completion_scalar_pins",
@@ -941,8 +1054,10 @@ def test_completion_scalar_pins_refuse_mutation_and_mixed_lineage(completed_reta
             db.flush()
         db.rollback()
         saved = db.get(ExperimentCompletionSnapshot, UUID(snapshot_id))
-        snapshot_values = {column.name: getattr(saved, column.name)
-                           for column in ExperimentCompletionSnapshot.__table__.columns}
+        snapshot_values = {
+            column.name: getattr(saved, column.name)
+            for column in ExperimentCompletionSnapshot.__table__.columns
+        }
         revisions = count(saved.record_revision + 100)
 
         def publishing_snapshot():
@@ -956,16 +1071,15 @@ def test_completion_scalar_pins_refuse_mutation_and_mixed_lineage(completed_reta
 
         for substitution, constraint in (
             ({"response_id": alternate_response_id}, "completion_scalar_pin_spec_fkey"),
-            ({"spec_version_id": alternate_spec_version_id},
-             "completion_scalar_pin_spec_fkey"),
-            ({"analysis_result_id": alternate.result_id},
-             "completion_scalar_pin_result_fkey"),
-            ({"input_manifest_id": alternate.manifest_id},
-             "completion_scalar_pin_manifest_fkey"),
+            ({"spec_version_id": alternate_spec_version_id}, "completion_scalar_pin_spec_fkey"),
+            ({"analysis_result_id": alternate.result_id}, "completion_scalar_pin_result_fkey"),
+            ({"input_manifest_id": alternate.manifest_id}, "completion_scalar_pin_manifest_fkey"),
         ):
-            db.add(ExperimentCompletionScalarPin(**{
-                **pin_values, "snapshot_id": publishing_snapshot(), **substitution
-            }))
+            db.add(
+                ExperimentCompletionScalarPin(
+                    **{**pin_values, "snapshot_id": publishing_snapshot(), **substitution}
+                )
+            )
             with pytest.raises(IntegrityError) as caught:
                 db.flush()
             assert caught.value.orig.sqlstate == "23503"
@@ -973,14 +1087,21 @@ def test_completion_scalar_pins_refuse_mutation_and_mixed_lineage(completed_reta
             db.rollback()
         for substitution, refusal, deferred in (
             ({"workspace_id": COMPANY_HISTORY_ID}, "publication transaction", False),
-            ({"analysis_run_id": alternate.execution_id,
-              "analysis_result_id": alternate.result_id,
-              "input_manifest_id": alternate.manifest_id},
-             "do not match retained manifest", True),
+            (
+                {
+                    "analysis_run_id": alternate.execution_id,
+                    "analysis_result_id": alternate.result_id,
+                    "input_manifest_id": alternate.manifest_id,
+                },
+                "do not match retained manifest",
+                True,
+            ),
         ):
-            db.add(ExperimentCompletionScalarPin(**{
-                **pin_values, "snapshot_id": publishing_snapshot(), **substitution
-            }))
+            db.add(
+                ExperimentCompletionScalarPin(
+                    **{**pin_values, "snapshot_id": publishing_snapshot(), **substitution}
+                )
+            )
             if deferred:
                 db.flush()
             check = db.commit if deferred else db.flush
@@ -993,7 +1114,9 @@ def test_completion_scalar_pins_refuse_mutation_and_mixed_lineage(completed_reta
 
 
 @pytest.mark.integration
-def test_republished_and_stale_values_preserve_completion_history(completed_retained_matrix, retained_matrix, monkeypatch):
+def test_republished_and_stale_values_preserve_completion_history(
+    completed_retained_matrix, retained_matrix, monkeypatch
+):
     fixture = retained_matrix.fixture
     experiment_id = retained_matrix.experiment_id
     published = retained_matrix.published
@@ -1026,8 +1149,7 @@ def test_republished_and_stale_values_preserve_completion_history(completed_reta
     finally:
         monkeypatch.setattr(execution, "assert_retained_file_unchanged", no_evaluation)
     with Session(fixture.engine) as db:
-        pointer = db.query(ExperimentResponseResult).filter_by(
-            experiment_id=experiment_id).one()
+        pointer = db.query(ExperimentResponseResult).filter_by(experiment_id=experiment_id).one()
         pointer.analysis_run_id = republished.execution_id
         pointer.analysis_result_id = republished.result_id
         pointer.input_manifest_id = republished.manifest_id
@@ -1040,19 +1162,27 @@ def test_republished_and_stale_values_preserve_completion_history(completed_reta
     cell = moved
     with Session(fixture.engine) as db:
         for index in range(100):
-            db.add(Measurement(
-                id=uuid4(), workspace_id=DEVELOPMENT_SANDBOX_ID, run_id=fixture.run_id,
-                measurement_type_id=fixture.spec.input.metric_id,
-                unit_id=fixture.spec.output.unit_id, value_numeric=1000.0 + index,
-                time_hours=10.0 + index, quality="good",
-            ))
+            db.add(
+                Measurement(
+                    id=uuid4(),
+                    workspace_id=DEVELOPMENT_SANDBOX_ID,
+                    run_id=fixture.run_id,
+                    measurement_type_id=fixture.spec.input.metric_id,
+                    unit_id=fixture.spec.output.unit_id,
+                    value_numeric=1000.0 + index,
+                    time_hours=10.0 + index,
+                    quality="good",
+                )
+            )
         db.get(Run, fixture.run_id).data_revision += 1
         db.get(Run, fixture.run_id).name = "Renamed execution"
         db.get(Experiment, experiment_id).name = "Renamed after completion"
-        relabelled = db.scalar(select(ExperimentDesignUnit).where(
-            ExperimentDesignUnit.current_run_id == fixture.run_id,
-            ExperimentDesignUnit.experiment_id == experiment_id,
-        ))
+        relabelled = db.scalar(
+            select(ExperimentDesignUnit).where(
+                ExperimentDesignUnit.current_run_id == fixture.run_id,
+                ExperimentDesignUnit.experiment_id == experiment_id,
+            )
+        )
         relabelled.label, relabelled.block_label = "Relabelled after completion", "Z"
         db.get(Unit, fixture.spec.output.unit_id).symbol = "Changed label"
         db.commit()
@@ -1066,18 +1196,25 @@ def test_republished_and_stale_values_preserve_completion_history(completed_reta
     assert client.get(snapshot_path).json() == frozen
     refused = _transition(client, experiment_id, body)
     assert refused.status_code == 409 and refused.json()["detail"]["reasons"] == ["stale_response"]
-    acknowledged = _transition(client, experiment_id, {**body, "acknowledge_incomplete": True,
-                                                      "reason": "Retain prior measurement generation."})
+    acknowledged = _transition(
+        client,
+        experiment_id,
+        {**body, "acknowledge_incomplete": True, "reason": "Retain prior measurement generation."},
+    )
     assert acknowledged.status_code == 200, acknowledged.text
     assert client.get(snapshot_path).json() == frozen
     assert client.get(export_path, params=history_params).content == original_history.content
-    assert client.get(export_path, params={**history_params, "format": "csv"}).content == \
-        original_history_csv.content
+    assert (
+        client.get(export_path, params={**history_params, "format": "csv"}).content
+        == original_history_csv.content
+    )
     assert history_matrix["experiment_name"] == "Renamed context"
     assert history_matrix["rows"][0]["name"] == "Synthetic retained fixture"
     assert history_matrix["rows"][0]["unit"]["block_label"] == "A"
     assert history_matrix["rows"][0]["cells"][0]["analysis_run_id"] == str(published.execution_id)
-    assert history_matrix["rows"][0]["cells"][0]["evidence"]["output_unit"]["symbol"] == frozen_symbol
+    assert (
+        history_matrix["rows"][0]["cells"][0]["evidence"]["output_unit"]["symbol"] == frozen_symbol
+    )
     changed = client.get(export_path, params=matrix_params)
     assert changed.status_code == 200, changed.text
     assert changed.content != current_export.content
@@ -1085,7 +1222,9 @@ def test_republished_and_stale_values_preserve_completion_history(completed_reta
     assert changed.json()["matrix"]["rows"][0]["name"] == "Renamed execution"
     assert changed.json()["matrix"]["rows"][0]["unit"]["block_label"] == "Z"
     assert changed.json()["matrix"]["rows"][0]["cells"][0]["freshness"] == "stale"
-    assert changed.json()["matrix"]["rows"][0]["cells"][0]["analysis_run_id"] == str(republished.execution_id)
+    assert changed.json()["matrix"]["rows"][0]["cells"][0]["analysis_run_id"] == str(
+        republished.execution_id
+    )
 
 
 class SyntheticPreparationGuard:
@@ -1125,9 +1264,7 @@ def preview(fixture, spec=None):
 
 
 def retained(fixture, spec=None):
-    prepared, _guard = prepare(
-        SimpleNamespace(**{**vars(fixture), "spec": spec or fixture.spec})
-    )
+    prepared, _guard = prepare(SimpleNamespace(**{**vars(fixture), "spec": spec or fixture.spec}))
     return prepared
 
 
@@ -1342,7 +1479,12 @@ def test_no_observation_is_smaller_than_the_record_the_chunk_count_assumes():
             ),
             absent,
         )
-        | {"quality": "bad", "exclusion": "projection_alias", "unit_evidence": {}, "unit_review": {}}
+        | {
+            "quality": "bad",
+            "exclusion": "projection_alias",
+            "unit_evidence": {},
+            "unit_review": {},
+        }
     )
     encoded = canonical_bytes(smallest.model_dump(mode="json"), ASCII_COMPACT_FINITE)
     assert len(encoded) + 1 > execution.LEAST_OBSERVATION_BYTES
@@ -1431,19 +1573,30 @@ def test_timestamp_only_assay_last_is_stable_when_origin_is_redeclared(scalar_fi
         metric = db.get(MeasurementType, fixture.spec.input.metric_id)
         unit = db.get(Unit, metric.default_unit_id)
         sample = create_sample(
-            db, run_id=run.id, run_origin=run.origin_ts_utc,
-            sample_code="timestamp-only", sample_ts_utc=run.origin_ts_utc + timedelta(hours=2),
+            db,
+            run_id=run.id,
+            run_origin=run.origin_ts_utc,
+            sample_code="timestamp-only",
+            sample_ts_utc=run.origin_ts_utc + timedelta(hours=2),
         )
         create_assay_result(
-            db, workspace_id=run.workspace_id, sample=sample, metric=metric,
-            unit=unit, resolver=load_unit_resolver(db),
-            catalogue_fingerprint=unit_evidence_fingerprints(db)[str(metric.id)], value_numeric=7,
+            db,
+            workspace_id=run.workspace_id,
+            sample=sample,
+            metric=metric,
+            unit=unit,
+            resolver=load_unit_resolver(db),
+            catalogue_fingerprint=unit_evidence_fingerprints(db)[str(metric.id)],
+            value_numeric=7,
         )
         bump_run_data_revisions(db, workspace_id=run.workspace_id, run_ids=[run.id])
         assert sample.sample_time_hours == 2.0
         db.commit()
     payload = fixture.spec.model_dump(mode="json")
-    payload["input"] = {"metric_id": str(fixture.spec.input.metric_id), "source_kind": "assay_results"}
+    payload["input"] = {
+        "metric_id": str(fixture.spec.input.metric_id),
+        "source_kind": "assay_results",
+    }
     payload["calculation"]["method"] = "last:v1"
     fixture.spec = ScientificSpecV1.model_validate(payload)
     before = retained(fixture)
@@ -1458,39 +1611,76 @@ def test_timestamp_only_assay_last_is_stable_when_origin_is_redeclared(scalar_fi
 
 
 def test_rate_replay_uses_retained_basis_values_and_preserves_legacy_unit_shape():
-    from app.schemas.retained_inputs import RetainedObservation, RetainedScalarResult, RetainedWindow
+    from app.schemas.retained_inputs import (
+        RetainedObservation,
+        RetainedScalarResult,
+        RetainedWindow,
+    )
     from app.services.scientific_methods import evaluate
+
     run_id, acquisition_id, basis_id, output_id, metric_id = [uuid4() for _ in range(5)]
-    spec = ScientificSpecV1.model_validate({
-        "input": {"metric_id": metric_id, "source_kind": "measurements"},
-        "calculation": {"method": "rate:v1", "parameters": {
-            "fit": "log_linear", "input_basis": {"unit_id": basis_id}}},
-        "output": {"unit_id": output_id},
-    })
+    spec = ScientificSpecV1.model_validate(
+        {
+            "input": {"metric_id": metric_id, "source_kind": "measurements"},
+            "calculation": {
+                "method": "rate:v1",
+                "parameters": {"fit": "log_linear", "input_basis": {"unit_id": basis_id}},
+            },
+            "output": {"unit_id": output_id},
+        }
+    )
     records = []
     for time, value in [(0.0, 1.0), (1.0, 2.0), (3.0, 8.0)]:
-        fields = {name: None for name in RetainedObservation.model_fields
-                  if RetainedObservation.model_fields[name].is_required()}
-        fields.update(acquisition_id=acquisition_id,
-                      origin={"kind": "manual_entry", "entry_id": uuid4()}, quality="good",
-                      reported_value=RetainedNumber.encode(value),
-                      normalized_value=RetainedNumber.encode(value),
-                      canonical_value=RetainedNumber.encode(value),
-                      output_value=RetainedNumber.encode(value),
-                      native_time_hours=RetainedNumber.encode(time),
-                      evaluation_time_hours=RetainedNumber.encode(time))
+        fields = {
+            name: None
+            for name in RetainedObservation.model_fields
+            if RetainedObservation.model_fields[name].is_required()
+        }
+        fields.update(
+            acquisition_id=acquisition_id,
+            origin={"kind": "manual_entry", "entry_id": uuid4()},
+            quality="good",
+            reported_value=RetainedNumber.encode(value),
+            normalized_value=RetainedNumber.encode(value),
+            canonical_value=RetainedNumber.encode(value),
+            output_value=RetainedNumber.encode(value),
+            native_time_hours=RetainedNumber.encode(time),
+            evaluation_time_hours=RetainedNumber.encode(time),
+        )
         record = RetainedObservation.model_validate(fields)
-        records.append(RetainedObservation.model_validate_json(canonical_bytes(record.model_dump(mode="json"), ASCII_COMPACT_FINITE)))
-    result = RetainedScalarResult.from_result(evaluate(spec, execution._input(
-        run_id, spec, SimpleNamespace(id=acquisition_id), None, None, RetainedWindow(kind="all"),
-        (execution._observation(record) for record in records))))
+        records.append(
+            RetainedObservation.model_validate_json(
+                canonical_bytes(record.model_dump(mode="json"), ASCII_COMPACT_FINITE)
+            )
+        )
+    result = RetainedScalarResult.from_result(
+        evaluate(
+            spec,
+            execution._input(
+                run_id,
+                spec,
+                SimpleNamespace(id=acquisition_id),
+                None,
+                None,
+                RetainedWindow(kind="all"),
+                (execution._observation(record) for record in records),
+            ),
+        )
+    )
     assert result.value == pytest.approx(0.6931471805599453, abs=1e-15)
     assert result.fit.n == 3 and result.fit.r_squared == pytest.approx(1, abs=1e-15)
     assert result.evaluator_version == 2 and result.fit.standard_error_reason is None
     unit = Unit(id=basis_id, symbol="basis", base_unit_id=None)
     payload = execution.retained_units({basis_id: unit})[0].model_dump(mode="json")
-    assert set(payload) == {"id", "symbol", "base_unit_id", "factor_numerator", "factor_denominator",
-                            "offset_numerator", "offset_denominator"}
+    assert set(payload) == {
+        "id",
+        "symbol",
+        "base_unit_id",
+        "factor_numerator",
+        "factor_denominator",
+        "offset_numerator",
+        "offset_denominator",
+    }
 
 
 @pytest.mark.integration
@@ -1498,6 +1688,7 @@ def test_rate_preview_retained_replay_and_relation_epoch(scalar_fixture):
     from app.schemas.catalogue_readiness import RateApproval, RateUnitPin
     from app.services.scientific_catalog import read_catalog_epoch
     from app.services.scientific_rate_units import set_rate_unit
+
     fixture = scalar_fixture
     basis_id = fixture.spec.output.unit_id
     with Session(fixture.engine) as db:
@@ -1508,23 +1699,35 @@ def test_rate_preview_retained_replay_and_relation_epoch(scalar_fixture):
         set_rate_unit(db, pin, operator="Fixture author", rationale="Independent rate golden")
         assert read_catalog_epoch(db) == epoch + 1
         assert scientific_catalog_fingerprint(db) == fingerprint
-        rows = db.scalars(select(Measurement).where(Measurement.run_id == fixture.run_id)
-                          .order_by(Measurement.time_hours)).all()
+        rows = db.scalars(
+            select(Measurement)
+            .where(Measurement.run_id == fixture.run_id)
+            .order_by(Measurement.time_hours)
+        ).all()
         for row, time, value in zip(rows[:3], [0.0, 1.0, 3.0], [1.0, 2.0, 2.0], strict=True):
             row.time_hours, row.value_numeric, row.quality = time, value, "good"
             row.value_condition = "finite"
         rewrite_run_channels(db, fixture.run_id)
         db.get(Run, fixture.run_id).data_revision += 1
         db.commit()
-    rate = RateApproval(fit="linear", input_basis={"unit_id": basis_id}, output_unit_id=output_id,
-                        rationale="Independent irregular 2/7 native-hour fixture")
+    rate = RateApproval(
+        fit="linear",
+        input_basis={"unit_id": basis_id},
+        output_unit_id=output_id,
+        rationale="Independent irregular 2/7 native-hour fixture",
+    )
     approval = fixture.plan.metrics[0].model_copy(update={"rate_approvals": [rate]})
     fixture.plan = fixture.plan.model_copy(update={"metrics": [approval], "rate_units": [pin]})
-    fixture.spec = ScientificSpecV1.model_validate({
-        "input": fixture.spec.input.model_dump(),
-        "calculation": {"method": "rate:v1", "parameters": {"input_basis": {"unit_id": basis_id}}},
-        "output": {"unit_id": output_id},
-    })
+    fixture.spec = ScientificSpecV1.model_validate(
+        {
+            "input": fixture.spec.input.model_dump(),
+            "calculation": {
+                "method": "rate:v1",
+                "parameters": {"input_basis": {"unit_id": basis_id}},
+            },
+            "output": {"unit_id": output_id},
+        }
+    )
     context, _sources, _guard = preview(fixture, fixture.spec)
     prepared, guard = prepare(fixture)
     assert context.result == prepared.context.result
@@ -1535,10 +1738,17 @@ def test_rate_preview_retained_replay_and_relation_epoch(scalar_fixture):
     assert context.result.accounting.included == 3 and context.result.accounting.missing_value == 1
     published = publish(fixture, prepared, guard)
     with Session(fixture.engine) as db:
-        db.execute(text("DELETE FROM scientific_rate_units WHERE output_unit_id=:id"), {"id": output_id})
+        db.execute(
+            text("DELETE FROM scientific_rate_units WHERE output_unit_id=:id"), {"id": output_id}
+        )
         db.commit()
-    replayed = replay_retained_scalar(fixture.engine, fixture.actor, published.execution_id,
-                                     storage_root=fixture.root, checkpoint=lambda: None)
+    replayed = replay_retained_scalar(
+        fixture.engine,
+        fixture.actor,
+        published.execution_id,
+        storage_root=fixture.root,
+        checkpoint=lambda: None,
+    )
     assert replayed == context.result
 
 
@@ -1546,13 +1756,23 @@ def test_rate_preview_retained_replay_and_relation_epoch(scalar_fixture):
 def test_log_rate_counts_mixed_source_exclusion_and_replays_it(scalar_fixture):
     from app.schemas.catalogue_readiness import RateApproval, RateUnitPin
     from app.services.scientific_rate_units import set_rate_unit
+
     fixture = scalar_fixture
     basis_id = fixture.spec.output.unit_id
     with Session(fixture.engine) as db:
-        inverse = Unit(id=uuid4(), symbol="test_inverse_hour", name="Fixture inverse native hour",
-                       unit_type="test_rate")
-        shifted = Unit(id=uuid4(), symbol="test_shifted_basis", name="Fixture affine source",
-                       unit_type="concentration", base_unit_id=basis_id)
+        inverse = Unit(
+            id=uuid4(),
+            symbol="test_inverse_hour",
+            name="Fixture inverse native hour",
+            unit_type="test_rate",
+        )
+        shifted = Unit(
+            id=uuid4(),
+            symbol="test_shifted_basis",
+            name="Fixture affine source",
+            unit_type="concentration",
+            base_unit_id=basis_id,
+        )
         shifted.set_conversion_factor(Fraction(1))
         shifted.set_conversion_offset(Fraction(5))
         db.add_all([inverse, shifted])
@@ -1560,36 +1780,55 @@ def test_log_rate_counts_mixed_source_exclusion_and_replays_it(scalar_fixture):
         pin = RateUnitPin(output_unit_id=inverse.id, numerator_unit_id=None)
         set_rate_unit(db, pin, operator="Fixture author", rationale="Reviewed inverse-hour fixture")
         fingerprints = unit_evidence_fingerprints(db)
-        rows = db.scalars(select(Measurement).where(Measurement.run_id == fixture.run_id)
-                          .order_by(Measurement.time_hours)).all()
-        for row, time, value in zip(rows, [0.0, 1.0, 3.0, 2.0], [1.0, 2.0, 8.0, 100.0], strict=True):
+        rows = db.scalars(
+            select(Measurement)
+            .where(Measurement.run_id == fixture.run_id)
+            .order_by(Measurement.time_hours)
+        ).all()
+        for row, time, value in zip(
+            rows, [0.0, 1.0, 3.0, 2.0], [1.0, 2.0, 8.0, 100.0], strict=True
+        ):
             row.time_hours, row.value_numeric, row.quality = time, value, "good"
             row.value_condition = "finite"
             metadata = dict(row.measurement_metadata)
             metadata["scientific_unit_review"] = {
-                **metadata["scientific_unit_review"], "catalogue_fingerprint": fingerprints[str(row.measurement_type_id)]}
+                **metadata["scientific_unit_review"],
+                "catalogue_fingerprint": fingerprints[str(row.measurement_type_id)],
+            }
             row.measurement_metadata = metadata
         shifted_column(db, rows[-1], shifted.id)
         rewrite_run_channels(db, fixture.run_id)
         db.get(Run, fixture.run_id).data_revision += 1
         db.flush()
-        digest = catalogue_snapshot(list(db.scalars(select(MeasurementType))),
-                                    list(db.scalars(select(Unit))),
-                                    list(db.scalars(select(UnitAlias))))["catalogue_digest"]
+        digest = catalogue_snapshot(
+            list(db.scalars(select(MeasurementType))),
+            list(db.scalars(select(Unit))),
+            list(db.scalars(select(UnitAlias))),
+        )["catalogue_digest"]
         shifted_id, inverse_id = shifted.id, inverse.id
         db.commit()
-    rate = RateApproval(fit="log_linear", input_basis={"unit_id": basis_id},
-                        output_unit_id=inverse_id, rationale="Reviewed synthetic ratio-scale basis")
-    approval = fixture.plan.metrics[0].model_copy(update={"rate_approvals": [rate],
-                                                        "source_unit_ids": [basis_id, shifted_id]})
-    fixture.plan = fixture.plan.model_copy(update={"metrics": [approval], "rate_units": [pin],
-                                                   "expected_catalogue_digest": digest})
-    fixture.spec = ScientificSpecV1.model_validate({
-        "input": fixture.spec.input.model_dump(),
-        "calculation": {"method": "rate:v1", "parameters": {
-            "fit": "log_linear", "input_basis": {"unit_id": basis_id}}},
-        "output": {"unit_id": inverse_id},
-    })
+    rate = RateApproval(
+        fit="log_linear",
+        input_basis={"unit_id": basis_id},
+        output_unit_id=inverse_id,
+        rationale="Reviewed synthetic ratio-scale basis",
+    )
+    approval = fixture.plan.metrics[0].model_copy(
+        update={"rate_approvals": [rate], "source_unit_ids": [basis_id, shifted_id]}
+    )
+    fixture.plan = fixture.plan.model_copy(
+        update={"metrics": [approval], "rate_units": [pin], "expected_catalogue_digest": digest}
+    )
+    fixture.spec = ScientificSpecV1.model_validate(
+        {
+            "input": fixture.spec.input.model_dump(),
+            "calculation": {
+                "method": "rate:v1",
+                "parameters": {"fit": "log_linear", "input_basis": {"unit_id": basis_id}},
+            },
+            "output": {"unit_id": inverse_id},
+        }
+    )
     context, _sources, _guard = preview(fixture)
     assert context.result.value == pytest.approx(0.6931471805599453, abs=1e-15)
     assert context.result.fit.n == 3
@@ -1599,8 +1838,16 @@ def test_log_rate_counts_mixed_source_exclusion_and_replays_it(scalar_fixture):
     assert prepared.context.result == context.result
     assert prepared.context.resolver_exclusions == context.resolver_exclusions
     published = publish(fixture, prepared, guard)
-    assert replay_retained_scalar(fixture.engine, fixture.actor, published.execution_id,
-                                 storage_root=fixture.root, checkpoint=lambda: None) == context.result
+    assert (
+        replay_retained_scalar(
+            fixture.engine,
+            fixture.actor,
+            published.execution_id,
+            storage_root=fixture.root,
+            checkpoint=lambda: None,
+        )
+        == context.result
+    )
 
 
 @pytest.mark.integration
@@ -1608,20 +1855,33 @@ def test_rate_relation_required_audit_failure_rolls_back_epoch_and_row(scalar_fi
     from app.schemas.catalogue_readiness import RateUnitPin
     from app.services import scientific_rate_units
     from app.services.scientific_catalog import read_catalog_epoch
+
     fixture = scalar_fixture
+
     def fail_audit(*args, **kwargs):
         raise RuntimeError("Required audit fixture failure")
+
     monkeypatch.setattr(scientific_rate_units, "stage_required_audit", fail_audit)
     with Session(fixture.engine) as db:
         output_id = db.scalar(select(Unit.id).where(Unit.symbol == "g/L/h"))
         before = read_catalog_epoch(db)
         fingerprint = scientific_catalog_fingerprint(db)
         with pytest.raises(RuntimeError, match="Required audit"):
-            scientific_rate_units.set_rate_unit(db, RateUnitPin(
-                output_unit_id=output_id, numerator_unit_id=fixture.spec.output.unit_id),
-                operator="Fixture author", rationale="Rollback fixture")
+            scientific_rate_units.set_rate_unit(
+                db,
+                RateUnitPin(
+                    output_unit_id=output_id, numerator_unit_id=fixture.spec.output.unit_id
+                ),
+                operator="Fixture author",
+                rationale="Rollback fixture",
+            )
         db.rollback()
         assert read_catalog_epoch(db) == before
         assert scientific_catalog_fingerprint(db) == fingerprint
-        assert db.execute(text("SELECT output_unit_id FROM scientific_rate_units WHERE output_unit_id=:id"),
-                          {"id": output_id}).first() is None
+        assert (
+            db.execute(
+                text("SELECT output_unit_id FROM scientific_rate_units WHERE output_unit_id=:id"),
+                {"id": output_id},
+            ).first()
+            is None
+        )

@@ -6,22 +6,40 @@ from uuid import UUID
 from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.orm import Session, attributes
 
+from app.core.digests import ASCII_COMPACT_STR, canonical_digest
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (
-    ActivePilotCataloguePlan, MeasurementChannel, MeasurementType, PilotCatalogueRegistration,
-    ScientificCatalogEpoch, Unit, Workspace,
+    ActivePilotCataloguePlan,
+    MeasurementChannel,
+    MeasurementType,
+    PilotCatalogueRegistration,
+    ScientificCatalogEpoch,
+    Unit,
+    Workspace,
 )
-from app.core.digests import ASCII_COMPACT_STR, canonical_digest
 from app.schemas.catalogue_readiness import PLAN_SCHEMA_VERSION
 from app.services.scientific_eligibility import UnitFingerprints
 from app.services.unit_conversion import conversion_root
 
 _METRIC_FIELDS = (
-    "id", "code", "default_unit_id", "data_type", "method", "basis", "wavelength", "assay_type",
+    "id",
+    "code",
+    "default_unit_id",
+    "data_type",
+    "method",
+    "basis",
+    "wavelength",
+    "assay_type",
 )
 _UNIT_FIELDS = (
-    "id", "symbol", "unit_type", "conversion_factor_numerator", "conversion_factor_denominator",
-    "conversion_offset_numerator", "conversion_offset_denominator", "base_unit_id",
+    "id",
+    "symbol",
+    "unit_type",
+    "conversion_factor_numerator",
+    "conversion_factor_denominator",
+    "conversion_offset_numerator",
+    "conversion_offset_denominator",
+    "base_unit_id",
 )
 
 _FINGERPRINT = MeasurementChannel.unit_evidence["catalogue_fingerprint"].astext
@@ -91,21 +109,31 @@ def scientific_catalog_fingerprint(db: Session) -> str:
 def _adopting_metrics(db: Session) -> dict[str, str]:
     plan = db.execute(
         select(PilotCatalogueRegistration.plan)
-        .join(ActivePilotCataloguePlan,
-              ActivePilotCataloguePlan.registration_id == PilotCatalogueRegistration.id)
+        .join(
+            ActivePilotCataloguePlan,
+            ActivePilotCataloguePlan.registration_id == PilotCatalogueRegistration.id,
+        )
         .where(ActivePilotCataloguePlan.id == 1)
     ).scalar_one_or_none()
     if plan is None or plan.get("schema_version") != PLAN_SCHEMA_VERSION:
         return {}
-    return {approval["metric_id"]: approval["canonical_unit_id"] for approval in plan["metrics"]
-            if approval["absent_unit"] == "adopt_canonical"}
+    return {
+        approval["metric_id"]: approval["canonical_unit_id"]
+        for approval in plan["metrics"]
+        if approval["absent_unit"] == "adopt_canonical"
+    }
 
 
 def _conversion_trees(db: Session) -> dict[UUID, list[dict]]:
     """Map each unit's id to the rows of every unit that shares its conversion root."""
-    rows = [dict(row) for row in db.execute(
-        select(*(Unit.__table__.c[field] for field in _UNIT_FIELDS)).order_by(Unit.id)
-    ).mappings().all()]
+    rows = [
+        dict(row)
+        for row in db.execute(
+            select(*(Unit.__table__.c[field] for field in _UNIT_FIELDS)).order_by(Unit.id)
+        )
+        .mappings()
+        .all()
+    ]
     units = {row["id"]: Unit(**row) for row in rows}
     for unit in units.values():
         attributes.set_committed_value(unit, "base_unit", units.get(unit.base_unit_id))
@@ -137,20 +165,32 @@ def unit_evidence_fingerprints(db: Session) -> UnitFingerprints:
     The result also carries the active plan's metrics that adopt their canonical unit for
     observations whose source gave no unit.
     """
-    metric_rows = db.execute(
-        select(*(MeasurementType.__table__.c[field] for field in _METRIC_FIELDS))
-        .order_by(MeasurementType.id)
-    ).mappings().all()
+    metric_rows = (
+        db.execute(
+            select(*(MeasurementType.__table__.c[field] for field in _METRIC_FIELDS)).order_by(
+                MeasurementType.id
+            )
+        )
+        .mappings()
+        .all()
+    )
     metrics = [dict(row) for row in metric_rows]
     trees = _conversion_trees(db)
-    return UnitFingerprints({
-        str(metric["id"]): canonical_digest({
-            "measurement_types": [metric],
-            "units": trees[metric["default_unit_id"]]
-            if metric["default_unit_id"] is not None else [],
-        }, ASCII_COMPACT_STR)
-        for metric in metrics
-    }, adopt_canonical=_adopting_metrics(db))
+    return UnitFingerprints(
+        {
+            str(metric["id"]): canonical_digest(
+                {
+                    "measurement_types": [metric],
+                    "units": trees[metric["default_unit_id"]]
+                    if metric["default_unit_id"] is not None
+                    else [],
+                },
+                ASCII_COMPACT_STR,
+            )
+            for metric in metrics
+        },
+        adopt_canonical=_adopting_metrics(db),
+    )
 
 
 def stale_evidence_condition(unit_fingerprints: dict[str, str]) -> ColumnElement[bool]:
@@ -172,18 +212,27 @@ def stale_observation_count(db: Session) -> int:
 
 def workspace_has_stale_catalogue(db: Session, workspace_id: UUID) -> bool:
     """Report whether a workspace stores a channel with stale unit evidence."""
-    return db.execute(select(
-        select(MeasurementChannel.id)
-        .where(
-            MeasurementChannel.workspace_id == workspace_id,
-            stale_evidence_condition(unit_evidence_fingerprints(db)),
+    return db.execute(
+        select(
+            select(MeasurementChannel.id)
+            .where(
+                MeasurementChannel.workspace_id == workspace_id,
+                stale_evidence_condition(unit_evidence_fingerprints(db)),
+            )
+            .exists()
         )
-        .exists()
-    )).scalar_one()
+    ).scalar_one()
 
 
 def scientific_metric_definitions(db: Session) -> list[dict]:
     """Read the catalog classification that controls scientific chart rendering."""
-    rows = db.execute(select(MeasurementType.code, MeasurementType.measurement_category)
-                      .order_by(MeasurementType.code)).mappings().all()
+    rows = (
+        db.execute(
+            select(MeasurementType.code, MeasurementType.measurement_category).order_by(
+                MeasurementType.code
+            )
+        )
+        .mappings()
+        .all()
+    )
     return [dict(row) for row in rows]

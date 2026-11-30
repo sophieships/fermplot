@@ -174,9 +174,9 @@ def reprocess_workspace_uploads(
                 actor=actor,
                 workspace_id=workspace_id,
             )
-            rows_curated = int(((job.step_details or {}).get("curate") or {}).get(
-                "rows_curated", 0
-            ))
+            rows_curated = int(
+                ((job.step_details or {}).get("curate") or {}).get("rows_curated", 0)
+            )
             if job.status == "completed":
                 run = db.get(Run, run_id)
                 if run is not None:

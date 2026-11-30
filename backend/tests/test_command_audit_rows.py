@@ -16,6 +16,8 @@ from tests.artifact_fixtures import (
     _async_refresh,
     _created_artifact,
     _timeseries_spec,
+)
+from tests.artifact_fixtures import (
     series_study as series_study,
 )
 
