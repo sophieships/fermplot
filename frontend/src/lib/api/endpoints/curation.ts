@@ -1,14 +1,4 @@
 import {
-  type CurationAction,
-  type CurationActionListResponse,
-  CurationActionListResponseSchema,
-  CurationActionSchema,
-  type CurationMetricListResponse,
-  CurationMetricListResponseSchema,
-  type CurationMutationResponse,
-  CurationMutationResponseSchema,
-  type CurationReverseResponse,
-  CurationReverseResponseSchema,
   type DeviationNoteRequest,
   DeviationNoteRequestSchema,
   type EditValueRequest,
@@ -17,12 +7,16 @@ import {
   MeasurementSelectionRequestSchema,
   type ReverseActionRequest,
   ReverseActionRequestSchema,
-  type StoredPointsResponse,
-  StoredPointsResponseSchema,
 } from '@/lib/validation/curation.schema';
-import { apiClient } from '../client';
 import { ValidationError } from '../errors';
-import type { RequestConfig } from '../types';
+import type { components } from '../generated/openapi';
+import { openapiRequest } from '../openapi-client';
+
+type Schemas = components['schemas'];
+export type CurationAction = Schemas['CurationActionResponse'];
+export type CurationMutationResponse = Schemas['CurationMutationResponse'];
+export type CurationJobReceipt = Schemas['CurationJobReceiptRead'];
+export type CurationMetric = Schemas['CurationMetric'];
 
 function parseRequest<T>(schema: { parse: (value: unknown) => T }, data: unknown): T {
   try {
@@ -32,79 +26,84 @@ function parseRequest<T>(schema: { parse: (value: unknown) => T }, data: unknown
   }
 }
 
-function command(key: string, schema: RequestConfig['schema']): RequestConfig {
-  return { headers: { 'Idempotency-Key': key }, schema };
-}
-
 export const curationAPI = {
   listRunActions: (runId: string, page: { limit: number; offset: number }) =>
-    apiClient.get<CurationActionListResponse>(
-      `/runs/${encodeURIComponent(runId)}/curation-actions`,
-      {
-        params: page,
-        schema: CurationActionListResponseSchema,
-      }
-    ),
-
-  listRunCurationMetrics: (runId: string) =>
-    apiClient.get<CurationMetricListResponse>(
-      `/runs/${encodeURIComponent(runId)}/curation-metrics`,
-      { schema: CurationMetricListResponseSchema }
-    ),
-
-  listMetricMeasurements: (
-    runId: string,
-    window: { measurementTypeId: string; startHours: number | null; endHours: number | null }
-  ) =>
-    apiClient.get<StoredPointsResponse>('/data/normalized', {
-      params: {
-        run_id: runId,
-        measurement_type_id: window.measurementTypeId,
-        start_hours: window.startHours ?? undefined,
-        end_hours: window.endHours ?? undefined,
-      },
-      schema: StoredPointsResponseSchema,
+    openapiRequest('get', '/api/runs/{run_id}/curation-actions', {
+      params: { path: { run_id: runId }, query: page },
     }),
 
+  listRunCurationMetrics: (runId: string) =>
+    openapiRequest('get', '/api/runs/{run_id}/curation-metrics', {
+      params: { path: { run_id: runId } },
+    }),
+
+  listMetricMeasurements: async (
+    runId: string,
+    window: { measurementTypeId: string; startHours: number | null; endHours: number | null }
+  ) => {
+    const { measurements } = await openapiRequest('get', '/api/data/normalized', {
+      params: {
+        query: {
+          run_id: runId,
+          measurement_type_id: window.measurementTypeId,
+          start_hours: window.startHours ?? undefined,
+          end_hours: window.endHours ?? undefined,
+        },
+      },
+    });
+
+    return {
+      measurements: measurements.map((point) => ({
+        data_source_id: point.data_source_id,
+        column_name: point.column_name,
+        row_index: point.row_index,
+        measurement_type_id: point.measurement_type_id,
+        unit: point.unit,
+        time_hours: point.time_hours,
+        value_numeric: point.value_numeric,
+        curated_value_numeric: point.curated_value_numeric,
+        curated_quality: point.curated_quality,
+      })),
+    };
+  },
+
   markInvalid: (data: MeasurementSelectionRequest, key: string) =>
-    apiClient.post<CurationMutationResponse>(
-      '/curation/measurements/mark-invalid',
-      parseRequest(MeasurementSelectionRequestSchema, data),
-      command(key, CurationMutationResponseSchema)
-    ),
+    openapiRequest('post', '/api/curation/measurements/mark-invalid', {
+      body: parseRequest(MeasurementSelectionRequestSchema, data),
+      params: { header: { 'Idempotency-Key': key } },
+    }),
 
   markSuspect: (data: MeasurementSelectionRequest, key: string) =>
-    apiClient.post<CurationMutationResponse>(
-      '/curation/measurements/mark-suspect',
-      parseRequest(MeasurementSelectionRequestSchema, data),
-      command(key, CurationMutationResponseSchema)
-    ),
+    openapiRequest('post', '/api/curation/measurements/mark-suspect', {
+      body: parseRequest(MeasurementSelectionRequestSchema, data),
+      params: { header: { 'Idempotency-Key': key } },
+    }),
 
   restoreQuality: (data: MeasurementSelectionRequest, key: string) =>
-    apiClient.post<CurationMutationResponse>(
-      '/curation/measurements/restore-quality',
-      parseRequest(MeasurementSelectionRequestSchema, data),
-      command(key, CurationMutationResponseSchema)
-    ),
+    openapiRequest('post', '/api/curation/measurements/restore-quality', {
+      body: parseRequest(MeasurementSelectionRequestSchema, data),
+      params: { header: { 'Idempotency-Key': key } },
+    }),
 
   addDeviationNote: (data: DeviationNoteRequest, key: string) =>
-    apiClient.post<CurationAction>(
-      '/curation/measurements/deviation-note',
-      parseRequest(DeviationNoteRequestSchema, data),
-      command(key, CurationActionSchema)
-    ),
+    openapiRequest('post', '/api/curation/measurements/deviation-note', {
+      body: parseRequest(DeviationNoteRequestSchema, data),
+      params: { header: { 'Idempotency-Key': key } },
+    }),
 
   editValue: (data: EditValueRequest, key: string) =>
-    apiClient.post<CurationMutationResponse>(
-      '/curation/measurements/edit-value',
-      parseRequest(EditValueRequestSchema, data),
-      command(key, CurationMutationResponseSchema)
-    ),
+    openapiRequest('post', '/api/curation/measurements/edit-value', {
+      body: parseRequest(EditValueRequestSchema, data),
+      params: { header: { 'Idempotency-Key': key } },
+    }),
 
   reverseAction: (actionId: string, data: ReverseActionRequest, key: string) =>
-    apiClient.post<CurationReverseResponse>(
-      `/curation/actions/${encodeURIComponent(actionId)}/reverse`,
-      parseRequest(ReverseActionRequestSchema, data),
-      command(key, CurationReverseResponseSchema)
-    ),
+    openapiRequest('post', '/api/curation/actions/{action_id}/reverse', {
+      body: parseRequest(ReverseActionRequestSchema, data),
+      params: { path: { action_id: actionId }, header: { 'Idempotency-Key': key } },
+    }),
 };
+
+export type StoredPoint = Awaited<
+  ReturnType<typeof curationAPI.listMetricMeasurements>
+>['measurements'][number];

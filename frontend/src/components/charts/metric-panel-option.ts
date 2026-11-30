@@ -7,6 +7,7 @@ import type {
   TooltipComponentOption,
 } from 'echarts/components';
 import type { ComposeOption } from 'echarts/core';
+import type { Censoring } from '@/lib/api/endpoints/samples';
 import {
   baseLogAxis,
   baseSeries,
@@ -25,7 +26,6 @@ import { niceExtent, numericExtent } from '@/lib/numeric-extent';
 import { nearestTemporalObservation } from '@/lib/temporal-nearest';
 import { formatUnitSymbol } from '@/lib/units';
 import type { Quality } from '@/lib/validation/common.schema';
-import type { Censoring } from '@/lib/validation/samples.schema';
 import {
   EVENT_LABEL_STRIP_PX,
   PANEL_LABEL_SIZE_PX,

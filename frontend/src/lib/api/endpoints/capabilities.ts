@@ -1,15 +1,15 @@
-import {
-  type SessionCapabilities,
-  SessionCapabilitiesSchema,
-} from '@/lib/validation/capabilities.schema';
-import { apiClient } from '../client';
+import type { components } from '../generated/openapi';
+import { openapiRequest } from '../openapi-client';
 import type { RequestConfig } from '../types';
+
+export type SessionCapabilities = components['schemas']['SessionCapabilities'];
 
 export const capabilitiesAPI = {
   get: (config: RequestConfig = {}) =>
-    apiClient.get<SessionCapabilities>('/capabilities', {
-      ...config,
-      cache: 'no-store',
-      schema: SessionCapabilitiesSchema,
-    }),
+    openapiRequest(
+      'get',
+      '/api/capabilities',
+      { cache: 'no-store' },
+      { ...config, schema: undefined }
+    ),
 };

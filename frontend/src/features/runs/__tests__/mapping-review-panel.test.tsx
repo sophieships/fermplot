@@ -1,9 +1,11 @@
 import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { metricFixture, unitFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
+import { metricMapping as mapping } from '@/lib/api/endpoints/__tests__/curation-fixtures';
 import { APIError } from '@/lib/api/errors';
 import { MappingReviewPanel } from '../components/mapping-review-panel';
-import { metricMapping as mapping, renderWithProviders as render } from './test-utils';
+import { renderWithProviders as render } from './test-utils';
 
 const auth = vi.hoisted(() => ({ role: 'technician' }));
 
@@ -52,23 +54,9 @@ vi.mock(
 
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
-import { metricMappingsAPI } from '@/lib/api/endpoints/metric-mappings';
+import { type MetricMapping, metricMappingsAPI } from '@/lib/api/endpoints/metric-mappings';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { unitsAPI } from '@/lib/api/endpoints/units';
-
-function metric(code: string, displayName: string) {
-  return {
-    id: `id-${code}`,
-    code,
-    display_name: displayName,
-    measurement_category: null,
-    default_unit_id: null,
-    is_timeseries: true,
-    is_active: true,
-    is_reviewed: true,
-    updated_at: '2026-08-01T00:00:00Z',
-  };
-}
 
 const runId = mapping.run_id;
 
@@ -83,41 +71,41 @@ const GRAMS_PER_LITRE = '22222222-2222-2222-2222-222222222222';
 const MILLIGRAMS_PER_LITRE = '33333333-3333-3333-3333-333333333333';
 
 const units = [
-  {
+  unitFixture({
     id: GRAMS_PER_LITRE,
     symbol: 'g/L',
     name: 'grams per liter',
     unit_type: 'concentration',
     base_unit_id: null,
-  },
-  {
+  }),
+  unitFixture({
     id: MILLIGRAMS_PER_LITRE,
     symbol: 'mg/L',
     name: 'milligrams per liter',
     unit_type: 'concentration',
     base_unit_id: GRAMS_PER_LITRE,
-  },
-  {
+  }),
+  unitFixture({
     id: '44444444-4444-4444-4444-444444444444',
     symbol: 'mM',
     name: 'millimolar',
     unit_type: 'concentration',
     base_unit_id: null,
-  },
-  {
+  }),
+  unitFixture({
     id: '55555555-5555-5555-5555-555555555555',
     symbol: '%',
     name: 'percent',
     unit_type: 'dimensionless',
     base_unit_id: null,
-  },
-  {
+  }),
+  unitFixture({
     id: '66666666-6666-6666-6666-666666666666',
     symbol: 'pH',
     name: 'pH',
     unit_type: 'acidity',
     base_unit_id: null,
-  },
+  }),
 ];
 
 describe('MappingReviewPanel', () => {
@@ -129,22 +117,19 @@ describe('MappingReviewPanel', () => {
       limit: 200,
       offset: 0,
       has_more: false,
-    } as never);
+    });
     vi.mocked(metricMappingsAPI.confirm).mockResolvedValue({
       ...mapping,
       is_confirmed: true,
-    } as never);
+    });
     vi.mocked(metricsAPI.list).mockResolvedValue({
-      metrics: [metric('od_600', 'OD 600'), metric('glucose', 'Glucose')],
+      metrics: [metricFixture('od_600', 'OD 600'), metricFixture('glucose', 'Glucose')],
       total: 2,
-    } as never);
-    vi.mocked(metricsAPI.get).mockImplementation(
-      async (code) =>
-        ({
-          ...metric(code, code),
-          default_unit_id: code === 'glucose' ? GRAMS_PER_LITRE : null,
-        }) as never
-    );
+    });
+    vi.mocked(metricsAPI.get).mockImplementation(async (code) => ({
+      ...metricFixture(code, code),
+      default_unit_id: code === 'glucose' ? GRAMS_PER_LITRE : null,
+    }));
     vi.mocked(unitsAPI.list).mockResolvedValue(units);
     auth.role = 'technician';
   });
@@ -172,7 +157,7 @@ describe('MappingReviewPanel', () => {
       .mockRejectedValueOnce(
         new APIError(422, 'Unprocessable Content', { detail: { code: 'mapping_unresolved' } })
       )
-      .mockResolvedValueOnce({ ...mapping, is_confirmed: true } as never);
+      .mockResolvedValueOnce({ ...mapping, is_confirmed: true });
     render(<MappingReviewPanel runId={runId} />);
 
     await user.click(await screen.findByRole('button', { name: 'Confirm' }));
@@ -205,12 +190,12 @@ describe('MappingReviewPanel', () => {
       limit: 200,
       offset: 0,
       has_more: false,
-    } as never);
+    });
     vi.mocked(metricMappingsAPI.update).mockResolvedValue({
       ...unresolved,
       current_metric: mapping.current_metric,
       resolution_method: 'manual',
-    } as never);
+    });
 
     render(<MappingReviewPanel runId={runId} />);
 
@@ -228,9 +213,25 @@ describe('MappingReviewPanel', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Confirm it, then reprocess the source');
   });
 
+  it('shows a neutral label for a unit resolution added by the API', async () => {
+    vi.mocked(metricMappingsAPI.listForRun).mockResolvedValue({
+      mappings: [
+        { ...mapping, unit_resolution: 'pending_review' as MetricMapping['unit_resolution'] },
+      ],
+      total: 1,
+      limit: 100,
+      offset: 0,
+      has_more: false,
+    });
+
+    render(<MappingReviewPanel runId={runId} />);
+
+    expect(await screen.findByText('Unknown unit resolution')).toBeInTheDocument();
+  });
+
   it('says the catalogue is empty when the server has no metric to offer', async () => {
     const user = userEvent.setup();
-    vi.mocked(metricsAPI.list).mockResolvedValue({ metrics: [], total: 0 } as never);
+    vi.mocked(metricsAPI.list).mockResolvedValue({ metrics: [], total: 0 });
 
     render(<MappingReviewPanel runId={runId} />);
 
@@ -254,12 +255,12 @@ describe('MappingReviewPanel', () => {
         limit,
         offset,
         has_more: offset + limit < rows.length,
-      } as never;
+      };
     });
     vi.mocked(metricMappingsAPI.confirm).mockResolvedValue({
       ...rows[100],
       is_confirmed: true,
-    } as never);
+    });
 
     render(<MappingReviewPanel runId={runId} />);
 
@@ -281,15 +282,15 @@ describe('MappingReviewPanel', () => {
       id: `bbbbbbbb-bbbb-bbbb-bbbb-${String(index + 1).padStart(12, '0')}`,
       original_column: `Column ${index + 1}`,
     }));
-    const page = (offset: number) =>
-      ({
-        mappings: rows.slice(offset, offset + 100),
-        total: 101,
-        limit: 100,
-        offset,
-        has_more: offset === 0,
-      }) as never;
-    let answerPageTwo: (value: never) => void = () => undefined;
+    const page = (offset: number) => ({
+      mappings: rows.slice(offset, offset + 100),
+      total: 101,
+      limit: 100,
+      offset,
+      has_more: offset === 0,
+    });
+    let answerPageTwo: (value: Awaited<ReturnType<typeof metricMappingsAPI.listForRun>>) => void =
+      () => undefined;
     vi.mocked(metricMappingsAPI.listForRun).mockImplementation((_runId, params) =>
       params?.offset === 100
         ? new Promise((resolve) => {
@@ -350,7 +351,7 @@ describe('MappingReviewPanel', () => {
       limit: 200,
       offset: 0,
       has_more: false,
-    } as never);
+    });
 
     render(<MappingReviewPanel runId={runId} />);
 
@@ -365,7 +366,7 @@ describe('MappingReviewPanel', () => {
   });
 
   describe('Confirm and reprocess', () => {
-    const glucose = {
+    const glucose: MetricMapping = {
       ...mapping,
       original_column: 'GLC',
       current_metric: { ...mapping.current_metric, code: 'glucose', display_name: 'Glucose' },
@@ -373,7 +374,7 @@ describe('MappingReviewPanel', () => {
       unit_resolution: 'absent',
       unit_symbol_raw: null,
     };
-    const confirmed = {
+    const confirmed: MetricMapping = {
       ...glucose,
       unit: {
         id: MILLIGRAMS_PER_LITRE,
@@ -400,8 +401,8 @@ describe('MappingReviewPanel', () => {
         limit: 100,
         offset: 0,
         has_more: false,
-      } as never);
-      vi.mocked(metricMappingsAPI.update).mockResolvedValue(confirmed as never);
+      });
+      vi.mocked(metricMappingsAPI.update).mockResolvedValue(confirmed);
       vi.mocked(ingestionsAPI.reprocess).mockResolvedValue(job);
     });
 
@@ -498,7 +499,7 @@ describe('MappingReviewPanel', () => {
 
     it('disables the action while the update and the reprocess are in flight', async () => {
       const user = userEvent.setup();
-      let answerUpdate: (value: never) => void = () => undefined;
+      let answerUpdate: (value: MetricMapping) => void = () => undefined;
       let answerReprocess: (value: typeof job) => void = () => undefined;
       vi.mocked(metricMappingsAPI.update).mockImplementation(
         () =>
@@ -520,7 +521,7 @@ describe('MappingReviewPanel', () => {
       expect(action).toBeDisabled();
       expect(screen.getByRole('combobox', { name: 'Unit for GLC' })).toBeDisabled();
 
-      await act(async () => answerUpdate(confirmed as never));
+      await act(async () => answerUpdate(confirmed));
       expect(ingestionsAPI.reprocess).toHaveBeenCalledTimes(1);
       expect(screen.getByRole('button', { name: 'Confirm and reprocess' })).toBeDisabled();
 

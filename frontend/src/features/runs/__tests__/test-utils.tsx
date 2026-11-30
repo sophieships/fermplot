@@ -5,7 +5,6 @@ import type { ReactElement, ReactNode } from 'react';
 import { vi } from 'vitest';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { RunStatus } from '@/lib/run-status';
-import type { MetricMapping } from '@/lib/validation/metric-mappings.schema';
 import { type RunView } from '../types';
 
 Object.defineProperty(window, 'matchMedia', {
@@ -87,45 +86,6 @@ export function generateTestRuns(count: number, overrides: Partial<RunView> = {}
     })
   );
 }
-
-export const metricMapping: MetricMapping = {
-  id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
-  data_source_id: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',
-  run_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
-  original_column: 'OD 600 (AU)',
-  current_metric: {
-    id: 'ffffffff-ffff-ffff-ffff-ffffffffffff',
-    code: 'od_600',
-    display_name: 'OD 600',
-    version: 1,
-    is_reviewed: true,
-  },
-  unit: {
-    id: '11111111-1111-1111-1111-111111111111',
-    symbol: 'AU',
-    name: 'absorbance unit',
-    unit_type: 'signal',
-  },
-  unit_resolution: 'resolved',
-  unit_symbol_raw: 'AU',
-  resolution_method: 'auto_created',
-  confidence: 0,
-  candidates: [],
-  is_confirmed: false,
-  source_profile: null,
-  data_source: {
-    id: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',
-    run_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
-    source_type: 'csv_upload',
-  },
-  source_data_context: {
-    raw_count: 2,
-    unit_raw_values: ['AU'],
-    sample_values: [],
-  },
-  created_at: '2026-05-10T00:00:00Z',
-  updated_at: '2026-05-10T00:00:00Z',
-};
 
 export function dataRows(): HTMLElement[] {
   return screen.getAllByRole('row').filter((row) => row.id.startsWith('runs-row-'));

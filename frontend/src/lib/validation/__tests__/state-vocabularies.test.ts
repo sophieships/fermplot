@@ -14,7 +14,6 @@ import {
   TerminalArtifactRequestStateSchema,
 } from '../artifacts.schema';
 import { BoardDetailSchema, BoardReadSchema } from '../boards.schema';
-import { CurationActionSchema, CurationMutationResponseSchema } from '../curation.schema';
 import { DelegatedCredentialSummarySchema } from '../delegated-credentials.schema';
 import { ReferenceRunPageSchema } from '../experiment-actions.schema';
 import {
@@ -42,7 +41,7 @@ import {
   OpenIngestionJobStatusSchema,
   TerminalIngestionJobStatusSchema,
 } from '../ingestion-status.schema';
-import { MappingConfirmationStateSchema, MetricMappingSchema } from '../metric-mappings.schema';
+import { MappingConfirmationStateSchema } from '../metric-mappings.schema';
 import {
   OpenPreparedRefreshStatusSchema,
   PreparedCellSchema,
@@ -189,11 +188,6 @@ const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
     { path: '/api/runs/{run_id}/metric-mappings', method: 'get', parameter: 'confirmation_state' },
   ],
   [
-    'metric mapping resolution method',
-    fieldSchema(MetricMappingSchema, 'resolution_method'),
-    field('MetricMappingRead', 'resolution_method'),
-  ],
-  [
     'prepared cell freshness',
     fieldSchema(PreparedCellSchema, 'freshness'),
     field('PreparedCell', 'freshness'),
@@ -202,26 +196,6 @@ const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
     'prepared cell freshness reasons',
     fieldSchema(PreparedCellSchema, 'freshness_reasons'),
     field('PreparedCell', 'freshness_reasons'),
-  ],
-  [
-    'curation action status',
-    fieldSchema(CurationActionSchema, 'status'),
-    field('CurationActionResponse', 'status'),
-  ],
-  [
-    'curation mutation status',
-    fieldSchema(CurationMutationResponseSchema, 'status'),
-    field('CurationMutationResponse', 'status'),
-  ],
-  [
-    'curation replay outcome',
-    fieldSchema(CurationActionSchema, 'replay_outcomes', 'outcome'),
-    field('CurationReplayOutcomeRead', 'outcome'),
-  ],
-  [
-    'curation orphan reason',
-    fieldSchema(CurationActionSchema, 'replay_outcomes', 'orphan_reason'),
-    field('CurationReplayOutcomeRead', 'orphan_reason'),
   ],
   ['artifact state', fieldSchema(ArtifactReadSchema, 'state'), field('ArtifactRead', 'state')],
   [

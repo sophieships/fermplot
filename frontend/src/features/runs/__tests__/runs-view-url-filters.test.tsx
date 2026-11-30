@@ -2,9 +2,11 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { emptyRunFacets, runListItemFixture } from '@/__tests__/fixtures/run';
 import { navigation } from '@/__tests__/navigation-mock';
 import { preloadRunsTable } from '@/__tests__/runs-table-preload';
+import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { runsAPI } from '@/lib/api/endpoints/runs';
@@ -675,11 +677,9 @@ describe('RunsView in a workspace with more experiments than one names page', ()
       limit: 200,
       offset: 0,
     });
-    vi.mocked(experimentsAPI.get).mockResolvedValue({
-      ...EXPERIMENT,
-      id: OLDER_ID,
-      name: 'Older seed train',
-    } as never);
+    vi.mocked(experimentsAPI.get).mockResolvedValue(
+      experimentFixture({ ...EXPERIMENT, id: OLDER_ID, name: 'Older seed train' })
+    );
     vi.mocked(runsAPI.list).mockResolvedValue({
       runs: [
         runListItemFixture({
@@ -832,13 +832,7 @@ describe('RunsView metric columns across an external navigation', () => {
 });
 
 describe('RunsView taking a metric column away', () => {
-  const TITER = {
-    code: 'titer',
-    display_name: 'Titer',
-    is_active: true,
-    default_unit_id: null,
-    measurement_category: 'offline_assay',
-  };
+  const TITER = metricFixture('titer', 'Titer', { measurement_category: 'offline_assay' });
 
   function stubStorage(initial: [string, string][] = []) {
     const store = new Map<string, string>(initial);
@@ -860,9 +854,7 @@ describe('RunsView taking a metric column away', () => {
     vi.mocked(metricsAPI.list).mockResolvedValue({
       metrics: [TITER],
       total: 1,
-      limit: 200,
-      offset: 0,
-    } as never);
+    });
   });
 
   it('unticks a column in the picker and drops it from the URL', async () => {
@@ -885,11 +877,8 @@ describe('RunsView taking a metric column away', () => {
   });
 
   it('searches the server for a column metric that is on no first page', async () => {
-    vi.mocked(metricsAPI.list).mockImplementation(
-      async (params) =>
-        (params?.search === 'tit'
-          ? { metrics: [TITER], total: 1 }
-          : { metrics: [], total: 201 }) as never
+    vi.mocked(metricsAPI.list).mockImplementation(async (params) =>
+      params?.search === 'tit' ? { metrics: [TITER], total: 1 } : { metrics: [], total: 201 }
     );
 
     renderWithProviders(<RunsView />);

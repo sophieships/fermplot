@@ -3,10 +3,11 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { curationActionFixture } from '@/lib/api/endpoints/__tests__/curation-fixtures';
+import type { CurationAction } from '@/lib/api/endpoints/curation';
 import { curationAPI } from '@/lib/api/endpoints/curation';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { APIError } from '@/lib/api/errors';
-import type { CurationAction } from '@/lib/validation/curation.schema';
 import { CurationPanel } from '../curation-panel';
 
 vi.mock('@/providers/auth-provider', () => ({
@@ -26,11 +27,13 @@ vi.mock(
       },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/curation')>
 );
+const getIngestion = vi.hoisted(() => vi.fn());
+
 vi.mock(
   '@/lib/api/endpoints/ingestions',
   () =>
     ({
-      ingestionsAPI: { get: vi.fn(), listForRun: vi.fn() },
+      ingestionsAPI: { get: getIngestion, listForRun: vi.fn() },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/ingestions')>
 );
 
@@ -48,18 +51,8 @@ function mountWithOpenReversal() {
     total: 1,
     limit: 50,
     offset: 0,
-    actions: [
-      {
-        id: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
-        action_type: 'remap_metric',
-        status: 'applied',
-        replay_outcomes: [],
-        actor: 'curator',
-        affected_count: 1,
-        created_at: '2026-05-10T00:00:00Z',
-      },
-    ],
-  } as never);
+    actions: [action('dddddddd-dddd-dddd-dddd-dddddddddddd', 'remap_metric', [])],
+  });
   vi.mocked(curationAPI.listRunCurationMetrics).mockResolvedValue({ metrics: [] });
   vi.mocked(ingestionsAPI.listForRun).mockResolvedValue({
     run_id: RUN_ID,
@@ -72,7 +65,7 @@ function mountWithOpenReversal() {
 
 it('resumes the reversal the server holds open after a remount', async () => {
   let finish: (job: unknown) => void = () => {};
-  vi.mocked(ingestionsAPI.get).mockReturnValue(new Promise((done) => (finish = done)) as never);
+  getIngestion.mockReturnValue(new Promise((done) => (finish = done)));
   const onRunDataChanged = mountWithOpenReversal();
 
   expect(await screen.findByRole('status')).toHaveTextContent('Reversal in progress.');
@@ -106,16 +99,17 @@ const orphaned: ReplayOutcome = {
   orphan_reason: 'target_missing',
 };
 
-function action(id: string, actionType: string, replayOutcomes: ReplayOutcome[]) {
-  return {
+function action(
+  id: string,
+  actionType: CurationAction['action_type'],
+  replayOutcomes: ReplayOutcome[]
+): CurationAction {
+  return curationActionFixture(RUN_ID, {
     id,
     action_type: actionType,
-    status: 'applied',
     replay_outcomes: replayOutcomes,
-    actor: 'curator',
-    affected_count: 1,
-    created_at: '2026-05-10T00:00:00Z',
-  };
+    reason: null,
+  });
 }
 
 it('marks an applied action that a reprocess orphaned on one of its sources and lets it be reversed', async () => {
@@ -128,7 +122,7 @@ it('marks an applied action that a reprocess orphaned on one of its sources and 
       action('dddddddd-dddd-dddd-dddd-dddddddddddd', 'mark_suspect', [replayed]),
       action('eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', 'edit_value', [replayed, orphaned]),
     ],
-  } as never);
+  });
   vi.mocked(curationAPI.listRunCurationMetrics).mockResolvedValue({ metrics: [] });
   vi.mocked(ingestionsAPI.listForRun).mockResolvedValue({ run_id: RUN_ID, jobs: [] });
   renderWithProviders(<CurationPanel runId={RUN_ID} onRunDataChanged={vi.fn()} />);
@@ -143,9 +137,38 @@ it('marks an applied action that a reprocess orphaned on one of its sources and 
   expect(within(orphanedRow).getByRole('button', { name: 'Reverse Edit value' })).toBeEnabled();
 });
 
+it('shows unfamiliar curation statuses and replay outcomes without offering reversal', async () => {
+  vi.mocked(curationAPI.listRunActions).mockResolvedValue({
+    run_id: RUN_ID,
+    total: 1,
+    limit: 50,
+    offset: 0,
+    actions: [
+      {
+        ...action('eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', 'mark_suspect', [
+          {
+            data_source_id: SOURCE_A,
+            outcome: 'deferred' as ReplayOutcome['outcome'],
+            orphan_reason: null,
+          },
+        ]),
+        status: 'needs_review' as CurationAction['status'],
+      },
+    ],
+  });
+  vi.mocked(curationAPI.listRunCurationMetrics).mockResolvedValue({ metrics: [] });
+  vi.mocked(ingestionsAPI.listForRun).mockResolvedValue({ run_id: RUN_ID, jobs: [] });
+  renderWithProviders(<CurationPanel runId={RUN_ID} onRunDataChanged={vi.fn()} />);
+
+  const row = await screen.findByRole('row', { name: /Mark suspect/ });
+  expect(within(row).getByText('Needs review')).toBeInTheDocument();
+  expect(within(row).getByText('Unknown replay outcome')).toBeInTheDocument();
+  expect(within(row).queryByRole('button', { name: /Reverse/ })).not.toBeInTheDocument();
+});
+
 it('stops reading reversal status after ten failed reads, keeps reversing locked, and retries on request', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
-  vi.mocked(ingestionsAPI.get).mockRejectedValue(new APIError(503, 'Unavailable'));
+  getIngestion.mockRejectedValue(new APIError(503, 'Unavailable'));
   mountWithOpenReversal();
   const reverse = await screen.findByRole('button', { name: 'Reverse Remap metric' });
   await act(async () => {
@@ -160,11 +183,11 @@ it('stops reading reversal status after ten failed reads, keeps reversing locked
   });
   expect(ingestionsAPI.get).toHaveBeenCalledTimes(10);
 
-  vi.mocked(ingestionsAPI.get).mockResolvedValue({
+  getIngestion.mockResolvedValue({
     id: JOB_ID,
     status: 'completed',
     result: { data_revision: '9' },
-  } as never);
+  });
   await userEvent
     .setup({ advanceTimers: vi.advanceTimersByTime })
     .click(screen.getByRole('button', { name: 'Retry status' }));

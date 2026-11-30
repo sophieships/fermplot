@@ -17,11 +17,11 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { useIngestionCommand } from '@/hooks/use-ingestion-command';
+import type { MetricMapping } from '@/lib/api/endpoints/metric-mappings';
 import { metricMappingsAPI } from '@/lib/api/endpoints/metric-mappings';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { humanizeCode } from '@/lib/status';
 import { formatUnitSymbol } from '@/lib/units';
-import type { MetricMapping } from '@/lib/validation/metric-mappings.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useMappingCommand } from '../hooks/use-mapping-command';
 import { permitsWorkspaceWrite } from '../lib/workspace-role';
@@ -40,12 +40,15 @@ function UnitCell({
   mapping: MetricMapping;
   children?: React.ReactNode;
 }): React.ReactElement {
-  const label = {
+  const labels: Record<string, string> = {
     resolved: 'Resolved',
     absent: 'No unit assigned',
     absent_default: 'Metric default',
     explicit_unresolved: 'Unknown unit',
-  }[mapping.unit_resolution];
+  };
+  const label = Object.hasOwn(labels, mapping.unit_resolution)
+    ? labels[mapping.unit_resolution]
+    : 'Unknown unit resolution';
   const unresolved = mapping.unit_resolution === 'explicit_unresolved';
   const unit = formatUnitSymbol(mapping.unit?.symbol);
 

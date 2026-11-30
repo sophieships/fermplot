@@ -1,4 +1,4 @@
-import type { QuantityKind } from '@/lib/validation/metrics.schema';
+import type { QuantityKind } from '@/lib/api/endpoints/metrics';
 
 export const QUANTITY_KIND_LABELS: Record<QuantityKind, string> = {
   concentration: 'Concentration',
@@ -7,6 +7,10 @@ export const QUANTITY_KIND_LABELS: Record<QuantityKind, string> = {
   volume: 'Volume',
   cumulative_volume_withdrawn: 'Cumulative volume withdrawn',
 };
+
+export function isQuantityKind(value: string | null): value is QuantityKind {
+  return value !== null && Object.hasOwn(QUANTITY_KIND_LABELS, value);
+}
 
 const SPECIES_KINDS: ReadonlySet<QuantityKind> = new Set([
   'concentration',

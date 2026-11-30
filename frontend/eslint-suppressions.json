@@ -34,16 +34,6 @@
       "count": 5
     }
   },
-  "src/lib/api/endpoints/capabilities.ts": {
-    "fermplot/no-handwritten-response-schema": {
-      "count": 1
-    }
-  },
-  "src/lib/api/endpoints/curation.ts": {
-    "fermplot/no-handwritten-response-schema": {
-      "count": 10
-    }
-  },
   "src/lib/api/endpoints/data-sources.ts": {
     "fermplot/no-handwritten-response-schema": {
       "count": 2
@@ -79,21 +69,6 @@
       "count": 5
     }
   },
-  "src/lib/api/endpoints/metric-mappings.ts": {
-    "fermplot/no-handwritten-response-schema": {
-      "count": 3
-    }
-  },
-  "src/lib/api/endpoints/metrics.ts": {
-    "fermplot/no-handwritten-response-schema": {
-      "count": 5
-    }
-  },
-  "src/lib/api/endpoints/organisms.ts": {
-    "fermplot/no-handwritten-response-schema": {
-      "count": 1
-    }
-  },
   "src/lib/api/endpoints/reports.ts": {
     "fermplot/no-handwritten-response-schema": {
       "count": 3
@@ -109,11 +84,6 @@
       "count": 1
     }
   },
-  "src/lib/api/endpoints/samples.ts": {
-    "fermplot/no-handwritten-response-schema": {
-      "count": 3
-    }
-  },
   "src/lib/api/endpoints/source-files.ts": {
     "fermplot/no-handwritten-response-schema": {
       "count": 11
@@ -124,19 +94,9 @@
       "count": 4
     }
   },
-  "src/lib/api/endpoints/species.ts": {
-    "fermplot/no-handwritten-response-schema": {
-      "count": 1
-    }
-  },
   "src/lib/api/endpoints/study-results.ts": {
     "fermplot/no-handwritten-response-schema": {
       "count": 3
-    }
-  },
-  "src/lib/api/endpoints/units.ts": {
-    "fermplot/no-handwritten-response-schema": {
-      "count": 1
     }
   },
   "src/lib/api/endpoints/upload.ts": {

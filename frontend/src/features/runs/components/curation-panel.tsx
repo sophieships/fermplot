@@ -35,20 +35,20 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import type {
+  CurationAction,
+  CurationMetric,
+  CurationMutationResponse,
+  StoredPoint,
+} from '@/lib/api/endpoints/curation';
 import { curationAPI } from '@/lib/api/endpoints/curation';
 import { countLabel } from '@/lib/count-label';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import { formatElapsedHours, formatMeasurement } from '@/lib/format-measurement';
 import { formatTimestamp } from '@/lib/format-timestamp';
-import { humanizeCode, processStatusMeta } from '@/lib/status';
+import { humanizeCode, processStatusMeta, QUALITY_META } from '@/lib/status';
 import type { DataRevision } from '@/lib/validation/common.schema';
-import type {
-  CurationAction,
-  CurationMetric,
-  CurationMutationResponse,
-  PointAddress,
-  StoredPoint,
-} from '@/lib/validation/curation.schema';
+import type { PointAddress } from '@/lib/validation/curation.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useCurationCommand } from '../hooks/use-curation-command';
 import { type CurationJobOutcome, useReversalJob } from '../hooks/use-curation-job';
@@ -95,7 +95,7 @@ function pointLabel(point: StoredPoint): string {
   return `${formatElapsedHours(point.time_hours)} · ${formatMeasurement(
     point.curated_value_numeric,
     point.unit
-  )} · ${point.curated_quality}`;
+  )} · ${Object.hasOwn(QUALITY_META, point.curated_quality) ? point.curated_quality : 'unknown quality'}`;
 }
 
 interface ReverseActionDialogProps {
@@ -603,6 +603,9 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
                     </TableCell>
                     <TableCell className="space-x-1">
                       <StatusMetaBadge meta={processStatusMeta(action.status)} />
+                      {action.replay_outcomes.some(
+                        ({ outcome }) => outcome !== 'replayed' && outcome !== 'orphaned'
+                      ) && <StatusMetaBadge meta={processStatusMeta('unknown_replay_outcome')} />}
                       {action.status === 'applied' &&
                         action.replay_outcomes.some(({ outcome }) => outcome === 'orphaned') && (
                           <StatusMetaBadge meta={processStatusMeta('orphaned')} />

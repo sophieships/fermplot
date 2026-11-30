@@ -16,9 +16,21 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import type { Species } from '@/lib/api/endpoints/species';
 import { getApiErrorMessage } from '@/lib/error-utils';
-import type { Species } from '@/lib/validation/species.schema';
 import { SPECIES_PAGE_SIZE, useSpecies } from '../hooks/use-species';
+
+function formulaKindLabel(kind: Species['formula_kind']): string | null {
+  switch (kind) {
+    case 'empirical':
+      return 'per C';
+    case 'molecular':
+    case null:
+      return null;
+    default:
+      return 'Unknown formula kind';
+  }
+}
 
 function SpeciesTable({ rows }: { rows: Species[] }): React.ReactElement {
   return (
@@ -34,25 +46,30 @@ function SpeciesTable({ rows }: { rows: Species[] }): React.ReactElement {
         </TableRow>
       </TableHeader>
       <TableBody>
-        {rows.map((row) => (
-          <TableRow key={row.code}>
-            <TableCell className="font-mono">{row.code}</TableCell>
-            <TableCell>{row.name}</TableCell>
-            <TableCell className="font-mono">
-              {row.formula ?? '—'}
-              {row.formula_kind === 'empirical' && (
-                <span className="ml-2 font-sans text-xs text-muted-foreground">per C</span>
-              )}
-            </TableCell>
-            <TableCell className="text-right tabular-nums">{row.charge}</TableCell>
-            <TableCell className="text-right tabular-nums">
-              {row.ash_fraction == null ? '—' : row.ash_fraction.toFixed(4)}
-            </TableCell>
-            <TableCell className="text-right tabular-nums">
-              {row.molar_mass == null ? '—' : row.molar_mass.toFixed(3)}
-            </TableCell>
-          </TableRow>
-        ))}
+        {rows.map((row) => {
+          const formulaLabel = formulaKindLabel(row.formula_kind);
+          return (
+            <TableRow key={row.code}>
+              <TableCell className="font-mono">{row.code}</TableCell>
+              <TableCell>{row.name}</TableCell>
+              <TableCell className="font-mono">
+                {row.formula ?? '—'}
+                {formulaLabel && (
+                  <span className="ml-2 font-sans text-xs text-muted-foreground">
+                    {formulaLabel}
+                  </span>
+                )}
+              </TableCell>
+              <TableCell className="text-right tabular-nums">{row.charge}</TableCell>
+              <TableCell className="text-right tabular-nums">
+                {row.ash_fraction == null ? '—' : row.ash_fraction.toFixed(4)}
+              </TableCell>
+              <TableCell className="text-right tabular-nums">
+                {row.molar_mass == null ? '—' : row.molar_mass.toFixed(3)}
+              </TableCell>
+            </TableRow>
+          );
+        })}
       </TableBody>
     </Table>
   );

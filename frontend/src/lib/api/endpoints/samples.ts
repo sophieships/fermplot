@@ -1,34 +1,25 @@
 import {
   type AssayResultCreateRequest,
   AssayResultCreateRequestSchema,
-  type AssayResultListResponse,
-  AssayResultListResponseSchema,
-  type AssayResultRead,
   type ParsedAssayResultCreateRequest,
   type ParsedSampleCreateRequest,
   type SampleCreateRequest,
   SampleCreateRequestSchema,
-  type SampleListResponse,
-  SampleListResponseSchema,
-  type SampleRead,
-  type SampleReceipt,
-  SampleReceiptSchema,
 } from '@/lib/validation/samples.schema';
-import { apiClient } from '../client';
 import { ValidationError } from '../errors';
-import type { RequestConfig } from '../types';
+import type { components } from '../generated/openapi';
+import { openapiRequest } from '../openapi-client';
 
 export type {
   AssayResultCreateRequest,
-  AssayResultRead,
   SampleCreateRequest,
-  SampleRead,
-  SampleReceipt,
 } from '@/lib/validation/samples.schema';
 
-function command(key: string): RequestConfig {
-  return { headers: { 'Idempotency-Key': key }, schema: SampleReceiptSchema };
-}
+type Schemas = components['schemas'];
+export type SampleRead = Schemas['SampleRead'];
+export type SampleReceipt = Schemas['RunCommandReceiptRead'];
+export type AssayResultRead = Schemas['AssayResultRead'];
+export type Censoring = NonNullable<AssayResultRead['censoring']>;
 
 interface SamplesListParams {
   limit?: number;
@@ -102,9 +93,8 @@ async function listAllPages<T extends { id: string }>(
 
 export const samplesAPI = {
   listRun: (runId: string, params?: SamplesListParams) =>
-    apiClient.get<SampleListResponse>(`/runs/${encodeURIComponent(runId)}/samples`, {
-      params: params as Record<string, string | number | boolean>,
-      schema: SampleListResponseSchema,
+    openapiRequest('get', '/api/runs/{run_id}/samples', {
+      params: { path: { run_id: runId }, query: params },
     }),
 
   listAllRun: (runId: string, params?: SamplesListParams) =>
@@ -131,19 +121,17 @@ export const samplesAPI = {
     } catch (error) {
       throw new ValidationError('Request validation failed', error);
     }
-    return apiClient.post<SampleReceipt>(
-      `/runs/${encodeURIComponent(runId)}/samples`,
+    return openapiRequest('post', '/api/runs/{run_id}/samples', {
       body,
-      command(key)
-    );
+      params: { path: { run_id: runId }, header: { 'Idempotency-Key': key } },
+    });
   },
 };
 
 export const assayResultsAPI = {
   listRun: (runId: string, params?: AssayResultsListParams) =>
-    apiClient.get<AssayResultListResponse>(`/runs/${encodeURIComponent(runId)}/assay-results`, {
-      params: params as Record<string, string | number | boolean>,
-      schema: AssayResultListResponseSchema,
+    openapiRequest('get', '/api/runs/{run_id}/assay-results', {
+      params: { path: { run_id: runId }, query: params },
     }),
 
   listAllRun: (runId: string, params?: AssayResultsListParams) =>
@@ -170,10 +158,9 @@ export const assayResultsAPI = {
     } catch (error) {
       throw new ValidationError('Request validation failed', error);
     }
-    return apiClient.post<SampleReceipt>(
-      `/samples/${encodeURIComponent(sampleId)}/assay-results`,
+    return openapiRequest('post', '/api/samples/{sample_id}/assay-results', {
       body,
-      command(key)
-    );
+      params: { path: { sample_id: sampleId }, header: { 'Idempotency-Key': key } },
+    });
   },
 };

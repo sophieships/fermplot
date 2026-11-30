@@ -1,8 +1,10 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { metricFixture, unitFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
+import { metricMapping as mapping } from '@/lib/api/endpoints/__tests__/curation-fixtures';
 import { MappingReviewPanel } from '../components/mapping-review-panel';
-import { metricMapping as mapping, renderWithProviders as render } from './test-utils';
+import { renderWithProviders as render } from './test-utils';
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
@@ -48,24 +50,16 @@ vi.mock(
 );
 
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { metricMappingsAPI } from '@/lib/api/endpoints/metric-mappings';
+import { type MetricMapping, metricMappingsAPI } from '@/lib/api/endpoints/metric-mappings';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { unitsAPI } from '@/lib/api/endpoints/units';
 
 const GRAMS_PER_LITRE = '22222222-2222-2222-2222-222222222222';
 
 function metric(code: string, displayName: string) {
-  return {
-    id: `id-${code}`,
-    code,
-    display_name: displayName,
-    measurement_category: null,
+  return metricFixture(code, displayName, {
     default_unit_id: code === 'glucose' ? GRAMS_PER_LITRE : null,
-    is_timeseries: true,
-    is_active: true,
-    is_reviewed: true,
-    updated_at: '2026-08-01T00:00:00Z',
-  };
+  });
 }
 
 const plateReader = {
@@ -82,9 +76,9 @@ const glucose = {
   resolution_method: 'profile',
   confidence: 100,
   source_profile: plateReader,
-};
+} satisfies MetricMapping;
 
-const setpoint = {
+const setpoint: MetricMapping = {
   ...mapping,
   id: 'bbbbbbbb-bbbb-bbbb-bbbb-000000000002',
   original_column: 'Temp SP',
@@ -95,8 +89,8 @@ const setpoint = {
   source_profile: plateReader,
 };
 
-function listing(...mappings: object[]) {
-  return { mappings, total: mappings.length, limit: 100, offset: 0, has_more: false } as never;
+function listing(...mappings: MetricMapping[]) {
+  return { mappings, total: mappings.length, limit: 100, offset: 0, has_more: false };
 }
 
 function row(column: string): HTMLElement {
@@ -116,23 +110,23 @@ describe('MappingReviewPanel profile-bound mappings', () => {
     vi.mocked(metricsAPI.list).mockResolvedValue({
       metrics: [metric('glucose', 'Glucose'), metric('ethanol', 'Ethanol')],
       total: 2,
-    } as never);
-    vi.mocked(metricsAPI.get).mockImplementation(async (code) => metric(code, code) as never);
+    });
+    vi.mocked(metricsAPI.get).mockImplementation(async (code) => metric(code, code));
     vi.mocked(unitsAPI.list).mockResolvedValue([
-      {
+      unitFixture({
         id: GRAMS_PER_LITRE,
         symbol: 'g/L',
         name: 'grams per liter',
         unit_type: 'concentration',
         base_unit_id: null,
-      },
-      {
+      }),
+      unitFixture({
         id: '33333333-3333-3333-3333-333333333333',
         symbol: 'mg/L',
         name: 'milligrams per liter',
         unit_type: 'concentration',
         base_unit_id: GRAMS_PER_LITRE,
-      },
+      }),
     ]);
   });
 
@@ -194,7 +188,7 @@ describe('MappingReviewPanel profile-bound mappings', () => {
       current_metric: { ...glucose.current_metric, code: 'ethanol', display_name: 'Ethanol' },
       resolution_method: 'manual',
       source_profile: null,
-    } as never);
+    });
 
     render(<MappingReviewPanel runId={mapping.run_id} />);
 

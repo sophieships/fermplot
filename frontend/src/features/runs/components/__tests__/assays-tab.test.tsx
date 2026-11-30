@@ -3,7 +3,9 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement, ReactNode } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { makeAssay, makeSample } from '@/__tests__/fixtures/run';
 import { createTestQueryClient } from '@/__tests__/query-client';
+import { metricFixture, unitFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import { AssaysTab } from '../assays-tab';
 
 const session = vi.hoisted(() => ({ role: 'technician' }));
@@ -31,13 +33,13 @@ vi.mock(
     ({
       unitsAPI: {
         list: vi.fn(async () => [
-          {
+          unitFixture({
             id: GRAMS_PER_LITRE_ID,
             symbol: 'g/L',
             name: 'Grams per litre',
             unit_type: 'concentration',
             base_unit_id: null,
-          },
+          }),
         ]),
       },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/units')>
@@ -55,58 +57,46 @@ vi.mock(
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { commandReceipt } from '@/__tests__/command-receipt';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
-import { assayResultsAPI, samplesAPI } from '@/lib/api/endpoints/samples';
+import { type AssayResultRead, assayResultsAPI, samplesAPI } from '@/lib/api/endpoints/samples';
 
 const RUN_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 
 const samples = [
-  {
-    id: 's1',
-    run_id: RUN_ID,
-    sample_code: 'S-001',
-    sample_time_hours: 2,
-    time_source: 'manual',
-    created_at: '2026-06-01T00:00:00Z',
-    updated_at: '2026-06-01T00:00:00Z',
-  },
-  {
-    id: 's2',
-    run_id: RUN_ID,
-    sample_code: 'S-002',
-    sample_time_hours: 24,
-    time_source: 'manual',
-    created_at: '2026-06-01T00:00:00Z',
-    updated_at: '2026-06-01T00:00:00Z',
-  },
+  makeSample({ id: 's1', run_id: RUN_ID, sample_time_hours: 2 }),
+  makeSample({ id: 's2', run_id: RUN_ID, sample_code: 'S-002', sample_time_hours: 24 }),
 ];
 
+function resultFixture(overrides: Partial<ReturnType<typeof makeAssay>>) {
+  return makeAssay({
+    acquisition_id: null,
+    observation_origin: null,
+    descriptor: null,
+    canonical_status: 'canonical_unit_missing',
+    canonical_value_numeric: null,
+    value_numeric: null,
+    unit_symbol: 'g/L',
+    run_id: RUN_ID,
+    ...overrides,
+  });
+}
+
 const results = [
-  {
+  resultFixture({
     id: 'r1',
     sample_id: 's2',
-    run_id: RUN_ID,
     measurement_type_id: 'm1',
     metric_code: 'glucose',
     metric_display_name: 'Glucose',
     value_numeric: 4.2,
-    unit_symbol: 'g/L',
-    quality: 'good',
-    created_at: '2026-06-01T00:00:00Z',
-    updated_at: '2026-06-01T00:00:00Z',
-  },
-  {
+  }),
+  resultFixture({
     id: 'r2',
     sample_id: 's1',
-    run_id: RUN_ID,
     measurement_type_id: 'm2',
     metric_code: 'lactate',
     metric_display_name: 'Lactate',
     value_numeric: 1.1,
-    unit_symbol: 'g/L',
-    quality: 'good',
-    created_at: '2026-06-01T00:00:00Z',
-    updated_at: '2026-06-01T00:00:00Z',
-  },
+  }),
 ];
 
 function renderTab(ui: ReactElement, client: QueryClient = createTestQueryClient()) {
@@ -159,17 +149,17 @@ describe('AssaysTab', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     session.role = 'technician';
-    vi.mocked(metricsAPI.list).mockResolvedValue({ metrics: [], total: 0 } as never);
+    vi.mocked(metricsAPI.list).mockResolvedValue({ metrics: [], total: 0 });
     vi.mocked(samplesAPI.listAllRun).mockResolvedValue({
       items: samples,
       total: 2,
       truncated: false,
-    } as never);
+    });
     vi.mocked(assayResultsAPI.listAllRun).mockResolvedValue({
       items: results,
       total: 2,
       truncated: false,
-    } as never);
+    });
   });
 
   it('lists assay results joined with sample time, including non-overlapping analytes', async () => {
@@ -188,11 +178,29 @@ describe('AssaysTab', () => {
       items: [{ ...results[0], created_at: '2025-02-19T20:00:00Z' }],
       total: 1,
       truncated: false,
-    } as never);
+    });
 
     renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
 
     expect(await screen.findByText('19 Feb 2025, 15:00 GMT-5')).toBeInTheDocument();
+  });
+
+  it('shows neutral placeholders for unfamiliar assay flags', async () => {
+    vi.mocked(assayResultsAPI.listAllRun).mockResolvedValue({
+      items: [
+        {
+          ...results[0],
+          quality: 'provisional' as AssayResultRead['quality'],
+          censoring: 'interval' as AssayResultRead['censoring'],
+        },
+      ],
+      total: 1,
+      truncated: false,
+    });
+    renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
+
+    expect(await screen.findByText('Unknown quality')).toBeInTheDocument();
+    expect(screen.queryByText('4.2')).not.toBeInTheDocument();
   });
 
   it('re-sorts rows when a sortable header is clicked', async () => {
@@ -223,27 +231,23 @@ describe('AssaysTab', () => {
       items: [],
       total: 0,
       truncated: false,
-    } as never);
+    });
     vi.mocked(assayResultsAPI.listAllRun).mockResolvedValue({
       items: [
-        {
+        resultFixture({
           id: 'r3',
           sample_id: 'missing',
-          run_id: RUN_ID,
           measurement_type_id: 'm3',
           metric_code: 'obs',
           metric_display_name: 'Observation',
           value_numeric: null,
           value_text: 'clear',
           unit_symbol: null,
-          quality: 'good',
-          created_at: '2026-06-01T00:00:00Z',
-          updated_at: '2026-06-01T00:00:00Z',
-        },
+        }),
       ],
       total: 1,
       truncated: false,
-    } as never);
+    });
 
     renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
 
@@ -254,22 +258,20 @@ describe('AssaysTab', () => {
 
   it('renders each quality flag as a glyph and a label, never the raw enum', async () => {
     vi.mocked(assayResultsAPI.listAllRun).mockResolvedValue({
-      items: (['good', 'suspect', 'bad'] as const).map((quality, index) => ({
-        id: `q${index}`,
-        sample_id: 's1',
-        run_id: RUN_ID,
-        measurement_type_id: `m${index}`,
-        metric_code: `metric-${quality}`,
-        metric_display_name: `Metric ${index}`,
-        value_numeric: index,
-        unit_symbol: 'g/L',
-        quality,
-        created_at: '2026-06-01T00:00:00Z',
-        updated_at: '2026-06-01T00:00:00Z',
-      })),
+      items: (['good', 'suspect', 'bad'] as const).map((quality, index) =>
+        resultFixture({
+          id: `q${index}`,
+          sample_id: 's1',
+          measurement_type_id: `m${index}`,
+          metric_code: `metric-${quality}`,
+          metric_display_name: `Metric ${index}`,
+          value_numeric: index,
+          quality,
+        })
+      ),
       total: 3,
       truncated: false,
-    } as never);
+    });
 
     renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
 
@@ -325,7 +327,7 @@ describe('AssaysTab', () => {
       ],
       total: 1,
       truncated: false,
-    } as never);
+    });
 
     renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
 
@@ -353,7 +355,7 @@ describe('AssaysTab', () => {
       ],
       total: 2,
       truncated: false,
-    } as never);
+    });
 
     renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
 
@@ -381,7 +383,7 @@ describe('AssaysTab', () => {
       items: [],
       total: 0,
       truncated: false,
-    } as never);
+    });
 
     renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
 
@@ -389,26 +391,20 @@ describe('AssaysTab', () => {
   });
 
   it('withholds manual entry until samples for the current run are loaded', async () => {
-    let resolveSamples: (value: unknown) => void = () => undefined;
-    let resolveResults: (value: unknown) => void = () => undefined;
-    vi.mocked(samplesAPI.listAllRun).mockReturnValueOnce(
-      new Promise((resolve) => {
-        resolveSamples = resolve;
-      }) as never
-    );
-    vi.mocked(assayResultsAPI.listAllRun).mockReturnValueOnce(
-      new Promise((resolve) => {
-        resolveResults = resolve;
-      }) as never
-    );
+    const pendingSamples =
+      Promise.withResolvers<Awaited<ReturnType<typeof samplesAPI.listAllRun>>>();
+    const pendingResults =
+      Promise.withResolvers<Awaited<ReturnType<typeof assayResultsAPI.listAllRun>>>();
+    vi.mocked(samplesAPI.listAllRun).mockReturnValueOnce(pendingSamples.promise);
+    vi.mocked(assayResultsAPI.listAllRun).mockReturnValueOnce(pendingResults.promise);
 
     renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
 
     expect(screen.queryByRole('button', { name: 'Save assay result' })).not.toBeInTheDocument();
 
     await act(async () => {
-      resolveSamples({ items: samples, total: 2, truncated: false });
-      resolveResults({ items: results, total: 2, truncated: false });
+      pendingSamples.resolve({ items: samples, total: 2, truncated: false });
+      pendingResults.resolve({ items: results, total: 2, truncated: false });
     });
 
     await openEntryForm();
@@ -425,7 +421,7 @@ describe('AssaysTab', () => {
       items: manyResults,
       total: 101,
       truncated: false,
-    } as never);
+    });
 
     renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
 
@@ -448,12 +444,12 @@ describe('AssaysTab', () => {
       items: samples,
       total: 5200,
       truncated: true,
-    } as never);
+    });
     vi.mocked(assayResultsAPI.listAllRun).mockResolvedValue({
       items: results,
       total: 5100,
       truncated: true,
-    } as never);
+    });
 
     renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
 
@@ -463,37 +459,32 @@ describe('AssaysTab', () => {
   });
 
   it('ignores a superseded load after the run changes', async () => {
-    let resolveOldSamples: (value: unknown) => void = () => undefined;
-    let resolveOldResults: (value: unknown) => void = () => undefined;
-    const oldSamples = new Promise((resolve) => {
-      resolveOldSamples = resolve;
-    });
-    const oldResults = new Promise((resolve) => {
-      resolveOldResults = resolve;
-    });
+    const oldSamples = Promise.withResolvers<Awaited<ReturnType<typeof samplesAPI.listAllRun>>>();
+    const oldResults =
+      Promise.withResolvers<Awaited<ReturnType<typeof assayResultsAPI.listAllRun>>>();
     vi.mocked(samplesAPI.listAllRun)
-      .mockReturnValueOnce(oldSamples as never)
-      .mockResolvedValueOnce({ items: samples, total: 2, truncated: false } as never);
+      .mockReturnValueOnce(oldSamples.promise)
+      .mockResolvedValueOnce({ items: samples, total: 2, truncated: false });
     vi.mocked(assayResultsAPI.listAllRun)
-      .mockReturnValueOnce(oldResults as never)
-      .mockResolvedValueOnce({ items: results, total: 2, truncated: false } as never);
+      .mockReturnValueOnce(oldResults.promise)
+      .mockResolvedValueOnce({ items: results, total: 2, truncated: false });
     const { rerender } = renderTab(<AssaysTab runId="old-run" onAssaysChanged={vi.fn()} />);
 
     rerender(<AssaysTab runId="new-run" onAssaysChanged={vi.fn()} />);
     await waitFor(() => expect(screen.getByText('Glucose')).toBeInTheDocument());
 
     await act(async () => {
-      resolveOldSamples({
+      oldSamples.resolve({
         items: [{ ...samples[0], sample_code: 'STALE-SAMPLE' }],
         total: 1,
         truncated: false,
       });
-      resolveOldResults({
+      oldResults.resolve({
         items: [{ ...results[0], metric_display_name: 'Stale analyte' }],
         total: 1,
         truncated: false,
       });
-      await Promise.all([oldSamples, oldResults]);
+      await Promise.all([oldSamples.promise, oldResults.promise]);
     });
 
     expect(screen.queryByText('Stale analyte')).not.toBeInTheDocument();
@@ -512,28 +503,26 @@ describe('AssaysTab', () => {
       items: [...samples, laterSample],
       total: 501,
       truncated: false,
-    } as never);
+    });
     vi.mocked(assayResultsAPI.listAllRun).mockResolvedValue({
       items: [...results, laterResult],
       total: 501,
       truncated: false,
-    } as never);
+    });
     vi.mocked(metricsAPI.list).mockResolvedValue({
       total: 1,
       metrics: [
-        {
+        metricFixture('glucose', 'Glucose', {
           id: 'm1',
-          code: 'glucose',
-          display_name: 'Glucose',
           measurement_category: 'offline_assay',
           default_unit_id: GRAMS_PER_LITRE_ID,
           is_timeseries: false,
           is_active: true,
           is_reviewed: true,
           updated_at: '2026-06-01T00:00:00Z',
-        },
+        }),
       ],
-    } as never);
+    });
     vi.mocked(assayResultsAPI.create).mockResolvedValue(
       commandReceipt('assay_result.create', 'assay_result', 'new-result', '3')
     );
@@ -561,19 +550,17 @@ describe('AssaysTab', () => {
     vi.mocked(metricsAPI.list).mockResolvedValue({
       total: 1,
       metrics: [
-        {
+        metricFixture('glucose', 'Glucose', {
           id: 'm1',
-          code: 'glucose',
-          display_name: 'Glucose',
           measurement_category: 'offline_assay',
           default_unit_id: GRAMS_PER_LITRE_ID,
           is_timeseries: false,
           is_active: true,
           is_reviewed: true,
           updated_at: '2026-06-01T00:00:00Z',
-        },
+        }),
       ],
-    } as never);
+    });
     vi.mocked(samplesAPI.create).mockResolvedValue(
       commandReceipt('sample.create', 'sample', 's-new', '10')
     );
@@ -584,12 +571,12 @@ describe('AssaysTab', () => {
       items: samples,
       total: 2,
       truncated: false,
-    } as never);
+    });
     vi.mocked(assayResultsAPI.listAllRun).mockResolvedValueOnce({
       items: results,
       total: 2,
       truncated: false,
-    } as never);
+    });
     vi.mocked(samplesAPI.listAllRun).mockResolvedValue({
       items: [
         ...samples,
@@ -597,12 +584,12 @@ describe('AssaysTab', () => {
       ],
       total: 3,
       truncated: false,
-    } as never);
+    });
     vi.mocked(assayResultsAPI.listAllRun).mockResolvedValue({
       items: [...results, { ...results[0], id: 'r-new', sample_id: 's-new', value_numeric: 3.3 }],
       total: 3,
       truncated: false,
-    } as never);
+    });
     const onAssaysChanged = vi.fn();
     const client = createTestQueryClient();
     const countKey = ['run-assay-count', 'person:workspace', RUN_ID];
@@ -645,7 +632,7 @@ describe('AssaysTab', () => {
       items: [],
       total: 0,
       truncated: false,
-    } as never);
+    });
 
     renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
 
@@ -662,7 +649,7 @@ describe('AssaysTab', () => {
       items: results.slice(0, count),
       total: count,
       truncated: false,
-    } as never);
+    });
 
     renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
 
@@ -711,7 +698,7 @@ describe('AssaysTab', () => {
         items: [{ ...results[0], method: 'HPLC', dilution_factor: 20 }],
         total: 1,
         truncated: false,
-      } as never);
+      });
 
       renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
 
@@ -735,7 +722,7 @@ describe('AssaysTab', () => {
         items: [{ ...results[0], value_numeric: 10.04, censoring: 'left' }],
         total: 1,
         truncated: false,
-      } as never);
+      });
 
       renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
 
