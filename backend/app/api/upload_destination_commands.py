@@ -261,9 +261,7 @@ def queue_destination_upload(
             actor,
             command,
             handler=handler,
-            check_visibility=lambda: check_destination_visibility(
-                db, workspace_id, destination
-            ),
+            check_visibility=lambda: check_destination_visibility(db, workspace_id, destination),
             minimum_role="technician",
             capability="planning",
         )

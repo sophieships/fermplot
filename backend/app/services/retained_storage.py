@@ -19,10 +19,10 @@ from sqlalchemy import Connection, Engine, exists, literal, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.core.clock import clock_time, transaction_time
-from app.core.digests import sha256_hex
 from app.core.authorization import active_workspace, assert_live_workspace_authority
 from app.core.capabilities import configured_capabilities, require_capability_enabled
+from app.core.clock import clock_time, transaction_time
+from app.core.digests import sha256_hex
 from app.db.transaction_budget import transaction_budget
 from app.models.domain import (
     DataSource,
@@ -761,9 +761,7 @@ def reconcile_upload_reservations(
                 ScientificStorageReservation.purpose == "upload",
                 ScientificStorageReservation.state == "active",
                 ScientificStorageReservation.created_at < transaction_time() - older_than,
-                ~exists().where(
-                    StagedSourceFile.reservation_id == ScientificStorageReservation.id
-                ),
+                ~exists().where(StagedSourceFile.reservation_id == ScientificStorageReservation.id),
             )
             .order_by(ScientificStorageReservation.created_at)
             .limit(UPLOAD_RECONCILE_BATCH)
@@ -785,7 +783,9 @@ def reconcile_upload_reservations(
                 else:
                     if leftovers:
                         remove_row_less_leftovers(
-                            bind, leftovers, storage_root,
+                            bind,
+                            leftovers,
+                            storage_root,
                             lambda db, request_id=reservation.request_id, leftovers=leftovers: (
                                 _refuse_owned_leftovers(db, request_id, leftovers, storage_root)
                             ),

@@ -27,6 +27,7 @@ from app.schemas.auth import Principal, WorkspaceAccess
 from tests.artifact_fixtures import (
     build_study,
 )
+from tests.database_synchronization import wait_for_blocked_session
 from tests.mcp_fixtures import (
     APP_ORIGIN_URL,
     adapter_over,
@@ -38,8 +39,6 @@ from tests.mcp_fixtures import (
     settings_for,
     sign_in,
 )
-
-from tests.database_synchronization import wait_for_blocked_session
 
 pytestmark = pytest.mark.integration
 

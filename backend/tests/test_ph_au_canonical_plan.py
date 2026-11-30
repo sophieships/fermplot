@@ -76,9 +76,19 @@ def _catalogue() -> dict[str, tuple[UUID | None, int]]:
 
 def _start(monkeypatch, *plans: Path) -> None:
     for plan in plans:
-        monkeypatch.setattr(sys, "argv", [
-            "adopt_canonical_units", "--plan", str(plan), "--actor", "Dev", "--apply", "--fill",
-        ])
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            [
+                "adopt_canonical_units",
+                "--plan",
+                str(plan),
+                "--actor",
+                "Dev",
+                "--apply",
+                "--fill",
+            ],
+        )
         main()
 
 
@@ -105,14 +115,19 @@ def test_filling_keeps_a_unit_set_before_the_plans_and_makes_the_replacements_th
 ):
     with SessionLocal() as db:
         seed_metrics(db)
-    _adopt(CanonicalUnitPlan(
-        workspace_scope="all", units={"airflow_lpm": "L/min", "od_600": "1", "ph": "1"}
-    ))
+    _adopt(
+        CanonicalUnitPlan(
+            workspace_scope="all", units={"airflow_lpm": "L/min", "od_600": "1", "ph": "1"}
+        )
+    )
 
     _start(monkeypatch, PREVIOUS_PLAN, PLAN)
 
     assert _defaults("airflow_lpm", "glucose", "od_600", "ph") == {
-        "airflow_lpm": "L/min", "glucose": "g/L", "od_600": "AU", "ph": "pH",
+        "airflow_lpm": "L/min",
+        "glucose": "g/L",
+        "od_600": "AU",
+        "ph": "pH",
     }
 
 
@@ -147,8 +162,9 @@ def test_the_plan_replaces_a_unit_1_it_names_and_refuses_any_other_unit(requires
         _adopt(_file(PLAN))
     assert _defaults("ph", "od_600") == {"od_600": "%", "ph": "1"}
 
-    _adopt(CanonicalUnitPlan(workspace_scope="all", units={"od_600": "1"},
-                             replaces={"od_600": "%"}))
+    _adopt(
+        CanonicalUnitPlan(workspace_scope="all", units={"od_600": "1"}, replaces={"od_600": "%"})
+    )
     report = _adopt(_file(PLAN))
 
     changes = {change["code"]: change for change in report["catalog_changes"]}
@@ -179,11 +195,16 @@ def test_a_pilot_plan_adopting_ph_and_au_registers_and_activates_on_the_bootstra
             )["catalogue_digest"],
             reviewer="Bootstrap plan fixture",
             reviewed_at=datetime.now(timezone.utc),
-            metrics=[{
-                "metric_id": metric.id, "canonical_unit_id": metric.default_unit_id,
-                "absent_unit": rules[metric.code], "source_unit_ids": [metric.default_unit_id],
-                "rationale": f"{metric.code}: synthetic bootstrap approval",
-            } for metric in approved],
+            metrics=[
+                {
+                    "metric_id": metric.id,
+                    "canonical_unit_id": metric.default_unit_id,
+                    "absent_unit": rules[metric.code],
+                    "source_unit_ids": [metric.default_unit_id],
+                    "rationale": f"{metric.code}: synthetic bootstrap approval",
+                }
+                for metric in approved
+            ],
         )
         registration, report = register_pilot_plan(
             db, plan=plan, operator="bootstrap plan test", activate=True
@@ -192,6 +213,9 @@ def test_a_pilot_plan_adopting_ph_and_au_registers_and_activates_on_the_bootstra
         assert report["ready"], report["issues"]
         assert active_plan(db).registration.id == registration.id
         adopted = unit_evidence_fingerprints(db).adopt_canonical
-        symbols = {metric.code: db.get(Unit, metric.default_unit_id).symbol
-                   for metric in approved if str(metric.id) in adopted}
+        symbols = {
+            metric.code: db.get(Unit, metric.default_unit_id).symbol
+            for metric in approved
+            if str(metric.id) in adopted
+        }
     assert symbols == {"od_600": "AU", "ph": "pH"}

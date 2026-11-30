@@ -144,12 +144,15 @@ def test_an_ingredient_that_takes_up_a_proton_gives_more_than_its_own_mass():
     assert fraction == pytest.approx(18.039 / 17.031, abs=EXACT)
 
 
-@pytest.mark.parametrize(("ingredient", "species", "moles", "reason"), [
-    ("(NH4)2SO4", "NH4", 3, "which holds 2"),
-    ("C6H12O6·H2O", "C6H12O6", 2, "which holds 6"),
-    ("C6H12O6", "C6H12O6", 0, "above zero"),
-    ("C6H12O6", "C6H12O6", -1, "above zero"),
-])
+@pytest.mark.parametrize(
+    ("ingredient", "species", "moles", "reason"),
+    [
+        ("(NH4)2SO4", "NH4", 3, "which holds 2"),
+        ("C6H12O6·H2O", "C6H12O6", 2, "which holds 6"),
+        ("C6H12O6", "C6H12O6", 0, "above zero"),
+        ("C6H12O6", "C6H12O6", -1, "above zero"),
+    ],
+)
 def test_an_ingredient_gives_a_positive_amount_within_the_elements_it_holds(
     ingredient, species, moles, reason
 ):
@@ -185,12 +188,15 @@ def test_a_certificate_with_nitrogen_only_leaves_carbon_not_available():
     assert element_moles_per_gram(peptone, "C") is None
 
 
-@pytest.mark.parametrize(("fractions", "reason"), [
-    ({"N": 1.2}, "N fraction.*outside"),
-    ({"N": -0.1}, "N fraction.*outside"),
-    ({"C": 0.6, "N": 0.5}, "fractions sum"),
-    ({"Xx": 0.1}, "Xx.*not an element"),
-])
+@pytest.mark.parametrize(
+    ("fractions", "reason"),
+    [
+        ({"N": 1.2}, "N fraction.*outside"),
+        ({"N": -0.1}, "N fraction.*outside"),
+        ({"C": 0.6, "N": 0.5}, "fractions sum"),
+        ({"Xx": 0.1}, "Xx.*not an element"),
+    ],
+)
 def test_element_fractions_outside_one_gram_per_gram_are_refused(fractions, reason):
     with pytest.raises(ValueError, match=reason):
         ElementFractions(fractions)
@@ -313,15 +319,19 @@ def test_a_formula_the_module_cannot_read_names_the_token_and_where_it_is(
     assert str(caught.value.context["reason"]) in str(caught.value)
 
 
-@pytest.mark.parametrize(("kind", "ash_fraction", "reason"), [
-    (MOLECULAR, 0.05, "empirical formula"),
-    (EMPIRICAL, 1.0, "ash fraction.*outside"),
-    (EMPIRICAL, -0.01, "ash fraction.*outside"),
-])
+@pytest.mark.parametrize(
+    ("kind", "ash_fraction", "reason"),
+    [
+        (MOLECULAR, 0.05, "empirical formula"),
+        (EMPIRICAL, 1.0, "ash fraction.*outside"),
+        (EMPIRICAL, -0.01, "ash fraction.*outside"),
+    ],
+)
 def test_an_ash_fraction_is_a_share_of_dry_mass_on_an_empirical_formula(kind, ash_fraction, reason):
     with pytest.raises(ValueError, match=reason):
-        read_formula("CH1.8O0.5N0.2" if kind is EMPIRICAL else "C6H12O6", kind,
-                     ash_fraction=ash_fraction)
+        read_formula(
+            "CH1.8O0.5N0.2" if kind is EMPIRICAL else "C6H12O6", kind, ash_fraction=ash_fraction
+        )
 
 
 def test_an_element_query_names_an_element():

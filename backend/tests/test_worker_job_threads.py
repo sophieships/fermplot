@@ -52,7 +52,9 @@ def test_a_job_past_its_wall_deadline_fails_deadline_exceeded(responses, tmp_pat
     client, engine, _, catalogue = responses
     _queued_jobs(client, engine, catalogue, runs=1)
     loop = response_job_loop(
-        engine, tmp_path, computing_job(engine, Event()),
+        engine,
+        tmp_path,
+        computing_job(engine, Event()),
         kind=response_kind(sql_deadline_seconds=1, wall_deadline_seconds=2),
         exit_process=lambda _code: None,
     )
@@ -91,7 +93,9 @@ def test_cancelling_a_job_during_computation_ends_it_cancelled(responses, tmp_pa
     _queued_jobs(client, engine, catalogue, runs=1)
     started = Event()
     loop = response_job_loop(
-        engine, tmp_path, computing_job(engine, started),
+        engine,
+        tmp_path,
+        computing_job(engine, started),
         kind=response_kind(heartbeat_seconds=0.2),
     )
     running = started_thread(loop.run_once)

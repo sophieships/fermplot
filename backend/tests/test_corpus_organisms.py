@@ -60,10 +60,18 @@ def test_a_loaded_run_names_its_organism_and_strain_and_not_in_metadata(
 @pytest.mark.parametrize(
     ("organism", "deactivate", "code", "context"),
     [
-        ("E. coli Nissle 1917", None, "corpus_organism_unknown",
-         {"organism": "E. coli Nissle 1917"}),
-        ("Bacillus subtilis", "bacillus_subtilis", "corpus_organism_unavailable",
-         {"organism_code": "bacillus_subtilis"}),
+        (
+            "E. coli Nissle 1917",
+            None,
+            "corpus_organism_unknown",
+            {"organism": "E. coli Nissle 1917"},
+        ),
+        (
+            "Bacillus subtilis",
+            "bacillus_subtilis",
+            "corpus_organism_unavailable",
+            {"organism_code": "bacillus_subtilis"},
+        ),
     ],
     ids=["unknown", "inactive"],
 )

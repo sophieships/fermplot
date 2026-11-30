@@ -125,9 +125,7 @@ def list_species(
     if name is not None:
         query = query.where(name_matches(name))
     total = db.scalar(select(func.count()).select_from(query.subquery()))
-    rows = db.scalars(
-        query.order_by(Species.name, Species.code).offset(offset).limit(limit)
-    ).all()
+    rows = db.scalars(query.order_by(Species.name, Species.code).offset(offset).limit(limit)).all()
     return SpeciesListResponse(
         species=_read(db, rows), total=total or 0, limit=limit, offset=offset
     )

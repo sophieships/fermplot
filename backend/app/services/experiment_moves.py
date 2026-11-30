@@ -7,11 +7,11 @@ from fastapi import HTTPException
 from sqlalchemy import func, or_, tuple_
 from sqlalchemy.orm import Session
 
-from app.core.clock import database_now
 from app.core.authorization import workspace_not_found
-from app.kernel.wire import versioned_etag
+from app.core.clock import database_now
 from app.core.run_status import ARCHIVED_RUN_STATUS, RunStatus
 from app.core.study_limits import PLANNING_LIMITS
+from app.kernel.wire import versioned_etag
 from app.models.domain import (
     Experiment,
     ExperimentDesignUnit,
@@ -43,20 +43,27 @@ def _parent_ids(body: dict) -> set[str]:
 def check_move_visibility(db: Session, workspace_id: UUID, body: dict) -> None:
     """Scope every supplied parent, execution and explicit destination before replay."""
     parent_ids = _parent_ids(body) | set(body.get("expected_revisions") or {})
-    visible = db.query(func.count(Experiment.id)).filter(
-        Experiment.workspace_id == workspace_id, Experiment.id.in_(parent_ids)
-    ).scalar()
+    visible = (
+        db.query(func.count(Experiment.id))
+        .filter(Experiment.workspace_id == workspace_id, Experiment.id.in_(parent_ids))
+        .scalar()
+    )
     if visible != len(parent_ids):
         raise workspace_not_found()
     _visible_runs(db, workspace_id, {item["run_id"] for item in body["moves"]})
     destinations = {
         (item["unit_id"], item["experiment_id"])
-        for item in body["moves"] if item.get("unit_id") is not None
+        for item in body["moves"]
+        if item.get("unit_id") is not None
     }
-    count = db.query(func.count(ExperimentDesignUnit.id)).filter(
-        ExperimentDesignUnit.workspace_id == workspace_id,
-        tuple_(ExperimentDesignUnit.id, ExperimentDesignUnit.experiment_id).in_(destinations),
-    ).scalar()
+    count = (
+        db.query(func.count(ExperimentDesignUnit.id))
+        .filter(
+            ExperimentDesignUnit.workspace_id == workspace_id,
+            tuple_(ExperimentDesignUnit.id, ExperimentDesignUnit.experiment_id).in_(destinations),
+        )
+        .scalar()
+    )
     if count != len(destinations):
         raise workspace_not_found()
 
@@ -69,23 +76,34 @@ def _lock_parents(db: Session, context: CommandContext) -> dict[str, Experiment]
     parent_ids = _parent_ids(body)
     if set(expected) != parent_ids:
         _batch_error("/expected_revisions", "expected_parent_set_mismatch")
-    parents = db.query(Experiment).filter(
-        Experiment.workspace_id == context.workspace_id, Experiment.id.in_(parent_ids)
-    ).order_by(Experiment.id).populate_existing().with_for_update().all()
+    parents = (
+        db.query(Experiment)
+        .filter(Experiment.workspace_id == context.workspace_id, Experiment.id.in_(parent_ids))
+        .order_by(Experiment.id)
+        .populate_existing()
+        .with_for_update()
+        .all()
+    )
     if len(parents) != len(parent_ids):
         raise workspace_not_found()
     stale = [
         {
-            "id": str(row.id), "current_record_revision": str(row.record_revision),
+            "id": str(row.id),
+            "current_record_revision": str(row.record_revision),
             "etag": versioned_etag("experiment", row.id, row.record_revision),
         }
-        for row in parents if expected[str(row.id)] != str(row.record_revision)
+        for row in parents
+        if expected[str(row.id)] != str(row.record_revision)
     ]
     if stale:
-        raise HTTPException(412, detail={
-            "code": "precondition_failed", "conflicts": stale[:100],
-            "conflict_total": len(stale),
-        })
+        raise HTTPException(
+            412,
+            detail={
+                "code": "precondition_failed",
+                "conflicts": stale[:100],
+                "conflict_total": len(stale),
+            },
+        )
     for row in parents:
         assert_experiment_state_editable(row)
     return {str(row.id): row for row in parents}
@@ -108,35 +126,60 @@ def move_executions(db: Session, context: CommandContext) -> CommandResult:
             _binding_conflict(f"/moves/{index}/expected_home_experiment_id", "run_home_changed")
         if run.status in {RunStatus.RUNNING, ARCHIVED_RUN_STATUS}:
             _binding_conflict(f"/moves/{index}/run_id", "run_not_assignable")
-    units = db.query(ExperimentDesignUnit).filter(
-        ExperimentDesignUnit.workspace_id == context.workspace_id,
-        ExperimentDesignUnit.experiment_id.in_(parents),
-        or_(
-            ExperimentDesignUnit.id.in_(unit_ids),
-            ExperimentDesignUnit.current_run_id.in_(run_ids),
-        ),
-    ).order_by(ExperimentDesignUnit.id).populate_existing().with_for_update().all()
+    units = (
+        db.query(ExperimentDesignUnit)
+        .filter(
+            ExperimentDesignUnit.workspace_id == context.workspace_id,
+            ExperimentDesignUnit.experiment_id.in_(parents),
+            or_(
+                ExperimentDesignUnit.id.in_(unit_ids),
+                ExperimentDesignUnit.current_run_id.in_(run_ids),
+            ),
+        )
+        .order_by(ExperimentDesignUnit.id)
+        .populate_existing()
+        .with_for_update()
+        .all()
+    )
     by_id = {str(row.id): row for row in units}
     bound = {str(row.current_run_id): row for row in units if row.current_run_id is not None}
     if any(identifier not in by_id for identifier in unit_ids):
         raise workspace_not_found()
-    intervals = db.query(ExperimentUnitBinding).filter(
-        ExperimentUnitBinding.workspace_id == context.workspace_id,
-        ExperimentUnitBinding.run_id.in_(run_ids), ExperimentUnitBinding.unbound_at.is_(None),
-    ).order_by(ExperimentUnitBinding.id).with_for_update().all()
+    intervals = (
+        db.query(ExperimentUnitBinding)
+        .filter(
+            ExperimentUnitBinding.workspace_id == context.workspace_id,
+            ExperimentUnitBinding.run_id.in_(run_ids),
+            ExperimentUnitBinding.unbound_at.is_(None),
+        )
+        .order_by(ExperimentUnitBinding.id)
+        .with_for_update()
+        .all()
+    )
     open_bindings = {str(row.run_id): row for row in intervals}
-    references = db.query(ExperimentReferenceRun).filter(
-        ExperimentReferenceRun.workspace_id == context.workspace_id,
-        ExperimentReferenceRun.experiment_id.in_(parents),
-        ExperimentReferenceRun.run_id.in_(run_ids), ExperimentReferenceRun.removed_at.is_(None),
-    ).order_by(ExperimentReferenceRun.id).with_for_update().all()
+    references = (
+        db.query(ExperimentReferenceRun)
+        .filter(
+            ExperimentReferenceRun.workspace_id == context.workspace_id,
+            ExperimentReferenceRun.experiment_id.in_(parents),
+            ExperimentReferenceRun.run_id.in_(run_ids),
+            ExperimentReferenceRun.removed_at.is_(None),
+        )
+        .order_by(ExperimentReferenceRun.id)
+        .with_for_update()
+        .all()
+    )
     reference_by_pair = {(str(row.experiment_id), str(row.run_id)): row for row in references}
-    positions = dict(db.query(
-        ExperimentDesignUnit.experiment_id, func.max(ExperimentDesignUnit.position)
-    ).filter(
-        ExperimentDesignUnit.workspace_id == context.workspace_id,
-        ExperimentDesignUnit.experiment_id.in_(parents),
-    ).group_by(ExperimentDesignUnit.experiment_id).tuples().all())
+    positions = dict(
+        db.query(ExperimentDesignUnit.experiment_id, func.max(ExperimentDesignUnit.position))
+        .filter(
+            ExperimentDesignUnit.workspace_id == context.workspace_id,
+            ExperimentDesignUnit.experiment_id.in_(parents),
+        )
+        .group_by(ExperimentDesignUnit.experiment_id)
+        .tuples()
+        .all()
+    )
     next_position = {key: (positions.get(row.id) or 0) + 1 for key, row in parents.items()}
     changes, new_units = [], []
     for index, item in enumerate(items):
@@ -169,8 +212,11 @@ def move_executions(db: Session, context: CommandContext) -> CommandResult:
                 _batch_error(f"/moves/{index}/unit/position", "position_required")
             next_position[destination] = max(next_position[destination], position + 1)
             unit = ExperimentDesignUnit(
-                id=uuid4(), workspace_id=context.workspace_id,
-                experiment_id=parents[destination].id, position=position, **content,
+                id=uuid4(),
+                workspace_id=context.workspace_id,
+                experiment_id=parents[destination].id,
+                position=position,
+                **content,
             )
             new_units.append(unit)
         changes.append((run, previous, unit, reference))
@@ -188,7 +234,8 @@ def move_executions(db: Session, context: CommandContext) -> CommandResult:
         destination_id = str(destination.experiment_id)
         old = open_bindings.get(str(run.id))
         old_value = {
-            "experiment_id": source_id, "unit_id": str(previous.id) if previous else None,
+            "experiment_id": source_id,
+            "unit_id": str(previous.id) if previous else None,
             "binding_id": str(old.id) if old else None,
         }
         for parent_id in cast(set[str], {source_id, destination_id} - {None}):
@@ -213,18 +260,29 @@ def move_executions(db: Session, context: CommandContext) -> CommandResult:
     db.flush()
     for run, previous, destination, _ in changes:
         destination_id = str(destination.experiment_id)
-        source_id = str(previous.experiment_id) if previous is not None else next(
-            item["expected_home_experiment_id"] for item in items if item["run_id"] == str(run.id)
+        source_id = (
+            str(previous.experiment_id)
+            if previous is not None
+            else next(
+                item["expected_home_experiment_id"]
+                for item in items
+                if item["run_id"] == str(run.id)
+            )
         )
         interval = ExperimentUnitBinding(
-            id=uuid4(), workspace_id=context.workspace_id,
-            experiment_id=destination.experiment_id, unit_id=destination.id,
-            run_id=run.id, bound_at=now, bound_change_id=change_ids[destination_id],
+            id=uuid4(),
+            workspace_id=context.workspace_id,
+            experiment_id=destination.experiment_id,
+            unit_id=destination.id,
+            run_id=run.id,
+            bound_at=now,
+            bound_change_id=change_ids[destination_id],
         )
         destination.current_run_id = run.id
         db.add_all([destination, interval])
         value = {
-            "experiment_id": destination_id, "unit_id": str(destination.id),
+            "experiment_id": destination_id,
+            "unit_id": str(destination.id),
             "binding_id": str(interval.id),
         }
         for parent_id in {source_id, destination_id} - {None}:
@@ -248,14 +306,24 @@ def move_executions(db: Session, context: CommandContext) -> CommandResult:
     for parent_id, parent in parents.items():
         if after[parent_id]:
             record_experiment_change(
-                db, context, parent, before[parent_id], after[parent_id],
-                change_id=change_ids[parent_id], reason=context.request.body["reason"],
+                db,
+                context,
+                parent,
+                before[parent_id],
+                after[parent_id],
+                change_id=change_ids[parent_id],
+                reason=context.request.body["reason"],
             )
     return CommandResult(
-        200, "experiment_move", context.receipt_id, None, None,
-        experiments=tuple(ExperimentResultReference(
-            row.id, row.record_revision, row.context_revision
-        ) for row in parents.values()),
+        200,
+        "experiment_move",
+        context.receipt_id,
+        None,
+        None,
+        experiments=tuple(
+            ExperimentResultReference(row.id, row.record_revision, row.context_revision)
+            for row in parents.values()
+        ),
     )
 
 
@@ -268,16 +336,28 @@ def _check_capacity(
     ],
     new_units: list[ExperimentDesignUnit],
 ) -> None:
-    unit_counts = dict(db.query(
-        ExperimentDesignUnit.experiment_id, func.count(ExperimentDesignUnit.id)
-    ).filter(
-        ExperimentDesignUnit.workspace_id == workspace_id,
-        ExperimentDesignUnit.experiment_id.in_(parents), ExperimentDesignUnit.retired_at.is_(None),
-    ).group_by(ExperimentDesignUnit.experiment_id).tuples().all())
-    home_counts = dict(db.query(Run.experiment_id, func.count(Run.id)).filter(
-        Run.workspace_id == workspace_id, Run.experiment_id.in_(parents),
-        Run.status != ARCHIVED_RUN_STATUS,
-    ).group_by(Run.experiment_id).tuples().all())
+    unit_counts = dict(
+        db.query(ExperimentDesignUnit.experiment_id, func.count(ExperimentDesignUnit.id))
+        .filter(
+            ExperimentDesignUnit.workspace_id == workspace_id,
+            ExperimentDesignUnit.experiment_id.in_(parents),
+            ExperimentDesignUnit.retired_at.is_(None),
+        )
+        .group_by(ExperimentDesignUnit.experiment_id)
+        .tuples()
+        .all()
+    )
+    home_counts = dict(
+        db.query(Run.experiment_id, func.count(Run.id))
+        .filter(
+            Run.workspace_id == workspace_id,
+            Run.experiment_id.in_(parents),
+            Run.status != ARCHIVED_RUN_STATUS,
+        )
+        .group_by(Run.experiment_id)
+        .tuples()
+        .all()
+    )
     for parent in parents.values():
         added = sum(unit.experiment_id == parent.id for unit in new_units)
         net = sum(
@@ -298,9 +378,17 @@ def _check_capacity(
     ]
     if len(placements) != len(set(placements)):
         _batch_error("/moves", "duplicate_placement")
-    if placements and db.query(ExperimentDesignUnit.id).filter(
-        ExperimentDesignUnit.workspace_id == workspace_id,
-        ExperimentDesignUnit.retired_at.is_(None),
-        tuple_(ExperimentDesignUnit.experiment_id, ExperimentDesignUnit.placement).in_(placements),
-    ).first() is not None:
+    if (
+        placements
+        and db.query(ExperimentDesignUnit.id)
+        .filter(
+            ExperimentDesignUnit.workspace_id == workspace_id,
+            ExperimentDesignUnit.retired_at.is_(None),
+            tuple_(ExperimentDesignUnit.experiment_id, ExperimentDesignUnit.placement).in_(
+                placements
+            ),
+        )
+        .first()
+        is not None
+    ):
         _batch_error("/moves", "duplicate_placement")

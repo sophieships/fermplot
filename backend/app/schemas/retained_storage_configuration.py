@@ -14,7 +14,6 @@ from pydantic import Field, StringConstraints
 
 from app.schemas.common import ClosedStrict, Digest
 
-
 Bytes = Annotated[int, Field(ge=0)]
 PositiveBytes = Annotated[int, Field(gt=0)]
 Rationale = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]

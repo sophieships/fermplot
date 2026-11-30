@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+
 from app.kernel.refusals import CodedError
 
 ECHO_CHARS = 200

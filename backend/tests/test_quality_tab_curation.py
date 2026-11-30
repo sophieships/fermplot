@@ -39,8 +39,11 @@ def test_quality_tab_keeps_readings_visible_for_a_deactivated_metric(
     api_key = prepare_ingest_env(monkeypatch, tmp_path)
     run_id = create_run("Quality review after metric deactivation")
     ingest(
-        client, api_key, "retired-glucose.csv",
-        "Time (h),Glucose (g/L)\n0,13.0\n2,15.0\n", run_id,
+        client,
+        api_key,
+        "retired-glucose.csv",
+        "Time (h),Glucose (g/L)\n0,13.0\n2,15.0\n",
+        run_id,
     )
     metric_id = mapping_for(run_id, "Glucose (g/L)").measurement_type_id
     with SessionLocal() as db:
@@ -214,8 +217,7 @@ def test_quality_tab_rows_carry_what_ingestion_found_and_filter_on_the_curated_q
     assert marked.status_code == 200, marked.text
 
     assert [
-        (row["row_index"], row["quality"], row["curated_quality"])
-        for row in listing(quality="bad")
+        (row["row_index"], row["quality"], row["curated_quality"]) for row in listing(quality="bad")
     ] == [(0, "good", "bad")]
     assert [row["row_index"] for row in listing(quality="good")] == [1]
     assert listing(quality="suspect") == []
@@ -327,4 +329,3 @@ def test_curation_history_pages_by_offset(requires_postgres, client, monkeypatch
     page = second.json()
     assert (page["total"], page["limit"], page["offset"]) == (51, 50, 50)
     assert [action["reason"] for action in page["actions"]] == ["action 0"]
-

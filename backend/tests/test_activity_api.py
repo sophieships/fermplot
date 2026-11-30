@@ -49,10 +49,12 @@ def db(guarded_database):
     engine = create_engine(guarded_database.database_url)
     try:
         with Session(engine) as session:
-            session.add_all([
-                Workspace(id=SANDBOX_ID, slug=str(SANDBOX_ID), name="Activity fixture"),
-                Workspace(id=OTHER_ID, slug=str(OTHER_ID), name="Other activity fixture"),
-            ])
+            session.add_all(
+                [
+                    Workspace(id=SANDBOX_ID, slug=str(SANDBOX_ID), name="Activity fixture"),
+                    Workspace(id=OTHER_ID, slug=str(OTHER_ID), name="Other activity fixture"),
+                ]
+            )
             session.flush()
             yield session
             session.rollback()
@@ -73,35 +75,39 @@ def test_a_bulk_load_is_one_event_and_single_rows_keep_their_run(db: Session):
         )
         for index in range(180)
     )
-    db.add_all([
-        Run(
-            id=late_run_id,
-            workspace_id=SANDBOX_ID,
-            name="Late run",
-            status="completed",
-            created_at=LOAD_START + timedelta(hours=2),
-        ),
-        Run(
-            id=uuid4(),
-            workspace_id=SANDBOX_ID,
-            name="Archived run",
-            status="archived",
-            created_at=LOAD_START + timedelta(hours=3),
-        ),
-        Run(
-            id=uuid4(),
-            workspace_id=OTHER_ID,
-            name="Other workspace run",
-            status="completed",
-            created_at=LOAD_START + timedelta(hours=6),
-        ),
-    ])
+    db.add_all(
+        [
+            Run(
+                id=late_run_id,
+                workspace_id=SANDBOX_ID,
+                name="Late run",
+                status="completed",
+                created_at=LOAD_START + timedelta(hours=2),
+            ),
+            Run(
+                id=uuid4(),
+                workspace_id=SANDBOX_ID,
+                name="Archived run",
+                status="archived",
+                created_at=LOAD_START + timedelta(hours=3),
+            ),
+            Run(
+                id=uuid4(),
+                workspace_id=OTHER_ID,
+                name="Other workspace run",
+                status="completed",
+                created_at=LOAD_START + timedelta(hours=6),
+            ),
+        ]
+    )
     db.flush()
-    db.add_all([
-        _analysis(SANDBOX_ID, LOAD_START + timedelta(hours=1)),
-        _analysis(SANDBOX_ID, LOAD_START + timedelta(hours=1, minutes=5)),
-        _analysis(SANDBOX_ID, LOAD_START + timedelta(hours=5), late_run_id),
-    ])
+    db.add_all(
+        [
+            _analysis(SANDBOX_ID, LOAD_START + timedelta(hours=1)),
+            _analysis(SANDBOX_ID, LOAD_START + timedelta(hours=1, minutes=5)),
+            _analysis(SANDBOX_ID, LOAD_START + timedelta(hours=5), late_run_id),
+        ]
+    )
     db.flush()
 
     response = get_activity(
@@ -116,28 +122,36 @@ def test_a_bulk_load_is_one_event_and_single_rows_keep_their_run(db: Session):
         for event in response.events
     ] == [
         (
-            "analyses", 1,
+            "analyses",
+            1,
             datetime(2026, 5, 14, 14, 0, tzinfo=timezone.utc),
             datetime(2026, 5, 14, 14, 0, tzinfo=timezone.utc),
-            str(late_run_id), "kinetics",
+            str(late_run_id),
+            "kinetics",
         ),
         (
-            "runs", 1,
+            "runs",
+            1,
             datetime(2026, 5, 14, 11, 0, tzinfo=timezone.utc),
             datetime(2026, 5, 14, 11, 0, tzinfo=timezone.utc),
-            str(late_run_id), "Late run",
+            str(late_run_id),
+            "Late run",
         ),
         (
-            "analyses", 2,
+            "analyses",
+            2,
             datetime(2026, 5, 14, 10, 5, tzinfo=timezone.utc),
             datetime(2026, 5, 14, 10, 0, tzinfo=timezone.utc),
-            None, None,
+            None,
+            None,
         ),
         (
-            "runs", 180,
+            "runs",
+            180,
             datetime(2026, 5, 14, 9, 29, 50, tzinfo=timezone.utc),
             datetime(2026, 5, 14, 9, 0, tzinfo=timezone.utc),
-            None, None,
+            None,
+            None,
         ),
     ]
 
@@ -157,19 +171,21 @@ def test_a_bulk_load_is_one_event_and_single_rows_keep_their_run(db: Session):
 def test_runs_an_hour_apart_across_the_autumn_clock_change_are_two_events(db: Session):
     # 01:30 PDT and 01:30 PST on 1 Nov 2026 share a wall-clock time but are an hour apart.
     db.execute(text("SET TIME ZONE 'America/Los_Angeles'"))
-    db.add_all([
-        Run(
-            id=uuid4(),
-            workspace_id=SANDBOX_ID,
-            name=name,
-            status="completed",
-            created_at=created_at,
-        )
-        for name, created_at in [
-            ("Before the change", datetime(2026, 11, 1, 8, 30, tzinfo=timezone.utc)),
-            ("After the change", datetime(2026, 11, 1, 9, 30, tzinfo=timezone.utc)),
+    db.add_all(
+        [
+            Run(
+                id=uuid4(),
+                workspace_id=SANDBOX_ID,
+                name=name,
+                status="completed",
+                created_at=created_at,
+            )
+            for name, created_at in [
+                ("Before the change", datetime(2026, 11, 1, 8, 30, tzinfo=timezone.utc)),
+                ("After the change", datetime(2026, 11, 1, 9, 30, tzinfo=timezone.utc)),
+            ]
         ]
-    ])
+    )
     db.flush()
 
     response = get_activity(

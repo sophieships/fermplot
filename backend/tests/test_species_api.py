@@ -51,25 +51,34 @@ def test_a_metric_names_only_a_species_the_catalogue_holds(client):
 
     unknown = client.post(
         "/api/metrics",
-        json={"display_name": "Probe xylose", "quantity_kind": "concentration",
-              "species": "xylose"},
+        json={
+            "display_name": "Probe xylose",
+            "quantity_kind": "concentration",
+            "species": "xylose",
+        },
     )
     unknown_basis = client.put("/api/metrics/probe_ammonia", json={"reported_as": "xylose"})
     same_basis = client.put("/api/metrics/probe_ammonia", json={"reported_as": "ammonia"})
     as_nitrogen = client.put("/api/metrics/probe_ammonia", json={"reported_as": "nitrogen"})
 
     assert _refused(unknown, 422) == {
-        "code": "metric_species_unknown", "field": "species", "species": "xylose"
+        "code": "metric_species_unknown",
+        "field": "species",
+        "species": "xylose",
     }
     assert _refused(unknown_basis, 422) == {
-        "code": "metric_species_unknown", "field": "reported_as", "species": "xylose"
+        "code": "metric_species_unknown",
+        "field": "reported_as",
+        "species": "xylose",
     }
     assert _refused(same_basis, 422) == {
-        "code": "metric_reported_as_not_allowed", "field": "reported_as"
+        "code": "metric_reported_as_not_allowed",
+        "field": "reported_as",
     }
     assert as_nitrogen.status_code == 200, as_nitrogen.text
     assert (as_nitrogen.json()["species"], as_nitrogen.json()["reported_as"]) == (
-        "ammonia", "nitrogen"
+        "ammonia",
+        "nitrogen",
     )
 
 
@@ -118,7 +127,9 @@ def test_a_row_reads_its_numbers_from_its_formula_and_its_parts(client):
     assert biomass["formula_kind"] == "empirical"
     assert biomass["molar_mass"] == pytest.approx(25.858, abs=5e-4)
     assert {part["species"]: part["moles"] for part in salt["gives"]} == {
-        "magnesium": 1, "sulfate": 1, "water": 7
+        "magnesium": 1,
+        "sulfate": 1,
+        "water": 7,
     }
     assert sum(part["grams_per_gram"] for part in salt["gives"]) == pytest.approx(1)
     assert (material["formula"], material["molar_mass"], material["gives"]) == (None, None, [])
@@ -151,29 +162,62 @@ def test_a_formula_is_read_with_its_stored_kind(client, formula, kind, grams_per
 @pytest.mark.parametrize(
     ("body", "detail"),
     [
-        ({"formula": "C6H12O6", "formula_kind": "molecular", "ash_fraction": 0.05},
-         {"code": "species_ash_fraction_not_allowed"}),
-        ({"formula": "C6H12O6", "formula_kind": "molecular", "carbon_fraction": 0.4,
-          "fraction_source": "Vendor analysis"},
-         {"code": "species_formula_with_fractions"}),
+        (
+            {"formula": "C6H12O6", "formula_kind": "molecular", "ash_fraction": 0.05},
+            {"code": "species_ash_fraction_not_allowed"},
+        ),
+        (
+            {
+                "formula": "C6H12O6",
+                "formula_kind": "molecular",
+                "carbon_fraction": 0.4,
+                "fraction_source": "Vendor analysis",
+            },
+            {"code": "species_formula_with_fractions"},
+        ),
         ({"nitrogen_fraction": 0.11}, {"code": "species_fraction_source_mismatch"}),
-        ({"carbon_fraction": 0.6, "nitrogen_fraction": 0.5, "fraction_source": "Lot 7"},
-         {"code": "species_fractions_above_one"}),
+        (
+            {"carbon_fraction": 0.6, "nitrogen_fraction": 0.5, "fraction_source": "Lot 7"},
+            {"code": "species_fractions_above_one"},
+        ),
         ({"charge": 1}, {"code": "species_charge_without_formula"}),
         ({"gives": [{"species": "water", "moles": 1}]}, {"code": "species_parts_without_formula"}),
-        ({"formula": "H2O", "formula_kind": "molecular",
-          "gives": [{"species": "probe_part", "moles": 1}]},
-         {"code": "species_part_is_itself", "part": "probe_part"}),
-        ({"formula": "NaCl", "formula_kind": "molecular",
-          "gives": [{"species": "no_such_part", "moles": 1}]},
-         {"code": "species_part_unknown", "part": "no_such_part"}),
-        ({"formula": "NaCl", "formula_kind": "molecular",
-          "gives": [{"species": "amino_acids", "moles": 1}]},
-         {"code": "species_part_without_formula", "part": "amino_acids"}),
+        (
+            {
+                "formula": "H2O",
+                "formula_kind": "molecular",
+                "gives": [{"species": "probe_part", "moles": 1}],
+            },
+            {"code": "species_part_is_itself", "part": "probe_part"},
+        ),
+        (
+            {
+                "formula": "NaCl",
+                "formula_kind": "molecular",
+                "gives": [{"species": "no_such_part", "moles": 1}],
+            },
+            {"code": "species_part_unknown", "part": "no_such_part"},
+        ),
+        (
+            {
+                "formula": "NaCl",
+                "formula_kind": "molecular",
+                "gives": [{"species": "amino_acids", "moles": 1}],
+            },
+            {"code": "species_part_without_formula", "part": "amino_acids"},
+        ),
     ],
-    ids=["ash_on_molecular", "formula_and_fractions", "fraction_without_source",
-         "fractions_above_one", "charge_without_formula", "parts_without_formula",
-         "part_is_itself", "part_unknown", "part_without_formula"],
+    ids=[
+        "ash_on_molecular",
+        "formula_and_fractions",
+        "fraction_without_source",
+        "fractions_above_one",
+        "charge_without_formula",
+        "parts_without_formula",
+        "part_is_itself",
+        "part_unknown",
+        "part_without_formula",
+    ],
 )
 def test_a_row_the_catalogue_rules_refuse_is_a_422(client, body, detail):
     response = _created(client, code="probe_part", **body)
@@ -184,7 +228,10 @@ def test_a_row_the_catalogue_rules_refuse_is_a_422(client, body, detail):
 
 def test_a_part_the_ingredient_cannot_hold_is_refused_with_the_reason(client):
     response = _created(
-        client, code="probe_salt", formula="NaCl", formula_kind="molecular",
+        client,
+        code="probe_salt",
+        formula="NaCl",
+        formula_kind="molecular",
         gives=[{"species": "sodium", "moles": 2}],
     )
 
@@ -196,19 +243,31 @@ def test_a_part_the_ingredient_cannot_hold_is_refused_with_the_reason(client):
 @pytest.mark.parametrize(
     "body",
     [
-        {"ash_fraction": 1.0}, {"ash_fraction": -0.01}, {"ash_fraction": "0.05"},
-        {"carbon_fraction": 1.5}, {"charge": 1.0}, {"pubchem_cid": "5793"},
-        {"inchikey": "not-a-key"}, {"formula_kind": None},
+        {"ash_fraction": 1.0},
+        {"ash_fraction": -0.01},
+        {"ash_fraction": "0.05"},
+        {"carbon_fraction": 1.5},
+        {"charge": 1.0},
+        {"pubchem_cid": "5793"},
+        {"inchikey": "not-a-key"},
+        {"formula_kind": None},
         {"gives": [{"species": "water", "moles": 0}]},
         {"gives": [{"species": "water", "moles": 1}, {"species": "water", "moles": 2}]},
-        {"used_by_cells": "maybe"}, {"code": "Probe-Row"}, {"molar_mass": 180.16},
+        {"used_by_cells": "maybe"},
+        {"code": "Probe-Row"},
+        {"molar_mass": 180.16},
     ],
 )
 def test_a_body_outside_the_schema_is_refused_before_any_rule(client, body):
     response = client.post(
         "/api/species",
-        json={"code": "probe_row", "name": "Probe row", "formula": BIOMASS,
-              "formula_kind": "empirical", **body},
+        json={
+            "code": "probe_row",
+            "name": "Probe row",
+            "formula": BIOMASS,
+            "formula_kind": "empirical",
+            **body,
+        },
     )
 
     assert response.status_code == 422, response.text
@@ -218,29 +277,73 @@ def test_a_body_outside_the_schema_is_refused_before_any_rule(client, body):
 @pytest.mark.parametrize(
     ("method", "path", "body", "detail"),
     [
-        ("post", "/api/species", {"code": "glucose", "name": "Probe"},
-         {"code": "species_code_taken", "species": "glucose"}),
-        ("post", "/api/species", {"code": "probe_sugar", "name": "DEXTROSE"},
-         {"code": "species_name_taken", "name": "DEXTROSE"}),
-        ("post", "/api/species",
-         {"code": "probe_sugar", "name": "Probe", "alternative_names": ["Probe", "Ethanol"]},
-         {"code": "species_name_taken", "name": "Ethanol"}),
-        ("post", "/api/species",
-         {"code": "probe_sugar", "name": "Probe", "inchikey": "WQZGKKKJIJFFOK-GASJEMHNSA-N"},
-         {"code": "species_inchikey_taken", "inchikey": "WQZGKKKJIJFFOK-GASJEMHNSA-N"}),
-        ("post", "/api/species", {"code": "probe_sugar", "name": "Probe", "pubchem_cid": 5793},
-         {"code": "species_pubchem_cid_taken", "pubchem_cid": 5793}),
-        ("patch", "/api/species/lactose", {"alternative_names": ["Glc"]},
-         {"code": "species_name_taken", "name": "Glc"}),
-        ("patch", "/api/species/water", {"formula": None, "formula_kind": None},
-         {"code": "species_formula_in_use", "species": "water",
-          "dependent": "aluminum_potassium_sulfate_dodecahydrate"}),
-        ("patch", "/api/species/sulfate", {"formula": "O4S2", "formula_kind": "molecular"},
-         {"code": "species_formula_in_use", "species": "sulfate",
-          "dependent": "aluminum_potassium_sulfate_dodecahydrate"}),
+        (
+            "post",
+            "/api/species",
+            {"code": "glucose", "name": "Probe"},
+            {"code": "species_code_taken", "species": "glucose"},
+        ),
+        (
+            "post",
+            "/api/species",
+            {"code": "probe_sugar", "name": "DEXTROSE"},
+            {"code": "species_name_taken", "name": "DEXTROSE"},
+        ),
+        (
+            "post",
+            "/api/species",
+            {"code": "probe_sugar", "name": "Probe", "alternative_names": ["Probe", "Ethanol"]},
+            {"code": "species_name_taken", "name": "Ethanol"},
+        ),
+        (
+            "post",
+            "/api/species",
+            {"code": "probe_sugar", "name": "Probe", "inchikey": "WQZGKKKJIJFFOK-GASJEMHNSA-N"},
+            {"code": "species_inchikey_taken", "inchikey": "WQZGKKKJIJFFOK-GASJEMHNSA-N"},
+        ),
+        (
+            "post",
+            "/api/species",
+            {"code": "probe_sugar", "name": "Probe", "pubchem_cid": 5793},
+            {"code": "species_pubchem_cid_taken", "pubchem_cid": 5793},
+        ),
+        (
+            "patch",
+            "/api/species/lactose",
+            {"alternative_names": ["Glc"]},
+            {"code": "species_name_taken", "name": "Glc"},
+        ),
+        (
+            "patch",
+            "/api/species/water",
+            {"formula": None, "formula_kind": None},
+            {
+                "code": "species_formula_in_use",
+                "species": "water",
+                "dependent": "aluminum_potassium_sulfate_dodecahydrate",
+            },
+        ),
+        (
+            "patch",
+            "/api/species/sulfate",
+            {"formula": "O4S2", "formula_kind": "molecular"},
+            {
+                "code": "species_formula_in_use",
+                "species": "sulfate",
+                "dependent": "aluminum_potassium_sulfate_dodecahydrate",
+            },
+        ),
     ],
-    ids=["code", "name", "alternative_name", "inchikey", "pubchem_cid", "rename",
-         "formula_removed", "formula_too_big"],
+    ids=[
+        "code",
+        "name",
+        "alternative_name",
+        "inchikey",
+        "pubchem_cid",
+        "rename",
+        "formula_removed",
+        "formula_too_big",
+    ],
 )
 def test_a_clash_is_a_409_with_the_clashing_value(client, method, path, body, detail):
     response = client.request(method.upper(), path, json=body)
@@ -267,12 +370,17 @@ def test_a_clash_on_one_name_holds_beside_a_second_name_that_differs_only_in_the
 @pytest.mark.parametrize(
     ("code", "body", "detail"),
     [
-        ("water", {"formula": "H4O2", "formula_kind": "molecular"},
-         {"species": "aluminum_potassium_sulfate_dodecahydrate", "element": "H"}),
-        ("glucose", {"formula": "C6H10O5", "formula_kind": "molecular"},
-         {"species": "d_glucose_monohydrate", "element": "H"}),
-        ("ammonium", {"charge": 0},
-         {"species": "ammonium_acetate", "element": "charge"}),
+        (
+            "water",
+            {"formula": "H4O2", "formula_kind": "molecular"},
+            {"species": "aluminum_potassium_sulfate_dodecahydrate", "element": "H"},
+        ),
+        (
+            "glucose",
+            {"formula": "C6H10O5", "formula_kind": "molecular"},
+            {"species": "d_glucose_monohydrate", "element": "H"},
+        ),
+        ("ammonium", {"charge": 0}, {"species": "ammonium_acetate", "element": "charge"}),
     ],
     ids=["water_doubled", "glucose_anhydro", "ammonium_neutral"],
 )
@@ -289,17 +397,23 @@ def test_an_edit_that_leaves_a_row_unequal_to_its_parts_is_refused(client, code,
     ("body", "element"),
     [
         ({"gives": [{"species": "sodium", "moles": 1}]}, "Cl"),
-        ({"charge": 1, "gives": [{"species": "sodium", "moles": 1},
-                                 {"species": "chloride", "moles": 1}]}, "charge"),
+        (
+            {
+                "charge": 1,
+                "gives": [{"species": "sodium", "moles": 1}, {"species": "chloride", "moles": 1}],
+            },
+            "charge",
+        ),
     ],
     ids=["part_missing", "charge"],
 )
 def test_a_row_whose_parts_do_not_add_up_to_it_is_refused(client, body, element):
-    response = _created(client, code="probe_salt", formula="ClNa", formula_kind="molecular",
-                        **body)
+    response = _created(client, code="probe_salt", formula="ClNa", formula_kind="molecular", **body)
 
     assert _refused(response, 422) == {
-        "code": "species_parts_unbalanced", "species": "probe_salt", "element": element
+        "code": "species_parts_unbalanced",
+        "species": "probe_salt",
+        "element": element,
     }
     assert _named(client, "probe_salt") == []
 
@@ -327,12 +441,21 @@ def test_any_sql_write_to_the_species_tables_moves_the_catalogue_epoch(requires_
 
 
 def test_an_edit_records_a_revision_and_an_audit_row_and_a_no_op_records_neither(client):
-    created = _created(client, code="probe_sugar", name="Probe sugar", formula="C6H14O7",
-                       formula_kind="molecular", alternative_names=["  Probe pentose "])
+    created = _created(
+        client,
+        code="probe_sugar",
+        name="Probe sugar",
+        formula="C6H14O7",
+        formula_kind="molecular",
+        alternative_names=["  Probe pentose "],
+    )
     edited = client.patch(
         "/api/species/probe_sugar",
-        json={"name": "Probe xylose", "used_by_cells": "yes",
-              "gives": [{"species": "glucose", "moles": 1}, {"species": "water", "moles": 1}]},
+        json={
+            "name": "Probe xylose",
+            "used_by_cells": "yes",
+            "gives": [{"species": "glucose", "moles": 1}, {"species": "water", "moles": 1}],
+        },
     )
     unchanged = client.patch("/api/species/probe_sugar", json={"name": "Probe xylose"})
 
@@ -344,11 +467,13 @@ def test_an_edit_records_a_revision_and_an_audit_row_and_a_no_op_records_neither
     assert unchanged.json()["version"] == 2
     rows = _audit()
     assert [(row.action, row.target_id, row.workspace_id) for row in rows] == [
-        ("create", "probe_sugar", None), ("update", "probe_sugar", None)
+        ("create", "probe_sugar", None),
+        ("update", "probe_sugar", None),
     ]
     assert rows[1].before_json["name"] == "Probe sugar"
     assert rows[1].after_json["gives"] == [
-        {"species": "glucose", "moles": 1.0}, {"species": "water", "moles": 1.0}
+        {"species": "glucose", "moles": 1.0},
+        {"species": "water", "moles": 1.0},
     ]
     with SessionLocal() as db:
         revisions = db.scalars(
@@ -370,7 +495,8 @@ def test_a_workspace_admin_who_is_not_a_platform_admin_is_refused(
 
     for response in (created, renamed):
         assert (response.status_code, response.json()) == (
-            403, {"detail": {"code": "platform_admin_required"}}
+            403,
+            {"detail": {"code": "platform_admin_required"}},
         )
     assert listed.status_code == 200, listed.text
     assert _audit() == []

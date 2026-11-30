@@ -35,15 +35,20 @@ def test_upgrade_builds_the_source_fingerprint_index_and_downgrade_drops_it(guar
 
         upgrade = _alembic(target, "upgrade", INDEX_REVISION)
         assert upgrade.returncode == 0, upgrade.stderr
-        assert _state(engine) == ([(
-            True,
-            (
-                "CREATE INDEX idx_norm_source_catalogue_fingerprint ON public.measurements_normalized "
-                "USING btree (data_source_id, (((norm_metadata -> 'scientific_unit_evidence'::text) "
-                "->> 'catalogue_fingerprint'::text))) WHERE (((norm_metadata -> "
-                "'scientific_unit_evidence'::text) ->> 'catalogue_fingerprint'::text) IS NOT NULL)"
-            ),
-        )], INDEX_REVISION)
+        assert _state(engine) == (
+            [
+                (
+                    True,
+                    (
+                        "CREATE INDEX idx_norm_source_catalogue_fingerprint ON public.measurements_normalized "
+                        "USING btree (data_source_id, (((norm_metadata -> 'scientific_unit_evidence'::text) "
+                        "->> 'catalogue_fingerprint'::text))) WHERE (((norm_metadata -> "
+                        "'scientific_unit_evidence'::text) ->> 'catalogue_fingerprint'::text) IS NOT NULL)"
+                    ),
+                )
+            ],
+            INDEX_REVISION,
+        )
 
         downgrade = _alembic(target, "downgrade", PREVIOUS_REVISION)
         assert downgrade.returncode == 0, downgrade.stderr

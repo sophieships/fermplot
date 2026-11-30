@@ -74,6 +74,4 @@ def _require_ignored_full_corpus_path(corpus_dir: Path | None = None) -> None:
         check=False,
     )
     if result.returncode != 0:
-        raise RuntimeError(
-            f"refusing company corpus generation: {target} is not ignored by git"
-        )
+        raise RuntimeError(f"refusing company corpus generation: {target} is not ignored by git")

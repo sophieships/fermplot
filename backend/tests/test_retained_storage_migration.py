@@ -57,7 +57,9 @@ def test_storage_upgrade_preserves_audit_history_and_applies_measured_capacity(
                 )
             db.commit()
             original = db.execute(
-                text("SELECT id, event_time, actor, target_type, target_id FROM audit_logs ORDER BY id")
+                text(
+                    "SELECT id, event_time, actor, target_type, target_id FROM audit_logs ORDER BY id"
+                )
             ).all()
         upgraded = _alembic(target, "upgrade", "storage_ops_20260905_01")
         assert upgraded.returncode == 0, upgraded.stderr
@@ -67,7 +69,11 @@ def test_storage_upgrade_preserves_audit_history_and_applies_measured_capacity(
         assert checked.returncode == 0, checked.stdout + checked.stderr
         with Session(engine) as db:
             assert (
-                db.execute(text("SELECT id, event_time, actor, target_type, target_id FROM audit_logs ORDER BY id")).all()
+                db.execute(
+                    text(
+                        "SELECT id, event_time, actor, target_type, target_id FROM audit_logs ORDER BY id"
+                    )
+                ).all()
                 == original
             )
             measurement = measure(
@@ -103,7 +109,9 @@ def test_storage_upgrade_preserves_audit_history_and_applies_measured_capacity(
             assert {row.target_id for row in audits} == {"capacity:1", f"budget:{workspace_id}"}
             assert (
                 db.execute(
-                    text("SELECT id, event_time, actor, target_type, target_id FROM audit_logs ORDER BY id LIMIT 3")
+                    text(
+                        "SELECT id, event_time, actor, target_type, target_id FROM audit_logs ORDER BY id LIMIT 3"
+                    )
                 ).all()
                 == original
             )

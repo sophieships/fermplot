@@ -35,9 +35,7 @@ def _tool_definitions() -> list[dict[str, Any]]:
     credential = DelegatedCredential("fp_" + "0" * 43)
     server = build_server(FermplotApi(client, PLACEHOLDER, credential), PLACEHOLDER)
     tools = anyio.run(server.list_tools)
-    return [
-        tool.model_dump(mode="json", by_alias=True, exclude_none=True) for tool in tools
-    ]
+    return [tool.model_dump(mode="json", by_alias=True, exclude_none=True) for tool in tools]
 
 
 def tool_manifest() -> dict[str, Any]:

@@ -7,14 +7,14 @@ from app.core.attempt_policies import FAMILY_POLICIES
 from app.core.clock import utc_now
 from app.models.domain import PreviewJob
 from app.services.scientific_admission import (
-    AdmissionRefused,
     PREPARATION_CONCURRENT_LIMITS,
+    AdmissionRefused,
     admit_preparation,
 )
 from app.workers.job_loop import JobReaper
 from tests.preview_fixtures import (
-    HOUR,
     _CLAIM_TIMES,
+    HOUR,
     _admissions,
     _admit,
     _claim_with_backend,
@@ -24,7 +24,11 @@ from tests.preview_fixtures import (
     _rows,
     claim_preview,
     preview_job,
+)
+from tests.preview_fixtures import (
     previewable as previewable,
+)
+from tests.preview_fixtures import (
     unanswered_budget as unanswered_budget,
 )
 from tests.response_fixtures import responses as responses
@@ -52,7 +56,9 @@ def test_an_unclaimed_preview_never_locks_a_principal_out_of_preparations(
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize(("state", "holds"), [("queued", False), ("running", False), ("backend", True)])
+@pytest.mark.parametrize(
+    ("state", "holds"), [("queued", False), ("running", False), ("backend", True)]
+)
 def test_past_its_deadline_only_a_registered_backend_holds_a_slot_until_the_reaper_frees_it(
     previewable, backdate_row, state, holds
 ):

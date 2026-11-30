@@ -14,7 +14,8 @@ from app.core.tokens import INVITE_TTL_ENV, PASSWORD_RESET_TTL_ENV, REFRESH_TTL_
 from app.db.database import SessionLocal
 from app.models.domain import User, UserSession
 from app.services.users import assign_membership, lock_existing_user
-from tests.delegated_fixtures import _bearer, _mint, delegated as delegated
+from tests.delegated_fixtures import _bearer, _mint
+from tests.delegated_fixtures import delegated as delegated
 from tests.factories.access_requests import commit_workspace
 from tests.factories.credentials import (
     AUTH_BUSY,
@@ -30,9 +31,7 @@ from tests.factories.credentials import (
     before_first_lock,
     coded,
     cookie_headers,
-    credential_client as credential_client,
     credential_state,
-    demo_account as demo_account,
     families,
     held,
     held_until_released,
@@ -44,6 +43,12 @@ from tests.factories.credentials import (
     refresh_with,
     release_once_waited,
     sign_in,
+)
+from tests.factories.credentials import (
+    credential_client as credential_client,
+)
+from tests.factories.credentials import (
+    demo_account as demo_account,
 )
 from tests.factories.users import login_mode as login_mode
 from tests.platform_route_support import wait_for_a_lock_waiter

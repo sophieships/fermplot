@@ -217,8 +217,7 @@ def test_run_origin_migration_passes_shifts_and_clears_set_based(guarded_databas
             )
             connection.execute(
                 text(
-                    "UPDATE measurements SET ts_utc = '2025-03-01T02:00:00Z' "
-                    "WHERE run_id = :run_id"
+                    "UPDATE measurements SET ts_utc = '2025-03-01T02:00:00Z' WHERE run_id = :run_id"
                 ),
                 {"run_id": run_ids["corpus"]},
             )
@@ -293,13 +292,8 @@ def test_run_origin_migration_passes_shifts_and_clears_set_based(guarded_databas
             assert tuple(_layer_times(connection, run_ids["cleared"])) == (5, 5, 5)
             assert tuple(_layer_times(connection, run_ids["uninitialized"])) == (3, 3, 3)
             # (b) a run with timestamp rows and no start is initialized from them.
-            assert rows["uninitialized"].origin_ts_utc.isoformat() == (
-                "2025-01-31T21:00:00+00:00"
-            )
-            assert (
-                rows["uninitialized"].run_start_ts_utc
-                == rows["uninitialized"].origin_ts_utc
-            )
+            assert rows["uninitialized"].origin_ts_utc.isoformat() == ("2025-01-31T21:00:00+00:00")
+            assert rows["uninitialized"].run_start_ts_utc == rows["uninitialized"].origin_ts_utc
             # (a) the end boundary is restated as the latest absolute measurement.
             assert rows["shifted"].run_end_ts_utc.isoformat() == "2025-01-02T00:00:00+00:00"
             # (d) every run the revision changed is a new scientific state.
@@ -519,12 +513,18 @@ def test_sample_hours_migration_only_repairs_missing_known_coordinates(guarded_d
     try:
         with engine.begin() as connection:
             for index, run_id in enumerate(runs):
-                connection.execute(text(
-                    "INSERT INTO runs (id, workspace_id, name, origin_ts_utc, origin_kind, data_revision) "
-                    "VALUES (:id, :workspace, 'sample migration', :origin, :kind, 10)"
-                ), {"id": run_id, "workspace": workspace,
-                    "origin": None if index == 2 else datetime(2025, 1, 1, tzinfo=timezone.utc),
-                    "kind": None if index == 2 else "declared"})
+                connection.execute(
+                    text(
+                        "INSERT INTO runs (id, workspace_id, name, origin_ts_utc, origin_kind, data_revision) "
+                        "VALUES (:id, :workspace, 'sample migration', :origin, :kind, 10)"
+                    ),
+                    {
+                        "id": run_id,
+                        "workspace": workspace,
+                        "origin": None if index == 2 else datetime(2025, 1, 1, tzinfo=timezone.utc),
+                        "kind": None if index == 2 else "declared",
+                    },
+                )
             for run_index, code, hours, timestamp in [
                 (0, "repair-one", None, "2025-01-01T02:00:00Z"),
                 (0, "repair-two", None, "2024-12-31T23:00:00Z"),
@@ -533,27 +533,39 @@ def test_sample_hours_migration_only_repairs_missing_known_coordinates(guarded_d
                 (1, "untimed", None, None),
                 (2, "no-origin", None, "2025-01-01T02:00:00Z"),
             ]:
-                connection.execute(text(
-                    "INSERT INTO samples (run_id, sample_code, sample_time_hours, sample_ts_utc) "
-                    "VALUES (:run, :code, :hours, :timestamp)"
-                ), {"run": runs[run_index], "code": code, "hours": hours, "timestamp": timestamp})
-            before = connection.execute(text(
-                "SELECT id, run_id, sample_code, sample_ts_utc FROM samples ORDER BY id"
-            )).all()
+                connection.execute(
+                    text(
+                        "INSERT INTO samples (run_id, sample_code, sample_time_hours, sample_ts_utc) "
+                        "VALUES (:run, :code, :hours, :timestamp)"
+                    ),
+                    {"run": runs[run_index], "code": code, "hours": hours, "timestamp": timestamp},
+                )
+            before = connection.execute(
+                text("SELECT id, run_id, sample_code, sample_ts_utc FROM samples ORDER BY id")
+            ).all()
         upgrade = _alembic(target, "upgrade", "sample_hours_20260908_01")
         assert upgrade.returncode == 0, upgrade.stderr
         with engine.connect() as connection:
-            assert dict(connection.execute(text(
-                "SELECT sample_code, sample_time_hours FROM samples"
-            )).all()) == {
-                "repair-one": 2.0, "repair-two": -1.0, "explicit": 9.0,
-                "relative": 4.0, "untimed": None, "no-origin": None,
+            assert dict(
+                connection.execute(text("SELECT sample_code, sample_time_hours FROM samples")).all()
+            ) == {
+                "repair-one": 2.0,
+                "repair-two": -1.0,
+                "explicit": 9.0,
+                "relative": 4.0,
+                "untimed": None,
+                "no-origin": None,
             }
             assert dict(connection.execute(text("SELECT id, data_revision FROM runs")).all()) == {
-                runs[0]: 11, runs[1]: 10, runs[2]: 10,
+                runs[0]: 11,
+                runs[1]: 10,
+                runs[2]: 10,
             }
-            assert connection.execute(text(
-                "SELECT id, run_id, sample_code, sample_ts_utc FROM samples ORDER BY id"
-            )).all() == before
+            assert (
+                connection.execute(
+                    text("SELECT id, run_id, sample_code, sample_ts_utc FROM samples ORDER BY id")
+                ).all()
+                == before
+            )
     finally:
         engine.dispose()

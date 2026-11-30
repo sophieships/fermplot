@@ -341,9 +341,7 @@ def test_main_exits_zero_on_a_clean_dry_run(session, monkeypatch, capsys):
 
 
 @pytest.mark.integration
-def test_main_exits_one_and_says_the_ledger_resumes_when_entries_fail(
-    session, monkeypatch, capsys
-):
+def test_main_exits_one_and_says_the_ledger_resumes_when_entries_fail(session, monkeypatch, capsys):
     _workspace(session)
 
     class _Summary:
@@ -359,9 +357,7 @@ def test_main_exits_one_and_says_the_ledger_resumes_when_entries_fail(
         errors = ("company_history_preview:0007: ingestion failed",)
         warnings = ()
 
-    monkeypatch.setattr(
-        "app.db.load_demo_corpus.load_corpus", lambda *args, **kwargs: _Summary()
-    )
+    monkeypatch.setattr("app.db.load_demo_corpus.load_corpus", lambda *args, **kwargs: _Summary())
     _patch_session(monkeypatch, session)
     code = main(
         [
@@ -394,10 +390,18 @@ def test_main_reports_a_rejected_source_marker(
     monkeypatch.setattr(
         "app.db.corpus.loader._load_entry", Mock(side_effect=RuntimeError("entry failed"))
     )
-    code = main([
-        "--manifest", str(PREVIEW_MANIFEST), "--workspace", "demo-lab",
-        "--actor", "tester", "--limit", str(limit),
-    ])
+    code = main(
+        [
+            "--manifest",
+            str(PREVIEW_MANIFEST),
+            "--workspace",
+            "demo-lab",
+            "--actor",
+            "tester",
+            "--limit",
+            str(limit),
+        ]
+    )
     assert code == exit_code
     assert directory.is_dir()
     output = capsys.readouterr().err

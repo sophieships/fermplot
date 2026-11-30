@@ -39,8 +39,8 @@ from tests.upload_fixtures import channel_parity
 pytestmark = pytest.mark.integration
 
 SAMPLE_DATA = Path(__file__).resolve().parents[1] / "sample-data"
-BIOPROCESS = SAMPLE_DATA / "v3" / "company_history_preview" / (
-    "run_300003_fp_mab_310_redwood_0003.csv"
+BIOPROCESS = (
+    SAMPLE_DATA / "v3" / "company_history_preview" / ("run_300003_fp_mab_310_redwood_0003.csv")
 )
 RANGE_EXCURSION = SAMPLE_DATA / "v2" / "qa" / "run_1006_range_excursion.csv"
 AMBR_UNITS = {"temperature": "C", "ph": "pH", "do": "%"}
@@ -97,15 +97,13 @@ def test_every_channel_equals_the_curated_rows_of_its_generation(client, api_key
         assert any(channel.quality for channel in _channels(detail["data_source_id"]))
 
 
-def test_non_finite_points_keep_their_condition_in_the_channel(
-    client, api_key, ambr_station_zip
-):
+def test_non_finite_points_keep_their_condition_in_the_channel(client, api_key, ambr_station_zip):
     with SessionLocal() as db:
         units = {unit.symbol: unit.id for unit in db.query(Unit).all()}
         for code, symbol in AMBR_UNITS.items():
-            db.query(MeasurementType).filter(MeasurementType.code == code).one().default_unit_id = (
-                units[symbol]
-            )
+            db.query(MeasurementType).filter(
+                MeasurementType.code == code
+            ).one().default_unit_id = units[symbol]
         db.commit()
     response = client.post(
         "/api/upload",
@@ -141,7 +139,9 @@ def _mark_invalid(source_id, column_name: str, row_index: int) -> None:
 def _reprocess(source_id) -> IngestionJob:
     with SessionLocal() as db:
         enqueue_reprocess_job(
-            db, data_source_id=str(source_id), actor="channel-test",
+            db,
+            data_source_id=str(source_id),
+            actor="channel-test",
             workspace_id=INGEST_WORKSPACE_ID,
         )
         db.commit()
@@ -189,7 +189,9 @@ def _assert_in_frame(source_id, origin: datetime) -> list[list[float]]:
     for channel in channels:
         assert channel.time_hours == [elapsed_hours(stamp, origin) for stamp in channel.ts_utc]
         assert (channel.first_time_hours, channel.last_time_hours, channel.last_value) == (
-            channel.time_hours[0], channel.time_hours[-1], channel.value[-1]
+            channel.time_hours[0],
+            channel.time_hours[-1],
+            channel.value[-1],
         )
     return [channel.time_hours for channel in channels]
 
@@ -233,8 +235,11 @@ def test_a_rebase_restates_the_summary_of_a_channel_out_of_time_order(client, ap
     start = datetime(2025, 1, 2, 8, tzinfo=UTC)
     rows = [(3, "0.7"), (0, "0.1"), (2, "0.5")]
     late = ingest(
-        client, api_key, "unordered.csv",
-        "Timestamp,OD 600\n" + "".join(
+        client,
+        api_key,
+        "unordered.csv",
+        "Timestamp,OD 600\n"
+        + "".join(
             f"{(start + timedelta(hours=hours)).isoformat()},{cell}\n" for hours, cell in rows
         ),
         run_id,
@@ -248,16 +253,16 @@ def test_a_rebase_restates_the_summary_of_a_channel_out_of_time_order(client, ap
     [channel] = _channels(late["data_source_id"])
     assert channel.time_hours == [13.0, 10.0, 12.0]
     assert (channel.first_time_hours, channel.last_time_hours, channel.last_value) == (
-        10.0, 13.0, 0.7
+        10.0,
+        13.0,
+        0.7,
     )
     with SessionLocal() as db:
         run = db.get(Run, UUID(run_id))
         assert (run.run_end_ts_utc, run.duration_hours) == (start + timedelta(hours=3), 13.0)
 
 
-def test_a_channel_above_the_chunk_size_is_split_between_source_rows(
-    client, api_key, monkeypatch
-):
+def test_a_channel_above_the_chunk_size_is_split_between_source_rows(client, api_key, monkeypatch):
     monkeypatch.setattr(measurement_channels, "CHUNK_POINTS", 2)
     detail = _ingest(client, api_key, RANGE_EXCURSION)
 

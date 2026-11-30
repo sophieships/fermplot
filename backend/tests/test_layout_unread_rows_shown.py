@@ -3,7 +3,8 @@
 import pytest
 
 from tests.layout_profile_fixtures import HOURS, profile, value
-from tests.upload_fixtures import _previewed, _staged, previewing as previewing
+from tests.upload_fixtures import _previewed, _staged
+from tests.upload_fixtures import previewing as previewing
 from tests.workbook_fixtures import one_sheet, sheet_profile
 
 FIND = ["Strain", "Sample", "Time (h)", "Glucose (g/L)", "Ethanol (g/L)"]

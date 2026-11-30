@@ -29,10 +29,12 @@ def test_the_last_use_mark_follows_the_database_clock(delegated, monkeypatch):
     assert before <= _last_used(engine) <= after
 
     with Session(engine) as db:
-        db.execute(text(
-            "UPDATE delegated_credential_usage"
-            " SET last_used_at = clock_timestamp() - interval '30 minutes'"
-        ))
+        db.execute(
+            text(
+                "UPDATE delegated_credential_usage"
+                " SET last_used_at = clock_timestamp() - interval '30 minutes'"
+            )
+        )
         db.commit()
     marked = _last_used(engine)
     assert client.get("/api/runs", headers=_bearer(secret)).status_code == 200

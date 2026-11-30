@@ -103,9 +103,7 @@ def _artifact(
     }
 
 
-def _board(
-    api: FermplotApi, settings: AdapterSettings, receipt: dict[str, Any]
-) -> dict[str, Any]:
+def _board(api: FermplotApi, settings: AdapterSettings, receipt: dict[str, Any]) -> dict[str, Any]:
     created = UUID(receipt["result"]["id"])
     board, refusal = best_effort(api.board, created)
     return {

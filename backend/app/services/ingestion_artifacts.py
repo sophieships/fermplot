@@ -29,7 +29,8 @@ def _run_metadata(run: Run) -> dict:
 
 
 def _source_upload(
-    db: Session, job: IngestionJob,
+    db: Session,
+    job: IngestionJob,
 ) -> tuple[DataSource | None, UploadedFile | None]:
     data_source = db.get(DataSource, job.data_source_id)
     uploaded_file = (
@@ -94,9 +95,7 @@ def demote_empty_ingestion_artifacts(
         run.run_metadata = run_metadata
 
 
-def restore_demoted_ingestion_artifacts(
-    db: Session, job: IngestionJob, ctx: AuditContext
-) -> None:
+def restore_demoted_ingestion_artifacts(db: Session, job: IngestionJob, ctx: AuditContext) -> None:
     """Undo a demotion once a rerun curated data for the same source."""
     data_source, uploaded_file = _source_upload(db, job)
     if data_source is None:

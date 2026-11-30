@@ -8,20 +8,20 @@ from pathlib import Path
 import pytest
 
 from tests.ops_host_fixtures import (
+    DEPLOY_SCRIPT,
+    STACK,
+    UNDO_SCRIPT,
+    UPGRADE,
     add_copy,
     calls,
     current,
     databases,
-    DEPLOY_SCRIPT,
     hold_lock,
     image_tag,
     run_script,
     running,
     set_revisions,
-    STACK,
     stub_host,
-    UNDO_SCRIPT,
-    UPGRADE,
 )
 
 

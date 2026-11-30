@@ -69,15 +69,15 @@ DIRECT_OWNER_TABLES = frozenset(
         "source_file_batch_files",
     }
 )
+
+
 class WorkspaceReadinessError(RuntimeError):
     """Raised when the runtime database lacks the final workspace boundary."""
 
 
 def metric_catalog_size(connection: Connection) -> int:
     """Return how many rows the global bioprocess metric catalog holds."""
-    return int(
-        connection.execute(text("SELECT count(*) FROM measurement_types")).scalar_one()
-    )
+    return int(connection.execute(text("SELECT count(*) FROM measurement_types")).scalar_one())
 
 
 def assert_metric_catalog_seeded(connection: Connection) -> int:
@@ -101,9 +101,7 @@ def assert_metric_catalog_seeded(connection: Connection) -> int:
 
 def assert_workspace_schema_ready(connection: Connection) -> None:
     """Fail unless the connected application database has the final boundary."""
-    revisions = set(
-        connection.execute(text("SELECT version_num FROM alembic_version")).scalars()
-    )
+    revisions = set(connection.execute(text("SELECT version_num FROM alembic_version")).scalars())
     if revisions != {REQUIRED_REVISION}:
         raise WorkspaceReadinessError(
             f"Application database does not include {REQUIRED_REVISION}: "
@@ -144,9 +142,7 @@ def assert_workspace_schema_ready(connection: Connection) -> None:
         ).all()
     )
     if audit_columns != {"workspace_id": "YES"}:
-        raise WorkspaceReadinessError(
-            "Application database has incomplete workspace audit columns"
-        )
+        raise WorkspaceReadinessError("Application database has incomplete workspace audit columns")
 
 
 def _rows_by_name(rows: list[tuple[str, str]]) -> Mapping[str, str]:

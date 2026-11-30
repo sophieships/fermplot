@@ -18,13 +18,14 @@ from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
-from app.core.clock import utc_now
 from app.core.authorization import active_workspace, workspace_not_found
+from app.core.clock import utc_now
+from app.core.digests import ARTIFACT_V1, CanonicalizationError, canonical_bytes, dedup_key
 from app.core.listing import after_cursor, encode_cursor, keyset_page
 from app.core.run_status import ARCHIVED_RUN_STATUS
+from app.db.database import engine, scientific_read_session
 from app.kernel.refusals import Refusal, RefusalKind
 from app.kernel.wire import NO_STORE
-from app.db.database import engine, scientific_read_session
 from app.models.domain import (
     Artifact,
     ArtifactDependency,
@@ -40,6 +41,8 @@ from app.models.domain import (
     TargetType,
 )
 from app.schemas.artifacts import (
+    SUPPORTED_PAYLOAD_BUILDS,
+    SUPPORTED_RENDERER_PROFILES,
     ArtifactDependencyRead,
     ArtifactDetail,
     ArtifactFreshness,
@@ -52,11 +55,8 @@ from app.schemas.artifacts import (
     ArtifactVersionPage,
     ArtifactVersionRead,
     DataStateReason,
-    SUPPORTED_PAYLOAD_BUILDS,
-    SUPPORTED_RENDERER_PROFILES,
 )
 from app.schemas.auth import Principal
-from app.core.digests import ARTIFACT_V1, CanonicalizationError, canonical_bytes, dedup_key
 from app.services.artifact_kinds import PreparedArtifact, definition_scope, prepare_artifact
 from app.services.attribution import artifact_attribution
 from app.services.audit import log_event
@@ -199,9 +199,7 @@ def _uncomputed_cells(
     if not manifests:
         return {}
     rows = db.execute(
-        select(
-            ArtifactInputManifest.id, ArtifactInputManifest.selection["uncomputed_cells"]
-        ).where(
+        select(ArtifactInputManifest.id, ArtifactInputManifest.selection["uncomputed_cells"]).where(
             ArtifactInputManifest.id.in_(manifests),
             ArtifactInputManifest.workspace_id == workspace_id,
         )
@@ -242,14 +240,16 @@ def read_input_vector(
     experiments = _pinned(edges, "experiment_id")
     responses = _pinned(edges, "response_id", [response_id for response_id, _ in empty])
     citations = _pinned(edges, "materialization_id")
-    run_statement = select(Run.id, Run.data_revision, Run.status).where(
-        Run.id.in_(runs), Run.workspace_id == workspace_id
-    ).order_by(Run.id)
-    experiment_statement = select(
-        Experiment.id, Experiment.context_revision, Experiment.status
-    ).where(
-        Experiment.id.in_(experiments), Experiment.workspace_id == workspace_id
-    ).order_by(Experiment.id)
+    run_statement = (
+        select(Run.id, Run.data_revision, Run.status)
+        .where(Run.id.in_(runs), Run.workspace_id == workspace_id)
+        .order_by(Run.id)
+    )
+    experiment_statement = (
+        select(Experiment.id, Experiment.context_revision, Experiment.status)
+        .where(Experiment.id.in_(experiments), Experiment.workspace_id == workspace_id)
+        .order_by(Experiment.id)
+    )
     if lock:
         run_statement = run_statement.with_for_update(read=True)
         experiment_statement = experiment_statement.with_for_update(read=True)
@@ -354,9 +354,7 @@ def cell_reasons(
     )
 
 
-def compare_input_vector(
-    edges: Edges, current: InputVector
-) -> tuple[str, list[DataStateReason]]:
+def compare_input_vector(edges: Edges, current: InputVector) -> tuple[str, list[DataStateReason]]:
     """Compare the frozen edges to the current vector and report the data state."""
     reasons: set[DataStateReason] = set()
     unavailable = False
@@ -382,9 +380,7 @@ def compare_input_vector(
             and edge.response_id is not None
             and edge.run_id is not None
         ):
-            reasons |= cell_reasons(
-                current, edge.response_id, edge.run_id, edge.analysis_result_id
-            )
+            reasons |= cell_reasons(current, edge.response_id, edge.run_id, edge.analysis_result_id)
         elif edge.edge_kind == "materialization" and edge.materialization_id in (
             current.archived_citations
         ):
@@ -442,9 +438,7 @@ def freshness(
 ) -> ArtifactFreshness:
     """Report the three independent freshness axes of one saved materialization."""
     edges = read_edges(db, materialization.input_manifest_id)
-    data_state, reasons = compare_input_vector(
-        edges, read_input_vector(db, workspace_id, edges)
-    )
+    data_state, reasons = compare_input_vector(edges, read_input_vector(db, workspace_id, edges))
     return ArtifactFreshness(
         data_state=data_state,
         definition_state=(
@@ -508,11 +502,7 @@ def freshness_of_many(
     edges = list(
         db.scalars(
             select(ArtifactDependency)
-            .where(
-                ArtifactDependency.manifest_id.in_(
-                    {row.input_manifest_id for _, row in pairs}
-                )
-            )
+            .where(ArtifactDependency.manifest_id.in_({row.input_manifest_id for _, row in pairs}))
             .order_by(ArtifactDependency.manifest_id, ArtifactDependency.ordinal)
         ).all()
     )
@@ -646,9 +636,7 @@ def read_artifacts(
     under another.
     """
     workspace_id = active_workspace(actor).id
-    scope = (
-        f"artifacts:{workspace_id}:{state or 'all'}:{kind or 'all'}:{data_state or 'all'}"
-    )
+    scope = f"artifacts:{workspace_id}:{state or 'all'}:{kind or 'all'}:{data_state or 'all'}"
     statement = select(Artifact).where(Artifact.workspace_id == workspace_id)
     if state is not None:
         statement = statement.where(Artifact.state == state)
@@ -789,9 +777,7 @@ def prepare(actor: Principal, spec: ArtifactSpec) -> PreparedArtifact:
         return prepare_artifact(snapshot, actor, spec)
 
 
-def fence_prepared(
-    db: Session, workspace_id: UUID, prepared: Sequence[PreparedArtifact]
-) -> None:
+def fence_prepared(db: Session, workspace_id: UUID, prepared: Sequence[PreparedArtifact]) -> None:
     """Refuse publication when any prepared input vector is no longer current.
 
     Every prepared definition is fenced under one pass of share locks, so a command
@@ -1024,9 +1010,7 @@ def add_version(
 ) -> CommandResult:
     """Publish a new definition and its evidence, leaving every earlier payload untouched."""
     fence_input_vector(db, context.workspace_id, prepared)
-    version = _new_version(
-        db, context, artifact.id, spec, prepared, artifact.version_count + 1
-    )
+    version = _new_version(db, context, artifact.id, spec, prepared, artifact.version_count + 1)
     materialization = insert_materialization(db, context, artifact.id, version, prepared)
     db.flush()
     artifact.head_version_id = version.id
@@ -1090,14 +1074,10 @@ def refresh_artifact(
     )
 
 
-def archive_artifact(
-    db: Session, context: CommandContext, artifact: Artifact
-) -> CommandResult:
+def archive_artifact(db: Session, context: CommandContext, artifact: Artifact) -> CommandResult:
     """Archive the identity; every version, payload and pin is preserved exactly."""
     if artifact.state == "archived":
-        raise HTTPException(
-            409, detail={"code": "artifact_already_archived"}, headers=NO_STORE
-        )
+        raise HTTPException(409, detail={"code": "artifact_already_archived"}, headers=NO_STORE)
     artifact.state = "archived"
     artifact.archived_at = utc_now()
     artifact.record_revision += 1

@@ -75,9 +75,7 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
         "layout_cell_type_mismatch": (
             "The workbook has a cell whose type does not fit its column."
         ),
-        "layout_container_mismatch": (
-            "The file's type is not the one its layout profile reads."
-        ),
+        "layout_container_mismatch": ("The file's type is not the one its layout profile reads."),
         "layout_display_scaled": "The workbook shows a number in a format that scales it.",
         "layout_elapsed_hms_invalid": "The file has an elapsed time that is not h:mm:ss.",
         "layout_formula_uncached": "The workbook has a formula with no saved result.",

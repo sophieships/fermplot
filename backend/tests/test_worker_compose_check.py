@@ -41,7 +41,11 @@ def _service(command: list[str]) -> dict[str, Any]:
 def rendered() -> dict[str, Any]:
     worker = _service(WORKER_COMMAND)
     worker["environment"] |= {"POOL_SIZE": "2", "POOL_MAX_OVERFLOW": "1"}
-    worker |= {"stop_grace_period": "1m15s", "mem_limit": "2147483648", "memswap_limit": "2147483648"}
+    worker |= {
+        "stop_grace_period": "1m15s",
+        "mem_limit": "2147483648",
+        "memswap_limit": "2147483648",
+    }
     config = {
         "services": {
             "backend": _service(["python", "-m", "uvicorn", "app.main:app"])

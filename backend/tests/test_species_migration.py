@@ -47,9 +47,12 @@ def test_upgrade_seeds_the_catalogue_and_keys_a_metric_to_it_and_downgrade_drops
         assert upgrade.returncode == 0, upgrade.stderr
 
         with engine.connect() as connection:
-            rows = {code: (name, formula) for code, name, formula in connection.execute(
-                text("SELECT code, name, formula FROM species")
-            )}
+            rows = {
+                code: (name, formula)
+                for code, name, formula in connection.execute(
+                    text("SELECT code, name, formula FROM species")
+                )
+            }
             parts = connection.execute(
                 text(
                     "SELECT gives_species, gives_moles FROM species_parts "

@@ -8,8 +8,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace
-from app.kernel.refusals import NotVisible, Refusal, RefusalKind
-from app.kernel.wire import NO_STORE
 from app.core.quality import DEFAULT_QUALITY_FILTER, normalize_quality_filter
 from app.core.study_limits import PLANNING_LIMITS, RESPONSE_DEFINITIONS
 from app.db.database import (
@@ -17,6 +15,8 @@ from app.db.database import (
     SCIENTIFIC_READ_TIMEOUT_MS,
     SCIENTIFIC_STATEMENT_TIMEOUT_MS,
 )
+from app.kernel.refusals import NotVisible, Refusal, RefusalKind
+from app.kernel.wire import NO_STORE
 from app.models.domain import MeasurementType
 from app.schemas.auth import Principal
 from app.schemas.prepared_study import MATRIX_CONTROL_FIELDS, PreparedSelection, PreparedStudy
@@ -32,14 +32,14 @@ from app.schemas.scientific_queries import (
     SERIES_RUN_LIMIT,
     PreparedEstimate,
     PreparedQuery,
+    QueryDiagnostic,
     QueryEstimateResponse,
     QueryLimits,
-    QueryRefusal,
-    QuerySeries,
-    QueryDiagnostic,
     QueryMissingSeries,
+    QueryRefusal,
     QueryRevision,
     QueryRunContext,
+    QuerySeries,
     RecomputeCommand,
     ResponsesQuery,
     ResponsesQueryResult,
@@ -53,12 +53,12 @@ from app.schemas.scientific_queries import (
     TableQueryResult,
 )
 from app.schemas.series import SERIES_REPRESENTATION
-from app.services.experiments import visible_experiment
-from app.services.prepared_study import page_matrix, prepare_cohort, project_matrix
 from app.services.channel_discovery import (
     DiscoveredSeriesCounts,
     count_discovered_series,
 )
+from app.services.experiments import visible_experiment
+from app.services.prepared_study import page_matrix, prepare_cohort, project_matrix
 from app.services.series_queries import (
     PreparedSeriesRead,
     SeriesScope,
@@ -210,9 +210,7 @@ def _series_selection(query: SeriesQuery, metric_codes: list[str] | None) -> Ser
         point_budget=query.point_budget,
         metric_codes=tuple(metric_codes) if metric_codes is not None else None,
         order_by_requested_metrics=True,
-        acquisition_ids=tuple(query.acquisition_ids)
-        if query.acquisition_ids is not None
-        else None,
+        acquisition_ids=tuple(query.acquisition_ids) if query.acquisition_ids is not None else None,
         alignment=query.alignment,
         event_anchor=query.event_anchor,
         phase_filter=query.phase_filter,
@@ -331,8 +329,11 @@ def _prepared_selection(query: PreparedQuery) -> PreparedSelection:
         offset=query.offset,
         sort_response_id=getattr(query, "sort_response_id", None),
         direction=getattr(query, "direction", "asc"),
-        **{field: getattr(query, field) for field in MATRIX_CONTROL_FIELDS
-           if field in query.model_fields_set},
+        **{
+            field: getattr(query, field)
+            for field in MATRIX_CONTROL_FIELDS
+            if field in query.model_fields_set
+        },
     )
 
 
@@ -355,7 +356,10 @@ def _read_prepared_and_cohort(
 ) -> tuple[PreparedStudy, PreparedStudy]:
     try:
         cohort = prepare_cohort(
-            db, active_workspace(actor).id, query.experiment_id, _prepared_selection(query),
+            db,
+            active_workspace(actor).id,
+            query.experiment_id,
+            _prepared_selection(query),
             require_complete=False,
         )
         return page_matrix(project_matrix(cohort)), cohort
@@ -388,9 +392,7 @@ def _cohort_refusals(prepared: PreparedStudy) -> list[QueryRefusal]:
     return refusals
 
 
-def estimate_prepared(
-    db: Session, actor: Principal, query: PreparedQuery
-) -> QueryEstimateResponse:
+def estimate_prepared(db: Session, actor: Principal, query: PreparedQuery) -> QueryEstimateResponse:
     """Report complete selected-cohort counts before any page is projected."""
     refusals = _shape_refusals(query)
     _assert_visible_experiment(db, actor, query.experiment_id)
@@ -457,9 +459,7 @@ def _query_series(prepared: PreparedSeriesRead) -> list[QuerySeries]:
     ]
 
 
-def build_series_result(
-    db: Session, actor: Principal, query: SeriesQuery
-) -> SeriesQueryResult:
+def build_series_result(db: Session, actor: Principal, query: SeriesQuery) -> SeriesQueryResult:
     """Extract a bounded series payload, or refuse the whole selection before extraction."""
     admission = admit_series(db, actor, query)
     if admission.refusals:

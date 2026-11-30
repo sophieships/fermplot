@@ -12,7 +12,8 @@ from app.db.database import engine
 from app.models.domain import Measurement, MeasurementNormalized, MeasurementRaw
 from app.services import profile_library
 from tests.channel_rules_fixtures import source_state
-from tests.delegated_fixtures import _bearer, _mint, delegated as delegated
+from tests.delegated_fixtures import _bearer, _mint
+from tests.delegated_fixtures import delegated as delegated
 from tests.unit_resolution_support import keyed
 from tests.upload_fixtures import (
     OTHER_KEY,
@@ -22,7 +23,11 @@ from tests.upload_fixtures import (
     _profile,
     _staged,
     other_workspace,
+)
+from tests.upload_fixtures import (
     previewing as previewing,
+)
+from tests.upload_fixtures import (
     profiling as profiling,
 )
 
@@ -72,11 +77,16 @@ def test_an_imported_entry_is_approved_on_the_persons_file_and_reads_by_its_rule
     revision = profile["revisions"][0]
     assert (profile["name"], revision["state"]) == ("Chi.Bio, 40 columns", "proposed")
     assert _refusal(_upload(client, headers, revision["id"])) == (
-        409, {"code": "source_profile_revision_not_approved", "state": "proposed"}
+        409,
+        {"code": "source_profile_revision_not_approved", "state": "proposed"},
     )
     approved = _decide(
-        client, headers, profile_id, revision["id"],
-        preview_digest=revision["preview_digest"], source_file_id=staged_id,
+        client,
+        headers,
+        profile_id,
+        revision["id"],
+        preview_digest=revision["preview_digest"],
+        source_file_id=staged_id,
     )
     assert approved.status_code == 200, approved.text
     uploaded = _upload(client, headers, revision["id"])
@@ -85,7 +95,9 @@ def test_an_imported_entry_is_approved_on_the_persons_file_and_reads_by_its_rule
 
     source = source_state(uploaded.json()["job_id"])
     assert source["job"] == ("completed", None, None)
-    assert {name: source["mappings"][name] for name in ("media_temp", "od_setpoint", "heating_rate")} == {
+    assert {
+        name: source["mappings"][name] for name in ("media_temp", "od_setpoint", "heating_rate")
+    } == {
         "media_temp": ("profile", "temperature", "C", False, None),
         "od_setpoint": ("profile", None, None, False, "setpoint"),
         "heating_rate": ("profile", None, None, False, "controller_output"),
@@ -138,11 +150,32 @@ def test_an_entry_this_catalogue_cannot_resolve_is_refused_whole(
 
     refused = _import(client, headers, staged_id, "unresolved")
 
-    assert _refusal(refused) == (422, {"code": "library_rules_unresolved", "rules": [
-        {"channel": "external_air_temp", "field": "unit", "value": "g/L", "reason": "incompatible"},
-        {"channel": "internal_air_temp", "field": "unit", "value": "furlong", "reason": "unknown"},
-        {"channel": "media_temp", "field": "metric", "value": "no_such_metric", "reason": "unknown"},
-    ]})
+    assert _refusal(refused) == (
+        422,
+        {
+            "code": "library_rules_unresolved",
+            "rules": [
+                {
+                    "channel": "external_air_temp",
+                    "field": "unit",
+                    "value": "g/L",
+                    "reason": "incompatible",
+                },
+                {
+                    "channel": "internal_air_temp",
+                    "field": "unit",
+                    "value": "furlong",
+                    "reason": "unknown",
+                },
+                {
+                    "channel": "media_temp",
+                    "field": "metric",
+                    "value": "no_such_metric",
+                    "reason": "unknown",
+                },
+            ],
+        },
+    )
     listed = client.get("/api/source-profiles", headers=headers)
     assert listed.json()["items"] == []
 
@@ -208,9 +241,16 @@ def test_a_viewer_lists_the_library_and_cannot_import_from_it(profiling, client)
     assert listed.status_code == 200, listed.text
     chibio = next(item for item in listed.json()["entries"] if item["id"] == CHIBIO)
     assert (chibio["software"], chibio["container"], chibio["channel_count"]) == (
-        "Chi.Bio", "delimited", len(channels["channels"])
+        "Chi.Bio",
+        "delimited",
+        len(channels["channels"]),
     )
-    assert window.json() == {"entries": listed.json()["entries"][1:2], "total": listed.json()["total"], "limit": 1, "offset": 1}
+    assert window.json() == {
+        "entries": listed.json()["entries"][1:2],
+        "total": listed.json()["total"],
+        "limit": 1,
+        "offset": 1,
+    }
     assert _refusal(refused) == (403, {"code": "workspace_permission_denied"})
 
 

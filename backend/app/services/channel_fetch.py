@@ -198,9 +198,22 @@ def stored_channel_statement(
     end_hours: float | None = None,
 ) -> Select[
     tuple[
-        MeasurementChannel, Acquisition, datetime | None, str, int,
-        str, str | None, str | None, str | None,
-        bytes, bytes, bytes, bytes | None, bytes | None, bytes | None, bytes | None,
+        MeasurementChannel,
+        Acquisition,
+        datetime | None,
+        str,
+        int,
+        str,
+        str | None,
+        str | None,
+        str | None,
+        bytes,
+        bytes,
+        bytes,
+        bytes | None,
+        bytes | None,
+        bytes | None,
+        bytes | None,
     ]
 ]:
     """Build the one statement that fetches the channel rows of a selection.

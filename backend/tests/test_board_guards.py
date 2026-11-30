@@ -12,12 +12,16 @@ from tests.artifact_graph_fixtures import (
     _INSERT_ITEM,
     Graph,
     _write_graph,
+)
+from tests.artifact_graph_fixtures import (
     populated as populated,
 )
 from tests.migration_fixtures import (
     DIGEST,
     OTHER_DIGEST,
     _refused,
+)
+from tests.migration_fixtures import (
     migrated_engine as migrated_engine,
 )
 
@@ -164,9 +168,10 @@ def test_direct_sql_refuses_an_item_placed_behind_the_count_a_board_declares(pop
 def test_direct_sql_refuses_editing_a_board_outside_its_revision_rules(populated):
     engine, placement = populated
 
-    assert _refused(
-        engine, "DELETE FROM boards WHERE id = :id", {"id": placement.board_id}
-    ) == ("23514", None)
+    assert _refused(engine, "DELETE FROM boards WHERE id = :id", {"id": placement.board_id}) == (
+        "23514",
+        None,
+    )
 
     assert _refused(
         engine,
@@ -191,8 +196,7 @@ def test_direct_sql_refuses_editing_a_board_outside_its_revision_rules(populated
         )
     assert _refused(
         engine,
-        "UPDATE boards SET title = 'Renamed', record_revision = record_revision + 1"
-        " WHERE id = :id",
+        "UPDATE boards SET title = 'Renamed', record_revision = record_revision + 1 WHERE id = :id",
         {"id": placement.board_id},
     ) == ("23514", None)
 
@@ -243,18 +247,27 @@ def test_removing_an_item_keeps_its_artifact_and_every_pinned_dependency(populat
             {"id": placement.board_id},
         )
     with engine.connect() as connection:
-        assert connection.execute(
-            text("SELECT count(*) FROM artifacts WHERE id = :id"),
-            {"id": placement.chart.artifact_id},
-        ).scalar_one() == 1
-        assert connection.execute(
-            text("SELECT count(*) FROM artifact_materializations WHERE artifact_id = :id"),
-            {"id": placement.chart.artifact_id},
-        ).scalar_one() == 1
-        assert connection.execute(
-            text("SELECT count(*) FROM artifact_dependencies WHERE manifest_id = :id"),
-            {"id": placement.chart.manifest_id},
-        ).scalar_one() == 2
+        assert (
+            connection.execute(
+                text("SELECT count(*) FROM artifacts WHERE id = :id"),
+                {"id": placement.chart.artifact_id},
+            ).scalar_one()
+            == 1
+        )
+        assert (
+            connection.execute(
+                text("SELECT count(*) FROM artifact_materializations WHERE artifact_id = :id"),
+                {"id": placement.chart.artifact_id},
+            ).scalar_one()
+            == 1
+        )
+        assert (
+            connection.execute(
+                text("SELECT count(*) FROM artifact_dependencies WHERE manifest_id = :id"),
+                {"id": placement.chart.manifest_id},
+            ).scalar_one()
+            == 2
+        )
 
     assert _refused(
         engine,
@@ -294,9 +307,12 @@ def test_a_board_records_the_same_credential_kinds_an_artifact_does(populated):
     with engine.begin() as connection:
         connection.execute(_INSERT_ATTRIBUTED_BOARD, delegated)
     with engine.connect() as connection:
-        assert connection.execute(
-            text("SELECT credential_kind FROM boards WHERE id = :id"), {"id": delegated["id"]}
-        ).scalar_one() == "delegated"
+        assert (
+            connection.execute(
+                text("SELECT credential_kind FROM boards WHERE id = :id"), {"id": delegated["id"]}
+            ).scalar_one()
+            == "delegated"
+        )
 
     assert _refused(
         engine,
@@ -309,4 +325,3 @@ def test_a_board_records_the_same_credential_kinds_an_artifact_does(populated):
         str(_INSERT_ATTRIBUTED_BOARD),
         {**delegated, "id": uuid4(), "credential_expires_at": None},
     ) == ("23514", "chk_boards_authority")
-

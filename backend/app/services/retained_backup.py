@@ -114,10 +114,7 @@ def admit_bundle_scope(db: Session) -> dict:
     }
     # Every upload can contribute its original, its source marker and a truth file.
     projected_files = (
-        counts["blobs"]
-        + counts["source_pins"]
-        + 3 * counts["uploads"]
-        + counts["staged_files"]
+        counts["blobs"] + counts["source_pins"] + 3 * counts["uploads"] + counts["staged_files"]
     )
     if projected_files > MAX_BUNDLE_FILES:
         raise RetainedBackupError("retained_bundle_too_many_files")

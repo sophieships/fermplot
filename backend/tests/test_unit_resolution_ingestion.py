@@ -17,8 +17,8 @@ from app.models.domain import (
 )
 from app.services.ingestion_pipeline import CodedIngestionInputError
 from app.services.scientific_catalog import unit_evidence_fingerprints
-from tests.channel_eligibility_fixtures import measurement_ineligibility_reason
 from app.workers.ingestion import IngestionWorker
+from tests.channel_eligibility_fixtures import measurement_ineligibility_reason
 from tests.unit_resolution_support import (
     GREEK_MU,
     MICRO_SIGN,
@@ -27,9 +27,9 @@ from tests.unit_resolution_support import (
     curated_codes,
     ingest,
     keyed,
-    prepare_ingest_env,
     mapping_for,
     normalized_rows,
+    prepare_ingest_env,
     upload,
 )
 
@@ -485,7 +485,9 @@ def test_review_is_generation_pinned_and_cannot_override_unknown_units(ingest_en
             "schema_version": 1,
             "decision": "safe",
             "manifest_digest": "a" * 64,
-            "catalogue_fingerprint": unit_evidence_fingerprints(db)[str(measurement.measurement_type_id)],
+            "catalogue_fingerprint": unit_evidence_fingerprints(db)[
+                str(measurement.measurement_type_id)
+            ],
             "normalized_id": str(normalized.id),
             "unit_id": str(measurement.unit_id),
             "metric_id": str(measurement.measurement_type_id),
@@ -513,16 +515,20 @@ def test_a_stored_unitless_review_does_not_admit_a_row_without_a_unit(ingest_env
         measurement = db.query(Measurement).filter(Measurement.run_id == run_id).one()
         normalized = db.get(MeasurementNormalized, measurement.normalized_measurement_id)
         assert (normalized.unit_resolution, normalized.unit_id) == ("absent", None)
-        measurement.measurement_metadata = {"scientific_unit_review": {
-            "schema_version": 1,
-            "decision": "safe",
-            "manifest_digest": "b" * 64,
-            "catalogue_fingerprint": unit_evidence_fingerprints(db)[str(measurement.measurement_type_id)],
-            "normalized_id": str(measurement.normalized_measurement_id),
-            "unit_id": None,
-            "metric_id": str(measurement.measurement_type_id),
-            "metric_version": measurement.measurement_type_version,
-            "dimensionless": True,
-        }}
+        measurement.measurement_metadata = {
+            "scientific_unit_review": {
+                "schema_version": 1,
+                "decision": "safe",
+                "manifest_digest": "b" * 64,
+                "catalogue_fingerprint": unit_evidence_fingerprints(db)[
+                    str(measurement.measurement_type_id)
+                ],
+                "normalized_id": str(measurement.normalized_measurement_id),
+                "unit_id": None,
+                "metric_id": str(measurement.measurement_type_id),
+                "metric_version": measurement.measurement_type_version,
+                "dimensionless": True,
+            }
+        }
         db.flush()
         assert _scientific_unit_reasons(db, run_id) == ["reported_unit_missing"]

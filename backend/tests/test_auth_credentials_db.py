@@ -8,8 +8,9 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import func, select, update
 
-from app.core.passwords import verify_password
+from app.core.auth import ROTATION_GRACE
 from app.core.digests import short_fingerprint
+from app.core.passwords import verify_password
 from app.core.tokens import (
     TokenType,
     decode_token,
@@ -19,8 +20,8 @@ from app.core.tokens import (
 )
 from app.db.database import SessionLocal
 from app.models.domain import AccessRequest, AuditLog, User, UserSession
-from app.core.auth import ROTATION_GRACE
-from tests.factories.access_requests import commit_access_request, commit_workspace, mail as mail
+from tests.factories.access_requests import commit_access_request, commit_workspace
+from tests.factories.access_requests import mail as mail
 from tests.factories.credentials import (
     EACH_RECOVERY,
     INVALID_CREDENTIALS,
@@ -35,9 +36,7 @@ from tests.factories.credentials import (
     audit_events,
     coded,
     cookie_headers,
-    credential_client as credential_client,
     credential_state,
-    demo_account as demo_account,
     families,
     live_families,
     recovery_token,
@@ -48,7 +47,14 @@ from tests.factories.credentials import (
     stored_hash,
     superseded_hash,
 )
-from tests.factories.users import commit_membership, commit_session, login_mode as login_mode
+from tests.factories.credentials import (
+    credential_client as credential_client,
+)
+from tests.factories.credentials import (
+    demo_account as demo_account,
+)
+from tests.factories.users import commit_membership, commit_session
+from tests.factories.users import login_mode as login_mode
 
 pytestmark = pytest.mark.integration
 

@@ -16,12 +16,11 @@ from app.mcp.settings import (
     API_ORIGIN,
     API_TOKEN,
     APP_ORIGIN,
+    WORKSPACE_ID,
     AdapterSettings,
     DelegatedCredential,
-    WORKSPACE_ID,
 )
 from app.mcp.tools import build_server
-
 
 BACKEND = Path(__file__).resolve().parents[1]
 

@@ -5,7 +5,6 @@ from __future__ import annotations
 from app.kernel.refusals import CodedError, Refusal, RefusalKind
 from app.models.domain import CurationAction
 
-
 INVALID_CURATION_REQUEST = "invalid_curation_request"
 
 
@@ -71,4 +70,3 @@ class RemapMetricError(CurationError):
             status=action.status,
         )
         self.action = action
-

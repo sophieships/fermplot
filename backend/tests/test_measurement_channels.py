@@ -106,8 +106,11 @@ def _two_units(db) -> list:
 
 def _mapping(db, lineage, metric) -> MetricMapping:
     mapping = MetricMapping(
-        id=uuid4(), data_source_id=lineage.source.id, column_name="OD 600",
-        measurement_type_id=metric, resolution_method="manual",
+        id=uuid4(),
+        data_source_id=lineage.source.id,
+        column_name="OD 600",
+        measurement_type_id=metric,
+        resolution_method="manual",
     )
     db.add(mapping)
     db.commit()
@@ -156,7 +159,9 @@ def test_a_channel_names_only_a_mapping_of_its_own_source(channels):
 
 def _action(db, lineage) -> CurationAction:
     action = CurationAction(
-        id=uuid4(), workspace_id=lineage.run.workspace_id, action_type="mark_invalid",
+        id=uuid4(),
+        workspace_id=lineage.run.workspace_id,
+        action_type="mark_invalid",
         actor="curator",
     )
     db.add(action)

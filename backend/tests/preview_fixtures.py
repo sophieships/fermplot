@@ -27,9 +27,7 @@ from app.workers import job_queue
 from app.workers.job_loop import KindLoop
 from app.workers.job_queue import JobClaim, transact
 from app.workers.preview_control import PREVIEW_KIND, run_attempt
-
 from tests.response_fixtures import _activate_plan, _experiment_with_runs, _spec
-
 
 _CLAIM_TIMES = ("claimed_at", "lease_expires_at", "sql_deadline_at", "wall_deadline_at")
 HOUR = timedelta(hours=1)

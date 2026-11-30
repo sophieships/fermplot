@@ -17,6 +17,8 @@ from tests.upload_fixtures import (
     _previewed,
     _staged,
     catalogue_admin,
+)
+from tests.upload_fixtures import (
     previewing as previewing,
 )
 
@@ -90,9 +92,7 @@ def test_the_preview_digest_follows_each_bound_metric_as_stored(previewing, clie
     assert unbound == name
 
 
-def test_a_preview_shows_and_digests_the_catalogue_of_one_snapshot(
-    previewing, client, monkeypatch
-):
+def test_a_preview_shows_and_digests_the_catalogue_of_one_snapshot(previewing, client, monkeypatch):
     staged_id = _staged(client, previewing, "glucose.csv", b"Time (h),Glucose (g/L)\n0,1\n1,2\n")
     profile = document(["Time (h)", "Glucose (g/L)"], [HOURS, value()])
     reading = source_file_preview.metric_row_fingerprints
@@ -112,7 +112,9 @@ def test_a_preview_shows_and_digests_the_catalogue_of_one_snapshot(
         raced = _previewed(client, previewing, staged_id, profile, "UTC")
     after = _previewed(client, previewing, staged_id, profile, "UTC")
 
-    shown = [preview["series"][0]["binding"]["metric"]["name"] for preview in (before, raced, after)]
+    shown = [
+        preview["series"][0]["binding"]["metric"]["name"] for preview in (before, raced, after)
+    ]
     assert shown == ["Glucose concentration", "Glucose concentration", "Lactose concentration"]
     assert raced["preview_digest"] == before["preview_digest"] != after["preview_digest"]
 

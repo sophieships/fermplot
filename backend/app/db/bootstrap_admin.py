@@ -112,8 +112,7 @@ def bootstrap_admin(
     # account silently promote that person to platform admin on a live database.
     if not force_add and platform_grant is None and db.query(User).first() is not None:
         detail = (
-            "This database already has user accounts. Bootstrapping is for an "
-            "empty deployment."
+            "This database already has user accounts. Bootstrapping is for an empty deployment."
             if user is None
             else f"{normalized} already has an account and is not a platform "
             "administrator. Bootstrapping will not promote an existing account."
@@ -204,8 +203,7 @@ def _prompt_password() -> str:
         return from_environment
     if not sys.stdin.isatty():
         raise BootstrapAdminError(
-            f"No administrator password. Set {PASSWORD_ENV}; there is no terminal "
-            "to prompt on."
+            f"No administrator password. Set {PASSWORD_ENV}; there is no terminal to prompt on."
         )
     password = getpass.getpass("Administrator password: ")
     if password != getpass.getpass("Repeat password: "):

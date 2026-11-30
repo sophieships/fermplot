@@ -61,50 +61,60 @@ def test_an_offset_page_keeps_the_bounds_its_subclass_states():
 
 
 @pytest.mark.core
-@pytest.mark.parametrize("path,parameter", [
-    ("/api/analysis-runs", "offset"),
-    ("/api/audit-logs", "offset"),
-    ("/api/workspace-audit-logs", "offset"),
-    ("/api/experiments", "offset"),
-    ("/api/experiments/facets", "offset"),
-    ("/api/experiments/owners", "offset"),
-    ("/api/experiments/{id}/activity", "offset"),
-    ("/api/experiments/{id}/conditions", "offset"),
-    ("/api/experiments/{id}/design-units", "offset"),
-    ("/api/experiments/{id}/factors", "offset"),
-    ("/api/experiments/{id}/export", "offset"),
-    ("/api/experiments/{id}/completion-snapshots", "offset"),
-    ("/api/experiments/{id}/completion-snapshots/{id}", "pin_offset"),
-    ("/api/experiments/{id}/reference-runs", "offset"),
-    ("/api/experiments/{id}/responses", "offset"),
-    ("/api/experiments/{id}/response-jobs", "offset"),
-    ("/api/experiments/{id}/matrix", "offset"),
-    ("/api/experiments/{id}/summary", "offset"),
-    ("/api/experiments/{id}/responses/{id}/history", "offset"),
-    ("/api/experiments/{id}/response-input-runs", "offset"),
-    ("/api/experiments/{id}/response-input-runs/{id}/acquisitions", "offset"),
-    ("/api/experiments/{id}/response-input-runs/{id}/events", "offset"),
-    ("/api/experiments/{id}/response-input-runs/{id}/phases", "offset"),
-    ("/api/runs", "offset"),
-    ("/api/runs/{id}/acquisitions", "offset"),
-    ("/api/runs/{id}/curation-actions", "offset"),
-    ("/api/runs/{id}/metric-mappings", "offset"),
-    ("/api/data-sources/{id}/metric-mappings", "offset"),
-    ("/api/ingestions", "offset"),
-    ("/api/metrics", "offset"),
-    ("/api/runs/{id}/samples", "offset"),
-    ("/api/runs/{id}/assay-results", "offset"),
-    ("/api/samples/{id}/assay-results", "offset"),
-])
+@pytest.mark.parametrize(
+    "path,parameter",
+    [
+        ("/api/analysis-runs", "offset"),
+        ("/api/audit-logs", "offset"),
+        ("/api/workspace-audit-logs", "offset"),
+        ("/api/experiments", "offset"),
+        ("/api/experiments/facets", "offset"),
+        ("/api/experiments/owners", "offset"),
+        ("/api/experiments/{id}/activity", "offset"),
+        ("/api/experiments/{id}/conditions", "offset"),
+        ("/api/experiments/{id}/design-units", "offset"),
+        ("/api/experiments/{id}/factors", "offset"),
+        ("/api/experiments/{id}/export", "offset"),
+        ("/api/experiments/{id}/completion-snapshots", "offset"),
+        ("/api/experiments/{id}/completion-snapshots/{id}", "pin_offset"),
+        ("/api/experiments/{id}/reference-runs", "offset"),
+        ("/api/experiments/{id}/responses", "offset"),
+        ("/api/experiments/{id}/response-jobs", "offset"),
+        ("/api/experiments/{id}/matrix", "offset"),
+        ("/api/experiments/{id}/summary", "offset"),
+        ("/api/experiments/{id}/responses/{id}/history", "offset"),
+        ("/api/experiments/{id}/response-input-runs", "offset"),
+        ("/api/experiments/{id}/response-input-runs/{id}/acquisitions", "offset"),
+        ("/api/experiments/{id}/response-input-runs/{id}/events", "offset"),
+        ("/api/experiments/{id}/response-input-runs/{id}/phases", "offset"),
+        ("/api/runs", "offset"),
+        ("/api/runs/{id}/acquisitions", "offset"),
+        ("/api/runs/{id}/curation-actions", "offset"),
+        ("/api/runs/{id}/metric-mappings", "offset"),
+        ("/api/data-sources/{id}/metric-mappings", "offset"),
+        ("/api/ingestions", "offset"),
+        ("/api/metrics", "offset"),
+        ("/api/runs/{id}/samples", "offset"),
+        ("/api/runs/{id}/assay-results", "offset"),
+        ("/api/samples/{id}/assay-results", "offset"),
+    ],
+)
 @pytest.mark.parametrize("offset", [-1, 2147483648, 9223372036854775808])
-def test_list_routes_refuse_out_of_range_offsets(path, parameter, offset, api_client, principal_factory):
+def test_list_routes_refuse_out_of_range_offsets(
+    path, parameter, offset, api_client, principal_factory
+):
     actor = principal_factory("admin", workspace_id=IDENTITY, platform_roles=["admin"])
     client = api_client(
-        principal=actor, authorization=actor, db=object(), scientific_db=object(), lifespan=False,
+        principal=actor,
+        authorization=actor,
+        db=object(),
+        scientific_db=object(),
+        lifespan=False,
         overrides={experiment_response_history._history_visibility: lambda: None},
     )
     response = client.get(
-        path.format(id=IDENTITY), params={parameter: offset, "run_id": str(IDENTITY)},
+        path.format(id=IDENTITY),
+        params={parameter: offset, "run_id": str(IDENTITY)},
     )
 
     assert response.status_code == 422, response.text

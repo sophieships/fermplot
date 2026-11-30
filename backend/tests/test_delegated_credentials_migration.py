@@ -3,18 +3,19 @@
 from uuid import uuid4
 
 import pytest
+from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import DBAPIError
-
-from alembic.script import ScriptDirectory
 
 from app.core.digests import short_fingerprint
 from tests.migration_fixtures import (
     _alembic,
     _refused,
     alembic_config,
-    migrated_engine as migrated_engine,
     prepared_target,
+)
+from tests.migration_fixtures import (
+    migrated_engine as migrated_engine,
 )
 
 pytestmark = pytest.mark.integration
@@ -81,18 +82,26 @@ def _mint(connection, workspace_id, user_id, *, credential_id=None):
 
 def _credential_state(engine, credential_id):
     with engine.connect() as connection:
-        return connection.execute(
-            text("SELECT * FROM delegated_credentials WHERE id = :id"),
-            {"id": credential_id},
-        ).mappings().one()
+        return (
+            connection.execute(
+                text("SELECT * FROM delegated_credentials WHERE id = :id"),
+                {"id": credential_id},
+            )
+            .mappings()
+            .one()
+        )
 
 
 def _grant_values(engine, credential_id, table="delegated_credential_scopes", column="scope"):
     with engine.connect() as connection:
-        return connection.execute(
-            text(f"SELECT {column} FROM {table} WHERE credential_id = :id"),
-            {"id": credential_id},
-        ).scalars().all()
+        return (
+            connection.execute(
+                text(f"SELECT {column} FROM {table} WHERE credential_id = :id"),
+                {"id": credential_id},
+            )
+            .scalars()
+            .all()
+        )
 
 
 @pytest.fixture
@@ -153,9 +162,7 @@ def test_direct_sql_refuses_a_fingerprint_that_is_not_its_own_digest(minted):
         connection.execute(_INSERT_CREDENTIAL, row)
 
     with engine.begin() as connection, pytest.raises(DBAPIError) as mislabelled:
-        connection.execute(
-            _INSERT_CREDENTIAL, {**row, "id": uuid4(), "fingerprint": digest[:16]}
-        )
+        connection.execute(_INSERT_CREDENTIAL, {**row, "id": uuid4(), "fingerprint": digest[:16]})
     not_a_digest = "not a digest".ljust(64, "z")
     with engine.begin() as connection, pytest.raises(DBAPIError) as unhashed:
         connection.execute(
@@ -170,9 +177,7 @@ def test_direct_sql_refuses_a_fingerprint_that_is_not_its_own_digest(minted):
 
     assert mislabelled.value.orig.sqlstate == "23514"
     assert unhashed.value.orig.sqlstate == "23514"
-    assert (
-        mislabelled.value.orig.diag.constraint_name == "chk_delegated_credentials_fingerprint"
-    )
+    assert mislabelled.value.orig.diag.constraint_name == "chk_delegated_credentials_fingerprint"
     assert unhashed.value.orig.diag.constraint_name == "chk_delegated_credentials_secret_hash"
 
 
@@ -199,9 +204,7 @@ def test_an_issued_credential_takes_no_edit_but_its_own_revocation(minted):
         )
     with pytest.raises(DBAPIError) as raised, engine.begin() as connection:
         connection.execute(
-            text(
-                "UPDATE delegated_credentials SET role_ceiling = 'scientist' WHERE id = :id"
-            ),
+            text("UPDATE delegated_credentials SET role_ceiling = 'scientist' WHERE id = :id"),
             {"id": credential_id},
         )
     with pytest.raises(DBAPIError) as extended, engine.begin() as connection:
@@ -274,9 +277,7 @@ def test_a_revoked_credential_takes_no_further_write(minted):
 
     with pytest.raises(DBAPIError) as rewritten, engine.begin() as connection:
         connection.execute(
-            text(
-                "UPDATE delegated_credentials SET revoked_reason = 'rotated' WHERE id = :id"
-            ),
+            text("UPDATE delegated_credentials SET revoked_reason = 'rotated' WHERE id = :id"),
             {"id": credential_id},
         )
     with engine.begin() as connection:
@@ -299,12 +300,14 @@ def test_a_no_op_update_cannot_reopen_a_sealed_grant(minted):
             {"id": credential_id},
         )
     with engine.begin() as connection:
-        scopes = connection.execute(
-            text(
-                "SELECT scope FROM delegated_credential_scopes WHERE credential_id = :id"
-            ),
-            {"id": credential_id},
-        ).scalars().all()
+        scopes = (
+            connection.execute(
+                text("SELECT scope FROM delegated_credential_scopes WHERE credential_id = :id"),
+                {"id": credential_id},
+            )
+            .scalars()
+            .all()
+        )
 
     assert refused.value.orig.sqlstate == "23514"
     assert "accepts no update" in refused.value.orig.diag.message_primary
@@ -400,9 +403,7 @@ def test_a_grant_row_is_accepted_in_the_transaction_that_issues_it(minted):
     with engine.begin() as connection:
         _mint(connection, workspace_id, user_id, credential_id=credential_id)
         scopes = connection.execute(
-            text(
-                "SELECT count(*) FROM delegated_credential_scopes WHERE credential_id = :id"
-            ),
+            text("SELECT count(*) FROM delegated_credential_scopes WHERE credential_id = :id"),
             {"id": credential_id},
         ).scalar_one()
 
@@ -448,16 +449,19 @@ def test_a_receipt_names_only_a_user_credential_of_its_own_workspace(migrated_en
     with migrated_engine.begin() as connection:
         workspace_id, user_id, credential_id = _seed_credential(connection)
         other_workspace = connection.execute(
-            text("INSERT INTO workspaces (slug, name) VALUES ('elsewhere', 'Elsewhere') RETURNING id")
+            text(
+                "INSERT INTO workspaces (slug, name) VALUES ('elsewhere', 'Elsewhere') RETURNING id"
+            )
         ).scalar_one()
         connection.execute(text(_INSERT_RECEIPT), _receipt(workspace_id, user_id, credential_id))
 
     assert _refused(
         migrated_engine, _INSERT_RECEIPT, _receipt(other_workspace, user_id, credential_id)
     ) == ("23503", "command_receipts_delegated_credential_id_fkey")
-    assert _refused(
-        migrated_engine, _INSERT_RECEIPT, _receipt(workspace_id, user_id, uuid4())
-    ) == ("23503", "command_receipts_delegated_credential_id_fkey")
+    assert _refused(migrated_engine, _INSERT_RECEIPT, _receipt(workspace_id, user_id, uuid4())) == (
+        "23503",
+        "command_receipts_delegated_credential_id_fkey",
+    )
     assert _refused(
         migrated_engine,
         _INSERT_RECEIPT,

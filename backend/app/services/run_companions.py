@@ -133,8 +133,11 @@ def read_run_companions(
     )
 
     def descriptor(
-        acquisition: Acquisition, metric: MeasurementType, version: int | None,
-        unit_id: UUID | None, effective_method: str | None,
+        acquisition: Acquisition,
+        metric: MeasurementType,
+        version: int | None,
+        unit_id: UUID | None,
+        effective_method: str | None,
     ) -> SeriesDescriptor:
         return SeriesDescriptor(
             acquisition=AcquisitionRead.model_validate(acquisition),
@@ -189,8 +192,7 @@ def read_run_companions(
         exclusion["unit"] = units.get(exclusion["unit_id"])
     return {
         "samples": [
-            sample_read(row)
-            for row in samples.order_by(Sample.id).limit(COMPANION_ROW_LIMIT).all()
+            sample_read(row) for row in samples.order_by(Sample.id).limit(COMPANION_ROW_LIMIT).all()
         ],
         "assay_results": assay_results,
         "assay_censored_results": assay_censored_results,

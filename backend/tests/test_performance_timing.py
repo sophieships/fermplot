@@ -150,9 +150,7 @@ async def test_zero_origin_response_start_remains_observed(monkeypatch):
     async def send(_message):
         pass
 
-    await PerformanceTimingMiddleware(app)(
-        {"type": "http", "method": "GET"}, receive, send
-    )
+    await PerformanceTimingMiddleware(app)({"type": "http", "method": "GET"}, receive, send)
 
     report = log.call_args.kwargs["extra"]["performance"]
     assert clock.call_count == 5
@@ -172,9 +170,7 @@ def test_performance_timing_marks_pre_response_exception_unobserved(monkeypatch,
         raise RuntimeError("private application failure")
 
     with caplog.at_level(logging.INFO, logger="app.core.performance"):
-        response = TestClient(app, raise_server_exceptions=False).get(
-            "/fail?token=secret"
-        )
+        response = TestClient(app, raise_server_exceptions=False).get("/fail?token=secret")
 
     record = next(record for record in caplog.records if hasattr(record, "performance"))
     report = record.performance

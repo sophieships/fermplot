@@ -12,9 +12,9 @@ from app.schemas.prepared_study import FreshnessReason
 from app.schemas.rate_interval import RateInterval
 from app.schemas.retained_inputs import (
     ResolverReason,
+    RetainedRateContext,
     RetainedScalarResult,
     RetainedUnit,
-    RetainedRateContext,
     RetainedWindow,
 )
 from app.schemas.scientific_specs import ScientificSpecV1

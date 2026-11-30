@@ -8,7 +8,7 @@ import re
 import subprocess
 import sys
 import tempfile
-from collections.abc import Iterable, Generator, Mapping, MutableMapping, Sequence
+from collections.abc import Generator, Iterable, Mapping, MutableMapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -61,9 +61,7 @@ class TestDatabaseConfig:
         """Return validated URLs for a sibling disposable database."""
         _validate_disposable_database_name("derived database", database_name)
         database_url = _replace_database_name(self.database_url, database_name)
-        migration_database_url = _replace_database_name(
-            self.migration_database_url, database_name
-        )
+        migration_database_url = _replace_database_name(self.migration_database_url, database_name)
         return TestDatabaseConfig(
             database_url=database_url,
             migration_database_url=migration_database_url,
@@ -74,9 +72,7 @@ class TestDatabaseConfig:
             ),
         )
 
-    def child_environment(
-        self, environ: Mapping[str, str] | None = None
-    ) -> dict[str, str]:
+    def child_environment(self, environ: Mapping[str, str] | None = None) -> dict[str, str]:
         """Return an environment that cannot inherit a non-test runtime DSN."""
         child = dict(os.environ if environ is None else environ)
         for variable_name in LIBPQ_ROUTING_ENVIRONMENT:
@@ -109,9 +105,7 @@ def validate_test_database_environment(
     for variable_name in _CONFIGURED_NON_TEST_URLS:
         configured = values.get(variable_name)
         if configured and _parse_target(variable_name, configured)[1] == app_target:
-            raise TestDatabaseSafetyError(
-                f"{variable_name} targets the requested test database"
-            )
+            raise TestDatabaseSafetyError(f"{variable_name} targets the requested test database")
 
     if not app_url.username or not migration_url.username:
         raise TestDatabaseSafetyError("Test database URLs must include a role name")
@@ -146,9 +140,7 @@ def validate_test_upload_storage_path(value: str) -> Path:
     """Validate a runner-owned temporary upload directory."""
     candidate = Path(value)
     if not candidate.is_absolute():
-        raise TestDatabaseSafetyError(
-            "FERMPLOT_TEST_UPLOAD_STORAGE_DIR must be an absolute path"
-        )
+        raise TestDatabaseSafetyError("FERMPLOT_TEST_UPLOAD_STORAGE_DIR must be an absolute path")
     resolved = candidate.resolve()
     temporary_root = Path(tempfile.gettempdir()).resolve()
     if (
@@ -175,9 +167,7 @@ def create_test_database(config: TestDatabaseConfig) -> bool:
                 if cursor.fetchone() is not None:
                     return False
                 cursor.execute(
-                    sql.SQL("CREATE DATABASE {}").format(
-                        sql.Identifier(config.target.database)
-                    )
+                    sql.SQL("CREATE DATABASE {}").format(sql.Identifier(config.target.database))
                 )
     return True
 
@@ -194,9 +184,7 @@ def reset_test_database(config: TestDatabaseConfig) -> None:
                     )
                 )
                 cursor.execute(
-                    sql.SQL("CREATE DATABASE {}").format(
-                        sql.Identifier(config.target.database)
-                    )
+                    sql.SQL("CREATE DATABASE {}").format(sql.Identifier(config.target.database))
                 )
 
 
@@ -216,9 +204,7 @@ def copy_test_database(*, target: TestDatabaseConfig, source: TestDatabaseConfig
     shorter, longer = sorted((target.target.database, source.target.database), key=len)
     suffix = longer.removeprefix(f"{shorter}_")
     if suffix == longer or _PYTEST_WORKER_ID.fullmatch(suffix.split("_", 1)[0]):
-        raise TestDatabaseSafetyError(
-            "Copied database names must extend the working database"
-        )
+        raise TestDatabaseSafetyError("Copied database names must extend the working database")
     with without_libpq_routing_environment():
         with psycopg.connect(_admin_dsn(target), autocommit=True) as connection:
             with connection.cursor() as cursor:
@@ -279,9 +265,7 @@ def list_disposable_databases(
                     """
                 )
                 rows = cursor.fetchall()
-    return tuple(
-        (name, size) for name, size in rows if _is_disposable_database_name(name)
-    )
+    return tuple((name, size) for name, size in rows if _is_disposable_database_name(name))
 
 
 def drop_disposable_databases(
@@ -289,9 +273,7 @@ def drop_disposable_databases(
     database_names: Sequence[str],
 ) -> None:
     """Terminate connections and drop each named disposable database."""
-    targets = [
-        config.for_sibling_database(name).target.database for name in database_names
-    ]
+    targets = [config.for_sibling_database(name).target.database for name in database_names]
     if not targets:
         return
     with without_libpq_routing_environment():
@@ -300,9 +282,7 @@ def drop_disposable_databases(
                 for database_name in targets:
                     _terminate_connections(cursor, database_name)
                     cursor.execute(
-                        sql.SQL("DROP DATABASE IF EXISTS {}").format(
-                            sql.Identifier(database_name)
-                        )
+                        sql.SQL("DROP DATABASE IF EXISTS {}").format(sql.Identifier(database_name))
                     )
 
 
@@ -361,9 +341,7 @@ def own_test_database(config: TestDatabaseConfig) -> Generator[psycopg.Connectio
                 "SELECT pg_advisory_lock_shared(1179669587, hashtext(%s))",
                 (database,),
             )
-            connection.execute(
-                "SELECT pg_advisory_unlock(1179669587, hashtext(%s))", (database,)
-            )
+            connection.execute("SELECT pg_advisory_unlock(1179669587, hashtext(%s))", (database,))
         started = connection.execute(
             "SELECT backend_start FROM pg_stat_activity WHERE pid = pg_backend_pid()"
         ).fetchone()[0]
@@ -434,10 +412,9 @@ def _validate_disposable_database_name(variable_name: str, database: str) -> Non
         raise TestDatabaseSafetyError(
             f"{variable_name} cannot target protected database {database!r}"
         )
-    if (
-        len(database.encode("utf-8")) > _MAX_POSTGRES_IDENTIFIER_LENGTH
-        or not _ALLOWED_DATABASE_NAME.fullmatch(database)
-    ):
+    if len(
+        database.encode("utf-8")
+    ) > _MAX_POSTGRES_IDENTIFIER_LENGTH or not _ALLOWED_DATABASE_NAME.fullmatch(database):
         raise TestDatabaseSafetyError(
             f"{variable_name} database must be a PostgreSQL-safe disposable name "
             "beginning with test or fermplot_test"
@@ -468,18 +445,14 @@ def _parse_target(variable_name: str, value: str) -> tuple[URL, DatabaseTarget]:
     try:
         parsed = make_url(value)
     except ArgumentError as exc:
-        raise TestDatabaseSafetyError(
-            f"{variable_name} must be a valid PostgreSQL URL"
-        ) from exc
+        raise TestDatabaseSafetyError(f"{variable_name} must be a valid PostgreSQL URL") from exc
 
     if not (
         parsed.drivername == "postgres"
         or parsed.drivername == "postgresql"
         or parsed.drivername.startswith("postgresql+")
     ):
-        raise TestDatabaseSafetyError(
-            f"{variable_name} must use a PostgreSQL driver"
-        )
+        raise TestDatabaseSafetyError(f"{variable_name} must use a PostgreSQL driver")
     if not parsed.host:
         raise TestDatabaseSafetyError(f"{variable_name} must include a host")
     if not parsed.database:
@@ -515,13 +488,8 @@ def _require_sibling_targets(
     working: TestDatabaseConfig,
     template: TestDatabaseConfig,
 ) -> None:
-    if (
-        working.target.host != template.target.host
-        or working.target.port != template.target.port
-    ):
-        raise TestDatabaseSafetyError(
-            "Working and template databases must share a host and port"
-        )
+    if working.target.host != template.target.host or working.target.port != template.target.port:
+        raise TestDatabaseSafetyError("Working and template databases must share a host and port")
 
 
 def _terminate_connections(cursor: psycopg.Cursor[TupleRow], database_name: str) -> None:
@@ -553,9 +521,7 @@ def _run_prune(
         print(f"Dropped {len(listed)} disposable test database(s).")
         return 0
     dropped = prune_sibling_databases(config)
-    _print_databases(
-        f"Disposable siblings of {config.target.database}", dropped
-    )
+    _print_databases(f"Disposable siblings of {config.target.database}", dropped)
     print(
         f"Dropped {len(dropped)} disposable sibling database(s); "
         f"kept the base {config.target.database}."

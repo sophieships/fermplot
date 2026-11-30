@@ -12,8 +12,12 @@ from app.db.study_api import Journal
 from tests.artifact_fixtures import (
     ORIGIN,
     _put,
-    artifact_study as artifact_study,
     prepare_artifact_study,
+)
+from tests.artifact_fixtures import (
+    artifact_study as artifact_study,
+)
+from tests.artifact_fixtures import (
     series_study as series_study,
 )
 from tests.demo_board_fixtures import ClientApi

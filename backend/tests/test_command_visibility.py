@@ -7,7 +7,8 @@ from sqlalchemy.orm import Session
 
 from app.db.seeds.workspaces import COMPANY_HISTORY_ID, DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
 from app.models.domain import CommandReceipt, DataSource, Experiment, Run
-from tests.planning_fixtures import _planning_role, planning as planning
+from tests.planning_fixtures import _planning_role
+from tests.planning_fixtures import planning as planning
 
 pytestmark = pytest.mark.integration
 

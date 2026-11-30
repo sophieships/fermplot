@@ -31,6 +31,8 @@ from tests.delegated_fixtures import (
     _revocations,
     _signed_in,
     _stored,
+)
+from tests.delegated_fixtures import (
     delegated as delegated,
 )
 

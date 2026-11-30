@@ -24,7 +24,6 @@ from app.models.domain import (
     Unit,
     UnitAlias,
 )
-
 from tests.identity_doubles import FakeQuery as FilteringQuery
 
 _UNSET = object()
@@ -450,9 +449,7 @@ class OwnedSourceLeaseDB(FakeLeaseDB):
         if model is DataSource:
             return self.sources.setdefault(
                 str(identifier),
-                DataSource(
-                    id=identifier, workspace_id=self.run.workspace_id, run_id=self.run.id
-                ),
+                DataSource(id=identifier, workspace_id=self.run.workspace_id, run_id=self.run.id),
             )
         if model is Run:
             return self.run if identifier == self.run.id else None

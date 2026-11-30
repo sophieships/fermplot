@@ -78,9 +78,10 @@ def test_outcomes_keep_one_workspace_and_the_downgrade_drops_the_table(guarded_d
             "curation_replay_outcomes_ingestion_job_id_fkey",
         )
         for outcome, reason in (("orphaned", None), ("replayed", "target_missing")):
-            assert _refused(
-                engine, _OUTCOME, {**home, "outcome": outcome, "reason": reason}
-            ) == ("23514", "chk_curation_replay_outcomes_reason_iff_orphaned")
+            assert _refused(engine, _OUTCOME, {**home, "outcome": outcome, "reason": reason}) == (
+                "23514",
+                "chk_curation_replay_outcomes_reason_iff_orphaned",
+            )
 
         with engine.begin() as connection:
             connection.execute(
