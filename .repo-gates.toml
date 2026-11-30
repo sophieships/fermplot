@@ -4,7 +4,7 @@ version = "4abf20cf0eae7af2b6e9f179f91ea929fe2601ea"
 ".github/workflows/ci.yml" = 37000
 
 [file_size.ceilings]
-"Makefile" = 31551
+"Makefile" = 31672
 "backend/app/api/endpoints/experiment_responses.py" = 23766
 "backend/app/api/endpoints/runs.py" = 43687
 "backend/app/core/csv_processor.py" = 27380
@@ -102,7 +102,7 @@ version = "4abf20cf0eae7af2b6e9f179f91ea929fe2601ea"
 "docs/performance/same-dataset-baseline.md" = 24001
 "docs/synthetic-corpus-sources.md" = 64174
 "frontend/src/app/(dashboard)/runs/[id]/__tests__/data-tab.test.tsx" = 46582
-"frontend/src/components/charts/__tests__/metric-panel-option.test.tsx" = 36339
+"frontend/src/components/charts/__tests__/metric-panel-option.test.tsx" = 36357
 "frontend/src/components/charts/__tests__/run-time-series-option.test.tsx" = 39764
 "frontend/src/components/charts/metric-panel-option.ts" = 26818
 "frontend/src/components/ui/sidebar.tsx" = 24662
