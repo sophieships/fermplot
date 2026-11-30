@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import {
   ARTIFACT_PAGE_DEFAULT,
   type ArtifactKindName,
@@ -6,10 +7,11 @@ import {
   ArtifactSpecSchema,
   type PreparationMode,
 } from '@/lib/validation/artifacts.schema';
+import { DigestSchema } from '@/lib/validation/prepared-study.schema';
 import { ValidationError } from '../errors';
 import type { components } from '../generated/openapi';
 import { openapiConditional, openapiRequest } from '../openapi-client';
-import { readStoredWarnings } from '../stored-warnings';
+import { type StoredWarnings, StoredWarningsSchema } from '../stored-warnings';
 import type { RequestConfig } from '../types';
 
 type Schemas = components['schemas'];
@@ -23,9 +25,16 @@ export type ArtifactDetail = Omit<Schemas['ArtifactDetail'], 'head_materializati
 };
 export type ArtifactFreshness = Schemas['ArtifactFreshness'];
 export type ArtifactKindsRead = Schemas['ArtifactKindsRead'];
-export type ArtifactMaterializationRead = ReturnType<typeof readMaterialization>;
+export type ArtifactMaterializationRead = Omit<
+  Schemas['ArtifactMaterializationRead'],
+  'warnings'
+> & {
+  warnings: StoredWarnings;
+};
 export type ArtifactPage = Schemas['ArtifactPage'];
-export type ArtifactPreviewRead = Awaited<ReturnType<typeof artifactsAPI.preview>>;
+export type ArtifactPreviewRead = Omit<Schemas['ArtifactPreviewRead'], 'warnings'> & {
+  warnings: StoredWarnings;
+};
 export type ArtifactRead = Schemas['ArtifactRead'];
 export type ArtifactRequestPage = Schemas['ArtifactRequestPage'];
 export type ArtifactRequestRead = Schemas['ArtifactRequestRead'];
@@ -61,9 +70,17 @@ function command(key: string, etag?: string) {
   return { 'Idempotency-Key': key, 'If-Match': etag };
 }
 
-function readMaterialization(materialization: Schemas['ArtifactMaterializationRead']) {
-  return { ...materialization, warnings: readStoredWarnings(materialization.warnings) };
-}
+const MaterializationChecks = z.looseObject({
+  warnings: StoredWarningsSchema,
+  input_manifest: z
+    .looseObject({
+      catalog_fingerprint: DigestSchema.nullish(),
+      dependencies: z.array(z.looseObject({ source_sha256: DigestSchema.nullish() })).optional(),
+    })
+    .optional(),
+});
+const DetailChecks = z.looseObject({ head_materialization: MaterializationChecks.nullish() });
+const PreviewChecks = z.looseObject({ warnings: StoredWarningsSchema });
 
 export const artifactsAPI = {
   kinds: (config: RequestConfig = {}) =>
@@ -89,21 +106,12 @@ export const artifactsAPI = {
     const response = await openapiConditional(
       '/api/artifacts/{artifact_id}',
       { cache: 'no-store', params: { path: { artifact_id: id } } },
-      { ...config, schema: undefined }
+      { ...config, schema: DetailChecks }
     );
     if (response.notModified || !response.etag || !ETAG.test(response.etag)) {
       throw new ValidationError('The artifact response carried no current revision.', null);
     }
-    const { head_materialization, ...detail } = response.data;
-    return {
-      data: {
-        ...detail,
-        head_materialization: head_materialization
-          ? readMaterialization(head_materialization)
-          : null,
-      },
-      etag: response.etag,
-    };
+    return { data: response.data as ArtifactDetail, etag: response.etag };
   },
 
   versions: (id: string, params: ArtifactPageParams = {}, config: RequestConfig = {}) =>
@@ -125,16 +133,16 @@ export const artifactsAPI = {
       'get',
       '/api/artifact-materializations/{materialization_id}',
       { cache: 'no-store', params: { path: { materialization_id: id } } },
-      { ...config, schema: undefined }
-    ).then(readMaterialization),
+      { ...config, schema: MaterializationChecks }
+    ) as Promise<ArtifactMaterializationRead>,
 
   preview: (spec: ArtifactSpec, config: RequestConfig = {}) =>
     openapiRequest(
       'post',
       '/api/artifacts/preview',
       { cache: 'no-store', body: { spec: ArtifactSpecSchema.parse(spec) } },
-      { ...config, schema: undefined }
-    ).then((preview) => ({ ...preview, warnings: readStoredWarnings(preview.warnings) })),
+      { ...config, schema: PreviewChecks }
+    ) as Promise<ArtifactPreviewRead>,
 
   create: (
     spec: ArtifactSpec,
