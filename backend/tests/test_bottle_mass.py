@@ -7,7 +7,12 @@ from sqlalchemy import select
 
 from app.db.database import SessionLocal
 from app.models.domain import Measurement, MeasurementType
-from app.schemas.scientific_specs import MetricIdentity, ScientificSpecV2, balance_role_problems
+from app.schemas.scientific_specs import (
+    BalanceRole,
+    MetricIdentity,
+    ScientificSpecV2,
+    balance_role_problems,
+)
 from tests.unit_resolution_support import (
     adopt_default_units,
     create_run,
@@ -36,7 +41,7 @@ def ingest_env(requires_postgres, monkeypatch, tmp_path):
     return api_key
 
 
-def _stored_kg(run_id: str, code: str) -> list[float]:
+def _stored_kg(run_id: str, code: str) -> list[float | None]:
     with SessionLocal() as db:
         return list(
             db.scalars(
@@ -48,7 +53,7 @@ def _stored_kg(run_id: str, code: str) -> list[float]:
         )
 
 
-def _delivered_by(code: str, concentration: str = "ammonia_conc") -> dict[str, str]:
+def _delivered_by(code: str, concentration: str = "ammonia_conc") -> dict[BalanceRole, str]:
     with SessionLocal() as db:
         metrics = {
             metric.code: metric
