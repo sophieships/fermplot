@@ -37,6 +37,7 @@ import {
 } from '@/components/ui/table';
 import type {
   CurationAction,
+  CurationJobReceipt,
   CurationMetric,
   CurationMutationResponse,
   StoredPoint,
@@ -84,6 +85,16 @@ type CurationMode = 'mark_invalid' | 'mark_suspect' | 'restore_quality' | 'add_d
 interface CurationPanelProps {
   runId: string;
   onRunDataChanged: (dataRevision?: DataRevision) => void;
+}
+
+/**
+ * A queued reversal answers with a job receipt. Only a receipt carries both its id and the
+ * job it queued, so a field either shape might gain later cannot route one as the other.
+ */
+function isCurationJobReceipt(
+  response: CurationMutationResponse | CurationJobReceipt
+): response is CurationJobReceipt {
+  return 'receipt_id' in response && 'result' in response;
 }
 
 function mutationRevision(
@@ -356,11 +367,11 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
     setError(null);
     const result = await command.reverseAction(actionId, { reason });
     if (!result) return false;
-    if ('run_data_revisions' in result) {
-      await finishMutation('Curation action reversed.', mutationRevision(result, runId));
-    } else {
+    if (isCurationJobReceipt(result)) {
       setMessage(null);
       reverseJob.track(result.result.id);
+    } else {
+      await finishMutation('Curation action reversed.', mutationRevision(result, runId));
     }
     return true;
   }
