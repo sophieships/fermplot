@@ -6,8 +6,8 @@ import type { PreparedBatch } from '../lib/design-drafts';
 import type { useStudyCommand } from './use-study-command';
 
 /** Captures the draft revision and submits a prepared batch without replacing pending work. */
-export function useDesignBatchEditor<T>(
-  command: ReturnType<typeof useStudyCommand<T>>,
+export function useDesignBatchEditor<T, TBody extends DesignBatch>(
+  command: ReturnType<typeof useStudyCommand<T, TBody>>,
   setEditing: (editing: boolean) => void
 ) {
   const [draftEtag, setDraftEtag] = useState('');
@@ -18,7 +18,7 @@ export function useDesignBatchEditor<T>(
     setEditing(true);
   }
 
-  async function save(prepared: PreparedBatch<DesignBatch>): Promise<'saved' | 'unchanged' | null> {
+  async function save(prepared: PreparedBatch<TBody>): Promise<'saved' | 'unchanged' | null> {
     if (!prepared.ok) {
       command.localErrors(prepared.errors);
       return null;

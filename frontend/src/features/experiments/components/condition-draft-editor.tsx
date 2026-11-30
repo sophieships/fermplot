@@ -3,7 +3,11 @@
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { humanizeCode } from '@/lib/status';
-import type { ConditionKind, DesignCatalogUnit } from '@/lib/validation/experiment-design.schema';
+import {
+  type ConditionKind,
+  type DesignCatalogUnit,
+  FactorKindSchema,
+} from '@/lib/validation/experiment-design.schema';
 import type { ConditionDraft } from '../lib/design-drafts';
 import { designSelectClass, designTextareaClass, factorUnitLabel } from '../lib/design-utils';
 import { ConditionEvidence } from './condition-evidence';
@@ -23,6 +27,9 @@ export function ConditionDraftEditor({
     value: string | boolean
   ) => void;
 }) {
+  if (!FactorKindSchema.safeParse(draft.factor.kind).success) {
+    return <p className="text-muted-foreground text-sm">Unknown factor type</p>;
+  }
   return (
     <fieldset className="space-y-3 rounded-md border bg-card p-4">
       <legend className="px-1 text-sm font-medium">{draft.factor.name}</legend>

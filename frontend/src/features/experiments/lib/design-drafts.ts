@@ -213,6 +213,7 @@ export function prepareConditions(
     )
       continue;
     if (!value && !draft.original) continue;
+    if (draft.factor.kind !== 'numeric' && draft.factor.kind !== 'categorical') continue;
     const label = `${draft.factor.name} — ${kind}`;
     if (kind === 'recorded' && draft.original && !reason)
       errors.push(`${label}: Explain the correction or clearing of recorded evidence.`);

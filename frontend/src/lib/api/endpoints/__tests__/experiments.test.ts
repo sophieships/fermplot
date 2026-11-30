@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { jsonResponse } from '@/__tests__/json-response';
 // @vitest-environment happy-dom
 import { requestUrl } from '@/__tests__/request-url';
-import { ValidationError } from '../../errors';
+import { APIError } from '../../errors';
+import type { components } from '../../generated/openapi';
 import { experimentsAPI } from '../experiments';
 
 global.fetch = vi.fn();
@@ -14,31 +16,26 @@ Object.defineProperty(window, 'location', {
 
 const experimentId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
-const experiment = {
+const experiment = experimentFixture({
   id: experimentId,
-  objective: null,
-  experiment_type: 'unknown',
-  program: null,
-  legacy_status: null,
-  owner_membership_id: null,
-  predecessor_id: null,
-  record_revision: '0',
-  context_revision: '0',
-  planned_unit_count: 0,
-  bound_unit_count: 0,
-  started_at: null,
-  completed_at: null,
-  archived_at: null,
-  archived_from_status: null,
-  owner: null,
-  predecessor: null,
   name: 'DOE-1',
   description: 'Two-factor screen',
   status: 'active',
-  editable: true,
   run_count: 3,
-  created_at: '2026-08-01T00:00:00Z',
-  updated_at: '2026-08-02T00:00:00Z',
+});
+
+const updateReceipt: components['schemas']['CommandReceiptRead'] = {
+  receipt_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+  operation: 'experiment.update',
+  idempotency_key: 'metadata-edit',
+  status_code: 200,
+  committed_at: '2026-08-03T00:00:00Z',
+  result: {
+    kind: 'experiment',
+    id: experimentId,
+    record_revision: '1',
+    context_revision: '0',
+  },
 };
 
 describe('experimentsAPI', () => {
@@ -78,21 +75,7 @@ describe('experimentsAPI', () => {
   });
 
   it('omits untouched metadata, sends edited values, and sends null to clear a field', async () => {
-    mockFetch.mockResolvedValueOnce(
-      jsonResponse({
-        receipt_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
-        operation: 'experiment.update',
-        idempotency_key: 'metadata-edit',
-        status_code: 200,
-        committed_at: '2026-08-03T00:00:00Z',
-        result: {
-          kind: 'experiment',
-          id: experimentId,
-          record_revision: '1',
-          context_revision: '0',
-        },
-      })
-    );
+    mockFetch.mockResolvedValueOnce(jsonResponse(updateReceipt));
 
     await experimentsAPI.update(
       experimentId,
@@ -103,15 +86,56 @@ describe('experimentsAPI', () => {
 
     const [, request] = mockFetch.mock.lastCall!;
     expect(request.method).toBe('PATCH');
+    expect(new Headers(request.headers).get('Idempotency-Key')).toBe('metadata-edit');
+    expect(new Headers(request.headers).get('If-Match')).toBe(
+      '"experiment:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:0"'
+    );
     expect(JSON.parse(request.body)).toEqual({ name: 'Glucose screen', description: null });
   });
 
-  it('rejects a response with no run count', async () => {
-    const withoutRunCount: Record<string, unknown> = { ...experiment };
-    delete withoutRunCount.run_count;
-    mockFetch.mockResolvedValueOnce(jsonResponse(withoutRunCount));
+  it('retries the keyed edit with the same revision, workspace and serialized body', async () => {
+    mockFetch
+      .mockResolvedValueOnce(jsonResponse({ detail: 'Temporarily unavailable' }, { status: 503 }))
+      .mockResolvedValueOnce(jsonResponse(updateReceipt));
 
-    await expect(experimentsAPI.get(experimentId)).rejects.toThrow(ValidationError);
+    const receipt = await experimentsAPI.update(
+      experimentId,
+      { program: null },
+      'metadata-edit',
+      '0',
+      {
+        workspaceId: 'workspace-a',
+        retry: { times: 2, delay: 0 },
+      }
+    );
+
+    expect(receipt.result.record_revision).toBe('1');
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    for (const [, request] of mockFetch.mock.calls) {
+      const headers = new Headers(request.headers);
+      expect(headers.get('Idempotency-Key')).toBe('metadata-edit');
+      expect(headers.get('If-Match')).toBe('"experiment:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:0"');
+      expect(headers.get('X-Workspace-ID')).toBe('workspace-a');
+      expect(JSON.parse(request.body)).toEqual({ program: null });
+    }
+  });
+
+  it('surfaces a stale edit as an APIError with the server problem code', async () => {
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse(
+        { detail: { code: 'precondition_failed' } },
+        { status: 412, statusText: 'Precondition Failed' }
+      )
+    );
+
+    const update = experimentsAPI.update(experimentId, { name: 'New name' }, 'metadata-edit', '0');
+
+    await expect(update).rejects.toBeInstanceOf(APIError);
+    await expect(update).rejects.toMatchObject({
+      status: 412,
+      message: 'API Error: 412 Precondition Failed',
+      body: { detail: { code: 'precondition_failed' } },
+    });
   });
 
   it('reads the normalized legacy status with its preserved original value', async () => {

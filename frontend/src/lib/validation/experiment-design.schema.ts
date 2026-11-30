@@ -1,7 +1,8 @@
 import { z } from 'zod';
-import { PageSchema, UuidSchema } from './common.schema';
+import type { components } from '@/lib/api/generated/openapi';
+import { UuidSchema } from './common.schema';
 
-const FactorKindSchema = z.enum(['numeric', 'categorical']);
+export const FactorKindSchema = z.enum(['numeric', 'categorical']);
 export const SampleRoleSchema = z.enum(['treatment', 'control', 'blank']);
 export const DesignRoleSchema = z.enum(['factorial', 'center_point', 'validation', 'unspecified']);
 export const ReplicateKindSchema = z.enum(['independent', 'grouped', 'unspecified']);
@@ -30,23 +31,6 @@ export const ConditionDecimalSchema = z
     isConditionDecimal,
     'Use a finite decimal with at most 38 total digits and 18 decimal places.'
   );
-const FactorVersionSchema = z.object({
-  id: UuidSchema,
-  version: z.number().int().positive(),
-  name: z.string(),
-  kind: FactorKindSchema,
-  unit_id: UuidSchema.nullable(),
-  dimensionless: z.boolean(),
-  levels: z.array(z.string()).nullable(),
-});
-const FactorSchema = z.object({
-  id: UuidSchema,
-  name: z.string(),
-  kind: FactorKindSchema,
-  position: PositionSchema,
-  retired_at: z.string().nullable(),
-  active_version: FactorVersionSchema,
-});
 export const PlannedUnitSchema = z.object({
   id: UuidSchema,
   current_run_id: UuidSchema.nullable(),
@@ -61,36 +45,15 @@ export const PlannedUnitSchema = z.object({
   note: z.string().nullable(),
   retired_at: z.string().nullable(),
 });
-const ConditionSchema = z
+export const ConditionReadValuesSchema = z
   .object({
-    id: UuidSchema,
-    unit_id: UuidSchema,
-    factor_id: UuidSchema,
-    kind: ConditionKindSchema,
     value_numeric: ConditionDecimalSchema.nullable(),
     value_categorical: z.string().nullable(),
-    provenance: z.string().nullable(),
-    reason: z.string().nullable(),
-    actor: z.string(),
-    actor_principal_id: UuidSchema.nullable(),
-    created_at: z.string(),
-    factor_version: FactorVersionSchema,
   })
   .refine(
     (value) => (value.value_numeric === null) !== (value.value_categorical === null),
     'A condition must have one typed value.'
   );
-export const FactorPageSchema = PageSchema.extend({ factors: z.array(FactorSchema) });
-export const PlannedUnitPageSchema = PageSchema.extend({ units: z.array(PlannedUnitSchema) });
-export const ConditionPageSchema = PageSchema.extend({ assignments: z.array(ConditionSchema) });
-const DesignCatalogUnitSchema = z.object({
-  id: UuidSchema,
-  name: z.string(),
-  symbol: z.string(),
-  unit_type: z.string(),
-  base_unit_id: UuidSchema.nullable(),
-});
-export const DesignCatalogSchema = z.array(DesignCatalogUnitSchema);
 
 const RetirementSchema = z.object({ id: UuidSchema, retire: z.literal(true) }).strict();
 const FactorUpsertSchema = z
@@ -203,14 +166,17 @@ export const ConditionBatchSchema = z
       .max(10000),
   })
   .strict();
-export type Factor = z.infer<typeof FactorSchema>;
-export type FactorVersion = z.infer<typeof FactorVersionSchema>;
-export type PlannedUnit = z.infer<typeof PlannedUnitSchema>;
-export type Condition = z.infer<typeof ConditionSchema>;
-export type FactorPage = z.infer<typeof FactorPageSchema>;
-export type PlannedUnitPage = z.infer<typeof PlannedUnitPageSchema>;
-export type ConditionPage = z.infer<typeof ConditionPageSchema>;
-export type DesignCatalogUnit = z.infer<typeof DesignCatalogUnitSchema>;
+export type Factor = components['schemas']['FactorRead'];
+export type FactorVersion = components['schemas']['FactorVersionRead'];
+export type PlannedUnit = components['schemas']['PlannedUnitRead'];
+export type Condition = components['schemas']['ConditionRead'];
+export type FactorPage = components['schemas']['FactorListResponse'];
+export type PlannedUnitPage = components['schemas']['UnitListResponse'];
+export type ConditionPage = components['schemas']['ConditionListResponse'];
+export type DesignCatalogUnit = Pick<
+  components['schemas']['UnitResponse'],
+  'id' | 'name' | 'symbol' | 'unit_type' | 'base_unit_id'
+>;
 export type FactorBatch = z.infer<typeof FactorBatchSchema>;
 export type UnitBatch = z.infer<typeof UnitBatchSchema>;
 export type ConditionBatch = z.infer<typeof ConditionBatchSchema>;

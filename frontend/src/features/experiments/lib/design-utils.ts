@@ -42,6 +42,7 @@ export function factorUnitLabel(
   units: readonly DesignCatalogUnit[]
 ): string {
   if (version.kind === 'categorical') return 'Declared levels';
+  if (version.kind !== 'numeric') return 'Unknown factor type';
   if (version.dimensionless) return 'Dimensionless';
   const unit = units.find((item) => item.id === version.unit_id);
   return unit ? unit.symbol : 'Unit unavailable';

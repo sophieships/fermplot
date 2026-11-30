@@ -7,19 +7,18 @@ import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
 import { newIdempotencyKey } from '@/lib/api/idempotency';
 import { problemDetail, SHARED_REFUSALS } from '@/lib/api/problem';
-import { unhandledKind } from '@/lib/unhandled-kind';
 import type { ExperimentActionReceipt } from '@/lib/validation/experiment-actions.schema';
 import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 
-function committedStudyIds(result: ExperimentActionReceipt['result']): string[] {
+function committedStudyIds(result: ExperimentActionReceipt['result']): string[] | null {
   switch (result.kind) {
     case 'experiment':
       return [result.id];
     case 'experiment_move':
-      return result.experiments.map((item) => item.id);
+      return 'experiments' in result ? result.experiments.map((item) => item.id) : null;
     default:
-      return unhandledKind(result);
+      return null;
   }
 }
 
@@ -151,7 +150,7 @@ export function useExperimentAction<TBody extends object>({
       }
       const receipt = command.receipt!;
       const resultIds = committedStudyIds(receipt.result);
-      const ids = [...new Set([...Object.keys(command.revisions), ...resultIds])];
+      const ids = [...new Set([...Object.keys(command.revisions), ...(resultIds ?? [])])];
       const rows = await Promise.all(
         ids.map((id) => experimentsAPI.get(id, { signal: controller.signal }))
       );
@@ -168,6 +167,10 @@ export function useExperimentAction<TBody extends object>({
       setLatest(null);
       setReviewed(null);
       setConflict(false);
+      if (resultIds === null) {
+        setError('The action was saved. Open the experiment list to see the result.');
+        return null;
+      }
       return receipt;
     } catch (failure) {
       if (!active(controller)) return null;

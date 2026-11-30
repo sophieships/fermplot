@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { CountSchema, PageSchema, UuidSchema } from './common.schema';
+import type { components } from '@/lib/api/generated/openapi';
+import { UuidSchema } from './common.schema';
 
 export const RevisionSchema = z.string().regex(/^(0|[1-9][0-9]*)$/);
 export const ExperimentStatusFilterSchema = z.enum([
@@ -22,61 +23,6 @@ export const ExperimentTypeSchema = z.enum([
   'comparison',
   'other',
 ]);
-const ExperimentSchema = z.object({
-  id: UuidSchema,
-  name: z.string(),
-  description: z.string().nullable().optional(),
-  status: ExperimentStatusFilterSchema,
-  editable: z.boolean(),
-  run_count: CountSchema,
-  created_at: z.string(),
-  updated_at: z.string(),
-  objective: z.string().nullable(),
-  experiment_type: z.union([ExperimentTypeSchema, z.literal('unknown')]),
-  program: z.string().nullable(),
-  legacy_status: z.string().nullable(),
-  owner_membership_id: UuidSchema.nullable(),
-  predecessor_id: UuidSchema.nullable(),
-  record_revision: RevisionSchema,
-  context_revision: RevisionSchema,
-  planned_unit_count: CountSchema,
-  bound_unit_count: CountSchema,
-  started_at: z.string().datetime({ offset: true }).nullable(),
-  completed_at: z.string().datetime({ offset: true }).nullable(),
-  archived_at: z.string().datetime({ offset: true }).nullable(),
-  archived_from_status: ArchivedFromStatusSchema.nullable(),
-});
-export const ExperimentDetailSchema = ExperimentSchema.extend({
-  owner: z
-    .object({
-      membership_id: UuidSchema,
-      display_name: z.string(),
-      is_active: z.boolean(),
-    })
-    .nullable(),
-  predecessor: z
-    .object({
-      id: UuidSchema,
-      name: z.string(),
-      status: ExperimentStatusFilterSchema,
-    })
-    .nullable(),
-});
-export const ExperimentListResponseSchema = PageSchema.extend({
-  experiments: z.array(ExperimentSchema),
-});
-export const ExperimentOwnersSchema = PageSchema.extend({
-  owners: z.array(
-    z.object({
-      membership_id: UuidSchema,
-      display_name: z.string(),
-      is_active: z.literal(true),
-    })
-  ),
-});
-export const ExperimentFacetsSchema = PageSchema.extend({
-  programs: z.array(z.string()),
-});
 export const ExperimentReceiptSchema = z.object({
   receipt_id: UuidSchema,
   operation: z.enum([
@@ -108,28 +54,6 @@ export const ExperimentReceiptSchema = z.object({
     context_revision: RevisionSchema,
   }),
 });
-export const ExperimentActivitySchema = PageSchema.extend({
-  changes: z.array(
-    z.object({
-      id: UuidSchema,
-      sequence: RevisionSchema,
-      operation: z.string(),
-      actor: z.string(),
-      actor_principal_id: UuidSchema.nullable(),
-      reason: z.string().nullable(),
-      request_id: z.string().nullable(),
-      receipt_id: UuidSchema.nullable(),
-      delegated_credential_name: z.string().nullable(),
-      record_revision: RevisionSchema,
-      context_revision: RevisionSchema,
-      changed_fields: z.array(z.string()),
-      before: z.record(z.string(), z.unknown()).nullable(),
-      after: z.record(z.string(), z.unknown()),
-      digest: z.string(),
-      created_at: z.string(),
-    })
-  ),
-});
 const OptionalText = (max: number) =>
   z
     .string()
@@ -148,10 +72,10 @@ export const ExperimentCreateSchema = z
     predecessor_id: UuidSchema.nullable(),
   })
   .strict();
-export type Experiment = z.infer<typeof ExperimentSchema>;
-export type ExperimentDetail = z.infer<typeof ExperimentDetailSchema>;
+export type Experiment = components['schemas']['ExperimentRead'];
+export type ExperimentDetail = components['schemas']['ExperimentDetail'];
 export type ExperimentCreate = z.infer<typeof ExperimentCreateSchema>;
 export type ExperimentStatusFilter = z.infer<typeof ExperimentStatusFilterSchema>;
-export type ExperimentListResponse = z.infer<typeof ExperimentListResponseSchema>;
+export type ExperimentListResponse = components['schemas']['ExperimentListResponse'];
 
-export type ExperimentReceipt = z.infer<typeof ExperimentReceiptSchema>;
+export type ExperimentReceipt = components['schemas']['CommandReceiptRead'];

@@ -14,11 +14,7 @@ import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { type RunListItem, runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError, NetworkError } from '@/lib/api/errors';
 import { RunStatus } from '@/lib/run-status';
-import type {
-  CompletionSnapshotDetail,
-  ExperimentExport,
-} from '@/lib/validation/experiment-actions.schema';
-import type { PlannedUnit } from '@/lib/validation/experiment-design.schema';
+import type { CompletionSnapshotDetail } from '@/lib/validation/experiment-actions.schema';
 import type { ExperimentDetail, ExperimentReceipt } from '@/lib/validation/experiments.schema';
 import { CompletionEvidence } from '../components/experiment-completions';
 import { ExperimentDesignExport } from '../components/experiment-design-export';
@@ -97,7 +93,7 @@ const experiment: ExperimentDetail = experimentFixture({
   planned_unit_count: 1,
   bound_unit_count: 1,
 });
-const unit: PlannedUnit = {
+const unit = {
   id,
   current_run_id: null,
   label: 'Feed slot',
@@ -110,7 +106,7 @@ const unit: PlannedUnit = {
   placement: null,
   note: null,
   retired_at: null,
-};
+} satisfies CompletionSnapshotDetail['context']['design_units'][number];
 const run: RunListItem = {
   timezone: null,
   origin_ts_utc: null,
@@ -431,6 +427,26 @@ it('names what a follow-up copies and what stays with the source', async () => {
     'observations, response definitions, completion history and conclusions are not copied'
   );
 });
+it('shows confirmation without navigating when the server returns a new receipt kind', async () => {
+  vi.mocked(experimentActionsAPI.duplicate).mockResolvedValueOnce({
+    ...receipt,
+    operation: 'experiment.duplicate',
+    status_code: 201,
+    result: { ...receipt.result, kind: 'experiment_follow_up', id: otherId },
+  });
+  renderWithProviders(<ExperimentDuplicate experiment={experiment} />);
+  const user = userEvent.setup();
+
+  await user.click(screen.getByRole('button', { name: 'Create follow-up' }));
+  await user.type(screen.getByLabelText('Follow-up name'), 'Next feed study');
+  await user.selectOptions(await screen.findByLabelText('Feed slot'), 'control');
+  await user.click(screen.getByRole('button', { name: 'Create planned follow-up' }));
+
+  expect(
+    await screen.findByText('The action was saved. Open the experiment list to see the result.')
+  ).toBeInTheDocument();
+  expect(navigation.push).not.toHaveBeenCalled();
+});
 it('duplicates planned units only after explicit legacy role classification and reference choice', async () => {
   renderWithProviders(<ExperimentDuplicate experiment={experiment} />);
   const user = userEvent.setup();
@@ -525,7 +541,7 @@ it('loads all chosen units in bounded pages without accepting a mixed-revision s
   ]);
 });
 it('exports an explicit historical source and exposes bounded selection metadata', async () => {
-  const manifest: ExperimentExport = {
+  const manifest: Awaited<ReturnType<typeof experimentActionsAPI.export>> = {
     schema_version: 1,
     representation: 'experiment_design',
     source: {

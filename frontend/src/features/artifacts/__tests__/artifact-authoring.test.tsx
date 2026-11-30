@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { artifactFixture } from '@/__tests__/artifact-fixtures';
+import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { runAcquisitionPageFixture, runListItemFixture } from '@/__tests__/fixtures/run';
 import { navigation } from '@/__tests__/navigation-mock';
 import { chooseOption } from '@/__tests__/select-option';
@@ -157,8 +158,11 @@ beforeEach(() => {
     metrics: [{ id: METRIC_ID, display_name: 'Titer' }],
   } as never);
   vi.mocked(experimentsAPI.list).mockResolvedValue({
-    experiments: [{ id: ids.experiment, name: 'Titer study' }],
-  } as never);
+    experiments: [experimentFixture({ id: ids.experiment, name: 'Titer study' })],
+    total: 1,
+    limit: 50,
+    offset: 0,
+  });
   vi.mocked(experimentResponsesAPI.list).mockResolvedValue({
     data: { responses: [{ id: ids.response, label: 'Final titer' }] },
     etag: '"experiment:1:1"',

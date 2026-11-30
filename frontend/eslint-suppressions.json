@@ -49,29 +49,9 @@
       "count": 2
     }
   },
-  "src/lib/api/endpoints/experiment-actions.ts": {
-    "fermplot/no-handwritten-response-schema": {
-      "count": 7
-    }
-  },
-  "src/lib/api/endpoints/experiment-design.ts": {
-    "fermplot/no-handwritten-response-schema": {
-      "count": 6
-    }
-  },
-  "src/lib/api/endpoints/experiment-membership.ts": {
-    "fermplot/no-handwritten-response-schema": {
-      "count": 2
-    }
-  },
   "src/lib/api/endpoints/experiment-responses.ts": {
     "fermplot/no-handwritten-response-schema": {
       "count": 10
-    }
-  },
-  "src/lib/api/endpoints/experiments.ts": {
-    "fermplot/no-handwritten-response-schema": {
-      "count": 12
     }
   },
   "src/lib/api/endpoints/ingestions.ts": {

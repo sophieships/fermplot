@@ -17,7 +17,6 @@ import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import { experimentEtag } from '@/lib/api/entity-tag';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { humanizeCode } from '@/lib/status';
-import { unhandledKind } from '@/lib/unhandled-kind';
 import {
   type ExperimentActionReceipt,
   type ExperimentDuplicate,
@@ -44,8 +43,8 @@ function DuplicateSession({ experiment }: { experiment: ExperimentDetail }) {
   const [open, setOpen] = useState(false),
     [denied, setDenied] = useState(false);
   const [name, setName] = useState(''),
-    [type, setType] = useState(
-      experiment.experiment_type === 'unknown' ? '' : experiment.experiment_type
+    [type, setType] = useState<string>(
+      ExperimentTypeSchema.safeParse(experiment.experiment_type).data ?? ''
     );
   const [selection, setSelection] = useState<'all' | 'selected'>('all'),
     [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -123,17 +122,9 @@ function DuplicateSession({ experiment }: { experiment: ExperimentDetail }) {
     openCreated(await command.submit(parsed.data, { [experiment.id]: experiment.record_revision }));
   }
   function openCreated(receipt: ExperimentActionReceipt | null) {
-    if (!receipt) return;
-    switch (receipt.result.kind) {
-      case 'experiment':
-        dismiss();
-        router.push(`/experiments/${receipt.result.id}`);
-        return;
-      case 'experiment_move':
-        return;
-      default:
-        unhandledKind(receipt.result);
-    }
+    if (receipt?.result.kind !== 'experiment') return;
+    dismiss();
+    router.push(`/experiments/${receipt.result.id}`);
   }
   if (denied || isAccessRefusal(units.error)) return <DesignUnavailable />;
   return (

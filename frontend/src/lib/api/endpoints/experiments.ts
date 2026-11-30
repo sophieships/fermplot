@@ -1,18 +1,7 @@
 import { experimentEtag } from '@/lib/api/entity-tag';
-import {
-  ExperimentActivitySchema,
-  type ExperimentCreate,
-  type ExperimentDetail,
-  ExperimentDetailSchema,
-  ExperimentFacetsSchema,
-  type ExperimentListResponse,
-  ExperimentListResponseSchema,
-  ExperimentOwnersSchema,
-  ExperimentReceiptSchema,
-  type ExperimentStatusFilter,
-} from '@/lib/validation/experiments.schema';
-import { apiClient } from '../client';
+import type { ExperimentCreate, ExperimentStatusFilter } from '@/lib/validation/experiments.schema';
 import type { paths } from '../generated/openapi';
+import { openapiRequest } from '../openapi-client';
 import type { RequestConfig } from '../types';
 
 export type ExperimentUpdate =
@@ -27,25 +16,27 @@ export interface ExperimentsListParams {
 
 export const experimentsAPI = {
   list: (params?: ExperimentsListParams, config: RequestConfig = {}) =>
-    apiClient.get<ExperimentListResponse>('/experiments', {
-      ...config,
-      params: params ? { ...params } : undefined,
-      schema: ExperimentListResponseSchema,
-    }),
+    openapiRequest(
+      'get',
+      '/api/experiments',
+      { params: { query: params && { ...params, status: params.status?.slice() } } },
+      { ...config, params: undefined }
+    ),
 
   get: (experimentId: string, config: RequestConfig = {}) =>
-    apiClient.get<ExperimentDetail>(`/experiments/${encodeURIComponent(experimentId)}`, {
-      ...config,
-      schema: ExperimentDetailSchema,
-    }),
+    openapiRequest(
+      'get',
+      '/api/experiments/{experiment_id}',
+      { params: { path: { experiment_id: experimentId } } },
+      config
+    ),
   create: (body: ExperimentCreate, key: string, config: RequestConfig = {}) =>
-    apiClient
-      .post('/experiments', body, {
-        ...config,
-        headers: { 'Idempotency-Key': key },
-        schema: ExperimentReceiptSchema,
-      })
-      .then((value) => ExperimentReceiptSchema.parse(value)),
+    openapiRequest(
+      'post',
+      '/api/experiments',
+      { body, params: { header: { 'Idempotency-Key': key } } },
+      { ...config, headers: undefined }
+    ),
   update: (
     id: string,
     body: ExperimentUpdate,
@@ -53,38 +44,40 @@ export const experimentsAPI = {
     revision: string,
     config: RequestConfig = {}
   ) =>
-    apiClient
-      .patch(`/experiments/${encodeURIComponent(id)}`, body, {
-        ...config,
-        headers: {
-          'Idempotency-Key': key,
-          'If-Match': experimentEtag({ id, record_revision: revision }),
+    openapiRequest(
+      'patch',
+      '/api/experiments/{experiment_id}',
+      {
+        body,
+        params: {
+          path: { experiment_id: id },
+          header: {
+            'Idempotency-Key': key,
+            'If-Match': experimentEtag({ id, record_revision: revision }),
+          },
         },
-        schema: ExperimentReceiptSchema,
-      })
-      .then((value) => ExperimentReceiptSchema.parse(value)),
+      },
+      { ...config, headers: undefined }
+    ),
   activity: (id: string, offset: number, config: RequestConfig = {}) =>
-    apiClient
-      .get(`/experiments/${encodeURIComponent(id)}/activity`, {
-        ...config,
-        params: { limit: 20, offset },
-        schema: ExperimentActivitySchema,
-      })
-      .then((value) => ExperimentActivitySchema.parse(value)),
+    openapiRequest(
+      'get',
+      '/api/experiments/{experiment_id}/activity',
+      { params: { path: { experiment_id: id }, query: { limit: 20, offset } } },
+      { ...config, params: undefined }
+    ),
   owners: (search: string, offset: number, config: RequestConfig = {}) =>
-    apiClient
-      .get('/experiments/owners', {
-        ...config,
-        params: { search: search.trim() || undefined, limit: 20, offset },
-        schema: ExperimentOwnersSchema,
-      })
-      .then((value) => ExperimentOwnersSchema.parse(value)),
+    openapiRequest(
+      'get',
+      '/api/experiments/owners',
+      { params: { query: { search: search.trim() || undefined, limit: 20, offset } } },
+      { ...config, params: undefined }
+    ),
   facets: (search: string, offset: number, config: RequestConfig = {}) =>
-    apiClient
-      .get('/experiments/facets', {
-        ...config,
-        params: { search: search.trim() || undefined, limit: 20, offset },
-        schema: ExperimentFacetsSchema,
-      })
-      .then((value) => ExperimentFacetsSchema.parse(value)),
+    openapiRequest(
+      'get',
+      '/api/experiments/facets',
+      { params: { query: { search: search.trim() || undefined, limit: 20, offset } } },
+      { ...config, params: undefined }
+    ),
 };

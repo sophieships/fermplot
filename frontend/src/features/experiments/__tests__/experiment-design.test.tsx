@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
@@ -86,6 +86,19 @@ beforeEach(() => {
     committed_at: experiment.created_at,
     result: { kind: 'experiment', id, record_revision: '1', context_revision: '1' },
   });
+});
+it('shows a neutral label and disables editing for an unknown factor kind', async () => {
+  const kind = 'ordinal' as Factor['kind'];
+  const unsupported = { ...factor, kind, active_version: { ...factor.active_version, kind } };
+  vi.mocked(experimentDesignAPI.factors).mockResolvedValueOnce({
+    ...snapshot,
+    data: { ...snapshot.data, factors: [unsupported] },
+  });
+  renderWithProviders(<DesignFactorsPanel experimentId={id} active readOnlyReason={null} />);
+
+  const row = await screen.findByRole('row', { name: /Temperature/ });
+  expect(within(row).getByText('Unknown factor type')).toBeInTheDocument();
+  expect(within(row).getByRole('button', { name: 'Edit factor Temperature' })).toBeDisabled();
 });
 it('requires explicit canonical choice and sample roles without inventing defaults', () => {
   const numeric = { ...factorDraft(), name: 'Feed', kind: 'numeric' };

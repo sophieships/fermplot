@@ -5,10 +5,12 @@ import { Button } from '@/components/ui/button';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { humanizeCode } from '@/lib/status';
-import type {
-  DesignCatalogUnit,
-  Factor,
-  FactorPage,
+import {
+  type DesignCatalogUnit,
+  type Factor,
+  type FactorBatch,
+  FactorKindSchema,
+  type FactorPage,
 } from '@/lib/validation/experiment-design.schema';
 import { useDesignBatchEditor } from '../hooks/use-design-batch-editor';
 import { useDesignCatalog, useDesignFactors } from '../hooks/use-design-pages';
@@ -60,11 +62,17 @@ function FactorTable({
               <th scope="row" className="max-w-64 px-3 py-3 font-medium break-words">
                 {factor.name}
               </th>
-              <td className="px-3 py-3">{humanizeCode(factor.kind)}</td>
+              <td className="px-3 py-3">
+                {FactorKindSchema.safeParse(factor.kind).success
+                  ? humanizeCode(factor.kind)
+                  : 'Unknown factor type'}
+              </td>
               <td className="max-w-72 px-3 py-3 break-words">
                 {factor.kind === 'categorical'
                   ? factor.active_version.levels?.join(', ')
-                  : factorUnitLabel(factor.active_version, units)}
+                  : factor.kind === 'numeric'
+                    ? factorUnitLabel(factor.active_version, units)
+                    : '—'}
                 <span className="text-muted-foreground ml-2 text-xs">
                   Version {factor.active_version.version}
                 </span>
@@ -75,7 +83,9 @@ function FactorTable({
                   <Button
                     variant="outline"
                     size="sm"
-                    disabled={Boolean(factor.retired_at)}
+                    disabled={
+                      Boolean(factor.retired_at) || !FactorKindSchema.safeParse(factor.kind).success
+                    }
                     aria-label={`Edit factor ${factor.name}`}
                     onClick={() => onEdit(factor)}
                   >
@@ -110,7 +120,7 @@ export function DesignFactorsPanel({
     setDrafts(null);
     setEditing(false);
   }, []);
-  const command = useStudyCommand<FactorPage>({
+  const command = useStudyCommand<FactorPage, FactorBatch>({
     experimentId,
     write: (body, key, etag, signal) =>
       experimentDesignAPI.save(experimentId, 'factors', body, key, etag, { signal }),

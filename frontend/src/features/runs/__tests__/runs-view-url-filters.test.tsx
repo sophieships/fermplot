@@ -2,6 +2,7 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { emptyRunFacets, runListItemFixture } from '@/__tests__/fixtures/run';
 import { navigation } from '@/__tests__/navigation-mock';
 import { preloadRunsTable } from '@/__tests__/runs-table-preload';
@@ -67,30 +68,17 @@ const EMPTY_SUMMARY_RESPONSE = {
   runs: [],
 };
 const EXPERIMENT_ID = 'ffffffff-1111-4222-8333-444444444444';
-const EXPERIMENT = {
-  objective: null,
-  experiment_type: 'unknown' as const,
-  program: null,
-  legacy_status: null,
-  owner_membership_id: null,
-  predecessor_id: null,
-  record_revision: '0',
-  context_revision: '0',
-  planned_unit_count: 0,
-  bound_unit_count: 0,
-  started_at: null,
-  completed_at: null,
-  archived_at: null,
-  archived_from_status: null,
+const EXPERIMENT = experimentFixture({
   id: EXPERIMENT_ID,
   name: 'Glucose feed screen',
   description: 'Two-factor DOE',
-  status: 'active' as const,
-  editable: true,
+  status: 'active',
   run_count: 4,
+  record_revision: '0',
+  context_revision: '0',
   created_at: '2026-08-01T00:00:00Z',
   updated_at: '2026-08-02T00:00:00Z',
-};
+});
 
 const EMPTY_FACETS_RESPONSE = { facets: emptyRunFacets, total: 0 };
 
@@ -679,7 +667,7 @@ describe('RunsView in a workspace with more experiments than one names page', ()
       ...EXPERIMENT,
       id: OLDER_ID,
       name: 'Older seed train',
-    } as never);
+    });
     vi.mocked(runsAPI.list).mockResolvedValue({
       runs: [
         runListItemFixture({

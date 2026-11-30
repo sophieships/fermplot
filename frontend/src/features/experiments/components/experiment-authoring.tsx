@@ -15,7 +15,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
-import { experimentsAPI } from '@/lib/api/endpoints/experiments';
+import { type ExperimentUpdate, experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
 import { newIdempotencyKey } from '@/lib/api/idempotency';
 import { problemCode, SHARED_REFUSALS } from '@/lib/api/problem';
@@ -69,7 +69,7 @@ type EditorRecovery = {
   baseline?: ExperimentDetail;
   ownerLabel: string;
   predecessorLabel: string;
-  pending: { body: Partial<ExperimentCreate>; key: string; revision?: string } | null;
+  pending: { body: ExperimentUpdate; key: string; revision?: string } | null;
   committedId: string | null;
 };
 
@@ -299,9 +299,10 @@ function MetadataForm({
             <option value="" disabled>
               Choose a type
             </option>
-            {draft.experiment_type === 'unknown' && (
-              <option value="unknown">Unclassified (existing record)</option>
-            )}
+            {draft.experiment_type &&
+              !ExperimentTypeSchema.safeParse(draft.experiment_type).success && (
+                <option value={draft.experiment_type}>Unclassified (existing record)</option>
+              )}
             {ExperimentTypeSchema.options.map((type) => (
               <option key={type} value={type}>
                 {typeLabels[type]}
@@ -461,7 +462,11 @@ function AuthoringSession({
       <p className="text-muted-foreground text-xs">
         {experiment.status === 'legacy'
           ? 'An administrator must classify this legacy experiment before metadata can be edited.'
-          : `${experiment.status === 'completed' ? 'Completed' : 'Archived'} experiment metadata is read-only.`}
+          : experiment.status === 'completed'
+            ? 'Completed experiment metadata is read-only.'
+            : experiment.status === 'archived'
+              ? 'Archived experiment metadata is read-only.'
+              : 'Experiment metadata is read-only.'}
       </p>
     );
   if (!role || !['scientist', 'admin'].includes(role)) return null;

@@ -16,13 +16,14 @@ vi.mock('@/providers/auth-provider', () => ({
 }));
 
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
+import type { components } from '@/lib/api/generated/openapi';
 import { useRunConditions } from '../hooks/use-run-conditions';
 
 const STUDY = 'study-1';
 const ETAG = '"experiment:study-1:3"';
 const GRAMS_PER_LITER = 'unit-g-per-l';
 
-function assignment(unit: number, setpoint: string) {
+function assignment(unit: number, setpoint: string): components['schemas']['ConditionRead'] {
   return {
     id: `assignment-${unit}`,
     unit_id: `unit-${unit}`,
@@ -30,9 +31,17 @@ function assignment(unit: number, setpoint: string) {
     kind: 'planned',
     value_numeric: setpoint,
     value_categorical: null,
+    provenance: null,
+    reason: null,
+    actor: 'Scientist',
+    actor_principal_id: null,
+    created_at: '2026-09-05T00:00:00Z',
     factor_version: {
       id: 'methanol-v1',
       name: 'Methanol setpoint',
+      kind: 'numeric',
+      version: 1,
+      levels: null,
       unit_id: GRAMS_PER_LITER,
       dimensionless: false,
     },
@@ -40,18 +49,37 @@ function assignment(unit: number, setpoint: string) {
 }
 
 function study(unitCount: number, setpointOf: (unit: number) => string, pageEtag = ETAG) {
-  const units = Array.from({ length: unitCount }, (_, index) => ({
-    id: `unit-${index + 1}`,
-    current_run_id: `run-${index + 1}`,
-  }));
+  const units: components['schemas']['PlannedUnitRead'][] = Array.from(
+    { length: unitCount },
+    (_, index) => ({
+      id: `unit-${index + 1}`,
+      current_run_id: `run-${index + 1}`,
+      label: null,
+      position: index + 1,
+      sample_role: 'treatment',
+      design_role: 'unspecified',
+      replicate_kind: 'unspecified',
+      block_label: null,
+      replicate_group: null,
+      placement: null,
+      note: null,
+      retired_at: null,
+    })
+  );
   const assignments = units.map((_, index) => assignment(index + 1, setpointOf(index + 1)));
   vi.mocked(experimentDesignAPI.catalogUnits).mockResolvedValue([
-    { id: GRAMS_PER_LITER, symbol: 'g/L' },
-  ] as never);
+    {
+      id: GRAMS_PER_LITER,
+      name: 'Gram per liter',
+      symbol: 'g/L',
+      unit_type: 'concentration',
+      base_unit_id: null,
+    },
+  ]);
   vi.mocked(experimentDesignAPI.units).mockResolvedValue({
     data: { units, total: unitCount, limit: 200, offset: 0 },
     etag: ETAG,
-  } as never);
+  });
   vi.mocked(experimentDesignAPI.conditions).mockImplementation(async (_id, params) => {
     const offset = params.offset ?? 0;
     return {
@@ -62,7 +90,7 @@ function study(unitCount: number, setpointOf: (unit: number) => string, pageEtag
         offset,
       },
       etag: pageEtag,
-    } as never;
+    };
   });
 }
 

@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { runAcquisitionPageFixture, runListItemFixture } from '@/__tests__/fixtures/run';
 import { navigation } from '@/__tests__/navigation-mock';
 import { chooseOption } from '@/__tests__/select-option';
@@ -119,8 +120,11 @@ beforeEach(() => {
     metrics: [{ id: METRIC, display_name: 'Titer' }],
   } as never);
   vi.mocked(experimentsAPI.list).mockResolvedValue({
-    experiments: [{ id: EXPERIMENT, name: 'Titer study' }],
-  } as never);
+    experiments: [experimentFixture({ id: EXPERIMENT, name: 'Titer study' })],
+    total: 1,
+    limit: 50,
+    offset: 0,
+  });
   vi.mocked(experimentResponsesAPI.list).mockResolvedValue({
     data: { responses: [{ id: RESPONSE, label: 'Final titer' }] },
     etag: '"experiment:1:1"',
@@ -274,10 +278,13 @@ describe('binding, preview and instantiation', () => {
     preview.mockResolvedValue(templatePreview());
     vi.mocked(experimentsAPI.list).mockResolvedValue({
       experiments: [
-        { id: EXPERIMENT, name: 'Titer study' },
-        { id: '30000000-0000-4000-8000-000000000002', name: 'Feed study' },
+        experimentFixture({ id: EXPERIMENT, name: 'Titer study' }),
+        experimentFixture({ id: '30000000-0000-4000-8000-000000000002', name: 'Feed study' }),
       ],
-    } as never);
+      total: 2,
+      limit: 50,
+      offset: 0,
+    });
     await bind();
     const experiment = screen.getByRole('combobox', { name: /^Experiment/ });
     const response = screen.getByRole('combobox', { name: /^Response/ });

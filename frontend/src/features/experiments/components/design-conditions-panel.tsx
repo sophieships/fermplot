@@ -7,11 +7,13 @@ import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { countLabel } from '@/lib/count-label';
 import { humanizeCode } from '@/lib/status';
-import type {
-  Condition,
-  ConditionKind,
-  DesignCatalogUnit,
-  Factor,
+import {
+  type Condition,
+  type ConditionBatch,
+  type ConditionKind,
+  type DesignCatalogUnit,
+  type Factor,
+  FactorKindSchema,
 } from '@/lib/validation/experiment-design.schema';
 import { useDesignBatchEditor } from '../hooks/use-design-batch-editor';
 import {
@@ -115,7 +117,7 @@ export function DesignConditionsPanel({
     setEditing(false);
     setUnitId(null);
   }, []);
-  const command = useStudyCommand<ConditionMatrix>({
+  const command = useStudyCommand<ConditionMatrix, ConditionBatch>({
     experimentId,
     write: (body, key, etag, signal) =>
       experimentDesignAPI.save(experimentId, 'conditions', body, key, etag, { signal }),
@@ -147,14 +149,17 @@ export function DesignConditionsPanel({
         : null);
   const coherent =
     units.data?.etag === matrix.data?.etag && factors.data?.etag === matrix.data?.etag;
+  const editableFactors = factors.data?.data.factors.filter(
+    (factor) => !factor.retired_at && FactorKindSchema.safeParse(factor.kind).success
+  );
   function begin(nextKind: ConditionKind) {
-    if (!matrix.data || !factors.data || !coherent) return;
+    if (!matrix.data || !editableFactors || !coherent) return;
     editor.begin(matrix.data.etag);
     setKind(nextKind);
     setDrafts(
-      factors.data.data.factors
-        .filter((factor) => !factor.retired_at)
-        .map((factor) => conditionDraft(factor, nextKind, matrix.data!.data.assignments))
+      editableFactors.map((factor) =>
+        conditionDraft(factor, nextKind, matrix.data!.data.assignments)
+      )
     );
   }
   function update(
@@ -273,7 +278,7 @@ export function DesignConditionsPanel({
                       </Button>
                     ) : (
                       !readOnly &&
-                      factors.data.data.factors.some((factor) => !factor.retired_at) && (
+                      Boolean(editableFactors?.length) && (
                         <>
                           {(['planned', 'recorded'] as const).map((value) => (
                             <Button
