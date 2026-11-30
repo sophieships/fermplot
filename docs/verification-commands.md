@@ -38,7 +38,7 @@ root prints the same target list with one-line descriptions.
 | Frontend tests | `frontend` | `bun run test:run` | Vitest once |
 | Frontend build | `frontend` | `node node_modules/next/dist/bin/next build` | The production build as CI and the image build run it |
 | Browser journey | root | `make ci-browser-journey` | Headless Chromium against the JWT production build, live API and checkout-owned disposable Compose database. Playwright starts and stops both servers. Failed CI retries retain traces |
-| Biome | `frontend` | `bun run check` | Formatting and lint; existing warnings in older UI and performance files are not blockers, new errors are |
+| Biome | `frontend` | `bun run check` | Formatting and import order; `make format-frontend` fixes both. Biome's linter is off; ESLint lints |
 | Docs | root | `make ci-docs` | ER diagram and Sphinx HTML; part of `make ci`, never of `make ci-changed` or `make ci-pr`; hosted CI builds it on main only |
 | Compose | root | `make ci-compose` | Production API/worker service definitions and DB budget |
 | Conflict markers | root | `make ci-conflict-markers` | No tracked file holds a merge-conflict marker line, the diff3 base line included; every pull request and main run checks it |
@@ -124,9 +124,12 @@ nightly and on manual dispatch, never on pull requests or main
 (`.github/workflows/contract-conformance.yml`): a failing night opens or
 comments on the one open `contract-conformance` issue, never `main-red`, and the next
 passing night closes it. Each CI job has a time budget in seconds in `.repo-gates.toml`
-(`[ci_budget.jobs."ci.yml"]`); the daily audit (`.github/workflows/ci-audit.yml`)
-compares it with the job's median over the last 60 pull-request runs and reports a job
-over budget in the open `CI over budget` issue.
+(`[ci_budget.jobs."ci.yml"]`). The daily audit (`.github/workflows/ci-audit.yml`)
+checks those medians and the workflow's p95 host slot wait (`[ci_budget.slot_wait_p95]`)
+over the last 60 completed pull-request runs. It reports budget overruns in the
+`CI over budget` issue. The metrics report (`.github/workflows/metrics-report.yml`)
+checks progress against configured due dates on Mondays at 15:00 UTC and on manual
+dispatch. It reports metrics behind pace or overdue in the `Weekly metrics report` issue.
 
 Main keeps its active run and newest pending snapshot, covering intervening merges.
 Every push to main and every manual dispatch runs every lane. The

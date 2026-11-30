@@ -37,7 +37,7 @@ function WarningDisclosure({
       <CollapsibleContent>
         <ul className="mt-1 space-y-1 text-sm text-muted-foreground">
           {warnings.map((warning, index) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: nothing else identifies a warning; see WarningDisclosure's docstring
+            // Nothing else identifies a warning; see WarningDisclosure's docstring.
             <li key={`${idPrefix}-${index}`}>
               <span className="font-mono text-xs">{warning.code}</span> {warning.message}
             </li>

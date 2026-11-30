@@ -129,7 +129,7 @@ export function resetAuthHarness(): void {
   navigation.pathname = '/';
   vi.mocked(localStorage.getItem).mockReturnValue(null);
   apiClient.setActiveWorkspace(null);
-  // biome-ignore lint/suspicious/noDocumentCookie: reset the dev-only session selector between tests.
+  // Reset the dev-only session selector between tests.
   document.cookie = 'fermplot_dev_persona=; Max-Age=0; Path=/';
 }
 
