@@ -1,5 +1,6 @@
 import type { components } from '@/lib/api/generated/openapi';
 import type { RateChoice } from '@/lib/validation/experiment-responses.schema';
+import { rateFitLabel } from '../lib/response-drafts';
 
 type Schemas = components['schemas'];
 type Scalar = Pick<Schemas['RetainedScalarResult'], 'accounting' | 'fit' | 'method'>;
@@ -37,15 +38,7 @@ export function RateEvidence({
       <h4 className="font-medium">Rate evidence</h4>
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 break-words">
         <dt>Fit</dt>
-        <dd>
-          {rate
-            ? rate.approval.fit === 'linear'
-              ? 'Linear'
-              : rate.approval.fit === 'log_linear'
-                ? 'Natural-log linear'
-                : 'Unknown fit'
-            : 'Approval not recorded'}
-        </dd>
+        <dd>{rate ? rateFitLabel(rate.approval.fit) : 'Approval not recorded'}</dd>
         <dt>Input basis</dt>
         <dd>
           {basis

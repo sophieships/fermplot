@@ -109,12 +109,13 @@ async function openJobs() {
 }
 
 describe('Response job control', () => {
-  it('shows a neutral label for a new job state and offers no cancellation', async () => {
-    jobs.mockResolvedValue(
-      page([job({ state: 'waiting_for_input' as ReturnType<typeof job>['state'] })])
-    );
+  it.each([
+    ['waiting_for_input', 'Waiting for input'],
+    ['constructor', 'Constructor'],
+  ])('shows a neutral label for %s and offers no cancellation', async (state, label) => {
+    jobs.mockResolvedValue(page([job({ state: state as ReturnType<typeof job>['state'] })]));
     await openJobs();
-    expect(await screen.findByText('Waiting for input')).toBeVisible();
+    expect(await screen.findByText(label)).toBeVisible();
     expect(screen.queryByRole('button', { name: /Cancel job/ })).toBeNull();
   });
 
@@ -139,6 +140,11 @@ describe('Response job control', () => {
   it.each([
     ['queued', 'cancelled', 'Job canceled.'],
     ['running', 'succeeded', 'Nothing was canceled: the job already succeeded.'],
+    [
+      'running',
+      'future_state' as ReturnType<typeof job>['state'],
+      'Reload the jobs to confirm the cancellation status.',
+    ],
   ] as const)(
     'reports a %s job that is %s after the cancel commits',
     async (before, after, message) => {

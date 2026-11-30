@@ -5,6 +5,7 @@ import {
   type EventSelection,
   type MethodName,
   type RateChoice,
+  RateFitSchema,
   type ResponseBatch,
   ResponseBatchSchema,
   ResponseDecimalSchema,
@@ -56,6 +57,14 @@ export const EVENT_SELECTION_LABELS: Record<EventSelection, string> = {
   nearest: 'Nearest to the event',
 };
 
+const RATE_FIT_LABELS = { linear: 'Linear', log_linear: 'Natural-log linear' };
+
+export function rateFitLabel(fit: string): string {
+  return Object.hasOwn(RATE_FIT_LABELS, fit)
+    ? RATE_FIT_LABELS[fit as keyof typeof RATE_FIT_LABELS]
+    : 'Unknown fit';
+}
+
 export type BindingDraft = { run_id: string; instance_id: string };
 export type WindowKind = 'all' | 'interval' | 'phase' | 'event';
 
@@ -79,7 +88,7 @@ export type SpecDraft = {
   eventSelection: EventSelection;
   toleranceHours: string;
   outputChoice: string;
-  rateFit: 'linear' | 'log_linear';
+  rateFit: string;
   inputBasisChoice: string;
 };
 
@@ -258,10 +267,12 @@ export function buildSpec(
     };
   } else if (method === 'rate:v1') {
     if (!draft.inputBasisChoice) errors.push('Choose a reviewed rate input basis.');
+    const fit = RateFitSchema.safeParse(draft.rateFit);
+    if (!fit.success) return { ok: false, errors: [...errors, 'Choose a supported rate fit.'] };
     calculation = {
       method,
       parameters: {
-        fit: draft.rateFit,
+        fit: fit.data,
         input_basis:
           draft.inputBasisChoice === 'dimensionless'
             ? { unit_id: null, dimensionless: true }
@@ -335,8 +346,9 @@ export function rateAuthoringError(
     : 'This rate fit, input basis and output unit need a current reviewed approval. Reload the catalog or choose an available rate.';
 }
 
-function sameSpec(a: ScientificSpecV1, b: ScientificSpecV1): boolean {
-  return sortedJson(a) === sortedJson(b);
+function sameSpec(a: ScientificSpecV1, original: ScientificSpecV1): boolean {
+  const normalized = ScientificSpecV1Schema.safeParse(original);
+  return normalized.success && sortedJson(a) === sortedJson(normalized.data);
 }
 
 // Exact decimal order without float rounding: both sides are scaled to one integer width.
@@ -431,7 +443,9 @@ export function prepareResponses(
     }
     const built = buildSpec(draft.spec);
     if (!built.ok) errors.push(...built.errors.map((message) => `${label}: ${message}`));
-    if (built.ok && (!draft.original || !sameSpec(built.spec, draft.original.active_spec.spec))) {
+    const specChanged =
+      built.ok && (!draft.original || !sameSpec(built.spec, draft.original.active_spec.spec));
+    if (specChanged) {
       const approvalError = rateAuthoringError(draft.spec, metrics);
       if (approvalError) errors.push(`${label}: ${approvalError}`);
       if (built.spec.output.dimensionless) errors.push(`${label}: ${DIMENSIONLESS_UNSUPPORTED}`);
@@ -457,10 +471,11 @@ export function prepareResponses(
         'range_high',
         'is_primary',
       ] as const) {
-        if (JSON.stringify(values[field]) !== JSON.stringify(previous[field]))
+        const oldValue = previous[field];
+        if (values[field] !== (typeof oldValue === 'string' ? oldValue.trim() : oldValue))
           changes[field] = values[field];
       }
-      if (built.ok && !sameSpec(built.spec, previous.active_spec.spec)) changes.spec = built.spec;
+      if (specChanged) changes.spec = built.spec;
       if (!Object.keys(changes).length) return;
       rows.push({ id: previous.id, ...changes });
     } else {

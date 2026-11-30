@@ -8,8 +8,9 @@ import {
   recomputeReceipt,
   spec,
 } from '@/features/experiments/__tests__/study-results-fixtures';
-import { APIError } from '../../errors';
+import { APIError, ValidationError } from '../../errors';
 import type { components } from '../../generated/openapi';
+import type { RequestConfig } from '../../types';
 import {
   experimentResponsesAPI,
   type JobCommandReceipt,
@@ -98,6 +99,45 @@ describe('response job commands', () => {
     expect(requestUrl(mockFetch.mock.lastCall![0])).toMatchObject({
       path: '/api/experiments/aaaaaaaa-1111-4222-8333-444444444444/response-jobs',
       params: { offset: '50', limit: '50', state: 'running' },
+    });
+  });
+});
+
+describe.each([
+  {
+    name: 'job detail',
+    read: async (config?: RequestConfig) => (await experimentResponsesAPI.job(jobId, config)).etag,
+    body: (etag: unknown) => ({ ...job(), etag }),
+    path: ['etag'],
+  },
+  {
+    name: 'job page',
+    read: async (config?: RequestConfig) =>
+      (await experimentResponsesAPI.jobs(id, { offset: 0, limit: 50 }, config)).jobs[0].etag,
+    body: (etag: unknown) => ({ jobs: [{ ...job(), etag }], total: 1, offset: 0, limit: 50 }),
+    path: ['jobs', 0, 'etag'],
+  },
+])('$name control ETag', ({ read, body, path }) => {
+  it('retries a malformed ETag and returns the next valid tag', async () => {
+    mockFetch
+      .mockResolvedValueOnce(json(body('"experiment:aaaaaaaa-1111-4222-8333-444444444444:4"')))
+      .mockResolvedValueOnce(json(body('"response_job:cccccccc-1111-4222-8333-444444444444:5"')));
+    await expect(
+      read({
+        retry: { times: 2, delay: 0, shouldRetry: (failure) => failure instanceof ValidationError },
+      })
+    ).resolves.toBe('"response_job:cccccccc-1111-4222-8333-444444444444:5"');
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports the ETag field when it receives a one-element array', async () => {
+    mockFetch.mockResolvedValueOnce(
+      json(body(['"response_job:cccccccc-1111-4222-8333-444444444444:5"']))
+    );
+    await expect(read()).rejects.toMatchObject({
+      name: 'ValidationError',
+      message: 'Response validation failed',
+      errors: { issues: [{ code: 'invalid_type', path }] },
     });
   });
 });

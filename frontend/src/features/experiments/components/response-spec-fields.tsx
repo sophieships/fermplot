@@ -11,6 +11,7 @@ import {
   EventSelectionSchema,
   type MethodName,
   MethodNameSchema,
+  RateFitSchema,
   type SourceKind,
   SourceKindSchema,
 } from '@/lib/validation/experiment-responses.schema';
@@ -20,6 +21,7 @@ import {
   METHOD_LABELS,
   type MetricChoice,
   rateChoiceMatches,
+  rateFitLabel,
   SOURCE_LABELS,
   type SpecDraft,
   type WindowKind,
@@ -207,13 +209,18 @@ export function ResponseSpecFields({
                 onChange={(event) =>
                   onChange({
                     ...draft,
-                    rateFit: event.target.value === 'log_linear' ? 'log_linear' : 'linear',
+                    rateFit: RateFitSchema.parse(event.target.value),
                     inputBasisChoice: '',
                     outputChoice: '',
                   })
                 }
               >
-                {(['linear', 'log_linear'] as const)
+                {!RateFitSchema.safeParse(draft.rateFit).success && (
+                  <option value={draft.rateFit} disabled>
+                    {rateFitLabel(draft.rateFit)}
+                  </option>
+                )}
+                {RateFitSchema.options
                   .filter(
                     (fit) =>
                       fit === draft.rateFit ||
@@ -221,7 +228,7 @@ export function ResponseSpecFields({
                   )
                   .map((fit) => (
                     <option key={fit} value={fit}>
-                      {fit === 'linear' ? 'Linear' : 'Natural-log linear'}
+                      {rateFitLabel(fit)}
                     </option>
                   ))}
               </select>

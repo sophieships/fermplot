@@ -119,7 +119,7 @@ export const SpecOutputSchema = z
     path: ['unit_id'],
   });
 
-const RateFitSchema = z.enum(['linear', 'log_linear']);
+export const RateFitSchema = z.enum(['linear', 'log_linear']);
 const RateParametersSchema = z
   .object({
     fit: RateFitSchema,

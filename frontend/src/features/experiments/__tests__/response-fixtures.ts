@@ -53,3 +53,12 @@ export function selectedMetricFixture(
     ...overrides,
   };
 }
+
+export const responseSaveReceipt: components['schemas']['CommandReceiptRead'] = {
+  receipt_id: ids.experiment,
+  operation: 'experiment.responses.write',
+  idempotency_key: 'ui-test',
+  status_code: 200,
+  committed_at: '2026-09-05T00:00:00Z',
+  result: { kind: 'experiment', id: ids.experiment, record_revision: '2', context_revision: '2' },
+};

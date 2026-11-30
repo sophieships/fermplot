@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import {
   type RecomputeRequest,
   RecomputeRequestSchema,
@@ -33,11 +34,17 @@ type JobPageParams = {
   state?: ResponseJobState;
 };
 
-function checkJobControlTag(job: ResponseJob): void {
-  if (!/^"response_job:[0-9a-fA-F-]{36}:(0|[1-9][0-9]*)"$/.test(job.etag)) {
-    throw new ValidationError('Response validation failed', null);
-  }
-}
+const JobControlTagSchema = z.string().regex(/^"response_job:[0-9a-fA-F-]{36}:(0|[1-9][0-9]*)"$/);
+const JobControlSchema = z.looseObject({ etag: JobControlTagSchema });
+const JobPageControlSchema = z.transform((page: ResponseJobPage, context) => {
+  page.jobs?.forEach((job, index) => {
+    const parsed = JobControlTagSchema.safeParse(job.etag);
+    if (!parsed.success)
+      for (const issue of parsed.error.issues)
+        context.addIssue({ ...issue, path: ['jobs', index, 'etag'] });
+  });
+  return page;
+});
 
 export const experimentResponsesAPI = {
   list: async (id: string, params: ResponsePageParams = {}, config: RequestConfig = {}) => {
@@ -149,26 +156,20 @@ export const experimentResponsesAPI = {
       },
       { ...config, params: undefined }
     ),
-  jobs: async (id: string, params: JobPageParams, config: RequestConfig = {}) => {
-    const page = await openapiRequest(
+  jobs: (id: string, params: JobPageParams, config: RequestConfig = {}) =>
+    openapiRequest(
       'get',
       '/api/experiments/{experiment_id}/response-jobs',
       { cache: 'no-store', params: { path: { experiment_id: id }, query: params } },
-      { ...config, params: undefined }
-    );
-    page.jobs.forEach(checkJobControlTag);
-    return page;
-  },
-  job: async (jobId: string, config: RequestConfig = {}) => {
-    const job = await openapiRequest(
+      { ...config, params: undefined, schema: JobPageControlSchema }
+    ),
+  job: (jobId: string, config: RequestConfig = {}) =>
+    openapiRequest(
       'get',
       '/api/response-jobs/{job_id}',
       { cache: 'no-store', params: { path: { job_id: jobId } } },
-      config
-    );
-    checkJobControlTag(job);
-    return job;
-  },
+      { ...config, schema: JobControlSchema }
+    ),
   cancelJob: (jobId: string, key: string, etag: string, config: RequestConfig = {}) =>
     openapiRequest(
       'post',

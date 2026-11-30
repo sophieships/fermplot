@@ -78,6 +78,38 @@ describe('Response history execution label', () => {
       '13.5 frozen g/L · -- · Published · stale: the run data changed, the method implementation changed'
     );
   });
+  it('gives future scalar and freshness codes neutral history labels', async () => {
+    const entry = historyEntry();
+    const scalar = entry.science.scalar;
+    renderHistory({
+      ...entry,
+      created_at: 'not-a-date',
+      publication: {
+        freshness_reasons: [
+          'constructor' as NonNullable<
+            ResponseHistoryEntry['publication']
+          >['freshness_reasons'][number],
+        ],
+      },
+      science: {
+        ...entry.science,
+        scalar: {
+          ...scalar,
+          outcome: 'constructor' as typeof scalar.outcome,
+          reason: 'future_reason' as typeof scalar.reason,
+          value: null,
+        },
+      },
+    });
+    expect(
+      await screen.findByText(
+        'Unknown outcome · Unknown reason · -- · Published · stale: unknown reason',
+        {
+          selector: 'li > p',
+        }
+      )
+    ).toBeVisible();
+  });
 });
 
 describe('Response history release', () => {

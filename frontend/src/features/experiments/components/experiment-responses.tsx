@@ -75,10 +75,15 @@ function objectiveSummary(row: ResponseDefinition): string {
 }
 
 function supportsResponseEditing(row: ResponseDefinition): boolean {
+  if (
+    !ResponseObjectiveSchema.safeParse(row.objective).success ||
+    !AnalysisScaleSchema.safeParse(row.analysis_scale).success
+  )
+    return false;
+  const parsed = ScientificSpecV1Schema.safeParse(row.active_spec.spec);
   return (
-    ResponseObjectiveSchema.safeParse(row.objective).success &&
-    AnalysisScaleSchema.safeParse(row.analysis_scale).success &&
-    ScientificSpecV1Schema.safeParse(row.active_spec.spec).success
+    parsed.success ||
+    parsed.error.issues.every((issue) => issue.path.join('.') === 'calculation.parameters.fit')
   );
 }
 

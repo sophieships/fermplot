@@ -3,7 +3,13 @@
 import { useState } from 'react';
 import type { ResponseDefinition } from '@/lib/api/endpoints/experiment-responses';
 import type { DesignCatalogUnit } from '@/lib/validation/experiment-design.schema';
-import { EVENT_SELECTION_LABELS, SOURCE_LABELS, specDraft } from '../lib/response-drafts';
+import {
+  EVENT_SELECTION_LABELS,
+  METHOD_LABELS,
+  rateFitLabel,
+  SOURCE_LABELS,
+  specDraft,
+} from '../lib/response-drafts';
 import { ResponseSavedBindings } from './response-bindings-editor';
 
 export function ResponseDefinitionDetails({
@@ -33,24 +39,22 @@ export function ResponseDefinitionDetails({
             </dd>
             <dt className="text-muted-foreground">Quality</dt>
             <dd>{spec.selection.quality.join(', ')}</dd>
-            {spec.input.assay_method && (
+            {spec.input.source_kind === 'assay_results' && spec.input.assay_method && (
               <>
                 <dt className="text-muted-foreground">Assay method</dt>
                 <dd>{spec.input.assay_method}</dd>
               </>
             )}
             <dt className="text-muted-foreground">Method</dt>
-            <dd className="font-mono">{spec.calculation.method}</dd>
+            <dd className="font-mono">
+              {Object.hasOwn(METHOD_LABELS, spec.calculation.method)
+                ? spec.calculation.method
+                : 'Unknown method'}
+            </dd>
             {rate && (
               <>
                 <dt className="text-muted-foreground">Rate fit</dt>
-                <dd>
-                  {rate.fit === 'linear'
-                    ? 'Linear'
-                    : rate.fit === 'log_linear'
-                      ? 'Natural-log linear'
-                      : 'Unknown fit'}
-                </dd>
+                <dd>{rateFitLabel(rate.fit)}</dd>
                 <dt className="text-muted-foreground">Input basis</dt>
                 <dd>
                   {rate.input_basis.dimensionless
