@@ -1,7 +1,7 @@
 'use client';
 
 import { IconChevronRight } from '@tabler/icons-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { cn } from '@/lib/utils';
@@ -18,15 +18,11 @@ export function MetricsList({ groups, selectedMetricCode, onSelectMetric }: Metr
     () => new Set(groups.map((g) => g.category))
   );
 
-  useEffect(() => {
-    setOpenCategories((prev) => {
-      const newCategories = groups.filter((g) => !prev.has(g.category));
-      if (newCategories.length === 0) return prev;
-      const next = new Set(prev);
-      for (const g of newCategories) next.add(g.category);
-      return next;
-    });
-  }, [groups]);
+  const [previousGroups, setPreviousGroups] = useState(groups);
+  if (previousGroups !== groups) {
+    setPreviousGroups(groups);
+    setOpenCategories(new Set([...openCategories, ...groups.map((group) => group.category)]));
+  }
 
   const toggleCategory = (category: string) => {
     setOpenCategories((prev) => {

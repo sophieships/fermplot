@@ -59,16 +59,6 @@
       "count": 1
     }
   },
-  "src/features/data-library/components/metric-form.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
-  "src/features/data-library/components/metrics-list.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
   "src/features/experiments/components/binding-selection.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 1
