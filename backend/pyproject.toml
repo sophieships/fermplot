@@ -105,9 +105,13 @@ possibly-unresolved-reference = "error"
 line-length = 100
 target-version = "py313"
 
+[tool.ruff.format]
+# Merged revisions are never edited (see the migration policy).
+exclude = ["alembic/versions/*.py"]
+
 [tool.ruff.lint]
 select = [
-    "D", "E", "W", "F", "BLE", "S110", "S112", "TRY203", "TID251",
+    "D", "E", "W", "F", "I", "BLE", "S110", "S112", "TRY203", "TID251",
     "B", "PLE", "PLW", "ASYNC", "DTZ", "LOG", "ISC004", "RUF006", "RUF012",
     "S113", "S301", "S307", "S324", "S501", "S506", "S602", "S605", "S701",
     "PT011", "PT012", "PT017",
@@ -134,6 +138,8 @@ convention = "google"
 "tests/**" = ["D", "E501", "TID251", "ANN"]
 # Merged revisions are never edited, so their existing long lines cannot be wrapped.
 "alembic/**" = ["D", "E501", "TID251", "ANN"]
+# Import sorting would edit merged revisions too.
+"alembic/versions/*.py" = ["I"]
 "scripts/**" = ["ANN"]
 "app/api/endpoints/experiment_export.py" = ["TID251"]
 "app/api/endpoints/experiment_lifecycle.py" = ["TID251"]

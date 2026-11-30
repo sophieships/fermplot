@@ -21,7 +21,7 @@ if str(PROJECT_ROOT) not in sys.path:
 from app.db.test_database import (  # noqa: E402
     TestDatabaseConfig as DatabaseConfig,
 )
-from app.db.test_database import (
+from app.db.test_database import (  # noqa: E402
     apply_test_database_environment,
     copy_test_database,
     derive_worker_database_configs,
