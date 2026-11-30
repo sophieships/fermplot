@@ -143,6 +143,8 @@ def test_migration_from_the_previous_head_classifies_and_downgrade_keeps_the_ren
     "quantity_kind, species",
     [
         ("rate", None),
+        ("vessel_consumption_rate", "oxygen"),
+        ("vessel_evolution_rate", "carbon_dioxide"),
         ("volume", "glucose"),
         ("concentration", None),
         (None, "glucose"),
@@ -151,6 +153,8 @@ def test_migration_from_the_previous_head_classifies_and_downgrade_keeps_the_ren
     ],
     ids=[
         "unknown_kind",
+        "unsupported_vessel_consumption_rate",
+        "unsupported_vessel_evolution_rate",
         "species_on_volume",
         "amount_without_species",
         "species_without_kind",
@@ -238,6 +242,12 @@ SPECIES_WITHOUT_KIND = {
     "classification, field, refusal",
     [
         ({"quantity_kind": "rate"}, "quantity_kind", None),
+        ({"quantity_kind": "vessel_consumption_rate", "species": "oxygen"}, "quantity_kind", None),
+        (
+            {"quantity_kind": "vessel_evolution_rate", "species": "carbon_dioxide"},
+            "quantity_kind",
+            None,
+        ),
         ({"quantity_kind": "concentration", "species": "Glucose"}, "species", None),
         ({"quantity_kind": "concentration", "species": "g" * 51}, "species", None),
         ({"quantity_kind": "volume", "species": "glucose"}, "species", SPECIES_ON_VOLUME),
@@ -246,6 +256,8 @@ SPECIES_WITHOUT_KIND = {
     ],
     ids=[
         "unknown_kind",
+        "unsupported_vessel_consumption_rate",
+        "unsupported_vessel_evolution_rate",
         "malformed_species",
         "long_species",
         "species_on_volume",

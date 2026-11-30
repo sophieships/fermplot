@@ -24,7 +24,7 @@ _OLD_PLAIN = ("volume", "cumulative_volume_withdrawn")
 _NEW_SPECIES = (
     "cumulative_amount_removed", "cumulative_net_gas_exchange", "inlet_gas_fraction",
     "outlet_gas_fraction", "volumetric_consumption_rate", "volumetric_evolution_rate",
-    "vessel_consumption_rate", "vessel_evolution_rate", "optical_density",
+    "optical_density",
 )
 _NEW_PLAIN = (
     "vessel_mass", "bottle_mass", "density", "cumulative_mass_delivered",

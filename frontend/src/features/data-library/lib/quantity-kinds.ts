@@ -10,8 +10,6 @@ export const QUANTITY_KIND_LABELS: Record<QuantityKind, string> = {
   outlet_gas_fraction: 'Outlet gas fraction',
   volumetric_consumption_rate: 'Volumetric consumption rate',
   volumetric_evolution_rate: 'Volumetric evolution rate',
-  vessel_consumption_rate: 'Vessel consumption rate',
-  vessel_evolution_rate: 'Vessel evolution rate',
   optical_density: 'Optical density',
   volume: 'Volume',
   cumulative_volume_withdrawn: 'Cumulative volume withdrawn',
@@ -32,8 +30,6 @@ const SPECIES_KINDS: ReadonlySet<QuantityKind> = new Set([
   'outlet_gas_fraction',
   'volumetric_consumption_rate',
   'volumetric_evolution_rate',
-  'vessel_consumption_rate',
-  'vessel_evolution_rate',
   'optical_density',
 ]);
 

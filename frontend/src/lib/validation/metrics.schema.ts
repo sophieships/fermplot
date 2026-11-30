@@ -19,8 +19,6 @@ const QuantityKindSchema = z.enum([
   'outlet_gas_fraction',
   'volumetric_consumption_rate',
   'volumetric_evolution_rate',
-  'vessel_consumption_rate',
-  'vessel_evolution_rate',
   'optical_density',
   'volume',
   'cumulative_volume_withdrawn',

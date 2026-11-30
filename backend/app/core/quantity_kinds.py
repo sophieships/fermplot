@@ -12,8 +12,6 @@ SpeciesQuantityKind = Literal[
     "outlet_gas_fraction",
     "volumetric_consumption_rate",
     "volumetric_evolution_rate",
-    "vessel_consumption_rate",
-    "vessel_evolution_rate",
     "optical_density",
 ]
 PlainQuantityKind = Literal[

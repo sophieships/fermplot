@@ -579,7 +579,6 @@ These kinds require a species:
 - `cumulative_net_gas_exchange`: net amount taken up or released since the start of the record.
 - `inlet_gas_fraction` and `outlet_gas_fraction`: fraction of the inlet or outlet gas.
 - `volumetric_consumption_rate` and `volumetric_evolution_rate`: rate per volume of broth.
-- `vessel_consumption_rate` and `vessel_evolution_rate`: rate measured across the whole vessel.
 - `optical_density`: optical density of the culture as a proxy for the named species.
 
 These kinds carry no species:
