@@ -153,6 +153,9 @@ pull request removes its label and comments with the run; with several it labels
 `queue-suspect` and retests them one per train. A pull request that conflicts with main
 is removed with a comment. A run that was cancelled, or failed only in jobs no runner
 picked up, rebuilds the train, as does a push to main or to a member while it ran.
+The `queue-priority` label queues a pull request like `queue` and puts it ahead of the
+others, lowest number first among priority pull requests; a suspect still rides alone
+before them. The train removes both labels when it lands or removes a pull request.
 
 ### CI runner selection
 
