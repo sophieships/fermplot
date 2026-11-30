@@ -22,5 +22,5 @@ digits and hyphens, holding:
   `make test-unit TEST_PATHS=tests/test_profile_library.py GOLDEN_UPDATE=1`. Review it.
 
 Settle every layout question from the export and its software's documentation, not by
-guessing. Contributions are MIT licensed, and each entry keeps its source's attribution in
+guessing. Contributions are licensed under Apache-2.0, and each entry keeps its source's attribution in
 `entry.json`.

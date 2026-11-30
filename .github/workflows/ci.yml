@@ -186,7 +186,7 @@ jobs:
 
       - name: repo-gates
         if: steps.live.outputs.active == 'true' && github.event_name == 'pull_request'
-        uses: sophieships/repo-gates@54cac5050f00a8a2bae07c2655c6a42b97e36362
+        uses: sophieships/repo-gates@7ceb41bbf8cabd3d606589fc3b3681da8bb18857
 
       # The backend audit runs where a pull request changes what is installed, and weekly in
       # dependency-audit.yml, so a newly published advisory never reddens unrelated work.
@@ -622,17 +622,20 @@ jobs:
         uses: ./.github/actions/toolchain
         with:
           bun: "true"
+          node: "true"
 
+      # knip counts an import of the gitignored generated API types as unresolved until they
+      # exist, as `make metrics-ratchet` notes.
       - name: Install the analysis tools
         run: |
           (cd backend && uv sync --locked --no-dev --group lint)
-          (cd frontend && bun install --frozen-lockfile)
+          (cd frontend && bun install --frozen-lockfile && bun run generate:api-types)
 
       # The action runs from the runner's download of repo-gates, so a GitHub-hosted runner
       # needs no credentials for the private repository; `make metrics-ratchet` installs
       # it with git.
       - name: Fail if an architecture metric regressed
-        uses: sophieships/repo-gates/metrics@54cac5050f00a8a2bae07c2655c6a42b97e36362
+        uses: sophieships/repo-gates/metrics@7ceb41bbf8cabd3d606589fc3b3681da8bb18857
 
       - name: Import contracts
         run: make lint-imports

@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { type FormEvent, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
@@ -15,6 +14,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { authAPI } from '@/lib/api/endpoints/auth';
 import { isAPIError, isValidationError } from '@/lib/api/errors';
+import { Link } from '@/lib/navigation';
 
 const TOO_MANY_MESSAGE = 'Too many requests from this connection. Wait a minute and try again.';
 

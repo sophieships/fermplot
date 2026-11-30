@@ -1,5 +1,5 @@
-import Link from 'next/link';
 import { FermplotMark } from '@/components/brand/fermplot-mark';
+import { Link } from '@/lib/navigation';
 
 export default function AuthLayout({
   children,
