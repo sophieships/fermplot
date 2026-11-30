@@ -62,7 +62,7 @@ class MappingSnapshot(TypedDict):
     unit_resolution: str
     unit_symbol_raw: str | None
     resolution_method: str
-    confidence: float | None
+    confidence: float
     candidates: Sequence[JsonValue]
     is_confirmed: bool
     ignore_reason: ChannelIgnoreReason | None

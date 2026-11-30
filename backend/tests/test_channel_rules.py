@@ -23,7 +23,9 @@ from tests.channel_rules_fixtures import (
     LAYOUT,
     SETPOINT,
     STALE,
+    apply,
     glucose_rules,
+    pins,
     revision_channels,
     rules_upload,
     source_state,
@@ -358,8 +360,10 @@ def test_a_file_stating_a_unit_other_than_its_rules_is_refused_and_stores_nothin
     assert channels == 0
 
 
-@pytest.mark.parametrize("unit", ["°C", ""])
-def test_a_file_stating_its_rules_unit_or_no_unit_is_read_by_the_rule(profiling, client, unit):
+@pytest.mark.parametrize(("unit", "reported_unit"), [("°C", "°C"), ("", None)])
+def test_a_file_stating_its_rules_unit_or_no_unit_is_read_by_the_rule(
+    profiling, client, unit, reported_unit
+):
     headers = profiling.session()
     _, revision_id = _celsius_revision(client, headers)
 
@@ -370,6 +374,15 @@ def test_a_file_stating_its_rules_unit_or_no_unit_is_read_by_the_rule(profiling,
     assert source["job"] == ("completed", None, None)
     assert source["mappings"] == {TEMP: ("profile", "temperature", "C", False, None)}
     assert source["rows"]["curated"] == Counter({TEMP: 2})
+    response = client.get(
+        f"/api/data-sources/{source['source_id']}/metric-mappings", headers=headers
+    )
+    assert response.status_code == 200, response.text
+    (mapping,) = response.json()["mappings"]
+    assert mapping["unit_symbol_raw"] == reported_unit
+    context = mapping["source_data_context"]
+    assert context["unit_raw_values"] == ["C"]
+    assert [sample["unit_raw"] for sample in context["sample_values"]] == ["C", "C"]
 
 
 def test_a_next_revision_rebinds_a_channel_whose_unit_its_profile_rule_contradicts(
@@ -394,6 +407,38 @@ def test_a_next_revision_rebinds_a_channel_whose_unit_its_profile_rule_contradic
     source = source_state(job_id)
     assert source["job"] == ("completed", None, None)
     assert source["mappings"] == {TEMP: ("profile", "temperature", "K", False, None)}
+
+
+def test_reprocess_keeps_a_confirmed_celsius_mapping_under_a_new_kelvin_rule(profiling, client):
+    headers = profiling.session()
+    profile_id, first = _celsius_revision(client, headers)
+    job_id = uploaded(client, headers, first, _temperatures("C", 37))
+    _ingest()
+    source_id = source_state(job_id)["source_id"]
+    response = client.get(f"/api/data-sources/{source_id}/metric-mappings", headers=headers)
+    assert response.status_code == 200, response.text
+    (mapping,) = response.json()["mappings"]
+    confirmed = client.post(f"/api/metric-mappings/{mapping['id']}/confirm", headers=keyed(headers))
+    assert confirmed.status_code == 200, confirmed.text
+
+    staged_id = _staged(client, headers, "kelvin.csv", _temperatures("K", 310.15))
+    _, second = _approved_revision(
+        client,
+        headers,
+        staged_id,
+        TEMP_LAYOUT,
+        profile_id=profile_id,
+        channels={TEMP: metric_rule("temperature", "K")},
+    )
+    applied = apply(client, headers, source_id, second)
+    assert applied.status_code == 202, applied.text
+    _ingest()
+
+    source = source_state(applied.json()["id"])
+    assert pins(source_id) == (first, second, 2)
+    assert source["job"] == ("completed", None, None)
+    assert source["mappings"] == {TEMP: ("profile", "temperature", "C", True, None)}
+    assert source["rows"]["curated"] == Counter({TEMP: 2})
 
 
 def test_a_refused_preview_never_approves_once_the_catalogue_admits_the_unit(profiling, client):

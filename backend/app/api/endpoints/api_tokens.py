@@ -191,7 +191,7 @@ def _revoke(
     minimum_role: str,
     capability: CapabilityName | None,
     holder_id: UUID | None,
-    reason: str,
+    reason: CredentialRevocationReason,
 ) -> DelegatedCredentialSummary:
     revoked: dict[str, DelegatedCredentialSummary] = {}
 
@@ -232,7 +232,7 @@ def _revoke(
     if not outcome.replayed:
         return revoked["summary"]
     with command_budget(db, operation):
-        return summarize(db, db.get(DelegatedCredential, outcome.receipt.result_id))
+        return summarize(db, db.get_one(DelegatedCredential, outcome.receipt.result_id))
 
 
 @router.post(

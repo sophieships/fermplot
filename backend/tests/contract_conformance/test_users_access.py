@@ -236,6 +236,8 @@ MISSING_KEYS = (
     "POST /api/access-requests/{request_id}/approve",
     "POST /api/access-requests/{request_id}/decline",
     "POST /api/api-tokens/{token_id}/revoke",
+    "POST /api/users/{user_id}/api-tokens/{token_id}/revoke",
+    "POST /api/workspace-api-tokens/{token_id}/revoke",
 )
 
 
@@ -250,9 +252,9 @@ MISSING_KEYS = (
                 "contract-conformance undeclared-status: missing resource",
             ),
         )
-        for index, key in enumerate(MISSING_KEYS[:-1])
+        for index, key in enumerate(MISSING_KEYS[:6])
     ]
-    + [MISSING_KEYS[-1]],
+    + list(MISSING_KEYS[6:]),
 )
 def test_pin_missing_resource(key, access_world):
     """A missing user, access request or credential answers 404."""

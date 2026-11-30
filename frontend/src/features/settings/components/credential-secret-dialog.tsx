@@ -14,8 +14,8 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import type { DelegatedCredentialCreated } from '@/lib/api/endpoints/api-tokens';
 import { logError } from '@/lib/error-utils';
-import type { DelegatedCredentialCreated } from '@/lib/validation/delegated-credentials.schema';
 
 /**
  * The one place a secret is ever visible. It arrives in the create response, lives in this

@@ -41,11 +41,11 @@ from app.core.metric_filter import normalize_metric_filter
 from app.core.performance import performance_phase
 from app.core.quality import (
     DEFAULT_QUALITY_FILTER,
-    MeasurementQuality,
     normalize_quality_filter,
     requested_quality_filter,
 )
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
+from app.core.record_producers import OriginKind
 from app.core.release import running_release
 from app.core.run_status import RunStatusValue
 from app.db.database import (
@@ -93,7 +93,6 @@ from app.schemas.runs import (
     RunFacetsResponse,
     RunListItem,
     RunListResponse,
-    RunOriginKind,
     RunSortField,
     RunSortOrder,
     RunSummary,
@@ -199,7 +198,7 @@ class _RunListRow(Protocol):
     data_revision: int
     timezone: str | None
     origin_ts_utc: datetime | None
-    origin_kind: RunOriginKind | None
+    origin_kind: OriginKind | None
     run_start_ts_utc: datetime | None
     run_end_ts_utc: datetime | None
     created_at: datetime
@@ -401,16 +400,11 @@ def list_run_facets(
     rows = db.execute(union_all(*facet_statements(filtered_runs))).all()
     buckets: dict[str, list[RunFacetBucket]] = {field: [] for field in DISCOVERY_FACET_FIELDS}
     missing_counts = {field: 0 for field in DISCOVERY_FACET_FIELDS}
-    for row in rows:
-        if row.missing:
-            missing_counts[row.field] = row.count
+    for field, value, count, missing in rows:
+        if missing:
+            missing_counts[field] = count
             continue
-        buckets[row.field].append(
-            RunFacetBucket(
-                value=facet_value(row.field, row.value),
-                count=row.count,
-            )
-        )
+        buckets[field].append(RunFacetBucket(value=facet_value(field, value), count=count))
     for field in DISCOVERY_FACET_FIELDS:
         buckets[field].sort(key=lambda bucket: (-bucket.count, bucket.value))
         buckets[field] = buckets[field][:50]
@@ -533,8 +527,8 @@ def compare_runs(
             scope,
             SeriesSelection(
                 run_ids=tuple(comparison.run_ids),
-                qualities=tuple(
-                    normalize_quality_filter(comparison.quality, default=DEFAULT_QUALITY_FILTER)
+                qualities=normalize_quality_filter(
+                    comparison.quality, default=DEFAULT_QUALITY_FILTER
                 ),
                 point_budget=comparison.max_points_per_series,
                 metric_codes=tuple(comparison.metrics) if comparison.metrics else None,
@@ -615,7 +609,7 @@ def compare_runs(
                     times=list(item.times),
                     timestamps=list(item.timestamps),
                     values=list(item.values),
-                    qualities=cast(list[MeasurementQuality], list(item.qualities)),
+                    qualities=list(item.qualities),
                     median_interval_hours=item.median_interval_hours,
                     gap_after=list(item.gap_after),
                     original_point_count=item.original_point_count,
@@ -850,9 +844,7 @@ def get_run_data(
     )
     response.headers["Vary"] = RUN_DATA_PRIVATE_VARY
 
-    allowed_qualities = normalize_quality_filter(
-        requested_quality_filter(quality), default=DEFAULT_QUALITY_FILTER
-    )
+    allowed_qualities = requested_quality_filter(quality) or DEFAULT_QUALITY_FILTER
 
     selected_metrics = normalize_metric_filter(metrics) if metrics is not None else None
 
@@ -869,7 +861,7 @@ def get_run_data(
             ),
             SeriesSelection(
                 run_ids=(str(run.id),),
-                qualities=tuple(allowed_qualities),
+                qualities=allowed_qualities,
                 point_budget=max_points,
                 metric_codes=tuple(selected_metrics) if selected_metrics is not None else None,
                 start_hours=start_hours,

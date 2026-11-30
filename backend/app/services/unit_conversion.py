@@ -3,7 +3,7 @@
 Arithmetic is exact: the source value is taken as the rational its binary64 exactly
 is, each step of the base-unit chain applies its ratio factor and offset in rational
 arithmetic, and the result is rounded to binary64 once at the end
-(docs/contracts/metric-identity.md, "Exact conversion ratio amendment (2026-09-03)").
+(docs/contracts/metric-identity.md, "Exact conversion ratios").
 """
 
 from __future__ import annotations
@@ -116,10 +116,8 @@ def conversion_root(unit: Unit) -> Unit:
 def units_share_dimension(left: Unit, right: Unit) -> bool:
     """Whether two units share a base-unit root.
 
-    Sharing a root is the dimensional check every write path applies before converting
-    (docs/contracts/metric-identity.md, "Unit resolution amendment (2026-08-30)"). It is
-    necessary but not sufficient: a step of either chain can still lack a usable ratio,
-    which ``normalize_value`` reports. ``Unit.unit_type`` stays an informational label.
+    Conversion requires a shared root and a usable ratio on each step of both chains
+    (docs/contracts/metric-identity.md, "Dimensional compatibility").
 
     Raises:
         ValueError: either chain is cyclic or missing a loaded ``base_unit``.
