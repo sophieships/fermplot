@@ -157,8 +157,8 @@ target = 0
 
 [metrics.metric."backend.vulture_findings"]
 tool = "vulture"
-# This pin appends `whitelist` after the flags, where Vulture 2.14 rejects the path.
-paths = ["app", "vulture_whitelist.py"]
+paths = ["app"]
+whitelist = "vulture_whitelist.py"
 ignore_decorators = [
   "@app.get",
   "@cli.command",
