@@ -9,7 +9,8 @@
   "frontend.knip_findings": 139,
   "frontend.response_schema_suppressions": 135,
   "repo.over_cap_files": 124,
-  "backend.type_errors": 315.0
+  "backend.type_errors": 315.0,
+  "backend.test_type_errors": 3109.0
  },
  "detail": {},
  "split_groups": {},
