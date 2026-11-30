@@ -211,6 +211,7 @@ pattern = "pathNot"
 
 [ci_budget.jobs."ci.yml"]
 "Backend (unit, integration, security, docs)" = 1686
+"Browser journey (production build)" = 340
 "CI success" = 7
 "Detect changed areas" = 13
 "Frontend (lint, typecheck, unit tests, build)" = 475
