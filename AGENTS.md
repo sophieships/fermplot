@@ -50,11 +50,11 @@ needs fixing.
   a gate failure or checking a risky change before pushing.
   Once only CI stands before the merge, add the `queue` label
   (`gh pr edit <n> --add-label queue`). The merge train takes the queued pull requests
-  whose `CI success` passed, at most five, runs every lane once on their combined tree
-  and merges them when that run is green. A pull request whose `CI success` is pending,
-  failed or `skipping` waits in the queue. If `skipping` is all `gh pr checks` shows
-  once `Detect changed areas` has finished, no run started for the ready PR;
-  `gh pr ready --undo` then `gh pr ready` starts one. The train removes the label and
+  whose `CI success` passed, at most five, runs the lanes their combined diff from
+  the batch base reaches and merges them when that run is green. A pull request whose
+  `CI success` is pending, failed or `skipping` waits in the queue. If `skipping` is
+  all `gh pr checks` shows once `Detect changed areas` has finished, no run started for
+  the ready PR. `gh pr ready --undo` then `gh pr ready` starts one. The train removes the label and
   comments with the reason when the pull request conflicts with main or fails the full
   run alone; fix it, push, and add the label again. Leave the label off while the PR's
   review is unfinished, its parent PR is unmerged or a decision of Sophie's is open, and

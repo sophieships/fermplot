@@ -132,7 +132,7 @@ checks progress against configured due dates on Mondays at 15:00 UTC and on manu
 dispatch. It reports metrics behind pace or overdue in the `Weekly metrics report` issue.
 
 Main keeps its active run and newest pending snapshot, covering intervening merges.
-Every push to main and every manual dispatch runs every lane. The
+Every push to main and every dispatch outside a merge-train batch runs every lane. The
 [agent guide](../AGENTS.md#gates) defines the development, merge and repair sequence;
 `make publish-images` requires a green CI run on main for the exact commit, or the
 merge train's status on it.
@@ -144,7 +144,9 @@ Compose database already running.
 A pull request with the `queue` label lands through the merge train
 (`.github/workflows/merge-train.yml`, `repo-gates train`). The train merges the queued
 pull requests whose `CI success` passed, at most five, into a `train/<main sha>` branch
-and dispatches CI on it, which runs every lane. That run's last job, `Advance the merge
+and dispatches CI on it. The batch's diff from its base selects the Backend and
+Frontend jobs and the checks within Backend. An empty or unresolved diff or an
+unclassified path selects every lane. That run's last job, `Advance the merge
 train`, starts the train workflow again, because GitHub starts no `workflow_run` for a
 run the train dispatched. A green run merges them into main in
 order, checks that main's tree is the tree the run tested, and puts a `merge train`

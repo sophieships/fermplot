@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from backend_import_graph import backend_graph, closure, dependents, module_name  # noqa: E402
 from ci_changed import (  # noqa: E402
     DEPENDENCY_FILES,
+    FRONTEND_SOURCE_SUFFIXES,
     classify_paths,
     github_paths,
     sensitive_reasons,
@@ -113,7 +114,7 @@ def frontend_graph() -> dict[str, set[str]]:
     """Map every ``frontend/src`` module (repo-relative) to the src modules it imports."""
     graph: dict[str, set[str]] = {}
     for path in (FRONTEND / "src").rglob("*"):
-        if path.suffix not in {".ts", ".tsx", ".js", ".jsx"} or not path.is_file():
+        if path.suffix not in FRONTEND_SOURCE_SUFFIXES or not path.is_file():
             continue
         try:
             text = path.read_text()
