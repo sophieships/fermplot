@@ -15,7 +15,6 @@ export default defineConfig({
     alias: { '@': path.resolve(__dirname, './src') },
   },
   server: {
-    host: true,
     port: Number(process.env.PORT ?? 3000),
     proxy: { '/api': { target: backend, changeOrigin: true } },
   },

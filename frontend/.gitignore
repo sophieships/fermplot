@@ -10,9 +10,6 @@ coverage
 .stryker-tmp
 test-results
 
-# Performance results (generated)
-scripts/performance/results
-
 # IDE
 .idea
 .vscode

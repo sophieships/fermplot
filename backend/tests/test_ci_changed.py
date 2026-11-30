@@ -163,7 +163,7 @@ def test_an_untested_operations_script_selects_no_test_lane():
         ".env.example",
         "README.md",
         "backend/README.md",
-        "frontend/scripts/performance/README.md",
+        "frontend/README.md",
         "docker/README.md",
         "docs/contracts/run-data.md",
         "infra/alpha/main.tf",

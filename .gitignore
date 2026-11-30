@@ -84,7 +84,6 @@ backend/docs/sphinx/_static/schema-diagram.svg
 
 # Performance test results
 scripts/performance/results/
-frontend/scripts/performance/results/
 
 # Archived documentation (tracked for reference)
 

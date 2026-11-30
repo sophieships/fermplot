@@ -13,7 +13,7 @@ Bun installs dependencies and runs scripts.
 curl -fsSL https://bun.sh/install | bash   # or: brew install oven-sh/bun/bun
 cd frontend
 bun install
-bun run dev                                 # http://localhost:3100
+bun run dev                                 # http://localhost:3000
 ```
 
 `npm install` / `npm run <script>` work the same way if Bun is unavailable.
@@ -34,7 +34,6 @@ environment variables: the app asks `GET /api/auth/mode` for the auth mode befor
 | `bun run lint`, `bun run typecheck` | ESLint (zero warnings allowed), `tsc --noEmit` |
 | `bun run check`, `bun run format` | Check formatting and import order with Biome; apply both |
 | `bun run test`, `bun run test:run`, `bun run test:ui` | Vitest watch; once; with UI |
-| `bun run perf`, `perf:dev`, `perf:compare`, `perf:verify` | Performance scripts, see `scripts/performance/README.md` |
 
 From the repo root, `make ci-frontend` runs the static, test and build lanes the way CI does.
 
@@ -61,6 +60,19 @@ Configuration files: `vite.config.ts`, `index.html`, `tsconfig.json`, `vitest.co
 
 Under [ADR-0008](../docs/adr/0008-the-browser-fetches-all-data.md),
 TanStack Query loads data in the browser. See `../AGENTS.md` for code rules.
+
+## Routes and serving
+
+[ADR-0012](../docs/adr/0012-the-frontend-is-a-static-single-page-app.md) gives the reasons.
+
+- Each page is one route in `src/router.tsx`. A new page is a new route there.
+- The frontend image is nginx with `dist/` (`docker/frontend/nginx.conf`). A path that is
+  not a file gets `index.html`. A missing file under `/assets/` gets a 404.
+- The security headers are in `docker/frontend/security-headers.conf`. The content
+  security policy allows scripts only from the same origin, so `index.html` holds no
+  inline script. `public/theme.js` sets the theme before the first paint.
+- `src/main.tsx` reads `GET /api/auth/mode` before it renders. In `jwt` mode, a `401` from
+  `/api/auth/me` on a private page sends the browser to `/login?next=<path>`.
 
 ## Reads and writes
 

@@ -1,9 +1,6 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
-/* Exclude perf result JSON from Tailwind content scanning (#272) */
-@source not "../scripts/performance/results";
-
 @custom-variant dark (&:is(.dark *));
 
 /* Direction C "Hybrid Instrument" (chosen 2026-08-25, #564). The rules the values encode:
