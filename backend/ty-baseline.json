@@ -1,6 +1,76 @@
 {
   "version": 0,
   "files": {
+    "app/api/command_routes.py": [
+      {
+        "rule": "incompatible-method-override",
+        "startColumn": 12,
+        "endColumn": 51,
+        "lineCount": 1
+      },
+      {
+        "rule": "deprecated",
+        "startColumn": 1,
+        "endColumn": 15,
+        "lineCount": 1
+      },
+      {
+        "rule": "invalid-argument-type",
+        "startColumn": 8,
+        "endColumn": 69,
+        "lineCount": 1
+      },
+      {
+        "rule": "invalid-argument-type",
+        "startColumn": 12,
+        "endColumn": 36,
+        "lineCount": 1
+      },
+      {
+        "rule": "invalid-argument-type",
+        "startColumn": 12,
+        "endColumn": 32,
+        "lineCount": 1
+      },
+      {
+        "rule": "invalid-argument-type",
+        "startColumn": 12,
+        "endColumn": 56,
+        "lineCount": 1
+      },
+      {
+        "rule": "invalid-argument-type",
+        "startColumn": 49,
+        "endColumn": 66,
+        "lineCount": 1
+      },
+      {
+        "rule": "invalid-argument-type",
+        "startColumn": 68,
+        "endColumn": 98,
+        "lineCount": 1
+      },
+      {
+        "rule": "pydantic-discarded-extra-argument",
+        "startColumn": 27,
+        "endColumn": 9,
+        "lineCount": 5
+      }
+    ],
+    "app/api/curation_responses.py": [
+      {
+        "rule": "invalid-argument-type",
+        "startColumn": 8,
+        "endColumn": 38,
+        "lineCount": 1
+      },
+      {
+        "rule": "invalid-argument-type",
+        "startColumn": 8,
+        "endColumn": 28,
+        "lineCount": 1
+      }
+    ],
     "app/api/endpoints/access_requests.py": [
       {
         "rule": "invalid-argument-type",
@@ -319,6 +389,26 @@
         "lineCount": 1
       }
     ],
+    "app/api/experiment_commands.py": [
+      {
+        "rule": "invalid-argument-type",
+        "startColumn": 42,
+        "endColumn": 59,
+        "lineCount": 1
+      },
+      {
+        "rule": "invalid-argument-type",
+        "startColumn": 61,
+        "endColumn": 91,
+        "lineCount": 1
+      },
+      {
+        "rule": "invalid-argument-type",
+        "startColumn": 12,
+        "endColumn": 32,
+        "lineCount": 1
+      }
+    ],
     "app/api/ingestion_queue.py": [
       {
         "rule": "invalid-argument-type",
@@ -348,6 +438,14 @@
         "rule": "invalid-argument-type",
         "startColumn": 8,
         "endColumn": 32,
+        "lineCount": 1
+      }
+    ],
+    "app/api/upload_files.py": [
+      {
+        "rule": "deprecated",
+        "startColumn": 1,
+        "endColumn": 15,
         "lineCount": 1
       }
     ],
@@ -783,6 +881,56 @@
         "startColumn": 8,
         "endColumn": 15,
         "lineCount": 11
+      }
+    ],
+    "app/main.py": [
+      {
+        "rule": "deprecated",
+        "startColumn": 1,
+        "endColumn": 20,
+        "lineCount": 1
+      },
+      {
+        "rule": "invalid-return-type",
+        "startColumn": 11,
+        "endColumn": 29,
+        "lineCount": 1
+      },
+      {
+        "rule": "invalid-argument-type",
+        "startColumn": 45,
+        "endColumn": 71,
+        "lineCount": 1
+      },
+      {
+        "rule": "invalid-argument-type",
+        "startColumn": 50,
+        "endColumn": 75,
+        "lineCount": 1
+      },
+      {
+        "rule": "invalid-argument-type",
+        "startColumn": 35,
+        "endColumn": 50,
+        "lineCount": 1
+      },
+      {
+        "rule": "invalid-argument-type",
+        "startColumn": 35,
+        "endColumn": 48,
+        "lineCount": 1
+      },
+      {
+        "rule": "invalid-argument-type",
+        "startColumn": 35,
+        "endColumn": 48,
+        "lineCount": 1
+      },
+      {
+        "rule": "invalid-argument-type",
+        "startColumn": 35,
+        "endColumn": 48,
+        "lineCount": 1
       }
     ],
     "app/mcp/schemas.py": [

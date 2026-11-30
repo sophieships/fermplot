@@ -4,7 +4,7 @@ import math
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import ColumnElement, SQLColumnExpression, func
+from sqlalchemy import ColumnElement, Float, SQLColumnExpression, func, type_coerce
 
 from app.kernel.refusals import Refusal, RefusalKind
 
@@ -19,7 +19,7 @@ def elapsed_hours_sql(
     origin: datetime,
 ) -> ColumnElement[float | None]:
     """Build the PostgreSQL expression for the hours from ``origin`` to ``instant``."""
-    return func.extract("epoch", instant - origin) / 3600.0
+    return type_coerce(func.extract("epoch", instant - origin) / 3600.0, Float)
 
 
 def project_instant(hours: float, origin: datetime) -> datetime:
