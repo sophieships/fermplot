@@ -44,7 +44,9 @@ def test_a_golden_fixture_change_runs_the_frontend_tests_that_read_it(tmp_path, 
     assert "test-frontend" not in lanes
 
 
-def test_a_regenerated_openapi_snapshot_runs_the_state_vocabulary_test(monkeypatch):
+def test_a_regenerated_openapi_snapshot_runs_the_state_vocabulary_test(
+    monkeypatch, use_cached_selection_graphs
+):
     calls = []
     monkeypatch.setattr(
         test_changed, "run", lambda command, **kwargs: calls.append((command, kwargs)) or 0
