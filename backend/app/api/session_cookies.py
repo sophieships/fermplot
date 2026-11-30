@@ -56,9 +56,8 @@ def set_session_cookies(
     response.set_cookie(
         JWT_ACCESS_COOKIE,
         issue_access_token(user_id, session_id=session_id),
-        # max_age outlives the token on purpose: frontend/src/proxy.ts decides "signed
-        # in" from this cookie's presence alone and cannot see the path-scoped refresh
-        # cookie, so expiring it with the JWT sent every later navigation to /login.
+        # max_age outlives the token on purpose: the frontend skips the refresh when a
+        # request carries no access cookie, so the cookie must last as long as the session.
         max_age=int(max(access_ttl(), refresh_ttl()).total_seconds()),
         path=ACCESS_COOKIE_PATH,
         httponly=True,

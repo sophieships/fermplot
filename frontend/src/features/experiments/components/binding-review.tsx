@@ -18,11 +18,7 @@ export function BindingReview({ review }: { review: MembershipReview }) {
       <ul className="divide-y rounded-md border">
         {review.runs.slice(offset, offset + DESIGN_PAGE_SIZE).map(({ run, unit }) => (
           <li key={run.id} className="space-y-1 p-3 text-sm">
-            <Link
-              href={`/runs/${run.id}`}
-              prefetch={false}
-              className="text-primary underline underline-offset-4"
-            >
+            <Link href={`/runs/${run.id}`} className="text-primary underline underline-offset-4">
               {runBindingLabel(run)}
             </Link>
             <StatusBadge status={run.status} className="ml-2 text-xs" />

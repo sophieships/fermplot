@@ -90,10 +90,6 @@ This mode needs three things:
   value overrides `--env-file` and would replace a pinned rollback tag
   (`docs/ops/deploy-production.md`).
 
-A locally built frontend passes no `NEXT_PUBLIC_*` build args, so it compiles the
-in-app defaults. Published images get those values from `.env.publish` through
-`make publish-images` (`make help`, release targets).
-
 ### Preview the merged configuration
 
 ```bash
@@ -122,6 +118,9 @@ where the gzip filter would weaken the backend's ETags and break `If-Match`), a
 timeout for the streaming export. `docker/nginx/entrypoint.sh` copies it into place and runs `nginx -t`
 before starting, so a broken config fails with the parse error in the log rather
 than restarting repeatedly.
+
+The frontend image is a second nginx (`docker/frontend/nginx.conf`) that serves the
+built app on port 3000 and sets the security headers; it does not proxy `/api/`.
 
 `docker/nginx/app-vhost.example.conf` is not part of any compose stack: it is the
 host nginx server block for the deploy host, installed per `docs/ops/deploy-production.md`.

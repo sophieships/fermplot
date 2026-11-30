@@ -321,6 +321,15 @@ an exception for projections that keep the source reading's lineage.
 
 Rule: `docs/contracts/ingestion-worker.md`. Reason: ADR-0007.
 
+## The frontend is a set of static files
+
+nginx in the frontend container serves the built app and sends every path that is not a
+file to `index.html`. The router runs in the browser. The front nginx sends `/api` to the
+backend. The browser asks the backend for the auth mode when the app starts, and asks who
+is signed in before it shows a private page. There is no frontend server.
+
+Reason: ADR-0012.
+
 ## The frontend reads on the client with one key factory
 
 The browser uses the shared HTTP client for workspace API requests. It sends session
@@ -331,6 +340,6 @@ builds its revisioned keys.
 The shared receipt hook keeps an idempotency key while the outcome is unknown and
 invalidates the cache entries its caller names after an answer. Study authoring
 handles its own retry. Batch ingestion updates its cached result directly without a
-batch-level key. Server Components render the page frame without the selected workspace.
+batch-level key. The page frame is a static file and holds no workspace.
 
 Rule: `frontend/README.md`, "Reads and writes". Reason: ADR-0008.

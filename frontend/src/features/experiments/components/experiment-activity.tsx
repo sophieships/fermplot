@@ -152,11 +152,7 @@ function BindingHistory({ before, after }: { before: unknown; after: unknown }) 
             current = asRecord(newRows[id]);
           return (
             <div key={id} className="space-y-1 rounded border p-3">
-              <Link
-                className="text-primary underline underline-offset-4"
-                prefetch={false}
-                href={`/runs/${id}`}
-              >
+              <Link className="text-primary underline underline-offset-4" href={`/runs/${id}`}>
                 Run {id.slice(0, 8)}
               </Link>
               <p>

@@ -34,9 +34,9 @@ root prints the same target list with one-line descriptions.
 | Test-suite audit | `backend`, `frontend` | [test-suite audit](test-audit.md) | Per-test coverage, functions no test runs, pseudo-tested functions and Stryker on chosen frontend files; produces leads, never deletions |
 | Security | root | `make ci-security` | `pip-audit` on backend dependencies (needs the network) |
 | Frontend | root | `make ci-frontend` | Static lane, Vitest, production build |
-| Frontend static | root | `make ci-frontend-static` | Build-arg guard, ESLint, `tsc --noEmit` (the build lane skips Next's repeat of it) |
+| Frontend static | root | `make ci-frontend-static` | ESLint, `tsc --noEmit` |
 | Frontend tests | `frontend` | `bun run test:run` | Vitest once |
-| Frontend build | `frontend` | `node node_modules/next/dist/bin/next build` | The production build as CI and the image build run it |
+| Frontend build | `frontend` | `bun run build` | The production build into `frontend/dist/`, as CI and the image build run it |
 | Browser journey | root | `make ci-browser-journey` | Headless Chromium against the JWT production build, live API and checkout-owned disposable Compose database. Playwright starts and stops both servers. Failed CI retries retain traces |
 | Biome | `frontend` | `bun run check` | Formatting and import order; `make format-frontend` fixes both. Biome's linter is off; ESLint lints |
 | Docs | root | `make ci-docs` | ER diagram and Sphinx HTML; part of `make ci`, never of `make ci-changed` or `make ci-pr`; hosted CI builds it on main only |
