@@ -16,6 +16,13 @@ on:
         description: Run CI on GitHub-hosted runners
         type: boolean
         default: false
+      # repo-gates train --targeted-input test_files: a probe of one pull request on the
+      # base of a train whose run failed.
+      test_files:
+        description: Merge train probe - JSON array of the test files a failed train run named; only they run
+        type: string
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -65,6 +72,12 @@ jobs:
       docstyle: ${{ steps.changes.outputs.docstyle }}
       docs_models: ${{ steps.changes.outputs.docs_models }}
       dependencies: ${{ steps.dependencies.outputs.dependencies }}
+      # Set only on a merge-train probe (test_files not empty).
+      probe: ${{ steps.probe.outputs.probe }}
+      probe_lanes: ${{ steps.probe.outputs.lanes }}
+      probe_backend: ${{ steps.probe.outputs.backend }}
+      probe_frontend: ${{ steps.probe.outputs.frontend }}
+      probe_browser: ${{ steps.probe.outputs.browser }}
     steps:
       - name: Check the live pull request and event head
         id: live
@@ -126,6 +139,46 @@ jobs:
         with:
           fetch-depth: 0
 
+      # A merge-train probe runs only the test files the train names. Each is relative to
+      # where the failing job ran its runner: backend/ for pytest, frontend/ for Vitest,
+      # frontend/e2e/ for Playwright. A file this tree does not have is dropped: the pull
+      # request under test cannot fail it. A probe whose files all dropped runs no lane.
+      - name: Read the merge train probe's test files
+        id: probe
+        if: >-
+          steps.live.outputs.active == 'true' && github.event_name == 'workflow_dispatch' &&
+          inputs.test_files != ''
+        env:
+          TEST_FILES: ${{ inputs.test_files }}
+        run: |
+          python3 - <<'PY' | tee -a "$GITHUB_OUTPUT"
+          import json, os, shlex, sys
+          from pathlib import Path, PurePosixPath
+
+          files = json.loads(os.environ["TEST_FILES"])
+          if not isinstance(files, list) or not all(isinstance(f, str) and f for f in files):
+              sys.exit("test_files must be a JSON array of paths")
+          for f in files:
+              path = PurePosixPath(f)
+              if path.is_absolute() or ".." in path.parts or f.startswith("-") or "\n" in f:
+                  sys.exit(f"test_files: refusing {f!r}")
+
+          def under(root, suffixes):
+              return [f for f in files if f.endswith(suffixes) and Path(root, f).is_file()]
+
+          backend = under("backend", (".py",))
+          frontend = under("frontend", (".test.ts", ".test.tsx", ".test.mjs"))
+          browser = under("frontend/e2e", (".spec.ts",)) + under("frontend", (".spec.ts",))
+          for f in sorted(set(files) - set(backend + frontend + browser)):
+              print(f"probe: {f} is not in this tree; no lane runs it", file=sys.stderr)
+          lanes = (["test-unit", "test-integration"] if backend else []) + (["test-frontend"] if frontend else [])
+          print("probe=true")
+          print("lanes=" + " ".join(lanes))
+          print("backend=" + " ".join(map(shlex.quote, backend)))
+          print("frontend=" + " ".join(map(shlex.quote, frontend)))
+          print("browser=" + ("true" if browser else ""))
+          PY
+
       - name: Classify changed files
         id: changes
         if: steps.live.outputs.active == 'true'
@@ -148,7 +201,7 @@ jobs:
         run: python3 scripts/test_changed.py --github --mode | tee -a "$GITHUB_OUTPUT"
 
       - name: Plain-language documents
-        if: steps.mode.outputs.mode == 'full'
+        if: steps.mode.outputs.mode == 'full' && steps.probe.outputs.probe != 'true'
         run: make ci-doc-style
 
   pr-gate:
@@ -230,7 +283,9 @@ jobs:
     # backend alone covers docstyle and docs_models. Those lanes and the main-only Sphinx
     # build run as conditional steps below, so 10-40 seconds of work does not pay for its
     # own checkout, uv install and billed minute.
-    if: needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.backend == 'true'
+    if: >-
+      needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.backend == 'true' &&
+      needs.detect-changes.outputs.probe != 'true'
     runs-on: ${{ needs.detect-changes.outputs.hosted == 'true' && 'ubuntu-24.04' || fromJSON('["self-hosted", "fermplot-full"]') }}
     # A hosted run gives integration 2 workers instead of 4, and the suite has outgrown 45
     # minutes there: run 46313167798 was still in integration at 39m26s when it timed out.
@@ -417,7 +472,9 @@ jobs:
   frontend:
     name: Frontend (lint, typecheck, unit tests, build)
     needs: detect-changes
-    if: needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.frontend == 'true'
+    if: >-
+      needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.frontend == 'true' &&
+      needs.detect-changes.outputs.probe != 'true'
     runs-on: *ci-runner
     timeout-minutes: 15
     defaults:
@@ -471,7 +528,10 @@ jobs:
   browser-journey:
     name: Browser journey (production build)
     needs: detect-changes
-    if: github.event_name != 'pull_request' && needs.detect-changes.outputs.mode == 'full'
+    # A probe runs the journey only when one of its specs is named.
+    if: >-
+      github.event_name != 'pull_request' && needs.detect-changes.outputs.mode == 'full' &&
+      (needs.detect-changes.outputs.probe != 'true' || needs.detect-changes.outputs.probe_browser == 'true')
     runs-on: ${{ needs.detect-changes.outputs.hosted == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted", "fermplot-full"]') }}
     timeout-minutes: 9
     services:
@@ -502,10 +562,54 @@ jobs:
           path: frontend/test-results/
           retention-days: 1
 
+  # A merge-train probe: the train's base plus one pull request, running only the test
+  # files the probe step in detect-changes kept, through the pull-request gate's
+  # path-scoped lanes.
+  train-probe:
+    name: Merge train probe (named test files)
+    needs: detect-changes
+    if: needs.detect-changes.outputs.probe_lanes != ''
+    runs-on: *ci-runner
+    timeout-minutes: 20
+    services:
+      postgres: *ci-postgres
+    env:
+      CI_VITEST_WORKERS: "2"
+      SCIENTIFIC_REGRESSION_OUTPUT: ${{ github.workspace }}/.scientific-regression
+      SCIENTIFIC_REGRESSION_INVOCATION: ${{ github.run_id }}-${{ github.run_attempt }}-train-probe
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Toolchain
+        uses: ./.github/actions/toolchain
+        with:
+          bun: "true"
+
+      - name: Install Graphviz development headers for the docs dependency group
+        if: runner.environment == 'github-hosted'
+        run: *install-graphviz
+
+      - *relax-postgres-durability
+
+      - name: Run the named test files
+        shell: bash
+        run: |
+          read -r -a lanes <<< "$PROBE_LANES"
+          python3 scripts/ci_gate.py "${lanes[@]}"
+        env:
+          PROBE_LANES: ${{ needs.detect-changes.outputs.probe_lanes }}
+          TEST_PATHS: ${{ needs.detect-changes.outputs.probe_backend }}
+          FRONTEND_TEST_PATHS: ${{ needs.detect-changes.outputs.probe_frontend }}
+          CI_UNIT_WORKERS: ${{ runner.environment == 'github-hosted' && '2' || '1' }}
+          CI_INTEGRATION_WORKERS: ${{ runner.environment == 'github-hosted' && '2' || '3' }}
+          TEST_DATABASE_URL: *browser-test-dsn
+          TEST_MIGRATION_DATABASE_URL: *browser-test-dsn
+
   metrics-ratchet:
     name: Metrics ratchet
     needs: detect-changes
-    if: needs.detect-changes.outputs.active == 'true'
+    if: needs.detect-changes.outputs.active == 'true' && needs.detect-changes.outputs.probe != 'true'
     runs-on: *ci-runner
     timeout-minutes: 10
     steps:
@@ -558,6 +662,7 @@ jobs:
       - backend
       - frontend
       - browser-journey
+      - train-probe
       - metrics-ratchet
     # Cancellation of a ready run must fail the gate; a skipped check permits merging.
     if: always() && needs.detect-changes.outputs.active != 'false'

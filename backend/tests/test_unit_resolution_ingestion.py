@@ -246,14 +246,14 @@ def test_a_known_unit_of_another_dimension_is_never_converted(ingest_env, client
         client,
         ingest_env,
         "incompatible.csv",
-        "Time (h),Glucose (RPM)\n0,150\n",
+        "Time (h),Glucose (°C)\n0,150\n",
         run_id,
     )
 
-    mapping = mapping_for(run_id, "Glucose (RPM)")
+    mapping = mapping_for(run_id, "Glucose (°C)")
     assert mapping.unit_resolution == "resolved"
 
-    row = normalized_rows(run_id, "Glucose (RPM)")[0]
+    row = normalized_rows(run_id, "Glucose (°C)")[0]
     assert row.unit_resolution == "incompatible"
     assert row.value_numeric == 150.0
     assert row.unit_id == mapping.unit_id
@@ -261,6 +261,7 @@ def test_a_known_unit_of_another_dimension_is_never_converted(ingest_env, client
     assert row.quality == "suspect"
     assert row.norm_metadata["unit_normalized"] is False
     assert row.norm_metadata["code"] == "unit_incompatible"
+    assert row.norm_metadata["source_unit_symbol"] == "C"
     assert "conversion_rule" not in row.norm_metadata
 
     assert "glucose" not in curated_codes(run_id)
@@ -268,8 +269,8 @@ def test_a_known_unit_of_another_dimension_is_never_converted(ingest_env, client
         "row_count": 1,
         "columns": [
             {
-                "column_name": "Glucose (RPM)",
-                "unit_symbol": "RPM",
+                "column_name": "Glucose (°C)",
+                "unit_symbol": "°C",
                 "row_count": 1,
                 "reason": "incompatible",
             }
@@ -284,8 +285,8 @@ def test_a_known_unit_of_another_dimension_is_never_converted(ingest_env, client
     warning = next(w for w in data["warnings"] if w["code"] == "unit_unresolved")
     assert warning["detail"] == [
         {
-            "column_name": "Glucose (RPM)",
-            "unit_symbol": "RPM",
+            "column_name": "Glucose (°C)",
+            "unit_symbol": "°C",
             "row_count": 1,
             "reason": "incompatible",
         }
@@ -377,6 +378,7 @@ def test_an_operator_chosen_unit_survives_a_reprocess(ingest_env, client):
     with SessionLocal() as db:
         mapping = db.get(MetricMapping, mapping_for(run_id, "Glucose").id)
         mapping.unit_id = db.query(Unit).filter(Unit.symbol == "mg/L").one().id
+        mapping.unit_origin = "mapping"
         mapping.unit_resolution = "resolved"
         mapping.is_confirmed = True
         db.commit()

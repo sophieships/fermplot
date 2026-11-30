@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from sqlalchemy.orm import Session
 
-from app.models.domain import Artifact
 from app.schemas.artifact_templates import (
     TemplateBindings,
     TemplatePreviewItem,
@@ -89,7 +88,7 @@ def instantiate_template(
     """
     template = prepared.template
     artifact_service.fence_prepared(db, context.workspace_id, list(prepared.prepared.values()))
-    published: dict[str, Artifact] = {
+    published = {
         item_key: artifact_service.insert_artifact(
             db, context, prepared.specs[item_key], prepared.prepared[item_key]
         )
@@ -99,7 +98,7 @@ def instantiate_template(
     for item in prepared.items:
         if item.kind != NARRATIVE_KIND:
             continue
-        spec = narrative_spec(item, prepared.values, published)
+        spec = narrative_spec(item, prepared.values, {key: published[key][1] for key in item.cites})
         published[item.item_key] = artifact_service.insert_artifact(
             db, context, spec, prepare_artifact(db, context.actor, spec)
         )
@@ -110,13 +109,13 @@ def instantiate_template(
         items=[
             BoardItemWrite(
                 item_key=item.item_key,
-                artifact_id=published[item.item_key].id,
+                artifact_id=published[item.item_key][0].id,
                 caption=item.caption,
                 layout=BoardItemLayout(column_span=item.column_span),
                 citations=[
                     BoardCitationWrite(
                         evidence_item_key=key,
-                        materialization_id=published[key].head_materialization_id,
+                        materialization_id=published[key][1],
                     )
                     for key in item.cites
                 ],

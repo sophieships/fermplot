@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 
 export interface ReviewedRevision {
   /** The revision a command may name: the one the reader has actually read. */
@@ -17,10 +17,8 @@ export interface ReviewedRevision {
  * would commit a version against a definition nobody read.
  */
 export function useReviewedRevision(live: string | null): ReviewedRevision {
-  const [reviewed, setReviewed] = useState<string | null>(null);
-  useEffect(() => {
-    if (reviewed === null && live !== null) setReviewed(live);
-  }, [live, reviewed]);
+  const [reviewed, setReviewed] = useState(live);
+  if (reviewed === null && live !== null) setReviewed(live);
   return {
     etag: reviewed,
     diverged: reviewed !== null && live !== null && live !== reviewed,

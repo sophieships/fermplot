@@ -2,14 +2,42 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from app.schemas.artifacts import SeriesEvidence
-    from app.schemas.scientific_queries import QuerySeries
+from collections.abc import Sized
+from typing import Protocol
 
 
-def validate_series_coordinates(series: SeriesEvidence | QuerySeries) -> None:
+class _SeriesCoordinates(Protocol):
+    """Coordinates and point counts read by the shared series validator."""
+
+    @property
+    def observation_origins(self) -> Sized: ...
+
+    @property
+    def times(self) -> list[float]: ...
+
+    @property
+    def timestamps(self) -> Sized: ...
+
+    @property
+    def values(self) -> Sized: ...
+
+    @property
+    def qualities(self) -> Sized: ...
+
+    @property
+    def gap_after(self) -> Sized: ...
+
+    @property
+    def original_point_count(self) -> int: ...
+
+    @property
+    def retained_point_count(self) -> int: ...
+
+    @property
+    def excluded_point_count(self) -> int: ...
+
+
+def validate_series_coordinates(series: _SeriesCoordinates) -> None:
     """Refuse unequal coordinates, inconsistent point counts or unordered times."""
     lengths = {
         len(series.observation_origins),

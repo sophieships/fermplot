@@ -125,13 +125,6 @@ export function DesignFactorsPanel({
   const editor = useDesignBatchEditor(command, setEditing);
   const denied =
     isAccessRefusal(query.error) || isAccessRefusal(count.error) || isAccessRefusal(catalog.error);
-  const reset = command.reset;
-  useEffect(() => {
-    if (denied) {
-      onDenied();
-      reset();
-    }
-  }, [denied, onDenied, reset]);
   useEffect(() => {
     if (query.data && offset >= query.data.data.total && offset)
       setOffset(
@@ -168,7 +161,16 @@ export function DesignFactorsPanel({
     editor.close();
     if (!command.pending) setDrafts(null);
   }
-  if (denied) return <DesignUnavailable />;
+  if (denied) {
+    return (
+      <DesignUnavailable
+        onDenied={() => {
+          onDenied();
+          command.reset();
+        }}
+      />
+    );
+  }
   return (
     <section aria-label="Experiment factors" className="min-w-0 space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
