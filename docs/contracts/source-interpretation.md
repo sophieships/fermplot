@@ -83,10 +83,13 @@ Decided 2026-08-30, adopting the 2026-08-29 external audit recommendation.
 ## Value-fidelity oracle
 
 The [value-fidelity oracle](fixtures/value-fidelity/README.md) covers timestamp
-interpretation and the `time_hours` origin. When a commit changes `expected.json`, its
-commit message names the contract section that requires the new expectations. That
-section belongs to this contract, [Run data](run-data.md), or
-[Measurement read/write](measurement-rw.md).
+interpretation and the `time_hours` origin. For every change to the expectations,
+regenerate `expected.json` with the checked-in generator. It runs both CSVs through
+the upload endpoint and ingestion worker. Set `TEST_DATABASE_URL` and
+`TEST_MIGRATION_DATABASE_URL` explicitly to the same disposable test database.
+When a commit changes `expected.json`, its commit message names the contract section
+that requires the new expectations. That section belongs to this contract,
+[Run data](run-data.md), or [Measurement read/write](measurement-rw.md).
 
 ## Raw value text amendment (2026-09-02)
 
