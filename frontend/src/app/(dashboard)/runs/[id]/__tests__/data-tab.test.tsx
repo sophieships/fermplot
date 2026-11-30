@@ -11,7 +11,7 @@ import {
   fixtureRunReadFields,
 } from '@/lib/validation/__tests__/series-fixtures';
 
-vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
+vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 
 // ECharts mounts on a canvas happy-dom cannot paint; the stub reports the data it was given.
 vi.mock('@/components/charts/metric-panel', () => ({

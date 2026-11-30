@@ -48,7 +48,7 @@ vi.mock('@/providers/auth-provider', () => ({
   }),
 }));
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
-vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
+vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 vi.mock('../components/artifact-chart-canvas', () => ({
   default: ({ chart }: { chart: { metricName: string; series: { name: string }[] } }) => (
     <div data-testid="chart">

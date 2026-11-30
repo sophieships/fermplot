@@ -52,7 +52,7 @@ vi.mock(
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/units')>
 );
 
-vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
+vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 
 preloadRunsTable();
 

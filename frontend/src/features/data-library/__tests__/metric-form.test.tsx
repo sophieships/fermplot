@@ -40,12 +40,25 @@ const glucose: Metric = {
 
 function renderForm(editingMetric?: Metric) {
   const onSuccess = vi.fn();
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <MetricForm open onOpenChange={vi.fn()} editingMetric={editingMetric} onSuccess={onSuccess} />
-    </QueryClientProvider>
-  );
-  return onSuccess;
+  const onOpenChange = vi.fn();
+  const client = new QueryClient();
+  function element(metric?: Metric, open = true) {
+    return (
+      <QueryClientProvider client={client}>
+        <MetricForm
+          open={open}
+          onOpenChange={onOpenChange}
+          editingMetric={metric}
+          onSuccess={onSuccess}
+        />
+      </QueryClientProvider>
+    );
+  }
+  const { rerender } = render(element(editingMetric));
+  return {
+    onSuccess,
+    rerenderForm: (metric?: Metric, open = true) => rerender(element(metric, open)),
+  };
 }
 
 describe('MetricForm', () => {
@@ -89,7 +102,7 @@ describe('MetricForm', () => {
 
   it('shows the failure toast and keeps the metric draft after a refused save', async () => {
     mocks.create.mockRejectedValueOnce(new APIError(403, 'Forbidden'));
-    const onSuccess = renderForm();
+    const { onSuccess } = renderForm();
 
     await userEvent.type(screen.getByLabelText('Display name'), 'Titer');
     await userEvent.click(screen.getByRole('button', { name: 'Create metric' }));
@@ -150,5 +163,23 @@ describe('MetricForm', () => {
 
     expect(screen.getByText('Species is required for this quantity kind')).toBeInTheDocument();
     expect(mocks.update).not.toHaveBeenCalled();
+  });
+
+  it('keeps the draft for the current record and resets it for a different record or reopening', async () => {
+    const { rerenderForm } = renderForm(glucose);
+    await userEvent.clear(screen.getByLabelText('Display name'));
+    await userEvent.type(screen.getByLabelText('Display name'), 'Glucose draft');
+
+    rerenderForm({ ...glucose, display_name: 'Glucose from the catalog' });
+    expect(screen.getByLabelText('Display name')).toHaveValue('Glucose draft');
+
+    const volume = { ...glucose, code: 'vessel_volume', display_name: 'Vessel volume' };
+    rerenderForm(volume);
+    expect(screen.getByLabelText('Display name')).toHaveValue('Vessel volume');
+
+    await userEvent.clear(screen.getByLabelText('Display name'));
+    rerenderForm(volume, false);
+    rerenderForm(volume);
+    expect(screen.getByLabelText('Display name')).toHaveValue('Vessel volume');
   });
 });

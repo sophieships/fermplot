@@ -59,7 +59,7 @@ export interface RenderCell {
   status: RenderStatus | null;
 }
 
-export interface RenderRow {
+interface RenderRow {
   key: string;
   cells: RenderCell[];
 }
@@ -118,7 +118,7 @@ export interface RenderKpi {
   status: RenderStatus;
 }
 
-export interface RenderNarrative {
+interface RenderNarrative {
   blocks: NarrativeBlock[];
   citations: ResolvedCitation[];
 }

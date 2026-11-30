@@ -39,7 +39,7 @@ vi.mock(
       typeof import('@/lib/api/endpoints/runs')
     >
 );
-vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
+vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 vi.mock('@/hooks/use-session-capabilities', () => ({
   useSessionCapabilities: () => ({
     can: (operation: string) =>

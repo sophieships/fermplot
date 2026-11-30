@@ -76,6 +76,7 @@ from app.services.retained_input_files import (
     RetainedFile,
     assert_retained_file_unchanged,
     retained_relative_key,
+    store_scientific_chunk,
     verify_retained_file,
 )
 from app.services.retained_reservation import ScalarReservation, retained_bytes
@@ -95,7 +96,6 @@ from app.services.retained_storage import (
     lock_scientific_reservation,
     retained_file_exclusion,
     storage_transaction,
-    store_scientific_chunk,
 )
 from app.services.scientific_catalog import (
     fence_catalog_epoch,

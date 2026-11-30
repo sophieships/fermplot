@@ -82,6 +82,7 @@
   "DELETE /api/source-files/{source_file_id}": "workspace_technician",
   "GET /api/source-files/{source_file_id}/inspection": "workspace_technician",
   "GET /api/source-files/{source_file_id}/ambr-channels": "workspace_technician",
+  "GET /api/source-files/{source_file_id}/assay-reader-keys": "workspace_technician",
   "POST /api/source-files/{source_file_id}/preview": "workspace_technician",
   "POST /api/source-files/{source_file_id}/series": "workspace_technician",
   "POST /api/source-files/{source_file_id}/split": "workspace_technician",

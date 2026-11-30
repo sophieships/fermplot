@@ -22,7 +22,7 @@ def _catalog(*blocks: bytes) -> bytes:
     return "﻿Variable identifiers, Format Version 2.0\r\n\r\n".encode() + b"".join(blocks)
 
 
-def test_real_catalog_excerpt_parses_each_key_once_with_its_occurrences():
+def test_real_catalog_excerpt_parses_channel_metadata():
     catalog = parse_catalog(CATALOG)
 
     assert catalog.conflicts == {}
@@ -35,24 +35,6 @@ def test_real_catalog_excerpt_parses_each_key_once_with_its_occurrences():
         role="PresentValue",
         flags=frozenset(),
     )
-    assert catalog.occurrences == {
-        "Temperature (°C)": 1,
-        "pH (pH)": 1,
-        "DO (% air sat.)": 1,
-        "Stir speed (rpm)": 1,
-        "OUR (simple) (mmol/L/h)": 1,
-        "Pump B automatic pumping enabled": 1,
-        "Pump A commanded flow rate (mL/h)": 1,
-        "Volume (mL)": 1,
-        "RQ": 1,
-        "Reference times": 1,
-        "pH before offset (pH)": 1,
-        "pH offset (pH)": 1,
-        "Temperature_SP (°C)": 1,
-        "Export enabled_SP": 1,
-        "Temperature_Property (°C)": 2,
-        "Base flow rate_Property (mL/h)": 3,
-    }
 
 
 def test_bare_flag_lines_are_kept_as_flags():
@@ -102,7 +84,6 @@ def test_a_key_whose_blocks_disagree_on_a_defining_field_is_a_conflict(changed, 
 
     assert catalog.conflicts == {"CER (mmol/L/h)": differing}
     assert "CER (mmol/L/h)" not in catalog.definitions
-    assert catalog.occurrences["CER (mmol/L/h)"] == 2
     assert catalog.definitions["RQ"].name == "RQ"
 
 

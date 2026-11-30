@@ -105,6 +105,19 @@ scaled. A file the reader refuses fails the ingestion job permanently with a `re
 `value_not_numeric`, `timestamp_*` or plain CSV code naming the line
 (`docs/contracts/source-interpretation.md`, "Analyser report readers").
 
+`GET /api/source-files/{source_file_id}/assay-reader-keys?reader=cedex_bio_ht|vi_cell_xr|nucleoview`
+lists the keys a staged file holds that an upload with that reader must name in
+`analytes`, so a form can map them all before the job runs. It answers
+`{"schema_version": 1, "id", "reader", "keys": [{"key", "unit"}]}` in file order: for a
+Cedex Bio HT export, each distinct test code with the unit of its first row; for a Vi-CELL
+XR or NucleoView report, each result line with the unit the reader states for it, or `null`.
+It is a technician read of the active workspace with no write; a staged file the caller
+cannot see is the generic `404`, and a file over the preview's byte bound is
+`413 preview_bound_exceeded`. A file not in the reader's format is `422` with the
+reader's refusal and the row it names: `bio_ht_title_invalid`, `bio_ht_version_unsupported`
+or `bio_ht_field_count`, `report_format_unknown` or `report_line_invalid`, or
+`csv_parse_invalid` for text that is not UTF-8 or holds NUL.
+
 `POST /api/upload/file-kind` (multipart `file`, the first 64 KiB of a CSV is enough) answers
 `{"file_kind": "timeseries" | "assay" | null}`: the kind whose parser the header fits, or
 `null` when it fits both or neither. The upload form uses it to preselect the kind.

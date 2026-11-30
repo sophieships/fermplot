@@ -141,7 +141,7 @@ belongs to a `bottle_mass` metric.
 
 Two metrics can share a species and a kind, such as glucose by HPLC and by enzymatic
 assay. The catalog does not rank them. Dry cell weight and viable cell density can both
-qualify for the [growth suggestion](run-data.md#growth-rate-window-2026-11-16). If both
+qualify for the [growth suggestion](run-data.md#growth-rate-window). If both
 qualify and the caller omits `metric_id`, it returns `metric_choice_required` with both
 candidates.
 

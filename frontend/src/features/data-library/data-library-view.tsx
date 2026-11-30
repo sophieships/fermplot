@@ -1,8 +1,6 @@
 'use client';
 
 import { IconDatabase, IconRulerMeasure, IconUpload } from '@tabler/icons-react';
-import Link from 'next/link';
-import { usePathname, useSearchParams } from 'next/navigation';
 import { Suspense, useCallback } from 'react';
 import { EmptyState } from '@/components/empty-state';
 import { PageContainer } from '@/components/page-container';
@@ -28,6 +26,7 @@ import { type HistoryMode, pageFromQuery } from '@/hooks/use-url-query-state';
 import { pluralize } from '@/lib/count-label';
 import { formatCount, formatFileSize } from '@/lib/format-number';
 import { formatTimestamp } from '@/lib/format-timestamp';
+import { Link, usePathname, useSearchParams } from '@/lib/navigation';
 import type { IngestionJobListItem } from '@/lib/validation/ingestion.schema';
 
 function SourcesTable({ jobs }: { jobs: IngestionJobListItem[] }): React.ReactElement {

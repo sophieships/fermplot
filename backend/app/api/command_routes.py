@@ -198,7 +198,7 @@ def run_scoped_command(
     command: CommandRequest,
     *,
     handler: Callable[[CommandContext], CommandResult],
-    check_visibility: Callable[[], None],
+    check_visibility: Callable[[], object],
     minimum_role: str,
     capability: CapabilityName | None,
 ) -> CommandOutcome:
@@ -228,7 +228,7 @@ def run_prepared_command[Prepared](
     *,
     prepare: Callable[[], Prepared],
     handler: Callable[[CommandContext, Prepared], CommandResult],
-    check_visibility: Callable[[], None],
+    check_visibility: Callable[[], object],
     minimum_role: str,
     capability: CapabilityName | None,
 ) -> CommandOutcome:
