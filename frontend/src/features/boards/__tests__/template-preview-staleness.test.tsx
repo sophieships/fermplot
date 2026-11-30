@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { runAcquisitionPageFixture, runListItemFixture } from '@/__tests__/fixtures/run';
+import { selectedMetricFixture } from '@/features/experiments/__tests__/response-fixtures';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { templatesAPI } from '@/lib/api/endpoints/boards';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
@@ -86,8 +87,9 @@ beforeEach(() => {
     runAcquisitionPageFixture({ acquisitions: [] })
   );
   vi.mocked(responseInputAPI.metrics).mockResolvedValue({
-    metrics: [{ id: METRIC, code: 'titer', display_name: 'Titer' }],
-  } as never);
+    metrics: [selectedMetricFixture({ id: METRIC })],
+    catalogue_epoch: '1',
+  });
   vi.mocked(metricsAPI.list).mockResolvedValue({
     metrics: [{ id: METRIC, display_name: 'Titer' }],
   } as never);

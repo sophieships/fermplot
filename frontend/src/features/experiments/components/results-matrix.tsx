@@ -12,6 +12,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Label } from '@/components/ui/label';
+import type { ResponseDefinition } from '@/lib/api/endpoints/experiment-responses';
 import { countLabel } from '@/lib/count-label';
 import {
   blockLabel,
@@ -23,7 +24,6 @@ import {
 } from '@/lib/results-display';
 import { processStatusMeta } from '@/lib/status';
 import type { ReferenceRun } from '@/lib/validation/experiment-actions.schema';
-import type { ResponseDefinition } from '@/lib/validation/experiment-responses.schema';
 import type {
   MatrixSort,
   MatrixValueFilter,

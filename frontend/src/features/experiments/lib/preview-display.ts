@@ -1,12 +1,11 @@
 import type { z } from 'zod';
+import type { ResponsePreview, ScalarSourceEvidence } from '@/lib/api/endpoints/response-preview';
 import { SHARED_REFUSALS } from '@/lib/api/problem';
 import { formatCount } from '@/lib/format-number';
-import type { RetainedWindow } from '@/lib/validation/prepared-study.schema';
 import {
   PREVIEW_REQUEST_BYTES,
   PREVIEW_TOTAL_SECONDS,
   type PreviewRefusalSchema,
-  type ScalarSourceEvidence,
 } from '@/lib/validation/response-preview.schema';
 import { DIMENSIONLESS_UNSUPPORTED } from './response-drafts';
 
@@ -62,10 +61,15 @@ export function previewRefusal(
       reload: false,
     };
   return {
-    text: (detail && REFUSAL_TEXT[detail.code]) ?? UNNAMED_REFUSAL,
+    text:
+      detail && Object.hasOwn(REFUSAL_TEXT, detail.code)
+        ? REFUSAL_TEXT[detail.code]
+        : UNNAMED_REFUSAL,
     reload: status === 409,
   };
 }
+
+type RetainedWindow = ResponsePreview['snapshot']['window'];
 
 export const ACCOUNTING_LABELS = {
   included: 'Included',
@@ -81,21 +85,28 @@ export const SOURCE_ROLE_LABELS = {
   synthetic_truth: 'Synthetic truth',
 } as const;
 
-const WINDOW_SUMMARIES: Record<RetainedWindow['kind'], (window: RetainedWindow) => string> = {
-  all: () => 'Every observation in the run',
-  interval: (window) => `Time interval, ${window.start_hours} h to ${window.end_hours} h`,
-  phase: (window) => `Phase, ${window.start_hours} h to ${window.end_hours} h`,
-  event: (window) => `Event instant at ${window.event_hours} h`,
-  unresolved: () => 'No window resolved',
-};
-
-/** The window the evaluation actually used, never the one the draft asked for. */
 export function previewWindowSummary(window: RetainedWindow): string {
-  return WINDOW_SUMMARIES[window.kind](window);
+  switch (window.kind) {
+    case 'all':
+      return 'Every observation in the run';
+    case 'interval':
+      return `Time interval, ${window.start_hours} h to ${window.end_hours} h`;
+    case 'phase':
+      return `Phase, ${window.start_hours} h to ${window.end_hours} h`;
+    case 'event':
+      return `Event instant at ${window.event_hours} h`;
+    case 'unresolved':
+      return 'No window resolved';
+    default:
+      return 'Unknown window';
+  }
 }
 
 export function sourceSummary(source: ScalarSourceEvidence): string {
-  return `${SOURCE_ROLE_LABELS[source.role]} · ${formatCount(source.byte_length)} bytes`;
+  const role = Object.hasOwn(SOURCE_ROLE_LABELS, source.role)
+    ? SOURCE_ROLE_LABELS[source.role]
+    : 'Unknown source role';
+  return `${role} · ${formatCount(source.byte_length)} bytes`;
 }
 
 export function elapsedLabel(elapsedMs: number): string {

@@ -4,11 +4,11 @@ import { useQuery } from '@tanstack/react-query';
 import {
   type InputInstanceParams,
   type InputRunParams,
+  type ResponseInputRun,
   responseInputAPI,
 } from '@/lib/api/endpoints/response-input-discovery';
 import { retryUnlessRefused } from '@/lib/query-client';
 import { acquisitionDetailLabel } from '@/lib/series-identity';
-import type { ResponseInputRun } from '@/lib/validation/response-input-discovery.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 export type BindingKind = 'acquisition' | 'event' | 'phase';
@@ -24,8 +24,15 @@ function numberRepeats(labels: string[], noun: string, offset: number) {
   );
 }
 export const INPUT_PAGE_SIZE = 50;
-export const runLabel = (run: ResponseInputRun) =>
-  `${run.name} · ${run.membership === 'home' ? 'Experiment run' : `Reference: ${run.reference_label}`}${run.status === 'archived' ? ' · Archived' : ''}`;
+export function runLabel(run: ResponseInputRun): string {
+  const membership =
+    run.membership === 'home'
+      ? 'Experiment run'
+      : run.membership === 'reference'
+        ? `Reference: ${run.reference_label}`
+        : 'Unknown membership';
+  return `${run.name} · ${membership}${run.status === 'archived' ? ' · Archived' : ''}`;
+}
 export function useResponseInputRuns(studyId: string, params: InputRunParams, enabled = true) {
   const { scopeKey } = useCurrentUser();
   return useQuery({

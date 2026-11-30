@@ -1,3 +1,4 @@
+import type { ResponseDefinition } from '@/lib/api/endpoints/experiment-responses';
 import { sortedJson } from '@/lib/sorted-json';
 import {
   type AnalysisScale,
@@ -7,7 +8,6 @@ import {
   type ResponseBatch,
   ResponseBatchSchema,
   ResponseDecimalSchema,
-  type ResponseDefinition,
   type ResponseObjective,
   type ScientificSpecV1,
   ScientificSpecV1Schema,
@@ -21,7 +21,7 @@ export type MetricChoice = {
   display_name: string;
   default_unit_id?: string | null;
   is_active?: boolean;
-  rate_choices?: RateChoice[];
+  rate_choices?: RateChoice[] | null;
 };
 
 export const RESPONSE_CAPACITY = 12;

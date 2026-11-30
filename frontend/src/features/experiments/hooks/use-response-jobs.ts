@@ -5,7 +5,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import { useActivePollInterval } from '@/hooks/use-active-poll-interval';
 import { commandSignature } from '@/hooks/use-command-replay';
-import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
+import {
+  experimentResponsesAPI,
+  type ResponseJob,
+  type ResponseJobState,
+} from '@/lib/api/endpoints/experiment-responses';
 import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
 import { newIdempotencyKey } from '@/lib/api/idempotency';
 import { problemDetail, SHARED_REFUSALS } from '@/lib/api/problem';
@@ -13,18 +17,14 @@ import { logError } from '@/lib/error-utils';
 import { retryUnlessRefused } from '@/lib/query-client';
 import { processStatusMeta } from '@/lib/status';
 import { CountSchema } from '@/lib/validation/common.schema';
-import {
-  JOB_PAGE_SIZE,
-  OpenResponseJobStateSchema,
-  type RecomputeRequest,
-  type ResponseJob,
-  type ResponseJobState,
-} from '@/lib/validation/experiment-responses.schema';
+import type { RecomputeRequest } from '@/lib/validation/experiment-responses.schema';
 import type { RefreshRequest } from '@/lib/validation/response-history.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 
+export const JOB_PAGE_SIZE = 50;
+
 export function isJobActive(job: { state: ResponseJobState }): boolean {
-  return OpenResponseJobStateSchema.safeParse(job.state).success;
+  return job.state === 'queued' || job.state === 'running';
 }
 
 export function useResponseJobs(
@@ -99,6 +99,8 @@ function cancelMessage(job: ResponseJob | null): string {
   if (job === null) return 'Cancellation requested. Reload the jobs to see its state.';
   if (job.state === 'cancelled') return 'Job canceled.';
   if (isJobActive(job)) return 'Cancellation requested. The job stops at its next checkpoint.';
+  if (job.state !== 'succeeded' && job.state !== 'failed')
+    return 'Reload the jobs to confirm the cancellation status.';
   return `Nothing was canceled: the job already ${processStatusMeta(job.state).label.toLowerCase()}.`;
 }
 

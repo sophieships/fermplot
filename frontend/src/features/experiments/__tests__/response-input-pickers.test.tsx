@@ -5,16 +5,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
-import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
+import {
+  type ResponseInputRun,
+  responseInputAPI,
+} from '@/lib/api/endpoints/response-input-discovery';
 import { APIError } from '@/lib/api/errors';
 import { RunStatus } from '@/lib/run-status';
-import type {
-  ResponseAcquisitionPage,
-  ResponseInputRun,
-} from '@/lib/validation/response-input-discovery.schema';
 import { ResponseBindingsEditor } from '../components/response-bindings-editor';
 import { ResponseSpecFields } from '../components/response-spec-fields';
 import { type SpecDraft, specDraft } from '../lib/response-drafts';
+import { selectedMetricFixture } from './response-fixtures';
 
 vi.mock(
   '@/lib/api/endpoints/response-input-discovery',
@@ -78,21 +78,9 @@ const props = {
   disabled: false,
   onChange: vi.fn(),
 };
-const selectedMetric = {
-  id: acquisition.id,
-  code: 'titer',
-  display_name: 'Titer',
-  measurement_category: null,
-  default_unit_id: null,
-  method: null,
-  basis: null,
-  wavelength: null,
-  assay_type: null,
-  is_timeseries: true,
-  is_active: false,
-  is_reviewed: false,
-  updated_at: '2026-09-05T00:00:00Z',
-};
+type ResponseAcquisitionPage = Awaited<ReturnType<typeof responseInputAPI.acquisitions>>;
+
+const selectedMetric = selectedMetricFixture({ id: acquisition.id, is_active: false });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -116,6 +104,21 @@ beforeEach(() => {
 });
 
 describe('Response binding discovery', () => {
+  it('labels an unrecognized run membership without treating it as a reference', async () => {
+    vi.mocked(responseInputAPI.runs).mockResolvedValue({
+      study,
+      runs: [{ ...run, membership: 'external' as ResponseInputRun['membership'] }],
+      total: 1,
+      limit: 50,
+      offset: 0,
+      selection_mode: 'page',
+    });
+    renderWithProviders(<ResponseBindingsEditor {...props} />);
+    expect(
+      await screen.findByRole('option', { name: 'Fermenter A · Unknown membership' })
+    ).toBeVisible();
+  });
+
   it('requires reference opt-in, labels membership, and clears choices on pagination and source changes', async () => {
     const user = userEvent.setup();
     const reference: ResponseInputRun = {

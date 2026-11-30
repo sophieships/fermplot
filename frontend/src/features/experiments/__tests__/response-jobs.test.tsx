@@ -5,7 +5,10 @@ import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { FAST_POLL_MS, SLOW_POLL_AFTER_MS, SLOW_POLL_MS } from '@/hooks/use-active-poll-interval';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
-import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
+import {
+  experimentResponsesAPI,
+  type ResponseJobPage,
+} from '@/lib/api/endpoints/experiment-responses';
 import { studyResultsAPI } from '@/lib/api/endpoints/study-results';
 import { APIError } from '@/lib/api/errors';
 import { StudyResults } from '../components/study-results';
@@ -70,7 +73,7 @@ vi.mock('@/providers/auth-provider', () => ({
 }));
 
 const jobs = vi.mocked(experimentResponsesAPI.jobs);
-const page = (rows: ReturnType<typeof job>[]) => ({
+const page = (rows: ResponseJobPage['jobs']): ResponseJobPage => ({
   jobs: rows,
   total: rows.length,
   limit: 50,
@@ -106,6 +109,15 @@ async function openJobs() {
 }
 
 describe('Response job control', () => {
+  it('shows a neutral label for a new job state and offers no cancellation', async () => {
+    jobs.mockResolvedValue(
+      page([job({ state: 'waiting_for_input' as ReturnType<typeof job>['state'] })])
+    );
+    await openJobs();
+    expect(await screen.findByText('Waiting for input')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Cancel job/ })).toBeNull();
+  });
+
   it('names the run and response of each job and its durable state', async () => {
     await openJobs();
     const row = screen.getByRole('row', { name: /Run A/ });

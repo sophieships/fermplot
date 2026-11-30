@@ -5,6 +5,10 @@ import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { runAcquisitionPageFixture, runListItemFixture } from '@/__tests__/fixtures/run';
 import { navigation } from '@/__tests__/navigation-mock';
 import { chooseOption } from '@/__tests__/select-option';
+import {
+  responseDefinition,
+  selectedMetricFixture,
+} from '@/features/experiments/__tests__/response-fixtures';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { templatesAPI } from '@/lib/api/endpoints/boards';
 import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
@@ -113,8 +117,9 @@ beforeEach(() => {
     runAcquisitionPageFixture({ acquisitions: [] })
   );
   vi.mocked(responseInputAPI.metrics).mockResolvedValue({
-    metrics: [{ id: METRIC, code: 'titer', display_name: 'Titer' }],
-  } as never);
+    metrics: [selectedMetricFixture({ id: METRIC })],
+    catalogue_epoch: '1',
+  });
   vi.mocked(metricsAPI.list).mockResolvedValue({
     metrics: [{ id: METRIC, display_name: 'Titer' }],
   } as never);
@@ -122,9 +127,14 @@ beforeEach(() => {
     experiments: [{ id: EXPERIMENT, name: 'Titer study' }],
   } as never);
   vi.mocked(experimentResponsesAPI.list).mockResolvedValue({
-    data: { responses: [{ id: RESPONSE, label: 'Final titer' }] },
+    data: {
+      responses: [responseDefinition({ id: RESPONSE, label: 'Final titer' })],
+      total: 1,
+      limit: 20,
+      offset: 0,
+    },
     etag: '"experiment:1:1"',
-  } as never);
+  });
 });
 
 async function bind() {

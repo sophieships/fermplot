@@ -7,16 +7,16 @@ import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
-import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
+import {
+  experimentResponsesAPI,
+  type ResponseDefinition,
+  type ResponsePage,
+} from '@/lib/api/endpoints/experiment-responses';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
 import { APIError, NetworkError } from '@/lib/api/errors';
-import type {
-  ResponseBatch,
-  ResponseDefinition,
-  ResponsePage,
-} from '@/lib/validation/experiment-responses.schema';
+import type { ResponseBatch } from '@/lib/validation/experiment-responses.schema';
 import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
 import { ExperimentResponses } from '../components/experiment-responses';
 import { useStudyCommand } from '../hooks/use-study-command';
@@ -165,9 +165,7 @@ beforeEach(() => {
       },
     ],
     total: 1,
-    limit: 200,
-    offset: 0,
-  } as never);
+  });
   vi.mocked(responseInputAPI.metrics).mockResolvedValue({
     catalogue_epoch: '1',
     metrics: [
@@ -194,6 +192,34 @@ beforeEach(() => {
 function render() {
   return renderWithProviders(<ExperimentResponses experiment={experiment} active />);
 }
+
+it('shows an unknown definition window and objective without enabling edits', async () => {
+  const current = page();
+  const response: ResponseDefinition = {
+    ...definition,
+    objective: 'rank' as ResponseDefinition['objective'],
+    active_spec: {
+      ...definition.active_spec,
+      spec: {
+        ...definition.active_spec.spec,
+        selection: {
+          ...definition.active_spec.spec.selection,
+          window: {
+            kind: 'cycle',
+          } as unknown as ResponseDefinition['active_spec']['spec']['selection']['window'],
+        },
+      },
+    },
+  };
+  vi.mocked(experimentResponsesAPI.list).mockResolvedValue({
+    ...current,
+    data: { ...current.data, responses: [response] },
+  });
+  render();
+  expect(await screen.findByText('Unknown objective')).toBeVisible();
+  expect(screen.getByText(/unknown window/)).toBeVisible();
+  expect(await screen.findByRole('button', { name: 'Edit response Peak titer' })).toBeDisabled();
+});
 
 describe('Responses section', () => {
   it('lists each definition with its objective, calculation and immutable spec version', async () => {

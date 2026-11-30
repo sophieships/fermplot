@@ -82,7 +82,7 @@ beforeEach(() => {
       acquisitions: [],
     })
   );
-  vi.mocked(responseInputAPI.metrics).mockResolvedValue({ metrics: [] } as never);
+  vi.mocked(responseInputAPI.metrics).mockResolvedValue({ metrics: [], catalogue_epoch: '1' });
   vi.mocked(metricsAPI.list).mockResolvedValue({ metrics: [] } as never);
 });
 
