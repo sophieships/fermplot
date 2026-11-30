@@ -5,8 +5,9 @@ maximum titer of run R-12. This contract covers the trusted pilot plan, response
 authoring, recompute, refresh and the jobs. It also covers the reads: the results table,
 summary, completion, export, history and the preview of an unsaved response.
 
-The `responses` capability is off unless `FEATURE_RESPONSES_ENABLED=true`. While it is
-off, fermPlot refuses response authoring, recompute, refresh and preview with
+The `responses` capability is off by default. `FEATURE_RESPONSES_ENABLED` accepts
+`true` or `false`, ignoring case. While it is off, fermPlot refuses response authoring,
+recompute, refresh and preview with
 `404 capability_unavailable`, and the worker claims no response job. The viewer reads
 and the cancellation of a job stay available.
 
@@ -21,7 +22,8 @@ command validates the reviewed `PilotCataloguePlan` against one bounded catalog 
 It stages a strict global audit entry and stores an immutable registration. The
 registration holds the plan digest, the inspected catalog digest and the epoch. An
 identical plan reuses its registration. `--activate` also points the single control row
-at the registration. The reviewer field records what the operator asserts. No HTTP route accepts a plan,
+at the registration. If the active registration changes, the audit shows the control revision
+advance by one. The reviewer field records what the operator asserts. No HTTP route accepts a plan,
 and no seed installs one.
 
 `PilotCataloguePlan` has schema version 2. Each approval names the metric's
@@ -31,9 +33,9 @@ rationale says why the rule holds. The plan schema refuses an approval that carr
 The operator command reports that as an issue and writes nothing. No approval covers a
 dimensionless output or rate input basis.
 
-Authoring and preview refuse a submitted specification that declares either identity
-before it can enter the job queue. Authoring gives `422 design_validation_failed` with
-item code `dimensionless_unsupported`. Preview gives `422 dimensionless_unsupported`
+Authoring refuses to save a submitted specification that declares either identity. It
+gives `422 design_validation_failed` with item code `dimensionless_unsupported`.
+Preview gives `422 dimensionless_unsupported`
 before taking a preparation slot. Both point to the dimensionless field. The response
 editor offers no dimensionless output.
 
@@ -53,6 +55,10 @@ active plan, and rate activation refuses until an operator activates a schema-2 
 
 Admission needs an active registration whose epoch is the current catalog epoch. Its
 approvals must cover the metric and the exact output identity of each selected version.
+A rate approval must match the fit, input basis and output unit. The result unit for a
+linear fit must name the input unit as its numerator. A log-linear fit requires a result
+unit with no numerator. Admission refuses a missing rate approval with `rate_not_approved`
+and an incompatible rate unit with `rate_unit_incompatible`.
 Each job pins the registration id and the plan digest. A job refuses
 to publish under a different active registration. A catalog change makes every
 registration stale until an operator registers and activates a new review.
@@ -70,19 +76,25 @@ study's exact `If-Match`. It validates the whole batch and refuses with pointers
 items at fault. A malformed body gives `422 response_validation_failed`, and a broken
 batch rule gives `design_validation_failed`. A study has at most 12 active responses.
 
+`target` requires a target value. `within_range` requires both bounds, with the low bound
+less than or equal to the high bound. Only these objectives accept their respective values.
+An invalid combination gives `422 design_validation_failed` with the affected field's pointer.
+The item codes are `target_value_objective_mismatch`, `range_required`, `range_order`
+and `range_objective_mismatch`.
+
 A response keeps a stable identity. Its numerical content is an immutable
 `experiment_response_spec_versions` row. The row holds the effective `ScientificSpecV1`,
 its digest, the method, the metric and the output identity. A changed specification
 creates the next version.
 
-A batch advances the study's revisions once:
+A batch that changes the study advances each affected revision once:
 
 - A label or position edit advances only `record_revision`.
 - A change of objective, target, range, primary flag or specification, a new response or
   a retirement also advances `context_revision`.
 
-Among the active responses, exactly one is primary. The batch check and a deferred
-database trigger (`fermplot_check_primary_response`) both keep this. A scientist retires
+If a study has any active responses, exactly one is primary. Both the batch check and
+the database enforce this rule. A scientist retires
 a response. An edit of a retired response gives `409 design_validation_failed` with the
 item code `response_retired`. A second retirement of the same response changes nothing. No route
 deletes a response; only the deletion of its study removes it. A response edit never
@@ -107,7 +119,7 @@ before replay. Admission stops at the first other selection fault. It gives
 - `run_not_in_study`: the run is neither a member nor a current reference run of the study;
 - `response_retired` or `response_version_stale`: the version is not the newest version
   of an active response;
-- a plan refusal code: the active plan does not approve the output identity.
+- a plan refusal code: the active plan does not approve the selected specification.
 
 The study must be editable (`409 experiment_not_editable`). Without an active current plan
 the command refuses with `pilot_plan_inactive` or `pilot_plan_stale`. A plan switch
@@ -125,9 +137,9 @@ records how many jobs it queued, `0` when every selected pair has a live job. Th
 does not list skipped pairs. Replay returns the receipt before checking a now-stale
 `If-Match`.
 
-Each response job stores the request hash, the method implementation digest, the plan
-registration and the dependency pins. Its job row stores the initiating credential that
-the shared authority helper read. The database keeps all of these immutable.
+Each response job stores the request hash, the method implementation digest and the plan
+registration. New jobs also store dependency pins. The job row stores the initiating
+credential that the shared authority helper read. The database keeps all of these immutable.
 
 ## Automatic refresh
 
@@ -160,28 +172,31 @@ contract's.
 return the state (`queued`, `running`, `succeeded`, `failed` or `cancelled`), the closed
 failure code, the attempt count, the control revision, the cancellation and the result
 references. Host, process, backend, token and credential identity never leave the
-database. The job ETag changes with its control revision. The control revision
-advances by exactly one for each state change and each cancel request; a heartbeat does
-not change it.
+database. The job ETag is `"response_job:<id>:<control_revision>"`. The control revision
+advances once when an update changes state, records a cancel request or does both.
+Heartbeats leave it unchanged.
 
 `POST /api/response-jobs/{job_id}/cancel` needs that ETag (`428` without it, `412` when it
-differs). The [shared key](conventions.md#idempotency-keys) is optional. A queued job
-becomes `cancelled` at once. A running job
-records the request, so its next heartbeat and its publishing transaction refuse. A
+differs). The [shared key](conventions.md#idempotency-keys-2026-11-22) is optional. A queued job
+becomes `cancelled` at once. A running job records the request, so its next heartbeat
+and its publishing transaction refuse. A
 terminal job, or one with a cancel request, gives a successful reference-only no-op
 without an audit entry.
 
 Cancellation is the one response command that runs while the `responses` capability is
 off. `response_job.cancel` is in `UNGATED_OPERATIONS` (`app/services/command_receipts.py`).
 It keeps scientist authority, visibility, receipt replay, the precondition, the deadline
-and the final credential check. No capability gates curation either, so the curation
-commands are in the same set, and they keep the same checks. A command outside
+and the final credential check. The measurement curation commands also run ungated.
+They keep live authority, visibility, replay, the deadline and credential checks.
+They accept requests without an `If-Match` header. A command outside
 `UNGATED_OPERATIONS` must name a capability. While the capability is off, the worker claims no response
 job, and queued jobs wait.
 
-A worker claims a job at most three times. A claim fixes an SQL deadline of 300 s and a
-wall deadline of 600 s. Only `lease_expired`, `worker_stopped` and `busy_contention`
-retry. A workspace runs at most two response jobs at once. A job holds one of these slots
+A worker claims a job at most three times. A claim fixes the configured SQL and wall
+deadlines, 300 s and 600 s by default. Only `lease_expired`, `worker_stopped` and
+`busy_contention` can retry. The [runtime guide](../ops/response-runtime.md#what-it-needs)
+lists the lease and heartbeat settings. A workspace runs at most two response jobs at once.
+A job holds one of these slots
 while it is `running` or while the job row names its backend.
 
 ## Execution
@@ -199,10 +214,12 @@ does not delay it. When the body returns, the thread terminates the registered b
 PID, start time and application name. It then releases the claim, with the backend's
 absence confirmed or not.
 
-Release follows the jobs contract. A retryable code with an unconfirmed backend keeps the
-job `running` with its slot until the reaper confirms the backend gone. The reaper records
-a lapsed lease as `lease_expired`. Release, the reaper and the publishing transaction all
-lock the job row, and whichever commits first wins.
+Release and [reaping](jobs.md#reaping) follow the jobs contract. If a retryable attempt
+ends with an unconfirmed backend, its uncancelled job stays `running` while attempts remain.
+At the attempt limit the job fails and keeps the slot until the reaper confirms its backend is gone. For an
+uncancelled lost claim the reaper uses the first elapsed bound. It records `lease_expired`
+if the lease lapses first and `deadline_exceeded` if the wall deadline lapses first or ties.
+Release, recovery and result publishing serialize on the job.
 
 While the job row names a backend, the claim's SQL deadline applies at checkpoints and
 through cancellation and termination of that backend. Either way, the attempt fails with
@@ -221,22 +238,15 @@ the worker, and the reaper recovers its job like any job of a lost worker.
 
 ### A worker stop
 
-SIGTERM or SIGINT sets the worker's stopping event. The watch sets its body's stop event,
-and the body's guard refuses with `worker_stopped` at its next checkpoint. The thread
-terminates the registered backend by identity and releases the claim as `worker_stopped`.
+SIGTERM or SIGINT lets the worker stop a running response attempt with
+`worker_stopped`. A cancellation request takes precedence. For an uncancelled claim,
+an earlier expired lease or deadline replaces the shutdown code. An already published
+job stays `succeeded`. The 75 s stop grace gives a normal redeploy time to release the
+claim. If the worker exits before release, the reaper settles the claim.
 
-- With attempts left, the job returns to `queued`. An unconfirmed backend keeps it
-  `running` for the reaper.
-- A job with a cancel request becomes `cancelled`.
-- A job that already published keeps `succeeded`.
-- On the last attempt, the job ends `failed` with `worker_stopped`. It keeps the backend
-  registered, and with it the slot, until the reaper confirms the backend gone.
-
-The preview kind sets `finishes_on_stop`, so a running preview finishes within its ten
-seconds. The worker's compose `stop_grace_period` is 75 s
-(`docker-compose.base.yml`). It outlasts the 60 s lock bound and the release after it, so
-a redeploy releases a running job as `worker_stopped`. Without it, the reaper would
-record `lease_expired`.
+A running preview can continue during shutdown. Its normal deadline and the worker's
+overrun limit still apply. The [jobs contract](jobs.md#the-worker-loop) describes
+heartbeat misses, worker stop and recovery.
 
 ## Publishing a result
 
@@ -248,10 +258,10 @@ The job body publishes in one transaction. It commits the result, the pointer mo
 job's success and the RUN and RESPONSE_JOB audit entries together. Before the commit it
 rechecks authority, capability, session, run revision, catalog epoch and plan.
 
-Before it calculates, the worker checks the evaluator and the resolver that the job
-pins. A mismatch refuses the job with `implementation_changed`. Before it publishes, it
-checks the prepared run revision, the catalog epoch and the resolver against the pins
-of the admission.
+Before calculation the worker checks the pinned evaluator and any pinned resolver.
+A mismatch refuses the job with `implementation_changed`. Before publishing it checks
+the prepared run revision, catalog epoch and resolver for jobs with admission dependency
+pins. Older jobs without those pins keep that admission data absent.
 
 `finish` names the claim's lease token. It refuses a lost, lapsed or cancelled claim. Thus
 an owner that lost its claim, or whose body outlived its lease, publishes nothing. A
@@ -260,7 +270,8 @@ retired response refuses with `response_retired`, a newer version with
 
 A job creates or moves the pointer only while the study is editable. It also needs the
 newest version, the current plan, matching run and catalog generations and current
-membership. The database trigger refuses a move to an older version, data
+membership. The worker sets the pointer's `published_at` from the database clock after
+it checks that the job can publish. The database trigger refuses a move to an older version, data
 revision, catalog epoch or `published_at`. Between jobs with the same dependency digest,
 it refuses a move to an earlier admission.
 
@@ -281,8 +292,8 @@ each settled attempt.
 `ResponseFailureCode` (`core/response_job_status.py`) lists every code that a response job
 fails with. The API returns `failure_code` as that closed set.
 `docs/ops/response-runtime.md` gives the meaning of each code and whether it retries. The
-job body raises only these codes. A refusal with an undeclared code, and any other
-exception, becomes `internal_error`. The loop's own codes (`cancelled`, `lease_lost`,
+worker translates recognized exceptions to their response failure codes. An undeclared
+refusal or an unhandled exception becomes `internal_error`. The loop's own codes (`cancelled`, `lease_lost`,
 `lease_expired`, `deadline_exceeded`, `worker_stopped`) are in the set.
 
 ## The session of deferred work
@@ -303,9 +314,10 @@ live while all three hold:
 The one session-liveness predicate (`session_live`, `app/core/auth.py`) decides this. The
 access token's own expiry does not decide it. Example: a job queued a minute before its
 access token expires publishes once the browser refreshes. A sign-out, password change,
-reuse detection or deactivation before publication refuses both kinds of job with
-`authority_revoked`. fermPlot matches an API key
-against its live hash, and checks a delegated credential against its own expiry.
+reuse detection or deactivation before the job publishes refuses both kinds of job with
+`authority_revoked`. For deferred work that used an API key, fermPlot checks its live
+hash. A delegated caller can prepare an artifact inline. Delegated credentials cannot
+queue an artifact, recompute or refresh.
 
 Refresh, reads, command admission and deferred work all use the same predicate. A family
 past its lifetime refuses however recently it rotated. Each path gives its refusal for a
@@ -318,8 +330,10 @@ family past the refresh window:
 
 A session lifetime shorter than the refresh lifetime ends each session at that age, because the shorter bound decides.
 
-A late check, such as deferred work's recheck or admission after an advisory lock wait,
-refuses a family that lapsed after the transaction began.
+Session timestamps and checks use the database clock at the statement that reads it.
+This includes rotation grace and the demo session cap. A late check refuses a family
+that lapsed after the transaction began. Natural expiry makes the family unusable.
+The session purge deletes expired families.
 
 A command that commits in its admitting transaction decides liveness once, at admission.
 The session row stays share-locked until commit. A family that reaches the end of its
@@ -364,6 +378,10 @@ The immutable scalar outcome and the frozen labels of the consumed output and
 acquisition stay separate from freshness and from the latest job state. A retained
 payload that fermPlot cannot use shows as unavailable, never as a `missing` response
 result. This read does not verify file integrity.
+
+Prepared cells, history entries and released previews carry `rate_interval`, the
+[derived rate interval](scientific-specifications.md#windowed-rates-and-separate-input-basis-2026-09-19)
+alongside the scalar outcome.
 
 A complete selected cohort holds up to 500 home runs and 12 reference runs. A larger
 cohort returns bounded UUID pages with `over_capacity=true` and `cohort_complete=false`.
@@ -417,8 +435,9 @@ count too. fermPlot orders the factor values of a treatment by factor id and fac
 version id before it derives the identity. Equal decimals in different spellings are the
 same value. Different blocks,
 roles or non-null replicate groups never merge, and a missing replicate group differs from
-any group. Replicate kind and placement stay visible and claim no statistical
-independence. Each of these rows forms a group of its own, named by its run UUID:
+any group. The table shows declared replicate kind and makes no claim of statistical
+independence. The prepared payload and matrix CSV also carry placement. Each of these rows
+forms its own group with an ID derived from the selected source and the run UUID:
 
 - an unplanned row;
 - a reference run without its own factor values;
@@ -444,8 +463,9 @@ order before paging. On an incomplete page it names that page only, and `filtere
 is null. A change of selection resets the offset to zero.
 
 Without `factor_version_ids` the table uses the default columns, and `[]` hides factor
-columns. The GET routes take the typed sort as `sort` and the value filter as
-`value_filter`.
+columns. The GET routes take a JSON UUID array in `factor_version_ids`, up to 65,536
+characters. They take JSON objects in `sort` and `value_filter`, up to 512 characters
+each. Native scientific queries take the arrays and objects directly.
 
 These all keep the same controls, resolved identities, counts and grouping: route
 validation, frontend validation, the request state, `TableQuery` and both matrix exports.
@@ -471,8 +491,8 @@ The run page defaults to current home members that are not `archived`.
 adds archived members with their status. A child page needs current home membership,
 unless `as_reference=true` selects current reference membership. A run that moved away
 stays readable that way while it is a current reference. A removed reference run, and a
-run that moved away and is no current reference, give a generic 404. A reference run never takes the home
-study's factor values.
+run that moved away and is no current reference, give a generic 404. Discovery uses the
+reference membership in the selected study and leaves out the home study's factor values.
 
 Each page has `total` for the whole filtered scope, `limit` (default 50, at most 200),
 `offset` and `selection_mode`. The optional unique `ids` (1 to 200) returns the whole
@@ -481,8 +501,9 @@ generic 404, and `total` still describes the whole filtered scope.
 
 - Runs sort by name, then UUID. Acquisitions and phases sort by UUID. Events sort by
   timestamp, nulls last, then UUID.
-- Filters are a bounded literal search on run name or acquisition label, the source kind
-  for acquisitions, and the exact event or phase type.
+- Filters include a bounded literal search on run name or acquisition label and a filter
+  by acquisition source kind. Event filters match the whole trimmed type, ignoring case.
+  Phase filters match the exact type.
 - Each page includes the study's record and context revisions. A child page also includes
   the run's data revision and its home or reference identity.
 
@@ -495,7 +516,9 @@ evaluator.
 
 The query checks the total selected metadata size against 256 KiB.
 The serialized page obeys the same limit (`413 response_input_metadata_too_large`). The
-scientific snapshot deadlines apply. Every answer, success or refusal, is `no-store`.
+scientific snapshot deadlines apply. Successful reads and route refusals use
+`Cache-Control: private, no-store`. An out-of-bounds `offset` uses the standard
+`422` validation response without that header.
 
 `GET /api/metric-types/selected` resolves 1 to 12 unique, ordered global metric UUIDs
 for a signed-in caller. It returns each compact label, the active and review flags and
@@ -594,8 +617,10 @@ completion stores the version 1 unavailable manifest. It needs
 it gives `409 completion_acknowledgment_required` with `responses_unavailable` in
 `reasons`.
 
-The context and the frozen table must consume the same epoch, and a changed plan refuses with `completion_plan_changed`. Completion runs no
-method, reads no observations and writes no job or execution. The snapshot, its pins,
+The context and the frozen table must consume the same epoch, and a changed plan refuses
+with `completion_plan_changed`. Completion and changes to the published result serialize
+on the study. Completion runs no method, reads no observations and writes no job or
+execution. The snapshot, its pins,
 the change, the audit entry and the receipt commit or roll back together.
 
 `experiment_completion_scalar_pins` keeps the immutable link between snapshot, run,
@@ -604,6 +629,10 @@ a deferred check against the whole manifest keep it. The database admits pins on
 the server writes that snapshot. A pointer id never serves as a lasting identity. Version
 1 snapshots stay readable as they are. A snapshot keeps the 8 MiB context and 16 MiB
 response-manifest limits, and the frozen table obeys its 5 MiB limit.
+
+The snapshot list returns metadata only. The detail returns the typed response
+manifest and a scalar-pin page. `pin_limit` defaults to 50 and accepts 1 to 200.
+`pin_offset` selects where the page starts.
 
 ## Prepared and frozen scalar exports
 
@@ -628,10 +657,13 @@ export with `409 completion_responses_unavailable`.
 viewer the earlier results of one cell and compare two of them. They read the immutable
 links between job, execution, result and manifest, in the same workspace. A foreign or
 mixed nested id gives a generic 404. The comparison shows scientific evidence, including
-the window proof, apart from incidental execution and build identifiers. Older formats
-stay readable. fermPlot never rebuilds an old admission's dependencies from today's state.
-Retention, signed expiry and live revocation checks apply. History returns 20 entries
-by default and at most 100 on a page. History and diff check the size of the selected
+the window proof, apart from incidental execution and build identifiers. fermPlot reads
+supported older formats and uses the retained evidence for each entry. It uses current
+dependencies only to label the result the pointer names. A history page or diff with
+unreadable or inconsistent selected evidence fails whole with
+`409 response_history_unavailable` and `Cache-Control: private, no-store`.
+History returns 20 entries by default and at most 100 on a page.
+History and diff check the size of the selected
 data before they load it, and they cap the serialized answer at 5 MiB. Above either
 limit they give `413 response_history_too_large`.
 
@@ -644,6 +676,8 @@ entry has `publication` null. A published result is current only when it has no 
 `POST /api/experiments/{experiment_id}/responses/preview` calculates an unsaved
 `ScientificSpecV1` for one selected run and publishes nothing. A scientist sees the value
 before saving the response. It takes no receipt, no `If-Match` and makes no version.
+The `preview` job holds a null receipt ID. Its subject `response_previews` shares the
+job ID and holds the queued request and bounded payload.
 
 The caller needs scientist authority, the `responses` capability and visibility of every
 nested object. The route resolves each run that the request or an acquisition, phase or
@@ -660,7 +694,10 @@ The preview has these limits:
 - five seconds for each SQL statement of the scientific snapshot, and at most 250 ms of
   wait for a lock there;
 - 1,000,000 eligible input rows, a 5 MiB payload and a 64 KiB request;
-- one attempt, with no retry and no move onto the background job's 300 s and 600 s limits.
+- one attempt, with no retry.
+
+Admission fixes the preview deadline at the slot's expiry. A heartbeat renews the
+claim's lease, leaving the preview deadline unchanged.
 
 The admission transaction waits at most 2,000 ms for a lock, under a 5,000 ms transaction
 total. It waits on the workspace control row, which a recompute holds inside its own
@@ -673,11 +710,17 @@ The preview and the retained calculation run one shared streaming core. The reta
 attaches its chunk writer and keeps every observation and provenance record. The preview
 attaches none and keeps only the bounded source evidence of the same checks. Selection,
 eligibility, acquisition choice, window resolution, unit identity, source integrity and
-all five scalar methods are one code path. Thus a preview and a retained result from the
+all six scalar methods use the same path. Thus a preview and a retained result from the
 same specification and input snapshot agree.
 
 A preview that a worker claims after its deadline refuses with
 `preview_deadline_exceeded` and calculates nothing.
+
+Before calculating, the worker rechecks the initiating scientist's live authority, the
+capability and the plan registration. It checks the digest of the whole accepted request,
+including the selected run. A digest mismatch gives `preview_context_changed`.
+The worker uses the earlier of the caller's deadline and the claim's wall deadline.
+It measures the remaining time against the database clock.
 
 The body publishes in one transaction. It locks the job under the claim's lease token,
 stores the payload on the subject row and ends the job `succeeded`. A claim that lost its
@@ -688,9 +731,12 @@ subject row fixed.
 ### The route's wait and release
 
 The route admits and commits, then waits for the job until the preview's `deadline_at`.
+It measures the remaining time against the database clock. Release has only the time
+left in that budget. Release and cancellation wait up to 250 ms for locks.
 If the job has no terminal outcome at the stop time, the route asks to cancel it.
-It gives `504 preview_deadline_exceeded` if the worker claimed the job. It gives
-`503 preview_runtime_unavailable` if the job is still queued or the sweep removed it.
+It gives `504 preview_deadline_exceeded` if cancellation confirms a worker claimed
+the job. Otherwise it gives `503 preview_runtime_unavailable`. A queued job, a job
+the cleanup removed and a cancellation timeout all take that path.
 
 A job that the queue or the loop ended maps to a preview code:
 
@@ -701,23 +747,33 @@ A job that the queue or the loop ended maps to a preview code:
 
 A code that the body gave the job is the preview's code.
 
-On a caller disconnect, a busy poll or the deadline, the route asks to cancel the job.
-That outranks every other outcome and clears a payload that the job already stored,
-because that caller never receives it. Release clears the payload whether or not it hands
-it over. It withholds the payload while the job has a backend registered. It checks the
+The route checks for disconnect before polling the job. A disconnect or busy poll prompts
+a cancellation request. A committed cancellation clears any stored payload. If the
+cancellation times out, the caller still gets the refusal and the job keeps its state
+and any payload. If a poll finds a prepared result after the stop time, the route gives
+`504 preview_deadline_exceeded` before taking the payload.
+
+Release hands over a payload at most once. A committed release clears it even if release
+withholds it. A transaction timeout rolls back the clear. Release withholds the payload
+while the job has a backend registered. It checks the
 capability, the caller's live authority, the plan and the credential again. The caller
 must be the principal that asked, in its workspace. Thus a revoked, expired, replanned or
 unproven request never receives private scientific output.
 
 ### Slot occupancy
 
-Admission takes a preparation slot for the preview. fermPlot uses the database clock
-for admission counts and times. For the clock decision, see
-[Declared status moves](../adr/0010-declared-status-moves.md).
+Previews use the [shared preparation limits](scientific-queries.md#shared-interactive-preparation-admission-2026-09-06)
+across preparation types. A principal's limits span workspaces. Exceeding a limit gives
+`429` with its code, scope and limit.
 
-`cancel_preview` (`app/services/response_preview.py`) cancels a queued preview job at
-once. It finishes its admission in the same transaction, so a caller who leaves gets the
-slot back at once. A claimed preview keeps its admission until its loop sees the body
-return and the backend gone. The cancel and the claim both lock the job row. A claim skips
-a job whose cancel is in flight. A cancel that waits on a claim sees it committed and
-leaves the admission to the loop.
+fermPlot uses the database clock for admission counts and timestamps, including early
+release. For the clock decision, see [Declared status moves](../adr/0010-declared-status-moves.md).
+
+Cancellation of a queued preview frees its slot in the same transaction. A claimed preview
+frees its slot when it settles with no backend still registered. The reaper frees a slot
+when it confirms a registered backend is gone. An unfinished
+admission stops counting five seconds after its deadline unless a backend is still registered.
+
+The cleanup deletes ended and still-queued preview jobs and their subjects more than a minute
+after their deadline. It also deletes admissions more than a minute past expiry. It keeps
+jobs and admissions that still have a registered backend.
