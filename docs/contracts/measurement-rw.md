@@ -23,10 +23,12 @@ Each reader applies its own selection rules. The reading at array position `i` i
 source cell (`data_source_id`, `column_name`, `row_index[i]`). The retained file holds
 the raw form of each reading. See [ADR-0004](../adr/0004-channel-rows.md).
 
-- `time_hours`, `value` and `row_index` have one element for each reading. `value` is in
-  the canonical unit `unit_id` when it holds a number. A NULL `value` means the
-  reading has no number. Its `value_condition` records why. NULL `value_condition`
-  means every reading has a finite value.
+- `time_hours`, `value` and `row_index` have one element for each reading. A numeric
+  `value` uses the row's stored unit, `unit_id`, when present. For a metric with no
+  canonical unit, normalization keeps the resolved source unit. See
+  [Time-series unit normalization](metric-identity.md#dimensional-compatibility).
+  A NULL `value` means the reading has no number. Its `value_condition` records why.
+  NULL `value_condition` means every reading has a finite value.
 - A reader uses stored UTC instants when present. For projected time, it uses the run
   origin plus the elapsed hours when both exist. Otherwise the instant is unavailable.
   See [Channel read boundary](run-data.md#channel-read-boundary).
@@ -37,8 +39,8 @@ the raw form of each reading. See [ADR-0004](../adr/0004-channel-rows.md).
   row. `min_value`, `max_value` and `last_value` summarize its finite values. A listing
   can read these fields without loading the arrays.
 
-Curation never writes a channel row. Three programs change a channel row after
-ingestion (`workspace-writer-inventory.md`, "Measurement writers"):
+Point curations leave channel rows unchanged. Three programs update existing channel
+rows after ingestion (`workspace-writer-inventory.md`, "Measurement writers"):
 
 - A change of the run's time origin recalculates `time_hours` and the time summaries of
   a channel with absolute times, and keeps `ts_utc`. For a channel with relative times
@@ -75,8 +77,8 @@ metric, unit and native time frame. A flag names a reading by its position in th
 arrays. A reading whose time comes from the run origin
 stays in the relative frame, also when it has a UTC time. The duplicate-time check
 gives a repeated relative time `suspect` with a `duplicate_timestamp` warning, whatever
-the rule configuration of the metric. The arrays hold the time in hours and the value in the
-canonical unit. Ingestion puts only the readings that hold a number into the arrays.
+the rule configuration of the metric. The arrays hold time in hours and each value in its
+stored unit. Ingestion puts only the readings that hold a number into the arrays.
 
 In a plain CSV, two readings in one metric column at the same absolute instant make
 the parser refuse the file. Ingestion reports `duplicate_timestamp` before staging any
@@ -107,7 +109,7 @@ scoped command runner. Each curation is one row in `curation_actions`.
 | `restore_quality` | sets the quality of the named readings to `good` |
 | `edit_value` | sets the value of one reading |
 | `add_deviation_note` | records a note and changes no reading |
-| `remap_metric` | changes the metric mapping of one channel and reprocesses the source ("Metric remap") |
+| `remap_metric` | requests a mapping for one column and reprocesses the source ("Metric remap") |
 | `reverse_action` | retires an earlier curation ("Reversal") |
 
 All user commands that change point quality or value use `CorrectionService`. A quality
@@ -187,8 +189,8 @@ curation with `identity_rejected` ("Orphans").
 
 ## Point overrides
 
-Curation never writes a channel row. `measurement_point_overrides` holds what each
-curation set on a reading, and readers apply it when they read the reading.
+Point curations leave channel rows unchanged. `measurement_point_overrides` holds what
+each point curation set on a reading, and readers apply it when they read the reading.
 
 ### What an override holds
 
@@ -205,7 +207,7 @@ A curation changes two fields of a reading, and the row has one nullable column 
 | `value` | `edit_value`, and the `reverse_action` of one | the curation left the value alone |
 
 A row sets one of them, and `chk_measurement_point_overrides_sets_a_field` refuses a row
-that sets neither. `value` is finite and in the canonical unit of the channel.
+that sets neither. `value` is finite and in the channel's stored unit.
 
 A `reverse_action` sets the field that the reversed curation set, to the before-state of
 that curation. It leaves the other field as later curations left it. Thus the reversal of
@@ -391,7 +393,7 @@ increase. See [Metric remap](#metric-remap) for the single-attempt exception.
 
 ## Metric remap
 
-A scientist remaps the metric of a channel with
+A scientist requests a mapping for a column with
 `POST /api/curation/metric-mappings/{mapping_id}/remap` or
 `POST /api/curation/data-sources/{data_source_id}/columns/remap-metric`. The reverse route
 reverses a `remap_metric` curation. fermPlot admits each of these on the scoped command
@@ -422,10 +424,13 @@ of the receipt is `{"kind": "ingestion_job", "id"}`, and its `Location` is
 The [command budget](workspace-writer-inventory.md#workspace-commands) covers admission.
 The [ingestion lease](ingestion-worker.md#lease-and-claim) covers the worker attempt.
 
-See [Remap jobs](ingestion-worker.md#remap-jobs) for the single-attempt rule. On success,
-the mapping change, the new generation with curation replay, the curation and one data
-revision increase commit together. A failure inside the science savepoint of the handler
-keeps a `failed` curation and records its ID on the job. When a database error escapes
+See [Remap jobs](ingestion-worker.md#remap-jobs) for the single-attempt rule. The worker
+reprocesses the source with the requested mapping even when the metric and unit stay the
+same. On success it replaces the channel rows. The mapping, the new generation with
+curation replay, the curation and one data revision increase commit together.
+
+A failure inside the science savepoint of the handler keeps a `failed` curation and
+records its ID on the job. When a database error escapes
 the handler, the worker rolls the attempt back and records a terminal job failure with
 no curation. It attempts the `<job>:<attempt>:failed` audit entry.
 If that insert fails and `AUDIT_STRICT` is false, the job failure can still commit.
