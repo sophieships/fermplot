@@ -15,12 +15,11 @@ which document holds which type of fact.
 
 ## Use the glossary's vocabulary
 
-When your output names a domain concept (in an issue title, a refactor proposal, a
-hypothesis, a test name), use the term as defined in `GLOSSARY.md`. Do not use a word
-that the glossary lists after _Avoid_ for that concept.
+Use the terms from `GLOSSARY.md` in issue titles, proposals, hypotheses and test names.
+Skip the words the glossary lists after _Avoid_ for that concept.
 
-If the concept you need is not in the glossary, either the project does not use that
-concept (reconsider) or the glossary has a gap (add the term with `/domain-modeling`).
+If the glossary omits a concept, check whether the project uses it. If it does, add the
+term with `/domain-modeling`.
 
 ## Flag ADR conflicts
 

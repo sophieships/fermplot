@@ -1,8 +1,7 @@
 # The write path
 
-This guide follows a workspace command from the browser to its receipt row. Read it before
-answering "which function performs this write" or "what stops a retry from applying
-twice"; the answer is spread over the files below and no single one of them states it.
+This guide follows a workspace command from the browser to its receipt row. It names
+the function that performs the write and shows how the runner handles a retry.
 
 ## The chain, run rename as the example
 
@@ -25,13 +24,12 @@ PATCH /api/runs/{id}                  api/endpoints/runs.py          update_run 
       commit                          the runner is the only committer
 ```
 
-A route reaches the runner through `run_command` in `api/command_routes.py`, which
-parses the path id, names the visibility check and shapes the receipt; the sample and
-assay-result writers (`services/sample_commands.py`) take the same wrapper.
+A route reaches the runner through `run_command` in `api/command_routes.py`. The wrapper
+parses the path ID, names the visibility check and shapes the receipt. The sample and
+assay-result writers (`services/sample_commands.py`) use the same wrapper.
 
-Platform writes (catalogs, users and settings) take `run_platform_command` in
-`api/command_routes.py` instead; the rest of the chain is the same shape without a
-workspace.
+Platform writes (catalogs, users and settings) use `run_platform_command` in
+`api/command_routes.py`. The chain follows the same steps without a workspace.
 
 `make lint-session-commits` checks commits in `backend/app` that
 `scripts/check_session_commits.py` detects. Outside the runners, those commits must
@@ -40,30 +38,29 @@ only shrinks.
 
 ## What each layer guarantees
 
-- **Key.** `useCommandReplay` keeps one key per command signature. A response that is
-  lost or `5xx` retains the key, so the next attempt of the same command replays; a
-  refusal the user can act on clears it. `useDurableCommand`
+- **Key.** `useCommandReplay` keeps one key per command signature. The hook reuses the
+  key after a lost response or a `5xx` so the next attempt can replay. It clears the key
+  after a refusal the user can act on. `useDurableCommand`
   (`hooks/use-durable-command.ts`) keeps the key and request in the tab's session
-  storage, and the screen sends an unsettled command again when it mounts. A route that
-  creates an object, or whose repeat could store what the first attempt did not, takes
-  `require_idempotency_key`; any other takes `optional_idempotency_key`, and the runner
-  mints the key the request lacks (`docs/contracts/conventions.md`, "Idempotency keys").
+  storage, and the screen sends an unsettled command again when it mounts. A route uses
+  `require_idempotency_key` if a retry could store what the first request did not.
+  Other routes use `optional_idempotency_key`. The runner creates a key if the request
+  lacks one (`docs/contracts/conventions.md`, "Idempotency keys").
 - **Lock.** The advisory lock serializes attempts with the same scoped key. After a
   committed attempt, the next matching attempt replays. After rollback it can run the handler.
 - **Replay.** A committed receipt for the key answers the stored result with
   `Command-Replayed: true`, after the live checks pass again. The same key with a
   different canonical path, precondition or validated body is `409 idempotency_key_mismatch`.
-- **Authority.** Membership and role are re-read inside the lock; a revocation during
-  the request refuses it. A capability gate applies unless the operation is in
-  `UNGATED_OPERATIONS`.
-- **Receipt.** `command_receipts` is unique on (workspace, principal, operation, key)
-  and its status code is `2xx` by CHECK; the receipt and the handler's rows commit
-  together or not at all. It names the result's kind and id and, when one applies, the
-  result's revision: a run command's receipt carries the run's `data_revision` after the
-  command, changed or not.
+- **Authority.** The runner checks membership and role again inside the lock. A
+  revocation during the request makes the runner refuse it. A capability gate applies
+  unless the operation is in `UNGATED_OPERATIONS`.
+- **Receipt.** The database allows one receipt per workspace, principal, operation and
+  key. It requires a `2xx` receipt status. The runner commits the receipt and the handler's
+  rows in one transaction. The receipt names the result's kind, ID and revision, if one
+  applies. A run command's receipt carries the run's `data_revision` after the command.
 - **A deleted receipt re-arms its key.** Deleting a study deletes its commands'
-  receipts and a workspace reset deletes the rest; the same key then runs the handler
-  again. That is by design: the receipt's target is gone, so there is nothing to replay.
+  receipts. A workspace reset deletes the rest. The same key then runs the handler
+  again because the original target is gone.
 
-ADR-0001 (revision and receipt) and ADR-0002 (one runner) record why; `GLOSSARY.md`
+ADR-0001 (revision and receipt) and ADR-0002 (one runner) record why. `GLOSSARY.md`
 defines command, receipt and data revision.

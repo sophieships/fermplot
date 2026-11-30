@@ -1,13 +1,13 @@
 # Frontend
 
-Next.js 16 (App Router) in TypeScript strict mode. Tailwind CSS v4 with next-themes,
-shadcn/ui on Radix primitives, Apache ECharts (echarts-for-react), TanStack Table and
-Query, Zod for input validation and selected API responses, Vitest with happy-dom,
-Tabler and Lucide icons.
+Next.js 16 (App Router) in TypeScript strict mode. The UI uses Tailwind CSS v4 with
+next-themes, shadcn/ui on Radix primitives, and Tabler and Lucide icons. Apache ECharts
+(echarts-for-react) renders charts. The frontend uses TanStack Table and Query for
+data. Zod checks input and selected API responses. Vitest runs tests with happy-dom.
 
 ## Setup
 
-Bun installs dependencies and runs scripts; Node runs the production build.
+Bun installs dependencies and runs scripts. Node runs the production build.
 
 ```bash
 curl -fsSL https://bun.sh/install | bash   # or: brew install oven-sh/bun/bun
@@ -18,11 +18,10 @@ bun run dev                                 # http://localhost:3100
 
 `npm install` / `npm run <script>` work the same way if Bun is unavailable.
 
-The dev server proxies `/api/*` to the backend (`next.config.ts` rewrites): `BACKEND_URL`
-overrides the default `http://localhost:8100`, so two checkouts on one host can each run
-their own backend; inside Docker `DOCKER_ENV=true` selects the compose service name. No
-other environment variable is required for development; the `NEXT_PUBLIC_*` names are
-listed in `../.env.example`.
+The dev server proxies `/api/*` to the backend using `next.config.ts` rewrites.
+`BACKEND_URL` overrides `http://localhost:8100` so each checkout can run its own backend.
+Inside Docker, `DOCKER_ENV=true` selects the compose service name. Those settings are
+optional for development. `../.env.example` lists the `NEXT_PUBLIC_*` names.
 
 ## Commands
 
@@ -53,8 +52,8 @@ src/
 
 Endpoint clients live in `src/lib/api/endpoints/`. `runs` and `catalogue-status` use
 generated OpenAPI response types without runtime validation. The other endpoint modules
-validate JSON responses with Zod. Reports lists and renders immutable publication
-editions. Its routes and navigation require the default-off `reports` capability.
+validate JSON responses with Zod. The Reports area lists and renders report editions.
+Its routes and navigation require the `reports` capability, which defaults to off.
 
 Configuration files: `next.config.ts`, `tsconfig.json`, `vitest.config.ts`,
 `eslint.config.mjs`, `biome.json`, `components.json` (shadcn), `postcss.config.mjs`.
@@ -76,10 +75,10 @@ shell around the client view. See `../AGENTS.md` for code rules.
   `src/features/runs` and `src/features/reports`; elsewhere a key without a revision may
   be a literal array.
 - Receipt-returning writes can use `useReceiptCommand` (`src/hooks/use-receipt-command.ts`),
-  directly or through a feature hook such as `useRunCommand`. It runs one command at a
-  time, keeps its key while the outcome is unknown, and invalidates the keys the caller
-  names after success or a server refusal. Study authoring manages its own retry. Batch
-  ingestion has no batch-level key and writes its result to the cache.
+  directly or through a feature hook such as `useRunCommand`. The hook runs one command
+  at a time and keeps its key while the outcome is unknown. After success or a server
+  refusal, it invalidates the query keys the caller names. Study authoring manages its
+  own retry. Batch ingestion has no batch-level key and writes its result to the cache.
   `../docs/agents/write-path.md` names the rest of the chain.
 
 ## Troubleshooting

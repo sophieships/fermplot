@@ -96,6 +96,13 @@ def test_an_adr_without_a_required_section_fails(tmp_path: Path) -> None:
     assert "docs/adr/0042-one-vessel.md:1: sections are" in result.stdout
 
 
+def test_an_empty_adr_reports_a_missing_title(tmp_path: Path) -> None:
+    result = _check(tmp_path, "0042-one-vessel.md", "")
+
+    assert result.returncode == 1
+    assert "docs/adr/0042-one-vessel.md:1: title is not '# ADR-NNNN: <the decision as one sentence>'" in result.stdout
+
+
 def test_a_dated_heading_fails(tmp_path: Path) -> None:
     result = _check(tmp_path, "0042-one-vessel.md", ADR.replace("## Problem", "## Problem (2026-08-29)"))
 
@@ -103,10 +110,14 @@ def test_a_dated_heading_fails(tmp_path: Path) -> None:
     assert "docs/adr/0042-one-vessel.md:3: heading holds a date or says amendment" in result.stdout
 
 
+@pytest.mark.parametrize(
+    "guide",
+    ["docs/glossary/species-balances.md", "docs/agents/domain.md", "docs/agents/write-path.md", "frontend/README.md"],
+)
 def test_a_docs_only_change_with_a_style_fault_fails_the_gate(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], guide: str
 ) -> None:
-    document = tmp_path / "docs/glossary/species-balances.md"
+    document = tmp_path / guide
     document.parent.mkdir(parents=True)
     document.write_text("The sample is weighed at noon.\n")
 
@@ -122,5 +133,5 @@ def test_a_docs_only_change_with_a_style_fault_fails_the_gate(
 
     monkeypatch.setattr(test_changed, "run", run_doc_lane)
 
-    assert test_changed.gate([str(document.relative_to(tmp_path))], dry_run=False) == 1
-    assert 'docs/glossary/species-balances.md:1: passive, name the actor: "is weighed"' in capsys.readouterr().out
+    assert test_changed.gate([guide], dry_run=False) == 1
+    assert f'{guide}:1: passive, name the actor: "is weighed"' in capsys.readouterr().out

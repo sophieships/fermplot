@@ -19,7 +19,10 @@ CHECKED = (
     "docs/glossary/species-balances.md",
     "docs/README.md",
     "docs/adr/*.md",
+    "docs/agents/domain.md",
+    "docs/agents/write-path.md",
     "docs/architecture.md",
+    "frontend/README.md",
 )
 
 MAX_SENTENCE_WORDS = 25
@@ -128,7 +131,7 @@ def _prose_faults(text: str) -> list[tuple[int, str]]:
 def _adr_faults(text: str) -> list[tuple[int, str]]:
     faults: list[tuple[int, str]] = []
     lines = text.splitlines()
-    if not re.match(r"# ADR-\d{4}: \S", lines[0]):
+    if not lines or not re.match(r"# ADR-\d{4}: \S", lines[0]):
         faults.append((1, "title is not '# ADR-NNNN: <the decision as one sentence>'"))
     headings = [line[3:] for line in lines if line.startswith("## ")]
     if headings != ADR_HEADINGS:
