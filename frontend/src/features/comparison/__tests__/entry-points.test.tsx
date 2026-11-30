@@ -4,11 +4,12 @@ import userEvent from '@testing-library/user-event';
 import { ThemeProvider } from 'next-themes';
 import type { ReactElement, ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { emptyRunFacets, runListItemFixture as runSummary } from '@/__tests__/fixtures/run';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { preloadRunsTable } from '@/__tests__/runs-table-preload';
 import RunDetailPage from '@/app/(dashboard)/runs/[id]/page';
 import RunsView from '@/features/runs/runs-view';
-import type { RequestConfig } from '@/lib/api/types';
+import { RunStatus } from '@/lib/run-status';
 
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
@@ -20,7 +21,7 @@ beforeEach(() => {
 });
 
 // Hoisted so the `vi.mock` factory below, which runs before this module's body, can see it.
-const mockRunsGet = vi.hoisted(() => vi.fn());
+const mockRunsGet = vi.hoisted(() => vi.fn<typeof runsAPI.get>());
 
 vi.mock(
   '@/lib/api/endpoints/runs',
@@ -29,15 +30,21 @@ vi.mock(
       runsAPI: {
         list: vi.fn(),
         facets: vi.fn(),
-        summary: vi.fn().mockResolvedValue({ sparkline_metric: null, columns: [], runs: [] }),
+        summary: vi
+          .fn<typeof runsAPI.summary>()
+          .mockResolvedValue({ sparkline_metric: null, columns: [], runs: [] }),
         get: mockRunsGet,
-        getConditional: vi.fn(async (id: string, _etag?: string, config?: RequestConfig) => ({
-          notModified: false as const,
+        getConditional: vi.fn<typeof runsAPI.getConditional>(async (id, _etag, config) => ({
+          notModified: false,
           data: await mockRunsGet(id, config),
           etag: null,
         })),
         getData: vi.fn(),
-        getEvents: vi.fn().mockResolvedValue({ events: [] }),
+        getEvents: vi.fn<typeof runsAPI.getEvents>(async (runId) => ({
+          run_id: runId,
+          events: [],
+          total: 0,
+        })),
       },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
 );
@@ -104,8 +111,7 @@ vi.mock('@/providers/auth-provider', () => ({
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
 import { SelectionToolbar } from '@/features/runs/components/selection-toolbar';
-import { type RunListItem, runsAPI } from '@/lib/api/endpoints/runs';
-import { RunStatus } from '@/lib/run-status';
+import { runsAPI } from '@/lib/api/endpoints/runs';
 
 function renderWithProviders(ui: ReactElement, options?: Omit<RenderOptions, 'wrapper'>) {
   const client = createTestQueryClient();
@@ -124,7 +130,7 @@ function renderWithProviders(ui: ReactElement, options?: Omit<RenderOptions, 'wr
 describe('SelectionToolbar — Compare entry point', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(runsAPI.facets).mockResolvedValue({ facets: {}, total: 2 } as never);
+    vi.mocked(runsAPI.facets).mockResolvedValue({ facets: emptyRunFacets, total: 2 });
   });
 
   it('disables Compare past the cohort cap', () => {
@@ -153,40 +159,10 @@ describe('SelectionToolbar — Compare entry point', () => {
   });
 });
 
-function runSummary(overrides: Partial<RunListItem> = {}): RunListItem {
-  return {
-    timezone: null,
-    origin_ts_utc: null,
-    origin_kind: null,
-    run_start_ts_utc: null,
-    run_end_ts_utc: null,
-    experiment_id: null,
-    duration_hours: null,
-    id: 'run-1',
-    experiment_name: null,
-    name: 'Run A',
-    status: RunStatus.COMPLETED,
-    data_revision: '0',
-    created_at: '2026-01-01T00:00:00Z',
-    program: null,
-    site: null,
-    scale_l: null,
-    organism: null,
-    product: null,
-    model_key: null,
-    operation_mode: null,
-    anomaly_profile: null,
-    campaign: null,
-    seed: null,
-    tags: null,
-    ...overrides,
-  };
-}
-
 describe('RunsView — Compare navigation', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(runsAPI.facets).mockResolvedValue({ facets: {}, total: 2 } as never);
+    vi.mocked(runsAPI.facets).mockResolvedValue({ facets: emptyRunFacets, total: 2 });
     vi.mocked(runsAPI.list).mockResolvedValue({
       runs: [
         runSummary({ id: 'run-1', name: 'Run A' }),

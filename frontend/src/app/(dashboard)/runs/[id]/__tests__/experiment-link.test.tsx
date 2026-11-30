@@ -3,9 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
 import { openRun, renderPage } from '@/__tests__/run-detail-page';
-import type { RunDetail } from '@/lib/api/endpoints/runs';
+import type { RunDetail, runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
-import type { RequestConfig } from '@/lib/api/types';
 import { RunStatus } from '@/lib/run-status';
 import type { Experiment } from '@/lib/validation/experiments.schema';
 
@@ -13,8 +12,8 @@ const runId = 'run-a';
 const experimentId = 'ffffffff-1111-4222-8333-444444444444';
 
 const state = vi.hoisted(() => ({
-  get: vi.fn(),
-  getEvents: vi.fn(),
+  get: vi.fn<typeof runsAPI.get>(),
+  getEvents: vi.fn<typeof runsAPI.getEvents>(),
   getExperiment: vi.fn(),
   listAnalysisRuns: vi.fn(),
 }));
@@ -27,8 +26,8 @@ vi.mock(
     ({
       runsAPI: {
         get: state.get,
-        getConditional: vi.fn(async (id: string, _etag?: string, config?: RequestConfig) => ({
-          notModified: false as const,
+        getConditional: vi.fn<typeof runsAPI.getConditional>(async (id, _etag, config) => ({
+          notModified: false,
           data: await state.get(id, config),
           etag: null,
         })),
@@ -127,7 +126,7 @@ beforeEach(() => {
   openRun(runId);
   navigation.search = 'tab=overview';
   state.get.mockResolvedValue(run());
-  state.getEvents.mockResolvedValue({ events: [], total: 0 });
+  state.getEvents.mockImplementation(async (runId) => ({ run_id: runId, events: [], total: 0 }));
   state.listAnalysisRuns.mockResolvedValue({
     analysis_runs: [],
     total: 0,
