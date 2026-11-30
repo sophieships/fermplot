@@ -156,7 +156,7 @@ class RemapHandler:
         except Exception as exc:
             if job is None:
                 self._db.rollback()
-            restore_mapping_state(mapping, before_mapping)
+            restore_mapping_state(self._db, mapping, before_mapping)
             logger.exception("remap_metric reprocess failed for mapping %s", mapping.id)
             failed_job = self._record_failed_reprocess_job(
                 mapping,
@@ -253,7 +253,7 @@ class RemapHandler:
         original_reversed_by_action_id = action.reversed_by_action_id
         try:
             with savepoint(self._db):
-                restore_mapping_state(mapping, before_mapping)
+                restore_mapping_state(self._db, mapping, before_mapping, remap=action)
                 action.status = "reversed"
                 self._db.flush()
                 job = self._reprocess(mapping, ctx=ctx, job=job)
@@ -289,7 +289,7 @@ class RemapHandler:
         except Exception as exc:
             if job is None:
                 self._db.rollback()
-            restore_mapping_state(mapping, current_mapping)
+            restore_mapping_state(self._db, mapping, current_mapping)
             action.status = original_status
             action.reversed_by_action_id = original_reversed_by_action_id
             logger.exception("reverse remap_metric reprocess failed for mapping %s", mapping.id)
@@ -426,9 +426,11 @@ class RemapHandler:
         if clear_unit:
             mapping.unit_id = None
             mapping.unit_resolution = UnitResolutionState.ABSENT.value
+            mapping.unit_origin = None
         elif target_unit is not None:
             mapping.unit_id = target_unit.id
             mapping.unit_resolution = UnitResolutionState.RESOLVED.value
+            mapping.unit_origin = "mapping"
         mapping.resolution_method = "manual"
         mapping.ignore_reason = None
         mapping.confidence = 100.0
