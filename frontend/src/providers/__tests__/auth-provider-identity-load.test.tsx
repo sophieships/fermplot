@@ -37,7 +37,7 @@ vi.mock(
 
 vi.mock('@/lib/dev-auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/dev-auth')>()),
-  devPersonaSelectionEnabled: true,
+  devPersonaSelectionEnabled: () => true,
 }));
 
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));

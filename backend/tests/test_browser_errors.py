@@ -1,6 +1,7 @@
 """Browser reporting through the public application route."""
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -24,17 +25,11 @@ def report():
 
 @pytest.mark.core
 def test_logged_route_templates_cover_the_frontend_pages():
-    app_dir = Path(__file__).resolve().parents[2] / "frontend" / "src" / "app"
-    page_routes = set()
-    for page in app_dir.rglob("page.tsx"):
-        if not page.is_file():
-            continue
-        segments = [
-            f"{{{segment[1:-1]}}}" if segment.startswith("[") and segment.endswith("]") else segment
-            for segment in page.relative_to(app_dir).parent.parts
-            if not (segment.startswith("(") and segment.endswith(")"))
-        ]
-        page_routes.add("/" + "/".join(segments))
+    router = Path(__file__).resolve().parents[2] / "frontend" / "src" / "router.tsx"
+    page_routes = {
+        re.sub(r"\$(\w+)", r"{\1}", path)
+        for path in re.findall(r"\bpage\(\s*\w+,\s*'([^']+)'", router.read_text())
+    }
 
     allowed_routes = set(_PAGE_ROUTES)
     assert allowed_routes == page_routes, (

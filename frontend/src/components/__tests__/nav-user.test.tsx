@@ -5,6 +5,7 @@ import { principalFixture } from '@/__tests__/fixtures/principal';
 import { toast } from '@/__tests__/toast-mock';
 import { NavUser } from '@/components/nav-user';
 import { SidebarProvider } from '@/components/ui/sidebar';
+import { setAuthMode } from '@/lib/auth-mode';
 import type { Principal } from '@/lib/validation/auth.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 
@@ -79,11 +80,10 @@ function renderNav(): void {
 
 describe('NavUser', () => {
   beforeEach(() => {
-    vi.stubEnv('NEXT_PUBLIC_AUTH_MODE', 'jwt');
+    setAuthMode('jwt');
   });
 
   afterEach(() => {
-    vi.unstubAllEnvs();
     cleanup();
   });
 
@@ -247,7 +247,7 @@ describe('NavUser', () => {
   });
 
   it('hides Sign out and keeps the persona group intact in disabled mode', async () => {
-    vi.stubEnv('NEXT_PUBLIC_AUTH_MODE', 'disabled');
+    setAuthMode('disabled');
     vi.mocked(useCurrentUser).mockReturnValue(
       currentUser({ activeDevPersona: 'developer', devPersonaSelectionEnabled: true })
     );
@@ -272,7 +272,7 @@ describe('NavUser', () => {
     expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
     cleanup();
 
-    vi.stubEnv('NEXT_PUBLIC_AUTH_MODE', 'disabled');
+    setAuthMode('disabled');
     renderNav();
     expect(screen.queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Not signed in' })).toBeDisabled();

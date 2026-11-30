@@ -1,5 +1,8 @@
-import nextVitals from 'eslint-config-next/core-web-vitals';
-import nextTypescript from 'eslint-config-next/typescript';
+import importPlugin from 'eslint-plugin-import';
+import jsxA11y from 'eslint-plugin-jsx-a11y';
+import react from 'eslint-plugin-react';
+import reactHooks from 'eslint-plugin-react-hooks';
+import tseslint from 'typescript-eslint';
 import noHandwrittenResponseSchema from './eslint-rules/no-handwritten-response-schema.mjs';
 import noSwallowedErrors from './eslint-rules/no-swallowed-errors.mjs';
 
@@ -55,8 +58,32 @@ function keyFactoryRule(feature, factory) {
 
 const eslintConfig = [
   { ignores: ['src/lib/api/generated/'] },
-  ...nextVitals,
-  ...nextTypescript,
+  {
+    plugins: { react, 'react-hooks': reactHooks, import: importPlugin, 'jsx-a11y': jsxA11y },
+    settings: { react: { version: 'detect' } },
+    rules: {
+      ...react.configs.recommended.rules,
+      ...reactHooks.configs.recommended.rules,
+      'import/no-anonymous-default-export': 'warn',
+      'react/no-unknown-property': 'off',
+      'react/react-in-jsx-scope': 'off',
+      'react/prop-types': 'off',
+      'react/jsx-no-target-blank': 'off',
+      'jsx-a11y/alt-text': ['warn', { elements: ['img'] }],
+      'jsx-a11y/aria-props': 'warn',
+      'jsx-a11y/aria-proptypes': 'warn',
+      'jsx-a11y/aria-unsupported-elements': 'warn',
+      'jsx-a11y/role-has-required-aria-props': 'warn',
+      'jsx-a11y/role-supports-aria-props': 'warn',
+    },
+  },
+  ...tseslint.configs.recommended,
+  {
+    rules: {
+      '@typescript-eslint/no-unused-vars': 'warn',
+      '@typescript-eslint/no-unused-expressions': 'warn',
+    },
+  },
   {
     files: ['src/**/*.{ts,tsx}'],
     languageOptions: {
@@ -108,24 +135,6 @@ const eslintConfig = [
     files: ['src/lib/api/**/*.{js,jsx,ts,tsx}'],
     ignores: ['**/*.test.*', '**/__tests__/**'],
     rules: { 'fermplot/no-handwritten-response-schema': 'error' },
-  },
-  {
-    files: ['src/**/*.{ts,tsx}'],
-    ignores: ['src/app/**', 'src/lib/navigation.tsx', 'src/proxy.ts', 'src/__tests__/proxy.test.ts'],
-    rules: {
-      // The base no-restricted-imports below holds the feature boundary; a second one would replace it.
-      '@typescript-eslint/no-restricted-imports': [
-        'error',
-        {
-          patterns: [
-            {
-              group: ['next', 'next/*'],
-              message: "Import Link, dynamic and the router hooks from '@/lib/navigation' (#2684).",
-            },
-          ],
-        },
-      ],
-    },
   },
   keyFactoryRule('runs', 'runKeys'),
   keyFactoryRule('reports', 'reportKeys'),

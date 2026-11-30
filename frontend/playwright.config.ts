@@ -29,7 +29,7 @@ export default defineConfig({
             name: 'Frontend',
             command: `
               CI_ENV_READY=1 make --no-print-directory -C .. ci-frontend-build &&
-              exec node node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port "$BROWSER_FRONTEND_PORT"
+              exec node node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port "$BROWSER_FRONTEND_PORT" --strictPort
             `,
             url: `${frontendOrigin}/login`,
             stdout: 'pipe',

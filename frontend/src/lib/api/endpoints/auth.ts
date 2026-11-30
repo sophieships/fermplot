@@ -22,6 +22,7 @@ import {
 } from '@/lib/validation/auth.schema';
 import { apiClient } from '../client';
 import { ValidationError } from '../errors';
+import type { components } from '../generated/openapi';
 import type { RequestConfig } from '../types';
 
 function parseRequest<T>(schema: { parse: (value: unknown) => T }, data: unknown): T {
@@ -33,11 +34,11 @@ function parseRequest<T>(schema: { parse: (value: unknown) => T }, data: unknown
 }
 
 // `workspaceId: null`: a sign-in or refresh must not carry a stale `X-Workspace-ID`.
-// If `NEXT_PUBLIC_API_URL` ever points at another origin these calls need
-// `credentials: 'include'` and the backend's ALLOWED_ORIGINS must list this origin.
 const noWorkspace = { workspaceId: null } as const;
 
 export const authAPI = {
+  mode: () => apiClient.get<components['schemas']['AuthModeResponse']>('/auth/mode', noWorkspace),
+
   me: (workspaceId: string | null = null, config: RequestConfig = {}) =>
     apiClient.get<Principal>('/auth/me', {
       ...config,

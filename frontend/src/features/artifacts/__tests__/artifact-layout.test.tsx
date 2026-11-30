@@ -84,7 +84,7 @@ describe('artifact detail layout', () => {
   });
 });
 
-describe.each(['light', 'dark'])('artifact detail in the %s theme', (initialTheme) => {
+describe.each(['light', 'dark'] as const)('artifact detail in the %s theme', (initialTheme) => {
   it('states every status in words and a glyph, never in colour alone', async () => {
     vi.mocked(artifactsAPI.get).mockResolvedValue(
       versionedDetail({

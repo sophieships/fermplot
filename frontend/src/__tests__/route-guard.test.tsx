@@ -1,0 +1,52 @@
+import { createMemoryHistory, RouterProvider } from '@tanstack/react-router';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { authAPI } from '@/lib/api/endpoints/auth';
+import { APIError } from '@/lib/api/errors';
+import { setAuthMode } from '@/lib/auth-mode';
+import { createAppRouter } from '@/router';
+
+vi.mock('@/lib/api/endpoints/auth', () => ({ authAPI: { me: vi.fn() } }));
+vi.mock('@/features/auth/components/login-form', () => ({ LoginForm: () => <p>Sign-in card</p> }));
+
+function renderAt(path: string) {
+  const router = createAppRouter(createMemoryHistory({ initialEntries: [path] }));
+  render(<RouterProvider router={router} />);
+  return router;
+}
+
+describe('private routes without a session', () => {
+  beforeEach(() => {
+    vi.mocked(authAPI.me).mockRejectedValue(new APIError(401, 'Unauthorized'));
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('send the visitor to /login with the page they asked for under jwt mode', async () => {
+    setAuthMode('jwt');
+    const router = renderAt('/runs/abc?tab=data');
+
+    expect(await screen.findByText('Sign-in card')).toBeInTheDocument();
+    expect(router.state.location.href).toBe('/login?next=%2Fruns%2Fabc%3Ftab%3Ddata');
+  });
+
+  it('leave a public route alone under jwt mode', async () => {
+    setAuthMode('jwt');
+    const router = renderAt('/login?next=%2Fruns');
+
+    expect(await screen.findByText('Sign-in card')).toBeInTheDocument();
+    await waitFor(() => expect(authAPI.me).toHaveBeenCalled());
+    expect(router.state.location.href).toBe('/login?next=%2Fruns');
+  });
+
+  it('stay put outside jwt mode', async () => {
+    setAuthMode('disabled');
+    const router = renderAt('/runs');
+
+    await waitFor(() => expect(authAPI.me).toHaveBeenCalled());
+    expect(await screen.findAllByText('Not signed in')).not.toHaveLength(0);
+    expect(router.state.location.pathname).toBe('/runs');
+  });
+});

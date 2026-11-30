@@ -34,14 +34,10 @@ export default defineConfig({
     maxWorkers,
     setupFiles: ['./src/features/runs/__tests__/setup.ts'],
   },
-  // Tests that import a layout pull in `globals.css`, and Vite cannot load the project's
+  // Tests that import main.tsx pull in `globals.css`, and Vite cannot load the project's
   // `@tailwindcss/postcss` plugin; no test asserts on compiled CSS.
   css: {
     postcss: { plugins: [] },
-  },
-  // Next's tsconfig sets `jsx: preserve`, which Vite's transform would otherwise inherit.
-  oxc: {
-    jsx: { runtime: 'automatic' },
   },
   resolve: {
     alias: {

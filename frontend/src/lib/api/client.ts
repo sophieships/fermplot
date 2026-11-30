@@ -105,7 +105,7 @@ class APIClient {
   private workspaceRequests = new Map<string, Set<AbortController>>();
 
   constructor(baseURL?: string, defaultTimeout: number = 30000) {
-    this.baseURL = baseURL || process.env.NEXT_PUBLIC_API_URL || '/api';
+    this.baseURL = baseURL || '/api';
     this.defaultTimeout = defaultTimeout;
   }
 

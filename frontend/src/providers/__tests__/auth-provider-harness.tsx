@@ -6,6 +6,7 @@ import { navigation } from '@/__tests__/navigation-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { apiClient } from '@/lib/api/client';
 import { authAPI } from '@/lib/api/endpoints/auth';
+import { setAuthMode } from '@/lib/auth-mode';
 import type { Principal } from '@/lib/validation/auth.schema';
 import { AuthProvider, useCurrentUser } from '../auth-provider';
 
@@ -125,7 +126,7 @@ export async function flush(): Promise<void> {
 export function resetAuthHarness(): void {
   vi.clearAllMocks();
   vi.mocked(authAPI.me).mockReset();
-  vi.stubEnv('NEXT_PUBLIC_AUTH_MODE', 'jwt');
+  setAuthMode('jwt');
   navigation.pathname = '/';
   vi.mocked(localStorage.getItem).mockReturnValue(null);
   apiClient.setActiveWorkspace(null);
@@ -135,7 +136,6 @@ export function resetAuthHarness(): void {
 
 export function cleanUpAuthHarness(): void {
   vi.useRealTimers();
-  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   cleanup();
 }

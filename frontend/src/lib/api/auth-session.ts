@@ -1,6 +1,7 @@
-// Under `NEXT_PUBLIC_AUTH_MODE=jwt` a 401 usually means the access cookie expired: the
-// client refreshes once and retries, and goes to /login only when the refresh is refused.
+// Under the jwt auth mode a 401 usually means the access cookie expired: the client
+// refreshes once and retries, and goes to /login only when the refresh is refused.
 
+import { authMode } from '@/lib/auth-mode';
 import { removeSignedInStorage } from '@/lib/storage';
 import { NetworkError, TimeoutError } from './errors';
 
@@ -29,12 +30,8 @@ const NO_REFRESH_ENDPOINTS = [
 
 const PLACEHOLDER_ORIGIN = 'http://placeholder.invalid';
 
-function apiBase(): string {
-  return process.env.NEXT_PUBLIC_API_URL || '/api';
-}
-
 export function sessionAuthEnabled(): boolean {
-  return process.env.NEXT_PUBLIC_AUTH_MODE === 'jwt';
+  return authMode() === 'jwt';
 }
 
 export function isAuthRoute(pathname: string): boolean {
@@ -99,7 +96,7 @@ export function refreshSession(): Promise<boolean> {
   inflightRefresh = (async () => {
     let response: Response;
     try {
-      response = await fetch(`${apiBase()}/auth/refresh`, {
+      response = await fetch('/api/auth/refresh', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         // Every 401'd request awaits this one promise, so a hung refresh would hang all of them.

@@ -1,13 +1,13 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { type RenderOptions, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { ThemeProvider } from 'next-themes';
 import type { ReactElement, ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptyRunFacets, runListItemFixture as runSummary } from '@/__tests__/fixtures/run';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { preloadRunsTable } from '@/__tests__/runs-table-preload';
-import RunDetailPage from '@/app/(dashboard)/runs/[id]/page';
+import { ThemeProvider } from '@/components/theme-provider';
+import RunDetailView from '@/features/runs/run-detail-view';
 import RunsView from '@/features/runs/runs-view';
 import { RunStatus } from '@/lib/run-status';
 
@@ -118,9 +118,7 @@ function renderWithProviders(ui: ReactElement, options?: Omit<RenderOptions, 'wr
   function Wrapper({ children }: { children: ReactNode }) {
     return (
       <QueryClientProvider client={client}>
-        <ThemeProvider attribute="class" defaultTheme="light">
-          {children}
-        </ThemeProvider>
+        <ThemeProvider defaultTheme="light">{children}</ThemeProvider>
       </QueryClientProvider>
     );
   }
@@ -249,7 +247,7 @@ describe('Run detail Compare button', () => {
       },
     });
     navigation.search = 'tab=overview';
-    renderWithProviders(<RunDetailPage />);
+    renderWithProviders(<RunDetailView />);
 
     const page = await screen.findByTestId('run-detail-page');
     expect(page).not.toHaveClass('overflow-x-hidden');
@@ -280,7 +278,7 @@ describe('Run detail Compare button', () => {
   });
 
   it('navigates to comparison page with run ID when Compare is clicked', async () => {
-    renderWithProviders(<RunDetailPage />);
+    renderWithProviders(<RunDetailView />);
 
     await waitFor(() => screen.getByTestId('compare-run-button'));
     await userEvent.click(screen.getByTestId('compare-run-button'));

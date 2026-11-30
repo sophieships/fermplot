@@ -111,7 +111,7 @@ export function chartThemeEquals(left: ChartTheme, right: ChartTheme): boolean {
 /**
  * The chart tokens for the theme on screen.
  *
- * Watches the document, not next-themes' `resolvedTheme`: the provider writes the class in
+ * Watches the document, not `useTheme().resolvedTheme`: the provider writes the class in
  * its own effect, which runs after a child's, so re-reading on `resolvedTheme` returns the
  * tokens of the theme being left and every chart lags one toggle behind.
  */
@@ -131,7 +131,7 @@ export function useChartTheme(): ChartTheme {
     const observer = new MutationObserver(sync);
     observer.observe(document.documentElement, {
       attributes: true,
-      // `class` is next-themes' mark; `style` is how a test sets an inline token.
+      // `class` is the theme provider's mark; `style` is how a test sets an inline token.
       attributeFilter: ['class', 'style', 'data-theme'],
     });
     return () => observer.disconnect();

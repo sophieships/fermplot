@@ -169,20 +169,17 @@ describe('describeError', () => {
 });
 
 describe('isChunkLoadError', () => {
-  it('recognizes webpack chunk failures by name and by message', () => {
-    const named = new Error('boom');
-    named.name = 'ChunkLoadError';
-
-    expect(isChunkLoadError(named)).toBe(true);
-    expect(isChunkLoadError(new Error('Loading chunk 4821 failed.'))).toBe(true);
+  it('recognizes a failed dynamic import in each browser', () => {
     expect(
-      isChunkLoadError(new Error('Failed to fetch dynamically imported module: /_next/x.js'))
+      isChunkLoadError(new Error('Failed to fetch dynamically imported module: /assets/x.js'))
     ).toBe(true);
+    expect(isChunkLoadError(new TypeError('error loading dynamically imported module'))).toBe(true);
+    expect(isChunkLoadError(new TypeError('Importing a module script failed.'))).toBe(true);
   });
 
   it('leaves ordinary render errors to the normal retry path', () => {
     expect(isChunkLoadError(new Error('Cannot read properties of undefined'))).toBe(false);
     expect(isChunkLoadError(new APIError(500, 'Internal Server Error'))).toBe(false);
-    expect(isChunkLoadError('Loading chunk 1 failed.')).toBe(false);
+    expect(isChunkLoadError('Failed to fetch dynamically imported module')).toBe(false);
   });
 });

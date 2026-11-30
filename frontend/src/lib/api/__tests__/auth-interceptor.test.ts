@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { withTabStorage } from '@/__tests__/session-storage';
+import { setAuthMode } from '@/lib/auth-mode';
 import {
   isAuthRoute,
   loginHref,
@@ -39,16 +41,12 @@ function calledUrls(): string[] {
 }
 
 beforeEach(() => {
-  vi.stubEnv('NEXT_PUBLIC_AUTH_MODE', 'jwt');
+  setAuthMode('jwt');
   fetchMock.mockReset();
   assign.mockReset();
   location.pathname = '/runs/abc';
   location.search = '?tab=data';
   resetSessionRefreshForTests();
-});
-
-afterEach(() => {
-  vi.unstubAllEnvs();
 });
 
 describe('refresh-once-on-401', () => {
@@ -241,7 +239,7 @@ describe('refresh-once-on-401', () => {
   });
 
   it('leaves 401s alone outside jwt mode', async () => {
-    vi.stubEnv('NEXT_PUBLIC_AUTH_MODE', 'disabled');
+    setAuthMode('disabled');
     fetchMock.mockResolvedValueOnce(unauthorized());
 
     await expect(apiClient.get('/runs')).rejects.toBeInstanceOf(APIError);

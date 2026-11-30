@@ -10,6 +10,7 @@ import { toast } from '@/__tests__/toast-mock';
 import { apiClient } from '@/lib/api/client';
 import { authAPI } from '@/lib/api/endpoints/auth';
 import { APIError } from '@/lib/api/errors';
+import { setAuthMode } from '@/lib/auth-mode';
 import type { Principal } from '@/lib/validation/auth.schema';
 import { AuthProvider, useCurrentUser } from '../auth-provider';
 
@@ -91,13 +92,12 @@ describe('AuthProvider sessions', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     signInPrincipal = principal();
-    vi.stubEnv('NEXT_PUBLIC_AUTH_MODE', 'jwt');
+    setAuthMode('jwt');
     navigation.pathname = '/runs';
     apiClient.setActiveWorkspace(null);
   });
 
   afterEach(() => {
-    vi.unstubAllEnvs();
     cleanup();
   });
 
@@ -328,7 +328,7 @@ describe('AuthProvider sessions', () => {
   });
 
   it('leaves the quiet unauthenticated state outside jwt mode', async () => {
-    vi.stubEnv('NEXT_PUBLIC_AUTH_MODE', 'disabled');
+    setAuthMode('disabled');
     vi.mocked(authAPI.me).mockRejectedValue(new APIError(401, 'Unauthorized'));
 
     renderProvider();
