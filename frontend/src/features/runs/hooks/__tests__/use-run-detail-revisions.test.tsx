@@ -1,25 +1,29 @@
-import { createTestQueryClient } from '@/__tests__/query-client';
 import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { APIError } from '@/lib/api/errors';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { createTestQueryClient } from '@/__tests__/query-client';
 import { runsAPI } from '@/lib/api/endpoints/runs';
+import { APIError } from '@/lib/api/errors';
 import { runKeys } from '../../lib/query-keys';
 import { RUN_DATA_REVISION_CHANNEL } from '../../lib/run-data-revision-sync';
 import { useRunDetail } from '../use-run-detail';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'workspace-1' }),
 }));
 
-vi.mock('@/lib/api/endpoints/runs', () => ({
-  runsAPI: {
-    get: vi.fn(),
-    getConditional: vi.fn(),
-  },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
+vi.mock(
+  '@/lib/api/endpoints/runs',
+  () =>
+    ({
+      runsAPI: {
+        get: vi.fn(),
+        getConditional: vi.fn(),
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
+);
 
 const RUN_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 
@@ -169,7 +173,12 @@ describe('useRunDetail revision freshness', () => {
     let finishRefresh: ((value: unknown) => void) | undefined;
     vi.mocked(runsAPI.getConditional)
       .mockResolvedValueOnce({ notModified: false, data: run('7'), etag: '"run-7"' })
-      .mockImplementationOnce(() => new Promise((resolve) => { finishRefresh = resolve; }) as never)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishRefresh = resolve;
+          }) as never
+      )
       .mockResolvedValueOnce({ notModified: true, etag: '"run-7"' });
     const client = createTestQueryClient();
     const removeQueries = vi.spyOn(client, 'removeQueries');
@@ -181,7 +190,9 @@ describe('useRunDetail revision freshness', () => {
     await waitFor(() => expect(removeQueries).toHaveBeenCalledTimes(1));
     removeQueries.mockClear();
 
-    await act(async () => finishRefresh?.({ notModified: false, data: run('7'), etag: '"stale-7"' }));
+    await act(async () =>
+      finishRefresh?.({ notModified: false, data: run('7'), etag: '"stale-7"' })
+    );
 
     expect(result.current.run?.data_revision).toBe('8');
     expect(removeQueries).not.toHaveBeenCalled();

@@ -7,8 +7,8 @@ import {
   DEFAULT_METRIC_PRESET,
   METRICS_PARAM,
   type MetricPresetId,
-  parseMetricPreset,
   PRESET_PARAM,
+  parseMetricPreset,
   SHOW_ALL_PARAM,
 } from '@/features/runs/lib/metric-presets';
 import { useQueryWriter } from '@/hooks/use-query-writer';

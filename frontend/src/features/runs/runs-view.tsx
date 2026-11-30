@@ -12,18 +12,20 @@ import { PageHeader } from '@/components/page-header';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
-  type RunsListParams,
-  runsAPI,
   type RunFacets,
   type RunSummary,
+  type RunsListParams,
+  runsAPI,
 } from '@/lib/api/endpoints/runs';
 import { newIdempotencyKey } from '@/lib/api/idempotency';
+import { countLabel } from '@/lib/count-label';
 import { switchableDemoWorkspace } from '@/lib/demo-workspace';
 import { getApiErrorMessage, getErrorMessage, logError } from '@/lib/error-utils';
 import { formatCount } from '@/lib/format-number';
 import { readStored, writeStored } from '@/lib/storage';
-import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
+import { MAX_COMPARISON_RUNS, MAX_SUMMARY_COLUMNS } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
+import { AddColumnPicker } from './components/add-column-picker';
 import { ARCHIVE_NAMES_SHOWN, ArchiveRunsDialog } from './components/archive-runs-dialog';
 import { FilterChipBar } from './components/filter-chip-bar';
 import { RunsNoMatches } from './components/runs-empty-state';
@@ -32,22 +34,19 @@ import { RunsSkeleton, RunsTableSkeleton } from './components/runs-skeleton';
 import { RunsTableFooter } from './components/runs-table-footer';
 import { RunsToolbar } from './components/runs-toolbar';
 import { SelectionToolbar } from './components/selection-toolbar';
-import { AddColumnPicker } from './components/add-column-picker';
 import { useDockedSelectionBar } from './hooks/use-docked-selection-bar';
 import { useExperimentNames } from './hooks/use-experiment-names';
 import { useFontGeneration } from './hooks/use-font-generation';
-import { useRunsSummary } from './hooks/use-runs-summary';
-import { useUnitSymbols } from './hooks/use-unit-symbols';
 import { useRunsFilters } from './hooks/use-runs-filters';
 import { useRunsSelection } from './hooks/use-runs-selection';
+import { useRunsSummary } from './hooks/use-runs-summary';
+import { useUnitSymbols } from './hooks/use-unit-symbols';
 import { exportRuns } from './lib/export';
+import { type MetricColumn, metricColumnKey } from './lib/metric-columns';
 import { FOOTER_CONTROLS_WIDTH } from './lib/narrow-container';
 import { DEFAULT_RUNS_SORT } from './lib/run-sort';
-import { MAX_SUMMARY_COLUMNS } from '@/lib/validation/runs.schema';
-import { countLabel } from '@/lib/count-label';
-import { type MetricColumn, metricColumnKey } from './lib/metric-columns';
-import { buildSummaryColumns } from './lib/summary-columns';
 import { ARCHIVE_DENIED, runWriteErrorMessage } from './lib/run-write';
+import { buildSummaryColumns } from './lib/summary-columns';
 import { permitsWorkspaceWrite } from './lib/workspace-role';
 import type { GroupingOption, RunsDensity, RunView } from './types';
 

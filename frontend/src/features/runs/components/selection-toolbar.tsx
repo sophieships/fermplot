@@ -3,9 +3,9 @@
 import * as ToolbarPrimitive from '@radix-ui/react-toolbar';
 import { IconArchive, IconArrowsLeftRight, IconDownload } from '@tabler/icons-react';
 import { buttonVariants } from '@/components/ui/button';
+import { countLabel, pluralize } from '@/lib/count-label';
 import { cn } from '@/lib/utils';
 import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
-import { countLabel, pluralize } from '@/lib/count-label';
 
 interface SelectionToolbarProps {
   selectedCount: number;
@@ -38,9 +38,7 @@ export function SelectionToolbar({
 
   const overCap = selectedCount > compareLimit;
   const capSentence = `Compare takes at most ${countLabel(compareLimit, 'run')}.`;
-  const compareReason = overCap
-    ? `${capSentence} ${selectedCount} are selected.`
-    : undefined;
+  const compareReason = overCap ? `${capSentence} ${selectedCount} are selected.` : undefined;
   const runsWord = pluralize(selectedCount, 'run');
 
   return (

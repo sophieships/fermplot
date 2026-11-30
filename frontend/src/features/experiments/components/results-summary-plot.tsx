@@ -5,23 +5,23 @@ import { GridComponent, MarkLineComponent, TooltipComponent } from 'echarts/comp
 import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import { useMemo } from 'react';
+import { EChart } from '@/components/charts/echart';
 import { useChartTheme } from '@/lib/chart-theme';
+import { countLabel, pluralize } from '@/lib/count-label';
+import { blockLabel } from '@/lib/results-display';
 import type {
   ResponseSummary,
   SummaryOptions,
   SummaryRunContext,
 } from '@/lib/validation/study-summary.schema';
 import type { FactorUnitLabels } from '../lib/factor-unit-label';
-import { blockLabel } from '@/lib/results-display';
 import {
-  conditionText,
   conditionIdentity,
+  conditionText,
   pointDescription,
   summaryPlotModel,
   summaryPlotOption,
 } from '../lib/summary-plot-option';
-import { countLabel, pluralize } from '@/lib/count-label';
-import { EChart } from '@/components/charts/echart';
 
 echarts.use([ScatterChart, GridComponent, MarkLineComponent, TooltipComponent, CanvasRenderer]);
 
@@ -53,8 +53,7 @@ export function ResultsSummaryPlot({
         <h4 className="text-sm font-medium">Run values by {model.source} factor</h4>
         <p className="text-muted-foreground text-xs">
           {countLabel(count, 'run point')} · {countLabel(response.members.length, 'run')} on the
-          table page. Coincident points
-          are offset horizontally; values are unchanged.
+          table page. Coincident points are offset horizontally; values are unchanged.
         </p>
         <p className="text-muted-foreground text-xs">
           Response: {response.response.label}

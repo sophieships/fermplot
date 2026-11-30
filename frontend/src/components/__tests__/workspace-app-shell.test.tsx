@@ -1,10 +1,10 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { navigation } from '@/__tests__/navigation-mock';
 import { PageContainer } from '@/components/page-container';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { WorkspaceAppShell } from '../workspace-app-shell';
-import { navigation } from '@/__tests__/navigation-mock';
 
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 

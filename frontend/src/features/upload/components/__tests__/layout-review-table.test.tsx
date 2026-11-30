@@ -3,17 +3,17 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
+import type { TableChoice } from '@/lib/api/endpoints/source-files';
+import { APIError } from '@/lib/api/errors';
 import {
   headerRowOutOfRange,
   offlineTableInspection,
   readmeInspection,
   workbookInspection,
 } from '@/lib/validation/__tests__/source-file-fixtures';
-import type { TableChoice } from '@/lib/api/endpoints/source-files';
-import { APIError } from '@/lib/api/errors';
 import {
-  PREVIEW_DIGEST,
   answerProfileCommands,
+  PREVIEW_DIGEST,
 } from '@/lib/validation/__tests__/source-profile-fixtures';
 import { LayoutReview } from '../layout-review';
 

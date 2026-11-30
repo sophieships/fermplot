@@ -1,15 +1,19 @@
 import { screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
+import type { ResponseHistoryEntry } from '@/lib/validation/response-history.schema';
 import { ResponseHistory } from '../components/response-history';
 import { historyEntry, ids } from './study-results-fixtures';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import type { ResponseHistoryEntry } from '@/lib/validation/response-history.schema';
 
-vi.mock('@/lib/api/endpoints/experiment-responses', () => ({
-  experimentResponsesAPI: { history: vi.fn(), diff: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-responses')>);
+vi.mock(
+  '@/lib/api/endpoints/experiment-responses',
+  () =>
+    ({
+      experimentResponsesAPI: { history: vi.fn(), diff: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-responses')>
+);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'person:workspace' }),
 }));

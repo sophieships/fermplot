@@ -1,13 +1,17 @@
 import { screen, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { ExperimentActivity } from '../components/experiment-activity';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
-vi.mock('@/lib/api/endpoints/experiments', () => ({
-  experimentsAPI: { activity: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>);
+vi.mock(
+  '@/lib/api/endpoints/experiments',
+  () =>
+    ({
+      experimentsAPI: { activity: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>
+);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'principal:workspace' }),
 }));

@@ -66,9 +66,7 @@ export function detailEntryText(entry: unknown): string | null {
 }
 
 function truncate(text: string): string {
-  return text.length > MAX_DETAIL_LENGTH
-    ? `${text.slice(0, MAX_DETAIL_LENGTH)}…`
-    : text;
+  return text.length > MAX_DETAIL_LENGTH ? `${text.slice(0, MAX_DETAIL_LENGTH)}…` : text;
 }
 
 function describeApiBody(body: unknown): string | null {

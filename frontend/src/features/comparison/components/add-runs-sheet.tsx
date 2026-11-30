@@ -23,16 +23,13 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet';
 import { useRunFacetOptions } from '@/features/comparison/hooks/use-run-facet-options';
-import {
-  RUN_LIBRARY_PAGE_SIZE,
-  useRunLibrary,
-} from '@/features/comparison/hooks/use-run-library';
+import { RUN_LIBRARY_PAGE_SIZE, useRunLibrary } from '@/features/comparison/hooks/use-run-library';
 import { useWorkspaceExperiments } from '@/features/runs/hooks/use-workspace-experiments';
 import { formatDuration } from '@/features/runs/lib/run-utils';
-import { formatCount } from '@/lib/format-number';
-import { RUN_STATUS_META } from '@/lib/status';
 import type { RunListItem } from '@/lib/api/endpoints/runs';
 import { countLabel } from '@/lib/count-label';
+import { formatCount } from '@/lib/format-number';
+import { RUN_STATUS_META } from '@/lib/status';
 import type { CohortRun } from './cohort-strip';
 
 /** A Radix Select item may not hold the empty string, so "no filter" is a word. */
@@ -425,9 +422,7 @@ function ResultRow({
           <span className="truncate">
             {[run.program, run.site].filter(Boolean).join(' · ') || 'No program'}
           </span>
-          {duration !== '--' && (
-            <span className="shrink-0 tabular-nums">· {duration}</span>
-          )}
+          {duration !== '--' && <span className="shrink-0 tabular-nums">· {duration}</span>}
         </span>
       </span>
       <StatusBadge status={run.status} className="shrink-0 text-xs" />

@@ -1,8 +1,10 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { chooseOption } from '@/__tests__/select-option';
 import { artifactRead } from '@/features/artifacts/__tests__/artifact-test-fixtures';
+import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { boardsAPI } from '@/lib/api/endpoints/boards';
 import { APIError, UnsentRequestError } from '@/lib/api/errors';
@@ -20,8 +22,6 @@ import {
   narrativeMaterialization,
   versionedBoard,
 } from './board-test-fixtures';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { chooseOption } from '@/__tests__/select-option';
 
 vi.mock(
   '@/lib/api/endpoints/boards',
@@ -331,50 +331,50 @@ describe('adding saved evidence to an existing board', () => {
     );
   }
 
-  it.each([
-    1,
-    BOARD_ITEM_LIMIT - 1,
-  ])('sends the kept placement again after a lost response to a board of %i items', async (count) => {
-    const before = charts(count);
-    vi.mocked(boardsAPI.list).mockResolvedValue(boardPage([boardRead()]));
-    vi.mocked(boardsAPI.get).mockImplementation(async () =>
-      update.mock.calls.length === 0
-        ? versionedBoard(boardDetail(before))
-        : versionedBoard(
-            boardDetail(
-              [
-                ...before,
-                chartItem({
-                  id: '10000000-0000-4000-8000-999999999999',
-                  item_key: submitted().items[count].item_key,
-                  artifact_id: OTHER_CHART,
-                  position: count + 1,
-                }),
-              ],
-              { record_revision: 5 }
+  it.each([1, BOARD_ITEM_LIMIT - 1])(
+    'sends the kept placement again after a lost response to a board of %i items',
+    async (count) => {
+      const before = charts(count);
+      vi.mocked(boardsAPI.list).mockResolvedValue(boardPage([boardRead()]));
+      vi.mocked(boardsAPI.get).mockImplementation(async () =>
+        update.mock.calls.length === 0
+          ? versionedBoard(boardDetail(before))
+          : versionedBoard(
+              boardDetail(
+                [
+                  ...before,
+                  chartItem({
+                    id: '10000000-0000-4000-8000-999999999999',
+                    item_key: submitted().items[count].item_key,
+                    artifact_id: OTHER_CHART,
+                    position: count + 1,
+                  }),
+                ],
+                { record_revision: 5 }
+              )
             )
-          )
-    );
-    update.mockRejectedValueOnce(new APIError(502, 'Bad Gateway'));
-    update.mockResolvedValueOnce(boardReceipt());
-    renderWithProviders(<AddToBoard artifactId={OTHER_CHART} />);
+      );
+      update.mockRejectedValueOnce(new APIError(502, 'Bad Gateway'));
+      update.mockResolvedValueOnce(boardReceipt());
+      renderWithProviders(<AddToBoard artifactId={OTHER_CHART} />);
 
-    await chooseBoardAndAdd();
-    expect(await screen.findByText(/The result could not be confirmed/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Add to board' }));
+      await chooseBoardAndAdd();
+      expect(await screen.findByText(/The result could not be confirmed/)).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Add to board' }));
 
-    expect(await screen.findByRole('link', { name: 'Open it' })).toHaveAttribute(
-      'href',
-      `/boards/${boardIds.board}`
-    );
-    expect(update).toHaveBeenCalledTimes(2);
-    const [first, retry] = update.mock.calls;
-    expect(retry[0]).toBe(boardIds.board);
-    expect(retry[2]).toBe(first[2]);
-    expect(retry[3]).toBe(`"board:${boardIds.board}:4"`);
-    expect(retry[1]).toEqual(first[1]);
-    expect(retry[1].items.filter((item) => item.artifact_id === OTHER_CHART)).toHaveLength(1);
-  });
+      expect(await screen.findByRole('link', { name: 'Open it' })).toHaveAttribute(
+        'href',
+        `/boards/${boardIds.board}`
+      );
+      expect(update).toHaveBeenCalledTimes(2);
+      const [first, retry] = update.mock.calls;
+      expect(retry[0]).toBe(boardIds.board);
+      expect(retry[2]).toBe(first[2]);
+      expect(retry[3]).toBe(`"board:${boardIds.board}:4"`);
+      expect(retry[1]).toEqual(first[1]);
+      expect(retry[1].items.filter((item) => item.artifact_id === OTHER_CHART)).toHaveLength(1);
+    }
+  );
 
   it('re-reads the board under a new key once a retry is refused', async () => {
     vi.mocked(boardsAPI.list).mockResolvedValue(boardPage([boardRead()]));

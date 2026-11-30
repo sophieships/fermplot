@@ -1,5 +1,5 @@
-import type { SourceFileInspection } from '@/lib/validation/source-files.schema';
 import { cn } from '@/lib/utils';
+import type { SourceFileInspection } from '@/lib/validation/source-files.schema';
 
 function rowLabel(
   row: number,

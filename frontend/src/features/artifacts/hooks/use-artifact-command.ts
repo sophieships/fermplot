@@ -1,9 +1,9 @@
 'use client';
 
+import { commandSignature } from '@/hooks/use-command-replay';
+import { type CommandRefusal, useReceiptCommand } from '@/hooks/use-receipt-command';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { isAPIError } from '@/lib/api/errors';
-import { commandSignature } from '@/hooks/use-command-replay';
-import { useReceiptCommand, type CommandRefusal } from '@/hooks/use-receipt-command';
 import type { ArtifactReceipt } from '@/lib/validation/artifacts.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { refusalMessage } from '../lib/artifact-refusals';
@@ -20,7 +20,10 @@ function refusal(failure: unknown): CommandRefusal | null {
 export function useArtifactCommand(artifactId: string | null) {
   const { scopeKey } = useCurrentUser();
   const { run, ...command } = useReceiptCommand<ArtifactReceipt>({
-    invalidate: [['artifacts', scopeKey], ...(artifactId ? [['artifact', scopeKey, artifactId]] : [])],
+    invalidate: [
+      ['artifacts', scopeKey],
+      ...(artifactId ? [['artifact', scopeKey, artifactId]] : []),
+    ],
     refusal,
   });
 
@@ -42,11 +45,7 @@ export function useArtifactCommand(artifactId: string | null) {
       run(commandSignature('addVersion', [id, etag, spec, preparation]), (key) =>
         artifactsAPI.addVersion(id, spec, preparation, key, etag)
       ),
-    refresh: (
-      id: string,
-      preparation: Parameters<typeof artifactsAPI.refresh>[1],
-      etag: string
-    ) =>
+    refresh: (id: string, preparation: Parameters<typeof artifactsAPI.refresh>[1], etag: string) =>
       run(commandSignature('refresh', [id, etag, preparation]), (key) =>
         artifactsAPI.refresh(id, preparation, key, etag)
       ),

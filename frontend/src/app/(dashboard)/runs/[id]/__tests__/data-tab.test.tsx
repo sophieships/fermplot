@@ -1,14 +1,14 @@
-import { createTestQueryClient } from '@/__tests__/query-client';
-import {
-  fixtureDescriptor,
-  FIXTURE_ACQUISITION_ID,
-  fixtureOrigin,
-  fixtureRunReadFields,
-} from '@/lib/validation/__tests__/series-fixtures';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createTestQueryClient } from '@/__tests__/query-client';
+import {
+  FIXTURE_ACQUISITION_ID,
+  fixtureDescriptor,
+  fixtureOrigin,
+  fixtureRunReadFields,
+} from '@/lib/validation/__tests__/series-fixtures';
 
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
@@ -76,25 +76,39 @@ vi.mock('@/features/runs/components/run-overlay-chart', () => ({
   ),
 }));
 
-vi.mock('@/lib/api/endpoints/runs', () => ({
-  runsAPI: { getData: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
-vi.mock('@/lib/api/endpoints/ingestions', () => ({
-  ingestionsAPI: { listForRun: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/ingestions')>);
-vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { get: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
+vi.mock(
+  '@/lib/api/endpoints/runs',
+  () =>
+    ({
+      runsAPI: { getData: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
+);
+vi.mock(
+  '@/lib/api/endpoints/ingestions',
+  () =>
+    ({
+      ingestionsAPI: { listForRun: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/ingestions')>
+);
+vi.mock(
+  '@/lib/api/endpoints/metrics',
+  () =>
+    ({ metricsAPI: { get: vi.fn() } }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/metrics')
+    >
+);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'principal:workspace', principal: null }),
 }));
 
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { navigation } from '@/__tests__/navigation-mock';
 import { DataTab } from '@/features/runs/components/data-tab';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
 import type { IngestionJobStatus } from '@/lib/validation/ingestion-status.schema';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { navigation } from '@/__tests__/navigation-mock';
 
 const RUN_ID = 'run-1';
 
@@ -1275,9 +1289,7 @@ describe('DataTab requested metric without a canonical unit (#1264)', () => {
     renderTab();
     const user = userEvent.setup();
 
-    await user.click(
-      await screen.findByRole('button', { name: 'Remove Optical Density (600nm)' })
-    );
+    await user.click(await screen.findByRole('button', { name: 'Remove Optical Density (600nm)' }));
 
     await waitFor(() =>
       expect(navigation.replace).toHaveBeenCalledWith(`/runs/${RUN_ID}?metrics=ph`)

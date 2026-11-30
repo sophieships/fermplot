@@ -33,10 +33,10 @@ import {
 } from '@/features/comparison/lib/compare-summary';
 import { decimalsForColumn } from '@/features/runs/lib/metric-columns';
 import { formatDuration } from '@/features/runs/lib/run-utils';
+import type { RunSummary } from '@/lib/api/endpoints/runs';
 import { formatColumnValue } from '@/lib/format-measurement';
 import { formatCount } from '@/lib/format-number';
 import { formatUnitSymbol } from '@/lib/units';
-import type { RunSummary } from '@/lib/api/endpoints/runs';
 import { AddColumnPopover } from './add-column-popover';
 import type { CohortRun } from './cohort-strip';
 

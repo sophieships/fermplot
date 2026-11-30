@@ -6,10 +6,10 @@ import { createTestQueryClient } from '@/__tests__/query-client';
 import { APIError } from '@/lib/api/errors';
 import { seriesListing } from '@/lib/validation/__tests__/source-file-fixtures';
 import {
+  answerProfileCommands,
   PREVIEW_DIGEST,
   PROFILE_ID,
   REVISION_ID,
-  answerProfileCommands,
 } from '@/lib/validation/__tests__/source-profile-fixtures';
 import { LayoutReview } from '../layout-review';
 

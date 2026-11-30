@@ -28,7 +28,11 @@ function row(
   zone: string | null = null
 ) {
   const id = `11111111-1111-4111-8111-${String(index).padStart(12, '0')}`;
-  return { file: { id, original_name: `f${index}.csv`, duplicate }, place, zone } satisfies BatchRow;
+  return {
+    file: { id, original_name: `f${index}.csv`, duplicate },
+    place,
+    zone,
+  } satisfies BatchRow;
 }
 
 describe('placeForRun', () => {

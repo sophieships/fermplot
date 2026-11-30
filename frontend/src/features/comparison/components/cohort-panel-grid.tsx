@@ -9,6 +9,7 @@ import {
   type YAxisScale,
 } from '@/components/charts/metric-panel-option';
 import type { UnitReconciliation } from '@/features/comparison/hooks/use-comparison-params';
+import { cohortPanelXAxisName } from '@/features/comparison/lib/compare-alignment';
 import {
   type CohortPanel,
   cohortCoordinateDomain,
@@ -16,7 +17,6 @@ import {
   cohortPanelFootnote,
   cohortUnitNote,
 } from '@/features/comparison/lib/compare-cohort';
-import { cohortPanelXAxisName } from '@/features/comparison/lib/compare-alignment';
 import {
   type HoverCardAnchor,
   MetricHoverCard,
@@ -159,9 +159,7 @@ export function CohortPanelGrid({
         highlightRunId === null
           ? []
           : panels.flatMap((panel) =>
-              panel.series
-                .filter((entry) => entry.runId !== highlightRunId)
-                .map(cohortSeriesKey)
+              panel.series.filter((entry) => entry.runId !== highlightRunId).map(cohortSeriesKey)
             )
       ),
     [panels, highlightRunId]

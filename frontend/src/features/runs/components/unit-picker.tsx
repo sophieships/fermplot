@@ -14,7 +14,9 @@ import { useUnitList } from '../hooks/use-unit-symbols';
 
 function unitLabel(unit: UnitSummary): string {
   const symbol = formatUnitSymbol(unit.symbol) ?? unit.symbol;
-  return unit.name.toLowerCase() === unit.symbol.toLowerCase() ? symbol : `${symbol} (${unit.name})`;
+  return unit.name.toLowerCase() === unit.symbol.toLowerCase()
+    ? symbol
+    : `${symbol} (${unit.name})`;
 }
 
 /**

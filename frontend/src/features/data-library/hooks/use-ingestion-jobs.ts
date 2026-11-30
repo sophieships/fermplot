@@ -50,8 +50,7 @@ export function useIngestionJobs({
       } catch (error) {
         if (!signal.aborted) {
           cadence.failures += 1;
-          cadence.paused =
-            isAccessRefusal(error) || cadence.failures >= MAX_FAILED_STATUS_READS;
+          cadence.paused = isAccessRefusal(error) || cadence.failures >= MAX_FAILED_STATUS_READS;
           cadence.delay = pollingFailureDelay(cadence.failures);
         }
         throw error;

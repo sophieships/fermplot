@@ -54,7 +54,9 @@ describe('route group layouts', () => {
       </RootLayout>
     );
 
-    expect(screen.getByTestId('auth-provider')).toContainElement(screen.getByTestId('session-boundary'));
+    expect(screen.getByTestId('auth-provider')).toContainElement(
+      screen.getByTestId('session-boundary')
+    );
     expect(screen.getByTestId('session-boundary')).toContainElement(screen.getByTestId('sidebar'));
     expect(screen.getByText('Runs content')).toBeInTheDocument();
   });

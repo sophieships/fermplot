@@ -1,11 +1,11 @@
-import {
-  fixtureRunReadFields,
-  fixtureDescriptor,
-  FIXTURE_ACQUISITION_ID,
-  fixtureOrigin,
-} from '@/lib/validation/__tests__/series-fixtures';
 // Golden run inputs for the chart tests, one per axis shape.
 import type { RunDataResponse, RunDataVariable } from '@/lib/api/endpoints/runs';
+import {
+  FIXTURE_ACQUISITION_ID,
+  fixtureDescriptor,
+  fixtureOrigin,
+  fixtureRunReadFields,
+} from '@/lib/validation/__tests__/series-fixtures';
 
 function ramp(count: number, start: number, step: number): RunDataVariable['values'] {
   return Array.from({ length: count }, (_, idx) => start + idx * step);
@@ -148,7 +148,7 @@ export const sixUnitRun: RunDataResponse = {
   variables: [
     ...fourUnitRun.variables.map((variable) => ({
       ...variable,
-    terminal_gap_reason: null,
+      terminal_gap_reason: null,
       times: hours(3),
       values: variable.variable_name === 'pH' ? [7, 6.9, 6.8] : variable.values.slice(0, 3),
       observation_origins: hours(3).map((_, index) => fixtureOrigin(index)),

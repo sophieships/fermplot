@@ -1,12 +1,12 @@
-import { ObservationOriginSchema, SeriesDescriptorSchema } from './series.schema';
 import { z } from 'zod';
 import {
-  commandReceiptSchema,
   CountSchema,
+  commandReceiptSchema,
   DatetimeSchema,
   QualitySchema,
   UuidSchema,
 } from './common.schema';
+import { ObservationOriginSchema, SeriesDescriptorSchema } from './series.schema';
 
 const MetadataSchema = z.record(z.string(), z.unknown());
 const ValueJsonSchema = z.union([MetadataSchema, z.array(z.unknown())]);

@@ -99,5 +99,7 @@ export function formatZonelessTimestamp(
 }
 
 export function localZoneName(at: Date = new Date()): string {
-  return ZONE_NAME_FORMAT.formatToParts(at).find((part) => part.type === 'timeZoneName')?.value ?? '';
+  return (
+    ZONE_NAME_FORMAT.formatToParts(at).find((part) => part.type === 'timeZoneName')?.value ?? ''
+  );
 }

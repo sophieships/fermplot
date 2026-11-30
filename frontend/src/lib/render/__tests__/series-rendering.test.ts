@@ -1,18 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { artifactFixture } from '@/__tests__/artifact-fixtures';
+import type { ProcessPhase, RunEventSummary } from '@/lib/api/endpoints/runs';
 import { UNSTYLED_CHART_THEME } from '@/lib/chart-theme';
 import {
   RENDERER_PROFILE,
-  SeriesPayloadSchema,
   type SeriesPayload,
+  SeriesPayloadSchema,
 } from '@/lib/validation/artifacts.schema';
-import type { ProcessPhase, RunEventSummary } from '@/lib/api/endpoints/runs';
 import type { RenderOptions } from '../artifact-rendering';
-import {
-  retainedPointTable,
-  seriesCharts,
-  seriesNotices,
-} from '../series-rendering';
+import { retainedPointTable, seriesCharts, seriesNotices } from '../series-rendering';
 
 const options: RenderOptions = {
   width: 1024,

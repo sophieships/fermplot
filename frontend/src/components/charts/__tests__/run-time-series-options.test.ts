@@ -1,16 +1,15 @@
+import { describe, expect, it } from 'vitest';
+import type { RunAssayResult, RunDataResponse } from '@/lib/api/endpoints/runs';
+import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
 import {
-  fixtureRunReadFields,
+  FIXTURE_ACQUISITION_ID,
   fixtureAssayReadFields,
   fixtureDescriptor,
-  FIXTURE_ACQUISITION_ID,
   fixtureOrigin,
+  fixtureRunReadFields,
 } from '@/lib/validation/__tests__/series-fixtures';
-import { describe, expect, it } from 'vitest';
-import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
-import type { RunAssayResult, RunDataResponse } from '@/lib/api/endpoints/runs';
-import type { SampleRead } from '@/lib/validation/samples.schema';
-import { defaultAxisAssignment } from './fixtures/axis-assignment';
 import type { AxisId } from '@/lib/validation/plot-layout.schema';
+import type { SampleRead } from '@/lib/validation/samples.schema';
 import type { YAxisScale } from '../metric-panel-option';
 import {
   buildRunAssayScatterSeries,
@@ -18,6 +17,7 @@ import {
   buildRunTimeSeriesSeries,
   runTimeSeriesLogOmissions,
 } from '../run-time-series-options';
+import { defaultAxisAssignment } from './fixtures/axis-assignment';
 import { TEST_CHART_THEME } from './fixtures/chart-theme';
 import { fourUnitRun } from './fixtures/synthetic-runs';
 

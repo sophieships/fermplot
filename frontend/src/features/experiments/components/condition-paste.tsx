@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import type { ConditionKind } from '@/lib/validation/experiment-design.schema';
-import { prepareConditions, type ConditionDraft } from '../lib/design-drafts';
+import { type ConditionDraft, prepareConditions } from '../lib/design-drafts';
 import { designTextareaClass } from '../lib/design-utils';
 
 export function ConditionPaste({

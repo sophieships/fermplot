@@ -1,4 +1,3 @@
-import { pngWithProvenance, type ScientificProvenance } from './chart-export-provenance';
 import { LineChart, ScatterChart } from 'echarts/charts';
 import {
   DataZoomComponent,
@@ -10,6 +9,7 @@ import {
 import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import { lightChartTheme } from '@/lib/chart-theme';
+import { pngWithProvenance, type ScientificProvenance } from './chart-export-provenance';
 import { buildMetricPanelOption, type MetricPanelInput } from './metric-panel-option';
 
 // Must stay a superset of what `metric-panel.tsx` installs, or the export drops a
@@ -62,7 +62,11 @@ export interface ExportMetricPanelInput {
 }
 
 /** Download one panel as a 900x420 light-themed PNG, rendered offscreen at full range. */
-export function exportMetricPanelChart({ chart, runName, provenance }: ExportMetricPanelInput): void {
+export function exportMetricPanelChart({
+  chart,
+  runName,
+  provenance,
+}: ExportMetricPanelInput): void {
   const theme = lightChartTheme();
   const container = document.createElement('div');
   const instance = echarts.init(container, undefined, {
@@ -79,7 +83,9 @@ export function exportMetricPanelChart({ chart, runName, provenance }: ExportMet
       dataZoom: [],
     });
     const png = instance.getDataURL({
-      type: 'png', pixelRatio: EXPORT_PIXEL_RATIO, backgroundColor: theme.card,
+      type: 'png',
+      pixelRatio: EXPORT_PIXEL_RATIO,
+      backgroundColor: theme.card,
     });
     triggerDownload(
       provenance ? pngWithProvenance(png, provenance) : png,

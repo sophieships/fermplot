@@ -1,7 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useState } from 'react';
 import { z } from 'zod';
 import { isAPIError } from '@/lib/api/errors';
 import { problemDetail } from '@/lib/api/problem';
@@ -37,10 +37,12 @@ export function useSessionRevocation(): { revoked: Revocation | null; settle: ()
       client.clear();
     }
     const queries = client.getQueryCache().subscribe((event) => {
-      if (event.type === 'updated' && event.action.type === 'error') inspect(event.query.state.error);
+      if (event.type === 'updated' && event.action.type === 'error')
+        inspect(event.query.state.error);
     });
     const mutations = client.getMutationCache().subscribe((event) => {
-      if (event.type === 'updated' && event.action.type === 'error') inspect(event.mutation.state.error);
+      if (event.type === 'updated' && event.action.type === 'error')
+        inspect(event.mutation.state.error);
     });
     return () => {
       queries();

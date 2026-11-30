@@ -1,10 +1,10 @@
-import {
-  fixtureDescriptor,
-  FIXTURE_ACQUISITION_ID,
-  fixtureOrigin,
-} from '@/lib/validation/__tests__/series-fixtures';
 import { renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import {
+  FIXTURE_ACQUISITION_ID,
+  fixtureDescriptor,
+  fixtureOrigin,
+} from '@/lib/validation/__tests__/series-fixtures';
 
 vi.mock('../hooks/use-cohort-metrics', () => ({
   useCohortMetrics: () => ({
@@ -136,7 +136,13 @@ interface Response {
   otherRunEvents: Record<string, RunEvents>;
 }
 
-let current: Response = { events: [], series: [], warnings: [], missingSeries: [], otherRunEvents: {} };
+let current: Response = {
+  events: [],
+  series: [],
+  warnings: [],
+  missingSeries: [],
+  otherRunEvents: {},
+};
 
 function panelsFor(response: Partial<Response>, runIds: string[] = [RUN_ID]) {
   current = {

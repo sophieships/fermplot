@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDebounce } from 'use-debounce';
-import { type RunsListParams, runsAPI, type RunListItem } from '@/lib/api/endpoints/runs';
+import { type RunListItem, type RunsListParams, runsAPI } from '@/lib/api/endpoints/runs';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
 
 export const RUN_LIBRARY_PAGE_SIZE = 50;

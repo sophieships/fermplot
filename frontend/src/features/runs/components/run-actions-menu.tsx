@@ -23,11 +23,11 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import type { RunDetail } from '@/lib/api/endpoints/runs';
 import { getApiErrorMessage } from '@/lib/error-utils';
+import { RunStatus } from '@/lib/run-status';
 import { useRunCommand } from '../hooks/use-run-command';
 import { ARCHIVE_DENIED, ORGANISM_DENIED, RENAME_DENIED } from '../lib/run-write';
 import { permitsWorkspaceWrite } from '../lib/workspace-role';
 import { RunOrganismDialog } from './run-organism-dialog';
-import { RunStatus } from '@/lib/run-status';
 
 interface RunActionsMenuProps {
   run: RunDetail;

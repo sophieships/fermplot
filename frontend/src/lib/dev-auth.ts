@@ -25,10 +25,7 @@ interface DevAuthEnvironment {
   authMode: string | undefined;
 }
 
-export function isDevPersonaSelectionEnabled({
-  nodeEnv,
-  authMode,
-}: DevAuthEnvironment): boolean {
+export function isDevPersonaSelectionEnabled({ nodeEnv, authMode }: DevAuthEnvironment): boolean {
   return nodeEnv === 'development' && authMode === 'disabled';
 }
 

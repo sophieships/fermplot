@@ -1,4 +1,5 @@
 import { formatMeasurement, NO_VALUE } from '@/lib/format-measurement';
+import type { ResponseFailureCode } from '@/lib/validation/experiment-responses.schema';
 import type {
   Freshness,
   FreshnessReason,
@@ -8,7 +9,6 @@ import type {
   ReasonCode,
   RetainedScalarResult,
 } from '@/lib/validation/prepared-study.schema';
-import type { ResponseFailureCode } from '@/lib/validation/experiment-responses.schema';
 import type { ExclusionReason } from '@/lib/validation/study-summary.schema';
 
 export const FRESHNESS_LABELS: Record<Freshness, string> = {
