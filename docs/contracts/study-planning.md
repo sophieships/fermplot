@@ -195,7 +195,7 @@ each action from exactly those states for every status in the golden OpenAPI sna
 
 ## Lifecycle times are the database clock (2026-11-07)
 
-Decided for issue #1874 under ADR-0010 rule 2. Each lifecycle move, including the start
+Decided for issue #1874 under ADR-0010. Each lifecycle move, including the start
 that binding and move-in make, is one `transition()` on `EXPERIMENT_STATUS`. So
 `started_at`, `completed_at` and `archived_at` are the database clock of the move's
 transaction, the clock its change and audit rows use, not the API process's clock. Each

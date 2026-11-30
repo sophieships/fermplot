@@ -374,7 +374,7 @@ rejections above this is not a parse-time refusal of the file: the reading is re
 and only its unit is wrong, so the file is ingested and the column waits for a
 technician to name the unit through the metric-mapping API.
 
-## Acquisition identity amendment (2026-09-05)
+## Acquisition identity
 
 A source channel records an acquisition before normalization. Distinct parser
 columns and distinct sources create distinct acquisitions by default, even when
@@ -396,10 +396,14 @@ An acquisition records its run, workspace, source kind, native coordinate frame,
 and optional explicitly supplied instrument, channel, and technical replicate
 labels. A segment records the immutable source interpretation and parser channel;
 new parser output also supplies the actual column and time-column positions.
+A segment always supplies one whole channel: the database refuses a segment whose
+`segment_metadata` kind is not `whole_channel` (`chk_acquisition_segments_metadata`).
 Backfill does not guess positions or labels. Absolute instants use `absolute_utc`;
 relative channels use `source_relative` with the originating source identity.
 Assay imports use `sample_collection`, which does not invent an assay timestamp.
-Manual assay entries each record their own `manual_entry` origin.
+Manual assay entries each record their own `manual_entry` origin: each manually entered
+result has its own assay acquisition, with no source and no segment
+(`create_manual_acquisition`, `services/acquisitions.py`).
 
 Raw, normalized, curated, and assay rows retain acquisition and segment identity.
 Source-cell origins retain source ID, parser row index, and parser column token.

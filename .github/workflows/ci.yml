@@ -147,6 +147,10 @@ jobs:
         if: steps.live.outputs.active == 'true'
         run: python3 scripts/test_changed.py --github --mode | tee -a "$GITHUB_OUTPUT"
 
+      - name: Plain-language documents
+        if: steps.mode.outputs.mode == 'full'
+        run: make ci-doc-style
+
   pr-gate:
     name: Pull-request gate (static, selected tests, core set)
     needs: detect-changes

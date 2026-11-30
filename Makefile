@@ -1,4 +1,4 @@
-.PHONY: test-contract-conformance ci-performance test-synth analysis-scoring intake-public-set proposer-score test-integration test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide layout-skeleton ci ci-serial ci-changed test-changed ci-fast ci-scale ci-fault-injection backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle format-backend format-frontend ci-backend-types types-baseline ci-backend-docs-validate ci-compose ci-conflict-markers ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune audit-contention-benchmark preview-cost-benchmark publish-images ci-retained-restore
+.PHONY: test-contract-conformance ci-performance test-synth analysis-scoring intake-public-set proposer-score test-integration test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide layout-skeleton ci ci-serial ci-changed test-changed ci-fast ci-scale ci-fault-injection backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle format-backend format-frontend ci-backend-types types-baseline ci-backend-docs-validate ci-compose ci-conflict-markers ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage audit-contention-benchmark preview-cost-benchmark publish-images ci-retained-restore
 
 help:
 	@echo "Local CI targets:"
@@ -32,6 +32,7 @@ help:
 	@echo "  make ci-frontend-build     Just the production build"
 	@echo "  make ci-browser-journey    Chromium journey on the JWT production build and compose test database"
 	@echo "  make ci-conflict-markers   Refuse committed merge-conflict markers"
+	@echo "  make ci-doc-style          Check plain-language documentation"
 	@echo "  make ci-docs               Build Sphinx docs"
 	@echo "  make ci-integration        Run Postgres-backed backend checks (needs the compose db on 5532;"
 	@echo "                             TEST_DATABASE_URL / TEST_MIGRATION_DATABASE_URL default to a checkout-owned database)"
@@ -327,25 +328,6 @@ coverage: test-db-check
 	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 RATE_LIMIT_DATA=2/minute uv run pytest --cov=app --cov-report= tests -m "not integration and not performance"
 	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run --reset -- uv run pytest $(INTEGRATION_PYTEST_ARGS) --cov=app --cov-append --cov-report=term-missing --cov-report=html tests -m "$(INTEGRATION_MARKERS)"
 	cd backend && UV_NO_SYNC=1 uv run python -m tests.scientific_regression.report verify
-
-# UV_NO_SYNC: a plain `uv run` re-syncs the default dev groups, undoing the lane's sync.
-test-db-check:
-	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database check
-
-test-db-create:
-	cd backend && uv run python -m app.db.test_database create
-
-test-db-reset:
-	cd backend && uv run python -m app.db.test_database reset
-
-test-db-migrate:
-	cd backend && uv run python -m app.db.test_database run -- uv run alembic upgrade head
-
-# PRUNE_ARGS='--all-test-databases --yes' sweeps every disposable test database
-# on the server, including bases other worktrees are still using.
-PRUNE_ARGS ?=
-test-db-prune:
-	cd backend && uv run python -m app.db.test_database prune $(PRUNE_ARGS)
 
 AUDIT_BENCHMARK_ARGS ?=
 audit-contention-benchmark: test-db-check

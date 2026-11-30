@@ -18,7 +18,7 @@ The actions a person can take in a workspace. Each role includes the actions abo
 - `scientist`: also corrects data, plans and analyzes studies, and publishes reports.
 - `admin`: also archives runs and studies, and reads the audit trail.
 
-Editing the shared catalog requires a separate [platform admin grant](docs/architecture.md#platform-writes-have-their-own-runner).
+Editing the shared catalog requires a separate [platform admin grant](docs/agents/write-path.md#platform-and-credential-writes).
 
 **Run**:
 One fermentation in one vessel. A run belongs to one workspace. It belongs to one study

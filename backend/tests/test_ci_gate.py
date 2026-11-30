@@ -34,6 +34,7 @@ def test_the_full_gate_runs_every_lane_main_validates_after_its_environment():
         "frontend-env",
         "ci-compose",
         "ci-conflict-markers",
+        "ci-doc-style",
         "ci-security",
         "ci-backend-docstyle",
         "ci-backend-docs-validate",
