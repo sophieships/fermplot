@@ -136,8 +136,10 @@ refuses flags that disagree with the counts.
 `decimate_series` is the one production reduction for run data, comparison and the run
 list sparkline.
 
-[`fixtures/run-data-bounded-selection.json`](fixtures/run-data-bounded-selection.json)
-holds the inputs and expected point IDs of these rules.
+The [bounded-selection fixture](fixtures/run-data-bounded-selection.json) defines the
+input rows in insertion order and the expected point IDs. Conformance tests read both
+directly from that fixture. Storage refuses infinite values, so tests cover them only
+at the algorithm boundary.
 
 ## Cadence and gaps
 
@@ -282,10 +284,11 @@ and the recorded `metric_version`.
 - A generated row ID is never the only identity of an observation.
 - Equal times in two acquisitions stay in two series. Reduction, cadence, gaps and
   quality exclusions use the whole series identity.
-- A channel row always names its acquisition and metric. Thus run data and comparison
-  report no `acquisition_unresolved` or `metric_identity_unresolved` exclusion.
-- For the same reason they report no `metadata_incomplete`, `legacy_metric_identity` or
-  `missing_relative_time` warning.
+- A channel row always names its acquisition and metric. Time-series channel exclusions
+  in run data and comparison have neither `acquisition_unresolved` nor
+  `metric_identity_unresolved` as a reason.
+- The time-series readers report no `metadata_incomplete`, `legacy_metric_identity` or
+  `missing_relative_time` warning, for the same reason.
 - A point whose unit evidence does not admit it counts in `eligibility_exclusions`. The
   reader withholds it before the quality selection and the reduction.
 - Eligibility uses the unit evidence that the generation recorded
@@ -315,6 +318,8 @@ run in the same snapshot as the readings (`backend/app/services/run_companions.p
   it in `assay_projection_count`.
 - The eligibility check comes before the quality selection. Each has its own field:
   `assay_eligibility_exclusions` and `assay_quality_exclusions`.
+- An independent legacy assay without an acquisition counts under
+  `acquisition_unresolved` in `assay_eligibility_exclusions`.
 - A censored result such as "less than 0.1 g/L" is ineligible as `result_censored`
   (`metric-identity.md`). Another unit or acquisition reason takes precedence.
 - The response returns a censored result on `assay_censored_results`, with its
@@ -378,7 +383,8 @@ metric pair with no discovered series gets one entry with a null descriptor.
   to preserve precision.
 - A sparkline has at most 40 points and uses the reduction above.
 - The quality counts are the stored points of the run by quality after the point
-  overrides.
+  overrides. The database counts stored qualities. The reader fetches and recounts
+  channels for the run IDs and metric codes with applied quality overrides.
 - The `flagged` filter keeps a run with a channel point that is `suspect` or `bad` after
   the overrides (`backend/app/services/flagged_channel_points.py`).
 - A run has a curated generation when it holds a channel row or an assay result
@@ -595,8 +601,8 @@ A comparison request can name the revisions and the catalog that the client expe
   `metric_versions` lists the metric codes and versions of the channel rows.
 - Each `timeseries.csv` row is one stored point, eligible or not, with its ineligibility
   reason from the evidence and reviews of its channel.
-- An unavailable point keeps its row, its quality and a NaN value. An ineligible point
-  has a blank value.
+- An eligible unavailable point keeps its row, its quality and a `nan` value. An
+  ineligible point has a blank value, also when the point is unavailable.
 - The rows follow the metric code, the acquisition, the time, the data source, the
   source row and the column.
 - `timeseries.csv` holds no `acquisition_unresolved` or `metric_identity_unresolved` row.
