@@ -61,8 +61,8 @@ and 415.6 MiB for the whole database.
   quality diagnostics, and raw rows plus sources are needed to reprocess. Cross-run
   comparison of old runs is a core behaviour, so age is not a reason to move data.
   #934 records the owner answer to keep current retention. Obsolete ingestion
-  generations keep their existing lifecycle from the "Stable assay generations
-  amendment (2026-09-05)" of `docs/contracts/ingestion-worker.md`: a successful
+  generations keep their existing lifecycle from "Replay and visibility" in
+  `docs/contracts/ingestion-worker.md`: a successful
   canonical replacement deletes the former generation's raw, normalized and curated
   measurement rows, assay results and import associations, and marks its job records
   superseded without deleting them.

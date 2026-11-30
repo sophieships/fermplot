@@ -143,8 +143,8 @@ fails the job under the rule's code, naming the row, column and cell text
 - Each other column belongs to the nearest time column on its left. A column holding
   any non-blank cell with no time column on its left is `csv_column_before_time`; an
   entirely blank column is ignored.
-- A value cell reads under the numeric cell rule (`ingestion-worker.md`, #1344). A
-  missing cell carries no reading; a cell that is not a number is
+- A value cell reads under the numeric cell rule (`ingestion-worker.md`,
+  "Numeric cells"). A missing cell carries no reading; a cell that is not a number is
   `value_not_numeric`, and a non-finite one `non_finite_value`.
 - A `Time (h)` cell is a plain decimal number of hours. A cell that is not one,
   including `HH:MM:SS` and a units row's `h`, is `time_not_numeric`. A `Timestamp`
