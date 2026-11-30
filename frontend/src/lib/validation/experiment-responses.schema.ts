@@ -126,7 +126,7 @@ const RateParametersSchema = z
     input_basis: SpecOutputSchema,
   })
   .strict();
-export const RateApprovalSchema = z.object({
+const RateApprovalSchema = z.object({
   fit: RateFitSchema,
   input_basis: SpecOutputSchema,
   output_unit_id: UuidSchema,

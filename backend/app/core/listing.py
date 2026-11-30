@@ -96,16 +96,17 @@ Offset = Annotated[int, Query(ge=0, le=MAX_OFFSET)]
 Page = Annotated[int, Query(ge=1, le=MAX_OFFSET // 100)]
 
 
-class OffsetPage(BaseModel):
-    """The complete count and the window every offset list response carries.
+_PAGING_FIELDS = ("total", "limit", "offset")
 
-    A subclass that names a field in ``paging_after`` places ``total``, ``limit`` and
-    ``offset`` right after it, so the envelope keeps the key order clients already read.
+
+class OffsetPaging(BaseModel):
+    """Key order for an offset list response that declares ``total``, ``limit`` and ``offset``.
+
+    A subclass that names a field in ``paging_after`` places the paging fields right after
+    it, so the envelope keeps the key order clients already read. Frozen pages derive from
+    this base directly: redeclaring the writable fields of ``OffsetPage`` in a frozen model
+    would narrow them to read-only.
     """
-
-    total: int
-    limit: int
-    offset: int
 
     paging_after: ClassVar[str | None] = None
 
@@ -118,7 +119,7 @@ class OffsetPage(BaseModel):
         fields = cls.__pydantic_fields__
         if cls.paging_after not in fields:
             raise TypeError(f"{cls.__name__}.paging_after names no field: {cls.paging_after}")
-        paging = {name: fields[name] for name in OffsetPage.__pydantic_fields__}
+        paging = {name: fields[name] for name in _PAGING_FIELDS}
         ordered = {}
         for name, field in fields.items():
             if name in paging:
@@ -129,3 +130,11 @@ class OffsetPage(BaseModel):
         cls.__pydantic_fields__ = ordered
         if cls.__pydantic_complete__:
             cls.model_rebuild(force=True)
+
+
+class OffsetPage(OffsetPaging):
+    """The complete count and the window every offset list response carries."""
+
+    total: int
+    limit: int
+    offset: int

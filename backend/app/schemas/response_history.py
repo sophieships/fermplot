@@ -6,7 +6,7 @@ from uuid import UUID
 
 from pydantic import Field, JsonValue
 
-from app.core.listing import OffsetPage
+from app.core.listing import OffsetPaging
 from app.schemas.common import ClosedStrict, Digest, Revision
 from app.schemas.prepared_study import FreshnessReason
 from app.schemas.rate_interval import RateInterval
@@ -93,7 +93,7 @@ class ResponseHistoryEntry(ClosedStrict):
     metadata: ResponseHistoryMetadata
 
 
-class ResponseHistoryPage(OffsetPage, ClosedStrict):
+class ResponseHistoryPage(OffsetPaging, ClosedStrict):
     """A bounded page of complete immutable scalar evidence for one response and run."""
 
     paging_after = "entries"
