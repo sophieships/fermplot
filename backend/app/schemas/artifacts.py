@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
+from app.core.payload_limits import ArtifactKindName
 from app.core.quality import MeasurementQuality
 from app.schemas._series_coordinates import validate_series_coordinates
 from app.schemas.common import (
@@ -32,7 +33,6 @@ from app.schemas.series import (
     SeriesRepresentation,
 )
 
-ArtifactKindName = Literal["timeseries:v1", "response_table:v1", "kpi:v1", "markdown:v1"]
 ArtifactState = Literal["active", "archived"]
 DataState = Literal["fresh", "stale", "unavailable"]
 DefinitionState = Literal["current", "older_version"]

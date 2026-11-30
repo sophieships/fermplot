@@ -10,7 +10,7 @@
   "frontend.response_schema_suppressions": 116,
   "frontend.set_state_in_effect_suppressions": 27,
   "repo.over_cap_files": 124,
-  "backend.type_errors": 152.0,
+  "backend.type_errors": 125.0,
   "frontend.cross_feature_imports": 165
  },
  "detail": {},

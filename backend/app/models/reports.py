@@ -2,7 +2,7 @@
 
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import (
     BigInteger,
@@ -139,7 +139,7 @@ class ReportPublication(Base):
     board_revision: Mapped[int] = mapped_column(BigInteger, nullable=False)
     edition_number: Mapped[int] = mapped_column(Integer, nullable=False)
     title: Mapped[str] = mapped_column(String(200), nullable=False)
-    mode: Mapped[str] = mapped_column(String(10), nullable=False)
+    mode: Mapped[Literal["document"]] = mapped_column(String(10), nullable=False)
     item_count: Mapped[int] = mapped_column(Integer, nullable=False)
     chart_panel_count: Mapped[int] = mapped_column(Integer, nullable=False)
     retained_point_count: Mapped[int] = mapped_column(BigInteger, nullable=False)

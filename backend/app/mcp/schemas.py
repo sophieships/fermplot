@@ -15,10 +15,11 @@ from pydantic import Field, model_validator
 
 from app.core.experiment_status import ExperimentStatus
 from app.core.listing import MAX_OFFSET
+from app.core.payload_limits import ArtifactKindName
 from app.core.run_status import RunStatusValue
 from app.core.study_limits import PLANNING_LIMITS
 from app.kernel.wire import IDEMPOTENCY_KEY_PATTERN
-from app.schemas.artifacts import ARTIFACT_PAGE_MAX, ArtifactKindName, DataState
+from app.schemas.artifacts import ARTIFACT_PAGE_MAX, DataState
 from app.schemas.common import Closed
 
 DISCOVERY_PAGE_MAX = 100
