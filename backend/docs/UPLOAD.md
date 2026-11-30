@@ -112,7 +112,8 @@ lists the keys a staged file holds that an upload with that reader must name in
 Cedex Bio HT export, each distinct test code with the unit of its first row; for a Vi-CELL
 XR or NucleoView report, each result line with the unit the reader states for it, or `null`.
 It is a technician read of the active workspace with no write; a staged file the caller
-cannot see is the generic `404`. A file not in the reader's format is `422` with the
+cannot see is the generic `404`, and a file over the preview's byte bound is
+`413 preview_bound_exceeded`. A file not in the reader's format is `422` with the
 reader's refusal and the row it names: `bio_ht_title_invalid`, `bio_ht_version_unsupported`
 or `bio_ht_field_count`, `report_format_unknown` or `report_line_invalid`, or
 `csv_parse_invalid` for text that is not UTF-8 or holds NUL.

@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from app.db.database import engine
+from app.services import source_file_preview
 from tests.unit_resolution_support import (
     adopt_default_units,
     create_run,
@@ -111,6 +112,24 @@ def _job(client, headers, job_id: str) -> dict:
     response = client.get(f"/api/ingestions/{job_id}", headers=headers)
     assert response.status_code == 200, response.text
     return response.json()
+
+
+def test_a_file_over_the_preview_byte_bound_is_refused_before_it_is_read(
+    staging, client, monkeypatch
+):
+    staged_id = _staged(client, staging, CEDEX)
+    size = len((ANALYSERS / CEDEX).read_bytes())
+    monkeypatch.setitem(source_file_preview.PREVIEW_BYTES, "delimited", size - 1)
+
+    response = _keys(client, staging, staged_id, "cedex_bio_ht")
+
+    detail = response.json()["detail"]
+    assert (response.status_code, detail["code"], detail["bound"], detail["found"]) == (
+        413,
+        "preview_bound_exceeded",
+        "bytes",
+        size,
+    )
 
 
 @pytest.mark.parametrize("reader", sorted(READ))

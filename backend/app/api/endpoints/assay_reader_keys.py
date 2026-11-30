@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.api import upload_options
 from app.api.command_routes import no_store_route
 from app.api.endpoints import upload as upload_endpoint
+from app.api.endpoints.source_file_preview import PAST_BOUND
 from app.api.refusals import INTEGER, TEXT, coded_refusal, refusal_responses, validation_responses
 from app.core.authorization import active_workspace, require_workspace_technician
 from app.core.cedex_bio_ht import (
@@ -26,6 +27,7 @@ from app.db.database import get_db
 from app.kernel.refusals import NotVisible
 from app.schemas.assay_reader_keys import AssayReaderKeyRead, AssayReaderKeys, AssayReaderName
 from app.schemas.auth import Principal
+from app.services.source_file_preview import admit_size
 from app.services.staged_source_files import visible_staged_file
 
 router = APIRouter(route_class=no_store_route("invalid_source_file_request"))
@@ -69,6 +71,7 @@ FORMAT_REFUSALS = (
             "No staged source file in the active workspace has this id",
             coded_refusal("not_found"),
         ),
+        **refusal_responses(413, "The file is over the preview's byte bound", PAST_BOUND),
         **validation_responses(coded_refusal("invalid_source_file_request"), *FORMAT_REFUSALS),
     },
     dependencies=[Depends(require_workspace_technician)],
@@ -85,10 +88,11 @@ def list_assay_reader_keys(
 
     A Cedex Bio HT export lists its distinct test codes with the unit of each code's
     first row; a Vi-CELL XR or NucleoView report lists its result lines with the unit
-    the reader states for each. A file not in the reader's format is a 422 with the
-    reader's refusal.
+    the reader states for each. A file over the preview's byte bound is a 413, and a file
+    not in the reader's format is a 422 with the reader's refusal.
     """
     row = visible_staged_file(db, active_workspace(actor).id, source_file_id)
+    admit_size(row, "delimited")
     try:
         data = (upload_endpoint.UPLOAD_STORAGE_DIR / row.file_path).read_bytes()
     except FileNotFoundError as exc:

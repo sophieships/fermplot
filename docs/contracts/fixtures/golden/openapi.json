@@ -62407,7 +62407,7 @@
     },
     "/api/source-files/{source_file_id}/assay-reader-keys": {
       "get": {
-        "description": "List each key the staged file holds that an upload with ``reader`` must map.\n\nA Cedex Bio HT export lists its distinct test codes with the unit of each code's\nfirst row; a Vi-CELL XR or NucleoView report lists its result lines with the unit\nthe reader states for each. A file not in the reader's format is a 422 with the\nreader's refusal.",
+        "description": "List each key the staged file holds that an upload with ``reader`` must map.\n\nA Cedex Bio HT export lists its distinct test codes with the unit of each code's\nfirst row; a Vi-CELL XR or NucleoView report lists its result lines with the unit\nthe reader states for each. A file over the preview's byte bound is a 413, and a file\nnot in the reader's format is a 422 with the reader's refusal.",
         "operationId": "list_source_file_assay_reader_keys",
         "parameters": [
           {
@@ -62566,6 +62566,57 @@
               }
             },
             "description": "The request names no workspace, or conflicts with its state"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "bound": {
+                              "enum": [
+                                "bytes",
+                                "records"
+                              ],
+                              "type": "string"
+                            },
+                            "code": {
+                              "const": "preview_bound_exceeded",
+                              "type": "string"
+                            },
+                            "found": {
+                              "type": "integer"
+                            },
+                            "limit": {
+                              "type": "integer"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "bound",
+                            "limit",
+                            "found"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The file is over the preview's byte bound"
           },
           "422": {
             "content": {
