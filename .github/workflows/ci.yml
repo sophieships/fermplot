@@ -147,6 +147,10 @@ jobs:
         if: steps.live.outputs.active == 'true'
         run: python3 scripts/test_changed.py --github --mode | tee -a "$GITHUB_OUTPUT"
 
+      - name: Plain-language documents
+        if: steps.mode.outputs.mode == 'full'
+        run: make ci-doc-style
+
   pr-gate:
     name: Pull-request gate (static, selected tests, core set)
     needs: detect-changes
@@ -291,10 +295,6 @@ jobs:
       - name: Committed merge-conflict markers
         working-directory: .
         run: scripts/check-conflict-markers.sh
-
-      - name: Plain-language documents
-        working-directory: .
-        run: make ci-doc-style
 
       # --- Sphinx documentation (main only) -----------------------------------------
       - name: Install Graphviz (hosted runners only; preinstalled on self-hosted)
