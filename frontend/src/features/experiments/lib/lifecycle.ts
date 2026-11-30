@@ -1,6 +1,6 @@
-import type { Experiment } from '@/lib/validation/experiments.schema';
-import type { TransitionAction } from '@/lib/validation/experiment-actions.schema';
 import type { PlanningOperation } from '@/lib/validation/capabilities.schema';
+import type { TransitionAction } from '@/lib/validation/experiment-actions.schema';
+import type { Experiment } from '@/lib/validation/experiments.schema';
 
 export const transitionLabels: Record<TransitionAction, string> = {
   start: 'Start experiment',

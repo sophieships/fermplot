@@ -1,10 +1,10 @@
 'use client';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import type { RunDataUnresolvedUnit, RunDataWarning } from '@/lib/api/endpoints/runs';
 import type { AssayExclusionReason, AssayOverlayExclusion } from '@/lib/assay-overlay';
 import { formatCount } from '@/lib/format-number';
 import { formatUnitSymbol } from '@/lib/units';
-import type { RunDataUnresolvedUnit, RunDataWarning } from '@/lib/api/endpoints/runs';
 
 interface UnitResolutionNoticeProps {
   warnings: readonly RunDataWarning[];

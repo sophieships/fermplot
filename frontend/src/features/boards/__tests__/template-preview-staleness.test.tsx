@@ -1,7 +1,8 @@
-import { runListItemFixture, runAcquisitionPageFixture } from '@/__tests__/fixtures/run';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { runAcquisitionPageFixture, runListItemFixture } from '@/__tests__/fixtures/run';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { templatesAPI } from '@/lib/api/endpoints/boards';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
@@ -14,7 +15,6 @@ import {
   runComparisonTemplate,
   templatePreview,
 } from './board-test-fixtures';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 vi.mock(
   '@/lib/api/endpoints/boards',

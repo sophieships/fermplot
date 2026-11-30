@@ -1,9 +1,10 @@
+import { describe, expect, it } from 'vitest';
 import {
   comparisonRequestFixture,
   comparisonResponseFixture,
   runListItemFixture,
 } from '@/__tests__/fixtures/run';
-import { describe, expect, it } from 'vitest';
+import type { RunComparisonResponse, RunComparisonSeries } from '@/lib/api/endpoints/runs';
 import {
   FIXTURE_ACQUISITION_ID,
   type FixtureReading,
@@ -11,7 +12,6 @@ import {
   fixtureOrigin,
   fixtureSeriesColumns,
 } from '@/lib/validation/__tests__/series-fixtures';
-import type { RunComparisonResponse, RunComparisonSeries } from '@/lib/api/endpoints/runs';
 import {
   type CohortPanel,
   cohortPanelFootnote,

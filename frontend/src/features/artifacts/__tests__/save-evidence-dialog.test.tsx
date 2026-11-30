@@ -1,17 +1,18 @@
-import { runAcquisitionPageFixture } from '@/__tests__/fixtures/run';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { artifactFixture, comparisonFromSeriesFixture } from '@/__tests__/artifact-fixtures';
+import { runAcquisitionPageFixture } from '@/__tests__/fixtures/run';
 import {
   COMPARE_ALIGNMENTS,
   type CompareAlignment,
 } from '@/features/comparison/lib/compare-alignment';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
-import { APIError } from '@/lib/api/errors';
 import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
 import { runsAPI } from '@/lib/api/endpoints/runs';
+import { APIError } from '@/lib/api/errors';
 import { SeriesPayloadSchema } from '@/lib/validation/artifacts.schema';
 import { SaveEvidenceDialog } from '../components/save-evidence-dialog';
 import { compareEvidenceDraft } from '../lib/save-evidence';
@@ -22,7 +23,6 @@ import {
   requestRead,
   saveInBackground,
 } from './artifact-test-fixtures';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 vi.mock(
   '@/lib/api/endpoints/artifacts',

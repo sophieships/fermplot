@@ -1,9 +1,9 @@
+import { describe, expect, it } from 'vitest';
 import {
   comparisonRequestFixture,
   comparisonResponseFixture,
   runListItemFixture,
 } from '@/__tests__/fixtures/run';
-import { describe, expect, it } from 'vitest';
 import type { RunComparisonResponse, RunComparisonWarning } from '@/lib/api/endpoints/runs';
 import { groupComparisonWarnings, withRunNames } from '../lib/comparison-warnings';
 

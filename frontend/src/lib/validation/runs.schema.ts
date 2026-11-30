@@ -1,8 +1,8 @@
-import { SeriesRepresentationSchema } from './series.schema';
 import { z } from 'zod';
 import { RunStatus } from '@/lib/run-status';
-import { DatetimeSchema, DataRevisionSchema, QualitySchema, UuidSchema } from './common.schema';
+import { DataRevisionSchema, DatetimeSchema, QualitySchema, UuidSchema } from './common.schema';
 import { OrganismCodeSchema } from './organisms.schema';
+import { SeriesRepresentationSchema } from './series.schema';
 
 export const MAX_COMPARISON_RUNS = 12;
 export const RunStatusSchema = z.nativeEnum(RunStatus);

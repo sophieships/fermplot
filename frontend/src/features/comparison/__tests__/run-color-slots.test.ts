@@ -1,17 +1,17 @@
+import { describe, expect, it } from 'vitest';
 import {
   comparisonRequestFixture,
   comparisonResponseFixture,
   runListItemFixture,
 } from '@/__tests__/fixtures/run';
-import {
-  fixtureDescriptor,
-  FIXTURE_ACQUISITION_ID,
-  fixtureOrigin,
-} from '@/lib/validation/__tests__/series-fixtures';
-import { describe, expect, it } from 'vitest';
 import { TEST_CHART_THEME } from '@/components/charts/__tests__/fixtures/chart-theme';
 import { buildMetricPanelOption, PANEL_WIDTH } from '@/components/charts/metric-panel-option';
 import type { RunComparisonSeries } from '@/lib/api/endpoints/runs';
+import {
+  FIXTURE_ACQUISITION_ID,
+  fixtureDescriptor,
+  fixtureOrigin,
+} from '@/lib/validation/__tests__/series-fixtures';
 import { cohortPanels } from '../lib/compare-cohort';
 import {
   assignRunColorSlots,

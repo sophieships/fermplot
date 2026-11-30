@@ -1,15 +1,15 @@
-import { emptyRunFacets, runListItemFixture } from '@/__tests__/fixtures/run';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { emptyRunFacets, runListItemFixture } from '@/__tests__/fixtures/run';
+import { navigation } from '@/__tests__/navigation-mock';
 import { preloadRunsTable } from '@/__tests__/runs-table-preload';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import RunsView from '../runs-view';
 import { renderWithProviders } from './test-utils';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { navigation } from '@/__tests__/navigation-mock';
 
 vi.mock(
   '@/lib/api/endpoints/runs',
@@ -179,53 +179,56 @@ describe('RunsView with a sort in the URL', () => {
     ['Duration', 'sort=duration_hours&order=desc', 'duration_hours', 'asc', ''],
     ['Started', 'sort=duration_hours&order=asc', 'start_time', 'asc', 'Duration'],
     ['Started', 'sort=start_time&order=asc', 'start_time', 'desc', ''],
-  ] as const)('clicking %s from "%s" sorts the server by %s %s alone and keeps the returned row order', async (label, query, field, order, previous) => {
-    navigation.search = query;
-    const user = userEvent.setup();
-    vi.mocked(runsAPI.list).mockResolvedValue({
-      runs: [
-        runListItemFixture({
-          id: 'first',
-          name: 'Server Z',
-          status: 'completed',
-          created_at: '2026-01-01T00:00:00Z',
-        }),
-        runListItemFixture({
-          id: 'second',
-          name: 'Server A',
-          status: 'completed',
-          created_at: '2026-01-02T00:00:00Z',
-        }),
-      ],
-      total: 2,
-      limit: 50,
-      offset: 0,
-    });
-    renderWithProviders(<RunsView />);
-    await screen.findByRole('link', { name: 'Server Z' });
+  ] as const)(
+    'clicking %s from "%s" sorts the server by %s %s alone and keeps the returned row order',
+    async (label, query, field, order, previous) => {
+      navigation.search = query;
+      const user = userEvent.setup();
+      vi.mocked(runsAPI.list).mockResolvedValue({
+        runs: [
+          runListItemFixture({
+            id: 'first',
+            name: 'Server Z',
+            status: 'completed',
+            created_at: '2026-01-01T00:00:00Z',
+          }),
+          runListItemFixture({
+            id: 'second',
+            name: 'Server A',
+            status: 'completed',
+            created_at: '2026-01-02T00:00:00Z',
+          }),
+        ],
+        total: 2,
+        limit: 50,
+        offset: 0,
+      });
+      renderWithProviders(<RunsView />);
+      await screen.findByRole('link', { name: 'Server Z' });
 
-    await user.click(screen.getByRole('button', { name: label }));
+      await user.click(screen.getByRole('button', { name: label }));
 
-    await waitFor(() =>
-      expect(runsAPI.list).toHaveBeenLastCalledWith(
-        expect.objectContaining({ sort: field, order }),
-        expect.anything()
-      )
-    );
-    expect(screen.getByRole('columnheader', { name: new RegExp(label) })).toHaveAttribute(
-      'aria-sort',
-      order === 'asc' ? 'ascending' : 'descending'
-    );
-    if (previous) {
-      expect(screen.getByRole('columnheader', { name: new RegExp(previous) })).toHaveAttribute(
-        'aria-sort',
-        'none'
+      await waitFor(() =>
+        expect(runsAPI.list).toHaveBeenLastCalledWith(
+          expect.objectContaining({ sort: field, order }),
+          expect.anything()
+        )
       );
+      expect(screen.getByRole('columnheader', { name: new RegExp(label) })).toHaveAttribute(
+        'aria-sort',
+        order === 'asc' ? 'ascending' : 'descending'
+      );
+      if (previous) {
+        expect(screen.getByRole('columnheader', { name: new RegExp(previous) })).toHaveAttribute(
+          'aria-sort',
+          'none'
+        );
+      }
+      expect(
+        screen.getAllByRole('link', { name: /^Server/ }).map((link) => link.textContent)
+      ).toEqual(['Server Z', 'Server A']);
     }
-    expect(
-      screen.getAllByRole('link', { name: /^Server/ }).map((link) => link.textContent)
-    ).toEqual(['Server Z', 'Server A']);
-  });
+  );
 
   it('clears the URL when a click returns to the default sort', async () => {
     navigation.search = 'sort=start_time&order=asc';

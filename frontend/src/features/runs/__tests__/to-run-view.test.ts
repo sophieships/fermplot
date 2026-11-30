@@ -1,8 +1,8 @@
-import { fixtureRunSummaryFields } from '@/lib/validation/__tests__/series-fixtures';
 import { describe, expect, it } from 'vitest';
 import type { RunSummary } from '@/lib/api/endpoints/runs';
-import { toRunView } from '../runs-view';
 import { RunStatus } from '@/lib/run-status';
+import { fixtureRunSummaryFields } from '@/lib/validation/__tests__/series-fixtures';
+import { toRunView } from '../runs-view';
 
 const BASE_SUMMARY: RunSummary = {
   ...fixtureRunSummaryFields,

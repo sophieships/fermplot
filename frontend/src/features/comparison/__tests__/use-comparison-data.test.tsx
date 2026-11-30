@@ -1,18 +1,18 @@
-import {
-  runListItemFixture,
-  runDetailFixture,
-  comparisonRequestFixture,
-  comparisonResponseFixture,
-} from '@/__tests__/fixtures/run';
-import {
-  fixtureDescriptor,
-  FIXTURE_ACQUISITION_ID,
-  fixtureOrigin,
-} from '@/lib/validation/__tests__/series-fixtures';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { useState } from 'react';
-import type { CompareAlignment } from '../lib/compare-alignment';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  comparisonRequestFixture,
+  comparisonResponseFixture,
+  runDetailFixture,
+  runListItemFixture,
+} from '@/__tests__/fixtures/run';
+import {
+  FIXTURE_ACQUISITION_ID,
+  fixtureDescriptor,
+  fixtureOrigin,
+} from '@/lib/validation/__tests__/series-fixtures';
+import type { CompareAlignment } from '../lib/compare-alignment';
 
 vi.mock(
   '@/lib/api/endpoints/runs',
@@ -31,14 +31,14 @@ vi.mock('@/lib/error-utils', async (importOriginal) => ({
   logError: vi.fn(),
 }));
 
-import { runsAPI, type RunComparisonResponse, type RunsListParams } from '@/lib/api/endpoints/runs';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { type RunComparisonResponse, type RunsListParams, runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
 import { CLOCK_ALIGNMENT_FALLBACK_NOTICE, useComparisonData } from '../hooks/use-comparison-data';
 import {
   clockSpanFallbackNotice,
   shouldFallbackToRelativeAlignment,
 } from '../lib/comparison-chart-options';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const RUN_A = 'run-a';
 const RUN_B = 'run-b';

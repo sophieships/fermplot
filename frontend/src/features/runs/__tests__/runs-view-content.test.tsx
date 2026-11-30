@@ -1,17 +1,17 @@
-import { emptyRunFacets, runListItemFixture } from '@/__tests__/fixtures/run';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { runsAPI, type RunListResponse } from '@/lib/api/endpoints/runs';
-import { APIError } from '@/lib/api/errors';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { emptyRunFacets, runListItemFixture } from '@/__tests__/fixtures/run';
+import { navigation } from '@/__tests__/navigation-mock';
 import { preloadRunsTable } from '@/__tests__/runs-table-preload';
+import { toast } from '@/__tests__/toast-mock';
+import { type RunListResponse, runsAPI } from '@/lib/api/endpoints/runs';
+import { APIError } from '@/lib/api/errors';
+import { RunStatus } from '@/lib/run-status';
 import { groupByExperiment } from '../lib/grouping';
 import RunsView from '../runs-view';
-import { RunStatus } from '@/lib/run-status';
 import { generateTestRuns, renderWithProviders } from './test-utils';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { navigation } from '@/__tests__/navigation-mock';
-import { toast } from '@/__tests__/toast-mock';
 
 const authMocks = vi.hoisted(() => ({
   role: 'admin' as string | undefined,

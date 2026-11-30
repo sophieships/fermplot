@@ -1,14 +1,14 @@
-import {
-  fixtureDescriptor,
-  FIXTURE_ACQUISITION_ID,
-  fixtureOrigin,
-  fixtureRunReadFields,
-} from '@/lib/validation/__tests__/series-fixtures';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import type { PlotLayout } from '@/lib/validation/plot-layout.schema';
 import type { RunDataResponse, RunDataVariable } from '@/lib/api/endpoints/runs';
+import {
+  FIXTURE_ACQUISITION_ID,
+  fixtureDescriptor,
+  fixtureOrigin,
+  fixtureRunReadFields,
+} from '@/lib/validation/__tests__/series-fixtures';
+import type { PlotLayout } from '@/lib/validation/plot-layout.schema';
 
 // The real chart mounts ECharts on a canvas happy-dom cannot paint.
 vi.mock('@/components/charts/run-time-series-chart', () => ({

@@ -12,13 +12,13 @@ import {
 } from '@/components/ui/dialog';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import { isAccessRefusal } from '@/lib/api/errors';
+import { formatFieldValue } from '@/lib/format-field';
+import { formatTimestamp } from '@/lib/format-timestamp';
 import type { CompletionSnapshotDetail } from '@/lib/validation/experiment-actions.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { formatTimestamp } from '@/lib/format-timestamp';
-import { formatFieldValue } from '@/lib/format-field';
 import { CompletionResponseEvidence } from './completion-evidence';
-import { ExperimentDesignExport } from './experiment-design-export';
 import { DesignPageNav, DesignUnavailable } from './design-controls';
+import { ExperimentDesignExport } from './experiment-design-export';
 
 function RetainedTable({
   label,
@@ -261,9 +261,7 @@ function CompletionSession({ experimentId }: { experimentId: string }) {
                 >
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-medium">{formatTimestamp(snapshot.created_at)}</p>
-                    <p className="text-muted-foreground text-xs">
-                      {snapshot.actor}
-                    </p>
+                    <p className="text-muted-foreground text-xs">{snapshot.actor}</p>
                     <p className="mt-2 line-clamp-3 whitespace-pre-wrap break-words text-sm">
                       {snapshot.conclusion}
                     </p>

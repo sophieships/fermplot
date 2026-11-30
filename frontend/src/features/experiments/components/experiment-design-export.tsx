@@ -3,8 +3,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import {
   Dialog,
   DialogContent,
@@ -12,19 +10,21 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import {
-  experimentActionsAPI,
-  type ExperimentExportParams,
-} from '@/lib/api/endpoints/experiment-actions';
-import type { CompletionSnapshotDetail } from '@/lib/validation/experiment-actions.schema';
-import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
-import { useCurrentUser } from '@/providers/auth-provider';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { downloadBlob } from '@/features/runs/lib/export';
+import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
+import {
+  type ExperimentExportParams,
+  experimentActionsAPI,
+} from '@/lib/api/endpoints/experiment-actions';
 import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
-import { designSelectClass, plannedUnitLabel } from '../lib/design-utils';
-import { StudyUnitSelection } from './study-unit-selection';
-import { DesignPageNav, DesignUnavailable } from './design-controls';
 import { countLabel } from '@/lib/count-label';
+import type { CompletionSnapshotDetail } from '@/lib/validation/experiment-actions.schema';
+import { useCurrentUser } from '@/providers/auth-provider';
+import { designSelectClass, plannedUnitLabel } from '../lib/design-utils';
+import { DesignPageNav, DesignUnavailable } from './design-controls';
+import { StudyUnitSelection } from './study-unit-selection';
 
 function ExportSession({
   experimentId,
@@ -153,7 +153,9 @@ function ExportSession({
       <Dialog open={open} onOpenChange={(next) => (next ? setOpen(true) : dismiss())}>
         <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
-            <DialogTitle>{snapshot ? 'Export retained design' : 'Export experiment design'}</DialogTitle>
+            <DialogTitle>
+              {snapshot ? 'Export retained design' : 'Export experiment design'}
+            </DialogTitle>
             <DialogDescription className={snapshot ? undefined : 'sr-only'}>
               {snapshot
                 ? `The design recorded at completion revision ${snapshot.record_revision}.`

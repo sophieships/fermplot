@@ -6,7 +6,7 @@ import createClient, {
   type MaybeOptionalInit,
   type MethodResponse,
 } from 'openapi-fetch';
-import { apiClient, appendQueryParams, combineSignals, type ConditionalGetResult } from './client';
+import { apiClient, appendQueryParams, type ConditionalGetResult, combineSignals } from './client';
 import type { paths } from './generated/openapi';
 import type { RequestConfig } from './types';
 

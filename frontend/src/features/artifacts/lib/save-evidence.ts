@@ -1,4 +1,3 @@
-import { MatrixControlsSchema } from '@/lib/validation/prepared-study.schema';
 import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
 import {
   alignmentRequestFields,
@@ -6,15 +5,16 @@ import {
   type CompareAlignment,
   compareAlignmentOption,
 } from '@/features/comparison/lib/compare-alignment';
-import { DEFAULT_QUALITY_FILTER, DIAGNOSTIC_QUALITY_FILTER } from '@/lib/quality';
-import type { PreparedStudy } from '@/lib/validation/prepared-study.schema';
 import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
+import { countLabel } from '@/lib/count-label';
+import { DEFAULT_QUALITY_FILTER, DIAGNOSTIC_QUALITY_FILTER } from '@/lib/quality';
 import { humanizeCode } from '@/lib/status';
+import type { PreparedStudy } from '@/lib/validation/prepared-study.schema';
+import { MatrixControlsSchema } from '@/lib/validation/prepared-study.schema';
 import {
   SERIES_MAX_POINT_BUDGET,
   SERIES_MIN_POINT_BUDGET,
 } from '@/lib/validation/scientific-queries.schema';
-import { countLabel } from '@/lib/count-label';
 import type { ArtifactDraft, ResponseTableDraft, TimeseriesDraft } from './artifact-drafts';
 import { emptyDraft } from './artifact-drafts';
 

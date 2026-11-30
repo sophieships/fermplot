@@ -1,9 +1,9 @@
-import { createTestQueryClient } from '@/__tests__/query-client';
-import { type RenderOptions, render, screen } from '@testing-library/react';
 import { QueryClientProvider } from '@tanstack/react-query';
+import { type RenderOptions, render, screen } from '@testing-library/react';
 import { ThemeProvider } from 'next-themes';
 import type { ReactElement, ReactNode } from 'react';
 import { vi } from 'vitest';
+import { createTestQueryClient } from '@/__tests__/query-client';
 import { RunStatus } from '@/lib/run-status';
 import type { MetricMapping } from '@/lib/validation/metric-mappings.schema';
 import { type RunView } from '../types';
@@ -135,6 +135,6 @@ export function runCheckbox(name: string): HTMLElement {
   return screen.getByRole('checkbox', { name: `Select ${name}` });
 }
 
-export { renderWithProviders as render };
 export * from '@testing-library/react';
 export { default as userEvent } from '@testing-library/user-event';
+export { renderWithProviders as render };

@@ -1,18 +1,18 @@
+// @vitest-environment happy-dom
+import { describe, expect, it } from 'vitest';
 import { comparisonRequestFixture, comparisonResponseFixture } from '@/__tests__/fixtures/run';
+import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import {
-  fixtureDescriptor,
   FIXTURE_ACQUISITION_ID,
+  fixtureDescriptor,
   fixtureOrigin,
   fixtureRunSummaryFields,
 } from '@/lib/validation/__tests__/series-fixtures';
-// @vitest-environment happy-dom
-import { describe, expect, it } from 'vitest';
 import type { SeriesDescriptor } from '@/lib/validation/series.schema';
-import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import type { CohortPanel } from '../lib/compare-cohort';
 import { cohortBundleCsv, cohortBundleLongCsv, cohortPanelCsv } from '../lib/compare-export';
-import { comparisonShareUrl, parseComparisonSnapshot } from '../lib/comparison-provenance';
 import { comparisonSeriesCounts } from '../lib/compare-summary';
+import { comparisonShareUrl, parseComparisonSnapshot } from '../lib/comparison-provenance';
 
 const RUN_A_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const RUN_B_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';

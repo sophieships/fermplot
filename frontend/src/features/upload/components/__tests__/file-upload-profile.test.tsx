@@ -183,7 +183,11 @@ it('says how many staged files a profile approved here reads and links their bat
     preview_digest: PREVIEW_DIGEST,
   });
   answerProfileCommands(profiles);
-  const approved = { id: PROFILE_ID, name: 'export', revision: { id: REVISION_ID, revision_number: 1 } };
+  const approved = {
+    id: PROFILE_ID,
+    name: 'export',
+    revision: { id: REVISION_ID, revision_number: 1 },
+  };
   plainUpload.mockResolvedValue({ ...accepted, source_profile: approved });
   await reviewLayout();
   await act(async () => {

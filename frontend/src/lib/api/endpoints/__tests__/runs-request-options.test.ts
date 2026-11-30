@@ -1,10 +1,10 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import { comparisonResponseFixture, runDetailFixture } from '@/__tests__/fixtures/run';
 import { jsonResponse } from '@/__tests__/json-response';
 import { requestUrl } from '@/__tests__/request-url';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { z } from 'zod';
 import { openapiRequest } from '../../openapi-client';
-import { runsAPI, type RunListResponse, type RunsListParams } from '../runs';
+import { type RunListResponse, type RunsListParams, runsAPI } from '../runs';
 
 describe('runsAPI request options', () => {
   const mockFetch = vi.fn<typeof fetch>();
@@ -33,17 +33,16 @@ describe('runsAPI request options', () => {
     ['an empty array', { tag: [] }, ''],
     ['an undefined value', { search: undefined }, ''],
     ['a false boolean', { flagged: false }, '?flagged=false'],
-  ] satisfies [
-    string,
-    RunsListParams,
-    string,
-  ][])('serializes %s byte for byte', async (_name, query, suffix) => {
-    mockFetch.mockResolvedValueOnce(jsonResponse(emptyRunList));
+  ] satisfies [string, RunsListParams, string][])(
+    'serializes %s byte for byte',
+    async (_name, query, suffix) => {
+      mockFetch.mockResolvedValueOnce(jsonResponse(emptyRunList));
 
-    await runsAPI.list(query);
+      await runsAPI.list(query);
 
-    expect(mockFetch.mock.lastCall?.[0]).toBe(`http://localhost:3100/api/runs${suffix}`);
-  });
+      expect(mockFetch.mock.lastCall?.[0]).toBe(`http://localhost:3100/api/runs${suffix}`);
+    }
+  );
 
   it('sends JSON even when a comparison caller supplies a form content type', async () => {
     mockFetch.mockResolvedValueOnce(jsonResponse(comparisonResponseFixture()));

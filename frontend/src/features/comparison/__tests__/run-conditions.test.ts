@@ -40,9 +40,27 @@ describe('runConditions', () => {
   it('labels each run with its planned levels and gives equal levels one key', () => {
     const conditions = runConditions(
       [
-        { runId: 'a', assignments: [assignment('strain', 'planned', 'X33'), assignment('methanol', 'planned', '0.5')] },
-        { runId: 'b', assignments: [assignment('methanol', 'planned', '0.50'), assignment('strain', 'planned', 'X33')] },
-        { runId: 'c', assignments: [assignment('methanol', 'planned', '4'), assignment('strain', 'planned', 'X33')] },
+        {
+          runId: 'a',
+          assignments: [
+            assignment('strain', 'planned', 'X33'),
+            assignment('methanol', 'planned', '0.5'),
+          ],
+        },
+        {
+          runId: 'b',
+          assignments: [
+            assignment('methanol', 'planned', '0.50'),
+            assignment('strain', 'planned', 'X33'),
+          ],
+        },
+        {
+          runId: 'c',
+          assignments: [
+            assignment('methanol', 'planned', '4'),
+            assignment('strain', 'planned', 'X33'),
+          ],
+        },
       ],
       { [GRAMS_PER_LITER]: 'g/L' }
     );
@@ -57,7 +75,13 @@ describe('runConditions', () => {
   it('takes the planned value over a recorded one, and a recorded one when nothing was planned', () => {
     const conditions = runConditions(
       [
-        { runId: 'a', assignments: [assignment('methanol', 'recorded', '1.1'), assignment('methanol', 'planned', '1')] },
+        {
+          runId: 'a',
+          assignments: [
+            assignment('methanol', 'recorded', '1.1'),
+            assignment('methanol', 'planned', '1'),
+          ],
+        },
         { runId: 'b', assignments: [assignment('methanol', 'recorded', '2.2')] },
       ],
       { [GRAMS_PER_LITER]: 'g/L' }

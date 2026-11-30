@@ -1,6 +1,5 @@
 'use client';
 
-import { parseComparisonSnapshot, type ComparisonSnapshot } from '../lib/comparison-provenance';
 import { useSearchParams } from 'next/navigation';
 import { useCallback, useMemo } from 'react';
 import {
@@ -17,11 +16,12 @@ import {
   DEFAULT_METRIC_PRESET,
   METRICS_PARAM,
   type MetricPresetId,
-  parseMetricPreset,
   PRESET_PARAM,
+  parseMetricPreset,
   SHOW_ALL_PARAM,
 } from '@/features/runs/lib/metric-presets';
 import { type QueryChanges, useQueryWriter } from '@/hooks/use-query-writer';
+import { type ComparisonSnapshot, parseComparisonSnapshot } from '../lib/comparison-provenance';
 
 export type ComparisonViewMode = 'grid' | 'overlay';
 

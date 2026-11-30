@@ -1,15 +1,15 @@
+import { renderHook } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import {
   comparisonRequestFixture,
   comparisonResponseFixture,
   runListItemFixture,
 } from '@/__tests__/fixtures/run';
 import {
-  fixtureDescriptor,
   FIXTURE_ACQUISITION_ID,
+  fixtureDescriptor,
   fixtureOrigin,
 } from '@/lib/validation/__tests__/series-fixtures';
-import { renderHook } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../hooks/use-cohort-metrics', () => ({
   useCohortMetrics: () => ({
@@ -39,7 +39,7 @@ vi.mock('../hooks/use-comparison-data', () => ({
   }),
 }));
 
-import type { RunComparisonResponse, RunComparisonMissingReason } from '@/lib/api/endpoints/runs';
+import type { RunComparisonMissingReason, RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import type { SeriesDescriptor } from '@/lib/validation/series.schema';
 import { useCohortPanels } from '../hooks/use-cohort-panels';
 

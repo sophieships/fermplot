@@ -1,14 +1,14 @@
-import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { experimentFixture } from '@/__tests__/fixtures/experiment';
+import { navigation } from '@/__tests__/navigation-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { APIError, NetworkError } from '@/lib/api/errors';
 import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
 import { ExperimentAuthoring } from '../components/experiment-authoring';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { navigation } from '@/__tests__/navigation-mock';
 
 const auth = vi.hoisted(() => ({
   role: 'scientist',
@@ -31,16 +31,20 @@ vi.mock('@/providers/auth-provider', () => ({
   }),
 }));
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
-vi.mock('@/lib/api/endpoints/experiments', () => ({
-  experimentsAPI: {
-    create: vi.fn(),
-    update: vi.fn(),
-    get: vi.fn(),
-    owners: vi.fn(),
-    facets: vi.fn(),
-    list: vi.fn(),
-  },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>);
+vi.mock(
+  '@/lib/api/endpoints/experiments',
+  () =>
+    ({
+      experimentsAPI: {
+        create: vi.fn(),
+        update: vi.fn(),
+        get: vi.fn(),
+        owners: vi.fn(),
+        facets: vi.fn(),
+        list: vi.fn(),
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>
+);
 const id = 'ffffffff-1111-4222-8333-444444444444';
 const experiment: ExperimentDetail = experimentFixture({
   id,

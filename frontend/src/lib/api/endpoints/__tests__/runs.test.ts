@@ -1,3 +1,5 @@
+// @vitest-environment happy-dom
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   comparisonRequestFixture,
   emptyRunFacets,
@@ -6,26 +8,24 @@ import {
 import { jsonResponse } from '@/__tests__/json-response';
 import { requestUrl } from '@/__tests__/request-url';
 import {
-  fixtureDescriptor,
   FIXTURE_ACQUISITION_ID,
   FIXTURE_SERIES_ID,
+  fixtureDescriptor,
   fixtureOrigin,
   fixtureRunReadFields,
   fixtureRunSummaryFields,
 } from '@/lib/validation/__tests__/series-fixtures';
-// @vitest-environment happy-dom
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiClient } from '../../client';
 import { APIError, ValidationError } from '../../errors';
 import { interceptors } from '../../interceptors';
 import {
-  runsAPI,
-  type RunReceipt,
-  type RunDataResponse,
   type RunComparisonResponse,
+  type RunDataResponse,
   type RunDetail,
   type RunFacetsResponse,
   type RunListResponse,
+  type RunReceipt,
+  runsAPI,
 } from '../runs';
 
 global.fetch = vi.fn();

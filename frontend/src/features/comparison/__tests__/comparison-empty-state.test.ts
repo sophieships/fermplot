@@ -1,15 +1,15 @@
+import { describe, expect, it } from 'vitest';
 import {
   comparisonRequestFixture,
   comparisonResponseFixture,
   runListItemFixture,
 } from '@/__tests__/fixtures/run';
+import type { RunComparisonResponse, RunComparisonWarning } from '@/lib/api/endpoints/runs';
 import {
-  fixtureDescriptor,
   FIXTURE_ACQUISITION_ID,
+  fixtureDescriptor,
   fixtureOrigin,
 } from '@/lib/validation/__tests__/series-fixtures';
-import { describe, expect, it } from 'vitest';
-import type { RunComparisonResponse, RunComparisonWarning } from '@/lib/api/endpoints/runs';
 import { comparisonEmptyState, comparisonWarningLabel } from '../lib/comparison-empty-state';
 
 const runAId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';

@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { APIError, NetworkError, TimeoutError, ValidationError } from '@/lib/api/errors';
 import {
   classifyDestinationUploadFailure,
-  destinationFormData,
   type DestinationUploadRequest,
+  destinationFormData,
   destinationSignature,
   unitEligibility,
 } from '../upload-destination';
@@ -90,9 +90,11 @@ describe('destination upload failure classification', () => {
   });
 
   it('explains retained capacity exhaustion', () => {
-    expect(classifyDestinationUploadFailure(
-      new APIError(409, 'Conflict', { detail: { code: 'retained_capacity_exhausted' } })
-    )).toEqual({ kind: 'rejected', message: 'The server is out of storage for uploads.' });
+    expect(
+      classifyDestinationUploadFailure(
+        new APIError(409, 'Conflict', { detail: { code: 'retained_capacity_exhausted' } })
+      )
+    ).toEqual({ kind: 'rejected', message: 'The server is out of storage for uploads.' });
   });
 
   it('explains a full experiment', () => {

@@ -17,8 +17,7 @@ import {
 import { type AssayResultCreateRequest, type SampleRead } from '@/lib/api/endpoints/samples';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatUnitSymbol } from '@/lib/units';
-import type { Quality } from '@/lib/validation/common.schema';
-import type { DataRevision } from '@/lib/validation/common.schema';
+import type { DataRevision, Quality } from '@/lib/validation/common.schema';
 import type { MetricListItem } from '@/lib/validation/metrics.schema';
 import { useSampleCommand } from '../hooks/use-sample-command';
 import { useUnitCatalogue } from '../hooks/use-unit-symbols';

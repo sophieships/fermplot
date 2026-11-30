@@ -1,12 +1,12 @@
 'use client';
 
 import { useState } from 'react';
+import { TablePagination } from '@/components/table-pagination';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Skeleton } from '@/components/ui/skeleton';
-import { TablePagination } from '@/components/table-pagination';
 import { GrowthSuggestionCard } from '@/features/runs/components/growth-suggestion-card';
 import {
   ANALYSIS_READ_DENIED,
@@ -15,10 +15,10 @@ import {
   useRunAnalysisRuns,
 } from '@/features/runs/hooks/use-run-analysis';
 import { analysisRunLabel } from '@/features/runs/lib/analysis-kinds';
-import type { AnalysisWarning } from '@/lib/validation/analysis.schema';
-import type { DataRevision } from '@/lib/validation/common.schema';
 import { countLabel } from '@/lib/count-label';
 import { formatTimestamp } from '@/lib/format-timestamp';
+import type { AnalysisWarning } from '@/lib/validation/analysis.schema';
+import type { DataRevision } from '@/lib/validation/common.schema';
 
 // Index keys: warnings carry no id and code+message can be byte-identical. The list is
 // never reordered or filtered here.

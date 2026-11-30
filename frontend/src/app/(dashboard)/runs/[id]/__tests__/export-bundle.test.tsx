@@ -1,14 +1,14 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ExportBundleDialog } from '@/features/runs/components/export-bundle-dialog';
-import { RunStatus } from '@/lib/run-status';
-import { apiClient } from '@/lib/api/client';
-import { APIError, NetworkError, TimeoutError } from '@/lib/api/errors';
-import type { runsAPI, RunDetail } from '@/lib/api/endpoints/runs';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { openRun, renderPage } from '@/__tests__/run-detail-page';
 import { toast } from '@/__tests__/toast-mock';
+import { ExportBundleDialog } from '@/features/runs/components/export-bundle-dialog';
+import { apiClient } from '@/lib/api/client';
+import type { RunDetail, runsAPI } from '@/lib/api/endpoints/runs';
+import { APIError, NetworkError, TimeoutError } from '@/lib/api/errors';
+import { RunStatus } from '@/lib/run-status';
 
 const runId = 'run-a';
 

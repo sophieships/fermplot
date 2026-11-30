@@ -1,8 +1,9 @@
-import { runListItemFixture, runAcquisitionPageFixture } from '@/__tests__/fixtures/run';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { artifactFixture } from '@/__tests__/artifact-fixtures';
+import { runAcquisitionPageFixture, runListItemFixture } from '@/__tests__/fixtures/run';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
@@ -12,7 +13,6 @@ import { APIError } from '@/lib/api/errors';
 import { ArtifactEditor } from '../components/artifact-authoring';
 import { emptyDraft } from '../lib/artifact-drafts';
 import { createReceipt, ids, kindsRead, previewRead } from './artifact-test-fixtures';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 vi.mock(
   '@/lib/api/endpoints/artifacts',

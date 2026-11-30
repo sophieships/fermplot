@@ -1,12 +1,12 @@
-import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
-import {
-  comparisonResponseFixture,
-  comparisonRequestFixture,
-  runListItemFixture,
-} from './fixtures/run';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { SeriesPayloadSchema, type SeriesPayload } from '@/lib/validation/artifacts.schema';
+import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
+import { type SeriesPayload, SeriesPayloadSchema } from '@/lib/validation/artifacts.schema';
+import {
+  comparisonRequestFixture,
+  comparisonResponseFixture,
+  runListItemFixture,
+} from './fixtures/run';
 
 const FIXTURES = path.resolve(__dirname, '../../../docs/contracts/fixtures/artifact-payloads');
 

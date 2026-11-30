@@ -1,20 +1,20 @@
 import type { z } from 'zod';
+import {
+  type ConditionKind,
+  type ConditionPage,
+  ConditionPageSchema,
+  type DesignBatch,
+  DesignCatalogSchema,
+  type DesignCatalogUnit,
+  type FactorPage,
+  FactorPageSchema,
+  type PlannedUnitPage,
+  PlannedUnitPageSchema,
+} from '@/lib/validation/experiment-design.schema';
+import { ExperimentReceiptSchema } from '@/lib/validation/experiments.schema';
 import { apiClient } from '../client';
 import { ValidationError } from '../errors';
 import type { RequestConfig } from '../types';
-import {
-  FactorPageSchema,
-  PlannedUnitPageSchema,
-  ConditionPageSchema,
-  DesignCatalogSchema,
-  type FactorPage,
-  type PlannedUnitPage,
-  type ConditionPage,
-  type DesignCatalogUnit,
-  type DesignBatch,
-  type ConditionKind,
-} from '@/lib/validation/experiment-design.schema';
-import { ExperimentReceiptSchema } from '@/lib/validation/experiments.schema';
 
 type DesignResource = 'factors' | 'design-units' | 'conditions';
 type VersionedResource = DesignResource | 'responses';

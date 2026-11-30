@@ -1,19 +1,10 @@
 'use client';
 
-import { EligibilityExclusionNotice } from '@/components/charts/eligibility-exclusion-notice';
-import { formatCount } from '@/lib/format-number';
-import {
-  seriesCanUseRunAnnotations,
-  seriesClockOriginMs,
-  seriesColorSlots,
-  seriesCoordinateKey,
-} from '@/lib/series-identity';
-import { SERIES_REPRESENTATION } from '@/lib/validation/series.schema';
-import { QualityExclusionNotice } from '@/components/charts/quality-exclusion-notice';
-
 import { IconChartLine, IconLoader2, IconRefresh } from '@tabler/icons-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ChartWindow } from '@/components/charts/chart-window';
+import { EligibilityExclusionNotice } from '@/components/charts/eligibility-exclusion-notice';
+import { QualityExclusionNotice } from '@/components/charts/quality-exclusion-notice';
 import { runEventMarkers } from '@/components/charts/run-event-markers';
 import { EmptyState } from '@/components/empty-state';
 import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
@@ -24,20 +15,19 @@ import { DataTabControls } from '@/features/runs/components/data-tab-controls';
 import { DataTabSkeleton } from '@/features/runs/components/data-tab-skeleton';
 import { MetricChipBar } from '@/features/runs/components/metric-chip-bar';
 import {
-  UnavailableMetricChip,
-  UnavailableMetricsNotice,
-  unavailableMetrics,
-} from '@/features/runs/components/unavailable-metrics';
-import {
   MetricPanelGrid,
   type MetricPanelSpec,
 } from '@/features/runs/components/metric-panel-grid';
 import { MetricTableSheet } from '@/features/runs/components/metric-table-sheet';
 import { RunDataEmptyState } from '@/features/runs/components/run-data-empty-state';
 import { RunOverlayChart } from '@/features/runs/components/run-overlay-chart';
+import {
+  UnavailableMetricChip,
+  UnavailableMetricsNotice,
+  unavailableMetrics,
+} from '@/features/runs/components/unavailable-metrics';
 import { UnitResolutionNotice } from '@/features/runs/components/unit-resolution-notice';
 import { useActiveRunIngestion } from '@/features/runs/hooks/use-active-run-ingestion';
-import { useMetricNamesByCode } from '@/hooks/use-metric-search';
 import { overlayIsIncomplete, useRunData } from '@/features/runs/hooks/use-run-data';
 import { useRunPlotParams } from '@/features/runs/hooks/use-run-plot-params';
 import {
@@ -50,19 +40,28 @@ import {
   DIAGNOSTIC_QUALITY_PARAM,
   type RunDataSelection,
 } from '@/features/runs/lib/run-data-query';
-import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
 import {
   buildRunMetricPanels,
-  runPanelGroups,
   formatHourRange,
   plottableMetrics,
   productionBand,
+  runPanelGroups,
 } from '@/features/runs/lib/run-panel-data';
+import { useMetricNamesByCode } from '@/hooks/use-metric-search';
+import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
 import { useSlotColor } from '@/lib/chart-theme';
-import { isChunkLoadError, logError } from '@/lib/error-utils';
-import type { DataRevision } from '@/lib/validation/common.schema';
 import { pluralize } from '@/lib/count-label';
+import { isChunkLoadError, logError } from '@/lib/error-utils';
+import { formatCount } from '@/lib/format-number';
+import {
+  seriesCanUseRunAnnotations,
+  seriesClockOriginMs,
+  seriesColorSlots,
+  seriesCoordinateKey,
+} from '@/lib/series-identity';
 import { processStatusMeta } from '@/lib/status';
+import type { DataRevision } from '@/lib/validation/common.schema';
+import { SERIES_REPRESENTATION } from '@/lib/validation/series.schema';
 
 interface DataTabProps {
   runId: string;
@@ -96,8 +95,16 @@ export function DataTab({
     [selection, showInvalidated, catalogFingerprint, serverRelease]
   );
   const {
-    data, availableVariables, availableExclusions, availableAssayExclusions, availableAssays,
-    overlay, loading, refreshing, error, reload,
+    data,
+    availableVariables,
+    availableExclusions,
+    availableAssayExclusions,
+    availableAssays,
+    overlay,
+    loading,
+    refreshing,
+    error,
+    reload,
   } = useRunData(runId, dataRevision, read, onDataRevisionObserved);
   const ingestion = useActiveRunIngestion(runId, () => onDataRevisionObserved?.());
   const phases = data?.phases;
@@ -391,10 +398,7 @@ export function DataTab({
           </Alert>
         )}
 
-        <UnitResolutionNotice
-          warnings={data.warnings}
-          excludedAssays={assayOverlay.excluded}
-        />
+        <UnitResolutionNotice warnings={data.warnings} excludedAssays={assayOverlay.excluded} />
 
         <MetricChipBar
           metrics={metrics}
@@ -457,10 +461,7 @@ export function DataTab({
           noun="assay observations"
         />
         <QualityExclusionNotice
-          exclusions={[
-            ...data.quality_exclusions,
-            ...data.assay_quality_exclusions,
-          ]}
+          exclusions={[...data.quality_exclusions, ...data.assay_quality_exclusions]}
         />
         {data.assay_projection_count > 0 && (
           <p className="text-xs text-muted-foreground">
@@ -584,8 +585,8 @@ export function DataTab({
                 Plotting the first{' '}
                 <span className="font-mono tabular-nums">{MAX_PLOTTED_METRICS}</span> metrics;{' '}
                 <span className="font-mono tabular-nums">{cappedOut}</span>{' '}
-                {pluralize(cappedOut, 'is', 'are')} not plotted — remove a chip and use Add
-                metric to swap one in.
+                {pluralize(cappedOut, 'is', 'are')} not plotted — remove a chip and use Add metric
+                to swap one in.
               </span>
             )}
           </p>

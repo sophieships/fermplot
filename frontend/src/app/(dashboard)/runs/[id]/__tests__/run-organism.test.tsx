@@ -1,13 +1,13 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { RunStatus } from '@/lib/run-status';
-import { APIError } from '@/lib/api/errors';
-import type { runsAPI, RunDetail, RunReceipt } from '@/lib/api/endpoints/runs';
-import type { Organism, OrganismListResponse } from '@/lib/validation/organisms.schema';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { openRun, renderPage } from '@/__tests__/run-detail-page';
 import { chooseOption } from '@/__tests__/select-option';
+import type { RunDetail, RunReceipt, runsAPI } from '@/lib/api/endpoints/runs';
+import { APIError } from '@/lib/api/errors';
+import { RunStatus } from '@/lib/run-status';
+import type { Organism, OrganismListResponse } from '@/lib/validation/organisms.schema';
 
 const runId = 'run-a';
 

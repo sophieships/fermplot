@@ -1,10 +1,12 @@
-import { createTestQueryClient } from '@/__tests__/query-client';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { createTestQueryClient } from '@/__tests__/query-client';
 import { APIError } from '@/lib/api/errors';
+import { fixtureDescriptor } from '@/lib/validation/__tests__/series-fixtures';
+import { GrowthSuggestionCard } from '../growth-suggestion-card';
 import {
   DCW_METRIC,
   fixtureGrowthSuggestion,
@@ -14,15 +16,17 @@ import {
   SUGGESTION_RUN_ID,
   VCD_METRIC,
 } from './growth-suggestion-fixtures';
-import { fixtureDescriptor } from '@/lib/validation/__tests__/series-fixtures';
-import { GrowthSuggestionCard } from '../growth-suggestion-card';
 
 const OD_METRIC_ID = '123e4567-e89b-42d3-a456-426614174012';
 
 vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
-vi.mock('@/lib/api/endpoints/runs', () => ({
-  runsAPI: { growthSuggestion: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
+vi.mock(
+  '@/lib/api/endpoints/runs',
+  () =>
+    ({
+      runsAPI: { growthSuggestion: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
+);
 vi.mock('@/features/runs/hooks/use-run-data', () => ({
   useRunData: () => ({
     availableVariables: [
@@ -172,7 +176,10 @@ describe('GrowthSuggestionCard', () => {
     renderCardWith(
       fixtureGrowthSuggestion({
         outcome: 'metric_choice_required',
-        candidates: [fixtureSuggestionCandidate(DCW_METRIC), fixtureSuggestionCandidate(VCD_METRIC)],
+        candidates: [
+          fixtureSuggestionCandidate(DCW_METRIC),
+          fixtureSuggestionCandidate(VCD_METRIC),
+        ],
       })
     );
 

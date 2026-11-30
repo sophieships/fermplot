@@ -1,15 +1,15 @@
-import { RunStatus } from '@/lib/run-status';
-import { emptyRunFacets, runListItemFixture as runSummary } from '@/__tests__/fixtures/run';
-import { createTestQueryClient } from '@/__tests__/query-client';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { type RenderOptions, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ThemeProvider } from 'next-themes';
 import type { ReactElement, ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { emptyRunFacets, runListItemFixture as runSummary } from '@/__tests__/fixtures/run';
+import { createTestQueryClient } from '@/__tests__/query-client';
+import { preloadRunsTable } from '@/__tests__/runs-table-preload';
 import RunDetailPage from '@/app/(dashboard)/runs/[id]/page';
 import RunsView from '@/features/runs/runs-view';
-import { preloadRunsTable } from '@/__tests__/runs-table-preload';
+import { RunStatus } from '@/lib/run-status';
 
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
@@ -108,10 +108,10 @@ vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'principal:workspace', principal: null }),
 }));
 
-import { SelectionToolbar } from '@/features/runs/components/selection-toolbar';
-import { runsAPI } from '@/lib/api/endpoints/runs';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
+import { SelectionToolbar } from '@/features/runs/components/selection-toolbar';
+import { runsAPI } from '@/lib/api/endpoints/runs';
 
 function renderWithProviders(ui: ReactElement, options?: Omit<RenderOptions, 'wrapper'>) {
   const client = createTestQueryClient();

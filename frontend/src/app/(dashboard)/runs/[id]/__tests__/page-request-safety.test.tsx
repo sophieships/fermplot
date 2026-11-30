@@ -1,13 +1,13 @@
-import userEvent from '@testing-library/user-event';
 import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { RunStatus } from '@/lib/run-status';
-import { APIError } from '@/lib/api/errors';
-import type { runsAPI, RunDetail, RunEventsResponse } from '@/lib/api/endpoints/runs';
-import RunDetailPage from '../page';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
 import { openRun, renderPage } from '@/__tests__/run-detail-page';
+import type { RunDetail, RunEventsResponse, runsAPI } from '@/lib/api/endpoints/runs';
+import { APIError } from '@/lib/api/errors';
+import { RunStatus } from '@/lib/run-status';
+import RunDetailPage from '../page';
 
 const state = vi.hoisted(() => ({
   get: vi.fn<typeof runsAPI.get>(),

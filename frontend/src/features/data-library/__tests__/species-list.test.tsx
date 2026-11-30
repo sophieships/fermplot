@@ -8,8 +8,20 @@ import { MetricsPage } from '../components/metrics-page';
 
 const mocks = vi.hoisted(() => ({ listMetrics: vi.fn(), listSpecies: vi.fn() }));
 
-vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { list: mocks.listMetrics } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
-vi.mock('@/lib/api/endpoints/species', () => ({ speciesAPI: { list: mocks.listSpecies } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/species')>);
+vi.mock(
+  '@/lib/api/endpoints/metrics',
+  () =>
+    ({ metricsAPI: { list: mocks.listMetrics } }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/metrics')
+    >
+);
+vi.mock(
+  '@/lib/api/endpoints/species',
+  () =>
+    ({ speciesAPI: { list: mocks.listSpecies } }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/species')
+    >
+);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'user:workspace-a', hasRole: () => false, isLoading: false }),
 }));

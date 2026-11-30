@@ -1,19 +1,19 @@
 import type { z } from 'zod';
-import { MatrixControlsSchema } from '@/lib/validation/prepared-study.schema';
-import { SERIES_REPRESENTATION } from '@/lib/validation/series.schema';
-import type { Quality } from '@/lib/validation/common.schema';
 import {
-  ArtifactSpecSchema,
   type ArtifactKindName,
   type ArtifactSpec,
+  ArtifactSpecSchema,
   type KpiStatistic,
   type NarrativeBlock,
   type NarrativeInline,
 } from '@/lib/validation/artifacts.schema';
+import type { Quality } from '@/lib/validation/common.schema';
+import { MatrixControlsSchema } from '@/lib/validation/prepared-study.schema';
 import {
   PREPARED_PAGE_DEFAULT,
   SERIES_DEFAULT_POINT_BUDGET,
 } from '@/lib/validation/scientific-queries.schema';
+import { SERIES_REPRESENTATION } from '@/lib/validation/series.schema';
 
 /** `id` is the editor's own key. It never reaches the wire; it keeps a moved block's
  *  controls the same DOM nodes, so the keyboard stays on the block that moved.

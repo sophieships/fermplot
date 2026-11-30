@@ -4,18 +4,18 @@ import { useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
+import { jobFailureText } from '@/lib/results-display';
+import { processStatusMeta } from '@/lib/status';
 import type { ResponseJob, ResponseJobState } from '@/lib/validation/experiment-responses.schema';
 import { JOB_PAGE_SIZE } from '@/lib/validation/experiment-responses.schema';
 import type { PreparedResponse } from '@/lib/validation/prepared-study.schema';
-import { designSelectClass } from '../lib/design-utils';
 import {
   isJobActive,
-  type useResponseJobCommand,
   useResponseJob,
+  type useResponseJobCommand,
   useResponseJobs,
 } from '../hooks/use-response-jobs';
-import { jobFailureText } from '@/lib/results-display';
-import { processStatusMeta } from '@/lib/status';
+import { designSelectClass } from '../lib/design-utils';
 
 const STATE_FILTERS: readonly ResponseJobState[] = [
   'queued',
@@ -141,7 +141,9 @@ function JobDetail({ jobId, enabled }: { jobId: string; enabled: boolean }) {
       </div>
       <div>
         <dt className="text-muted-foreground text-xs">Failure</dt>
-        <dd className="text-xs break-words">{job.failure_code ? jobFailureText(job.failure_code) : 'None'}</dd>
+        <dd className="text-xs break-words">
+          {job.failure_code ? jobFailureText(job.failure_code) : 'None'}
+        </dd>
       </div>
       {job.result && (
         <div className="col-span-2 sm:col-span-3">

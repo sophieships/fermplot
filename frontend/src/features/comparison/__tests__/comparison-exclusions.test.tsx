@@ -1,6 +1,6 @@
-import { comparisonResponseFixture } from '@/__tests__/fixtures/run';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import { comparisonResponseFixture } from '@/__tests__/fixtures/run';
 import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import { CompareAxisNote } from '../components/compare-axis-note';
 import { comparisonExclusions, exclusionSentence } from '../lib/comparison-exclusions';

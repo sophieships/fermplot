@@ -12,29 +12,29 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
 import { isAPIError } from '@/lib/api/errors';
-import { useCurrentUser } from '@/providers/auth-provider';
-import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
-import { humanizeCode } from '@/lib/status';
 import { useChartTheme } from '@/lib/chart-theme';
+import { countLabel } from '@/lib/count-label';
+import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
 import {
   DEFAULT_RENDER_TIME_ZONE,
   EVIDENCE_CHART_HEIGHT_PX,
   type EvidenceRenderOptions,
 } from '@/lib/render/artifact-rendering';
 import { renderStoredPayload } from '@/lib/render/render-artifact';
+import { humanizeCode } from '@/lib/status';
 import {
   type ArtifactMaterializationRead,
   RENDERER_PROFILE,
 } from '@/lib/validation/artifacts.schema';
-import { countLabel } from '@/lib/count-label';
+import { useCurrentUser } from '@/providers/auth-provider';
 import { ArtifactEvidence } from './components/artifact-evidence';
 import { ArtifactHistory } from './components/artifact-history';
 import { ArtifactJobs } from './components/artifact-jobs';
 import { ArtifactVersionDialog } from './components/artifact-version-dialog';
-import { freshnessBadges, KIND_LABELS, NOT_PREPARED_LABEL } from './lib/artifact-display';
-import { isOpenRequest, useArtifact, useArtifactRequests } from './hooks/use-artifacts';
 import { useArtifactCommand } from './hooks/use-artifact-command';
+import { isOpenRequest, useArtifact, useArtifactRequests } from './hooks/use-artifacts';
 import { useReviewedRevision } from './hooks/use-reviewed-revision';
+import { freshnessBadges, KIND_LABELS, NOT_PREPARED_LABEL } from './lib/artifact-display';
 
 const DETAIL_RENDER: EvidenceRenderOptions = {
   width: 880,

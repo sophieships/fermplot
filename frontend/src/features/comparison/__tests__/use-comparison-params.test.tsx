@@ -3,8 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
-import { useComparisonParams } from '../hooks/use-comparison-params';
 import { navigation } from '@/__tests__/navigation-mock';
+import { useComparisonParams } from '../hooks/use-comparison-params';
 
 function params(query = '') {
   navigation.search = query;

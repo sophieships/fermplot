@@ -54,10 +54,18 @@ it('shows neither the page nor the notice before the projection has answered', (
 it.each(['loading', 'off'] as const)('closes Reports while discovery is %s', (state) => {
   capabilities.enabled = new Set(state === 'off' ? [] : ['reports']);
   capabilities.loading = state === 'loading';
-  const view = render(<CapabilityGate capability="reports"><p>Private report edition</p></CapabilityGate>);
+  const view = render(
+    <CapabilityGate capability="reports">
+      <p>Private report edition</p>
+    </CapabilityGate>
+  );
   expect(screen.queryByText('Private report edition')).toBeNull();
-  if (state === 'loading') expect(view.container.querySelector('[data-slot="skeleton"]')).not.toBeNull();
-  else expect(screen.getByTestId('capability-unavailable')).toHaveTextContent('Reports are not available in this workspace');
+  if (state === 'loading')
+    expect(view.container.querySelector('[data-slot="skeleton"]')).not.toBeNull();
+  else
+    expect(screen.getByTestId('capability-unavailable')).toHaveTextContent(
+      'Reports are not available in this workspace'
+    );
 });
 
 it.each([
@@ -65,6 +73,10 @@ it.each([
   ['responses', 'Experiment responses are not available in this workspace'],
   ['agent_access', 'Agent credentials are not available in this workspace'],
 ] as const)('names the %s surface in a sentence that agrees with it', (capability, title) => {
-  render(<CapabilityGate capability={capability}><p>Private page</p></CapabilityGate>);
+  render(
+    <CapabilityGate capability={capability}>
+      <p>Private page</p>
+    </CapabilityGate>
+  );
   expect(screen.getByTestId('capability-unavailable')).toHaveTextContent(title);
 });

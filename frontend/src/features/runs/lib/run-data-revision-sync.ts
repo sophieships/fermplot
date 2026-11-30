@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { DataRevisionSchema, type DataRevision } from '@/lib/validation/common.schema';
+import { type DataRevision, DataRevisionSchema } from '@/lib/validation/common.schema';
 
 export const RUN_DATA_REVISION_CHANNEL = 'fermplot.run-data-revisions.v1';
 
@@ -18,5 +18,8 @@ export function parseRunDataRevisionMessage(value: unknown): RunDataRevisionMess
 
 /** Compare canonical decimal strings without losing precision to JavaScript numbers. */
 export function isNewerDataRevision(candidate: DataRevision, current: DataRevision): boolean {
-  return candidate.length > current.length || (candidate.length === current.length && candidate > current);
+  return (
+    candidate.length > current.length ||
+    (candidate.length === current.length && candidate > current)
+  );
 }

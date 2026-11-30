@@ -4,8 +4,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef } from 'react';
 import { apiTokensAPI } from '@/lib/api/endpoints/api-tokens';
 import { isAPIError, isValidationError } from '@/lib/api/errors';
-import { SHARED_REFUSALS } from '@/lib/api/problem';
 import { newIdempotencyKey } from '@/lib/api/idempotency';
+import { SHARED_REFUSALS } from '@/lib/api/problem';
 import type {
   DelegatedCredentialCreate,
   DelegatedCredentialCreated,
@@ -54,7 +54,8 @@ export function useCredentialCommands() {
   const { scopeKey } = useCurrentUser();
   const client = useQueryClient();
   const key = useRef<string | null>(null);
-  const invalidate = () => client.invalidateQueries({ queryKey: [AGENT_CREDENTIALS_KEY, scopeKey] });
+  const invalidate = () =>
+    client.invalidateQueries({ queryKey: [AGENT_CREDENTIALS_KEY, scopeKey] });
 
   const create = useMutation<DelegatedCredentialCreated, unknown, DelegatedCredentialCreate>({
     mutationFn: (body) => {

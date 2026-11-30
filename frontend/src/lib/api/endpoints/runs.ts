@@ -1,5 +1,5 @@
-import { SERIES_REPRESENTATION } from '@/lib/validation/series.schema';
 import type { DataRevision } from '@/lib/validation/common.schema';
+import type { RunSummaryAggregation } from '@/lib/validation/run-summaries.schema';
 import {
   type ParsedRunComparisonRequest,
   type RunComparisonRequest,
@@ -9,7 +9,7 @@ import {
   type RunUpdate,
   RunUpdateSchema,
 } from '@/lib/validation/runs.schema';
-import type { RunSummaryAggregation } from '@/lib/validation/run-summaries.schema';
+import { SERIES_REPRESENTATION } from '@/lib/validation/series.schema';
 import { ValidationError } from '../errors';
 import type { components } from '../generated/openapi';
 import { openapiConditional, openapiRequest } from '../openapi-client';

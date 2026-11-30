@@ -10,9 +10,9 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
 import { useRunEvents } from '@/features/runs/hooks/use-run-events';
 import { getApiErrorMessage } from '@/lib/error-utils';
+import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
 import type { DataRevision } from '@/lib/validation/common.schema';
 
 export function EventsTab({ runId, dataRevision }: { runId: string; dataRevision: DataRevision }) {

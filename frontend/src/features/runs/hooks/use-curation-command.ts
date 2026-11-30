@@ -11,7 +11,7 @@ import type {
   MeasurementSelectionRequest,
   ReverseActionRequest,
 } from '@/lib/validation/curation.schema';
-import { commandRefusal, CURATION_DENIED } from '../lib/run-write';
+import { CURATION_DENIED, commandRefusal } from '../lib/run-write';
 
 /** Runs one curation write at a time; the caller refetches what the correction changed. */
 export function useCurationCommand() {
@@ -39,9 +39,7 @@ export function useCurationCommand() {
         curationAPI.addDeviationNote(body, key)
       ),
     editValue: (body: EditValueRequest) =>
-      run(commandSignature('curation.edit_value', body), (key) =>
-        curationAPI.editValue(body, key)
-      ),
+      run(commandSignature('curation.edit_value', body), (key) => curationAPI.editValue(body, key)),
     reverseAction: (actionId: string, body: ReverseActionRequest) =>
       run(commandSignature('curation.reverse', [actionId, body]), (key) =>
         curationAPI.reverseAction(actionId, body, key)

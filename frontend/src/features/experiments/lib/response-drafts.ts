@@ -1,3 +1,4 @@
+import { sortedJson } from '@/lib/sorted-json';
 import {
   type AnalysisScale,
   type EventSelection,
@@ -12,7 +13,6 @@ import {
   ScientificSpecV1Schema,
   type SourceKind,
 } from '@/lib/validation/experiment-responses.schema';
-import { sortedJson } from '@/lib/sorted-json';
 import type { PreparedBatch } from './design-drafts';
 
 export type MetricChoice = {
@@ -434,8 +434,7 @@ export function prepareResponses(
     if (built.ok && (!draft.original || !sameSpec(built.spec, draft.original.active_spec.spec))) {
       const approvalError = rateAuthoringError(draft.spec, metrics);
       if (approvalError) errors.push(`${label}: ${approvalError}`);
-      if (built.spec.output.dimensionless)
-        errors.push(`${label}: ${DIMENSIONLESS_UNSUPPORTED}`);
+      if (built.spec.output.dimensionless) errors.push(`${label}: ${DIMENSIONLESS_UNSUPPORTED}`);
     }
     const values: Record<string, unknown> = {
       label: draft.label.trim(),

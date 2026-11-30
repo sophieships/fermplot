@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { artifactFixture, comparisonFromSeriesFixture } from '@/__tests__/artifact-fixtures';
-import { ResponseTablePayloadSchema, type SeriesPayload } from '@/lib/validation/artifacts.schema';
-import { SeriesPayloadSchema } from '@/lib/validation/artifacts.schema';
-import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
-import { buildArtifactSpec, specToDraft } from '../lib/artifact-drafts';
 import {
   alignmentRequestFields,
   COMPARE_ALIGNMENTS,
 } from '@/features/comparison/lib/compare-alignment';
+import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
+import {
+  ResponseTablePayloadSchema,
+  type SeriesPayload,
+  SeriesPayloadSchema,
+} from '@/lib/validation/artifacts.schema';
+import { buildArtifactSpec, specToDraft } from '../lib/artifact-drafts';
 import {
   type CompareSelection,
   compareEvidenceDraft,

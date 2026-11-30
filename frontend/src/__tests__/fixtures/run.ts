@@ -2,17 +2,17 @@ import type {
   ProcessPhase,
   RunAcquisitionPage,
   RunAssayResult,
+  RunComparisonResponse,
   RunDataResponse,
   RunDetail,
   RunFacets,
   RunListItem,
-  RunComparisonResponse,
 } from '@/lib/api/endpoints/runs';
 import { RunStatus } from '@/lib/run-status';
 import {
+  FIXTURE_ACQUISITION_ID,
   fixtureAssayReadFields,
   fixtureDescriptor,
-  FIXTURE_ACQUISITION_ID,
   fixtureOrigin,
   fixtureRunSummaryFields,
 } from '@/lib/validation/__tests__/series-fixtures';

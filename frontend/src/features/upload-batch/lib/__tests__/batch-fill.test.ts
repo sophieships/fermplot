@@ -1,7 +1,7 @@
-import { runListItemFixture } from '@/__tests__/fixtures/run';
-import type { runsAPI } from '@/lib/api/endpoints/runs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { runListItemFixture } from '@/__tests__/fixtures/run';
+import type { runsAPI } from '@/lib/api/endpoints/runs';
 import { csvPlaces, fillRows, parseCsv } from '../batch-fill';
 
 const runs = vi.hoisted(() => ({ list: vi.fn<typeof runsAPI.list>() }));

@@ -1,17 +1,17 @@
-import { runDetailFixture } from '@/__tests__/fixtures/run';
-import type { ConditionalGetResult } from '@/lib/api/client';
-import type { RunDetail } from '@/lib/api/endpoints/runs';
-import { createTestQueryClient } from '@/__tests__/query-client';
 import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { APIError } from '@/lib/api/errors';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { runDetailFixture } from '@/__tests__/fixtures/run';
+import { createTestQueryClient } from '@/__tests__/query-client';
+import type { ConditionalGetResult } from '@/lib/api/client';
+import type { RunDetail } from '@/lib/api/endpoints/runs';
 import { runsAPI } from '@/lib/api/endpoints/runs';
+import { APIError } from '@/lib/api/errors';
 import { runKeys } from '../../lib/query-keys';
 import { RUN_DATA_REVISION_CHANNEL } from '../../lib/run-data-revision-sync';
 import { useRunDetail } from '../use-run-detail';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'workspace-1' }),
