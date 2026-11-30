@@ -10,7 +10,7 @@ from sqlalchemy import Row, RowMapping, and_, select
 from sqlalchemy.orm import Session
 
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_digest
-from app.core.job_status import JOB_TERMINAL
+from app.core.job_status import JOB_TERMINAL, JobState
 from app.models.domain import (
     ActivePilotCataloguePlan,
     Experiment,
@@ -22,7 +22,7 @@ from app.models.domain import (
     experiment_editable,
 )
 from app.schemas.common import ClosedStrict, Digest, Revision
-from app.schemas.prepared_study import FreshnessReason, PreparedResponse, PreparedSpec
+from app.schemas.prepared_study import FreshnessReason, JobStateName, PreparedResponse, PreparedSpec
 from app.schemas.scientific_specs import MethodName
 from app.services import retained_execution, scientific_methods
 from app.services.pilot_catalogue_plans import current_schema, plan_admission_refusal
@@ -33,7 +33,7 @@ class MatchingResponseJob:
     """Latest matching operational state, with live jobs preferred over terminal history."""
 
     id: UUID
-    state: str
+    state: JobStateName
     dependency_digest: str
 
 
@@ -58,7 +58,9 @@ def matching_response_jobs(
         )
     )
     return {
-        row.dependency_digest: MatchingResponseJob(row.id, row.state, row.dependency_digest)
+        row.dependency_digest: MatchingResponseJob(
+            row.id, JobState(row.state).value, row.dependency_digest
+        )
         for row in db.execute(query)
     }
 
@@ -103,7 +105,7 @@ def current_response_dependencies(
     response_id: UUID,
     spec_version_id: UUID,
     spec_digest: str,
-    method: str,
+    method: MethodName,
     run_data_revision: int,
     catalogue_epoch: int,
     plan_registration_id: UUID,

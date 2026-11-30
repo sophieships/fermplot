@@ -31,6 +31,7 @@ import {
   PANEL_LABEL_SIZE_PX,
   PANEL_RIGHT_PX,
   PANEL_Y_GUTTER_PX,
+  type RunEventMarker,
 } from './event-label-placement';
 import {
   ASSAY_GOOD_MARKER_PX,
@@ -39,7 +40,7 @@ import {
   flaggedAssaySeries,
   flaggedPointSeries,
 } from './flagged-markers';
-import { RUN_EVENT_SERIES_ID, type RunEventMarker, runEventMarkLine } from './run-event-markers';
+import { RUN_EVENT_SERIES_ID, runEventMarkLine } from './run-event-markers';
 
 /** The ECharts option for one metric panel: one metric on its own y axis (#568). */
 export type MetricPanelOption = ComposeOption<

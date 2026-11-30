@@ -289,12 +289,15 @@ class PreparedUnit(ClosedStrict, ResponseModel):
         return self.replicate_kind
 
 
+JobStateName = Literal["queued", "running", "succeeded", "failed", "cancelled"]
+
+
 class PreparedJob(ClosedStrict):
     """Latest operational attempt request, independently of retained science."""
 
     id: UUID
     spec_version_id: UUID
-    state: Literal["queued", "running", "succeeded", "failed", "cancelled"]
+    state: JobStateName
     failure_code: ResponseFailureCode | None
     control_revision: Revision
     created_at: datetime

@@ -10,9 +10,9 @@ import {
   type ReverseActionRequest,
   ReverseActionRequestSchema,
 } from '@/lib/validation/curation.schema';
-import { ValidationError } from '../errors';
 import type { components } from '../generated/openapi';
 import { openapiRequest } from '../openapi-client';
+import { parseRequest } from '../parse-request';
 
 type Schemas = components['schemas'];
 export type CurationAction = Schemas['CurationActionResponse'];
@@ -24,14 +24,6 @@ const MutationRevisionsSchema = z.looseObject({
   run_data_revisions: z.array(z.looseObject({ data_revision: DataRevisionSchema })),
 });
 const ReversalRevisionsSchema = MutationRevisionsSchema.partial();
-
-function parseRequest<T>(schema: { parse: (value: unknown) => T }, data: unknown): T {
-  try {
-    return schema.parse(data);
-  } catch (error) {
-    throw new ValidationError('Request validation failed', error);
-  }
-}
 
 export const curationAPI = {
   listRunActions: (runId: string, page: { limit: number; offset: number }) =>

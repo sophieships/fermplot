@@ -12,10 +12,9 @@ import {
 } from '@/features/artifacts/__tests__/artifact-test-fixtures';
 import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
-import { authAPI } from '@/lib/api/endpoints/auth';
+import { authAPI, type Principal } from '@/lib/api/endpoints/auth';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { APIError } from '@/lib/api/errors';
-import type { Principal } from '@/lib/validation/auth.schema';
 import { DemoEntry } from '../components/demo-entry';
 
 vi.mock(

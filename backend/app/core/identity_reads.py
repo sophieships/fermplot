@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 
 from fastapi import HTTPException, status
@@ -35,7 +35,7 @@ def auth_service_unavailable() -> HTTPException:
 @contextmanager
 def identity_read(
     failure: str, *args: object, busy: Callable[[], Exception] = AuthServiceBusy
-) -> Iterator[None]:
+) -> Generator[None]:
     """Answer a timed-out read with ``busy`` and any other database error with a 503.
 
     ``failure`` and ``args`` are the log message for an error that is not a timeout.

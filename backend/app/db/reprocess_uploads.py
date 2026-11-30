@@ -42,7 +42,7 @@ class DataSourceOutcome:
     """What one data source did; outcome is reprocessed, would-reprocess or failed."""
 
     data_source_id: UUID
-    source_name: str
+    source_name: str | None
     run_id: UUID
     outcome: str
     rows_curated: int = 0

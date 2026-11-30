@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 
 import psycopg
@@ -17,7 +17,7 @@ LOCK_TIMEOUT_MS = 5_000
 @contextmanager
 def bounded_read_cursor(
     dsn: str, *, statement_timeout_ms: int = STATEMENT_TIMEOUT_MS
-) -> Iterator[psycopg.Cursor]:
+) -> Generator[psycopg.Cursor]:
     """Yield a cursor in a read-only transaction whose statements and lock waits are bounded.
 
     Raises:
