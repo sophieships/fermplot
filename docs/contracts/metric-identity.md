@@ -440,10 +440,15 @@ conversion was refused has no stored point; the mapping API reports it.
 The mapping review interface consumes `unit_resolution` and `unit_symbol_raw`
 from the mapping API. It distinguishes resolved units, absent assignments,
 metric-default assumptions and explicitly unresolved symbols, and shows the
-original file symbol independently of the resolved unit. An absent assignment is
-not presented as proof that a metric is dimensionless. Editing or confirming a
-mapping explicitly explains that existing data and plots remain unchanged until
-the source is reprocessed.
+original file symbol independently of the resolved unit. The mapping stores the unit's
+origin alongside its unit ID. Selecting a unit on the mapping records an operator
+choice, even when it names the same unit as the header or metric default. A curation
+remap records the origin in its audit snapshot and restores it on reversal. For older
+snapshots, a pre-remap mapping or curation audit can establish an operator's unit
+choice. Matching generation evidence or a header that still resolves to the saved
+unit can establish a header origin. A saved default or profile declaration keeps its
+origin. Any remaining ambiguous unit is cleared and returned to unit review. Edits
+and confirmations take effect in data and plots after the source is reprocessed.
 
 ## Historical canonical adoption amendment (2026-09-05)
 

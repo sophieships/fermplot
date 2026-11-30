@@ -4,7 +4,7 @@ from contextlib import contextmanager
 
 import pytest
 from sqlalchemy import create_engine, text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, ProgrammingError
 
 from tests import migration_fixtures
 
@@ -52,14 +52,21 @@ def _source_and_unit(connection):
     return source_id, unit_id
 
 
-def _insert(connection, source_id, column, state, unit_id):
+def _insert(connection, source_id, column, state, unit_id, *, raw=None, method="exact"):
     connection.execute(
         text(
             "INSERT INTO metric_mappings (data_source_id, column_name, unit_id, "
-            "unit_resolution, resolution_method) "
-            "VALUES (:source_id, :column, :unit_id, :state, 'exact')"
+            "unit_resolution, unit_symbol_raw, resolution_method) "
+            "VALUES (:source_id, :column, :unit_id, :state, :raw, :method)"
         ),
-        {"source_id": source_id, "column": column, "unit_id": unit_id, "state": state},
+        {
+            "source_id": source_id,
+            "column": column,
+            "unit_id": unit_id,
+            "state": state,
+            "raw": raw,
+            "method": method,
+        },
     )
 
 
@@ -107,3 +114,63 @@ def test_a_resolved_mapping_without_a_unit_blocks_the_upgrade(guarded_database):
 
         assert upgraded.returncode != 0
         assert "chk_metric_mappings_unit_resolution_unit" in upgraded.stderr
+
+
+def test_mapping_origins_are_backfilled_and_downgrade_drops_the_column(guarded_database):
+    parent = "replicate_vocab_20261123_01"
+    target = migration_fixtures.prepared_target(guarded_database, "map_origin", parent)
+    engine = create_engine(target.migration_database_url)
+    try:
+        with engine.begin() as connection:
+            source_id, _ = _source_and_unit(connection)
+            grams = connection.execute(
+                text("SELECT id FROM units WHERE symbol = 'g/L'")
+            ).scalar_one()
+            connection.execute(
+                text("INSERT INTO unit_aliases (alias, unit_id) VALUES ('μ-g/L', :unit_id)"),
+                {"unit_id": grams},
+            )
+            _insert(connection, source_id, "Glucose [g/L]", "resolved", grams, raw="g/L")
+            _insert(connection, source_id, "Default", "absent_default", grams)
+            _insert(connection, source_id, "Unmatched", "resolved", grams, raw="gram per liter")
+            _insert(
+                connection, source_id, "Profile", "resolved", grams, raw="g/L", method="profile"
+            )
+            _insert(connection, source_id, "Alias", "resolved", grams, raw="\tµ-g/L ")
+            _insert(connection, source_id, "Unresolved", "explicit_unresolved", None, raw="unknown")
+
+        upgraded = migration_fixtures._alembic(target, "upgrade", "head")
+        assert upgraded.returncode == 0, upgraded.stderr
+        query = text(
+            "SELECT column_name, unit_origin FROM metric_mappings WHERE data_source_id = :id"
+        )
+        with engine.connect() as connection:
+            assert dict(connection.execute(query, {"id": source_id}).tuples().all()) == {
+                "Glucose [g/L]": "header",
+                "Default": "metric_default",
+                "Unmatched": "mapping",
+                "Profile": "profile",
+                "Alias": "header",
+                "Unresolved": None,
+            }
+
+        downgraded = migration_fixtures._alembic(target, "downgrade", parent)
+        assert downgraded.returncode == 0, downgraded.stderr
+        with pytest.raises(ProgrammingError) as refused, engine.connect() as connection:
+            connection.execute(query, {"id": source_id})
+        assert refused.value.orig.sqlstate == "42703"
+    finally:
+        engine.dispose()
+
+
+def test_a_unit_bearing_mapping_requires_an_origin(guarded_database):
+    target = migration_fixtures.prepared_target(guarded_database, "map_origin_check", "head")
+    engine = create_engine(target.migration_database_url)
+    try:
+        with engine.begin() as connection:
+            source_id, unit_id = _source_and_unit(connection)
+        with pytest.raises(IntegrityError) as refused, engine.begin() as connection:
+            _insert(connection, source_id, "No origin", "resolved", unit_id)
+        assert refused.value.orig.sqlstate == "23514"
+    finally:
+        engine.dispose()

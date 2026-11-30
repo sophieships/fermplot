@@ -1,0 +1,62 @@
+"""Record the unit origin of each metric mapping.
+
+Alpha needs no corpus reload.
+
+Revision ID: mapping_unit_origin_20261129_01
+Revises: replicate_vocab_20261123_01
+Create Date: 2026-11-29
+"""
+
+import sqlalchemy as sa
+from alembic import op
+
+revision = "mapping_unit_origin_20261129_01"
+down_revision = "replicate_vocab_20261123_01"
+branch_labels = None
+depends_on = None
+
+_LOOKUP_KEY = "translate(btrim({expr}, :whitespace), 'µ', 'μ')"
+_WHITESPACE = (
+    " \t\n\r\v\f\x1c\x1d\x1e\x1f\x85\xa0\u1680\u2000\u2001\u2002\u2003\u2004"
+    "\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000"
+)
+
+
+def upgrade() -> None:
+    """Backfill origins and require one for every mapping that carries a unit."""
+    op.add_column("metric_mappings", sa.Column("unit_origin", sa.String(20), nullable=True))
+    key = _LOOKUP_KEY.format
+    op.get_bind().execute(
+        sa.text(f"""
+            UPDATE metric_mappings AS m
+            SET unit_origin = CASE
+                WHEN m.unit_resolution = 'absent_default' THEN 'metric_default'
+                WHEN m.resolution_method = 'profile' THEN 'profile'
+                WHEN {key(expr='m.unit_symbol_raw')} = {key(expr='u.symbol')}
+                    OR EXISTS (
+                        SELECT 1 FROM unit_aliases AS a
+                        WHERE a.unit_id = u.id
+                            AND {key(expr='a.alias')} = {key(expr='m.unit_symbol_raw')}
+                    ) THEN 'header'
+                ELSE 'mapping'
+            END
+            FROM units AS u
+            WHERE m.unit_id = u.id
+        """),
+        {"whitespace": _WHITESPACE},
+    )
+    op.create_check_constraint(
+        "chk_metric_mappings_unit_origin",
+        "metric_mappings",
+        "unit_origin IN ('header', 'mapping', 'profile', 'metric_default')",
+    )
+    op.create_check_constraint(
+        "chk_metric_mappings_unit_origin_unit",
+        "metric_mappings",
+        "(unit_origin IS NULL) = (unit_id IS NULL)",
+    )
+
+
+def downgrade() -> None:
+    """Drop mapping unit provenance."""
+    op.drop_column("metric_mappings", "unit_origin")

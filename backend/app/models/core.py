@@ -1871,6 +1871,7 @@ class MetricMapping(Base):
         column_name: Original CSV column header.
         measurement_type_id: Resolved metric type.
         unit_id: Resolved unit (nullable).
+        unit_origin: The decision that supplied the mapping's unit.
         unit_resolution: Persisted resolution state of the unit this mapping carries.
         unit_symbol_raw: Unit text the column header supplied, as supplied.
         resolution_method: How the mapping was resolved
@@ -1898,6 +1899,14 @@ class MetricMapping(Base):
             name="chk_metric_mappings_unit_resolution_unit",
         ),
         CheckConstraint(
+            vocabulary_check("unit_origin", ("header", "mapping", "profile", "metric_default")),
+            name="chk_metric_mappings_unit_origin",
+        ),
+        CheckConstraint(
+            "(unit_origin IS NULL) = (unit_id IS NULL)",
+            name="chk_metric_mappings_unit_origin_unit",
+        ),
+        CheckConstraint(
             f"ignore_reason IS NULL OR (ignore_reason IN ({_IGNORE_REASONS}) "
             "AND resolution_method = 'profile' AND measurement_type_id IS NULL "
             "AND unit_id IS NULL)",
@@ -1922,6 +1931,7 @@ class MetricMapping(Base):
     unit_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("units.id"), nullable=True
     )
+    unit_origin: Mapped[str | None] = mapped_column(String(20), nullable=True)
     unit_resolution: Mapped[str] = mapped_column(
         String(20),
         nullable=False,

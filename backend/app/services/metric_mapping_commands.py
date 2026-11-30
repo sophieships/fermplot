@@ -99,10 +99,15 @@ def _adopt_operator_unit(mapping: MetricMapping, unit: Unit) -> bool:
     an `absent_default` guess stops the rows claiming a metric-default assumption.
     """
     resolved = UnitResolutionState.RESOLVED.value
-    if mapping.unit_id == unit.id and mapping.unit_resolution == resolved:
+    if (mapping.unit_id, mapping.unit_resolution, mapping.unit_origin) == (
+        unit.id,
+        resolved,
+        "mapping",
+    ):
         return False
     mapping.unit_id = unit.id
     mapping.unit_resolution = resolved
+    mapping.unit_origin = "mapping"
     return True
 
 
@@ -154,6 +159,7 @@ def _apply_identity(db: Session, mapping: MetricMapping, payload: MetricMappingU
     ):
         mapping.unit_id = None
         mapping.unit_resolution = UnitResolutionState.ABSENT.value
+        mapping.unit_origin = None
         changed = True
     return changed
 

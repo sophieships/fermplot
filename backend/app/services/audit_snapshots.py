@@ -3,24 +3,31 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 from enum import StrEnum
 from typing import NotRequired, TypeAlias, TypedDict, cast
 from uuid import UUID
 
-from sqlalchemy import func
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.domain import (
+    AuditAction,
+    AuditLog,
     ChannelIgnoreReason,
+    CurationAction,
     DataSource,
     IngestionJob,
     MeasurementChannel,
     MeasurementType,
     MetricMapping,
+    TargetType,
     Unit,
     UnitResolutionState,
     mapping_unit_state_fits,
 )
+from app.services.column_resolution import PROFILE_METHOD
+from app.services.unit_resolution import load_unit_resolver
 
 JsonValue: TypeAlias = (
     str | int | float | bool | None | Mapping[str, "JsonValue"] | Sequence["JsonValue"]
@@ -51,6 +58,7 @@ class MappingSnapshot(TypedDict):
     measurement_type_code: str | None
     unit_id: str | None
     unit_symbol: str | None
+    unit_origin: NotRequired[str | None]
     unit_resolution: str
     unit_symbol_raw: str | None
     resolution_method: str
@@ -224,6 +232,7 @@ def mapping_snapshot(
         "measurement_type_code": metric.code if metric is not None else None,
         "unit_id": str(mapping.unit_id) if mapping.unit_id else None,
         "unit_symbol": unit.symbol if unit is not None else None,
+        "unit_origin": mapping.unit_origin,
         "unit_resolution": mapping.unit_resolution,
         "unit_symbol_raw": mapping.unit_symbol_raw,
         "resolution_method": mapping.resolution_method,
@@ -241,7 +250,102 @@ def mapping_state(db: Session, mapping: MetricMapping) -> MappingSnapshot:
     return mapping_snapshot(mapping, metric=metric, unit=unit)
 
 
-def restore_mapping_state(mapping: MetricMapping, snapshot: MappingSnapshot) -> None:
+def _legacy_header_unit(
+    db: Session, mapping: MetricMapping, recorded_before: datetime | None
+) -> bool:
+    with db.no_autoflush:
+        stated = load_unit_resolver(db).resolve_stated(mapping.unit_symbol_raw).unit
+        if stated is not None and stated.id == mapping.unit_id:
+            return True
+        if recorded_before is None:
+            return False
+        # Older evidence could infer "mapping" when a header alias stopped resolving.
+        evidence = {
+            "schema_version": 1,
+            "mapping_id": str(mapping.id),
+            "mapping_resolution_method": mapping.resolution_method,
+            "unit_origin": "header",
+        }
+        recorded = (
+            select(MeasurementChannel.id)
+            .join(IngestionJob, IngestionJob.id == MeasurementChannel.ingestion_job_id)
+            .where(
+                MeasurementChannel.data_source_id == mapping.data_source_id,
+                MeasurementChannel.column_name == mapping.column_name,
+                MeasurementChannel.measurement_type_id == mapping.measurement_type_id,
+                MeasurementChannel.source_unit_id == mapping.unit_id,
+                MeasurementChannel.unit_resolution == "resolved",
+                MeasurementChannel.unit_evidence.contains(evidence),
+                IngestionJob.completed_at < recorded_before,
+            )
+            .exists()
+        )
+        return bool(db.scalar(select(recorded)))
+
+
+def _legacy_operator_unit(db: Session, mapping: MetricMapping, remap: CurationAction) -> bool:
+    mapping_id = str(mapping.id)
+    with db.no_autoflush:
+        remap_audit_id = db.scalar(
+            select(func.min(AuditLog.id)).where(
+                AuditLog.workspace_id == remap.workspace_id,
+                AuditLog.target_type == TargetType.CURATION_ACTION,
+                AuditLog.target_id == str(remap.id),
+                AuditLog.action == AuditAction.CREATE,
+            )
+        )
+        events = select(AuditLog).where(
+            AuditLog.workspace_id == remap.workspace_id,
+            or_(
+                (AuditLog.target_type == TargetType.METRIC_MAPPING)
+                & (AuditLog.target_id == mapping_id)
+                & (AuditLog.action == AuditAction.UPDATE),
+                (AuditLog.target_type == TargetType.CURATION_ACTION)
+                & (AuditLog.action == AuditAction.CREATE)
+                & AuditLog.after_json.contains(
+                    {"mapping": {"id": mapping_id}, "curation_action": {"status": "applied"}}
+                ),
+            ),
+        )
+        # Audit timestamps can precede a lock wait. The remap's audit ID bounds the writes.
+        if remap_audit_id is None:
+            events = events.where(AuditLog.event_time < remap.created_at)
+        else:
+            events = events.where(AuditLog.id < remap_audit_id)
+        for event in db.scalars(events.order_by(AuditLog.id.desc())):
+            before, after = event.before_json or {}, event.after_json or {}
+            is_patch = event.target_type == TargetType.METRIC_MAPPING
+            requested = None
+            if not is_patch:
+                requested = (after.get("requested_mapping") or {}).get("unit_id")
+                before, after = before.get("mapping", {}), after["mapping"]
+            fields = ("unit_id", "unit_resolution")
+            if any(field not in state for state in (before, after) for field in fields):
+                return False
+            changed = any(before[field] != after[field] for field in fields)
+            origin_changed = before.get("unit_origin") != after.get("unit_origin")
+            if requested is None and not changed and not origin_changed:
+                continue
+            unit_id = str(mapping.unit_id)
+            return (
+                after["unit_id"] == unit_id
+                and after["unit_resolution"] == UnitResolutionState.RESOLVED
+                and (
+                    requested == unit_id
+                    or after.get("unit_origin") == "mapping"
+                    or (is_patch and changed and "unit_origin" not in after)
+                )
+            )
+    return False
+
+
+def restore_mapping_state(
+    db: Session,
+    mapping: MetricMapping,
+    snapshot: MappingSnapshot,
+    *,
+    remap: CurationAction | None = None,
+) -> None:
     """Restore mutable mapping fields from a recorded mapping state."""
     measurement_type_id = snapshot["measurement_type_id"]
     mapping.measurement_type_id = (
@@ -260,6 +364,22 @@ def restore_mapping_state(mapping: MetricMapping, snapshot: MappingSnapshot) -> 
     if "unit_symbol_raw" in snapshot:
         mapping.unit_symbol_raw = snapshot["unit_symbol_raw"]
     mapping.resolution_method = snapshot["resolution_method"]
+    if "unit_origin" in snapshot:
+        mapping.unit_origin = snapshot["unit_origin"]
+    elif mapping.unit_id is None:
+        mapping.unit_origin = None
+    elif mapping.unit_resolution == UnitResolutionState.ABSENT_DEFAULT:
+        mapping.unit_origin = "metric_default"
+    elif mapping.resolution_method == PROFILE_METHOD:
+        mapping.unit_origin = "profile"
+    elif remap is not None and _legacy_operator_unit(db, mapping, remap):
+        mapping.unit_origin = "mapping"
+    elif _legacy_header_unit(db, mapping, remap.created_at if remap is not None else None):
+        mapping.unit_origin = "header"
+    else:
+        mapping.unit_id = None
+        mapping.unit_resolution = UnitResolutionState.EXPLICIT_UNRESOLVED.value
+        mapping.unit_origin = None
     mapping.confidence = snapshot["confidence"]
     mapping.candidates_json = snapshot.get("candidates") or []
     mapping.is_confirmed = snapshot["is_confirmed"]

@@ -151,7 +151,10 @@ def test_update_assigns_an_existing_metric_and_unit_and_confirms(client, headers
 def test_naming_the_assumed_default_unit_stops_the_assumption(client, headers):
     grams_per_liter = _unit_id("g/L")
     mapping_id = seed_mapping(
-        unit_id=grams_per_liter, unit_resolution="absent_default", unit_symbol_raw=None
+        unit_id=grams_per_liter,
+        unit_resolution="absent_default",
+        unit_origin="metric_default",
+        unit_symbol_raw=None,
     )
 
     response = _patch(client, headers, mapping_id, {"unit_id": str(grams_per_liter)})
@@ -160,14 +163,49 @@ def test_naming_the_assumed_default_unit_stops_the_assumption(client, headers):
     assert response.json()["unit_resolution"] == "resolved"
     assert response.json()["resolution_method"] == "manual"
     row = _row(mapping_id)
-    assert (row["unit_id"], row["unit_resolution"]) == (grams_per_liter, "resolved")
-    assert [audit.action for audit in _audits(mapping_id)] == ["update"]
+    assert (row["unit_id"], row["unit_resolution"], row["unit_origin"]) == (
+        grams_per_liter,
+        "resolved",
+        "mapping",
+    )
+    (audit,) = _audits(mapping_id)
+    assert (audit.action, audit.before_json["unit_origin"], audit.after_json["unit_origin"]) == (
+        "update",
+        "metric_default",
+        "mapping",
+    )
+
+
+def test_naming_the_header_unit_records_an_operator_choice(client, headers):
+    grams_per_liter = _unit_id("g/L")
+    mapping_id = seed_mapping(
+        unit_id=grams_per_liter,
+        unit_resolution="resolved",
+        unit_origin="header",
+        unit_symbol_raw="g/L",
+        resolution_method="exact",
+    )
+
+    response = _patch(client, headers, mapping_id, {"unit_id": str(grams_per_liter)})
+
+    assert response.status_code == 200, response.text
+    assert _row(mapping_id)["unit_origin"] == "mapping"
+    (audit,) = _audits(mapping_id)
+    assert (audit.before_json["unit_origin"], audit.after_json["unit_origin"]) == (
+        "header",
+        "mapping",
+    )
 
 
 @pytest.mark.parametrize("resolution", ["resolved", "explicit_unresolved"])
 def test_clearing_a_unit_records_that_none_is_supplied(client, headers, resolution):
     unit_id = _unit_id("g/L") if resolution == "resolved" else None
-    mapping_id = seed_mapping(unit_id=unit_id, unit_resolution=resolution, is_confirmed=True)
+    mapping_id = seed_mapping(
+        unit_id=unit_id,
+        unit_origin="header" if unit_id is not None else None,
+        unit_resolution=resolution,
+        is_confirmed=True,
+    )
 
     response = _patch(client, headers, mapping_id, {"clear_unit": True})
 
@@ -175,7 +213,7 @@ def test_clearing_a_unit_records_that_none_is_supplied(client, headers, resoluti
     assert response.json()["unit"] is None
     assert response.json()["unit_resolution"] == "absent"
     row = _row(mapping_id)
-    assert (row["unit_id"], row["unit_resolution"]) == (None, "absent")
+    assert (row["unit_id"], row["unit_resolution"], row["unit_origin"]) == (None, "absent", None)
     (audit,) = _audits(mapping_id)
     assert (audit.before_json["unit_resolution"], audit.after_json["unit_resolution"]) == (
         resolution,
@@ -188,6 +226,7 @@ def test_noop_update_writes_no_audit_and_keeps_the_method(client, headers):
     mapping_id = seed_mapping(
         unit_id=grams_per_liter,
         unit_resolution="resolved",
+        unit_origin="mapping",
         resolution_method="exact",
         confidence=100.0,
         candidates_json=[],

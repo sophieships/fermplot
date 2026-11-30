@@ -156,28 +156,12 @@ def run_assay_ineligibility_reason(
     )
 
 
-def _unit_origin(
-    normalized: MeasurementNormalized, mapping: MetricMapping, resolver: UnitResolver
-) -> str | None:
-    if normalized.original_unit_id is not None and mapping.resolution_method == PROFILE_METHOD:
-        return "profile"
-    if normalized.original_unit_id is not None:
-        header = resolver.resolve_stated(mapping.unit_symbol_raw).unit
-        if header is not None and header.id == normalized.original_unit_id:
-            return "header"
-        return "mapping"
-    if (normalized.norm_metadata or {}).get("unit_assumption") == "metric_default":
-        return "metric_default"
-    return None
-
-
 def record_normalization_unit_evidence(
     normalized: MeasurementNormalized,
     mapping: MetricMapping,
     metric: MeasurementType,
     *,
     catalogue_fingerprint: str,
-    resolver: UnitResolver,
     rules_revision_id: UUID | None = None,
 ) -> None:
     """Capture the actual mapping decision when a new normalization row is authored.
@@ -186,6 +170,7 @@ def record_normalization_unit_evidence(
     Catalogue approval and acquisition selection are separate scientific requirements.
     A mapping a channel rule made names the source profile revision the rule came from.
     """
+    metadata = dict(normalized.norm_metadata or {})
     evidence = {
         "schema_version": 1,
         "catalogue_fingerprint": catalogue_fingerprint,
@@ -202,13 +187,16 @@ def record_normalization_unit_evidence(
         if metric.default_unit_id is not None
         else None,
         "unit_resolution": normalized.unit_resolution,
-        "unit_origin": _unit_origin(normalized, mapping, resolver),
+        "unit_origin": "metric_default"
+        if metadata.get("unit_assumption") == "metric_default"
+        else mapping.unit_origin,
     }
     if mapping.resolution_method == PROFILE_METHOD:
         evidence["source_profile_revision_id"] = (
             None if rules_revision_id is None else str(rules_revision_id)
         )
-    normalized.norm_metadata = {**(normalized.norm_metadata or {}), EVIDENCE_KEY: evidence}
+    metadata[EVIDENCE_KEY] = evidence
+    normalized.norm_metadata = metadata
 
 
 def channel_ineligibility_reason(
