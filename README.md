@@ -5,8 +5,8 @@ CSV exports, the backend ingests them into runs, and the frontend shows run list
 detail with time-series charts, run comparison, a metric library, curation, and offline
 sample/assay data.
 
-- Frontend: Next.js 16 (App Router), TypeScript strict, Tailwind CSS v4, shadcn/ui,
-  Apache ECharts, TanStack Table, Zod, Vitest.
+- Frontend: React 19 single-page app built with Vite, TanStack Router, TypeScript strict,
+  Tailwind CSS v4, shadcn/ui, Apache ECharts, TanStack Query and Table, Zod, Vitest.
 - Backend: FastAPI (Python 3.13), SQLAlchemy 2, Alembic, PostgreSQL 16, pandas/numpy/scipy.
 - Deployment: Docker Compose with nginx in front; `alpha.fermplot.com` runs the same images.
 
@@ -36,7 +36,7 @@ To run one service natively instead, see `backend/README.md` or `frontend/README
 
 | Path | Contents |
 | --- | --- |
-| `frontend/` | Next.js app; `frontend/README.md` |
+| `frontend/` | React single-page app; `frontend/README.md` |
 | `backend/` | FastAPI service; `backend/README.md`, `backend/docs/API.md`, `backend/docs/DATABASE.md` |
 | `docker/` | Dockerfiles, nginx; `docker/README.md` for local Compose operation |
 | `docs/` | Index in `docs/README.md`: contracts, ops runbooks, performance evidence, design |
