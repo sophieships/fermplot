@@ -54,6 +54,7 @@ services:
     # The backend builds this image. Two services building one tag race on a fresh
     # builder, and the second fails with "image already exists".
     build: !reset null
+    pull_policy: never
     depends_on:
       backend:
         condition: service_healthy
