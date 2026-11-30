@@ -1,7 +1,6 @@
 'use client';
 
 import { useQueryClient } from '@tanstack/react-query';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
   createContext,
   Suspense,
@@ -25,6 +24,7 @@ import {
   setDevPersonaCookie,
 } from '@/lib/dev-auth';
 import { logError } from '@/lib/error-utils';
+import { usePathname, useRouter, useSearchParams } from '@/lib/navigation';
 import { removeSignedInStorage } from '@/lib/storage';
 import type { UserRole } from '@/lib/validation/user.schema';
 import { workspaceSafeHref } from '@/lib/workspace-safe-href';

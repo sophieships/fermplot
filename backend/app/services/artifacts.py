@@ -54,7 +54,9 @@ from app.schemas.artifacts import (
     ArtifactSpec,
     ArtifactVersionPage,
     ArtifactVersionRead,
+    DataState,
     DataStateReason,
+    RenderState,
 )
 from app.schemas.auth import Principal
 from app.services.artifact_kinds import PreparedArtifact, definition_scope, prepare_artifact
@@ -354,8 +356,10 @@ def cell_reasons(
     )
 
 
-def compare_input_vector(edges: Edges, current: InputVector) -> tuple[str, list[DataStateReason]]:
-    """Compare the frozen edges to the current vector and report the data state."""
+def compare_input_vector(
+    edges: Edges, current: InputVector
+) -> tuple[DataState, list[DataStateReason]]:
+    """Report data freshness by comparing frozen edges with current inputs."""
     reasons: set[DataStateReason] = set()
     unavailable = False
     for edge in edges:
@@ -415,7 +419,7 @@ def payload_is_supported(materialization: ArtifactMaterialization) -> bool:
     return True
 
 
-def _render_state(materialization: ArtifactMaterialization) -> str:
+def _render_state(materialization: ArtifactMaterialization) -> RenderState:
     return "supported" if payload_is_supported(materialization) else "unsupported"
 
 
@@ -927,8 +931,8 @@ def _new_version(
 
 def insert_artifact(
     db: Session, context: CommandContext, spec: ArtifactSpec, prepared: PreparedArtifact
-) -> Artifact:
-    """Insert an artifact, its first definition and its first evidence, and audit it.
+) -> tuple[Artifact, UUID]:
+    """Insert and audit a new artifact, returning it and its first materialization ID.
 
     The heads are set on the artifact row itself: both pointers are deferrable, so the
     identity, its definition and its evidence are all published or none of them are. The
@@ -968,7 +972,7 @@ def insert_artifact(
             "payload_hash": materialization.payload_hash,
         },
     )
-    return artifact
+    return artifact, materialization.id
 
 
 def create_artifact(
@@ -976,7 +980,7 @@ def create_artifact(
 ) -> CommandResult:
     """Fence the prepared inputs, then publish one new artifact and its first evidence."""
     fence_input_vector(db, context.workspace_id, prepared)
-    artifact = insert_artifact(db, context, spec, prepared)
+    artifact, _ = insert_artifact(db, context, spec, prepared)
     return CommandResult(
         status_code=201,
         result_kind="artifact",

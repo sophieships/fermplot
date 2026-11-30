@@ -1,8 +1,7 @@
 'use client';
 
 import { IconRoute2 } from '@tabler/icons-react';
-import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { usePublishBreadcrumbTitle } from '@/components/breadcrumb-title-provider';
 import { LoadError } from '@/components/load-error';
 import { PageContainer } from '@/components/page-container';
@@ -16,6 +15,7 @@ import { pluralize } from '@/lib/count-label';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatCount } from '@/lib/format-number';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
+import { Link } from '@/lib/navigation';
 import { humanizeCode } from '@/lib/status';
 import { UuidSchema } from '@/lib/validation/common.schema';
 import type { Experiment } from '@/lib/validation/experiments.schema';
@@ -70,9 +70,7 @@ function ExperimentDetailContent({ experimentId }: { experimentId: string }) {
   // No tab and no read while the session does not advertise response reads; a hidden
   // capability leaves nothing behind, not even a placeholder.
   const showResults = capabilities.retains('responses.read');
-  useEffect(() => {
-    if (!showResults && tab === 'results') setTab('overview');
-  }, [showResults, tab]);
+  if (!showResults && tab === 'results') setTab('overview');
   const experiment = isAccessRefusal(query.error) ? undefined : query.data;
 
   usePublishBreadcrumbTitle(experiment ? experimentDisplayName(experiment) : null);

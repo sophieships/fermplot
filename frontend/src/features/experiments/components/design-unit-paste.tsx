@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -20,9 +20,9 @@ export function DesignUnitPaste({
   const [text, setText] = useState(''),
     [editedPosition, setEditedPosition] = useState<string | null>(null);
   const position = editedPosition ?? String(firstPosition);
-  const [preview, setPreview] = useState<UnitDraft[] | null>(null),
+  const [preview, setPreview] = useState<{ position: string; rows: UnitDraft[] } | null>(null),
     [errors, setErrors] = useState<string[]>([]);
-  useEffect(() => setPreview(null), [position]);
+  if (preview && preview.position !== position) setPreview(null);
   function inspect() {
     const lines = text.replace(/\r\n/g, '\n').trimEnd().split('\n');
     if (!text.trim() || lines.length > 500) {
@@ -60,7 +60,7 @@ export function DesignUnitPaste({
     const prepared = prepareUnits(rows);
     if (!prepared.ok) invalid.push(...prepared.errors);
     setErrors(invalid.slice(0, 100));
-    setPreview(invalid.length ? null : rows);
+    setPreview(invalid.length ? null : { position, rows });
   }
   return (
     <details className="rounded-md border p-3">
@@ -132,7 +132,7 @@ export function DesignUnitPaste({
                   </tr>
                 </thead>
                 <tbody>
-                  {preview.map((row) => (
+                  {preview.rows.map((row) => (
                     <tr key={row.key} className="border-t">
                       <td className="p-2 font-mono">{row.position}</td>
                       <td className="p-2">{row.label || 'Not labeled'}</td>
@@ -149,12 +149,12 @@ export function DesignUnitPaste({
               size="sm"
               disabled={disabled}
               onClick={() => {
-                onApply(preview);
+                onApply(preview.rows);
                 setPreview(null);
                 setText('');
               }}
             >
-              Add {preview.length} previewed units to draft
+              Add {preview.rows.length} previewed units to draft
             </Button>
           </>
         )}

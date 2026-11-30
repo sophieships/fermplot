@@ -1,10 +1,10 @@
 'use client';
 
-import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
 import { isAccessRefusal } from '@/lib/api/errors';
+import { Link } from '@/lib/navigation';
 import { humanizeCode } from '@/lib/status';
 import { type PlannedUnit, type PlannedUnitPage } from '@/lib/validation/experiment-design.schema';
 import { useDesignBatchEditor } from '../hooks/use-design-batch-editor';
@@ -157,14 +157,7 @@ export function DesignUnitsPanel({
     onDenied,
   });
   const editor = useDesignBatchEditor(command, setEditing);
-  const denied = isAccessRefusal(query.error) || isAccessRefusal(count.error),
-    reset = command.reset;
-  useEffect(() => {
-    if (denied) {
-      onDenied();
-      reset();
-    }
-  }, [denied, onDenied, reset]);
+  const denied = isAccessRefusal(query.error) || isAccessRefusal(count.error);
   useEffect(() => {
     if (query.data && offset >= query.data.data.total && offset)
       setOffset(
@@ -218,7 +211,16 @@ export function DesignUnitsPanel({
     editor.close();
     if (!command.pending) setDrafts(null);
   }
-  if (denied) return <DesignUnavailable />;
+  if (denied) {
+    return (
+      <DesignUnavailable
+        onDenied={() => {
+          onDenied();
+          command.reset();
+        }}
+      />
+    );
+  }
   return (
     <section aria-label="Planned units" className="min-w-0 space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">

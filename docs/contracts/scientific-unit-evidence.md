@@ -184,16 +184,19 @@ Assay results have no metric mapping, so the gate does not apply to them.
 
 ## Unit origin, pH and absorbance (2026-10-27)
 
-Normalization creation evidence records `unit_origin`, where the row's unit came from:
-`profile` when a channel rule stated the reported unit, `header` when the column header's
-symbol resolves to the reported unit, `mapping` when the reported unit was declared on
-the column mapping instead, `metric_default` when the
-source gave no unit and the metric's canonical unit was adopted, and null when no unit
-applies (no unit and no canonical unit, or an unresolved symbol). With `metric_default`
-the reported `source_unit_id` stays null, so evidence never claims a unit the source did
-not write. Admission does not read the field. Assay evidence has no `unit_origin`: an
-assay's unit is always the one its file or request reported. Rows written before the
-field existed keep their evidence as written; no backfill adds it.
+Each metric mapping that carries a unit records how it was bound. The origin is `header`
+when the header supplied the unit, `profile` when a channel rule supplied it, `mapping`
+when an operator selected it, and `metric_default` when the mapping adopted the metric's
+default unit. Mappings without a unit have a null origin. Normalization creation evidence
+copies header, profile, and operator origins from the mapping when it writes the
+generation. It records `metric_default` only when normalization records that it
+adopted the metric's current default. The reported `source_unit_id` then stays null.
+Assay evidence has no `unit_origin` because the assay's file or request reports its
+unit. The backfill infers a header origin when the winning catalog symbol or alias
+matches the mapping's unit. A catalog symbol takes precedence over an alias. Stored
+header unit text at the parser's 50-character cutoff can be truncated, so the backfill
+requires shorter text to infer a header origin.
+Existing evidence keeps the origin captured when its generation was written.
 
 The catalogue holds `pH` and `AU` (absorbance, alias `OD`) as root units. Neither
 converts to `1`, to `%` or to the other, so a pH value never becomes a fraction. `-` is

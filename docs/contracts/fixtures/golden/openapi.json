@@ -2614,6 +2614,74 @@
         "title": "AssayReaderFormat",
         "type": "object"
       },
+      "AssayReaderKeyRead": {
+        "additionalProperties": false,
+        "description": "A test code or result line, and the unit the file states for it, if any.",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          }
+        },
+        "required": [
+          "key",
+          "unit"
+        ],
+        "title": "AssayReaderKeyRead",
+        "type": "object"
+      },
+      "AssayReaderKeys": {
+        "additionalProperties": false,
+        "description": "Every key the staged file holds under the reader, in file order.\n\nAn upload with this reader names each of them in ``analytes``, or its job fails.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "keys": {
+            "items": {
+              "$ref": "#/components/schemas/AssayReaderKeyRead"
+            },
+            "title": "Keys",
+            "type": "array"
+          },
+          "reader": {
+            "enum": [
+              "cedex_bio_ht",
+              "vi_cell_xr",
+              "nucleoview"
+            ],
+            "title": "Reader",
+            "type": "string"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "schema_version",
+          "id",
+          "reader",
+          "keys"
+        ],
+        "title": "AssayReaderKeys",
+        "type": "object"
+      },
       "AssayResultCreateRequest": {
         "description": "Request body for one offline assay result; exactly one value field and one unit selector.",
         "properties": {
@@ -62332,6 +62400,910 @@
           }
         },
         "summary": "List Source File Ambr Channels",
+        "tags": [
+          "upload"
+        ]
+      }
+    },
+    "/api/source-files/{source_file_id}/assay-reader-keys": {
+      "get": {
+        "description": "List each key the staged file holds that an upload with ``reader`` must map.\n\nA Cedex Bio HT export lists its distinct test codes with the unit of each code's\nfirst row; a Vi-CELL XR or NucleoView report lists its result lines with the unit\nthe reader states for each. A file over the preview's byte bound is a 413, and a file\nnot in the reader's format is a 422 with the reader's refusal.",
+        "operationId": "list_source_file_assay_reader_keys",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "source_file_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Source File Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "reader",
+            "required": true,
+            "schema": {
+              "enum": [
+                "cedex_bio_ht",
+                "vi_cell_xr",
+                "nucleoview"
+              ],
+              "title": "Reader",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssayReaderKeys"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "not_found",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "not_found"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "No staged source file in the active workspace has this id"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The request names no workspace, or conflicts with its state"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "bound": {
+                              "enum": [
+                                "bytes",
+                                "records"
+                              ],
+                              "type": "string"
+                            },
+                            "code": {
+                              "const": "preview_bound_exceeded",
+                              "type": "string"
+                            },
+                            "found": {
+                              "type": "integer"
+                            },
+                            "limit": {
+                              "type": "integer"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "bound",
+                            "limit",
+                            "found"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The file is over the preview's byte bound"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "bio_ht_field_count",
+                                      "bio_ht_title_invalid",
+                                      "bio_ht_version_unsupported",
+                                      "csv_parse_invalid",
+                                      "invalid_source_file_request",
+                                      "report_format_unknown",
+                                      "report_line_invalid"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "invalid_source_file_request",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "bio_ht_title_invalid",
+                              "type": "string"
+                            },
+                            "column": {
+                              "type": "string"
+                            },
+                            "column_position": {
+                              "type": "integer"
+                            },
+                            "expected": {
+                              "type": "string"
+                            },
+                            "field": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "row": {
+                              "type": "integer"
+                            },
+                            "row_index": {
+                              "type": "integer"
+                            },
+                            "rule": {
+                              "type": "string"
+                            },
+                            "value": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "row",
+                            "row_index",
+                            "column",
+                            "column_position",
+                            "field",
+                            "value",
+                            "rule",
+                            "expected"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "bio_ht_version_unsupported",
+                              "type": "string"
+                            },
+                            "column": {
+                              "type": "string"
+                            },
+                            "column_position": {
+                              "type": "integer"
+                            },
+                            "field": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "row": {
+                              "type": "integer"
+                            },
+                            "row_index": {
+                              "type": "integer"
+                            },
+                            "rule": {
+                              "type": "string"
+                            },
+                            "supported": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "value": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "row",
+                            "row_index",
+                            "column",
+                            "column_position",
+                            "field",
+                            "value",
+                            "rule",
+                            "supported"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "bio_ht_field_count",
+                              "type": "string"
+                            },
+                            "expected": {
+                              "type": "integer"
+                            },
+                            "fields": {
+                              "type": "integer"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "row": {
+                              "type": "integer"
+                            },
+                            "row_index": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "row",
+                            "row_index",
+                            "fields",
+                            "expected"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "expected"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "format"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "key"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "supported"
+                                ]
+                              }
+                            ]
+                          },
+                          "properties": {
+                            "code": {
+                              "const": "report_format_unknown",
+                              "type": "string"
+                            },
+                            "column": {
+                              "type": "string"
+                            },
+                            "column_position": {
+                              "type": "integer"
+                            },
+                            "field": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "row": {
+                              "type": "integer"
+                            },
+                            "row_index": {
+                              "type": "integer"
+                            },
+                            "rule": {
+                              "type": "string"
+                            },
+                            "value": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "row",
+                            "row_index",
+                            "column",
+                            "column_position",
+                            "field",
+                            "value",
+                            "rule"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "expected"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "format"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "key"
+                                ]
+                              }
+                            ]
+                          },
+                          "properties": {
+                            "code": {
+                              "const": "report_format_unknown",
+                              "type": "string"
+                            },
+                            "column": {
+                              "type": "string"
+                            },
+                            "column_position": {
+                              "type": "integer"
+                            },
+                            "field": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "row": {
+                              "type": "integer"
+                            },
+                            "row_index": {
+                              "type": "integer"
+                            },
+                            "rule": {
+                              "type": "string"
+                            },
+                            "supported": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "value": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "row",
+                            "row_index",
+                            "column",
+                            "column_position",
+                            "field",
+                            "value",
+                            "rule",
+                            "supported"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "format"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "key"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "supported"
+                                ]
+                              }
+                            ]
+                          },
+                          "properties": {
+                            "code": {
+                              "const": "report_format_unknown",
+                              "type": "string"
+                            },
+                            "column": {
+                              "type": "string"
+                            },
+                            "column_position": {
+                              "type": "integer"
+                            },
+                            "expected": {
+                              "type": "string"
+                            },
+                            "field": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "row": {
+                              "type": "integer"
+                            },
+                            "row_index": {
+                              "type": "integer"
+                            },
+                            "rule": {
+                              "type": "string"
+                            },
+                            "value": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "row",
+                            "row_index",
+                            "column",
+                            "column_position",
+                            "field",
+                            "value",
+                            "rule",
+                            "expected"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "column"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "column_position"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "expected"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "field"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "row"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "row_index"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "supported"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "value"
+                                ]
+                              }
+                            ]
+                          },
+                          "properties": {
+                            "code": {
+                              "const": "report_format_unknown",
+                              "type": "string"
+                            },
+                            "format": {
+                              "type": "string"
+                            },
+                            "key": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "rule": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "key",
+                            "format",
+                            "rule"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "report_line_invalid",
+                              "type": "string"
+                            },
+                            "column": {
+                              "type": "string"
+                            },
+                            "column_position": {
+                              "type": "integer"
+                            },
+                            "field": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "row": {
+                              "type": "integer"
+                            },
+                            "row_index": {
+                              "type": "integer"
+                            },
+                            "rule": {
+                              "type": "string"
+                            },
+                            "value": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "row",
+                            "row_index",
+                            "column",
+                            "column_position",
+                            "field",
+                            "value",
+                            "rule"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "column_position"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "row"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "row_index"
+                                ]
+                              }
+                            ]
+                          },
+                          "properties": {
+                            "code": {
+                              "const": "csv_parse_invalid",
+                              "type": "string"
+                            },
+                            "encoding": {
+                              "type": "string"
+                            },
+                            "failure": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "offset": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "failure",
+                            "encoding",
+                            "offset"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "not": {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "encoding"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "offset"
+                                ]
+                              }
+                            ]
+                          },
+                          "properties": {
+                            "code": {
+                              "const": "csv_parse_invalid",
+                              "type": "string"
+                            },
+                            "column_position": {
+                              "type": "integer"
+                            },
+                            "failure": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "row": {
+                              "type": "integer"
+                            },
+                            "row_index": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "row",
+                            "row_index",
+                            "failure",
+                            "column_position"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Assay Reader Keys",
         "tags": [
           "upload"
         ]

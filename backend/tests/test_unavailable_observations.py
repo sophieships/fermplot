@@ -1,6 +1,6 @@
 """Unavailable source observations break plot continuity (#1288).
 
-`docs/contracts/run-data.md`, "Unavailable observation amendment (2026-10-15)". The CSV
+`docs/contracts/run-data.md`, "Unavailable observations". The CSV
 producer refuses non-finite tokens, so a stand-in producer turns the CSV value -1 into
 the record a source with NaN tokens emits.
 """
@@ -12,10 +12,11 @@ import io
 from uuid import UUID
 
 import pytest
+from sqlalchemy import select
 
 from app.core.csv_processor import CSVProcessor
 from app.db.database import SessionLocal
-from app.models.domain import MeasurementNormalized, MeasurementRaw, Run
+from app.models.domain import MeasurementChannel, MeasurementNormalized, MeasurementRaw, Run
 from app.workers.ingestion import IngestionWorker
 from tests.unit_resolution_support import (
     INGEST_WORKSPACE_ID,
@@ -218,6 +219,36 @@ def test_unavailable_value_breaks_the_line_whatever_its_quality(client, monkeypa
     assert variable["gap_after"] == [True, False]
     assert variable["gap_reasons"] == ["source_unavailable", None]
     assert variable["original_point_count"] == 2
+
+
+def test_withheld_unavailable_value_does_not_break_the_line(client, monkeypatch, nan_producer):
+    accepted = _ingest(client, monkeypatch, _csv([(0, 0.1), (1, UNAVAILABLE_SENTINEL), (2, 0.3)]))
+    run_id = accepted["run_id"]
+    assert _variable(client, run_id)["gap_reasons"] == ["source_unavailable", None]
+
+    with SessionLocal() as db:
+        channel = db.scalars(
+            select(MeasurementChannel).where(MeasurementChannel.run_id == UUID(run_id))
+        ).one()
+        channel.unit_review = {
+            "schema_version": 2,
+            "groups": [
+                {
+                    "decision": "withheld",
+                    "metric_id": str(channel.measurement_type_id),
+                    "metric_version": channel.measurement_type_version,
+                    "unit_id": str(channel.unit_id),
+                    "rows": [[1, 1]],
+                }
+            ],
+        }
+        db.commit()
+
+    variable = _variable(client, run_id)
+
+    assert variable["times"] == [0.0, 2.0]
+    assert variable["gap_after"] == [False, False]
+    assert variable["gap_reasons"] == [None, None]
 
 
 PLOTTED_FIELDS = (

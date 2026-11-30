@@ -17,7 +17,7 @@ import {
   fixtureOrigin,
 } from '@/lib/validation/__tests__/series-fixtures';
 
-vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
+vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 
 vi.mock(
   '@/lib/api/endpoints/runs',

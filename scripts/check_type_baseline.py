@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Fail when the type-check baseline holds more errors than the recorded metric allows.
+"""Fail when either type-check baseline count exceeds its recorded metric.
 
 ``backend/ty-baseline.json`` lists the type errors ``ty`` already knows about, so a
-change could hide a new error by rewriting it. The count is therefore held to
-``backend.type_errors`` in ``scripts/metrics-baseline.json``, which repo-gates lets move
-only towards zero. ``--count`` prints the count for ``make types-baseline`` to record.
+change could hide a new error by rewriting it. Separate metrics for app and test errors
+keep both counts moving toward zero independently. ``--count`` prints assignments for
+``make types-baseline`` to record.
 """
 
 from __future__ import annotations
@@ -17,13 +17,16 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 BASELINE = "backend/ty-baseline.json"
 RECORDED = "scripts/metrics-baseline.json"
-METRIC = "backend.type_errors"
+METRICS = {"app/": "backend.type_errors", "tests/": "backend.test_type_errors"}
 
 
-def count_errors(root: Path) -> int:
-    """Return how many errors the baseline under ``root`` holds."""
+def count_errors(root: Path) -> dict[str, int]:
+    """Return the baseline error count for each metric."""
     files = json.loads((root / BASELINE).read_text())["files"]
-    return sum(len(errors) for errors in files.values())
+    return {
+        metric: sum(len(errors) for path, errors in files.items() if path.startswith(prefix))
+        for prefix, metric in METRICS.items()
+    }
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -33,20 +36,25 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--count", action="store_true")
     args = parser.parse_args(argv)
 
-    count = count_errors(args.root)
+    counts = count_errors(args.root)
     if args.count:
-        print(count)
+        for metric, count in counts.items():
+            print(f"{metric}={count}")
         return 0
-    allowed = json.loads((args.root / RECORDED).read_text())["metrics"][METRIC]
-    if count > allowed:
-        print(
-            f"{BASELINE} holds {count} type errors and {METRIC} allows {allowed:g}."
-            " Fix the new errors; the baseline only shrinks.",
-            file=sys.stderr,
-        )
-        return 1
-    print(f"{METRIC}: {count} (recorded {allowed:g})")
-    return 0
+    recorded = json.loads((args.root / RECORDED).read_text())["metrics"]
+    failed = False
+    for metric, count in counts.items():
+        allowed = recorded[metric]
+        if count > allowed:
+            print(
+                f"{BASELINE} holds {count} type errors for {metric}, which allows {allowed:g}."
+                " Fix the new errors; the baseline only shrinks.",
+                file=sys.stderr,
+            )
+            failed = True
+        else:
+            print(f"{metric}: {count} (recorded {allowed:g})")
+    return int(failed)
 
 
 if __name__ == "__main__":

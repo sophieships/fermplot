@@ -507,6 +507,27 @@ def test_timeseries_carries_curated_and_unavailable_points(client, monkeypatch):
     ]
 
 
+def test_timeseries_withholds_an_unavailable_value_when_the_unit_is_ineligible(principal_factory):
+    db = FakeExportDB(
+        channels=[
+            _channel([0.0], [float("nan")], quality="suspect"),
+            _channel([1.0], [float("nan")], reason="unit_evidence_unreviewed", quality="suspect"),
+        ],
+        metric_versions=[("od600", 1)],
+    )
+
+    _, archive = _bundle(principal_factory, db, _run(), {"timeseries"})
+
+    rows = csv.DictReader(io.StringIO(archive.read("timeseries.csv").decode()))
+    assert [
+        (row["time_hours"], row["value"], row["quality"], row["ineligibility_reason"])
+        for row in rows
+    ] == [
+        ("0.0", "nan", "suspect", ""),
+        ("1.0", "", "suspect", "unit_evidence_unreviewed"),
+    ]
+
+
 def test_timeseries_neutralises_formula_cells_without_touching_numbers(principal_factory):
     run = _run()
     db = FakeExportDB(

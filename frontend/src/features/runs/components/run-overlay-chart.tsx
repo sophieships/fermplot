@@ -1,6 +1,5 @@
 'use client';
 
-import dynamic from 'next/dynamic';
 import { useId } from 'react';
 import type { ChartWindow } from '@/components/charts/chart-window';
 import type { YAxisScale } from '@/components/charts/metric-panel-option';
@@ -21,6 +20,7 @@ import type {
 } from '@/lib/api/endpoints/runs';
 import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
 import { countLabel } from '@/lib/count-label';
+import { dynamic } from '@/lib/navigation';
 import {
   assayPlotKey,
   seriesCanUseRunAnnotations,
@@ -33,7 +33,7 @@ import type { SampleRead } from '@/lib/validation/samples.schema';
 const RunTimeSeriesChart = dynamic(
   () =>
     import('@/components/charts/run-time-series-chart').then((module) => module.RunTimeSeriesChart),
-  { ssr: false, loading: () => <Skeleton className={`${RUN_CHART_HEIGHT_CLASS} w-full`} /> }
+  { loading: () => <Skeleton className={`${RUN_CHART_HEIGHT_CLASS} w-full`} /> }
 );
 
 interface RunOverlayChartProps {

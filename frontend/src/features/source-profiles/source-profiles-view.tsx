@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -17,6 +16,7 @@ import {
 } from '@/components/ui/table';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
+import { Link } from '@/lib/navigation';
 import { useSourceProfilePages } from './hooks/use-source-profiles';
 
 export default function SourceProfilesView() {

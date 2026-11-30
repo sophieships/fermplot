@@ -18,7 +18,7 @@ const state = vi.hoisted(() => ({
   growthSuggestion: vi.fn<typeof runsAPI.growthSuggestion>(),
 }));
 
-vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
+vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 
 beforeEach(() => {
   openRun(runId);
