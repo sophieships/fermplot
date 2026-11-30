@@ -16,8 +16,8 @@ import {
   narrativeBlocks,
   narrativeTitle,
 } from '@/features/artifacts/lib/artifact-drafts';
-import { designTextareaClass } from '@/features/experiments/lib/design-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
+import { textareaClass } from '@/lib/textarea-class';
 import { cn } from '@/lib/utils';
 import { ArtifactPayloadSchema } from '@/lib/validation/artifacts.schema';
 import { BOARD_ITEM_LIMIT, type BoardCitationWrite } from '@/lib/validation/boards.schema';
@@ -210,7 +210,7 @@ export function BoardTextCell({
       <textarea
         ref={editor}
         aria-label="Text"
-        className={cn(designTextareaClass, 'min-h-40 font-mono')}
+        className={cn(textareaClass, 'min-h-40 font-mono')}
         placeholder="Markdown: # heading, - list, **bold**, *italic*"
         value={source}
         readOnly={saving}

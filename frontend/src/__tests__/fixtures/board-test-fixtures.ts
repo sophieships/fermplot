@@ -1,10 +1,7 @@
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { artifactFixture } from '@/__tests__/artifact-fixtures';
-import {
-  freshness,
-  materializationRead,
-} from '@/features/artifacts/__tests__/artifact-test-fixtures';
+import { freshness, materializationRead } from '@/__tests__/fixtures/artifact-test-fixtures';
 import type { ArtifactMaterializationRead } from '@/lib/api/endpoints/artifacts';
 import type {
   BoardDetail,

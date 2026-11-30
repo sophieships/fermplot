@@ -185,3 +185,16 @@ def test_upload_stream_ceiling_applies_without_size_hint():
         upload_files.stream_upload_to_disk(_upload(b"12345"), destination, max_bytes=4)
     assert failure.value.status_code == 413
     assert destination.getvalue() == b""
+
+
+def test_the_limits_name_the_station_and_each_reader_extensions(api_client, principal_factory):
+    client = api_client(principal=principal_factory(), lifespan=False)
+
+    limits = client.get("/api/upload/limits").json()
+
+    assert limits["station_extensions"] == [".zip"]
+    assert limits["assay_readers"] == [
+        {"reader": "cedex_bio_ht", "extensions": [".txt"]},
+        {"reader": "vi_cell_xr", "extensions": [".txt"]},
+        {"reader": "nucleoview", "extensions": [".csv"]},
+    ]

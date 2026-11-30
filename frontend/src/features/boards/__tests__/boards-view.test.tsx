@@ -2,6 +2,13 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import {
+  boardIds,
+  boardPage,
+  boardRead,
+  boardReceipt,
+  runComparisonTemplate,
+} from '@/__tests__/fixtures/board-test-fixtures';
 import { jsonResponse } from '@/__tests__/json-response';
 import { navigation } from '@/__tests__/navigation-mock';
 import { chooseOption } from '@/__tests__/select-option';
@@ -9,13 +16,6 @@ import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { boardsAPI, templatesAPI } from '@/lib/api/endpoints/boards';
 import { APIError } from '@/lib/api/errors';
 import BoardsView from '../boards-view';
-import {
-  boardIds,
-  boardPage,
-  boardRead,
-  boardReceipt,
-  runComparisonTemplate,
-} from './board-test-fixtures';
 
 vi.mock(
   '@/lib/api/endpoints/boards',

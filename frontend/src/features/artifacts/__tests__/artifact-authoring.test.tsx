@@ -3,6 +3,16 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { artifactFixture } from '@/__tests__/artifact-fixtures';
+import {
+  artifactRead,
+  createReceipt,
+  ids,
+  kindsRead,
+  page,
+  previewRead,
+  requestRead,
+  saveInBackground,
+} from '@/__tests__/fixtures/artifact-test-fixtures';
 import { runAcquisitionPageFixture, runListItemFixture } from '@/__tests__/fixtures/run';
 import { navigation } from '@/__tests__/navigation-mock';
 import { chooseOption } from '@/__tests__/select-option';
@@ -16,16 +26,6 @@ import { type RunAcquisitionPage, runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
 import { ArtifactAuthoring, ArtifactEditor } from '../components/artifact-authoring';
 import { emptyDraft } from '../lib/artifact-drafts';
-import {
-  artifactRead,
-  createReceipt,
-  ids,
-  kindsRead,
-  page,
-  previewRead,
-  requestRead,
-  saveInBackground,
-} from './artifact-test-fixtures';
 
 vi.mock(
   '@/lib/api/endpoints/artifacts',

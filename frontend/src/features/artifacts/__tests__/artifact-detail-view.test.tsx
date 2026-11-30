@@ -3,12 +3,6 @@ import userEvent from '@testing-library/user-event';
 import { toast } from 'sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { navigation } from '@/__tests__/navigation-mock';
-import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
-import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
-import { APIError } from '@/lib/api/errors';
-import ArtifactDetailView from '../artifact-detail-view';
-import { ArtifactVersionDialog } from '../components/artifact-version-dialog';
 import {
   artifactRead,
   freshness,
@@ -17,7 +11,13 @@ import {
   requestRead,
   versionedDetail,
   versionRead,
-} from './artifact-test-fixtures';
+} from '@/__tests__/fixtures/artifact-test-fixtures';
+import { navigation } from '@/__tests__/navigation-mock';
+import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
+import { APIError } from '@/lib/api/errors';
+import ArtifactDetailView from '../artifact-detail-view';
+import { ArtifactVersionDialog } from '../components/artifact-version-dialog';
 
 vi.mock(
   '@/lib/api/endpoints/artifacts',

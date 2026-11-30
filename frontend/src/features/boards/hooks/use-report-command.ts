@@ -3,8 +3,8 @@
 import { type CommandRefusal, useReceiptCommand } from '@/hooks/use-receipt-command';
 import type { ReportPublicationReceipt } from '@/lib/api/endpoints/reports';
 import { isAPIError, isUnsentRequest } from '@/lib/api/errors';
+import { reportKeys } from '@/lib/report-query-keys';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { reportKeys } from '../lib/query-keys';
 import { reportRefusal, reportRefusalCode } from '../lib/report-refusals';
 
 function refusal(failure: unknown): CommandRefusal | null {

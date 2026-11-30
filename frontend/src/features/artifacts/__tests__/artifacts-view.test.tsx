@@ -2,12 +2,12 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { artifactRead, freshness, ids, page } from '@/__tests__/fixtures/artifact-test-fixtures';
 import { chooseOption } from '@/__tests__/select-option';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { APIError } from '@/lib/api/errors';
 import ArtifactsView from '../artifacts-view';
-import { artifactRead, freshness, ids, page } from './artifact-test-fixtures';
 
 vi.mock(
   '@/lib/api/endpoints/artifacts',

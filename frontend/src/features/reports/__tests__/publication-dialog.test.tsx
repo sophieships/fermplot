@@ -2,22 +2,19 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import {
-  artifactDependency,
-  versionRead,
-} from '@/features/artifacts/__tests__/artifact-test-fixtures';
+import { artifactDependency, versionRead } from '@/__tests__/fixtures/artifact-test-fixtures';
 import {
   boardIds,
   chartMaterialization,
   narrativeMaterialization,
   versionedBoard,
-} from '@/features/boards/__tests__/board-test-fixtures';
+} from '@/__tests__/fixtures/board-test-fixtures';
+import { PublicationDialog } from '@/features/boards/components/publication-dialog';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { boardsAPI } from '@/lib/api/endpoints/boards';
 import { reportsAPI } from '@/lib/api/endpoints/reports';
 import { APIError, NetworkError } from '@/lib/api/errors';
-import { PublicationDialog } from '../components/publication-dialog';
 import { publishReceipt } from './report-test-fixtures';
 
 vi.mock(

@@ -1,19 +1,4 @@
 {
-  "src/lib/api/endpoints/access-requests.ts": {
-    "fermplot/no-handwritten-response-schema": {
-      "count": 3
-    }
-  },
-  "src/lib/api/endpoints/api-tokens.ts": {
-    "fermplot/no-handwritten-response-schema": {
-      "count": 4
-    }
-  },
-  "src/lib/api/endpoints/auth.ts": {
-    "fermplot/no-handwritten-response-schema": {
-      "count": 10
-    }
-  },
   "src/lib/api/endpoints/capabilities.ts": {
     "fermplot/no-handwritten-response-schema": {
       "count": 1
@@ -112,11 +97,6 @@
   "src/lib/api/endpoints/upload.ts": {
     "fermplot/no-handwritten-response-schema": {
       "count": 4
-    }
-  },
-  "src/lib/api/endpoints/users.ts": {
-    "fermplot/no-handwritten-response-schema": {
-      "count": 2
     }
   }
 }

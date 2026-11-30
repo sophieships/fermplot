@@ -1,15 +1,16 @@
 {
- "commit": "ad067c868d2ec3c0428a306900851b280875ba76",
+ "commit": "40fb9f9f9742060dc2bfa0b7959c79e225916904",
  "measured": "2026-10-24",
  "metrics": {
   "backend.import_cycles": 4,
   "backend.modules_in_cycles": 12,
-  "frontend.import_cycles": 3,
+  "frontend.import_cycles": 1,
   "backend.vulture_findings": 188,
-  "frontend.knip_findings": 139,
-  "frontend.response_schema_suppressions": 113,
-  "repo.over_cap_files": 119,
-  "backend.type_errors": 315.0
+  "frontend.knip_findings": 112,
+  "frontend.response_schema_suppressions": 94,
+  "repo.over_cap_files": 118,
+  "backend.type_errors": 315.0,
+  "frontend.cross_feature_imports": 160
  },
  "detail": {},
  "split_groups": {},
@@ -19,6 +20,7 @@
   "knip_ignores": 1,
   "importlinter_ignores": 35,
   "session_commit_allowlist": 43,
-  "depcruise_ignores": 8
+  "depcruise_ignores": 8,
+  "cross_feature_import_edges": 160
  }
 }

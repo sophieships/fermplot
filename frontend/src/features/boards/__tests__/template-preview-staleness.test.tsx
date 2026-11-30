@@ -2,6 +2,12 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import {
+  boardReceipt,
+  completeBinding,
+  runComparisonTemplate,
+  templatePreview,
+} from '@/__tests__/fixtures/board-test-fixtures';
 import { runAcquisitionPageFixture, runListItemFixture } from '@/__tests__/fixtures/run';
 import { navigation } from '@/__tests__/navigation-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
@@ -10,12 +16,6 @@ import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import TemplatesView from '../templates-view';
-import {
-  boardReceipt,
-  completeBinding,
-  runComparisonTemplate,
-  templatePreview,
-} from './board-test-fixtures';
 
 vi.mock(
   '@/lib/api/endpoints/boards',

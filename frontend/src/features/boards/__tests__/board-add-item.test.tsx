@@ -2,7 +2,7 @@ import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { artifactRead, page } from '@/features/artifacts/__tests__/artifact-test-fixtures';
+import { artifactRead, page } from '@/__tests__/fixtures/artifact-test-fixtures';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { BoardAddItem } from '../components/board-add-item';

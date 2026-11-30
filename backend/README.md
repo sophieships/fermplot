@@ -61,7 +61,7 @@ backend/
 ├── scripts/          # dev-only tooling: synth_data, validate_model_docstrings (not in the image)
 ├── tests/
 ├── sample-data/      # CSV fixtures; v2 and v3 corpora
-└── docs/             # API.md, DATABASE.md, sphinx/
+└── docs/             # API.md, UPLOAD.md, DATABASE.md, sphinx/
 ```
 
 Inside the container, uploads are under `/app/storage/uploads`, application data under

@@ -1,15 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import {
-  AccessRequestListResponseSchema,
-  AccessRequestStatusFilterSchema,
-} from '../access-request.schema';
+import { AccessRequestStatusFilterSchema } from '../access-request.schema';
 import {
   OpenArtifactRequestStateSchema,
   TerminalArtifactRequestStateSchema,
 } from '../artifacts.schema';
 import { CurationActionSchema, CurationMutationResponseSchema } from '../curation.schema';
-import { DelegatedCredentialSummarySchema } from '../delegated-credentials.schema';
 import { ReferenceRunPageSchema } from '../experiment-actions.schema';
 import {
   OpenResponseJobStateSchema,
@@ -107,16 +103,6 @@ const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
     'staged source file duplicate',
     fieldSchema(StagedSourceFilePageSchema, 'items', 'duplicate'),
     field('SourceFileRead', 'duplicate'),
-  ],
-  [
-    'delegated credential status',
-    fieldSchema(DelegatedCredentialSummarySchema, 'status'),
-    field('DelegatedCredentialSummary', 'status'),
-  ],
-  [
-    'access request status',
-    fieldSchema(AccessRequestListResponseSchema, 'requests', 'status'),
-    field('AccessRequestRead', 'status'),
   ],
   ['response job state', ResponseJobStateSchema, field('ResponseJobRead', 'state')],
   [

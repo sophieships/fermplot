@@ -8,7 +8,7 @@ import {
   chartItem,
   chartMaterialization,
   versionedBoard,
-} from '@/features/boards/__tests__/board-test-fixtures';
+} from '@/__tests__/fixtures/board-test-fixtures';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { reportsAPI } from '@/lib/api/endpoints/reports';
 import { PublicationDialog } from '../components/publication-dialog';

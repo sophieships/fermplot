@@ -71,7 +71,7 @@ def post_moves(
         receipt,
         MoveCommandReceiptRead,
         result=MoveResultRead(
-            id=receipt.result_id,
+            id=receipt.id,
             experiments=[
                 MoveExperimentReference(
                     id=row.experiment_id,

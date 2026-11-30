@@ -142,3 +142,21 @@ name = models never imports fastapi
 type = forbidden
 source_modules = app.models
 forbidden_modules = fastapi
+
+[importlinter:contract:reactor-pure]
+name = reactor calculations import no database, model, API or worker code
+type = forbidden
+source_modules =
+    app.core.composition
+    app.services.reactor_balance
+    app.services.reactor_elements
+    app.services.reactor_gas
+    app.services.reactor_gas_record
+    app.services.reactor_reading
+    app.services.reactor_record
+forbidden_modules =
+    app.api
+    app.db
+    app.models
+    app.workers
+    sqlalchemy

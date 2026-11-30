@@ -20,7 +20,6 @@ import {
   useExperimentResponses,
 } from '@/features/artifacts/components/artifact-pickers';
 import { KIND_LABELS } from '@/features/artifacts/lib/artifact-display';
-import { designTextareaClass } from '@/features/experiments/lib/design-utils';
 import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
 import { useMatchingPreview } from '@/hooks/use-matching-preview';
 import type {
@@ -37,6 +36,7 @@ import {
   type EvidenceRenderOptions,
 } from '@/lib/render/artifact-rendering';
 import { renderStoredPayload } from '@/lib/render/render-artifact';
+import { textareaClass } from '@/lib/textarea-class';
 import type { TemplateBindings } from '@/lib/validation/artifact-templates.schema';
 import { RENDERER_PROFILE } from '@/lib/validation/artifacts.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -157,7 +157,7 @@ function SlotField({
           />
         ) : slot.slot_type === 'text' ? (
           <textarea
-            className={designTextareaClass}
+            className={textareaClass}
             rows={5}
             value={value}
             onChange={(event) => set(event.target.value)}

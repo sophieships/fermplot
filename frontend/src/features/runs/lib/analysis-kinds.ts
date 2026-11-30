@@ -1,5 +1,5 @@
-import { METHOD_LABELS } from '@/features/experiments/lib/response-drafts';
 import type { AnalysisRunListItem } from '@/lib/api/endpoints/analysis';
+import { METHOD_LABELS } from '@/lib/response-method-labels';
 
 const STUDY_RESPONSE_ANALYSIS_TYPE = 'scientific_scalar';
 

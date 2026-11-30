@@ -1,11 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { detail, ids, materializationRead } from '@/__tests__/fixtures/artifact-test-fixtures';
 import { jsonResponse } from '@/__tests__/json-response';
 import { requestUrl } from '@/__tests__/request-url';
-import {
-  detail,
-  ids,
-  materializationRead,
-} from '@/features/artifacts/__tests__/artifact-test-fixtures';
 import { APIError, ValidationError } from '../../errors';
 import { artifactsAPI } from '../artifacts';
 

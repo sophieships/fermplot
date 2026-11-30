@@ -1,15 +1,15 @@
 // @vitest-environment happy-dom
 
 import { beforeEach, expect, it, vi } from 'vitest';
-import { jsonResponse as json } from '@/__tests__/json-response';
 import {
   boardIds,
   chartMaterialization,
   narrativeMaterialization,
   versionedBoard,
-} from '@/features/boards/__tests__/board-test-fixtures';
+} from '@/__tests__/fixtures/board-test-fixtures';
+import { jsonResponse as json } from '@/__tests__/json-response';
+import { publicationRequest } from '@/features/boards/lib/publication-review';
 import { publishReceipt, reportDetail } from '@/features/reports/__tests__/report-test-fixtures';
-import { publicationRequest } from '@/features/reports/lib/publication-review';
 import { UnsentRequestError, ValidationError } from '../../errors';
 import { reportsAPI } from '../reports';
 

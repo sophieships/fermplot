@@ -1,9 +1,9 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { requestRead } from '@/__tests__/fixtures/artifact-test-fixtures';
 import { jsonResponse } from '@/__tests__/json-response';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { APIError } from '@/lib/api/errors';
 import { requestPollInterval } from '../hooks/use-artifacts';
-import { requestRead } from './artifact-test-fixtures';
 
 describe('durable preparation polling', () => {
   it('polls while a request is still open', () => {

@@ -4,16 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { toast } from 'sonner';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { createTestQueryClient } from '@/__tests__/query-client';
-import { chooseOption } from '@/__tests__/select-option';
-import { freshness } from '@/features/artifacts/__tests__/artifact-test-fixtures';
-import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
-import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
-import { boardsAPI, templatesAPI } from '@/lib/api/endpoints/boards';
-import { APIError } from '@/lib/api/errors';
-import { BOARD_ITEM_LIMIT, type BoardDocument } from '@/lib/validation/boards.schema';
-import BoardEditorView from '../board-editor-view';
-import { useBoardCommand } from '../hooks/use-board-command';
+import { freshness } from '@/__tests__/fixtures/artifact-test-fixtures';
 import {
   boardDetail,
   boardIds,
@@ -24,7 +15,16 @@ import {
   narrativeMaterialization,
   runComparisonTemplate,
   versionedBoard,
-} from './board-test-fixtures';
+} from '@/__tests__/fixtures/board-test-fixtures';
+import { createTestQueryClient } from '@/__tests__/query-client';
+import { chooseOption } from '@/__tests__/select-option';
+import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
+import { boardsAPI, templatesAPI } from '@/lib/api/endpoints/boards';
+import { APIError } from '@/lib/api/errors';
+import { BOARD_ITEM_LIMIT, type BoardDocument } from '@/lib/validation/boards.schema';
+import BoardEditorView from '../board-editor-view';
+import { useBoardCommand } from '../hooks/use-board-command';
 
 vi.mock(
   '@/lib/api/endpoints/boards',
