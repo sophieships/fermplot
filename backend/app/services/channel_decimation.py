@@ -7,9 +7,11 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
+from app.schemas.series import SeriesGapReason, TerminalGapReason
+
 GAP_FACTOR = 4
-CADENCE_GAP = "cadence"
-SOURCE_UNAVAILABLE_GAP = "source_unavailable"
+CADENCE_GAP: SeriesGapReason = "cadence"
+SOURCE_UNAVAILABLE_GAP: TerminalGapReason = "source_unavailable"
 
 
 @dataclass(frozen=True)
@@ -29,8 +31,8 @@ class DecimatedSeries:
     original_point_count: int
     median_interval_hours: float | None
     gap_after: NDArray[np.bool_]
-    gap_reasons: tuple[str | None, ...]
-    terminal_gap_reason: str | None
+    gap_reasons: tuple[SeriesGapReason | None, ...]
+    terminal_gap_reason: TerminalGapReason | None
 
 
 def _first_per_bucket(matches: NDArray[np.bool_], bucket_of: NDArray[np.intp]) -> NDArray[np.intp]:

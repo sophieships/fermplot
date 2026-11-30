@@ -22,7 +22,9 @@ def _conformance(selected):
 
 
 def test_a_route_helper_change_runs_the_conformance_pins_for_its_route(graph):
-    _, selected, _, notes = test_changed.gate_plan(["backend/app/api/run_discovery.py"], graph, {})
+    _, selected, _, notes, _ = test_changed.gate_plan(
+        ["backend/app/api/run_discovery.py"], graph, {}
+    )
 
     assert any("exceed the cap" in note for note in notes)
     assert CONFORMANCE + "test_runs.py" in selected
@@ -37,7 +39,7 @@ def test_the_routes_a_pull_request_retypes_run_the_pins_that_xpassed(graph):
         "backend/tests/test_run_discovery.py",
         "docs/contracts/fixtures/golden/openapi.json",
     ]
-    _, selected, _, _ = test_changed.gate_plan(paths, graph, {})
+    _, selected, *_ = test_changed.gate_plan(paths, graph, {})
 
     assert {CONFORMANCE + "test_runs.py", CONFORMANCE + "test_mappings_ingestion.py"} <= set(
         selected
@@ -45,7 +47,7 @@ def test_the_routes_a_pull_request_retypes_run_the_pins_that_xpassed(graph):
 
 
 def test_an_upload_route_change_runs_the_pins_of_every_route_that_imports_it(graph):
-    _, selected, _, notes = test_changed.gate_plan(
+    _, selected, _, notes, _ = test_changed.gate_plan(
         ["backend/app/api/endpoints/upload.py"], graph, {}
     )
 
@@ -60,7 +62,9 @@ def test_an_upload_route_change_runs_the_pins_of_every_route_that_imports_it(gra
 
 
 def test_a_module_every_route_imports_runs_every_conformance_module_and_says_why(graph):
-    _, selected, _, notes = test_changed.gate_plan(["backend/app/api/command_routes.py"], graph, {})
+    _, selected, _, notes, _ = test_changed.gate_plan(
+        ["backend/app/api/command_routes.py"], graph, {}
+    )
 
     assert _conformance(selected) == sorted(
         str(path.relative_to(REPO_ROOT)) for path in (REPO_ROOT / CONFORMANCE).glob("test_*.py")
@@ -69,7 +73,7 @@ def test_a_module_every_route_imports_runs_every_conformance_module_and_says_why
 
 
 def test_a_change_no_route_reaches_runs_no_conformance_module(graph):
-    _, selected, _, notes = test_changed.gate_plan(
+    _, selected, _, notes, _ = test_changed.gate_plan(
         ["backend/scripts/validate_model_docstrings.py"], graph, {}
     )
 

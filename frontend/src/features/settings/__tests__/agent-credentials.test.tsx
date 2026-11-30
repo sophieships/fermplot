@@ -5,11 +5,10 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
-import { apiTokensAPI } from '@/lib/api/endpoints/api-tokens';
+import { apiTokensAPI, type DelegatedCredentialSummary } from '@/lib/api/endpoints/api-tokens';
 import { type RunListItem, runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError, ValidationError } from '@/lib/api/errors';
 import { fixtureRunSummaryFields } from '@/lib/validation/__tests__/series-fixtures';
-import type { DelegatedCredentialSummary } from '@/lib/validation/delegated-credentials.schema';
 import AgentCredentialsView from '../agent-credentials-view';
 
 const access = vi.hoisted(() => ({
@@ -102,6 +101,51 @@ it('lists the fingerprint, reach, scopes, expiry, last use and revoked state', a
   expect(revoked).toHaveTextContent('1 run');
   expect(revoked).toHaveTextContent('Never');
   expect(screen.queryByRole('button', { name: 'Revoke Retired scraper' })).toBeNull();
+});
+
+it('labels unknown credential values without offering revocation', async () => {
+  vi.mocked(apiTokensAPI.list).mockResolvedValueOnce({
+    credentials: [
+      {
+        ...live,
+        status: 'suspended' as DelegatedCredentialSummary['status'],
+        resource_mode: 'selected_studies' as DelegatedCredentialSummary['resource_mode'],
+        scopes: ['data:read', 'toString' as DelegatedCredentialSummary['scopes'][number]],
+      },
+    ],
+  });
+
+  renderWithProviders(<AgentCredentialsView />);
+
+  const row = await screen.findByRole('row', { name: /Nightly reporter/ });
+  expect(row).toHaveTextContent('Unknown status');
+  expect(row).toHaveTextContent('Unknown reach');
+  expect(row).toHaveTextContent('Read runs and measurements, Unknown scope');
+  expect(screen.queryByRole('button', { name: 'Revoke Nightly reporter' })).toBeNull();
+});
+
+it('counts a credential of unknown status toward the limit of 20', async () => {
+  const held = Array.from({ length: 19 }, (_, index) => ({
+    ...live,
+    id: `aaaaaaaa-1111-4222-8333-${String(index).padStart(12, '0')}`,
+    name: `Agent ${index}`,
+  }));
+  vi.mocked(apiTokensAPI.list).mockResolvedValueOnce({
+    credentials: [
+      ...held,
+      {
+        ...live,
+        id: 'aaaaaaaa-1111-4222-8333-999999999999',
+        name: 'Suspended agent',
+        status: 'suspended' as DelegatedCredentialSummary['status'],
+      },
+    ],
+  });
+
+  renderWithProviders(<AgentCredentialsView />);
+
+  await screen.findByRole('row', { name: /Suspended agent/ });
+  expect(screen.getByRole('button', { name: 'New credential' })).toBeDisabled();
 });
 
 it('shows a minted secret once, then discards it with no way back', async () => {

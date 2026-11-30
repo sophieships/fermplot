@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
 from app.models.domain import (
+    Artifact,
     ArtifactDependency,
     ArtifactMaterialization,
     Board,
@@ -128,6 +129,19 @@ def test_a_board_places_items_in_order_with_their_evidence_and_citations(series_
     assert listed.status_code == 200, listed.text
     assert listed.headers["Cache-Control"] == "private, no-store"
     assert [board["id"] for board in listed.json()["items"]] == [str(board_id)]
+
+
+def test_a_current_board_item_without_evidence_is_refused(series_study):
+    board_id, chart_id, _, _ = _cited_board(series_study)
+    with Session(series_study.engine) as db:
+        chart = db.get_one(Artifact, chart_id)
+        chart.head_materialization_id = None
+        chart.record_revision += 1
+        db.commit()
+
+    response = series_study.client.get(f"/api/boards/{board_id}")
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"] == {"code": "board_item_evidence_missing"}
 
 
 def test_refreshing_a_chart_never_moves_a_citation_until_an_explicit_rebind(series_study):

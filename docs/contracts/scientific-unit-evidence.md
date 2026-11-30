@@ -101,10 +101,15 @@ meaning. Plan-level optional `rate_units` pins contain output_unit_id/numerator_
 exactly the distinct approved outputs without extras or duplicates. Registration and
 shared extraction compare pins to current relation rows under the existing epoch fence.
 The existing plan digest includes these blocks; its expected_catalogue_digest remains
-unchanged in scope. Linear numerator must equal the explicit basis unit (null only for
-explicit dimensionless basis); log requires null numerator. Source conversion approval
-and generation-pinned provenance remain independent prerequisites. Legacy absent fields
-remain absent and authorize no rate calculation.
+unchanged in scope. Source conversion approval and generation-pinned provenance remain
+independent prerequisites. Legacy absent fields remain absent and authorize no rate
+calculation.
+
+### Rate approval units
+
+Both fits require an approved catalog unit as input basis. A linear fit's result unit
+must name that basis unit as its numerator. A log-linear fit's result unit must have a
+null numerator.
 
 ## Workspace-admin unitless review (2026-10-10)
 

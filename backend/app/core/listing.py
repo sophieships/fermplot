@@ -7,7 +7,7 @@ from uuid import UUID
 
 from fastapi import Query
 from pydantic import BaseModel
-from sqlalchemy import Select, tuple_
+from sqlalchemy import Select, literal, tuple_
 from sqlalchemy.orm import InstrumentedAttribute, Session
 
 from app.kernel.refusals import Refusal, RefusalKind
@@ -58,7 +58,7 @@ def after_cursor(
     """
     if cursor is not None:
         at, key = decode_cursor(scope, cursor)
-        statement = statement.where(tuple_(moment, identity) < tuple_(at, key))
+        statement = statement.where(tuple_(moment, identity) < tuple_(literal(at), literal(key)))
     return statement.order_by(moment.desc(), identity.desc())
 
 

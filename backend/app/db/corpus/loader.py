@@ -331,7 +331,7 @@ def load_corpus(
         corpus_fingerprint=first["corpus_fingerprint"],
         generator_revision=first["generator_revision"],
         expected=first["expected_run_count"],
-        expected_measurements=_expected_measurement_total(entries),
+        expected_measurements=expected_measurement_total(entries),
     )
     if limit is not None and limit < 0:
         raise ValueError("limit must be non-negative")
@@ -390,11 +390,15 @@ def _validate_target_workspace(db: Session, workspace: Workspace) -> Workspace:
     return persisted
 
 
-def _expected_measurement_total(entries: list[dict[str, Any]]) -> int | None:
-    counts = [entry.get("expected_measurement_count") for entry in entries]
-    if any(count is None for count in counts):
-        return None
-    return sum(counts)
+def expected_measurement_total(entries: list[dict[str, Any]]) -> int | None:
+    """Return the total when every manifest entry declares a measurement count."""
+    total = 0
+    for entry in entries:
+        count: int | None = entry.get("expected_measurement_count")
+        if count is None:
+            return None
+        total += count
+    return total
 
 
 def _initialize_load_ledger(
@@ -428,7 +432,7 @@ def _initialize_load_ledger(
             manifest_schema_version=first["manifest_schema_version"],
             generator_revision=first["generator_revision"],
             expected_run_count=first["expected_run_count"],
-            expected_measurement_count=_expected_measurement_total(entries),
+            expected_measurement_count=expected_measurement_total(entries),
             actor_label=actor,
             status="running",
         )
@@ -454,7 +458,7 @@ def _initialize_load_ledger(
         )
     elif ledger.expected_run_count != first["expected_run_count"]:
         raise RuntimeError("existing corpus ledger has a different expected run count")
-    elif ledger.expected_measurement_count != _expected_measurement_total(entries):
+    elif ledger.expected_measurement_count != expected_measurement_total(entries):
         raise RuntimeError("existing corpus ledger has a different measurement inventory")
     elif ledger.status == "running":
         warnings.append(f"took over corpus load {ledger.id} left running by {ledger.actor_label!r}")

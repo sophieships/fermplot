@@ -4,12 +4,8 @@ import { useCallback, useState } from 'react';
 import type { ScientificProvenance } from '@/components/charts/chart-export-provenance';
 import type { MetricPanelEventBand, YAxisScale } from '@/components/charts/metric-panel-option';
 import { logError } from '@/lib/error-utils';
-import {
-  alignmentAxisMode,
-  type CompareAlignment,
-  cohortPanelXAxisName,
-} from '../lib/compare-alignment';
-import type { CohortPanel } from '../lib/compare-cohort';
+import { alignmentAxisMode, type CompareAlignment } from '../lib/compare-alignment';
+import { type CohortPanel, cohortPanelXAxisName } from '../lib/compare-cohort';
 import {
   downloadCohortBundleCsv,
   downloadCohortLongCsv,

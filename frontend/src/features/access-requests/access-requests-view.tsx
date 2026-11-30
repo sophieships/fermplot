@@ -24,12 +24,9 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import type { AccessRequest, AccessRequestStatus } from '@/lib/api/endpoints/access-requests';
 import { formatTimestamp } from '@/lib/format-timestamp';
-import type {
-  AccessRequest,
-  AccessRequestStatus,
-  ApproveAccessRequestBody,
-} from '@/lib/validation/access-request.schema';
+import type { ApproveAccessRequestBody } from '@/lib/validation/access-request.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { ApproveDialog } from './components/approve-dialog';
 import { InviteLinkDialog, type IssuedInvite } from './components/invite-link-dialog';
@@ -46,13 +43,24 @@ const STATUS_TABS: { value: AccessRequestStatus; label: string }[] = [
 ];
 
 function StatusBadge({ status }: { status: AccessRequestStatus }): React.ReactElement {
-  const variant =
-    status === 'approved' ? 'default' : status === 'declined' ? 'outline' : 'secondary';
-  return (
-    <Badge variant={variant} className="capitalize">
-      {status}
-    </Badge>
-  );
+  switch (status) {
+    case 'approved':
+      return <Badge className="capitalize">{status}</Badge>;
+    case 'declined':
+      return (
+        <Badge variant="outline" className="capitalize">
+          {status}
+        </Badge>
+      );
+    case 'pending':
+      return (
+        <Badge variant="secondary" className="capitalize">
+          {status}
+        </Badge>
+      );
+    default:
+      return <Badge variant="outline">Unknown status</Badge>;
+  }
 }
 
 function AdminsOnly(): React.ReactElement {

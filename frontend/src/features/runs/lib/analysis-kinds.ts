@@ -1,4 +1,4 @@
-import { METHOD_LABELS } from '@/features/experiments/lib/response-drafts';
+import { METHOD_LABELS } from '@/lib/response-method-labels';
 import type { AnalysisRunListItem } from '@/lib/validation/analysis.schema';
 
 const STUDY_RESPONSE_ANALYSIS_TYPE = 'scientific_scalar';
