@@ -59,6 +59,9 @@ STATE_WORDS = {"closed", "allowed", "required", "fixed", "limited", "signed", "b
 
 SENTENCE_END = re.compile(r"(?<=[.?!])[\"')\]]*\s+(?=[A-Z`\"(\[*_]|fermPlot)")
 WORD = re.compile(r"[A-Za-z0-9][\w'’/%°.-]*")
+_SECTION_TITLE = r'"[^"\s](?:[^"]*[^"\s])?"'
+_CONTRACT_REFERENCE = rf"`(?:[\w-]+/)+[\w.-]+\.md`, {_SECTION_TITLE}(?: and {_SECTION_TITLE})?"
+ADR_RULE = re.compile(rf"Rule: {_CONTRACT_REFERENCE}(?:,? and {_CONTRACT_REFERENCE})?\.")
 
 
 def _blocks(text: str) -> list[tuple[int, str]]:
@@ -135,7 +138,8 @@ def _adr_faults(text: str) -> list[tuple[int, str]]:
     headings = [line[3:] for line in lines if line.startswith("## ")]
     if headings != ADR_HEADINGS:
         faults.append((1, f"sections are {headings}, expected {ADR_HEADINGS}"))
-    if not any(line.startswith("Rule: `") for line in lines):
+    decision = re.search(r"^## Decision\n(.*?)(?=^## |\Z)", text, re.MULTILINE | re.DOTALL)
+    if decision is None or not any(ADR_RULE.fullmatch(block) for _, block in _blocks(decision[1])[1:]):
         faults.append((1, "no 'Rule: <contract>, \"<section>\".' line after the decision"))
     for number, line in enumerate(lines, 1):
         if re.match(r"\**(?:Status|Date)\**:", line):

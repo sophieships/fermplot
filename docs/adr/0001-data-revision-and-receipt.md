@@ -43,6 +43,7 @@ cite").
 
 Rule: `docs/contracts/run-data.md`, "Revision-addressed cache", and
 `docs/agents/write-path.md`, "What each layer guarantees".
+
 The key requirements are in `docs/contracts/conventions.md`.
 
 ## Rejected options

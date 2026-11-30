@@ -96,6 +96,33 @@ def test_an_adr_without_a_required_section_fails(tmp_path: Path) -> None:
     assert "docs/adr/0042-one-vessel.md:1: sections are" in result.stdout
 
 
+def test_a_contract_pointer_in_the_cost_section_fails(tmp_path: Path) -> None:
+    pointer = 'Rule: `docs/contracts/run-data.md`, "Vessels".'
+    text = ADR.replace(f"{pointer}\n\n", "") + f"\n{pointer}\n"
+
+    result = _check(tmp_path, "0042-one-vessel.md", text)
+
+    assert result.returncode == 1
+    assert "docs/adr/0042-one-vessel.md:1: no 'Rule:" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "pointer",
+    [
+        "Rule: `docs/contracts/run-data.md`",
+        'Rule: `run-data.txt`, "Vessels".',
+        "Rule: `docs/contracts/run-data.md`, Vessels.",
+    ],
+)
+def test_a_malformed_contract_pointer_fails(tmp_path: Path, pointer: str) -> None:
+    text = ADR.replace('Rule: `docs/contracts/run-data.md`, "Vessels".', pointer)
+
+    result = _check(tmp_path, "0042-one-vessel.md", text)
+
+    assert result.returncode == 1
+    assert "docs/adr/0042-one-vessel.md:1: no 'Rule:" in result.stdout
+
+
 def test_an_empty_adr_reports_a_missing_title(tmp_path: Path) -> None:
     result = _check(tmp_path, "0042-one-vessel.md", "")
 
