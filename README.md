@@ -12,17 +12,22 @@ sample/assay data.
 
 ## Setup
 
-Prerequisites: Docker with Compose, Git.
+Prerequisites: Docker with Compose, Git. No secrets and no `.env` file are needed.
 
-1. Secrets. `.env` files come from the private `sophieships/dev-secrets` repo (SOPS + age);
-   run its `bootstrap.sh` after cloning. `.env.example` lists the expected variables.
-2. Start the stack:
+1. Clone the repository and start the stack from its root:
 
    ```bash
    docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d --build
    ```
 
-   Frontend http://localhost:3100, API http://localhost:8100, OpenAPI http://localhost:8100/docs.
+   The first start builds the images, migrates the database and loads the demo data. It
+   takes several minutes, and the command returns when the stack is up.
+2. Open http://localhost:3100. Sign-in is off in development. In the user menu, the
+   development profile Company Scientist shows the 12 demo runs of Fictional Company
+   History. API http://localhost:8100, OpenAPI http://localhost:8100/docs.
+
+`.env.example` lists the settings you can override in a `.env` file. `DEV_DATA_PROFILE`
+is `demo` when it is empty.
 
 To run one service natively instead, see `backend/README.md` or `frontend/README.md`.
 
