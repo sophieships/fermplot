@@ -8,6 +8,7 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from app.api.command_routes import no_store_route
+from app.api.endpoints.metric_reads import METRIC_MISSING
 from app.core.auth import require_auth
 from app.core.authorization import active_workspace, require_workspace_viewer
 from app.core.listing import Offset
@@ -198,6 +199,7 @@ def get_run_acquisitions(
     "/metric-types/selected",
     response_model=SelectedMetricsRead,
     operation_id="get_selected_metric_types",
+    responses=METRIC_MISSING,
     dependencies=[Depends(require_auth)],
 )
 @limiter.limit(DATA_LIMIT)
