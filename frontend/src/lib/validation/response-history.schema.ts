@@ -1,14 +1,17 @@
-import { RetainedRateContextSchema } from './experiment-responses.schema';
 import { z } from 'zod';
 import { CountSchema, DatetimeSchema, JsonValueSchema, UuidSchema } from './common.schema';
-import { RecomputeRequestSchema, ScientificSpecV1Schema } from './experiment-responses.schema';
+import {
+  RecomputeRequestSchema,
+  RetainedRateContextSchema,
+  ScientificSpecV1Schema,
+} from './experiment-responses.schema';
 import { RevisionSchema } from './experiments.schema';
 import {
   DigestSchema,
   FreshnessReasonSchema,
   RateIntervalSchema,
-  ResolverReasonSchema,
   ReasonCodeSchema,
+  ResolverReasonSchema,
   RetainedScalarResultSchema,
   RetainedUnitSchema,
   RetainedWindowSchema,
@@ -27,50 +30,44 @@ const ResponseHistoryEntrySchema = z.object({
   analysis_result_id: UuidSchema,
   input_manifest_id: UuidSchema,
   created_at: DatetimeSchema,
-  publication: z
-    .object({ freshness_reasons: z.array(FreshnessReasonSchema) })
-    .nullable(),
+  publication: z.object({ freshness_reasons: z.array(FreshnessReasonSchema) }).nullable(),
   rate_interval: RateIntervalSchema.optional(),
-  science: z
-    .object({
-      spec: ScientificSpecV1Schema,
-      rate: RetainedRateContextSchema.optional(),
-      input_evidence: z
-        .object({
-          digest: DigestSchema,
-          observation_count: CountSchema,
-          provenance_count: CountSchema,
-        }),
-      scalar: RetainedScalarResultSchema,
-      output_unit: RetainedUnitSchema.nullable(),
-      units: z.array(RetainedUnitSchema),
-      metric_id: UuidSchema,
-      metric_name: z.string(),
-      acquisition: AcquisitionReadSchema.nullable(),
-      acquisition_reason: ReasonCodeSchema.nullable(),
-      eligible_acquisition_count: CountSchema,
-      output_unit_reason: ReasonCodeSchema.nullable(),
-      window: RetainedWindowSchema,
-      selected_count: CountSchema.max(25_000_000),
-      resolver_exclusions: z.partialRecord(ResolverReasonSchema, CountSchema),
-      run_origin_ts_utc: DatetimeSchema.nullable(),
-      run_origin_kind: z.enum(['declared', 'derived']).nullable(),
+  science: z.object({
+    spec: ScientificSpecV1Schema,
+    rate: RetainedRateContextSchema.optional(),
+    input_evidence: z.object({
+      digest: DigestSchema,
+      observation_count: CountSchema,
+      provenance_count: CountSchema,
     }),
-  dependencies: z
-    .object({
-      run_data_revision: RevisionSchema,
-      catalogue_epoch: RevisionSchema,
-      plan_registration_id: UuidSchema,
-      plan_digest: DigestSchema,
-      evaluator_implementation_digest: DigestSchema,
-      resolver_implementation_digest: DigestSchema,
-    }),
-  metadata: z
-    .object({
-      runtime_python: z.string(),
-      runtime_implementation: z.string(),
-      release: z.string().nullable(),
-    }),
+    scalar: RetainedScalarResultSchema,
+    output_unit: RetainedUnitSchema.nullable(),
+    units: z.array(RetainedUnitSchema),
+    metric_id: UuidSchema,
+    metric_name: z.string(),
+    acquisition: AcquisitionReadSchema.nullable(),
+    acquisition_reason: ReasonCodeSchema.nullable(),
+    eligible_acquisition_count: CountSchema,
+    output_unit_reason: ReasonCodeSchema.nullable(),
+    window: RetainedWindowSchema,
+    selected_count: CountSchema.max(25_000_000),
+    resolver_exclusions: z.partialRecord(ResolverReasonSchema, CountSchema),
+    run_origin_ts_utc: DatetimeSchema.nullable(),
+    run_origin_kind: z.enum(['declared', 'derived']).nullable(),
+  }),
+  dependencies: z.object({
+    run_data_revision: RevisionSchema,
+    catalogue_epoch: RevisionSchema,
+    plan_registration_id: UuidSchema,
+    plan_digest: DigestSchema,
+    evaluator_implementation_digest: DigestSchema,
+    resolver_implementation_digest: DigestSchema,
+  }),
+  metadata: z.object({
+    runtime_python: z.string(),
+    runtime_implementation: z.string(),
+    release: z.string().nullable(),
+  }),
 });
 
 const Identity = { experiment_id: UuidSchema, response_id: UuidSchema, run_id: UuidSchema };

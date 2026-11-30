@@ -12,7 +12,10 @@ const declared = z
   .parse(
     JSON.parse(
       readFileSync(
-        path.resolve(__dirname, '../../../../../docs/contracts/fixtures/golden/experiment-actions.json'),
+        path.resolve(
+          __dirname,
+          '../../../../../docs/contracts/fixtures/golden/experiment-actions.json'
+        ),
         'utf8'
       )
     )
@@ -26,9 +29,14 @@ it('offers the same lifecycle actions as the backend declaration', () => {
   const offered = Object.fromEntries(
     Object.keys(declared).map((action) => [
       action,
-      statuses.filter((status) =>
-        transitionAvailable(experimentFixture({ status }), action as keyof typeof transitionLabels)
-      ).sort(),
+      statuses
+        .filter((status) =>
+          transitionAvailable(
+            experimentFixture({ status }),
+            action as keyof typeof transitionLabels
+          )
+        )
+        .sort(),
     ])
   );
   expect(offered).toEqual(declared);

@@ -7,6 +7,7 @@ import type { CommandRefusal } from '@/hooks/use-receipt-command';
 import { sourceFilesAPI } from '@/lib/api/endpoints/source-files';
 import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
 import { problemDetail } from '@/lib/api/problem';
+import { boundedStatusRetry } from '@/lib/ingestion-polling';
 import { humanizeCode } from '@/lib/status';
 import {
   type SourceFileSplitBody,
@@ -16,12 +17,11 @@ import {
 } from '@/lib/validation/source-file-splits.schema';
 import type { LayoutFields } from '@/lib/validation/source-files.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { boundedStatusRetry } from '@/lib/ingestion-polling';
 import {
+  placeProblems,
   SPLIT_ROW_MESSAGES,
   type SplitPlace,
   type SplitRow,
-  placeProblems,
   splitRequest,
 } from '../lib/layout-split';
 import { plainUploadRefusal } from './use-plain-upload';

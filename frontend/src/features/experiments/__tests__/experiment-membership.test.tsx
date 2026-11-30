@@ -1,30 +1,50 @@
-import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
-import { RunStatus } from '@/lib/run-status';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
 import { experimentMembershipAPI } from '@/lib/api/endpoints/experiment-membership';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
-import { runsAPI, type RunListItem } from '@/lib/api/endpoints/runs';
+import { type RunListItem, runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError, NetworkError } from '@/lib/api/errors';
+import { RunStatus } from '@/lib/run-status';
 import type { PlannedUnit } from '@/lib/validation/experiment-design.schema';
 import type { ExperimentDetail, ExperimentReceipt } from '@/lib/validation/experiments.schema';
 import { ExperimentRunBinding } from '../components/experiment-run-binding';
 import { ExperimentRunUnassign } from '../components/experiment-run-unassign';
 import { readMembershipReview } from '../hooks/use-binding-reads';
 import { bindingDraft, prepareBindings } from '../lib/binding-drafts';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
-vi.mock('@/lib/api/endpoints/experiment-design', () => ({
-  experimentDesignAPI: { units: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-design')>);
-vi.mock('@/lib/api/endpoints/experiment-membership', () => ({
-  experimentMembershipAPI: { bind: vi.fn(), unassign: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-membership')>);
-vi.mock('@/lib/api/endpoints/experiments', () => ({ experimentsAPI: { get: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>);
-vi.mock('@/lib/api/endpoints/runs', () => ({ runsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
+vi.mock(
+  '@/lib/api/endpoints/experiment-design',
+  () =>
+    ({
+      experimentDesignAPI: { units: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-design')>
+);
+vi.mock(
+  '@/lib/api/endpoints/experiment-membership',
+  () =>
+    ({
+      experimentMembershipAPI: { bind: vi.fn(), unassign: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-membership')>
+);
+vi.mock(
+  '@/lib/api/endpoints/experiments',
+  () =>
+    ({ experimentsAPI: { get: vi.fn() } }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/experiments')
+    >
+);
+vi.mock(
+  '@/lib/api/endpoints/runs',
+  () =>
+    ({ runsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/runs')
+    >
+);
 vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
 const id = 'ffffffff-1111-4222-8333-444444444444';
 const runId = (index: number) => `aaaaaaaa-1111-4222-8333-${String(index).padStart(12, '0')}`;

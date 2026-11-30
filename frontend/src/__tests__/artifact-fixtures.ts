@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { SeriesPayloadSchema, type SeriesPayload } from '@/lib/validation/artifacts.schema';
+import { type SeriesPayload, SeriesPayloadSchema } from '@/lib/validation/artifacts.schema';
 
 const FIXTURES = path.resolve(__dirname, '../../../docs/contracts/fixtures/artifact-payloads');
 

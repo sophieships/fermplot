@@ -1,23 +1,23 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { artifactFixture } from '@/__tests__/artifact-fixtures';
-import type { CompareAlignment } from '../lib/compare-alignment';
-import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
-import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
-import { APIError } from '@/lib/api/errors';
-import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
-import { runsAPI, type RunComparisonResponse } from '@/lib/api/endpoints/runs';
-import { SeriesPayloadSchema } from '@/lib/validation/artifacts.schema';
-import { SaveEvidenceDialog } from '@/features/boards/components/save-evidence-dialog';
-import { compareEvidenceDraft } from '../lib/compare-evidence';
 import {
   createReceipt,
   kindsRead,
   requestRead,
   saveInBackground,
 } from '@/features/artifacts/__tests__/artifact-test-fixtures';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { SaveEvidenceDialog } from '@/features/boards/components/save-evidence-dialog';
+import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
+import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
+import { type RunComparisonResponse, runsAPI } from '@/lib/api/endpoints/runs';
+import { APIError } from '@/lib/api/errors';
+import { SeriesPayloadSchema } from '@/lib/validation/artifacts.schema';
+import type { CompareAlignment } from '../lib/compare-alignment';
+import { compareEvidenceDraft } from '../lib/compare-evidence';
 
 vi.mock(
   '@/lib/api/endpoints/artifacts',

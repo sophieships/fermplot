@@ -1,20 +1,20 @@
 import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
+import { emptyDraft, type TimeseriesDraft } from '@/features/artifacts/lib/artifact-drafts';
+import type { EvidenceHandoff, EvidenceSummary } from '@/features/artifacts/lib/save-evidence';
+import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
+import { countLabel } from '@/lib/count-label';
+import { DEFAULT_QUALITY_FILTER, DIAGNOSTIC_QUALITY_FILTER } from '@/lib/quality';
+import { humanizeCode } from '@/lib/status';
+import {
+  SERIES_MAX_POINT_BUDGET,
+  SERIES_MIN_POINT_BUDGET,
+} from '@/lib/validation/scientific-queries.schema';
 import {
   alignmentRequestFields,
   alignmentWindowLabel,
   type CompareAlignment,
   compareAlignmentOption,
 } from './compare-alignment';
-import { DEFAULT_QUALITY_FILTER, DIAGNOSTIC_QUALITY_FILTER } from '@/lib/quality';
-import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
-import { humanizeCode } from '@/lib/status';
-import {
-  SERIES_MAX_POINT_BUDGET,
-  SERIES_MIN_POINT_BUDGET,
-} from '@/lib/validation/scientific-queries.schema';
-import { countLabel } from '@/lib/count-label';
-import { emptyDraft, type TimeseriesDraft } from '@/features/artifacts/lib/artifact-drafts';
-import type { EvidenceHandoff, EvidenceSummary } from '@/features/artifacts/lib/save-evidence';
 
 export interface CompareSelection {
   runIds: readonly string[];

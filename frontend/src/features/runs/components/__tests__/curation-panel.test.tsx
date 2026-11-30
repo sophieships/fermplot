@@ -1,9 +1,9 @@
-import { createTestQueryClient } from '@/__tests__/query-client';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement, ReactNode } from 'react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createTestQueryClient } from '@/__tests__/query-client';
 import { APIError } from '@/lib/api/errors';
 import { CurationPanel } from '../curation-panel';
 
@@ -18,26 +18,34 @@ vi.mock('@/providers/auth-provider', () => ({
   }),
 }));
 
-vi.mock('@/lib/api/endpoints/curation', () => ({
-  curationAPI: {
-    listRunActions: vi.fn(),
-    listRunCurationMetrics: vi.fn(),
-    listMetricMeasurements: vi.fn(),
-    markInvalid: vi.fn(),
-    markSuspect: vi.fn(),
-    restoreQuality: vi.fn(),
-    addDeviationNote: vi.fn(),
-    editValue: vi.fn(),
-    reverseAction: vi.fn(),
-  },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/curation')>);
-vi.mock('@/lib/api/endpoints/ingestions', () => ({
-  ingestionsAPI: { get: vi.fn(), listForRun: vi.fn(async () => ({ run_id: '', jobs: [] })) },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/ingestions')>);
+vi.mock(
+  '@/lib/api/endpoints/curation',
+  () =>
+    ({
+      curationAPI: {
+        listRunActions: vi.fn(),
+        listRunCurationMetrics: vi.fn(),
+        listMetricMeasurements: vi.fn(),
+        markInvalid: vi.fn(),
+        markSuspect: vi.fn(),
+        restoreQuality: vi.fn(),
+        addDeviationNote: vi.fn(),
+        editValue: vi.fn(),
+        reverseAction: vi.fn(),
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/curation')>
+);
+vi.mock(
+  '@/lib/api/endpoints/ingestions',
+  () =>
+    ({
+      ingestionsAPI: { get: vi.fn(), listForRun: vi.fn(async () => ({ run_id: '', jobs: [] })) },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/ingestions')>
+);
 
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { curationAPI } from '@/lib/api/endpoints/curation';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const runId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const sourceId = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
@@ -195,7 +203,9 @@ describe('CurationPanel reversal UX', () => {
 
       const button = await reverseRemap();
 
-      await waitFor(() => expect(ingestionsAPI.get).toHaveBeenCalledWith(jobId, expect.any(Object)));
+      await waitFor(() =>
+        expect(ingestionsAPI.get).toHaveBeenCalledWith(jobId, expect.any(Object))
+      );
       expect(button).toBeDisabled();
       expect(onRunDataChanged).not.toHaveBeenCalled();
       finish({ id: jobId, status: 'completed', result: { data_revision: '9' } });
@@ -238,7 +248,7 @@ describe('CurationPanel reversal UX', () => {
         total: 0,
         actions: [],
         limit: 50,
-      offset: 0,
+        offset: 0,
       } as never)
       .mockRejectedValueOnce(new Error('backend unavailable'));
 
@@ -266,17 +276,24 @@ describe('CurationPanel reversal UX', () => {
 
   it("shows the newly selected run's history after a run switch", async () => {
     const otherRunId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
-    vi.mocked(curationAPI.listRunActions).mockImplementation(async (id: string) => ({
-      run_id: id,
-      total: 1,
-      actions: [
-        id === runId
-          ? curationAction
-          : { ...curationAction, id: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', action_type: 'mark_invalid' },
-      ],
-      limit: 50,
-      offset: 0,
-    }) as never);
+    vi.mocked(curationAPI.listRunActions).mockImplementation(
+      async (id: string) =>
+        ({
+          run_id: id,
+          total: 1,
+          actions: [
+            id === runId
+              ? curationAction
+              : {
+                  ...curationAction,
+                  id: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',
+                  action_type: 'mark_invalid',
+                },
+          ],
+          limit: 50,
+          offset: 0,
+        }) as never
+    );
     const view = renderPanel(<CurationPanel runId={runId} onRunDataChanged={vi.fn()} />);
     expect(await screen.findByRole('cell', { name: 'Mark suspect' })).toBeInTheDocument();
 
@@ -315,13 +332,19 @@ describe('CurationPanel reversal UX', () => {
   it('lists the new action and reports the revision after a mutation', async () => {
     const onRunDataChanged = vi.fn();
     vi.mocked(curationAPI.listRunActions)
-      .mockResolvedValueOnce({ run_id: runId, total: 0, limit: 50, offset: 0, actions: [] } as never)
+      .mockResolvedValueOnce({
+        run_id: runId,
+        total: 0,
+        limit: 50,
+        offset: 0,
+        actions: [],
+      } as never)
       .mockResolvedValue({
         run_id: runId,
         total: 1,
         actions: [curationAction],
         limit: 50,
-      offset: 0,
+        offset: 0,
       } as never);
     renderPanel(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
 
@@ -335,7 +358,9 @@ describe('CurationPanel reversal UX', () => {
 
     await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('7'));
     expect(screen.getByRole('cell', { name: 'Mark suspect' })).toBeInTheDocument();
-    expect(screen.queryByText('No curation actions recorded for this run.')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('No curation actions recorded for this run.')
+    ).not.toBeInTheDocument();
   });
 
   it('disables every curation write for a viewer and says which role it needs', async () => {
@@ -442,13 +467,16 @@ describe('CurationPanel reversal UX', () => {
       id: 'ffffffff-ffff-ffff-ffff-ffffffffffff',
       action_type: 'mark_invalid',
     };
-    vi.mocked(curationAPI.listRunActions).mockImplementation(async (id, { limit, offset }) => ({
-      run_id: id,
-      total: 51,
-      limit,
-      offset,
-      actions: offset === 0 ? page : [oldest],
-    }) as never);
+    vi.mocked(curationAPI.listRunActions).mockImplementation(
+      async (id, { limit, offset }) =>
+        ({
+          run_id: id,
+          total: 51,
+          limit,
+          offset,
+          actions: offset === 0 ? page : [oldest],
+        }) as never
+    );
     renderPanel(<CurationPanel runId={runId} onRunDataChanged={vi.fn()} />);
 
     expect(await screen.findAllByRole('cell', { name: 'Mark suspect' })).toHaveLength(50);

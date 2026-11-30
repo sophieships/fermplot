@@ -49,7 +49,7 @@ export const logResponse = {
         numerator_df: 1,
         denominator_df: 11,
         f_statistic: 305.6897907628806,
-        p_value: 2.2492649912825554e-09,
+        p_value: 2.2492649912825554e-9,
         resolved: true,
       },
       {
@@ -58,7 +58,7 @@ export const logResponse = {
         numerator_df: 1,
         denominator_df: 11,
         f_statistic: 86.74448519931553,
-        p_value: 1.4973103977637429e-06,
+        p_value: 1.4973103977637429e-6,
         resolved: true,
       },
     ],

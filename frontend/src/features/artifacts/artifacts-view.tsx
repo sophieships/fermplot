@@ -19,14 +19,15 @@ import {
 } from '@/components/ui/table';
 import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
 import { formatDate, timestampTitle } from '@/lib/format-timestamp';
-import { useCurrentUser } from '@/providers/auth-provider';
 import type {
   ArtifactKindName,
   ArtifactRead,
   ArtifactState,
   DataState,
 } from '@/lib/validation/artifacts.schema';
+import { useCurrentUser } from '@/providers/auth-provider';
 import { ArtifactAuthoring } from './components/artifact-authoring';
+import { useArtifactPages } from './hooks/use-artifacts';
 import {
   DATA_STATE_LABELS,
   freshnessBadges,
@@ -37,7 +38,6 @@ import {
   UNSUPPORTED_LABEL,
 } from './lib/artifact-display';
 import { refusalMessage } from './lib/artifact-refusals';
-import { useArtifactPages } from './hooks/use-artifacts';
 
 /**
  * The two axes the list route does not narrow on. They are applied to the artifacts
@@ -135,10 +135,7 @@ export default function ArtifactsView() {
     freshness: freshness === '' ? undefined : freshness,
   });
 
-  const loaded = useMemo(
-    () => query.data?.pages.flatMap((page) => page.items) ?? [],
-    [query.data]
-  );
+  const loaded = useMemo(() => query.data?.pages.flatMap((page) => page.items) ?? [], [query.data]);
   const shown = useMemo(
     () => loaded.filter((artifact) => matchesCapture(artifact, capture)),
     [capture, loaded]

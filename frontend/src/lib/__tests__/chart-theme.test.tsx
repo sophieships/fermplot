@@ -7,8 +7,8 @@ import {
   LIGHT_CHART_CLASS,
   lightChartTheme,
   readChartTheme,
-  withAlpha,
   useChartTheme,
+  withAlpha,
 } from '../chart-theme';
 
 /** happy-dom loads no stylesheet, so the tokens are set the way `:root` would. */

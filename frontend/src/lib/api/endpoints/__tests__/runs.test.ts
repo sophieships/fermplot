@@ -1,14 +1,14 @@
+// @vitest-environment happy-dom
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { jsonResponse } from '@/__tests__/json-response';
 import { requestUrl } from '@/__tests__/request-url';
 import {
-  fixtureDescriptor,
   FIXTURE_ACQUISITION_ID,
   FIXTURE_SERIES_ID,
+  fixtureDescriptor,
   fixtureOrigin,
   fixtureRunReadFields,
 } from '@/lib/validation/__tests__/series-fixtures';
-// @vitest-environment happy-dom
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ValidationError } from '../../errors';
 import { runsAPI } from '../runs';
 
@@ -194,7 +194,7 @@ describe('runsAPI started bounds', () => {
   });
   beforeEach(() => mockFetch.mockReset());
 
-  it('sends a picked day as the reader\'s local midnights', async () => {
+  it("sends a picked day as the reader's local midnights", async () => {
     mockFetch.mockResolvedValueOnce(jsonResponse({ runs: [], total: 0, limit: 25, offset: 0 }));
 
     await runsAPI.list({ started_after: '2026-10-10', started_before: '2026-10-10', limit: 25 });

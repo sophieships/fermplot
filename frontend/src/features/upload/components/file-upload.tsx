@@ -4,42 +4,43 @@ import type React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { StageFiles } from './stage-files';
-import { useStageFiles } from '../hooks/use-stage-files';
 import { apiClient } from '@/lib/api';
 import { uploadAPI } from '@/lib/api/endpoints/upload';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import { formatFileSize } from '@/lib/format-number';
 import type { FileUploadOutcome, FileUploadResponse } from '@/lib/validation/file-upload.schema';
 import type { BoundUploadDestination } from '@/lib/validation/upload-destination.schema';
+import {
+  type DestinationAccess,
+  useDestinationUploadSection,
+} from '../hooks/use-destination-upload-section';
 import { usePlainUpload } from '../hooks/use-plain-upload';
+import { useStageFiles } from '../hooks/use-stage-files';
 import { type QueuedUpload, useUploadIngestion } from '../hooks/use-upload-ingestion';
 import { fileIdentity } from '../lib/upload-destination';
 import { DestinationBoundAlert } from './destination-outcome';
-import {
-  UploadQueuedAlert,
-  UploadIngestionFailureAlert,
-  DestinationUnconfirmedAlert,
-} from './upload-ingestion-outcome';
-import { StatusUnavailable } from './status-unavailable';
+import { DestinationUploadSection } from './destination-upload-section';
+import { LayoutReview } from './layout-review';
 import {
   PlainUploadTracker,
   ResolutionStatusDisplay,
   UploadCompleteAlert,
 } from './plain-upload-outcome';
+import { StageFiles } from './stage-files';
+import { StatusUnavailable } from './status-unavailable';
 import type { DestinationSelection } from './upload-destination-picker';
-import { DestinationUploadSection } from './destination-upload-section';
-import { LayoutReview } from './layout-review';
+import {
+  DestinationUnconfirmedAlert,
+  UploadIngestionFailureAlert,
+  UploadQueuedAlert,
+} from './upload-ingestion-outcome';
 import {
   type ReadAs,
   readsPlain,
   type TimezoneStatus,
   UploadReadOptions,
 } from './upload-read-options';
-import {
-  useDestinationUploadSection,
-  type DestinationAccess,
-} from '../hooks/use-destination-upload-section';
+
 export type { DestinationAccess } from '../hooks/use-destination-upload-section';
 
 /** Exported: the page header's "Upload files" action is a `<label>` for this input. */

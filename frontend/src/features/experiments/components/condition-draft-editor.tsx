@@ -3,9 +3,9 @@
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { humanizeCode } from '@/lib/status';
+import { textareaClass } from '@/lib/textarea-class';
 import type { ConditionKind, DesignCatalogUnit } from '@/lib/validation/experiment-design.schema';
 import type { ConditionDraft } from '../lib/design-drafts';
-import { textareaClass } from '@/lib/textarea-class';
 import { designSelectClass, factorUnitLabel } from '../lib/design-utils';
 import { ConditionEvidence } from './condition-evidence';
 

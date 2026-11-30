@@ -1,6 +1,6 @@
-import { jsonResponse } from '@/__tests__/json-response';
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { jsonResponse } from '@/__tests__/json-response';
 import { ValidationError } from '../../errors';
 import { curationAPI } from '../curation';
 import { metricMappingsAPI } from '../metric-mappings';
@@ -251,22 +251,24 @@ describe('curation and metric mapping API clients', () => {
     expect(result.mappings[0].source_data_context.raw_count).toBeNull();
   });
 
-  it.each([
-    'resolved',
-    'absent',
-    'absent_default',
-    'explicit_unresolved',
-  ])('retains unit resolution %s and the reported symbol', async (unitResolution) => {
-    mockFetch.mockResolvedValueOnce(
-      jsonResponse({
-        ...mappingResponse,
-        unit_resolution: unitResolution,
-        unit_symbol_raw: 'source symbol',
-      })
-    );
+  it.each(['resolved', 'absent', 'absent_default', 'explicit_unresolved'])(
+    'retains unit resolution %s and the reported symbol',
+    async (unitResolution) => {
+      mockFetch.mockResolvedValueOnce(
+        jsonResponse({
+          ...mappingResponse,
+          unit_resolution: unitResolution,
+          unit_symbol_raw: 'source symbol',
+        })
+      );
 
-    const result = await metricMappingsAPI.update(mappingId, { clear_unit: true }, 'ui-update-key');
-    expect(result.unit_resolution).toBe(unitResolution);
-    expect(result.unit_symbol_raw).toBe('source symbol');
-  });
+      const result = await metricMappingsAPI.update(
+        mappingId,
+        { clear_unit: true },
+        'ui-update-key'
+      );
+      expect(result.unit_resolution).toBe(unitResolution);
+      expect(result.unit_symbol_raw).toBe('source symbol');
+    }
+  );
 });

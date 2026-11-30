@@ -1,8 +1,8 @@
+import type { RunDataResponse, RunEventSummary } from '@/lib/api/endpoints/runs';
 import { CHART_ANIMATION } from '@/lib/chart-rules';
 import type { ChartTheme } from '@/lib/chart-theme';
 import { numericExtent } from '@/lib/numeric-extent';
 import { humanizeCode } from '@/lib/status';
-import type { RunDataResponse, RunEventSummary } from '@/lib/api/endpoints/runs';
 import {
   EVENT_LABEL_SIZE_PX,
   eventLabelOption,

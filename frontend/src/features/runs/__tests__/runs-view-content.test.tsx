@@ -1,16 +1,16 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { runsAPI } from '@/lib/api/endpoints/runs';
-import { APIError } from '@/lib/api/errors';
-import { preloadRunsTable } from '@/__tests__/runs-table-preload';
-import { groupByExperiment } from '../lib/grouping';
-import RunsView from '../runs-view';
-import { RunStatus } from '@/lib/run-status';
-import { generateTestRuns, renderWithProviders } from './test-utils';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
+import { preloadRunsTable } from '@/__tests__/runs-table-preload';
 import { toast } from '@/__tests__/toast-mock';
+import { runsAPI } from '@/lib/api/endpoints/runs';
+import { APIError } from '@/lib/api/errors';
+import { RunStatus } from '@/lib/run-status';
+import { groupByExperiment } from '../lib/grouping';
+import RunsView from '../runs-view';
+import { generateTestRuns, renderWithProviders } from './test-utils';
 
 const authMocks = vi.hoisted(() => ({
   role: 'admin' as string | undefined,
@@ -19,25 +19,37 @@ const authMocks = vi.hoisted(() => ({
   selectWorkspace: vi.fn(async () => {}),
 }));
 
-vi.mock('@/lib/api/endpoints/runs', () => ({
-  runsAPI: {
-    list: vi.fn(),
-    facets: vi.fn(),
-    archive: vi.fn(),
-    summary: vi.fn(),
-  },
-  metricColumnParam: (code: string, aggregation: string) => `metric:${code}:${aggregation}`,
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
+vi.mock(
+  '@/lib/api/endpoints/runs',
+  () =>
+    ({
+      runsAPI: {
+        list: vi.fn(),
+        facets: vi.fn(),
+        archive: vi.fn(),
+        summary: vi.fn(),
+      },
+      metricColumnParam: (code: string, aggregation: string) => `metric:${code}:${aggregation}`,
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
+);
 
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
-vi.mock('@/lib/api/endpoints/metrics', () => ({
-  metricsAPI: { list: vi.fn(async () => ({ metrics: [], total: 0, limit: 200, offset: 0 })) },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
+vi.mock(
+  '@/lib/api/endpoints/metrics',
+  () =>
+    ({
+      metricsAPI: { list: vi.fn(async () => ({ metrics: [], total: 0, limit: 200, offset: 0 })) },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>
+);
 
-vi.mock('@/lib/api/endpoints/units', () => ({
-  unitsAPI: { list: vi.fn(async () => []) },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/units')>);
+vi.mock(
+  '@/lib/api/endpoints/units',
+  () =>
+    ({
+      unitsAPI: { list: vi.fn(async () => []) },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/units')>
+);
 
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
@@ -103,7 +115,9 @@ describe('RunsViewContent', () => {
     expect(alert).toHaveTextContent('Could not load filters: filters unavailable');
     const before = vi.mocked(runsAPI.facets).mock.calls.length;
     await userEvent.setup().click(within(alert).getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(vi.mocked(runsAPI.facets).mock.calls.length).toBeGreaterThan(before));
+    await waitFor(() =>
+      expect(vi.mocked(runsAPI.facets).mock.calls.length).toBeGreaterThan(before)
+    );
   });
 
   it('shows loading skeleton initially', () => {
@@ -227,9 +241,7 @@ describe('RunsViewContent', () => {
     );
 
     await user.click(screen.getByTestId('compare-runs-button'));
-    expect(navigation.push).toHaveBeenCalledWith(
-      '/analytics/compare?runs=page-one%2Cpage-two'
-    );
+    expect(navigation.push).toHaveBeenCalledWith('/analytics/compare?runs=page-one%2Cpage-two');
   });
 });
 

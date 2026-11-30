@@ -1,11 +1,11 @@
 'use client';
 
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Button } from '@/components/ui/button';
+import { textareaClass } from '@/lib/textarea-class';
 import type { DesignCatalogUnit } from '@/lib/validation/experiment-design.schema';
 import type { FactorDraft } from '../lib/design-drafts';
-import { textareaClass } from '@/lib/textarea-class';
 import { designSelectClass } from '../lib/design-utils';
 
 export function FactorDraftEditor({

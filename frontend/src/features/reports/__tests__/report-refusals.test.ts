@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { refusalMessage as artifactRefusal } from '@/features/artifacts/lib/artifact-refusals';
 import { refusalMessage as boardRefusal } from '@/features/boards/lib/board-display';
-import { APIError } from '@/lib/api/errors';
 import { reportRefusal } from '@/features/boards/lib/report-refusals';
+import { APIError } from '@/lib/api/errors';
 
 // Codes and statuses are the refusals asserted by test_report_publication_api.py,
 // with source-unverified specified by the locked contract.

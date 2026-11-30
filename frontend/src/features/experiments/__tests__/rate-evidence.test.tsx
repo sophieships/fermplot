@@ -1,9 +1,9 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import {
-  RetainedScalarResultSchema,
-  PreparedEvidenceSchema,
   PreparedCellSchema,
+  PreparedEvidenceSchema,
+  RetainedScalarResultSchema,
 } from '@/lib/validation/prepared-study.schema';
 import { RateEvidence } from '../components/rate-evidence';
 import { previewRefusal } from '../lib/preview-display';

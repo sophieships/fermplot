@@ -33,8 +33,8 @@ import {
   IngestionAcceptedResponseSchema,
   IngestionJobDetailSchema,
   IngestionJobKindSchema,
-  IngestionJobOriginSchema,
   IngestionJobListResponseSchema,
+  IngestionJobOriginSchema,
   RunIngestionHistoryResponseSchema,
 } from '../ingestion.schema';
 import {
@@ -51,10 +51,7 @@ import {
 import { ReportPublicationDetailSchema } from '../reports.schema';
 import { ResponseInputRunPageSchema } from '../response-input-discovery.schema';
 import { RunSortFieldSchema, RunStatusSchema, RunUpdateSchema } from '../runs.schema';
-import {
-  SourceFileBatchSchema,
-  StagedSourceFilePageSchema,
-} from '../source-file-batches.schema';
+import { SourceFileBatchSchema, StagedSourceFilePageSchema } from '../source-file-batches.schema';
 import { expectSnapshotVocabulary, fieldSchema, type SnapshotLocation } from './openapi-snapshot';
 
 const field = (schema: string, property: string): SnapshotLocation => ({ schema, property });
@@ -84,7 +81,11 @@ const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
     fieldSchema(ResponseInputRunPageSchema, 'runs', 'status'),
     field('ResponseInputRun', 'status'),
   ],
-  ['study status', fieldSchema(ExperimentDetailSchema, 'status'), field('ExperimentDetail', 'status')],
+  [
+    'study status',
+    fieldSchema(ExperimentDetailSchema, 'status'),
+    field('ExperimentDetail', 'status'),
+  ],
   [
     'study predecessor status',
     fieldSchema(ExperimentDetailSchema, 'predecessor', 'status'),
@@ -162,7 +163,11 @@ const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
     ResponseFailureCodeSchema,
     field('ResponseJobRead', 'failure_code'),
   ],
-  ['prepared job state', fieldSchema(PreparedCellSchema, 'latest_job', 'state'), field('PreparedJob', 'state')],
+  [
+    'prepared job state',
+    fieldSchema(PreparedCellSchema, 'latest_job', 'state'),
+    field('PreparedJob', 'state'),
+  ],
   [
     'prepared job failure code',
     fieldSchema(PreparedCellSchema, 'latest_job', 'failure_code'),
@@ -337,9 +342,12 @@ const machines: [string, StateSet, StateSet, SnapshotLocation][] = [
 ];
 
 describe('state vocabularies', () => {
-  it.each(vocabularies)('%s parses exactly the values the OpenAPI snapshot allows', (_, schema, location) => {
-    expectSnapshotVocabulary(schema, location);
-  });
+  it.each(vocabularies)(
+    '%s parses exactly the values the OpenAPI snapshot allows',
+    (_, schema, location) => {
+      expectSnapshotVocabulary(schema, location);
+    }
+  );
 
   it.each(machines)('%s states are each either open or terminal', (_, open, terminal, location) => {
     expect(open.options.filter((state) => terminal.options.includes(state))).toEqual([]);

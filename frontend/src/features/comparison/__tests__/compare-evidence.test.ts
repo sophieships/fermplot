@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { artifactFixture } from '@/__tests__/artifact-fixtures';
 import { buildArtifactSpec } from '@/features/artifacts/lib/artifact-drafts';
 import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
-import { SeriesPayloadSchema, type SeriesPayload } from '@/lib/validation/artifacts.schema';
+import { type SeriesPayload, SeriesPayloadSchema } from '@/lib/validation/artifacts.schema';
 import {
   type CompareSelection,
   compareEvidenceDraft,

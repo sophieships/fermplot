@@ -4,16 +4,16 @@ import { useEffect, useRef, useState } from 'react';
 import { OptionSelect, type SelectOption } from '@/components/option-select';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { textareaClass } from '@/lib/textarea-class';
-import { QUALITY_META } from '@/lib/status';
-import { QualitySchema, type Quality } from '@/lib/validation/common.schema';
-import { KpiStatisticSchema } from '@/lib/validation/artifacts.schema';
 import { KPI_STATISTIC_LABELS } from '@/lib/render/kpi-rendering';
+import { QUALITY_META } from '@/lib/status';
+import { textareaClass } from '@/lib/textarea-class';
+import { KpiStatisticSchema } from '@/lib/validation/artifacts.schema';
+import { type Quality, QualitySchema } from '@/lib/validation/common.schema';
 import {
   type ArtifactDraft,
   type CitableEvidence,
-  citeEvidence,
   type CitedEvidence,
+  citeEvidence,
   draftBlockId,
   type KpiDraft,
   type MarkdownDraft,

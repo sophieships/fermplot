@@ -1,11 +1,11 @@
-import { blockLabel, SAMPLE_ROLE_LABELS } from '@/lib/results-display';
+import { countLabel } from '@/lib/count-label';
 import { formatMeasurement, formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
+import { blockLabel, SAMPLE_ROLE_LABELS } from '@/lib/results-display';
 import { humanizeCode } from '@/lib/status';
 import { formatUnitSymbol } from '@/lib/units';
 import type { KpiPayload, KpiStatistic } from '@/lib/validation/artifacts.schema';
 import type { RenderFact, RenderKpi, RenderNotice, RenderTable } from './artifact-rendering';
 import { blockedStatus, cautionStatus, neutralStatus } from './render-status';
-import { countLabel } from '@/lib/count-label';
 
 export const KPI_STATISTIC_LABELS: Record<KpiStatistic, string> = {
   run_count: 'Run count',
@@ -57,7 +57,10 @@ export function kpiValue(payload: KpiPayload): RenderKpi {
     status:
       payload.value === null
         ? blockedStatus('No eligible result', 'no run contributed an eligible scalar')
-        : neutralStatus('Computed', `${payload.eligible_count} of ${countLabel(payload.candidate_count, 'run')}`),
+        : neutralStatus(
+            'Computed',
+            `${payload.eligible_count} of ${countLabel(payload.candidate_count, 'run')}`
+          ),
   };
 }
 

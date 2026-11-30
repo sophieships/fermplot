@@ -1,9 +1,9 @@
 'use client';
 
+import Link from 'next/link';
 import { usePublishBreadcrumbTitle } from '@/components/breadcrumb-title-provider';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
-import Link from 'next/link';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import {
   AlertDialog,

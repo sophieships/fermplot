@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import {
-  SessionCapabilitiesSchema,
   type SessionCapabilities,
+  SessionCapabilitiesSchema,
 } from '@/lib/validation/capabilities.schema';
 
 const contract = SessionCapabilitiesSchema.parse(

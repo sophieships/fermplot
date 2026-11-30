@@ -3,13 +3,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   metricColumnParam,
-  runsAPI,
   type RunSummaryEntry,
   type RunSummaryResponse,
+  runsAPI,
 } from '@/lib/api/endpoints/runs';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
-import { metricPreset } from '../lib/metric-presets';
 import type { MetricColumn } from '../lib/metric-columns';
+import { metricPreset } from '../lib/metric-presets';
 
 const HEADLINE_CANDIDATES = metricPreset('growth').members.join(',');
 

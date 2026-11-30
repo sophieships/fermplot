@@ -8,12 +8,12 @@ import {
   parseRunDataRevisionMessage,
   RUN_DATA_REVISION_CHANNEL,
 } from '@/features/runs/lib/run-data-revision-sync';
-import { RunStatus } from '@/lib/run-status';
-import { runsAPI, type RunComparisonResponse } from '@/lib/api/endpoints/runs';
-import { DEFAULT_QUALITY_FILTER, DIAGNOSTIC_QUALITY_FILTER } from '@/lib/quality';
+import { type RunComparisonResponse, runsAPI } from '@/lib/api/endpoints/runs';
 import { isAPIError } from '@/lib/api/errors';
 import { problemCode } from '@/lib/api/problem';
 import { logError } from '@/lib/error-utils';
+import { DEFAULT_QUALITY_FILTER, DIAGNOSTIC_QUALITY_FILTER } from '@/lib/quality';
+import { RunStatus } from '@/lib/run-status';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import type { CompareAlignment } from '../lib/compare-alignment';
@@ -74,8 +74,12 @@ export function useComparisonData(
   const { alignment, enabled = true, snapshot, showInvalidated = false } = params;
   const snapshotKey = snapshot?.fingerprint;
 
-  useEffect(() => { pendingSnapshotRef.current = snapshot; }, [snapshot]);
-  useEffect(() => { observedRef.current.clear(); }, [scopeKey]);
+  useEffect(() => {
+    pendingSnapshotRef.current = snapshot;
+  }, [snapshot]);
+  useEffect(() => {
+    observedRef.current.clear();
+  }, [scopeKey]);
 
   const load = useCallback(async () => {
     const generation = ++generationRef.current;
@@ -97,7 +101,8 @@ export function useComparisonData(
     const pinned = pendingSnapshotRef.current;
     pendingSnapshotRef.current = undefined;
     setError(null);
-    if (keepNoticeForRef.current !== `${runKey}|${metricKey}|${showInvalidated}|${alignment}`) setFallbackNotice(null);
+    if (keepNoticeForRef.current !== `${runKey}|${metricKey}|${showInvalidated}|${alignment}`)
+      setFallbackNotice(null);
     keepNoticeForRef.current = null;
     setLoading(true);
 
@@ -114,48 +119,67 @@ export function useComparisonData(
         return {
           expected_revisions: runIds.map((runId) => {
             const revision = revisions.get(runId);
-            if (revision === undefined) throw new Error('One of the selected runs is no longer available.');
+            if (revision === undefined)
+              throw new Error('One of the selected runs is no longer available.');
             return { run_id: runId, expected_data_revision: revision };
           }),
           expected_catalog_fingerprint: first.catalog_fingerprint,
         };
       };
-      let identity = pinned ? {
-        expected_revisions: pinned.input_revisions.map((run) => ({ run_id: run.run_id, expected_data_revision: run.data_revision })),
-        expected_catalog_fingerprint: pinned.catalog_fingerprint,
-      } : await discover();
+      let identity = pinned
+        ? {
+            expected_revisions: pinned.input_revisions.map((run) => ({
+              run_id: run.run_id,
+              expected_data_revision: run.data_revision,
+            })),
+            expected_catalog_fingerprint: pinned.catalog_fingerprint,
+          }
+        : await discover();
       if (superseded()) return;
 
-      const fetchFor = (mode: CompareAlignment) => runsAPI.compare({
-        run_ids: runIds,
-        compatibility_mode: 'warn',
-        quality: [...(showInvalidated ? DIAGNOSTIC_QUALITY_FILTER : DEFAULT_QUALITY_FILTER)],
-        ...identity,
-        ...(metrics.length > 0 ? { metrics } : {}),
-        ...alignmentRequestFields(mode),
-      }, { signal: controller.signal });
+      const fetchFor = (mode: CompareAlignment) =>
+        runsAPI.compare(
+          {
+            run_ids: runIds,
+            compatibility_mode: 'warn',
+            quality: [...(showInvalidated ? DIAGNOSTIC_QUALITY_FILTER : DEFAULT_QUALITY_FILTER)],
+            ...identity,
+            ...(metrics.length > 0 ? { metrics } : {}),
+            ...alignmentRequestFields(mode),
+          },
+          { signal: controller.signal }
+        );
 
       let response: RunComparisonResponse;
       try {
         response = await fetchFor(alignment);
       } catch (caught) {
         if (superseded()) return;
-        if (!isAPIError(caught) || caught.status !== 409 || problemCode(caught.body) !== 'comparison_revision_mismatch') throw caught;
-        if (pinned) throw new Error('This shared comparison is out of date. Retry to load the current data.');
+        if (
+          !isAPIError(caught) ||
+          caught.status !== 409 ||
+          problemCode(caught.body) !== 'comparison_revision_mismatch'
+        )
+          throw caught;
+        if (pinned)
+          throw new Error('This shared comparison is out of date. Retry to load the current data.');
         identity = await discover();
         if (superseded()) return;
         response = await fetchFor(alignment);
       }
       if (superseded()) return;
       if (pinned && response.fingerprint !== pinned.fingerprint) {
-        throw new Error('This shared comparison no longer matches its saved parameters. Refresh to load the current comparison.');
+        throw new Error(
+          'This shared comparison no longer matches its saved parameters. Refresh to load the current comparison.'
+        );
       }
 
-      const clockNotice = alignment !== 'clock'
-        ? null
-        : shouldFallbackToRelativeAlignment(response)
-          ? CLOCK_ALIGNMENT_FALLBACK_NOTICE
-          : clockSpanFallbackNotice(response);
+      const clockNotice =
+        alignment !== 'clock'
+          ? null
+          : shouldFallbackToRelativeAlignment(response)
+            ? CLOCK_ALIGNMENT_FALLBACK_NOTICE
+            : clockSpanFallbackNotice(response);
       if (clockNotice) {
         response = await fetchFor('inoculation');
         if (superseded()) return;
@@ -164,13 +188,16 @@ export function useComparisonData(
         onFallbackRef.current('inoculation');
       }
       // Inputs older than a revision already seen mean a newer load is under way; keep the chart it will replace.
-      if (response.input_revisions.some((item) => {
-        const observed = observedRef.current.get(item.run_id);
-        return observed !== undefined && isNewerDataRevision(observed, item.data_revision);
-      })) {
+      if (
+        response.input_revisions.some((item) => {
+          const observed = observedRef.current.get(item.run_id);
+          return observed !== undefined && isNewerDataRevision(observed, item.data_revision);
+        })
+      ) {
         return;
       }
-      for (const item of response.input_revisions) observedRef.current.set(item.run_id, item.data_revision);
+      for (const item of response.input_revisions)
+        observedRef.current.set(item.run_id, item.data_revision);
       setComparison(response);
     } catch (caught) {
       if (superseded()) return;
@@ -204,22 +231,30 @@ export function useComparisonData(
     setLoading(enabled && runKey !== '');
     const settledIn = committedAtRef.current + COMPARISON_SETTLE_MS - Date.now();
     const timer = setTimeout(() => void load(), Math.max(COMPARISON_FETCH_DEBOUNCE_MS, settledIn));
-    return () => { clearTimeout(timer); abortInFlight(); };
+    return () => {
+      clearTimeout(timer);
+      abortInFlight();
+    };
   }, [load, enabled, runKey]);
 
   useEffect(() => {
     const revalidate = () => void load();
     window.addEventListener('focus', revalidate);
     window.addEventListener('online', revalidate);
-    const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(RUN_DATA_REVISION_CHANNEL);
-    if (channel) channel.onmessage = (event) => {
-      const message = parseRunDataRevisionMessage(event.data);
-      if (!message || message.scopeKey !== scopeKey || !runKey.split(',').includes(message.runId)) return;
-      const previous = observedRef.current.get(message.runId);
-      if (previous && !isNewerDataRevision(message.dataRevision, previous)) return;
-      observedRef.current.set(message.runId, message.dataRevision);
-      revalidate();
-    };
+    const channel =
+      typeof BroadcastChannel === 'undefined'
+        ? null
+        : new BroadcastChannel(RUN_DATA_REVISION_CHANNEL);
+    if (channel)
+      channel.onmessage = (event) => {
+        const message = parseRunDataRevisionMessage(event.data);
+        if (!message || message.scopeKey !== scopeKey || !runKey.split(',').includes(message.runId))
+          return;
+        const previous = observedRef.current.get(message.runId);
+        if (previous && !isNewerDataRevision(message.dataRevision, previous)) return;
+        observedRef.current.set(message.runId, message.dataRevision);
+        revalidate();
+      };
     return () => {
       channel?.close();
       window.removeEventListener('focus', revalidate);

@@ -1,15 +1,15 @@
 'use client';
 
-import { humanizeCode } from '@/lib/status';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { humanizeCode } from '@/lib/status';
+import { textareaClass } from '@/lib/textarea-class';
 import {
-  SampleRoleSchema,
   DesignRoleSchema,
   ReplicateKindSchema,
+  SampleRoleSchema,
 } from '@/lib/validation/experiment-design.schema';
 import type { UnitDraft } from '../lib/design-drafts';
-import { textareaClass } from '@/lib/textarea-class';
 import { designSelectClass } from '../lib/design-utils';
 
 export function BindingNewUnitFields({

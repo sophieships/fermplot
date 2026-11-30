@@ -1,5 +1,5 @@
 import { MatrixControlsSchema, type PreparedStudy } from '@/lib/validation/prepared-study.schema';
-import { emptyDraft, type ArtifactDraft, type ResponseTableDraft } from './artifact-drafts';
+import { type ArtifactDraft, emptyDraft, type ResponseTableDraft } from './artifact-drafts';
 
 /** What a view is about to save, in the words the view itself uses. */
 export interface EvidenceSummary {

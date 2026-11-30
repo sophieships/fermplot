@@ -2,8 +2,8 @@
 
 import Link from 'next/link';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { useExperiment } from '@/hooks/use-experiment';
 import { experimentIdLabel } from '@/features/runs/lib/run-utils';
+import { useExperiment } from '@/hooks/use-experiment';
 import { countLabel } from '@/lib/count-label';
 
 export function ExperimentLink({ experimentId }: { experimentId: string }) {

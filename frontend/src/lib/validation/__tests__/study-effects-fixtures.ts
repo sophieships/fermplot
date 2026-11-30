@@ -58,7 +58,7 @@ export const effectsPayload: unknown = {
             numerator_df: 1,
             denominator_df: 11,
             f_statistic: 290.90909090909025,
-            p_value: 2.927732852078523e-09,
+            p_value: 2.927732852078523e-9,
             resolved: true,
           },
           {
@@ -67,7 +67,7 @@ export const effectsPayload: unknown = {
             numerator_df: 1,
             denominator_df: 11,
             f_statistic: 87.99999999999997,
-            p_value: 1.3948737191365168e-06,
+            p_value: 1.3948737191365168e-6,
             resolved: true,
           },
         ],

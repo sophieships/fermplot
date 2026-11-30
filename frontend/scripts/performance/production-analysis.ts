@@ -46,13 +46,7 @@ function analyzeBuildOutput(): ProductionMetrics['bundleAnalysis'] {
   }
 
   const manifest = JSON.parse(fs.readFileSync(buildManifest, 'utf8'));
-  const routes = [
-    '/',
-    '/analytics',
-    '/data-library',
-    '/reports',
-    '/upload',
-  ];
+  const routes = ['/', '/analytics', '/data-library', '/reports', '/upload'];
 
   const results: ProductionMetrics['bundleAnalysis'] = [];
 
@@ -144,13 +138,7 @@ function waitForServer(maxAttempts = 15): Promise<void> {
 async function measureCoreWebVitals(): Promise<ProductionMetrics['coreWebVitals']> {
   log('Measuring Core Web Vitals in production mode...');
 
-  const routes = [
-    '/',
-    '/analytics',
-    '/data-library',
-    '/reports',
-    '/upload',
-  ];
+  const routes = ['/', '/analytics', '/data-library', '/reports', '/upload'];
 
   const server = await startProductionServer();
   await waitForServer();
@@ -228,13 +216,7 @@ async function measureCoreWebVitals(): Promise<ProductionMetrics['coreWebVitals'
 async function analyzeNetworkRequests(): Promise<ProductionMetrics['networkAnalysis']> {
   log('Analyzing network requests and resource sizes...');
 
-  const routes = [
-    '/',
-    '/analytics',
-    '/data-library',
-    '/reports',
-    '/upload',
-  ];
+  const routes = ['/', '/analytics', '/data-library', '/reports', '/upload'];
 
   const server = await startProductionServer();
   await waitForServer();

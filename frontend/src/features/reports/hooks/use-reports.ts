@@ -2,8 +2,8 @@
 
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { reportsAPI } from '@/lib/api/endpoints/reports';
-import { useCurrentUser } from '@/providers/auth-provider';
 import { reportKeys } from '@/lib/report-query-keys';
+import { useCurrentUser } from '@/providers/auth-provider';
 
 export function useReportPages() {
   const { scopeKey, isSwitching } = useCurrentUser();

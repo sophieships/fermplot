@@ -1,15 +1,15 @@
 import { z } from 'zod';
 import {
-  FactorBatchSchema,
-  UnitBatchSchema,
-  ConditionBatchSchema,
-  type Factor,
-  type PlannedUnit,
   type Condition,
-  type ConditionKind,
-  type FactorBatch,
-  type UnitBatch,
   type ConditionBatch,
+  ConditionBatchSchema,
+  type ConditionKind,
+  type Factor,
+  type FactorBatch,
+  FactorBatchSchema,
+  type PlannedUnit,
+  type UnitBatch,
+  UnitBatchSchema,
 } from '@/lib/validation/experiment-design.schema';
 import { designFieldLabels, nonblank, plannedUnitLabel } from './design-utils';
 

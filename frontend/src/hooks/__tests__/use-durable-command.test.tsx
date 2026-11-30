@@ -17,7 +17,10 @@ const refusal = (failure: unknown) =>
   isAPIError(failure) && failure.status < 500 ? { error: 'Refused.' } : null;
 let store: Map<string, string>;
 
-function mount(target = 'target-1', { client = createTestQueryClient(), invalidate = [['things']] } = {}) {
+function mount(
+  target = 'target-1',
+  { client = createTestQueryClient(), invalidate = [['things']] } = {}
+) {
   const Query = testQueryWrapper(client);
   return renderHook(
     (props: { target: string }) =>

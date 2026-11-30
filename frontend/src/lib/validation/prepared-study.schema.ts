@@ -8,11 +8,11 @@ import {
 } from './experiment-design.schema';
 import {
   MethodNameSchema,
-  RetainedRateContextSchema,
   ResponseDecimalSchema,
   ResponseFailureCodeSchema,
   ResponseJobStateSchema,
   ResponseObjectiveSchema,
+  RetainedRateContextSchema,
   ScientificSpecV1Schema,
   SpecOutputSchema,
 } from './experiment-responses.schema';
@@ -71,7 +71,6 @@ export const ResolverReasonSchema = z.enum([
   'observation_origin_unresolved',
   'result_censored',
 ]);
-
 
 const RetainedAccountingSchema = z.object({
   quality_excluded: CountSchema,
@@ -333,9 +332,9 @@ const PreparedUnitSchema = z.object({
   design_role: DesignRoleSchema,
   block_label: z.string().nullable(),
   replicate_group: z.string().nullable(),
-  replicate_kind: ReplicateKindSchema
-    .or(z.literal('biological').transform(() => 'independent' as const))
-    .or(z.literal('technical').transform(() => 'grouped' as const)),
+  replicate_kind: ReplicateKindSchema.or(
+    z.literal('biological').transform(() => 'independent' as const)
+  ).or(z.literal('technical').transform(() => 'grouped' as const)),
   placement: z.string().nullable(),
   conditions: z.array(PreparedConditionSchema),
 });

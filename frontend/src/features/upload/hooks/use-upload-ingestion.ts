@@ -4,6 +4,11 @@ import { useEffect, useRef, useState } from 'react';
 import { useIngestionCommand } from '@/hooks/use-ingestion-command';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { isAccessRefusal } from '@/lib/api/errors';
+import {
+  MAX_FAILED_STATUS_READS,
+  pollingFailureDelay,
+  TERMINAL_JOB_STATUSES,
+} from '@/lib/ingestion-polling';
 import type {
   FileUploadAcceptedResponse,
   FileUploadResponse,
@@ -13,11 +18,6 @@ import type {
   BoundUploadDestination,
   UploadDestinationAccepted,
 } from '@/lib/validation/upload-destination.schema';
-import {
-  MAX_FAILED_STATUS_READS,
-  pollingFailureDelay,
-  TERMINAL_JOB_STATUSES,
-} from '@/lib/ingestion-polling';
 
 export interface DestinationPlace {
   studyName: string;

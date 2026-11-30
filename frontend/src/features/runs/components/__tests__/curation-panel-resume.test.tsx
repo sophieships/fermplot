@@ -1,13 +1,13 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { curationAPI } from '@/lib/api/endpoints/curation';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { APIError } from '@/lib/api/errors';
 import type { CurationAction } from '@/lib/validation/curation.schema';
 import { CurationPanel } from '../curation-panel';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
@@ -15,12 +15,24 @@ vi.mock('@/providers/auth-provider', () => ({
     principal: { active_workspace: { role: 'scientist' } },
   }),
 }));
-vi.mock('@/lib/api/endpoints/curation', () => ({
-  curationAPI: { listRunActions: vi.fn(), listRunCurationMetrics: vi.fn(), reverseAction: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/curation')>);
-vi.mock('@/lib/api/endpoints/ingestions', () => ({
-  ingestionsAPI: { get: vi.fn(), listForRun: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/ingestions')>);
+vi.mock(
+  '@/lib/api/endpoints/curation',
+  () =>
+    ({
+      curationAPI: {
+        listRunActions: vi.fn(),
+        listRunCurationMetrics: vi.fn(),
+        reverseAction: vi.fn(),
+      },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/curation')>
+);
+vi.mock(
+  '@/lib/api/endpoints/ingestions',
+  () =>
+    ({
+      ingestionsAPI: { get: vi.fn(), listForRun: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/ingestions')>
+);
 
 const RUN_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const JOB_ID = '12121212-1212-1212-1212-121212121212';

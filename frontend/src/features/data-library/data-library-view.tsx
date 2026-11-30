@@ -8,7 +8,6 @@ import { EmptyState } from '@/components/empty-state';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { TablePagination } from '@/components/table-pagination';
-import { IngestionStatus } from '@/features/upload/components/ingestion-status';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -20,15 +19,16 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { IngestionStatus } from '@/features/upload/components/ingestion-status';
 import { JobOutput } from '@/features/upload/components/job-output';
 import { StatusUnavailable } from '@/features/upload/components/status-unavailable';
+import { INGESTION_PAGE_SIZE, useIngestionJobs } from '@/features/upload/hooks/use-ingestion-jobs';
 import { useQueryWriter } from '@/hooks/use-query-writer';
 import { type HistoryMode, pageFromQuery } from '@/hooks/use-url-query-state';
-import type { IngestionJobListItem } from '@/lib/validation/ingestion.schema';
 import { pluralize } from '@/lib/count-label';
 import { formatCount, formatFileSize } from '@/lib/format-number';
 import { formatTimestamp } from '@/lib/format-timestamp';
-import { INGESTION_PAGE_SIZE, useIngestionJobs } from '@/features/upload/hooks/use-ingestion-jobs';
+import type { IngestionJobListItem } from '@/lib/validation/ingestion.schema';
 
 function SourcesTable({ jobs }: { jobs: IngestionJobListItem[] }): React.ReactElement {
   return (

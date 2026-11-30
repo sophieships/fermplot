@@ -1,24 +1,29 @@
-import {
-  fixtureDescriptor,
-  fixtureAssayReadFields,
-  FIXTURE_ACQUISITION_ID,
-  fixtureOrigin,
-  fixtureRunReadFields,
-} from '@/lib/validation/__tests__/series-fixtures';
 import { describe, expect, it } from 'vitest';
 import { metricPanelLogOmissions } from '@/components/charts/metric-panel-option';
-import type { ProcessPhase, RunAssayResult, RunDataResponse, RunDataVariable } from '@/lib/api/endpoints/runs';
-import type { SampleRead } from '@/lib/validation/samples.schema';
+import type {
+  ProcessPhase,
+  RunAssayResult,
+  RunDataResponse,
+  RunDataVariable,
+} from '@/lib/api/endpoints/runs';
 import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
 import { acquisitionTitleSuffixes, seriesColorSlots } from '@/lib/series-identity';
 import {
+  FIXTURE_ACQUISITION_ID,
+  fixtureAssayReadFields,
+  fixtureDescriptor,
+  fixtureOrigin,
+  fixtureRunReadFields,
+} from '@/lib/validation/__tests__/series-fixtures';
+import type { SampleRead } from '@/lib/validation/samples.schema';
+import {
   buildRunMetricPanels,
-  runPanelGroups,
   formatHourRange,
   overlayAxisGroup,
   panelFootnote,
   plottableMetrics,
   productionBand,
+  runPanelGroups,
   variableChartSeries,
   variableFlaggedPoints,
   variablePoints,

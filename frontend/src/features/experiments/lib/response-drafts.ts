@@ -1,3 +1,4 @@
+import { sortedJson } from '@/lib/sorted-json';
 import {
   type AnalysisScale,
   type EventSelection,
@@ -12,7 +13,6 @@ import {
   ScientificSpecV1Schema,
   type SourceKind,
 } from '@/lib/validation/experiment-responses.schema';
-import { sortedJson } from '@/lib/sorted-json';
 import type { PreparedBatch } from './design-drafts';
 
 export type MetricChoice = {

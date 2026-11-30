@@ -68,7 +68,12 @@ export function BatchControls({
             onChange={(event) => setTemplate(event.target.value)}
             className="h-9 font-mono"
           />
-          <Button type="button" variant="outline" disabled={busy || !template.trim()} onClick={fill}>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy || !template.trim()}
+            onClick={fill}
+          >
             Fill
           </Button>
         </div>

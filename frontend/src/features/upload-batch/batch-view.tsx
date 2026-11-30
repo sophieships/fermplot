@@ -10,12 +10,12 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useSourceProfile } from '@/features/source-profiles/hooks/use-source-profiles';
 import { CommandError } from '@/features/upload/components/layout-review-approve';
 import { sourceProfilesAPI } from '@/lib/api/endpoints/source-profiles';
+import { batchHref } from '@/lib/batch-href';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { retryUnlessRefused } from '@/lib/query-client';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { BatchOutcome } from './components/batch-outcome';
 import { BatchTable } from './components/batch-table';
-import { batchHref } from '@/lib/batch-href';
 
 /** The batch screen of one approved revision: its staged files to plan, or a planned batch. */
 export default function BatchView({
