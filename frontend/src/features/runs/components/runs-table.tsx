@@ -14,11 +14,11 @@ import {
   type Updater,
   useTable,
 } from '@tanstack/react-table';
-import Link from 'next/link';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { StatusBadge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { formatDate, timestampTitle } from '@/lib/format-timestamp';
+import { Link } from '@/lib/navigation';
 import { cn } from '@/lib/utils';
 import type { RunSortField } from '@/lib/validation/runs.schema';
 import { useNarrowContainer } from '../hooks/use-narrow-container';

@@ -18,7 +18,7 @@ const accessRequestMocks = vi.hoisted(() => ({
   usePendingAccessRequestCount: vi.fn(),
 }));
 
-vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
+vi.mock('@/lib/navigation', () => import('@/__tests__/navigation-mock'));
 
 vi.mock(
   '@/components/keyboard-shortcuts-provider',

@@ -1,7 +1,5 @@
 'use client';
 
-import dynamic from 'next/dynamic';
-import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { panelSlotColor } from '@/components/charts/metric-panel-option';
 import { Badge } from '@/components/ui/badge';
@@ -18,6 +16,7 @@ import {
 } from '@/components/ui/table';
 import { useChartTheme } from '@/lib/chart-theme';
 import { formatCount } from '@/lib/format-number';
+import { dynamic, Link } from '@/lib/navigation';
 import type {
   ArtifactRendering,
   EvidenceRenderOptions,
@@ -31,7 +30,6 @@ import type { NarrativeBlock, NarrativeInline } from '@/lib/validation/artifacts
 
 // ECharts is the largest module on this route and only the timeseries kind draws one.
 const ArtifactChartCanvas = dynamic(() => import('./artifact-chart-canvas'), {
-  ssr: false,
   loading: () => <Skeleton className="h-80 w-full" />,
 });
 
