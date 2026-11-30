@@ -43,7 +43,8 @@ place a timestamped event on an elapsed-only source. The alignment matches the s
 0 h to the run's 0 h.
 
 **Event**:
-Something a person records at a time on a run, such as inoculation or the start of feed.
+Something a person records on a run, such as inoculation or the start of feed. An event
+usually has a time, but a person can save it without one.
 
 **Phase**:
 A named interval a person records, such as the feed phase. Events and phases mark run
@@ -109,8 +110,8 @@ can enter an assay result with `bad` quality. Curation applies to readings.
 
 **Source**:
 One uploaded file as it applies to one run. A time-series file gives readings. An assay
-sheet gives assay results. If a file covers two runs, each run gets a source. A manual
-assay result has no source file.
+sheet gives assay results. Splitting a file across runs creates one source for each run
+the uploader selects. A manual assay result has no source file.
 
 **Channel**:
 One series of values in a source. Example: the dissolved oxygen column of a bioreactor
@@ -119,7 +120,8 @@ export. An assay source has one channel, which holds all its assay results.
 **Acquisition**:
 The observations of one run that come from one of these:
 
-- one channel of a time-series source;
+- one channel of a time-series source, or several channels a person explicitly maps to
+  the same acquisition, such as one probe logged in two files;
 - one assay source;
 - one assay result that a person entered by hand.
 
@@ -130,7 +132,7 @@ acquisition for each run.
 **Technical replicate**:
 One of several observations of the same quantity at the same time on one run, such as
 three injections from one HPLC vial. fermPlot keeps accepted repeat observations
-separately. It refuses duplicate absolute timestamps within a time-series column.
+separately. It refuses duplicate absolute timestamps within one time-series channel.
 The response method determines how to use repeated observations. A mean can use several.
 
 **Ingestion**:
@@ -180,8 +182,10 @@ layers.
 - **Curated**: the normalized reading with the curations of a scientist. fermPlot plots
   this form and uses it in calculations.
 
-A reading needs a mapped metric and a usable unit if the file supplies one. If the file
-and metric give no unit, fermPlot can still curate the reading without one. Ingestion
+A reading needs a mapped metric. An unresolved or incompatible mapped unit blocks
+curation. A mapping can have no unit, for example after a scientist clears a unit fermPlot
+does not recognize. If the metric has no default unit either, fermPlot can still curate
+the reading without one. Ingestion
 creates this form without a scientist reviewing each reading.
 
 **Curation**:
@@ -378,8 +382,9 @@ The value of one response for one run. Example: maximum titer 4.1 g/L for run R-
 no value exists, the response result is one of three reasons:
 
 - `missing`: the run has no value that the method can use.
-- `incompatible`: the method cannot use the values of the run. Example: fermPlot cannot
-  convert their unit to the unit of the response.
+- `incompatible`: the method cannot use the values of the run or the window it needs.
+  Examples: fermPlot cannot convert their unit to the unit of the response, or the event
+  that bounds the window has no time.
 - `ambiguous`: the method cannot choose an input, such as an acquisition, a repeated
   observation, or which occurrence of a phase or event to use.
 
