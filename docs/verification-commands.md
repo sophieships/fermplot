@@ -161,6 +161,12 @@ The `queue-priority` label queues a pull request like `queue` and puts it ahead 
 others, lowest number first among priority pull requests; a suspect still rides alone
 before them. The train removes both labels when it lands or removes a pull request.
 
+`ci.yml` also takes a `test_files` input, a JSON array of test files, for the train's
+targeted search after a red run (repo-gates#49). A run with it is a probe: it runs only
+the named files that exist in its tree, through the pull-request gate's path-scoped lanes
+(`Merge train probe (named test files)`), and skips every other lane. Nothing sends the
+input until the train's `targeted-input` setting names it.
+
 ### CI runner selection
 
 All `pull_request` jobs for Dependabot and fork PRs run on GitHub's `ubuntu-24.04`
