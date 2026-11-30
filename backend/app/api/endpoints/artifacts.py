@@ -13,6 +13,7 @@ from app.api.command_routes import (
     run_scoped_command,
     versioned_command_response,
 )
+from app.core.artifact_vocabulary import ArtifactKindName
 from app.core.auth import require_auth
 from app.core.authorization import (
     active_workspace,
@@ -25,7 +26,6 @@ from app.core.commands import (
     require_idempotency_key,
 )
 from app.core.delegated_credentials import assert_inline_preparation
-from app.core.payload_limits import ArtifactKindName
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
 from app.kernel.wire import NO_STORE, versioned_etag

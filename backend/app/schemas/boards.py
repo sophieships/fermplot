@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
+from app.core.artifact_vocabulary import ArtifactKindName
 from app.core.board_limits import (
     BOARD_ITEM_LIMIT,
     BoardItemBinding,
@@ -13,7 +14,6 @@ from app.core.board_limits import (
     BoardMode,
     BoardState,
 )
-from app.core.payload_limits import ArtifactKindName
 from app.schemas.artifacts import (
     TITLE_MAX,
     ArtifactAttribution,

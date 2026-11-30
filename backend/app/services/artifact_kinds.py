@@ -11,13 +11,13 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
-from typing import cast
 from uuid import UUID
 
 from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.artifact_vocabulary import ArtifactKindName
 from app.core.authorization import active_workspace
 from app.core.clock import utc_now
 from app.core.digests import (
@@ -99,7 +99,7 @@ class FrozenCell:
 class PreparedArtifact:
     """Detached result of preparing one definition under one scientific snapshot."""
 
-    kind: str
+    kind: ArtifactKindName
     payload: dict
     payload_bytes: int
     warnings: list[dict]
@@ -235,14 +235,15 @@ def _prepare_timeseries(
     workspace_id = active_workspace(actor).id
     result = build_series_result(db, actor, spec.query)
     edges, sources = _series_edges(db, workspace_id, result)
-    labels = dict(
-        db.execute(
+    labels = {
+        run_id: name
+        for run_id, name in db.execute(
             select(Run.id, Run.name).where(
                 Run.id.in_({item.run_id for item in result.series}),
                 Run.workspace_id == workspace_id,
             )
-        ).all()
-    )
+        )
+    }
     payload = SeriesPayload(
         kind="timeseries:v1",
         sources=[SourceEvidence(**source) for source in sources],
@@ -331,7 +332,7 @@ def _deciding_responses(selection: PreparedSelection) -> set[UUID]:
     for control in (selection.value_filter, selection.sort):
         if control is not None and control.kind == "response":
             deciding.add(control.response_id)
-    return cast(set[UUID], deciding - {None})
+    return {response_id for response_id in deciding if response_id is not None}
 
 
 def _pinned_cells(
@@ -699,13 +700,6 @@ def _inline_nodes(block: NarrativeBlock) -> list[NarrativeInline]:
     return list(block.content)
 
 
-_PREPARERS = {
-    TimeseriesSpec: _prepare_timeseries,
-    ResponseTableSpec: _prepare_response_table,
-    KpiSpec: _prepare_kpi,
-    MarkdownSpec: _prepare_markdown,
-}
-
 # The one place a kind's name, its two schemas and its preparation mode are declared.
 KIND_REGISTRY = (
     ("timeseries:v1", TimeseriesSpec, SeriesPayload, "Time series", True),
@@ -737,15 +731,15 @@ def definition_scope(kind: str, spec: dict) -> ArtifactScope:
             response_count=None,
             citation_count=len(cited) or None,
         )
-    runs = definition.query.run_ids
     if isinstance(definition, TimeseriesSpec):
         metrics = definition.query.metric_ids
         return ArtifactScope(
-            run_count=len(runs),
+            run_count=len(definition.query.run_ids),
             metric_count=len(metrics) if metrics else None,
             response_count=None,
             citation_count=None,
         )
+    runs = definition.query.run_ids
     responses = (
         [definition.response_id]
         if isinstance(definition, KpiSpec)
@@ -777,7 +771,15 @@ def prepare_artifact(db: Session, actor: Principal, spec: ArtifactSpec) -> Prepa
             preconditions were not met.
         ExperimentRefused: The prepared study refused the selection.
     """
-    payload, edges, manifest, extra = _PREPARERS[type(spec)](db, actor, spec)
+    match spec:
+        case TimeseriesSpec():
+            payload, edges, manifest, extra = _prepare_timeseries(db, actor, spec)
+        case ResponseTableSpec():
+            payload, edges, manifest, extra = _prepare_response_table(db, actor, spec)
+        case KpiSpec():
+            payload, edges, manifest, extra = _prepare_kpi(db, actor, spec)
+        case MarkdownSpec():
+            payload, edges, manifest, extra = _prepare_markdown(db, actor, spec)
     ordered = [{**edge, "ordinal": index} for index, edge in enumerate(edges)]
     canonical_payload = canonical_object(payload, ARTIFACT_V1)
     body = canonical_bytes(canonical_payload, ARTIFACT_V1)

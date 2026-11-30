@@ -13,8 +13,8 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
+from app.core.artifact_vocabulary import ArtifactKindName
 from app.core.digests import ARTIFACT_V1, canonical_bytes, canonical_digest, payload_digest
-from app.core.payload_limits import ArtifactKindName
 from app.models.domain import (
     REPORT_CHART_PANEL_LIMIT,
     REPORT_ITEM_LIMIT,
