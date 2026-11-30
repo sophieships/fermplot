@@ -244,10 +244,14 @@ function RunsViewContent() {
     }
   }, [correctPage, discoveryParams, matchesNothing, offset]);
 
-  useEffect(() => {
-    void loadData();
-    return () => requestControllerRef.current?.abort();
+  const reload = useCallback(() => {
+    loadData().catch((failure: unknown) => setError(getApiErrorMessage(failure)));
   }, [loadData]);
+
+  useEffect(() => {
+    reload();
+    return () => requestControllerRef.current?.abort();
+  }, [reload]);
 
   useEffect(() => () => exportControllerRef.current?.abort(), []);
 
@@ -288,7 +292,7 @@ function RunsViewContent() {
     [openCompare, selectedRunIds]
   );
 
-  const handleExport = async () => {
+  const exportRunsCsv = async () => {
     if (selectionCount > 0) {
       try {
         await exportRuns(selectedRuns, { format: 'csv' });
@@ -332,6 +336,12 @@ function RunsViewContent() {
     }
   };
 
+  const handleExport = () => {
+    exportRunsCsv().catch((failure: unknown) =>
+      toast.error(`Could not export runs: ${getErrorMessage(failure)}`)
+    );
+  };
+
   const { isSwitching, principal, selectWorkspace } = useCurrentUser();
   // Advisory only: a 403 the gate misses still reaches the summary toast.
   const canArchive = permitsWorkspaceWrite(principal?.active_workspace?.role, 'admin');
@@ -369,7 +379,9 @@ function RunsViewContent() {
         const clauses = [...byReason].map(
           ([failureReason, names]) => `${failureReason} (${nameList(names)})`
         );
-        toast.error(`Archived ${archived} of ${countLabel(selectedRuns.length, 'run')}. ${clauses.join(' ')}`);
+        toast.error(
+          `Archived ${archived} of ${countLabel(selectedRuns.length, 'run')}. ${clauses.join(' ')}`
+        );
       } else {
         toast.success(`Archived ${countLabel(archived, 'run')}.`);
       }
@@ -511,10 +523,8 @@ function RunsViewContent() {
                     ·
                   </span>
                   <span>
-                    <span className="font-mono tabular-nums">
-                      {formatCount(total)}
-                    </span>{' '}
-                    match these filters
+                    <span className="font-mono tabular-nums">{formatCount(total)}</span> match these
+                    filters
                   </span>
                 </>
               ) : null}
@@ -530,7 +540,7 @@ function RunsViewContent() {
           <AlertDescription className="flex-1">
             {hasLoaded ? `Could not refresh the list: ${error}` : `Could not load runs: ${error}`}
           </AlertDescription>
-          <Button variant="outline" size="sm" onClick={loadData}>
+          <Button variant="outline" size="sm" onClick={reload}>
             Retry
           </Button>
         </Alert>
@@ -541,7 +551,7 @@ function RunsViewContent() {
           <AlertDescription className="flex-1">
             {`Could not load filters: ${facetsError}`}
           </AlertDescription>
-          <Button variant="outline" size="sm" onClick={loadData}>
+          <Button variant="outline" size="sm" onClick={reload}>
             Retry
           </Button>
         </Alert>
@@ -594,7 +604,12 @@ function RunsViewContent() {
             onOpenChange={setArchiveOpen}
             runs={selectedRuns}
             archiving={archiving}
-            onConfirm={archiveSelected}
+            onConfirm={(reason) => {
+              archiveSelected(reason).catch((failure: unknown) => {
+                setArchiving(false);
+                toast.error(getApiErrorMessage(failure));
+              });
+            }}
           />
 
           {/* min-h-0: without it the flex item's automatic minimum is its content height and the

@@ -28,7 +28,7 @@ interface MetricFormProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   editingMetric?: Metric;
-  onSuccess?: () => void;
+  onSuccess: () => void;
 }
 
 const CATEGORY_OPTIONS = [
@@ -79,7 +79,7 @@ function getInitialFormState(metric?: Metric) {
 }
 
 export function MetricForm({ open, onOpenChange, editingMetric, onSuccess }: MetricFormProps) {
-  const { create, update, isLoading } = useMetricMutations();
+  const { create, update, isLoading } = useMetricMutations(onSuccess);
   const isEditing = !!editingMetric;
 
   const [displayName, setDisplayName] = useState('');
@@ -142,7 +142,7 @@ export function MetricForm({ open, onOpenChange, editingMetric, onSuccess }: Met
     return Object.keys(newErrors).length === 0;
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!validate()) return;
 
@@ -160,12 +160,10 @@ export function MetricForm({ open, onOpenChange, editingMetric, onSuccess }: Met
     };
 
     if (isEditing) {
-      await update.mutateAsync({ code: editingMetric.code, data });
+      update.mutate({ code: editingMetric.code, data });
     } else {
-      await create.mutateAsync(data);
+      create.mutate(data);
     }
-    onOpenChange(false);
-    onSuccess?.();
   };
 
   return (

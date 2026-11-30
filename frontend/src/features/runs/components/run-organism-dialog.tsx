@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -68,12 +69,13 @@ function RunOrganismForm({ run, onClose }: { run: RunDetail; onClose: () => void
   const none = code === NO_ORGANISM;
   const choices = organismChoices(organisms.data ?? [], run.organism ?? null);
 
-  async function save() {
-    const receipt = await command.update({
-      organism_code: none ? null : code,
-      strain: none ? null : strain.trim() || null,
-    });
-    if (receipt) onClose();
+  function save() {
+    command
+      .update({ organism_code: none ? null : code, strain: none ? null : strain.trim() || null })
+      .then((receipt) => {
+        if (receipt) onClose();
+      })
+      .catch((failure: unknown) => toast.error(getApiErrorMessage(failure)));
   }
 
   return (

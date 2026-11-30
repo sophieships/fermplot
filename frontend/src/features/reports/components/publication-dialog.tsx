@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
+import { toast } from 'sonner';
 import { StatusMetaBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -20,6 +21,7 @@ import { BoardItemEvidence } from '@/features/boards/components/board-item-evide
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { reportsAPI } from '@/lib/api/endpoints/reports';
 import { isValidationError } from '@/lib/api/errors';
+import { getApiErrorMessage } from '@/lib/error-utils';
 import type { StatusMeta } from '@/lib/status';
 import { PUBLICATION_RENDER_OPTIONS } from '@/lib/validation/reports.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -149,10 +151,15 @@ function PublicationReview({
   const allowed =
     !capabilities.isLoading && !capabilities.error && capabilities.can('reports.publish');
   const needsReload = command.conflict && !reviewedAgain;
-  const reload = async () => {
+  const reload = (afterReload?: () => void) => {
     setConfirmed(false);
-    const reloaded = await query.refetch();
-    if (!reloaded.error) command.reset();
+    query
+      .refetch()
+      .then((reloaded) => {
+        if (!reloaded.error) command.reset();
+        afterReload?.();
+      })
+      .catch((failure: unknown) => toast.error(getApiErrorMessage(failure)));
   };
 
   const problemsByItem = useMemo(() => {
@@ -223,7 +230,7 @@ function PublicationReview({
         ) : failure ? (
           <div role="alert" className="space-y-3">
             <p>{failure}</p>
-            <Button variant="outline" onClick={() => void reload()}>
+            <Button variant="outline" onClick={() => reload()}>
               Retry
             </Button>
           </div>
@@ -257,13 +264,7 @@ function PublicationReview({
           ) : null}
           <div className="flex shrink-0 justify-end gap-2 sm:ml-auto">
             {needsReload && !loading ? (
-              <Button
-                variant="outline"
-                onClick={async () => {
-                  await reload();
-                  setReviewedAgain(true);
-                }}
-              >
+              <Button variant="outline" onClick={() => reload(() => setReviewedAgain(true))}>
                 Reload
               </Button>
             ) : null}
@@ -274,13 +275,15 @@ function PublicationReview({
             </DialogClose>
             <Button
               disabled={!ready || !confirmed || command.busy}
-              onClick={async () => {
+              onClick={() => {
                 if (!review) return;
                 setReviewedAgain(false);
-                const request = publicationRequest(review.data, review.materials);
-                await command.run(['publish', boardId, review.etag, request], (key) =>
-                  reportsAPI.publish(boardId, request, key, review.etag)
-                );
+                (async () => {
+                  const request = publicationRequest(review.data, review.materials);
+                  await command.run(['publish', boardId, review.etag, request], (key) =>
+                    reportsAPI.publish(boardId, request, key, review.etag)
+                  );
+                })().catch((failure: unknown) => toast.error(getApiErrorMessage(failure)));
               }}
             >
               {command.busy ? 'Publishing…' : 'Publish'}
