@@ -368,3 +368,41 @@ def test_pin_staged_source_preview_refusals(upload_environment, monkeypatch, kin
     response = check_case(operation.Case(**kwargs), client)
 
     assert (response.status_code, response.json()["detail"]["code"]) == (status, code)
+
+
+CEDEX = Path(__file__).parents[1] / "fixtures" / "analysers" / "roche_cedex_bioht_example04.txt"
+KEY_PINS = {
+    "keys-real": ("cedex", 200, None),
+    "keys-format": ("csv", 422, "bio_ht_title_invalid"),
+    "keys-missing": (None, 404, "not_found"),
+}
+
+
+@pytest.mark.parametrize("kind", sorted(KEY_PINS))
+def test_pin_assay_reader_keys(upload_environment, kind):
+    client = upload_environment
+    staged, status, code = KEY_PINS[kind]
+    operation = next(
+        op for op in OPERATIONS if op.path == "/api/source-files/{source_file_id}/assay-reader-keys"
+    )
+    if staged == "cedex":
+        response = client.post(
+            "/api/source-files",
+            headers=keyed({}),
+            files={"file": (CEDEX.name, CEDEX.read_bytes(), "text/plain")},
+        )
+        assert response.status_code == 201, response.text
+        source_file_id = response.json()["result"]["id"]
+    else:
+        source_file_id = _staged_source(client) if staged == "csv" else str(uuid4())
+    case = operation.Case(
+        path_parameters={"source_file_id": source_file_id},
+        query={"reader": "cedex_bio_ht"},
+        headers=keyed({}),
+    )
+
+    response = check_case(case, client)
+
+    assert response.status_code == status, response.text
+    if code is not None:
+        assert response.json()["detail"]["code"] == code

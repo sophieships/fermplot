@@ -27,6 +27,7 @@ from app.api.endpoints import (
     artifact_requests,
     artifact_templates,
     artifacts,
+    assay_reader_keys,
     audit,
     auth,
     auth_recovery,
@@ -325,6 +326,7 @@ app.include_router(upload.router, prefix="/api", tags=["upload"])
 app.include_router(source_files.router, prefix="/api", tags=["upload"])
 app.include_router(source_file_preview.router, prefix="/api", tags=["upload"])
 app.include_router(source_file_station.router, prefix="/api", tags=["upload"])
+app.include_router(assay_reader_keys.router, prefix="/api", tags=["upload"])
 app.include_router(profile_library.router, prefix="/api", tags=["upload"])
 app.include_router(source_profiles.router, prefix="/api", tags=["upload"])
 app.include_router(source_file_split.router, prefix="/api", tags=["upload"])
