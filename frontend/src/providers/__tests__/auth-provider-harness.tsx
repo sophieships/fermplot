@@ -5,8 +5,7 @@ import { vi } from 'vitest';
 import { navigation } from '@/__tests__/navigation-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { apiClient } from '@/lib/api/client';
-import { authAPI } from '@/lib/api/endpoints/auth';
-import type { Principal } from '@/lib/validation/auth.schema';
+import { authAPI, type Principal } from '@/lib/api/endpoints/auth';
 import { AuthProvider, useCurrentUser } from '../auth-provider';
 
 export const adminId = '00000000-0000-0000-0000-000000000202';

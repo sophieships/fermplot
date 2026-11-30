@@ -1,5 +1,5 @@
+import type { Principal } from '@/lib/api/endpoints/auth';
 import { readStored, removeSignedInStorage, removeStored, writeStored } from '@/lib/storage';
-import type { Principal } from '@/lib/validation/auth.schema';
 
 function workspaceStorageKey(principalId: string): string {
   return `fermplot.workspace.${principalId}`;

@@ -4,9 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
 import { apiClient } from '@/lib/api/client';
-import { authAPI } from '@/lib/api/endpoints/auth';
+import { authAPI, type Principal } from '@/lib/api/endpoints/auth';
 import { APIError } from '@/lib/api/errors';
-import type { Principal } from '@/lib/validation/auth.schema';
 import {
   admin,
   adminId,

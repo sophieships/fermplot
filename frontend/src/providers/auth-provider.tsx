@@ -16,7 +16,7 @@ import {
 import { toast } from 'sonner';
 import { isAuthRoute, loginHref, sessionAuthEnabled } from '@/lib/api/auth-session';
 import { apiClient } from '@/lib/api/client';
-import { authAPI } from '@/lib/api/endpoints/auth';
+import { authAPI, type Principal, type WorkspaceAccess } from '@/lib/api/endpoints/auth';
 import { isAPIError } from '@/lib/api/errors';
 import {
   type DevPersonaKey,
@@ -26,7 +26,6 @@ import {
 } from '@/lib/dev-auth';
 import { logError } from '@/lib/error-utils';
 import { removeSignedInStorage } from '@/lib/storage';
-import type { Principal, WorkspaceAccess } from '@/lib/validation/auth.schema';
 import type { UserRole } from '@/lib/validation/user.schema';
 import { workspaceSafeHref } from '@/lib/workspace-safe-href';
 import {
