@@ -299,7 +299,15 @@ describe('auth-session helpers', () => {
     expect(safeNextPath('https://evil.example')).toBe('/runs');
     expect(safeNextPath('//evil.example')).toBe('/runs');
     expect(safeNextPath('/\\evil.example')).toBe('/runs');
+    expect(safeNextPath('/\t/evil.example')).toBe('/runs');
+    expect(safeNextPath('/\n/evil.example')).toBe('/runs');
+    expect(safeNextPath('/\\\t\\evil.example')).toBe('/runs');
+    expect(safeNextPath('/.//evil.example')).toBe('/runs');
+    expect(safeNextPath('/..//evil.example')).toBe('/runs');
+    expect(safeNextPath('/%2e//evil.example')).toBe('/runs');
+    expect(safeNextPath('/runs/./abc/../def')).toBe('/runs/def');
     expect(safeNextPath('/login')).toBe('/runs');
+    expect(safeNextPath('/login?next=%2Fruns')).toBe('/runs');
     expect(safeNextPath(null)).toBe('/runs');
     expect(safeNextPath('')).toBe('/runs');
   });

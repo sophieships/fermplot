@@ -69,16 +69,23 @@ export function loginHref(next: string | null): string {
 }
 
 /**
- * Only a relative path with a single leading `/` is accepted: `//evil.example`,
- * `https://evil.example` and a backslash (some browsers' `//`) are open-redirect forms.
+ * Checked after the URL parser has normalised it, as the browser will: the parser drops tabs
+ * and newlines, reads a backslash as `/` and resolves dot segments, so `/\t/evil.example` and
+ * `/.//evil.example` both become `//evil.example`.
  */
 export function safeNextPath(candidate: string | null | undefined, fallback = '/runs'): string {
-  if (!candidate) return fallback;
-  if (!candidate.startsWith('/') || candidate.startsWith('//') || candidate.startsWith('/\\')) {
+  if (!candidate?.startsWith('/') || !URL.canParse(candidate, PLACEHOLDER_ORIGIN)) {
     return fallback;
   }
-  if (isAuthRoute(candidate)) return fallback;
-  return candidate;
+  const target = new URL(candidate, PLACEHOLDER_ORIGIN);
+  if (
+    target.origin !== PLACEHOLDER_ORIGIN ||
+    target.pathname.startsWith('//') ||
+    isAuthRoute(target.pathname)
+  ) {
+    return fallback;
+  }
+  return `${target.pathname}${target.search}${target.hash}`;
 }
 
 const REFRESH_TIMEOUT_MS = 30_000;
