@@ -85,7 +85,8 @@ export function UnitDraftEditor({
               <select
                 id={`unit-${select.field}-${draft.key}`}
                 className={designSelectClass}
-                required
+                // An unknown stored value is sent only if changed, so it must not block a save.
+                required={!unknown}
                 disabled={draft.retire}
                 value={value}
                 onChange={(event) => update(draft.key, select.field, event.target.value)}

@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
@@ -145,6 +145,38 @@ it.each(['__proto__', 'reference'])(
     await user.click(submit);
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(fetch.mock.calls[0][1]?.method).toBe('GET');
+  }
+);
+
+it.each(['__proto__', 'reference'])(
+  'labels source sample role %s as unknown when choosing units explicitly',
+  async (sampleRole) => {
+    const list = () =>
+      jsonResponse(
+        {
+          units: [
+            unit('eeeeeeee-1111-4222-8333-444444444444', {
+              label: 'Vessel A',
+              sample_role: sampleRole,
+            }),
+          ],
+          total: 1,
+          limit: 200,
+          offset: 0,
+        } satisfies components['schemas']['UnitListResponse'],
+        { headers: { ETag: '"experiment:ffffffff-1111-4222-8333-444444444444:1"' } }
+      );
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof globalThis.fetch>().mockImplementation(async () => list())
+    );
+    renderWithProviders(<ExperimentDuplicate experiment={experiment} />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Create follow-up' }));
+    await user.click(screen.getByRole('radio', { name: 'Choose units explicitly' }));
+
+    const picker = await screen.findByRole('region', { name: 'Select planned units' });
+    expect(await within(picker).findByText('Order 1 · Unknown role')).toBeVisible();
   }
 );
 

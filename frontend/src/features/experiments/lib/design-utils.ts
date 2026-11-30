@@ -5,6 +5,7 @@ import {
   FactorKindSchema,
   type FactorVersion,
   type PlannedUnit,
+  SampleRoleSchema,
 } from '@/lib/validation/experiment-design.schema';
 import {
   type Experiment,
@@ -42,6 +43,12 @@ export const designFieldLabels: Record<string, string> = {
 };
 export function plannedUnitLabel(unit: Pick<PlannedUnit, 'label' | 'position'>): string {
   return unit.label || `Unit at position ${unit.position}`;
+}
+/** True for a sample role this client can name, including the inherited `unclassified`. */
+export function hasKnownSampleRole(unit: Pick<PlannedUnit, 'sample_role'>): boolean {
+  return (
+    unit.sample_role === 'unclassified' || SampleRoleSchema.safeParse(unit.sample_role).success
+  );
 }
 export function hasKnownFactorKind(factor: Factor): boolean {
   return (

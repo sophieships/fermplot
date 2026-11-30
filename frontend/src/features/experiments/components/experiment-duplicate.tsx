@@ -31,7 +31,7 @@ import {
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useExperimentAction } from '../hooks/use-experiment-action';
 import { useStudyUnitSelection } from '../hooks/use-study-unit-selection';
-import { designSelectClass, plannedUnitLabel } from '../lib/design-utils';
+import { designSelectClass, hasKnownSampleRole, plannedUnitLabel } from '../lib/design-utils';
 import { DesignPageNav, DesignUnavailable } from './design-controls';
 import {
   ExperimentActionFeedback,
@@ -80,10 +80,7 @@ function DuplicateSession({ experiment }: { experiment: ExperimentDetail }) {
     open
   );
   const unclassified = units.data?.data.filter((unit) => unit.sample_role === 'unclassified') ?? [];
-  const unsupportedUnit = units.data?.data.find(
-    (unit) =>
-      unit.sample_role !== 'unclassified' && !SampleRoleSchema.safeParse(unit.sample_role).success
-  );
+  const unsupportedUnit = units.data?.data.find((unit) => !hasKnownSampleRole(unit));
   function dismiss() {
     setOpen(false);
     if (!command.pending) {

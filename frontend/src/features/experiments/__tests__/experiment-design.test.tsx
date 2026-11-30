@@ -213,7 +213,12 @@ it.each(['', '__proto__', 'paired_batch'])(
     expect(screen.getByLabelText('Sample role')).toHaveDisplayValue('Unknown');
     expect(screen.getByLabelText('Design role')).toHaveDisplayValue('Unknown');
     expect(screen.getByLabelText('Replicate kind')).toHaveDisplayValue('Unknown');
+    expect(screen.getByLabelText('Replicate kind')).toHaveValue(value);
     expect(screen.getByLabelText('Replicate kind')).toBeEnabled();
+    // An unrelated edit must still submit: the unchanged stored value is not sent.
+    expect(screen.getByLabelText('Sample role')).toBeValid();
+    expect(screen.getByLabelText('Design role')).toBeValid();
+    expect(screen.getByLabelText('Replicate kind')).toBeValid();
   }
 );
 
