@@ -161,14 +161,7 @@ export function DesignUnitsPanel({
     onDenied,
   });
   const editor = useDesignBatchEditor(command, setEditing);
-  const denied = isAccessRefusal(query.error) || isAccessRefusal(count.error),
-    reset = command.reset;
-  useEffect(() => {
-    if (denied) {
-      onDenied();
-      reset();
-    }
-  }, [denied, onDenied, reset]);
+  const denied = isAccessRefusal(query.error) || isAccessRefusal(count.error);
   useEffect(() => {
     if (query.data && offset >= query.data.data.total && offset)
       setOffset(
@@ -222,7 +215,16 @@ export function DesignUnitsPanel({
     editor.close();
     if (!command.pending) setDrafts(null);
   }
-  if (denied) return <DesignUnavailable />;
+  if (denied) {
+    return (
+      <DesignUnavailable
+        onDenied={() => {
+          onDenied();
+          command.reset();
+        }}
+      />
+    );
+  }
   return (
     <section aria-label="Planned units" className="min-w-0 space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">

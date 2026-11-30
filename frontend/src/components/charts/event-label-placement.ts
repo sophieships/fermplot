@@ -15,7 +15,7 @@ const EVENT_LABEL_ROWS = 2;
 const EVENT_LABEL_LIFT_PX = 4;
 /** The band above the plot the labels are drawn in. */
 export const EVENT_LABEL_STRIP_PX = EVENT_LABEL_LIFT_PX + EVENT_LABEL_ROWS * EVENT_LABEL_ROW_PX;
-export const EVENT_LABEL_PAD_PX = 3;
+const EVENT_LABEL_PAD_PX = 3;
 const EVENT_LABEL_GAP_PX = 6;
 const EVENT_LABEL_FLIP_FRACTION = 0.75;
 

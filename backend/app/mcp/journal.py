@@ -7,10 +7,8 @@ lost response can be recovered by repeating the same command with the same key.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
 from typing import Any, Literal
 
-from app.core.clock import utc_now
 from app.core.digests import ASCII_SPACED, canonical_bytes
 
 DraftStatus = Literal["submitted", "committed", "refused"]
@@ -32,7 +30,6 @@ class DraftCommand:
     key: str
     operation: str
     arguments: dict[str, Any]
-    submitted_at: datetime
     status: DraftStatus = "submitted"
     receipt: dict[str, Any] | None = None
     replayed: bool = False
@@ -65,12 +62,7 @@ class CommandJournal:
                 raise DraftKeyReused(key)
             existing.attempts += 1
             return existing
-        entry = DraftCommand(
-            key=key,
-            operation=operation,
-            arguments=arguments,
-            submitted_at=utc_now(),
-        )
+        entry = DraftCommand(key=key, operation=operation, arguments=arguments)
         self._entries[key] = entry
         return entry
 

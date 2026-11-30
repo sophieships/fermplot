@@ -160,6 +160,7 @@ def bind_channel(
             candidates=None,
             unit_id=None,
             unit_state=UnitResolutionState.ABSENT,
+            unit_origin=None,
             ignore_reason=rule.reason,
         )
     metric = db.get_one(MeasurementType, rule.metric_id)
@@ -175,6 +176,7 @@ def bind_channel(
         candidates=None,
         unit_id=rule.unit_id,
         unit_state=UnitResolutionState.RESOLVED,
+        unit_origin="profile",
     )
 
 

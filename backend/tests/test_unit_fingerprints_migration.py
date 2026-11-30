@@ -27,7 +27,6 @@ from app.services.scientific_eligibility import (
     record_assay_unit_evidence,
     record_normalization_unit_evidence,
 )
-from app.services.unit_resolution import UnitResolver
 from tests.channel_eligibility_fixtures import measurement_ineligibility_reason
 from tests.migration_fixtures import _alembic, prepared_target
 from tests.scientific_read_fixtures import establish_scientific_read_fixture
@@ -162,7 +161,6 @@ def test_current_evidence_and_reviews_migrate_and_downgrade(guarded_database):
                         MetricMapping(id=uuid4(), is_confirmed=True),
                         metric,
                         catalogue_fingerprint=fingerprint,
-                        resolver=UnitResolver([]),
                     )
                 else:
                     review = dict(row.measurement_metadata[REVIEW_KEY])

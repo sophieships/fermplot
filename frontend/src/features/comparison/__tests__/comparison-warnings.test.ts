@@ -5,7 +5,11 @@ import {
   runListItemFixture,
 } from '@/__tests__/fixtures/run';
 import type { RunComparisonResponse, RunComparisonWarning } from '@/lib/api/endpoints/runs';
-import { groupComparisonWarnings, withRunNames } from '../lib/comparison-warnings';
+import {
+  comparisonWarningLabel,
+  groupComparisonWarnings,
+  withRunNames,
+} from '../lib/comparison-warnings';
 
 const runAId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const runBId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
@@ -40,6 +44,12 @@ function downsampleWarning(runId: string, variableName: string): RunComparisonWa
     detail: { run_id: runId, variable_name: variableName },
   };
 }
+
+describe('comparisonWarningLabel', () => {
+  it('passes an unknown code through rather than rendering undefined', () => {
+    expect(comparisonWarningLabel('some_future_code')).toBe('some_future_code');
+  });
+});
 
 describe('groupComparisonWarnings', () => {
   it('collapses every downsample warning into one counted summary', () => {
